@@ -1,0 +1,32 @@
+//! DocuGrid Visual Pipeline (blueprint v2.2 §4.1, §5.2 "Applied Steps").
+//!
+//! * [`DataQueries`]: the typed JSON AST stored in `data_queries.json`
+//!   (sources and Applied Steps pipelines). Parsing is strict
+//!   (`deny_unknown_fields`, validated names, size limits).
+//! * [`compile`]: turns a pipeline into **one parameterized `SELECT`** built
+//!   from CTEs. There is no way to express raw SQL, so `COPY ... TO`,
+//!   `ATTACH`, `INSTALL`, `LOAD`, `SET` and friends cannot be produced.
+//! * [`TrustGate`]: linked files are never read until the user approves them
+//!   in the current session; only approved paths reach DuckDB's
+//!   `allowed_paths`.
+//!
+//! This crate is pure Rust with no I/O; the sandboxed worker
+//! (`dgd-dataworker`) compiles and runs the queries.
+
+mod ast;
+mod compile;
+mod error;
+mod names;
+mod source;
+mod trust;
+
+pub use ast::{
+    Aggregate, AggregateColumn, BinaryOp, CaseBranch, CompareOp, Condition, DATA_QUERIES_VERSION,
+    DataQueries, DateValue, Expr, Function, Input, JoinColumn, JoinKey, JoinKind, Limits,
+    MAX_LIMIT_ROWS, Pipeline, PivotValue, Rename, SortKey, Step, TextOp, Value, is_iso_date,
+};
+pub use compile::{CompiledQuery, compile, register_view_sql};
+pub use error::PipelineError;
+pub use names::{ColumnName, Id, MAX_COLUMN_NAME_CHARS, MAX_ID_LEN, quote_ident};
+pub use source::{Delimiter, ExternalPath, MAX_PATH_CHARS, Source, SourceKind};
+pub use trust::{LinkedFile, TrustGate};

@@ -1,0 +1,22 @@
+[package]
+name = "docugrid-calc"
+description = "DocuGrid calculation engine: IronCalc workbook, structured Table[Column] reference rewriter, model.xlsx round trip and the 50,000-row guardrail"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ironcalc_base = "=0.9.1"
+ironcalc = "=0.9.1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

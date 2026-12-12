@@ -1,0 +1,57 @@
+[package]
+name = "dgd-dataworker"
+description = "DocuGrid sandboxed data worker: hash-verified duckdb.dll loader, locked DuckDB configuration, low-privilege Job Object child process and its typed IPC"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "docugrid-dataworker"
+path = "src/bin/docugrid-dataworker.rs"
+
+[[example]]
+name = "datacheck"
+required-features = ["fixtures"]
+
+[features]
+# Test/benchmark helpers (an unrestricted in-process DuckDB that writes the
+# 500k-row Parquet fixture). Never enabled in the app.
+fixtures = []
+
+[dependencies]
+docugrid-pipeline = { path = "../docugrid-pipeline" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+getrandom.workspace = true
+calamine = { version = "0.40", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
+
+[dev-dependencies]
+dgd-dataworker = { path = ".", features = ["fixtures"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

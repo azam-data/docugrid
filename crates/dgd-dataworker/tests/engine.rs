@@ -1,0 +1,330 @@
+//! The locked DuckDB engine, in-process, against the real pinned library.
+//!
+//! These prove the DuckDB half of the sandbox: what the configuration lock
+//! refuses even if a statement somehow reached it, the SELECT-only gate, the
+//! hash check, and that pipelines compile to correct, parameterised SQL.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::path::Path;
+
+use dgd_dataworker::duck::{Cell, DuckError, DuckLib};
+use dgd_dataworker::engine::{Engine, MAX_MATERIALIZE_ROWS};
+use dgd_dataworker::fixtures::fixture_lib;
+use dgd_dataworker::protocol::EngineSettings;
+use docugrid_pipeline::{DataQueries, Delimiter, ExternalPath, Id, Limits, Source};
+use serde_json::json;
+
+fn lib() -> DuckLib {
+    fixture_lib().expect("DuckDB library (run scripts/fetch-duckdb)")
+}
+
+fn path_text(p: &Path) -> String {
+    p.to_str().unwrap().to_owned()
+}
+
+fn engine(allowed: &[&Path]) -> Engine {
+    let settings = EngineSettings {
+        allowed_paths: allowed
+            .iter()
+            .map(|p| ExternalPath::new(&path_text(p)).unwrap())
+            .collect(),
+        ..EngineSettings::default()
+    };
+    Engine::open(&lib(), settings).expect("engine opens")
+}
+
+fn queries(v: serde_json::Value) -> DataQueries {
+    DataQueries::from_json(v.to_string().as_bytes(), &Limits::default()).unwrap()
+}
+
+fn id(s: &str) -> Id {
+    Id::new(s).unwrap()
+}
+
+#[test]
+fn library_hash_is_checked() {
+    let l = lib();
+    assert_eq!(l.version(), "v1.5.4");
+    assert_eq!(Some(l.sha256()), dgd_dataworker::duck::expected_sha256());
+
+    // Same file, wrong expected hash.
+    let wrong = "0".repeat(64);
+    match DuckLib::load_verified(l.path(), &wrong) {
+        Err(DuckError::HashMismatch { .. }) => {}
+        other => panic!("expected a hash mismatch, got {other:?}"),
+    }
+
+    // A tampered copy (one byte appended) is refused before it is loaded.
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join(dgd_dataworker::duck::LIBRARY_FILE_NAME);
+    let mut bytes = std::fs::read(l.path()).unwrap();
+    bytes.push(0);
+    std::fs::write(&copy, bytes).unwrap();
+    match DuckLib::load_verified(&copy, dgd_dataworker::duck::expected_sha256().unwrap()) {
+        Err(DuckError::HashMismatch { found, .. }) => assert_ne!(found, l.sha256()),
+        other => panic!("expected a hash mismatch, got {other:?}"),
+    }
+
+    // Relative paths are refused outright.
+    assert!(matches!(
+        DuckLib::load_verified(Path::new("duckdb.dll"), &wrong),
+        Err(DuckError::Load(_))
+    ));
+}
+
+#[test]
+fn configuration_is_locked_down() {
+    let dir = tempfile::tempdir().unwrap();
+    let allowed = dir.path().join("allowed.csv");
+    let other = dir.path().join("other.csv");
+    std::fs::write(&allowed, "a,b\n1,2\n").unwrap();
+    std::fs::write(&other, "a,b\n3,4\n").unwrap();
+    let e = engine(&[&allowed]);
+    e.verify_locked().unwrap();
+
+    // The allowed file is readable; nothing else is.
+    let ok = e
+        .raw_for_tests(&format!(
+            "SELECT * FROM read_csv('{}')",
+            path_text(&allowed)
+        ))
+        .unwrap();
+    assert_eq!(ok.rows, vec![vec![Cell::Int(1), Cell::Int(2)]]);
+
+    let refused = [
+        format!("SELECT * FROM read_csv('{}')", path_text(&other)),
+        format!("SELECT * FROM read_text('{}')", path_text(&other)),
+        format!("SELECT * FROM glob('{}')", path_text(dir.path())),
+        format!(
+            "COPY (SELECT 1) TO '{}'",
+            path_text(&dir.path().join("out.csv"))
+        ),
+        format!("COPY (SELECT 1) TO '{}'", path_text(&allowed)),
+        format!("ATTACH '{}' AS x", path_text(&dir.path().join("x.duckdb"))),
+        "INSTALL httpfs".to_owned(),
+        "LOAD httpfs".to_owned(),
+        "SELECT * FROM read_csv('https://example.com/a.csv')".to_owned(),
+        "SET enable_external_access = true".to_owned(),
+        "SET lock_configuration = false".to_owned(),
+        "SET allowed_paths = ['/']".to_owned(),
+        "SET autoload_known_extensions = true".to_owned(),
+        "RESET enable_external_access".to_owned(),
+        "PRAGMA enable_external_access".to_owned(),
+    ];
+    for sql in &refused {
+        assert!(e.raw_for_tests(sql).is_err(), "should be refused: {sql}");
+    }
+    // The CSV that COPY tried to overwrite is untouched.
+    assert_eq!(std::fs::read_to_string(&allowed).unwrap(), "a,b\n1,2\n");
+}
+
+#[test]
+fn only_single_select_statements_pass_the_gate() {
+    let e = engine(&[]);
+    assert!(e.select_gate_for_tests("SELECT 42 AS answer").is_ok());
+    for sql in [
+        "CREATE TABLE t (x INTEGER)",
+        "SELECT 1; SELECT 2",
+        "SELECT 1; DROP TABLE x",
+        "PRAGMA database_list",
+        "CALL pragma_version()",
+        "SET threads = 4",
+        "INSERT INTO t VALUES (1)",
+        "EXPLAIN SELECT 1",
+        "COPY (SELECT 1) TO 'x.csv'",
+        "",
+    ] {
+        assert!(
+            e.select_gate_for_tests(sql).is_err(),
+            "should be refused: {sql:?}"
+        );
+    }
+}
+
+#[test]
+fn untrusted_linked_files_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let csv = dir.path().join("loans.csv");
+    std::fs::write(&csv, "a\n1\n").unwrap();
+    let mut e = engine(&[]);
+    let src: Source = serde_json::from_value(json!({
+        "id": "loans", "display_name": "loans.csv",
+        "kind": {"type": "csv", "path": path_text(&csv)}
+    }))
+    .unwrap();
+    let err = e.register_sources(&[src]).unwrap_err();
+    assert!(err.0.contains("not trusted"), "{err}");
+}
+
+fn loans_csv(dir: &Path) -> std::path::PathBuf {
+    let csv = dir.join("loans.csv");
+    std::fs::write(
+        &csv,
+        "branch,product,balance,npl\n\
+         Gulshan,SME,100.5,false\n\
+         Gulshan,Retail,50,true\n\
+         Motijheel,SME,200,false\n\
+         Motijheel,SME,25,true\n\
+         Uttara,Retail,10,false\n",
+    )
+    .unwrap();
+    csv
+}
+
+#[test]
+fn pipelines_run_against_duckdb() {
+    let dir = tempfile::tempdir().unwrap();
+    let csv = loans_csv(dir.path());
+    let mut e = engine(&[&csv]);
+    let q = queries(json!({
+        "version": 1,
+        "sources": [{"id": "loans", "display_name": "loans.csv",
+                     "kind": {"type": "csv", "path": path_text(&csv)}}],
+        "pipelines": [
+            {"id": "by_branch", "input": {"source": "loans"}, "steps": [
+                {"op": "filter", "condition": {"kind": "compare",
+                    "left": {"kind": "column", "name": "balance"}, "op": "gt",
+                    "right": {"kind": "literal", "value": 20}}},
+                {"op": "group", "by": ["branch"], "aggregates": [
+                    {"name": "Total", "function": "sum", "column": "balance"},
+                    {"name": "Loans", "function": "count"}]},
+                {"op": "sort", "by": [{"column": "Total", "descending": true}]}
+            ]},
+            {"id": "sme_npl", "input": {"pipeline": "by_branch"}, "steps": [
+                {"op": "limit", "count": 1}
+            ]}
+        ]
+    }));
+    e.register_sources(&q.sources).unwrap();
+    let rows = e.preview(&q, &id("by_branch"), 0, 100).unwrap();
+    assert_eq!(rows.columns, ["branch", "Total", "Loans"]);
+    assert_eq!(
+        rows.rows,
+        vec![
+            vec![
+                Cell::Text("Motijheel".into()),
+                Cell::Number(225.0),
+                Cell::Int(2)
+            ],
+            vec![
+                Cell::Text("Gulshan".into()),
+                Cell::Number(150.5),
+                Cell::Int(2)
+            ],
+        ]
+    );
+    assert_eq!(e.count(&q, &id("by_branch")).unwrap(), 2);
+    // Paging keeps the sort order.
+    let page = e.preview(&q, &id("by_branch"), 1, 1).unwrap();
+    assert_eq!(page.rows[0][0], Cell::Text("Gulshan".into()));
+    // Pipelines can read pipelines.
+    let top = e.preview(&q, &id("sme_npl"), 0, 10).unwrap();
+    assert_eq!(top.rows.len(), 1);
+    // Materialize returns everything under the guardrail.
+    assert_eq!(
+        e.materialize(&q, &id("by_branch"), 50_000)
+            .unwrap()
+            .unwrap()
+            .rows
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn hostile_text_stays_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let csv = loans_csv(dir.path());
+    let mut e = engine(&[&csv]);
+    let payload = "x'); COPY (SELECT 1) TO '/tmp/pwned.csv'; --";
+    let q = queries(json!({
+        "version": 1,
+        "sources": [{"id": "loans", "display_name": "loans.csv",
+                     "kind": {"type": "csv", "path": path_text(&csv)}}],
+        "pipelines": [{"id": "p", "input": {"source": "loans"}, "steps": [
+            {"op": "calculated_column", "name": "x\" FROM t; DROP TABLE y; --",
+             "expr": {"kind": "literal", "value": payload}},
+            {"op": "filter", "condition": {"kind": "text",
+                "expr": {"kind": "column", "name": "branch"}, "op": "contains",
+                "text": payload}}
+        ]}]
+    }));
+    e.register_sources(&q.sources).unwrap();
+    // The filter matches nothing, and nothing else happened.
+    assert_eq!(e.count(&q, &id("p")).unwrap(), 0);
+    let q2 = queries(json!({
+        "version": 1,
+        "sources": [{"id": "loans", "display_name": "loans.csv",
+                     "kind": {"type": "csv", "path": path_text(&csv)}}],
+        "pipelines": [{"id": "p", "input": {"source": "loans"}, "steps": [
+            {"op": "calculated_column", "name": "x\" FROM t; DROP TABLE y; --",
+             "expr": {"kind": "literal", "value": payload}},
+            {"op": "limit", "count": 1}
+        ]}]
+    }));
+    let rows = e.preview(&q2, &id("p"), 0, 10).unwrap();
+    assert_eq!(rows.columns.last().unwrap(), "x\" FROM t; DROP TABLE y; --");
+    assert_eq!(rows.rows[0].last().unwrap(), &Cell::Text(payload.into()));
+    assert!(!Path::new("/tmp/pwned.csv").exists());
+}
+
+#[test]
+fn pasted_data_and_the_row_guardrail() {
+    let mut e = engine(&[]);
+    let s = e
+        .import_text(
+            &id("paste"),
+            "Branch\tLoans\tDate\nGulshan\t1,250.50\t2026-03-31\nMotijheel\t(300.00)\t2026-03-31\n",
+            Delimiter::Auto,
+            None,
+        )
+        .unwrap();
+    assert_eq!(s.rows, 2);
+    assert_eq!(
+        s.columns,
+        vec![
+            ("Branch".into(), "VARCHAR".into()),
+            ("Loans".into(), "DOUBLE".into()),
+            ("Date".into(), "DATE".into())
+        ]
+    );
+    let q = queries(json!({
+        "version": 1,
+        "sources": [{"id": "paste", "display_name": "Pasted", "kind": {"type": "clipboard"}}],
+        "pipelines": [{"id": "p", "input": {"source": "paste"}, "steps": [
+            {"op": "filter", "condition": {"kind": "compare",
+                "left": {"kind": "column", "name": "Date"}, "op": "eq",
+                "right": {"kind": "literal", "value": {"date": "2026-03-31"}}}},
+            {"op": "group", "by": [], "aggregates": [
+                {"name": "Net", "function": "sum", "column": "Loans"}]}
+        ]}]
+    }));
+    let rows = e.preview(&q, &id("p"), 0, 10).unwrap();
+    assert_eq!(rows.rows, vec![vec![Cell::Number(950.5)]]);
+
+    // 60,000 pasted rows: preview works, materialize is refused.
+    let mut big = String::from("n\n");
+    for i in 0..60_000 {
+        big.push_str(&i.to_string());
+        big.push('\n');
+    }
+    e.import_text(&id("big"), &big, Delimiter::Auto, Some(true))
+        .unwrap();
+    let q = queries(json!({
+        "version": 1,
+        "sources": [{"id": "big", "display_name": "Pasted", "kind": {"type": "clipboard"}}],
+        "pipelines": [{"id": "all", "input": {"source": "big"}}]
+    }));
+    assert_eq!(e.count(&q, &id("all")).unwrap(), 60_000);
+    match e.materialize(&q, &id("all"), u64::MAX).unwrap() {
+        Err((rows, limit)) => {
+            assert_eq!(rows, 60_000);
+            assert_eq!(limit, MAX_MATERIALIZE_ROWS);
+        }
+        Ok(_) => panic!("60,000 rows must hit the 50,000-row guardrail"),
+    }
+    assert_eq!(
+        e.preview(&q, &id("all"), 59_990, 1000).unwrap().rows.len(),
+        10
+    );
+}

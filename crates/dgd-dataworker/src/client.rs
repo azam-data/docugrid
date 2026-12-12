@@ -1,0 +1,292 @@
+//! The app side: start the worker in its sandbox and talk to it.
+
+use std::collections::VecDeque;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use crate::protocol::{
+    EngineSettings, FrameError, MAX_RESPONSE_BYTES, Request, Response, read_frame, write_frame,
+};
+use crate::sandbox::{self, Limits, Process};
+
+/// File name of the worker executable.
+pub const WORKER_FILE_NAME: &str = if cfg!(windows) {
+    "docugrid-dataworker.exe"
+} else {
+    "docugrid-dataworker"
+};
+
+/// Where DocuGrid installs the worker: next to the running executable.
+pub fn default_worker_path() -> std::io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    Ok(exe
+        .parent()
+        .ok_or_else(|| std::io::Error::other("executable has no folder"))?
+        .join(WORKER_FILE_NAME))
+}
+
+/// How to start a worker.
+#[derive(Debug, Clone)]
+pub struct WorkerOptions {
+    /// Absolute path of `docugrid-dataworker(.exe)`.
+    pub exe: PathBuf,
+    /// Process limits (Windows Job Object).
+    pub limits: Limits,
+    /// DuckDB settings; `temp_directory` is replaced by the worker's own
+    /// spill folder.
+    pub settings: EngineSettings,
+    /// Longest wait for any one answer before the worker is killed.
+    pub timeout: Duration,
+}
+
+impl WorkerOptions {
+    /// Defaults with the given executable.
+    #[must_use]
+    pub fn new(exe: PathBuf) -> Self {
+        Self {
+            exe,
+            limits: Limits::default(),
+            settings: EngineSettings::default(),
+            timeout: Duration::from_secs(120),
+        }
+    }
+}
+
+/// Client-side failure.
+#[derive(Debug, thiserror::Error)]
+pub enum ClientError {
+    /// The worker could not be started.
+    #[error("cannot start the data worker: {0}")]
+    Start(String),
+    /// The worker did not answer in time and was stopped.
+    #[error("the data worker took longer than {0:?} and was stopped")]
+    Timeout(Duration),
+    /// The worker exited or broke the protocol.
+    #[error("the data worker stopped unexpectedly (exit code {code:?}){detail}")]
+    Crashed {
+        /// Exit code, if known.
+        code: Option<i32>,
+        /// Last lines of its error output, prefixed with ": ".
+        detail: String,
+    },
+    /// The worker answered with an error.
+    #[error("{0}")]
+    Worker(String),
+}
+
+/// A running, sandboxed worker.
+#[derive(Debug)]
+pub struct Worker {
+    stdin: Option<std::io::PipeWriter>,
+    rx: Receiver<Result<Response, FrameError>>,
+    process: Process,
+    stderr: Arc<Mutex<VecDeque<u8>>>,
+    spill: PathBuf,
+    timeout: Duration,
+    duckdb_version: String,
+    duckdb_sha256: String,
+}
+
+const STDERR_KEEP: usize = 64 * 1024;
+
+impl Worker {
+    /// Starts a worker and waits for DuckDB to load and lock.
+    pub fn start(mut opts: WorkerOptions) -> Result<Self, ClientError> {
+        if !opts.exe.is_absolute() {
+            return Err(ClientError::Start("worker path must be absolute".into()));
+        }
+        let spill = sandbox::create_spill_dir().map_err(|e| ClientError::Start(e.to_string()))?;
+        opts.settings.temp_directory = Some(spill.to_string_lossy().into_owned());
+        let spawned = sandbox::spawn(&opts.exe, &[OsStr::new("--worker")], &opts.limits, &spill)
+            .map_err(|e| {
+                let _ = std::fs::remove_dir_all(&spill);
+                ClientError::Start(e.to_string())
+            })?;
+        let (tx, rx) = channel();
+        let mut out = spawned.stdout;
+        std::thread::Builder::new()
+            .name("dataworker-read".into())
+            .spawn(move || {
+                loop {
+                    let r = read_frame::<Response>(&mut out, MAX_RESPONSE_BYTES);
+                    let stop = r.is_err();
+                    if tx.send(r).is_err() || stop {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| ClientError::Start(e.to_string()))?;
+        let stderr = Arc::new(Mutex::new(VecDeque::new()));
+        let tail = Arc::clone(&stderr);
+        let mut err = spawned.stderr;
+        std::thread::Builder::new()
+            .name("dataworker-stderr".into())
+            .spawn(move || {
+                use std::io::Read;
+                let mut buf = [0u8; 4096];
+                while let Ok(n) = err.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    if let Ok(mut t) = tail.lock() {
+                        t.extend(&buf[..n]);
+                        let extra = t.len().saturating_sub(STDERR_KEEP);
+                        t.drain(..extra);
+                    }
+                }
+            })
+            .map_err(|e| ClientError::Start(e.to_string()))?;
+        let mut w = Self {
+            stdin: Some(spawned.stdin),
+            rx,
+            process: spawned.process,
+            stderr,
+            spill,
+            timeout: opts.timeout,
+            duckdb_version: String::new(),
+            duckdb_sha256: String::new(),
+        };
+        match w.request(&Request::Hello {
+            settings: opts.settings,
+        })? {
+            Response::Ready {
+                duckdb_version,
+                duckdb_sha256,
+            } => {
+                w.duckdb_version = duckdb_version;
+                w.duckdb_sha256 = duckdb_sha256;
+                Ok(w)
+            }
+            other => Err(ClientError::Start(format!("unexpected answer {other:?}"))),
+        }
+    }
+
+    /// DuckDB version the worker loaded.
+    #[must_use]
+    pub fn duckdb_version(&self) -> &str {
+        &self.duckdb_version
+    }
+
+    /// SHA-256 of the DuckDB library the worker verified and loaded.
+    #[must_use]
+    pub fn duckdb_sha256(&self) -> &str {
+        &self.duckdb_sha256
+    }
+
+    /// Worker process ID.
+    #[must_use]
+    pub fn pid(&self) -> u32 {
+        self.process.id()
+    }
+
+    /// Whether the worker runs in the OS sandbox (Windows).
+    #[must_use]
+    pub fn sandboxed(&self) -> bool {
+        self.process.sandboxed()
+    }
+
+    /// The worker's spill folder.
+    #[must_use]
+    pub fn spill_dir(&self) -> &Path {
+        &self.spill
+    }
+
+    /// Peak memory the worker used so far.
+    pub fn peak_memory_bytes(&mut self) -> Option<u64> {
+        self.process.peak_memory_bytes()
+    }
+
+    /// The memory cap the Job Object enforces (Windows).
+    #[cfg(windows)]
+    #[must_use]
+    pub fn job_memory_limit(&self) -> Option<u64> {
+        self.process.job_memory_limit()
+    }
+
+    fn stderr_tail(&self) -> String {
+        let t = self
+            .stderr
+            .lock()
+            .map(|t| t.iter().copied().collect::<Vec<u8>>());
+        let s = String::from_utf8_lossy(&t.unwrap_or_default())
+            .trim()
+            .to_owned();
+        if s.is_empty() {
+            String::new()
+        } else {
+            let lines: Vec<&str> = s.lines().rev().take(5).collect();
+            format!(
+                ": {}",
+                lines.into_iter().rev().collect::<Vec<_>>().join(" / ")
+            )
+        }
+    }
+
+    fn crashed(&mut self) -> ClientError {
+        let code = self
+            .process
+            .wait_timeout(Duration::from_secs(2))
+            .ok()
+            .flatten();
+        // Give the stderr thread a moment to drain.
+        std::thread::sleep(Duration::from_millis(50));
+        ClientError::Crashed {
+            code,
+            detail: self.stderr_tail(),
+        }
+    }
+
+    /// Sends a request and waits for its answer. A worker error becomes
+    /// [`ClientError::Worker`]; a timeout kills the worker.
+    pub fn request(&mut self, req: &Request) -> Result<Response, ClientError> {
+        let Some(stdin) = self.stdin.as_mut() else {
+            return Err(ClientError::Crashed {
+                code: None,
+                detail: ": already stopped".into(),
+            });
+        };
+        if write_frame(stdin, req).is_err() {
+            return Err(self.crashed());
+        }
+        match self.rx.recv_timeout(self.timeout) {
+            Ok(Ok(Response::Error { message })) => Err(ClientError::Worker(message)),
+            Ok(Ok(r)) => Ok(r),
+            Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => Err(self.crashed()),
+            Err(RecvTimeoutError::Timeout) => {
+                self.process.kill();
+                self.stdin = None;
+                Err(ClientError::Timeout(self.timeout))
+            }
+        }
+    }
+
+    /// Asks the worker to exit, then makes sure it has.
+    pub fn shutdown(mut self) -> Option<i32> {
+        if let Some(mut s) = self.stdin.take() {
+            let _ = write_frame(&mut s, &Request::Shutdown);
+        }
+        match self.process.wait_timeout(Duration::from_secs(5)) {
+            Ok(Some(code)) => Some(code),
+            _ => {
+                self.process.kill();
+                None
+            }
+        }
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.stdin = None;
+        if !matches!(
+            self.process.wait_timeout(Duration::from_millis(500)),
+            Ok(Some(_))
+        ) {
+            self.process.kill();
+        }
+        let _ = std::fs::remove_dir_all(&self.spill);
+    }
+}

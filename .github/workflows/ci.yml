@@ -19,10 +19,13 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  windows:
-    name: Windows build & tests
+  # Windows work is split into two jobs that run side by side, each with its
+  # own cache, so neither comes near its time limit (Phase 1's single job
+  # took about 53 of 60 minutes).
+  windows-test:
+    name: Windows lint & tests
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       # Third-party actions are pinned to full commit SHAs (supply-chain hygiene).
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -33,6 +36,8 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: windows-test
 
       - name: Formatting
         run: cargo fmt --all --check
@@ -40,17 +45,48 @@ jobs:
       - name: Clippy (all crates, warnings are errors)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Tests (CSP/config guards, sandbox, PDF read-back, vault, crypto, AST)
+      - name: Fetch DuckDB (pinned version, both SHA-256 hashes checked)
+        shell: pwsh
+        run: ./scripts/fetch-duckdb.ps1
+
+      - name: Tests (incl. Phase 2 sandbox gate - Low IL, Job Object, 512 MB cap, 500k-row Parquet)
         run: cargo test --workspace --locked
 
-      - name: Build release app
-        run: cargo build -p docugrid-desktop --release --locked
+  windows-release:
+    name: Windows release build & gate checks
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: windows-release
+
+      - name: Fetch DuckDB (pinned version, both SHA-256 hashes checked)
+        shell: pwsh
+        run: ./scripts/fetch-duckdb.ps1
+
+      - name: Build release app and data worker
+        run: cargo build -p docugrid-desktop -p dgd-dataworker --release --locked
+
+      - name: Build gate tools
+        run: >-
+          cargo build --release --locked
+          --example render_fixture -p docugrid-typeset
+          --example dgd -p dgd-vault
+          --example datacheck -p dgd-dataworker --features dgd-dataworker/fixtures
 
       - name: Render the multilingual spike PDF
-        run: cargo run -p docugrid-typeset --example render_fixture --release --locked -- docugrid-phase0-multilingual.pdf
+        run: target/release/examples/render_fixture.exe docugrid-phase0-multilingual.pdf
 
       - name: Phase 1 self-check (VirtualLock, crash-dump settings, encrypted save)
-        run: cargo run -p dgd-vault --example dgd --release --locked -- selfcheck
+        run: target/release/examples/dgd.exe selfcheck
 
       - name: Phase 1 crash test (guard must terminate the process, no WER dialog)
         shell: pwsh
@@ -59,16 +95,44 @@ jobs:
           if ($LASTEXITCODE -ne 4474692) { throw "unexpected exit code $LASTEXITCODE" }
           exit 0
 
+      - name: Phase 2 gate (sandboxed worker, 512 MB cap, 500k-row Parquet)
+        run: target/release/examples/datacheck.exe
+
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase1-windows-unsigned
+          name: docugrid-phase2-windows-unsigned
           path: |
             target/release/docugrid.exe
+            target/release/docugrid-dataworker.exe
+            target/release/duckdb.dll
             target/release/examples/dgd.exe
+            target/release/examples/datacheck.exe
             docugrid-phase0-multilingual.pdf
           retention-days: 14
           if-no-files-found: error
+
+  linux-data:
+    name: Linux data engine tests (DuckDB lockdown, pipeline, calc)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: linux-data
+
+      - name: Fetch DuckDB (pinned version, both SHA-256 hashes checked)
+        run: ./scripts/fetch-duckdb.sh
+
+      - name: Tests
+        run: cargo test --locked -p docugrid-pipeline -p dgd-dataworker -p docugrid-calc
 
   supply-chain:
     name: cargo-deny & cargo-audit

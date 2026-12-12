@@ -1,0 +1,20 @@
+[package]
+name = "docugrid-pipeline"
+description = "DocuGrid Visual Pipeline: typed JSON AST (data_queries.json), validation, compilation to parameterized DuckDB SQL CTEs, and the External File Trust Gate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
