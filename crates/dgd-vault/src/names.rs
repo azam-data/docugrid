@@ -1,0 +1,138 @@
+//! The package allow-list (blueprint §7).
+//!
+//! Entry names are matched exactly against a short list. There is no path
+//! normalisation, so there is nothing for `../`, `C:\`, `\\server`, device
+//! names (`CON`, `NUL`), trailing dots or spaces, alternate data streams
+//! (`a:b`), Unicode look-alikes or case tricks to exploit: anything that is
+//! not spelled exactly as below is refused before its data is read.
+
+/// What a package entry holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PartKind {
+    /// `manifest.json` (required).
+    Manifest,
+    /// `document.json`: the Canonical AST (required).
+    Document,
+    /// `theme.json`.
+    Theme,
+    /// `data_queries.json`.
+    DataQueries,
+    /// `bibliography.bib`.
+    Bibliography,
+    /// `model.xlsx`: the IronCalc spreadsheet model.
+    Model,
+    /// `assets/<blake3>.<svg|png|jpg>`: content-addressed images.
+    Asset,
+    /// `snapshots/<name>.parquet`: embedded data snapshots.
+    Snapshot,
+}
+
+impl PartKind {
+    /// Whether the part is stored compressed. Already-compressed formats
+    /// are stored as-is.
+    #[must_use]
+    pub fn deflate(self, name: &str) -> bool {
+        match self {
+            Self::Model | Self::Snapshot => false,
+            Self::Asset => name.ends_with(".svg"),
+            _ => true,
+        }
+    }
+
+    /// Whether the part is JSON that must at least be well-formed.
+    #[must_use]
+    pub fn is_json(self) -> bool {
+        matches!(
+            self,
+            Self::Manifest | Self::Document | Self::Theme | Self::DataQueries
+        )
+    }
+}
+
+/// Longest snapshot name (without `snapshots/` and `.parquet`).
+pub const MAX_SNAPSHOT_NAME: usize = 64;
+
+/// Classifies an entry name, or `None` if it is not allowed.
+#[must_use]
+pub fn classify(name: &str) -> Option<PartKind> {
+    match name {
+        "manifest.json" => return Some(PartKind::Manifest),
+        "document.json" => return Some(PartKind::Document),
+        "theme.json" => return Some(PartKind::Theme),
+        "data_queries.json" => return Some(PartKind::DataQueries),
+        "bibliography.bib" => return Some(PartKind::Bibliography),
+        "model.xlsx" => return Some(PartKind::Model),
+        _ => {}
+    }
+    if let Some(rest) = name.strip_prefix("assets/") {
+        let (hash, ext) = rest.split_once('.')?;
+        let ok = hash.len() == 64
+            && hash
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && matches!(ext, "svg" | "png" | "jpg");
+        return ok.then_some(PartKind::Asset);
+    }
+    if let Some(rest) = name.strip_prefix("snapshots/") {
+        let stem = rest.strip_suffix(".parquet")?;
+        let ok = !stem.is_empty()
+            && stem.len() <= MAX_SNAPSHOT_NAME
+            && stem
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
+        return ok.then_some(PartKind::Snapshot);
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn only_exact_names_pass() {
+        let hash = "a".repeat(64);
+        for good in [
+            "manifest.json".to_owned(),
+            "document.json".to_owned(),
+            "model.xlsx".to_owned(),
+            format!("assets/{hash}.png"),
+            "snapshots/q1_2026-alm.parquet".to_owned(),
+        ] {
+            assert!(classify(&good).is_some(), "{good}");
+        }
+        for bad in [
+            "../manifest.json".to_owned(),
+            "/manifest.json".to_owned(),
+            "./manifest.json".to_owned(),
+            "Manifest.json".to_owned(),
+            "MANIFEST.JSON".to_owned(),
+            "manifest.json ".to_owned(),
+            "manifest.json.".to_owned(),
+            "manifest.json:evil".to_owned(),
+            "manifest.json\0.png".to_owned(),
+            "assets/../manifest.json".to_owned(),
+            "assets\\x.png".to_owned(),
+            "assets//x.png".to_owned(),
+            format!("assets/{hash}.exe"),
+            format!("assets/{hash}.PNG"),
+            format!("assets/{}.png", "A".repeat(64)),
+            format!("assets/{hash}.png/"),
+            format!("assets/sub/{hash}.png"),
+            "assets/".to_owned(),
+            "snapshots/.parquet".to_owned(),
+            "snapshots/../x.parquet".to_owned(),
+            "snapshots/CON.parquet".to_owned(),
+            format!("snapshots/{}.parquet", "a".repeat(65)),
+            "C:\\Windows\\win.ini".to_owned(),
+            "\\\\server\\share\\x".to_owned(),
+            "CON".to_owned(),
+            "evil.exe".to_owned(),
+            "mаnifest.json".to_owned(), // Cyrillic а
+            String::new(),
+        ] {
+            assert!(classify(&bad).is_none(), "{bad:?}");
+        }
+    }
+}

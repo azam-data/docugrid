@@ -1,0 +1,33 @@
+//! DocuGrid Canonical AST (blueprint v2.2 §3, §7 `document.json`).
+//!
+//! The AST is the single source of truth for a document. The editor never
+//! edits it directly: every change is a [`Command`], applied through
+//! [`History`], which records the inverse so the change can be undone and
+//! redone. Raw Typst markup, raw SQL and raw HTML never appear in it; text is
+//! text, formatting is a closed set of marks, and every reference (links,
+//! data pills, assets, cross-references) is validated.
+//!
+//! * [`Document::from_json`] parses with `deny_unknown_fields` and then runs
+//!   [`Document::validate`]: limits, ID uniqueness, colours as `#RRGGBB`,
+//!   links restricted to `https:`, `mailto:` and `#block`, font names from a
+//!   safe character set, and so on.
+//! * [`Command`] is the only way to change a document. Each command checks
+//!   its input and returns its exact inverse.
+//! * [`History`] applies [`Transaction`]s atomically (all commands or none),
+//!   with undo, redo, a depth limit and typing coalescing.
+
+mod command;
+mod error;
+mod history;
+mod model;
+mod validate;
+
+pub use command::Command;
+pub use error::AstError;
+pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
+pub use model::{
+    Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Color, Comment, CommentId, Crop,
+    Direction, Document, Inline, Lang, Link, ListItem, Marks, ParagraphStyle, SCHEMA_VERSION,
+    Section, SectionId, TableLayout,
+};
+pub use validate::Limits;

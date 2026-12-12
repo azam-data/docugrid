@@ -9,3 +9,4 @@ Blueprint v2.2*. Work lands phase by phase (Phase 0 to Phase 6), one pull reques
 phase; see the repository milestones.
 
 Phase 0 notes, version checks and the Windows test checklist: [docs/phase-0.md](docs/phase-0.md).
+Phase 1 (vault, encryption, document model) notes, file format and Windows checklist: [docs/phase-1.md](docs/phase-1.md).

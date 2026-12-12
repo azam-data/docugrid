@@ -1,0 +1,205 @@
+//! Undo/redo over atomic transactions.
+
+use crate::{AstError, Command, Document};
+
+/// Default number of undo steps kept.
+pub const DEFAULT_HISTORY_LIMIT: usize = 500;
+
+/// A user-level edit: one or more commands applied all-or-nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transaction {
+    /// Shown in the UI as "Undo <label>".
+    pub label: String,
+    pub commands: Vec<Command>,
+    /// Consecutive transactions with the same key merge into one undo step
+    /// (e.g. typing in one paragraph: `"type:<block id>"`).
+    pub coalesce: Option<String>,
+}
+
+impl Transaction {
+    /// A transaction with one command.
+    #[must_use]
+    pub fn single(label: impl Into<String>, command: Command) -> Self {
+        Self {
+            label: label.into(),
+            commands: vec![command],
+            coalesce: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Entry {
+    label: String,
+    /// Commands that reverse the step, in application order.
+    inverse: Vec<Command>,
+    coalesce: Option<String>,
+}
+
+/// Undo and redo stacks for one open document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct History {
+    undo: Vec<Entry>,
+    redo: Vec<Entry>,
+    limit: usize,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self::new(DEFAULT_HISTORY_LIMIT)
+    }
+}
+
+/// Applies `commands` in order; if any fails, rolls back the ones already
+/// applied and returns the error, leaving `doc` exactly as it was.
+fn apply_atomic(doc: &mut Document, commands: Vec<Command>) -> Result<Vec<Command>, AstError> {
+    let mut undo_steps: Vec<Vec<Command>> = Vec::with_capacity(commands.len());
+    for command in commands {
+        match command.apply(doc) {
+            Ok(inverse) => undo_steps.push(inverse),
+            Err(err) => {
+                for inverse in undo_steps.into_iter().rev() {
+                    for c in inverse {
+                        // An inverse of a just-applied command cannot fail;
+                        // if it ever did, the document would be corrupt, so
+                        // stop loudly rather than continue silently.
+                        if let Err(e) = c.apply(doc) {
+                            unreachable!("rollback failed: {e}");
+                        }
+                    }
+                }
+                return Err(err);
+            }
+        }
+    }
+    Ok(undo_steps.into_iter().rev().flatten().collect())
+}
+
+impl History {
+    /// Empty history keeping at most `limit` undo steps (minimum 1).
+    #[must_use]
+    pub fn new(limit: usize) -> Self {
+        Self {
+            undo: Vec::new(),
+            redo: Vec::new(),
+            limit: limit.max(1),
+        }
+    }
+
+    /// Applies a transaction and records it for undo. Clears the redo stack.
+    ///
+    /// # Errors
+    /// The first failing command's error; the document is then unchanged.
+    pub fn apply(&mut self, doc: &mut Document, tx: Transaction) -> Result<(), AstError> {
+        let mut inverse = apply_atomic(doc, tx.commands)?;
+        self.redo.clear();
+        if let (Some(key), Some(top)) = (&tx.coalesce, self.undo.last_mut())
+            && top.coalesce.as_ref() == Some(key)
+        {
+            // Undoing the merged step: first undo this edit, then the earlier ones.
+            inverse.append(&mut top.inverse);
+            top.inverse = inverse;
+            return Ok(());
+        }
+        self.undo.push(Entry {
+            label: tx.label,
+            inverse,
+            coalesce: tx.coalesce,
+        });
+        if self.undo.len() > self.limit {
+            let excess = self.undo.len() - self.limit;
+            self.undo.drain(..excess);
+        }
+        Ok(())
+    }
+
+    /// Undoes the last step. Returns `false` if there was nothing to undo.
+    ///
+    /// # Errors
+    /// Only if the document was changed outside this history.
+    pub fn undo(&mut self, doc: &mut Document) -> Result<bool, AstError> {
+        let Some(entry) = self.undo.pop() else {
+            return Ok(false);
+        };
+        match apply_atomic(doc, entry.inverse.clone()) {
+            Ok(redo) => {
+                self.redo.push(Entry {
+                    label: entry.label,
+                    inverse: redo,
+                    coalesce: None,
+                });
+                Ok(true)
+            }
+            Err(e) => {
+                self.undo.push(entry);
+                Err(e)
+            }
+        }
+    }
+
+    /// Redoes the last undone step. Returns `false` if there was nothing to redo.
+    ///
+    /// # Errors
+    /// Only if the document was changed outside this history.
+    pub fn redo(&mut self, doc: &mut Document) -> Result<bool, AstError> {
+        let Some(entry) = self.redo.pop() else {
+            return Ok(false);
+        };
+        match apply_atomic(doc, entry.inverse.clone()) {
+            Ok(undo) => {
+                self.undo.push(Entry {
+                    label: entry.label,
+                    inverse: undo,
+                    coalesce: None,
+                });
+                Ok(true)
+            }
+            Err(e) => {
+                self.redo.push(entry);
+                Err(e)
+            }
+        }
+    }
+
+    /// Ends typing coalescing, so the next edit starts a new undo step
+    /// (call on blur, cursor jump, or after a pause).
+    pub fn seal_step(&mut self) {
+        if let Some(top) = self.undo.last_mut() {
+            top.coalesce = None;
+        }
+    }
+
+    #[must_use]
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    #[must_use]
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Label of the step `undo` would reverse.
+    #[must_use]
+    pub fn undo_label(&self) -> Option<&str> {
+        self.undo.last().map(|e| e.label.as_str())
+    }
+
+    /// Label of the step `redo` would re-apply.
+    #[must_use]
+    pub fn redo_label(&self) -> Option<&str> {
+        self.redo.last().map(|e| e.label.as_str())
+    }
+
+    /// Number of undo steps held.
+    #[must_use]
+    pub fn undo_depth(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// Forgets everything (e.g. after reverting to the saved file).
+    pub fn clear(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+    }
+}

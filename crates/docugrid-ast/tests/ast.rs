@@ -1,0 +1,621 @@
+#![allow(clippy::unwrap_used)]
+
+use docugrid_ast::{
+    AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
+    Document, History, Inline, Lang, Link, ListItem, Marks, Section, SectionId, Transaction,
+};
+use proptest::prelude::*;
+use serde_json::json;
+
+fn para(id: &str, text: &str) -> Block {
+    Block {
+        id: BlockId::new(id).unwrap(),
+        dir: Direction::Auto,
+        lang: None,
+        content: BlockContent::Paragraph {
+            style: Default::default(),
+            align: Default::default(),
+            inlines: vec![Inline::text(text)],
+        },
+    }
+}
+
+fn sample() -> Document {
+    let mut doc = Document::new("Quarterly ALM Report").unwrap();
+    let s = &mut doc.sections[0];
+    s.blocks.push(Block {
+        id: BlockId::new("h1").unwrap(),
+        dir: Direction::Auto,
+        lang: Some(Lang::En),
+        content: BlockContent::Heading {
+            level: 1,
+            inlines: vec![Inline::text("Liquidity")],
+        },
+    });
+    s.blocks.push(Block {
+        id: BlockId::new("p-bn").unwrap(),
+        dir: Direction::Ltr,
+        lang: Some(Lang::Bn),
+        content: BlockContent::Paragraph {
+            style: Default::default(),
+            align: Default::default(),
+            inlines: vec![
+                Inline::Text {
+                    text: "তারল্য অনুপাত ".into(),
+                    marks: Marks {
+                        bold: true,
+                        color: Some(Color::new("#1F4E79").unwrap()),
+                        font: Some("Noto Sans Bengali".into()),
+                        size_half_pt: Some(22),
+                        ..Marks::default()
+                    },
+                },
+                Inline::DataPill {
+                    reference: "Liquidity[LCR]".into(),
+                },
+                Inline::CrossRef {
+                    target: BlockId::new("h1").unwrap(),
+                },
+                Inline::Footnote {
+                    inlines: vec![Inline::text("Source: ALCO pack")],
+                },
+            ],
+        },
+    });
+    s.blocks.push(Block {
+        id: BlockId::new("p-ar").unwrap(),
+        dir: Direction::Rtl,
+        lang: Some(Lang::Ar),
+        content: BlockContent::Paragraph {
+            style: Default::default(),
+            align: Default::default(),
+            inlines: vec![Inline::Text {
+                text: "نسبة السيولة".into(),
+                marks: Marks {
+                    link: Some(Link::new("https://www.bb.org.bd/").unwrap()),
+                    ..Marks::default()
+                },
+            }],
+        },
+    });
+    s.blocks.push(Block {
+        id: BlockId::new("list").unwrap(),
+        dir: Direction::Auto,
+        lang: None,
+        content: BlockContent::List {
+            ordered: true,
+            items: vec![ListItem {
+                inlines: vec![Inline::text("one")],
+                children: vec![ListItem {
+                    inlines: vec![Inline::Math {
+                        latex: r"\frac{a}{b}".into(),
+                    }],
+                    children: vec![],
+                }],
+            }],
+        },
+    });
+    s.blocks.push(Block {
+        id: BlockId::new("eq").unwrap(),
+        dir: Direction::Auto,
+        lang: None,
+        content: BlockContent::Equation {
+            latex: r"\text{CAR} = \frac{T1 + T2}{RWA}".into(),
+        },
+    });
+    s.blocks.push(Block {
+        id: BlockId::new("pb").unwrap(),
+        dir: Direction::Auto,
+        lang: None,
+        content: BlockContent::PageBreak,
+    });
+    doc.comments.push(Comment {
+        id: CommentId::new("c1").unwrap(),
+        block: BlockId::new("p-bn").unwrap(),
+        author: "Human".into(),
+        text: "Check LCR figure".into(),
+        created: "2026-12-12T10:00:00+06:00".into(),
+        resolved: false,
+    });
+    doc
+}
+
+fn reparse(value: serde_json::Value) -> Result<Document, AstError> {
+    Document::from_json(&serde_json::to_vec(&value).unwrap())
+}
+
+#[test]
+fn json_round_trip_is_lossless_and_deterministic() {
+    let doc = sample();
+    doc.validate().unwrap();
+    let a = doc.to_json().unwrap();
+    let back = Document::from_json(&a).unwrap();
+    assert_eq!(back, doc);
+    assert_eq!(back.to_json().unwrap(), a);
+    // Bangla / Arabic text survives byte-for-byte.
+    let text = String::from_utf8(a).unwrap();
+    assert!(text.contains("তারল্য অনুপাত") && text.contains("نسبة السيولة"));
+}
+
+fn sample_json() -> serde_json::Value {
+    serde_json::from_slice(&sample().to_json().unwrap()).unwrap()
+}
+
+#[test]
+fn unknown_fields_are_rejected_everywhere() {
+    let mut v = sample_json();
+    v["macro"] = json!("x");
+    assert!(matches!(reparse(v), Err(AstError::Schema(_))));
+    let mut v = sample_json();
+    v["sections"][0]["blocks"][1]["content"]["onclick"] = json!("x");
+    assert!(matches!(reparse(v), Err(AstError::Schema(_))));
+    let mut v = sample_json();
+    v["sections"][0]["blocks"][1]["content"]["inlines"][0]["marks"]["style"] = json!("x");
+    assert!(matches!(reparse(v), Err(AstError::Schema(_))));
+    let mut v = sample_json();
+    v["sections"][0]["blocks"][0]["content"]["type"] = json!("raw_typst");
+    assert!(matches!(reparse(v), Err(AstError::Schema(_))));
+}
+
+#[test]
+fn hostile_links_are_refused() {
+    for bad in [
+        "javascript:alert(1)",
+        "file:///C:/Windows/System32/calc.exe",
+        "ms-msdt:/id PCWDiagnostic",
+        "http://example.com",
+        "HTTPS://example.com",
+        "https://bank.example@evil.example/",
+        "https://",
+        "https://exa mple.com",
+        "\\\\server\\share\\x.dgd",
+        "https://exаmple.com", // Cyrillic а
+        "#",
+        "#../etc",
+        "mailto:",
+        "data:text/html,<script>",
+    ] {
+        assert!(Link::new(bad).is_err(), "accepted {bad}");
+        let mut v = sample_json();
+        v["sections"][0]["blocks"][2]["content"]["inlines"][0]["marks"]["link"] = json!(bad);
+        assert!(reparse(v).is_err(), "document accepted {bad}");
+    }
+    for good in [
+        "https://www.bb.org.bd/en/index.php/publication",
+        "https://example.com:8443/a?b=c#d",
+        "https://medium.com/@user/post",
+        "mailto:alm@example.com",
+        "#h1",
+    ] {
+        Link::new(good).unwrap();
+    }
+}
+
+#[test]
+fn colours_fonts_and_references_are_strict() {
+    for bad in [
+        "red",
+        "#FFF",
+        "#GGGGGG",
+        "#1234567",
+        "rgb(1,2,3)",
+        "url(https://x)",
+    ] {
+        assert!(Color::new(bad).is_err(), "{bad}");
+    }
+    let cases = [
+        (
+            "font",
+            json!("Aptos; background:url(https://t.example/p.gif)"),
+        ),
+        ("font", json!("Aptos\"")),
+        ("font", json!("x{}")),
+        ("size_half_pt", json!(0)),
+        ("size_half_pt", json!(5000)),
+    ];
+    for (field, value) in cases {
+        let mut v = sample_json();
+        v["sections"][0]["blocks"][1]["content"]["inlines"][0]["marks"][field] = value.clone();
+        assert!(reparse(v).is_err(), "{field}={value}");
+    }
+    let mut v = sample_json();
+    v["sections"][0]["blocks"][1]["content"]["inlines"][1]["reference"] =
+        json!("=WEBSERVICE(\"https://x\")");
+    assert!(reparse(v).is_err());
+}
+
+#[test]
+fn structural_rules_are_enforced() {
+    // Heading level
+    let mut v = sample_json();
+    v["sections"][0]["blocks"][0]["content"]["level"] = json!(4);
+    assert!(matches!(reparse(v), Err(AstError::Invalid { .. })));
+    // Nested footnote
+    let mut v = sample_json();
+    v["sections"][0]["blocks"][1]["content"]["inlines"][3]["inlines"] =
+        json!([{"type": "footnote", "inlines": [{"type": "text", "text": "x"}]}]);
+    assert!(matches!(reparse(v), Err(AstError::Invalid { .. })));
+    // Control characters (NUL, ESC, CR) in text
+    for bad in ["a\u{0}b", "a\u{1b}[31mb", "a\rb"] {
+        let mut v = sample_json();
+        v["sections"][0]["blocks"][0]["content"]["inlines"][0]["text"] = json!(bad);
+        assert!(reparse(v).is_err());
+    }
+    // Bidi and zero-width joiner characters are legitimate in Bangla/Arabic.
+    let mut v = sample_json();
+    v["sections"][0]["blocks"][0]["content"]["inlines"][0]["text"] =
+        json!("ক্\u{200D}ষ \u{200F}مثال");
+    reparse(v).unwrap();
+    // Duplicate block id
+    let mut v = sample_json();
+    v["sections"][0]["blocks"][1]["id"] = json!("h1");
+    assert!(matches!(reparse(v), Err(AstError::DuplicateId(_))));
+    // Comment on a missing block
+    let mut v = sample_json();
+    v["comments"][0]["block"] = json!("nope");
+    assert!(matches!(reparse(v), Err(AstError::UnknownBlock(_))));
+    // Unsupported schema version, no sections
+    let mut v = sample_json();
+    v["schema_version"] = json!(2);
+    assert!(reparse(v).is_err());
+    let mut v = sample_json();
+    v["sections"] = json!([]);
+    assert!(matches!(reparse(v), Err(AstError::LastSection)));
+    // Bad ids
+    let mut v = sample_json();
+    v["sections"][0]["blocks"][0]["id"] = json!("../../x");
+    assert!(reparse(v).is_err());
+}
+
+#[test]
+fn deep_lists_and_deep_json_are_refused() {
+    let mut item = json!({"inlines": [{"type": "text", "text": "x"}]});
+    for _ in 0..12 {
+        item = json!({"inlines": [{"type": "text", "text": "x"}], "children": [item]});
+    }
+    let mut v = sample_json();
+    v["sections"][0]["blocks"][3]["content"]["items"] = json!([item]);
+    assert!(matches!(reparse(v), Err(AstError::Limit(_))));
+    // serde_json's recursion limit stops stack exhaustion from deep nesting.
+    let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
+    assert!(matches!(
+        Document::from_json(deep.as_bytes()),
+        Err(AstError::Schema(_))
+    ));
+}
+
+#[test]
+fn broken_cross_references_are_reported() {
+    let mut doc = sample();
+    assert!(doc.broken_references().is_empty());
+    let mut h = History::default();
+    h.apply(
+        &mut doc,
+        Transaction::single(
+            "delete heading",
+            Command::RemoveBlock {
+                block: BlockId::new("h1").unwrap(),
+            },
+        ),
+    )
+    .unwrap();
+    assert_eq!(doc.broken_references(), vec![BlockId::new("h1").unwrap()]);
+    h.undo(&mut doc).unwrap();
+    assert!(doc.broken_references().is_empty());
+}
+
+#[test]
+fn removing_a_block_takes_its_comments_and_undo_restores_them_in_order() {
+    let mut doc = sample();
+    for (i, block) in ["h1", "p-bn", "p-ar"].iter().enumerate() {
+        doc.comments.push(Comment {
+            id: CommentId::new(format!("x{i}")).unwrap(),
+            block: BlockId::new(*block).unwrap(),
+            author: "A".into(),
+            text: "t".into(),
+            created: "2026-12-12T00:00:00Z".into(),
+            resolved: false,
+        });
+    }
+    let before = doc.clone();
+    let mut h = History::default();
+    h.apply(
+        &mut doc,
+        Transaction::single(
+            "delete",
+            Command::RemoveBlock {
+                block: BlockId::new("p-bn").unwrap(),
+            },
+        ),
+    )
+    .unwrap();
+    assert!(doc.comments.iter().all(|c| c.block.as_str() != "p-bn"));
+    doc.validate().unwrap();
+    h.undo(&mut doc).unwrap();
+    assert_eq!(doc, before);
+    h.redo(&mut doc).unwrap();
+    h.undo(&mut doc).unwrap();
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn transactions_are_atomic() {
+    let mut doc = sample();
+    let before = doc.clone();
+    let mut h = History::default();
+    let section = doc.sections[0].id.clone();
+    let err = h
+        .apply(
+            &mut doc,
+            Transaction {
+                label: "paste".into(),
+                commands: vec![
+                    Command::InsertBlock {
+                        section: section.clone(),
+                        index: 0,
+                        block: para("new1", "a"),
+                    },
+                    Command::SetTitle {
+                        title: "Changed".into(),
+                    },
+                    Command::InsertBlock {
+                        section,
+                        index: 0,
+                        block: para("h1", "duplicate id"),
+                    },
+                ],
+                coalesce: None,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(err, AstError::DuplicateId("h1".into()));
+    assert_eq!(doc, before, "failed transaction must leave no trace");
+    assert!(!h.can_undo());
+}
+
+#[test]
+fn undo_redo_limit_and_coalescing() {
+    let mut doc = sample();
+    let original = doc.clone();
+    let mut h = History::new(3);
+    for i in 0..5 {
+        h.apply(
+            &mut doc,
+            Transaction::single(
+                format!("title {i}"),
+                Command::SetTitle {
+                    title: format!("T{i}"),
+                },
+            ),
+        )
+        .unwrap();
+    }
+    assert_eq!(h.undo_depth(), 3);
+    while h.undo(&mut doc).unwrap() {}
+    assert_eq!(doc.title, "T1", "only the last 3 steps are kept");
+    assert_eq!(h.redo_label(), Some("title 2"));
+    while h.redo(&mut doc).unwrap() {}
+    assert_eq!(doc.title, "T4");
+
+    // Typing coalesces into one step until sealed.
+    let mut doc = original.clone();
+    let mut h = History::default();
+    for text in ["L", "Li", "Liq"] {
+        let mut b = doc.block(&BlockId::new("h1").unwrap()).unwrap().clone();
+        b.content = BlockContent::Heading {
+            level: 1,
+            inlines: vec![Inline::text(text)],
+        };
+        h.apply(
+            &mut doc,
+            Transaction {
+                label: "typing".into(),
+                commands: vec![Command::ReplaceBlock { block: b }],
+                coalesce: Some("type:h1".into()),
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(h.undo_depth(), 1);
+    h.seal_step();
+    h.apply(
+        &mut doc,
+        Transaction::single("rename", Command::SetTitle { title: "X".into() }),
+    )
+    .unwrap();
+    assert_eq!(h.undo_depth(), 2);
+    h.undo(&mut doc).unwrap();
+    h.undo(&mut doc).unwrap();
+    assert_eq!(doc, original);
+    // A new edit clears redo.
+    h.apply(
+        &mut doc,
+        Transaction::single("t", Command::SetTitle { title: "Y".into() }),
+    )
+    .unwrap();
+    assert!(!h.can_redo());
+}
+
+#[test]
+fn last_section_cannot_be_removed() {
+    let mut doc = sample();
+    let id = doc.sections[0].id.clone();
+    assert_eq!(
+        Command::RemoveSection { section: id }
+            .apply(&mut doc)
+            .unwrap_err(),
+        AstError::LastSection
+    );
+}
+
+#[test]
+fn commands_are_strict_json_too() {
+    let c: Command = serde_json::from_value(json!({"op": "set_title", "title": "x"})).unwrap();
+    assert_eq!(c, Command::SetTitle { title: "x".into() });
+    assert!(
+        serde_json::from_value::<Command>(json!({"op": "set_title", "title": "x", "sql": "DROP"}))
+            .is_err()
+    );
+    assert!(serde_json::from_value::<Command>(json!({"op": "exec", "cmd": "calc.exe"})).is_err());
+}
+
+// ---------------------------------------------------------------------------
+// Property test: any sequence of edits can be fully undone and redone.
+
+#[derive(Debug, Clone)]
+struct Op {
+    kind: u8,
+    a: u16,
+    b: u16,
+    text: String,
+}
+
+fn op() -> impl Strategy<Value = Op> {
+    (0u8..12, any::<u16>(), any::<u16>(), "[a-zA-Z অআক ال]{1,12}")
+        .prop_map(|(kind, a, b, text)| Op { kind, a, b, text })
+}
+
+fn pick<T>(v: &[T], n: u16) -> Option<&T> {
+    if v.is_empty() {
+        None
+    } else {
+        Some(&v[usize::from(n) % v.len()])
+    }
+}
+
+fn all_blocks(doc: &Document) -> Vec<BlockId> {
+    doc.sections
+        .iter()
+        .flat_map(|s| s.blocks.iter().map(|b| b.id.clone()))
+        .collect()
+}
+
+/// Turns a random op into a command against the current document. Some are
+/// deliberately invalid (duplicate IDs, bad positions) to exercise rollback.
+fn to_command(doc: &Document, op: &Op, n: usize) -> Command {
+    let sections: Vec<SectionId> = doc.sections.iter().map(|s| s.id.clone()).collect();
+    let blocks = all_blocks(doc);
+    let sec = pick(&sections, op.a).unwrap().clone();
+    let si = doc.section_index(&sec).unwrap();
+    let pos = usize::from(op.b) % (doc.sections[si].blocks.len() + 2); // may be out of range
+    match op.kind {
+        0 | 1 => Command::InsertBlock {
+            section: sec,
+            index: pos,
+            block: para(&format!("n{n}"), &op.text),
+        },
+        2 => match pick(&blocks, op.b) {
+            Some(b) => Command::RemoveBlock { block: b.clone() },
+            None => Command::SetTitle {
+                title: op.text.clone(),
+            },
+        },
+        3 => match pick(&blocks, op.b) {
+            Some(b) => Command::ReplaceBlock {
+                block: Block {
+                    lang: Some(Lang::Bn),
+                    dir: Direction::Ltr,
+                    ..para(b.as_str(), &op.text)
+                },
+            },
+            None => Command::SetTitle {
+                title: op.text.clone(),
+            },
+        },
+        4 => match pick(&blocks, op.b) {
+            Some(b) => Command::MoveBlock {
+                block: b.clone(),
+                section: sec,
+                index: usize::from(op.a) % 4,
+            },
+            None => Command::SetTitle {
+                title: op.text.clone(),
+            },
+        },
+        5 => Command::InsertSection {
+            index: usize::from(op.b) % (sections.len() + 1),
+            section: Section {
+                id: SectionId::new(format!("s{n}")).unwrap(),
+                master_page: "Wide Landscape".into(),
+                title: Some(op.text.clone()),
+                blocks: vec![para(&format!("sb{n}"), "x")],
+            },
+        },
+        6 => Command::RemoveSection { section: sec },
+        7 => Command::MoveSection {
+            section: sec,
+            index: usize::from(op.b) % (sections.len() + 1),
+        },
+        8 => Command::UpdateSection {
+            section: sec,
+            master_page: "Cover".into(),
+            title: if op.b.is_multiple_of(2) {
+                None
+            } else {
+                Some(op.text.clone())
+            },
+        },
+        9 => match pick(&blocks, op.b) {
+            Some(b) => Command::AddComment {
+                comment: Comment {
+                    id: CommentId::new(format!("c{n}")).unwrap(),
+                    block: b.clone(),
+                    author: "Human".into(),
+                    text: op.text.clone(),
+                    created: "2026-12-12T00:00:00Z".into(),
+                    resolved: op.a.is_multiple_of(2),
+                },
+                index: None,
+            },
+            None => Command::SetTitle {
+                title: op.text.clone(),
+            },
+        },
+        10 => match pick(&doc.comments, op.b) {
+            Some(c) => Command::RemoveComment {
+                comment: c.id.clone(),
+            },
+            None => Command::SetTitle {
+                title: op.text.clone(),
+            },
+        },
+        _ => Command::InsertBlock {
+            section: sec,
+            index: 0,
+            // Duplicate ID when the doc has blocks: must fail cleanly.
+            block: para(pick(&blocks, op.b).map_or("fresh", BlockId::as_str), "dup"),
+        },
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    #[test]
+    fn any_edit_sequence_undoes_and_redoes_exactly(ops in prop::collection::vec(op(), 1..40)) {
+        let mut doc = sample();
+        let original = doc.clone();
+        let mut h = History::new(1000);
+        let mut states = vec![doc.clone()];
+        for (n, op) in ops.iter().enumerate() {
+            let cmd = to_command(&doc, op, n);
+            let before = doc.clone();
+            match h.apply(&mut doc, Transaction::single("op", cmd)) {
+                Ok(()) => states.push(doc.clone()),
+                Err(_) => prop_assert_eq!(&doc, &before, "failed command changed the document"),
+            }
+            prop_assert!(doc.validate().is_ok(), "edit produced an invalid document");
+        }
+        let finished = doc.clone();
+        for expected in states.iter().rev().skip(1) {
+            prop_assert!(h.undo(&mut doc).unwrap());
+            prop_assert_eq!(&doc, expected);
+        }
+        prop_assert!(!h.undo(&mut doc).unwrap());
+        prop_assert_eq!(&doc, &original);
+        while h.redo(&mut doc).unwrap() {}
+        prop_assert_eq!(&doc, &finished);
+        // And it still serialises and re-parses identically.
+        prop_assert_eq!(Document::from_json(&doc.to_json().unwrap()).unwrap(), doc);
+    }
+}

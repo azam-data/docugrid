@@ -1,0 +1,387 @@
+//! Whole-document validation. Everything a hostile `document.json` could use
+//! to exhaust memory, smuggle markup or break later stages is checked here.
+
+use std::collections::HashSet;
+
+use crate::AstError;
+use crate::model::{
+    Block, BlockContent, Comment, Document, Inline, ListItem, SCHEMA_VERSION, Section,
+};
+
+/// Size and count limits for one document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    pub max_sections: usize,
+    pub max_blocks: usize,
+    pub max_inlines_per_block: usize,
+    pub max_text_bytes: usize,
+    pub max_total_text_bytes: usize,
+    pub max_list_depth: usize,
+    pub max_comments: usize,
+    pub max_short_text_bytes: usize,
+    pub max_latex_bytes: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_sections: 10_000,
+            max_blocks: 200_000,
+            max_inlines_per_block: 100_000,
+            max_text_bytes: 1024 * 1024,
+            max_total_text_bytes: 256 * 1024 * 1024,
+            max_list_depth: 8,
+            max_comments: 100_000,
+            max_short_text_bytes: 4096,
+            max_latex_bytes: 16 * 1024,
+        }
+    }
+}
+
+struct Ctx<'a> {
+    limits: &'a Limits,
+    total_text: usize,
+}
+
+fn invalid(at: impl Into<String>, reason: &'static str) -> AstError {
+    AstError::Invalid {
+        at: at.into(),
+        reason,
+    }
+}
+
+/// Body text: any Unicode except NUL and control characters other than tab
+/// (line breaks are `Inline::LineBreak`).
+fn check_text(ctx: &mut Ctx<'_>, at: &str, s: &str, max: usize) -> Result<(), AstError> {
+    if s.len() > max {
+        return Err(AstError::Limit("text too long"));
+    }
+    if s.chars().any(|c| c.is_control() && c != '\t') {
+        return Err(invalid(at, "control characters are not allowed in text"));
+    }
+    ctx.total_text = ctx.total_text.saturating_add(s.len());
+    if ctx.total_text > ctx.limits.max_total_text_bytes {
+        return Err(AstError::Limit("total text too large"));
+    }
+    Ok(())
+}
+
+/// Short labels (title, master page, author, alt text, table/chart names).
+fn check_short(ctx: &mut Ctx<'_>, at: &str, s: &str, allow_empty: bool) -> Result<(), AstError> {
+    if !allow_empty && s.trim().is_empty() {
+        return Err(invalid(at, "must not be empty"));
+    }
+    check_text(ctx, at, s, ctx.limits.max_short_text_bytes)
+}
+
+/// LaTeX source: newlines allowed, other control characters not.
+fn check_latex(ctx: &mut Ctx<'_>, at: &str, s: &str) -> Result<(), AstError> {
+    if s.len() > ctx.limits.max_latex_bytes {
+        return Err(AstError::Limit("equation too long"));
+    }
+    if s.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+        return Err(invalid(
+            at,
+            "control characters are not allowed in equations",
+        ));
+    }
+    ctx.total_text = ctx.total_text.saturating_add(s.len());
+    Ok(())
+}
+
+/// Font names reach CSS (WebView2) and Typst: letters, digits, space, `-`,
+/// `_`, `.` only. No quotes, semicolons, braces or `url(`.
+pub(crate) fn is_font_name(s: &str) -> bool {
+    (1..=128).contains(&s.len())
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+}
+
+/// Data pill references: `Table[Column]`, `Sheet!C2`, `Table[Column][3]`.
+pub(crate) fn is_data_reference(s: &str) -> bool {
+    (1..=256).contains(&s.len())
+        && s.chars().all(|c| {
+            c.is_alphanumeric() || matches!(c, '_' | '[' | ']' | '!' | ':' | '$' | '.' | ' ' | '-')
+        })
+}
+
+/// Table and chart names (resolved later against `model.xlsx` / chart specs).
+pub(crate) fn is_object_name(s: &str) -> bool {
+    (1..=128).contains(&s.len())
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ' ' | '.'))
+}
+
+fn check_inlines(
+    ctx: &mut Ctx<'_>,
+    at: &str,
+    inlines: &[Inline],
+    in_footnote: bool,
+    count: &mut usize,
+) -> Result<(), AstError> {
+    for (i, inline) in inlines.iter().enumerate() {
+        *count += 1;
+        if *count > ctx.limits.max_inlines_per_block {
+            return Err(AstError::Limit("too many inline elements in one block"));
+        }
+        let at = format!("{at}[{i}]");
+        match inline {
+            Inline::Text { text, marks } => {
+                if text.is_empty() {
+                    return Err(invalid(at, "empty text run"));
+                }
+                check_text(ctx, &at, text, ctx.limits.max_text_bytes)?;
+                if let Some(font) = &marks.font
+                    && !is_font_name(font)
+                {
+                    return Err(invalid(
+                        format!("{at}.marks.font"),
+                        "font name has disallowed characters",
+                    ));
+                }
+                if let Some(size) = marks.size_half_pt
+                    && !(2..=1638).contains(&size)
+                {
+                    return Err(invalid(
+                        format!("{at}.marks.size_half_pt"),
+                        "font size out of range",
+                    ));
+                }
+            }
+            Inline::DataPill { reference } => {
+                if !is_data_reference(reference) {
+                    return Err(invalid(at, "data reference has disallowed characters"));
+                }
+            }
+            Inline::Math { latex } => check_latex(ctx, &at, latex)?,
+            Inline::CrossRef { .. } | Inline::LineBreak => {}
+            Inline::Footnote { inlines } => {
+                if in_footnote {
+                    return Err(invalid(at, "footnotes cannot be nested"));
+                }
+                check_inlines(ctx, &format!("{at}.inlines"), inlines, true, count)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_items(
+    ctx: &mut Ctx<'_>,
+    at: &str,
+    items: &[ListItem],
+    depth: usize,
+    count: &mut usize,
+) -> Result<(), AstError> {
+    if depth > ctx.limits.max_list_depth {
+        return Err(AstError::Limit("list nested too deeply"));
+    }
+    for (i, item) in items.iter().enumerate() {
+        let at = format!("{at}[{i}]");
+        check_inlines(ctx, &format!("{at}.inlines"), &item.inlines, false, count)?;
+        check_items(
+            ctx,
+            &format!("{at}.children"),
+            &item.children,
+            depth + 1,
+            count,
+        )?;
+    }
+    Ok(())
+}
+
+fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstError> {
+    let mut count = 0usize;
+    match &block.content {
+        BlockContent::Paragraph { inlines, .. } => {
+            check_inlines(ctx, &format!("{at}.inlines"), inlines, false, &mut count)?;
+        }
+        BlockContent::Heading { level, inlines } => {
+            if !(1..=3).contains(level) {
+                return Err(invalid(format!("{at}.level"), "heading level must be 1-3"));
+            }
+            check_inlines(ctx, &format!("{at}.inlines"), inlines, false, &mut count)?;
+        }
+        BlockContent::List { items, .. } => {
+            if items.is_empty() {
+                return Err(invalid(
+                    format!("{at}.items"),
+                    "a list needs at least one item",
+                ));
+            }
+            check_items(ctx, &format!("{at}.items"), items, 1, &mut count)?;
+        }
+        BlockContent::Table { table, caption, .. } => {
+            if !is_object_name(table) {
+                return Err(invalid(
+                    format!("{at}.table"),
+                    "table name has disallowed characters",
+                ));
+            }
+            check_inlines(ctx, &format!("{at}.caption"), caption, false, &mut count)?;
+        }
+        BlockContent::Chart { chart, caption, .. } => {
+            if !is_object_name(chart) {
+                return Err(invalid(
+                    format!("{at}.chart"),
+                    "chart name has disallowed characters",
+                ));
+            }
+            check_inlines(ctx, &format!("{at}.caption"), caption, false, &mut count)?;
+        }
+        BlockContent::Equation { latex } => check_latex(ctx, &format!("{at}.latex"), latex)?,
+        BlockContent::Image {
+            alt, crop, caption, ..
+        } => {
+            check_short(ctx, &format!("{at}.alt"), alt, true)?;
+            if let Some(c) = crop
+                && (u32::from(c.left) + u32::from(c.right) >= 1000
+                    || u32::from(c.top) + u32::from(c.bottom) >= 1000)
+            {
+                return Err(invalid(
+                    format!("{at}.crop"),
+                    "crop removes the whole image",
+                ));
+            }
+            check_inlines(ctx, &format!("{at}.caption"), caption, false, &mut count)?;
+        }
+        BlockContent::PageBreak => {}
+    }
+    Ok(())
+}
+
+fn check_section_fields(ctx: &mut Ctx<'_>, at: &str, s: &Section) -> Result<(), AstError> {
+    if !is_object_name(&s.master_page) {
+        return Err(invalid(
+            format!("{at}.master_page"),
+            "master page name has disallowed characters",
+        ));
+    }
+    if let Some(t) = &s.title {
+        check_short(ctx, &format!("{at}.title"), t, false)?;
+    }
+    Ok(())
+}
+
+fn check_comment(ctx: &mut Ctx<'_>, at: &str, c: &Comment) -> Result<(), AstError> {
+    check_short(ctx, &format!("{at}.author"), &c.author, false)?;
+    check_text(ctx, &format!("{at}.text"), &c.text, 64 * 1024)?;
+    if c.created.len() > 64 || !c.created.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(invalid(
+            format!("{at}.created"),
+            "timestamp is not plain ASCII",
+        ));
+    }
+    Ok(())
+}
+
+impl Document {
+    /// Validates the whole document with default [`Limits`].
+    ///
+    /// # Errors
+    /// The first problem found.
+    pub fn validate(&self) -> Result<(), AstError> {
+        self.validate_with(&Limits::default())
+    }
+
+    /// Validates with explicit limits.
+    ///
+    /// # Errors
+    /// The first problem found.
+    pub fn validate_with(&self, limits: &Limits) -> Result<(), AstError> {
+        let mut ctx = Ctx {
+            limits,
+            total_text: 0,
+        };
+        if self.schema_version != SCHEMA_VERSION {
+            return Err(invalid("schema_version", "unsupported schema version"));
+        }
+        check_short(&mut ctx, "title", &self.title, true)?;
+        if self.sections.is_empty() {
+            return Err(AstError::LastSection);
+        }
+        if self.sections.len() > limits.max_sections {
+            return Err(AstError::Limit("too many sections"));
+        }
+        if self.block_count() > limits.max_blocks {
+            return Err(AstError::Limit("too many blocks"));
+        }
+        if self.comments.len() > limits.max_comments {
+            return Err(AstError::Limit("too many comments"));
+        }
+        let mut section_ids = HashSet::new();
+        let mut block_ids = HashSet::new();
+        for (si, s) in self.sections.iter().enumerate() {
+            let at = format!("sections[{si}]");
+            if !section_ids.insert(s.id.as_str()) {
+                return Err(AstError::DuplicateId(s.id.to_string()));
+            }
+            check_section_fields(&mut ctx, &at, s)?;
+            for (bi, b) in s.blocks.iter().enumerate() {
+                if !block_ids.insert(b.id.as_str()) {
+                    return Err(AstError::DuplicateId(b.id.to_string()));
+                }
+                check_block(&mut ctx, &format!("{at}.blocks[{bi}]"), b)?;
+            }
+        }
+        let mut comment_ids = HashSet::new();
+        for (ci, c) in self.comments.iter().enumerate() {
+            if !comment_ids.insert(c.id.as_str()) {
+                return Err(AstError::DuplicateId(c.id.to_string()));
+            }
+            if !block_ids.contains(c.block.as_str()) {
+                return Err(AstError::UnknownBlock(c.block.to_string()));
+            }
+            check_comment(&mut ctx, &format!("comments[{ci}]"), c)?;
+        }
+        Ok(())
+    }
+}
+
+/// Validates one block on its own (used by commands before inserting).
+pub(crate) fn validate_block(block: &Block, at: &str) -> Result<(), AstError> {
+    let limits = Limits::default();
+    let mut ctx = Ctx {
+        limits: &limits,
+        total_text: 0,
+    };
+    check_block(&mut ctx, at, block)
+}
+
+/// Validates a section's own fields and blocks (not cross-document IDs).
+pub(crate) fn validate_section(section: &Section, at: &str) -> Result<(), AstError> {
+    let limits = Limits::default();
+    let mut ctx = Ctx {
+        limits: &limits,
+        total_text: 0,
+    };
+    check_section_fields(&mut ctx, at, section)?;
+    let mut ids = HashSet::new();
+    for (bi, b) in section.blocks.iter().enumerate() {
+        if !ids.insert(b.id.as_str()) {
+            return Err(AstError::DuplicateId(b.id.to_string()));
+        }
+        check_block(&mut ctx, &format!("{at}.blocks[{bi}]"), b)?;
+    }
+    Ok(())
+}
+
+/// Validates a comment's own fields.
+pub(crate) fn validate_comment(comment: &Comment, at: &str) -> Result<(), AstError> {
+    let limits = Limits::default();
+    let mut ctx = Ctx {
+        limits: &limits,
+        total_text: 0,
+    };
+    check_comment(&mut ctx, at, comment)
+}
+
+/// Validates the title.
+pub(crate) fn validate_title(title: &str) -> Result<(), AstError> {
+    let limits = Limits::default();
+    let mut ctx = Ctx {
+        limits: &limits,
+        total_text: 0,
+    };
+    check_short(&mut ctx, "title", title, true)
+}
