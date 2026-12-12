@@ -117,3 +117,7 @@ panic = "abort"
 # Typst 0.15.1 duplicates Bangla/Arabic characters in PDF text (see
 # vendor/typst-layout/DOCUGRID-PATCH.md). Remove once fixed upstream.
 typst-layout = { path = "vendor/typst-layout" }
+# krilla 0.8.2 (Typst's PDF writer) maps each glyph to the first text it was
+# drawn for, so viewers that ignore /ActualText (Firefox) copy Bangla with
+# repeated letters and Arabic with wrong ones (vendor/krilla/DOCUGRID-PATCH.md).
+krilla = { path = "vendor/krilla" }

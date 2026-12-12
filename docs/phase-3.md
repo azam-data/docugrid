@@ -33,6 +33,19 @@ spellcheck underlines arrive with Phase 4 and call the code below.
 
 ## Decisions and honest notes
 
+- **Copied Bangla and Arabic text comes out once, in every viewer.** The PDF
+  writer (krilla 0.8.2, under Typst) gave each glyph the text of the first
+  cluster it was drawn for, so viewers that ignore `/ActualText`, Firefox
+  among them, copied Bangla with repeated letters and Arabic with wrong ones.
+  `vendor/krilla` maps every glyph occurrence to just its own share of the
+  text (see `vendor/krilla/DOCUGRID-PATCH.md`), and a test reads the text
+  back the way Firefox does. Known limit: in Firefox a few Bangla conjuncts
+  drawn as one glyph (such as স্থ) can be followed by an extra space inside
+  the word; the letters are exact. Edge, Chrome and Acrobat copy exactly.
+- **Long tables flow across pages.** Table figures may break, so a wide table
+  continues on the next landscape page under its repeated header. Before,
+  the last rows of a long table were drawn on top of each other.
+
 - **Chart and SVG text is drawn as outlines.** Typst places SVG text through
   the PDF writer's SVG converter, which cannot say which characters a shaped
   Bangla or Arabic glyph stands for, and PDF/A + PDF/UA then refuse the file.
@@ -117,9 +130,13 @@ warn.
    on Windows). It should be over 200 pages and under 5 MB. Check that the
    Bangla and Arabic paragraphs look right (joined letters, Arabic right to
    left), that chart labels in Bangla and Arabic are readable, and that the
-   wide monthly tables are on landscape pages.
+   wide monthly tables are on landscape pages. Each wide table runs over two
+   landscape pages with the header row repeated, and no rows overlap at the
+   foot of a page.
 2. **Copy text:** select a Bangla paragraph and an Arabic paragraph, copy and
-   paste them into Notepad. The letters should come out once each, in order.
+   paste them into Notepad. Do it once from Firefox and once from Edge. The
+   letters should come out once each, in order. Firefox may put a space
+   after a few joined Bangla letters inside a word.
 3. **Make it yourself:** in PowerShell in `target\release`, run
    `.\examples\phase3_gate.exe my-report.pdf`. The last line should say
    `Phase 3 exit gate: PASS`.

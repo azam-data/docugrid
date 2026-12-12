@@ -354,6 +354,11 @@ impl Ctx<'_> {
             text(&typo.figure_supplement)
         );
         p.push_str("#show figure.where(kind: table): set figure.caption(position: top)\n");
+        // A figure is one unbreakable block by default, so a table longer than
+        // a page had its last rows drawn on top of each other at the foot of
+        // every page. Let table figures break, so rows flow onto the next page
+        // under the repeated header.
+        p.push_str("#show figure.where(kind: table): set block(breakable: true)\n");
         let _ = writeln!(p, "#show link: set text(fill: {})", rgb(&typo.link_color));
         p.push_str("#set table(stroke: 0.5pt + rgb(\"#C9CED6\"), inset: 5pt)\n");
         p.push_str("#show table.cell.where(y: 0): set text(weight: \"bold\")\n\n");

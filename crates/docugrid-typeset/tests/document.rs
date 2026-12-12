@@ -335,7 +335,10 @@ fn master_pages_and_auto_landscape() {
         let h = mb[3].as_float().unwrap();
         if w > h { landscape += 1 } else { portrait += 1 }
     }
-    assert!(landscape >= 2, "landscape pages: {landscape}");
+    // The 30-row wide table does not fit one turned page, so it must flow onto
+    // a second one (a figure that cannot break drew its last rows on top of
+    // each other instead), plus the landscape annex.
+    assert!(landscape >= 3, "landscape pages: {landscape}");
     assert!(portrait >= 1);
 }
 
