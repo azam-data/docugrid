@@ -54,7 +54,9 @@ fn every_chart_kind_renders_clean_svg() {
         let out = render(&s).unwrap_or_else(|e| panic!("{kind:?}: {e}"));
         assert_clean(&out.svg);
         assert!(
-            !out.svg.replace("http://www.w3.org/2000/svg", "").contains("http"),
+            !out.svg
+                .replace("http://www.w3.org/2000/svg", "")
+                .contains("http"),
             "{kind:?} refers outside itself"
         );
         assert!(out.svg.contains("Q2"), "{kind:?} lost its labels");
@@ -79,7 +81,12 @@ fn every_chart_kind_renders_clean_svg() {
 #[test]
 fn bangla_and_arabic_labels_survive() {
     let mut s = spec(ChartKind::Bar);
-    s.categories = vec!["ঢাকা".into(), "الرياض".into(), "Dhaka".into(), "চট্টগ্রাম".into()];
+    s.categories = vec![
+        "ঢাকা".into(),
+        "الرياض".into(),
+        "Dhaka".into(),
+        "চট্টগ্রাম".into(),
+    ];
     let out = render(&s).expect("renders");
     assert!(out.svg.contains("ঢাকা") && out.svg.contains("الرياض"));
 }
@@ -136,7 +143,10 @@ fn markup_in_labels_stays_text() {
     s.title = Some(r#"</text><script>alert(1)</script><image href="https://x"/>"#.into());
     let out = render(&s).expect("renders");
     assert_clean(&out.svg);
-    assert!(out.svg.contains("&lt;script&gt;"), "title kept as escaped text");
+    assert!(
+        out.svg.contains("&lt;script&gt;"),
+        "title kept as escaped text"
+    );
 }
 
 #[test]

@@ -153,7 +153,8 @@ impl Language {
                 _ => return None,
             };
             // Arabic-Indic digits sit in the Arabic block: skip numbers.
-            if matches!(c, '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}' | '\u{09E6}'..='\u{09EF}') {
+            if matches!(c, '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}' | '\u{09E6}'..='\u{09EF}')
+            {
                 return None;
             }
             match found {
@@ -174,7 +175,10 @@ pub enum SpellError {
     Missing { lang: &'static str, path: String },
     /// A file exists but is not the pinned one.
     #[error("{file} does not match the pinned dictionary (expected SHA-256 {expected})")]
-    HashMismatch { file: String, expected: &'static str },
+    HashMismatch {
+        file: String,
+        expected: &'static str,
+    },
     /// spellbook refused the files.
     #[error("{lang} dictionary could not be loaded: {message}")]
     Parse { lang: &'static str, message: String },
@@ -394,7 +398,11 @@ fn repair_bn_aff(aff: &str) -> String {
         let line = line.trim_end().trim_end_matches('$').trim_end();
         let fields: Vec<&str> = line.split_whitespace().collect();
         let is_rule = fields.len() >= 5 && matches!(fields[0], "SFX" | "PFX");
-        if is_rule && fields[4].starts_with('^') && fields[4].contains(']') && !fields[4].contains('[') {
+        if is_rule
+            && fields[4].starts_with('^')
+            && fields[4].contains(']')
+            && !fields[4].contains('[')
+        {
             let mut fixed: Vec<String> = fields.iter().map(|f| (*f).to_string()).collect();
             fixed[4] = format!("[{}", fields[4]);
             out.push_str(&fixed.join(" "));

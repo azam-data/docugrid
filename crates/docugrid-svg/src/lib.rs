@@ -391,8 +391,7 @@ fn check_href(element: &str, value: &str) -> Option<String> {
 
 fn is_id(s: &str) -> bool {
     (1..=128).contains(&s.len())
-        && s
-            .bytes()
+        && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
 }
 

@@ -34,7 +34,10 @@ pub const MAIN_FILE: &str = "main.typ";
 
 /// The MiTeX scope (Apache-2.0, `mitex/LICENSE`), compiled in.
 const MITEX_SOURCES: [(&str, &str); 3] = [
-    ("mitex/specs/mod.typ", include_str!("../mitex/specs/mod.typ")),
+    (
+        "mitex/specs/mod.typ",
+        include_str!("../mitex/specs/mod.typ"),
+    ),
     (
         "mitex/specs/prelude.typ",
         include_str!("../mitex/specs/prelude.typ"),

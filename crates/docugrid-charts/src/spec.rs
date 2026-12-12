@@ -233,19 +233,14 @@ impl ChartSpec {
             }
         }
         match self.kind {
-            ChartKind::Waterfall | ChartKind::Pie | ChartKind::Donut
-                if self.series.len() != 1 =>
-            {
+            ChartKind::Waterfall | ChartKind::Pie | ChartKind::Donut if self.series.len() != 1 => {
                 return Err(invalid("waterfall, pie and donut charts take one series"));
             }
-            ChartKind::DualAxisCombo => {
+            ChartKind::DualAxisCombo
                 if !self.series.iter().any(|s| s.axis == Axis::Left)
-                    || !self.series.iter().any(|s| s.axis == Axis::Right)
-                {
-                    return Err(invalid(
-                        "a dual-axis combo needs a series on each axis",
-                    ));
-                }
+                    || !self.series.iter().any(|s| s.axis == Axis::Right) =>
+            {
+                return Err(invalid("a dual-axis combo needs a series on each axis"));
             }
             _ => {}
         }

@@ -151,7 +151,9 @@ fn header_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
         Some(u32::from_be_bytes(bytes.get(i..i + 4)?.try_into().ok()?))
     };
     let be16 = |i: usize| -> Option<u32> {
-        Some(u32::from(u16::from_be_bytes(bytes.get(i..i + 2)?.try_into().ok()?)))
+        Some(u32::from(u16::from_be_bytes(
+            bytes.get(i..i + 2)?.try_into().ok()?,
+        )))
     };
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         if bytes.get(12..16)? != b"IHDR" {
@@ -274,14 +276,18 @@ pub(crate) fn downsample(img: &DynamicImage, max_px: u32) -> Result<DynamicImage
     resize_exact(img, nw, nh)
 }
 
-pub(crate) fn resize_exact(img: &DynamicImage, nw: u32, nh: u32) -> Result<DynamicImage, MediaError> {
+pub(crate) fn resize_exact(
+    img: &DynamicImage,
+    nw: u32,
+    nh: u32,
+) -> Result<DynamicImage, MediaError> {
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     let src = fr::images::Image::from_vec_u8(w, h, rgba.into_raw(), fr::PixelType::U8x4)
         .map_err(|e| MediaError::Encode(e.to_string()))?;
     let mut dst = fr::images::Image::new(nw, nh, fr::PixelType::U8x4);
-    let opts = fr::ResizeOptions::new()
-        .resize_alg(fr::ResizeAlg::Convolution(fr::FilterType::Lanczos3));
+    let opts =
+        fr::ResizeOptions::new().resize_alg(fr::ResizeAlg::Convolution(fr::FilterType::Lanczos3));
     fr::Resizer::new()
         .resize(&src, &mut dst, &opts)
         .map_err(|e| MediaError::Encode(e.to_string()))?;

@@ -29,7 +29,7 @@ spellcheck underlines arrive with Phase 4 and call the code below.
 |---|---|
 | In-memory VFS blocks file reads | `tests/document.rs::virtual_file_system_serves_only_prepared_archive_files` (absolute paths, `..`, `C:\…`, unknown names, a cancelled compile), `tests/sandbox.rs` (Typst `read`, `image`, `include`, `@preview` packages from markup), `document_text_cannot_become_typst_code` (hostile text such as `#read("/etc/passwd")` prints literally), `hostile_latex_is_refused` (`\includegraphics`, `\input`, code inside `\hspace`) |
 | Malicious SVG stripped | `crates/docugrid-svg/tests`, and `malicious_svg_is_stripped_before_typesetting` (script, `onload`, `javascript:` link, `file:` image, remote `use`, `foreignObject` all gone from the file Typst sees) |
-| 200-page multilingual PDF under 5 MB | `phase3_gate` example, run in CI on Windows and Linux: 200+ pages of English, Bangla and Arabic with charts, photos, a vector logo, wide landscape tables, equations and data pills, PDF/A-2a + PDF/UA-1, then read back for Bangla/Arabic text and pill values |
+| 200-page multilingual PDF under 5 MB | `phase3_gate` example, run in CI on Windows and Linux: 203 pages of English, Bangla and Arabic with charts, photos, a vector logo, wide landscape tables, equations and data pills, PDF/A-2a + PDF/UA-1, about 2.6 MB, then read back for Bangla/Arabic text and pill values. On Linux CI veraPDF 1.28.2 validates it as PDF/A-2a and PDF/UA-1 |
 
 ## Decisions and honest notes
 
@@ -40,6 +40,15 @@ spellcheck underlines arrive with Phase 4 and call the code below.
   title) carries their meaning, so their inner lettering is converted to
   shapes with the bundled fonts before typesetting. It looks the same; the
   axis labels inside a chart are not selectable text in the PDF.
+- **PDF packing.** Typst writes each tag of the structure tree (every
+  paragraph, span, link and table cell) as a separate uncompressed object,
+  about 14 KB per page in a dense report. After export the file is rewritten
+  with compressed object streams (allowed by PDF/A-2 and PDF/UA-1); page
+  content, fonts and images are copied unchanged. This roughly halves the
+  file. CI checks the result with veraPDF (`scripts/verapdf-check.sh`).
+- **Data Pills in equations** are inserted after the LaTeX conversion as
+  quoted text, so `1,250.50` keeps its comma without math spacing and a
+  value can never become LaTeX or Typst code.
 - **Compile time limit.** Each compile runs on its own thread with a time
   limit (default 180 s). On timeout the caller gets `Timeout` at once and the
   world refuses every further file and font request so the compile stops

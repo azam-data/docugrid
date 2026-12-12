@@ -37,7 +37,14 @@ fn external_references_are_removed() {
     );
     let out = clean(&svg).replace("http://www.w3.org/2000/svg", "");
     for bad in [
-        "tracker", "file:", "win.ini", "server", "other.svg", "evil", "http", "javascript",
+        "tracker",
+        "file:",
+        "win.ini",
+        "server",
+        "other.svg",
+        "evil",
+        "http",
+        "javascript",
     ] {
         assert!(!out.contains(bad), "{bad} survived: {out}");
     }
@@ -60,7 +67,14 @@ fn foreign_content_styles_and_animation_are_removed() {
     );
     let out = clean(&svg);
     for bad in [
-        "style>", "@import", "foreignObject", "iframe", "animate", "<set", "behavior", "\\",
+        "style>",
+        "@import",
+        "foreignObject",
+        "iframe",
+        "animate",
+        "<set",
+        "behavior",
+        "\\",
     ] {
         assert!(!out.contains(bad), "{bad} survived: {out}");
     }

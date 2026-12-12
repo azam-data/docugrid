@@ -150,7 +150,6 @@ fn insert_pills(typst: &str, values: &[String]) -> Result<String, MathError> {
     Ok(out)
 }
 
-
 fn check_latex(latex: &str) -> Result<(), MathError> {
     if latex.len() > MAX_LATEX_BYTES {
         return Err(MathError::TooLong);
@@ -216,10 +215,7 @@ fn check_converted(typst: &str) -> Result<(), MathError> {
 ///
 /// # Errors
 /// [`MathError`] when the equation is refused.
-pub fn convert(
-    latex: &str,
-    resolve: &dyn Fn(&str) -> Option<String>,
-) -> Result<String, MathError> {
+pub fn convert(latex: &str, resolve: &dyn Fn(&str) -> Option<String>) -> Result<String, MathError> {
     let (latex, values) = resolve_pills(latex, resolve)?;
     check_latex(&latex)?;
     let typst = mitex::convert_math(&latex, None).map_err(|e| MathError::Latex(e.to_string()))?;
@@ -262,10 +258,13 @@ mod tests {
 
     #[test]
     fn typst_code_in_latex_stays_text() {
-        for s in [r"#while true {}", r"x \text{#panic()} y", r#"\text{"); panic("}"#] {
-            match convert(s, &none) {
-                Ok(t) => assert!(check_converted(&t).is_ok()),
-                Err(_) => {}
+        for s in [
+            r"#while true {}",
+            r"x \text{#panic()} y",
+            r#"\text{"); panic("}"#,
+        ] {
+            if let Ok(t) = convert(s, &none) {
+                assert!(check_converted(&t).is_ok());
             }
         }
     }

@@ -56,7 +56,8 @@ pub fn fixture() -> Fixture {
             rows: (0..14)
                 .map(|i| {
                     vec![
-                        ["Cash", "Loans", "Deposits", "Bonds", "Equity", "Other"][i % 6].to_string()
+                        ["Cash", "Loans", "Deposits", "Bonds", "Equity", "Other"][i % 6]
+                            .to_string()
                             + &format!(" {}", i + 1),
                         format!("{:.1}", 1000.0 + i as f64 * 37.5),
                         format!("{:.1}", 1100.0 + i as f64 * 41.25),
@@ -159,9 +160,21 @@ pub fn assets() -> (AssetStore, [String; 3]) {
     });
     let mut store = AssetStore::new();
     let opts = ImportOptions::default();
-    let a = docugrid_media::import(&enc(&DynamicImage::ImageRgb8(logo), ImageFormat::Png), &opts).unwrap();
-    let b = docugrid_media::import(&enc(&DynamicImage::ImageRgb8(photo), ImageFormat::Jpeg), &opts).unwrap();
-    let c = docugrid_media::import(&enc(&DynamicImage::ImageRgb8(shot), ImageFormat::Png), &opts).unwrap();
+    let a = docugrid_media::import(
+        &enc(&DynamicImage::ImageRgb8(logo), ImageFormat::Png),
+        &opts,
+    )
+    .unwrap();
+    let b = docugrid_media::import(
+        &enc(&DynamicImage::ImageRgb8(photo), ImageFormat::Jpeg),
+        &opts,
+    )
+    .unwrap();
+    let c = docugrid_media::import(
+        &enc(&DynamicImage::ImageRgb8(shot), ImageFormat::Png),
+        &opts,
+    )
+    .unwrap();
     let names = [store.insert(a), store.insert(b), store.insert(c)];
     (store, names)
 }
@@ -194,26 +207,54 @@ pub fn report(chapters: usize, images: &[String; 3]) -> Document {
         para("cover-bn".into(), Some("bn"), vec![t("বার্ষিক ট্রেজারি ও তারল্য প্রতিবেদন ২০২৬")]),
         para("cover-ar".into(), Some("ar"), vec![t("التقرير السنوي للخزينة والسيولة ٢٠٢٦")])
     ]}));
-    sections.push(json!({"id": "front", "master_page": "front-matter", "title": "Contents", "blocks": []}));
+    sections.push(
+        json!({"id": "front", "master_page": "front-matter", "title": "Contents", "blocks": []}),
+    );
     for c in 0..chapters {
         let id = |s: &str| format!("c{c}-{s}");
         let wide_chart = ["mix", "combo", "bridge", "arabic"][c % 4];
         let photo = images[1 + c % 2].clone();
         let mut blocks = vec![
             json!({"id": id("h"), "content": {"type": "heading", "level": 1, "inlines": [t(&format!("Chapter {}: Liquidity and funding", c + 1))]}}),
-            para(id("p1"), None, vec![
-                t(EN), t(" The liquidity coverage ratio was "),
-                json!({"type": "data_pill", "reference": "Liquidity[LCR]"}),
-                t(" at year end"),
-                json!({"type": "footnote", "inlines": [t("Measured under Bangladesh Bank guidelines.")]}),
-                t(". See "), json!({"type": "cross_ref", "target": id("tab")}),
-                t(" and "), json!({"type": "cross_ref", "target": id("eq")}), t(".")
-            ]),
-            para(id("p2"), Some("bn"), vec![t(BN), t(" মোট আমানত "), json!({"type": "data_pill", "reference": "Deposits[Total]"}), t("।")]),
+            para(
+                id("p1"),
+                None,
+                vec![
+                    t(EN),
+                    t(" The liquidity coverage ratio was "),
+                    json!({"type": "data_pill", "reference": "Liquidity[LCR]"}),
+                    t(" at year end"),
+                    json!({"type": "footnote", "inlines": [t("Measured under Bangladesh Bank guidelines.")]}),
+                    t(". See "),
+                    json!({"type": "cross_ref", "target": id("tab")}),
+                    t(" and "),
+                    json!({"type": "cross_ref", "target": id("eq")}),
+                    t("."),
+                ],
+            ),
+            para(
+                id("p2"),
+                Some("bn"),
+                vec![
+                    t(BN),
+                    t(" মোট আমানত "),
+                    json!({"type": "data_pill", "reference": "Deposits[Total]"}),
+                    t("।"),
+                ],
+            ),
             para(id("p3"), Some("ar"), vec![t(AR)]),
             json!({"id": id("h2"), "content": {"type": "heading", "level": 2, "inlines": [t("Capital adequacy")]}}),
             json!({"id": id("eq"), "content": {"type": "equation", "latex": r"\text{CAR} = \frac{\text{Tier 1} + \text{Tier 2}}{\text{RWA}} = \frac{ {{Capital[TierTotal]}} }{ {{Capital[RWA]}} } = {{Summary!C2}}"}}),
-            para(id("p4"), None, vec![t("The ratio "), json!({"type": "math", "latex": r"\alpha = \sum_{i=1}^{n} w_i r_i"}), t(" stays within appetite. "), t(EN)]),
+            para(
+                id("p4"),
+                None,
+                vec![
+                    t("The ratio "),
+                    json!({"type": "math", "latex": r"\alpha = \sum_{i=1}^{n} w_i r_i"}),
+                    t(" stays within appetite. "),
+                    t(EN),
+                ],
+            ),
             json!({"id": id("tab"), "content": {"type": "table", "table": "Balances", "layout": "repeat_header", "caption": [t("Balance sheet summary")]}}),
             para(id("p5"), None, vec![t(EN), t(" "), t(EN)]),
             json!({"id": id("ch1"), "content": {"type": "chart", "chart": "deposits", "width": "half", "caption": [t("Deposits")]}}),

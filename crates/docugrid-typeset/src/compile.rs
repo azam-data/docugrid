@@ -208,7 +208,9 @@ pub fn compile(input: Input<'_>) -> Result<Compiled, CompileError> {
     ctx.prologue();
     ctx.out.push_str(&body);
     if ctx.out.len() > MAX_MARKUP_BYTES {
-        return Err(CompileError::Invalid("document is too large to typeset".into()));
+        return Err(CompileError::Invalid(
+            "document is too large to typeset".into(),
+        ));
     }
     Ok(Compiled {
         markup: ctx.out,
@@ -234,7 +236,11 @@ impl Ctx<'_> {
                         linked.insert(target.as_str().to_string());
                     }
                     Inline::Text { marks, .. } => {
-                        if let Some(id) = marks.link.as_ref().and_then(|l| l.as_str().strip_prefix('#')) {
+                        if let Some(id) = marks
+                            .link
+                            .as_ref()
+                            .and_then(|l| l.as_str().strip_prefix('#'))
+                        {
                             linked.insert(id.to_string());
                         }
                     }
@@ -318,7 +324,11 @@ impl Ctx<'_> {
             lit(MATH_FAMILY),
             fonts.join(", ")
         );
-        let _ = writeln!(p, "#show heading: set text(fill: {})", rgb(&typo.heading_color));
+        let _ = writeln!(
+            p,
+            "#show heading: set text(fill: {})",
+            rgb(&typo.heading_color)
+        );
         for (i, size) in typo.heading_size_pt.iter().enumerate() {
             let _ = writeln!(
                 p,
@@ -403,15 +413,27 @@ impl Ctx<'_> {
             mp.columns,
             mp.numbering.typst().map_or_else(|| "none".to_string(), lit),
         );
-        let header = if mp.header.start.is_empty() && mp.header.center.is_empty() && mp.header.end.is_empty() {
+        let header = if mp.header.start.is_empty()
+            && mp.header.center.is_empty()
+            && mp.header.end.is_empty()
+        {
             "none".to_string()
         } else {
-            format!("pdf.artifact(kind: \"header\", {})", self.running(&mp.header, &mp, section))
+            format!(
+                "pdf.artifact(kind: \"header\", {})",
+                self.running(&mp.header, &mp, section)
+            )
         };
-        let footer = if mp.footer.start.is_empty() && mp.footer.center.is_empty() && mp.footer.end.is_empty() {
+        let footer = if mp.footer.start.is_empty()
+            && mp.footer.center.is_empty()
+            && mp.footer.end.is_empty()
+        {
             "none".to_string()
         } else {
-            format!("pdf.artifact(kind: \"footer\", {})", self.running(&mp.footer, &mp, section))
+            format!(
+                "pdf.artifact(kind: \"footer\", {})",
+                self.running(&mp.footer, &mp, section)
+            )
         };
         let background = match &mp.watermark {
             None => "none".to_string(),
@@ -422,7 +444,10 @@ impl Ctx<'_> {
                 text(&w.text)
             ),
         };
-        let _ = writeln!(out, ", header: {header}, footer: {footer}, background: {background})");
+        let _ = writeln!(
+            out,
+            ", header: {header}, footer: {footer}, background: {background})"
+        );
         if mp.restart_numbering {
             out.push_str("#counter(page).update(1)\n");
         }
@@ -453,10 +478,22 @@ impl Ctx<'_> {
         let mut i = 0;
         while i < blocks.len() {
             // Consecutive half-width charts sit side by side.
-            if matches!(blocks[i].content, BlockContent::Chart { width: ChartWidth::Half, .. }) {
+            if matches!(
+                blocks[i].content,
+                BlockContent::Chart {
+                    width: ChartWidth::Half,
+                    ..
+                }
+            ) {
                 let mut j = i;
                 while j < blocks.len()
-                    && matches!(blocks[j].content, BlockContent::Chart { width: ChartWidth::Half, .. })
+                    && matches!(
+                        blocks[j].content,
+                        BlockContent::Chart {
+                            width: ChartWidth::Half,
+                            ..
+                        }
+                    )
                 {
                     j += 1;
                 }
@@ -464,7 +501,11 @@ impl Ctx<'_> {
                 for b in &blocks[i..j] {
                     cells.push(format!("[{}]", self.chart_figure(b, &mp, "100%")?));
                 }
-                let _ = writeln!(out, "#grid(columns: (1fr, 1fr), gutter: 12pt, {})\n", cells.join(", "));
+                let _ = writeln!(
+                    out,
+                    "#grid(columns: (1fr, 1fr), gutter: 12pt, {})\n",
+                    cells.join(", ")
+                );
                 i = j;
                 continue;
             }
@@ -487,7 +528,7 @@ impl Ctx<'_> {
     fn wrap_lang(block: &Block, inner: &str) -> String {
         let mut set = String::new();
         if let Some(lang) = block.lang {
-            let _ = write!(set, "#set text(lang: \"{}\")\n", lang_code(lang));
+            let _ = writeln!(set, "#set text(lang: \"{}\")", lang_code(lang));
         }
         match block.dir {
             Direction::Auto => {}
@@ -501,11 +542,20 @@ impl Ctx<'_> {
         }
     }
 
-    fn block(&mut self, block: &Block, mp: &MasterPage, out: &mut String) -> Result<(), CompileError> {
+    fn block(
+        &mut self,
+        block: &Block,
+        mp: &MasterPage,
+        out: &mut String,
+    ) -> Result<(), CompileError> {
         let id = &block.id;
         let typo = self.input.theme.typography.clone();
         let body = match &block.content {
-            BlockContent::Paragraph { style, align, inlines } => {
+            BlockContent::Paragraph {
+                style,
+                align,
+                inlines,
+            } => {
                 let mut inner = self.inlines(inlines, &block.id)?;
                 inner = match align {
                     Align::Start => inner,
@@ -535,9 +585,11 @@ impl Ctx<'_> {
                     lit(&truncate(latex, 500))
                 )
             }
-            BlockContent::Table { table, layout, caption } => {
-                self.table(table, *layout, caption, block, mp)?
-            }
+            BlockContent::Table {
+                table,
+                layout,
+                caption,
+            } => self.table(table, *layout, caption, block, mp)?,
             BlockContent::Chart { width, .. } => {
                 let fig = self.chart_figure(block, mp, "100%")?;
                 if *width == ChartWidth::AutoLandscape && mp.orientation == Orientation::Portrait {
@@ -546,9 +598,12 @@ impl Ctx<'_> {
                     fig
                 }
             }
-            BlockContent::Image { asset, alt, crop, caption } => {
-                self.image(asset.as_str(), alt, crop.as_ref(), caption, block, mp)?
-            }
+            BlockContent::Image {
+                asset,
+                alt,
+                crop,
+                caption,
+            } => self.image(asset.as_str(), alt, crop.as_ref(), caption, block, mp)?,
         };
         let anchor = if matches!(
             block.content,
@@ -568,7 +623,12 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    fn list(&mut self, ordered: bool, items: &[ListItem], id: &BlockId) -> Result<String, CompileError> {
+    fn list(
+        &mut self,
+        ordered: bool,
+        items: &[ListItem],
+        id: &BlockId,
+    ) -> Result<String, CompileError> {
         let mut parts = Vec::new();
         for it in items {
             let mut s = self.inlines(&it.inlines, id)?;
@@ -584,13 +644,15 @@ impl Ctx<'_> {
 
     fn math(&mut self, latex: &str, id: &BlockId) -> Result<String, CompileError> {
         let data = self.input.data;
-        let converted = crate::math::convert(latex, &|r| data.pill(r)).map_err(|e| {
-            CompileError::Math {
+        let converted =
+            crate::math::convert(latex, &|r| data.pill(r)).map_err(|e| CompileError::Math {
                 block: id.to_string(),
                 error: e.to_string(),
-            }
-        })?;
-        Ok(format!("eval({}, mode: \"math\", scope: mitex-scope)", lit(&converted)))
+            })?;
+        Ok(format!(
+            "eval({}, mode: \"math\", scope: mitex-scope)",
+            lit(&converted)
+        ))
     }
 
     fn inlines(&mut self, inlines: &[Inline], id: &BlockId) -> Result<String, CompileError> {
@@ -713,14 +775,23 @@ impl Ctx<'_> {
         let TableData { columns, rows } = data;
         let n = columns.len();
         if n == 0 {
-            return Err(CompileError::Invalid(format!("table {name} has no columns")));
+            return Err(CompileError::Invalid(format!(
+                "table {name} has no columns"
+            )));
         }
         if n.saturating_mul(rows.len() + 1) > MAX_TABLE_CELLS {
-            return Err(CompileError::Invalid(format!("table {name} has too many cells")));
+            return Err(CompileError::Invalid(format!(
+                "table {name} has too many cells"
+            )));
         }
         let landscape = layout == TableLayout::AutoLandscape
             && mp.orientation == Orientation::Portrait
-            && needs_landscape(&columns, &rows, mp.text_width_mm(), self.input.theme.typography.body_size_pt);
+            && needs_landscape(
+                &columns,
+                &rows,
+                mp.text_width_mm(),
+                self.input.theme.typography.body_size_pt,
+            );
         let widths = match layout {
             TableLayout::FitMargin => format!("({})", vec!["1fr"; n].join(", ")),
             TableLayout::RepeatHeader | TableLayout::AutoLandscape => {
@@ -740,7 +811,10 @@ impl Ctx<'_> {
             "table(columns: {widths}, align: ({},), table.header(repeat: true, ",
             aligns.join(", ")
         );
-        let heads: Vec<String> = columns.iter().map(|c| format!("[{}]", text(&c.header))).collect();
+        let heads: Vec<String> = columns
+            .iter()
+            .map(|c| format!("[{}]", text(&c.header)))
+            .collect();
         t.push_str(&heads.join(", "));
         t.push_str("), ");
         for row in &rows {
@@ -755,7 +829,11 @@ impl Ctx<'_> {
         }
         t.push(')');
         let cap = self.caption(caption, &block.id)?;
-        let small = if n > 6 { "#set text(size: 0.85em)\n" } else { "" };
+        let small = if n > 6 {
+            "#set text(size: 0.85em)\n"
+        } else {
+            ""
+        };
         let fig = format!(
             "#[{small}#figure(kind: table, caption: {cap}, {t}) <{}>]",
             block.id
@@ -767,7 +845,12 @@ impl Ctx<'_> {
         })
     }
 
-    fn chart_figure(&mut self, block: &Block, mp: &MasterPage, width: &str) -> Result<String, CompileError> {
+    fn chart_figure(
+        &mut self,
+        block: &Block,
+        mp: &MasterPage,
+        width: &str,
+    ) -> Result<String, CompileError> {
         let BlockContent::Chart { chart, caption, .. } = &block.content else {
             return Ok(String::new());
         };
@@ -920,7 +1003,11 @@ fn needs_landscape(
     if columns.len() >= LANDSCAPE_COLUMNS {
         return true;
     }
-    let size = if columns.len() > 6 { size_pt * 0.85 } else { size_pt };
+    let size = if columns.len() > 6 {
+        size_pt * 0.85
+    } else {
+        size_pt
+    };
     let char_mm = size * 0.55 * 0.3528;
     let mut total = 0.0;
     for (k, c) in columns.iter().enumerate() {

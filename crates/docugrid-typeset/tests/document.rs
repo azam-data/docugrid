@@ -64,7 +64,11 @@ fn multilingual_report_exports_as_pdf_a_and_ua() {
     assert!(out.pages >= 8, "pages: {}", out.pages);
     assert!(out.warnings.is_empty(), "{:?}", out.warnings);
     let blocks = extract_tagged_text(&out.pdf).expect("read back");
-    let all: String = blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\n");
+    let all: String = blocks
+        .iter()
+        .map(|b| b.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
     for needle in [
         "148.2%",
         "৳ 52,310 crore",
@@ -118,7 +122,10 @@ fn document_text_cannot_become_typst_code() {
         .join("\n");
     let squash = |s: &str| s.split_whitespace().collect::<String>();
     for s in hostile {
-        assert!(squash(&text).contains(&squash(s)), "{s:?} not printed literally in {text:?}");
+        assert!(
+            squash(&text).contains(&squash(s)),
+            "{s:?} not printed literally in {text:?}"
+        );
     }
 }
 
@@ -157,7 +164,10 @@ fn broken_references_block_export() {
         "chart nochart",
         "image ",
     ] {
-        assert!(list.iter().any(|b| b.contains(needle)), "{needle} not in {list:?}");
+        assert!(
+            list.iter().any(|b| b.contains(needle)),
+            "{needle} not in {list:?}"
+        );
     }
 }
 
@@ -198,7 +208,13 @@ fn virtual_file_system_serves_only_prepared_archive_files() {
     }
     // The MiTeX sources are code, not files: `read` cannot fetch them.
     assert!(world.file(fid("mitex/specs/mod.typ")).is_err());
-    for p in ["assets/x.png", "assets/../x", "charts/../a.svg", "charts/a b.svg", "fonts/x.ttf"] {
+    for p in [
+        "assets/x.png",
+        "assets/../x",
+        "charts/../a.svg",
+        "charts/a b.svg",
+        "fonts/x.ttf",
+    ] {
         assert!(!is_served_path(p), "{p}");
     }
     // A cancelled world answers nothing.
@@ -238,7 +254,8 @@ fn malicious_svg_is_stripped_before_typesetting() {
     let name = docugrid_media::asset_name(svg, docugrid_media::Format::Svg);
     let mut store = AssetStore::new();
     assert!(store.insert_verified(&name, svg.to_vec()));
-    let document = body(json!([{"id": "i1", "content": {"type": "image", "asset": name, "alt": "Logo"}}]));
+    let document =
+        body(json!([{"id": "i1", "content": {"type": "image", "asset": name, "alt": "Logo"}}]));
     let theme = Theme::default();
     let input = Input {
         document: &document,
@@ -253,7 +270,15 @@ fn malicious_svg_is_stripped_before_typesetting() {
     assert_eq!(served.len(), 1);
     let clean = String::from_utf8(served[0].clone()).unwrap();
     let body = clean.replace("http://www.w3.org/2000/svg", "");
-    for bad in ["script", "onload", "javascript", "file:", "http", "foreignObject", "evil"] {
+    for bad in [
+        "script",
+        "onload",
+        "javascript",
+        "file:",
+        "http",
+        "foreignObject",
+        "evil",
+    ] {
         assert!(!body.contains(bad), "{bad} survived: {clean}");
     }
     assert!(clean.contains("<rect"));
@@ -332,4 +357,3 @@ fn compile_time_limit_is_enforced() {
     let err = render_document(input, &options(Duration::from_millis(1))).expect_err("too slow");
     assert!(matches!(err, TypesetError::Timeout(_)), "{err:?}");
 }
-

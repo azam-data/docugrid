@@ -497,7 +497,10 @@ impl Theme {
             ("figures_title", &t.figures_title),
         ] {
             if s.is_empty() || !text_ok(s) {
-                return Err(bad(format!("typography.{name}"), "1 to 200 printable characters"));
+                return Err(bad(
+                    format!("typography.{name}"),
+                    "1 to 200 printable characters",
+                ));
             }
         }
         if self.master_pages.is_empty() || self.master_pages.len() > MAX_MASTER_PAGES {
@@ -522,11 +525,19 @@ impl Theme {
                 return Err(bad(format!("{at}.columns"), "1 or 2 columns"));
             }
             for (part, running) in [("header", &mp.header), ("footer", &mp.footer)] {
-                for p in running.start.iter().chain(&running.center).chain(&running.end) {
+                for p in running
+                    .start
+                    .iter()
+                    .chain(&running.center)
+                    .chain(&running.end)
+                {
                     if let RunningPart::Text { text } = p
                         && !text_ok(text)
                     {
-                        return Err(bad(format!("{at}.{part}"), "text too long or has control characters"));
+                        return Err(bad(
+                            format!("{at}.{part}"),
+                            "text too long or has control characters",
+                        ));
                     }
                 }
                 if running.start.len() + running.center.len() + running.end.len() > 24 {
@@ -535,10 +546,16 @@ impl Theme {
             }
             if let Some(w) = &mp.watermark {
                 if w.text.trim().is_empty() || !text_ok(&w.text) {
-                    return Err(bad(format!("{at}.watermark.text"), "1 to 200 printable characters"));
+                    return Err(bad(
+                        format!("{at}.watermark.text"),
+                        "1 to 200 printable characters",
+                    ));
                 }
                 if !is_color(&w.color) {
-                    return Err(bad(format!("{at}.watermark.color"), "colours must be #RRGGBB"));
+                    return Err(bad(
+                        format!("{at}.watermark.color"),
+                        "colours must be #RRGGBB",
+                    ));
                 }
                 if w.opacity_percent > 100 {
                     return Err(bad(format!("{at}.watermark.opacity_percent"), "0 to 100"));

@@ -12,9 +12,8 @@ use crate::TypesetError;
 
 /// Rewrites `pdf` with object streams and a cross-reference stream.
 pub fn compact(pdf: &[u8]) -> Result<Vec<u8>, TypesetError> {
-    let fail = |e: &dyn std::fmt::Display| {
-        TypesetError::Export(vec![format!("could not pack PDF: {e}")])
-    };
+    let fail =
+        |e: &dyn std::fmt::Display| TypesetError::Export(vec![format!("could not pack PDF: {e}")]);
     let mut document = lopdf::Document::load_mem(pdf).map_err(|e| fail(&e))?;
     let options = lopdf::SaveOptions::builder()
         .use_object_streams(true)

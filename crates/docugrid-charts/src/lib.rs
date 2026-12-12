@@ -134,7 +134,8 @@ fn to_charts_rs(spec: &ChartSpec) -> (&'static str, Value) {
             spec.series
                 .iter()
                 .map(|s| {
-                    let mut v = json!({"name": s.name, "data": nums(&s.values), "label_show": label});
+                    let mut v =
+                        json!({"name": s.name, "data": nums(&s.values), "label_show": label});
                     if let Some(st) = stack {
                         v["stack"] = json!(st);
                     }
@@ -195,7 +196,11 @@ fn to_charts_rs(spec: &ChartSpec) -> (&'static str, Value) {
             o["rose_type"] = json!(false);
             let r = f64::from(spec.width_px.min(spec.height_px)) * 0.35;
             o["radius"] = json!(r);
-            o["inner_radius"] = json!(if spec.kind == ChartKind::Donut { r * 0.55 } else { 0.0 });
+            o["inner_radius"] = json!(if spec.kind == ChartKind::Donut {
+                r * 0.55
+            } else {
+                0.0
+            });
             "pie"
         }
         ChartKind::Heatmap => {

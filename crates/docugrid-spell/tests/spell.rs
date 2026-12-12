@@ -89,7 +89,10 @@ fn altered_or_missing_dictionary_is_refused() {
     std::fs::create_dir_all(&tmp).expect("tmp");
     let sc = SpellChecker::new(&tmp);
     assert!(sc.installed().is_empty());
-    assert!(matches!(sc.load(Language::En), Err(SpellError::Missing { .. })));
+    assert!(matches!(
+        sc.load(Language::En),
+        Err(SpellError::Missing { .. })
+    ));
 
     // Same size, different content.
     let [aff, dic] = Language::En.files();

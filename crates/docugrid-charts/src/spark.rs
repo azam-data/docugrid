@@ -50,8 +50,16 @@ impl Sparkline {
         }
         let (w, h) = (100.0_f64, 20.0_f64);
         let min = self.values.iter().copied().fold(f64::INFINITY, f64::min);
-        let max = self.values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let span = if (max - min).abs() < f64::EPSILON { 1.0 } else { max - min };
+        let max = self
+            .values
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max);
+        let span = if (max - min).abs() < f64::EPSILON {
+            1.0
+        } else {
+            max - min
+        };
         let n = self.values.len();
         let mut body = String::new();
         match self.kind {
@@ -73,7 +81,11 @@ impl Sparkline {
             SparklineKind::MiniBar => {
                 let base = min.min(0.0);
                 let top = max.max(0.0);
-                let span = if (top - base).abs() < f64::EPSILON { 1.0 } else { top - base };
+                let span = if (top - base).abs() < f64::EPSILON {
+                    1.0
+                } else {
+                    top - base
+                };
                 let zero = h * (top / span);
                 let slot = w / n as f64;
                 for (i, v) in self.values.iter().enumerate() {

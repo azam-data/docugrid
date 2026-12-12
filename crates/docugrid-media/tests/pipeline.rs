@@ -57,7 +57,11 @@ fn screenshot() -> DynamicImage {
         if y % 25 == 12 && x % 40 < 30 {
             Rgb([20, 20, 20])
         } else {
-            Rgb([panel.wrapping_mul(7), panel.wrapping_mul(13), panel.wrapping_mul(29)])
+            Rgb([
+                panel.wrapping_mul(7),
+                panel.wrapping_mul(13),
+                panel.wrapping_mul(29),
+            ])
         }
     });
     DynamicImage::ImageRgb8(img)
@@ -96,7 +100,9 @@ fn screenshot_becomes_png() {
 
 #[test]
 fn transparency_forces_png() {
-    let img = RgbaImage::from_fn(300, 200, |x, y| Rgba([(x % 255) as u8, (y % 255) as u8, 90, (x % 200) as u8 + 20]));
+    let img = RgbaImage::from_fn(300, 200, |x, y| {
+        Rgba([(x % 255) as u8, (y % 255) as u8, 90, (x % 200) as u8 + 20])
+    });
     let options = ImportOptions {
         track: Some(Track::Photo),
         ..ImportOptions::default()
@@ -149,7 +155,11 @@ fn crc32(data: &[u8]) -> u32 {
     for &b in data {
         crc ^= u32::from(b);
         for _ in 0..8 {
-            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc
@@ -217,11 +227,8 @@ fn same_picture_is_stored_once() {
 
 #[test]
 fn crops_are_baked_and_presets_resample() {
-    let asset = import(
-        &jpeg_bytes(&photo(2_400, 1_600)),
-        &ImportOptions::default(),
-    )
-    .expect("photo");
+    let asset =
+        import(&jpeg_bytes(&photo(2_400, 1_600)), &ImportOptions::default()).expect("photo");
     // 160 mm wide: Print = 1,890 px, Digital = 945 px.
     let print = prepare_for_export(&asset.bytes, 160.0, None, ExportPreset::Print).expect("print");
     let digital =

@@ -74,6 +74,7 @@ pub fn outline_text(svg: &[u8]) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]
@@ -95,7 +96,10 @@ mod tests {
     #[test]
     fn latin_only_text_stays_text() {
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20"><text x="1" y="15">Q1 2026 – 12.5% €</text></svg>"#;
-        assert_eq!(outline_text(svg.as_bytes()).unwrap(), svg.as_bytes().to_vec());
+        assert_eq!(
+            outline_text(svg.as_bytes()).unwrap(),
+            svg.as_bytes().to_vec()
+        );
     }
 
     #[test]

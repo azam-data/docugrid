@@ -54,9 +54,13 @@ fn exports_pdf_a2a_and_ua1_with_embedded_fonts() {
     let mut embedded = Vec::new();
     for object in doc.objects.values() {
         if let Ok(dict) = object.as_dict()
-            && dict.get(b"Type").and_then(|t| t.as_name()).ok() == Some(b"FontDescriptor".as_slice())
+            && dict.get(b"Type").and_then(|t| t.as_name()).ok()
+                == Some(b"FontDescriptor".as_slice())
         {
-            let name = dict.get(b"FontName").and_then(|n| n.as_name()).unwrap();
+            let name = dict
+                .get(b"FontName")
+                .and_then(|n| n.as_name())
+                .expect("font name");
             assert!(
                 dict.has(b"FontFile2") || dict.has(b"FontFile3"),
                 "font program missing"
