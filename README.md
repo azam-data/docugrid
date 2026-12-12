@@ -7,3 +7,5 @@ typesetting, live vector charts and auditable PDF export.
 Built in Rust with Tauri 2 (WebView2), following the *DocuGrid Master Technical
 Blueprint v2.2*. Work lands phase by phase (Phase 0 to Phase 6), one pull request per
 phase; see the repository milestones.
+
+Phase 0 notes, version checks and the Windows test checklist: [docs/phase-0.md](docs/phase-0.md).

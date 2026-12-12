@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: CI only reads the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  windows:
+    name: Windows build & tests
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      # Third-party actions are pinned to full commit SHAs (supply-chain hygiene).
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      - name: Clippy (all crates, warnings are errors)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests (CSP/config guards, sandbox, Bangla/Arabic PDF read-back)
+        run: cargo test --workspace --locked
+
+      - name: Build release app
+        run: cargo build -p docugrid-desktop --release --locked
+
+      - name: Render the multilingual spike PDF
+        run: cargo run -p docugrid-typeset --example render_fixture --release --locked -- docugrid-phase0-multilingual.pdf
+
+      - name: Upload test build for the Phase 0 Windows gate
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: docugrid-phase0-windows-unsigned
+          path: |
+            target/release/docugrid.exe
+            docugrid-phase0-multilingual.pdf
+          retention-days: 14
+          if-no-files-found: error
+
+  supply-chain:
+    name: cargo-deny & cargo-audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: cargo-deny (licences, bans, sources, advisories)
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check all
+
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
+        with:
+          tool: cargo-audit
+
+      # Fails on any known vulnerability in Cargo.lock (all platforms).
+      # Unmaintained/unsound warnings are enforced for the Windows build by
+      # cargo-deny above; audit also sees Linux-only GTK crates we never ship.
+      - name: cargo-audit (RustSec advisories)
+        run: cargo audit

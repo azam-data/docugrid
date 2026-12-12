@@ -1,0 +1,19 @@
+[package]
+name = "docugrid-typeset"
+description = "DocuGrid typesetting core: sandboxed in-memory Typst world, multilingual PDF export and PDF text read-back"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+typst.workspace = true
+typst-layout.workspace = true
+typst-pdf.workspace = true
+lopdf.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

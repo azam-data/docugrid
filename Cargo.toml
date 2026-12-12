@@ -1,0 +1,54 @@
+[workspace]
+resolver = "3"
+exclude = ["vendor"]
+members = ["crates/docugrid-typeset", "apps/desktop"]
+# `cargo test` / `cargo clippy` with no flags cover the platform-neutral crates.
+# The Tauri shell is built explicitly (`-p docugrid-desktop`) in Windows CI.
+default-members = ["crates/docugrid-typeset"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+repository = "https://github.com/azam-data/docugrid"
+publish = false
+
+[workspace.dependencies]
+# Typesetting (blueprint: Typst 0.15.1, pinned exactly so PDF output is reproducible)
+typst = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-pdf = "=0.15.1"
+# PDF read-back for the multilingual /ToUnicode exit test (also the Phase 5 post-pass crate)
+lopdf = { version = "0.48", default-features = false }
+thiserror = "2"
+# App shell (blueprint: Tauri 2.12+; 2.13.0 is the newest 2.x release)
+tauri = { version = "2.13", default-features = false }
+tauri-build = { version = "2.8", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unwrap_used = "warn"
+
+[profile.dev.package."*"]
+# Typst is very slow unoptimised; optimise dependencies even in debug builds.
+opt-level = 2
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = "symbols"
+panic = "abort"
+
+[patch.crates-io]
+# Typst 0.15.1 duplicates Bangla/Arabic characters in PDF text (see
+# vendor/typst-layout/DOCUGRID-PATCH.md). Remove once fixed upstream.
+typst-layout = { path = "vendor/typst-layout" }
