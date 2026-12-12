@@ -1,0 +1,4 @@
+# Test vectors and frozen files must reach Windows CI byte for byte
+# (no CRLF conversion), or their hashes and ciphertexts stop matching.
+crates/dgd-crypto/tests/fixtures/** binary
+crates/dgd-crypto/data/bip39-english.txt -text

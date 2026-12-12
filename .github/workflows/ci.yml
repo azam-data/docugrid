@@ -40,7 +40,7 @@ jobs:
       - name: Clippy (all crates, warnings are errors)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Tests (CSP/config guards, sandbox, Bangla/Arabic PDF read-back)
+      - name: Tests (CSP/config guards, sandbox, PDF read-back, vault, crypto, AST)
         run: cargo test --workspace --locked
 
       - name: Build release app
@@ -49,12 +49,23 @@ jobs:
       - name: Render the multilingual spike PDF
         run: cargo run -p docugrid-typeset --example render_fixture --release --locked -- docugrid-phase0-multilingual.pdf
 
-      - name: Upload test build for the Phase 0 Windows gate
+      - name: Phase 1 self-check (VirtualLock, crash-dump settings, encrypted save)
+        run: cargo run -p dgd-vault --example dgd --release --locked -- selfcheck
+
+      - name: Phase 1 crash test (guard must terminate the process, no WER dialog)
+        shell: pwsh
+        run: |
+          & target/release/examples/dgd.exe crash-test
+          if ($LASTEXITCODE -ne 4474692) { throw "unexpected exit code $LASTEXITCODE" }
+          exit 0
+
+      - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase0-windows-unsigned
+          name: docugrid-phase1-windows-unsigned
           path: |
             target/release/docugrid.exe
+            target/release/examples/dgd.exe
             docugrid-phase0-multilingual.pdf
           retention-days: 14
           if-no-files-found: error

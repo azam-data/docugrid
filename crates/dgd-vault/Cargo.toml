@@ -1,0 +1,27 @@
+[package]
+name = "dgd-vault"
+description = "DocuGrid .dgd container: DGRD/DGPQ magic headers, hardened in-memory ZIP, manifest, atomic save and encrypted auto-recovery drafts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+dgd-crypto = { path = "../dgd-crypto" }
+docugrid-ast = { path = "../docugrid-ast" }
+zip.workspace = true
+blake3.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+getrandom.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,570 @@
+//! The `document.json` schema.
+//!
+//! Every struct uses `deny_unknown_fields`: a field this version does not
+//! know is an error, never silently carried along. Newtypes (`Color`,
+//! `BlockId`, `Link`, `AssetRef`, ...) validate themselves when deserialised,
+//! so an invalid value cannot exist in memory.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::AstError;
+
+/// Schema version written by this build.
+pub const SCHEMA_VERSION: u32 = 1;
+
+macro_rules! checked_string {
+    ($(#[$doc:meta])* $name:ident, $check:expr, $reason:literal) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        #[serde(try_from = "String", into = "String")]
+        pub struct $name(String);
+
+        impl $name {
+            /// Validates and wraps a value.
+            ///
+            /// # Errors
+            /// [`AstError::Invalid`] if the value is not allowed.
+            pub fn new(value: impl Into<String>) -> Result<Self, AstError> {
+                let value = value.into();
+                let check: fn(&str) -> bool = $check;
+                if check(&value) {
+                    Ok(Self(value))
+                } else {
+                    Err(AstError::Invalid {
+                        at: stringify!($name).to_string(),
+                        reason: $reason,
+                    })
+                }
+            }
+
+            /// The validated string.
+            #[must_use]
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = AstError;
+            fn try_from(value: String) -> Result<Self, Self::Error> {
+                Self::new(value)
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(value: $name) -> Self {
+                value.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+    };
+}
+
+pub(crate) fn is_id(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn is_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_asset(s: &str) -> bool {
+    let Some((hash, ext)) = s.split_once('.') else {
+        return false;
+    };
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && matches!(ext, "svg" | "png" | "jpg")
+}
+
+/// Allowed link targets (blueprint §4.2): `https://host...`, `mailto:` and
+/// internal `#block-id` cross-references. Everything else (`http:`, `file:`,
+/// `javascript:`, `ms-msdt:`, UNC paths, ...) is refused.
+fn is_link(s: &str) -> bool {
+    if s.is_empty() || s.len() > 2048 {
+        return false;
+    }
+    if s.chars().any(|c| {
+        c.is_control() || c.is_whitespace() || c == '\\' || c == '"' || c == '<' || c == '>'
+    }) {
+        return false;
+    }
+    if let Some(id) = s.strip_prefix('#') {
+        return is_id(id);
+    }
+    if let Some(rest) = s.strip_prefix("https://") {
+        // Authority only: no userinfo (`https://bank.example@evil.example`
+        // phishing trick), ASCII host (IDN must be punycode, which blocks
+        // look-alike Unicode hosts), optional port or IPv6 brackets.
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        return !authority.is_empty()
+            && authority.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']')
+            });
+    }
+    if let Some(addr) = s.strip_prefix("mailto:") {
+        return addr.contains('@') && !addr.starts_with('@');
+    }
+    false
+}
+
+checked_string!(
+    /// Section identifier: 1–64 of `A–Z a–z 0–9 _ -`.
+    SectionId, is_id, "ids are 1-64 characters of letters, digits, _ or -"
+);
+checked_string!(
+    /// Block identifier: 1–64 of `A–Z a–z 0–9 _ -`.
+    BlockId, is_id, "ids are 1-64 characters of letters, digits, _ or -"
+);
+checked_string!(
+    /// Comment identifier: 1–64 of `A–Z a–z 0–9 _ -`.
+    CommentId, is_id, "ids are 1-64 characters of letters, digits, _ or -"
+);
+checked_string!(
+    /// A colour, strictly `#RRGGBB`.
+    Color, is_color, "colours must be #RRGGBB"
+);
+checked_string!(
+    /// An embedded asset: `<64 lowercase hex BLAKE3>.<svg|png|jpg>`, stored in
+    /// the archive as `assets/<name>`.
+    AssetRef, is_asset, "asset references are <blake3 hex>.<svg|png|jpg>"
+);
+checked_string!(
+    /// A hyperlink target: `https://`, `mailto:` or `#block-id`.
+    Link, is_link, "links must be https://, mailto: or #block-id"
+);
+
+fn random_id(prefix: char) -> Result<String, AstError> {
+    let mut raw = [0u8; 12];
+    getrandom::fill(&mut raw).map_err(|_| AstError::Random)?;
+    let mut s = String::with_capacity(25);
+    s.push(prefix);
+    for b in raw {
+        s.push_str(&format!("{b:02x}"));
+    }
+    Ok(s)
+}
+
+impl SectionId {
+    /// A new random ID (`s` + 24 hex digits).
+    ///
+    /// # Errors
+    /// [`AstError::Random`] if the OS RNG fails.
+    pub fn generate() -> Result<Self, AstError> {
+        Ok(Self(random_id('s')?))
+    }
+}
+impl BlockId {
+    /// A new random ID (`b` + 24 hex digits).
+    ///
+    /// # Errors
+    /// [`AstError::Random`] if the OS RNG fails.
+    pub fn generate() -> Result<Self, AstError> {
+        Ok(Self(random_id('b')?))
+    }
+}
+impl CommentId {
+    /// A new random ID (`c` + 24 hex digits).
+    ///
+    /// # Errors
+    /// [`AstError::Random`] if the OS RNG fails.
+    pub fn generate() -> Result<Self, AstError> {
+        Ok(Self(random_id('c')?))
+    }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// The whole document (`document.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Document {
+    pub schema_version: u32,
+    pub title: String,
+    /// Ordered sections; at least one.
+    pub sections: Vec<Section>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<Comment>,
+}
+
+/// A section: a run of blocks laid out with one named master page
+/// (`Cover`, `Front Matter`, `Report Body`, `Wide Landscape`, ... from `theme.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Section {
+    pub id: SectionId,
+    pub master_page: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub blocks: Vec<Block>,
+}
+
+/// Text direction of a block (blueprint §5.2: per-block `Auto | LTR | RTL`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    #[default]
+    Auto,
+    Ltr,
+    Rtl,
+}
+
+/// Language tag of a block (blueprint §5.2: `en`, `bn`, `ar`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lang {
+    En,
+    Bn,
+    Ar,
+}
+
+/// One top-level, addressable block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Block {
+    pub id: BlockId,
+    #[serde(default, skip_serializing_if = "is_auto")]
+    pub dir: Direction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<Lang>,
+    pub content: BlockContent,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+fn is_auto(d: &Direction) -> bool {
+    *d == Direction::Auto
+}
+
+/// Paragraph styles bound to `theme.json` (blueprint §5.2 Layer A).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParagraphStyle {
+    #[default]
+    Normal,
+    Callout,
+    Quote,
+}
+
+/// Paragraph alignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    End,
+    Justify,
+}
+
+/// Table layout policy (blueprint §5.2 Tables & Calc inspector).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TableLayout {
+    #[default]
+    FitMargin,
+    AutoLandscape,
+    RepeatHeader,
+}
+
+/// Chart width presets (blueprint §6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChartWidth {
+    #[default]
+    FullMargin,
+    Half,
+    AutoLandscape,
+}
+
+/// Non-destructive crop, in thousandths of the image size from each edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Crop {
+    pub left: u16,
+    pub top: u16,
+    pub right: u16,
+    pub bottom: u16,
+}
+
+/// What a block contains.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BlockContent {
+    Paragraph {
+        #[serde(default)]
+        style: ParagraphStyle,
+        #[serde(default)]
+        align: Align,
+        inlines: Vec<Inline>,
+    },
+    Heading {
+        /// 1–3.
+        level: u8,
+        inlines: Vec<Inline>,
+    },
+    List {
+        ordered: bool,
+        items: Vec<ListItem>,
+    },
+    /// A calculation table from `model.xlsx`, by name (resolved in Phase 2).
+    Table {
+        table: String,
+        #[serde(default)]
+        layout: TableLayout,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        caption: Vec<Inline>,
+    },
+    /// A chart by spec ID (resolved in Phase 3/4).
+    Chart {
+        chart: String,
+        #[serde(default)]
+        width: ChartWidth,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        caption: Vec<Inline>,
+    },
+    /// Display equation in LaTeX (translated by MiTeX in Phase 3).
+    Equation {
+        latex: String,
+    },
+    Image {
+        asset: AssetRef,
+        alt: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crop: Option<Crop>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        caption: Vec<Inline>,
+    },
+    PageBreak,
+}
+
+/// A list item; nested items form sub-lists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListItem {
+    pub inlines: Vec<Inline>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<ListItem>,
+}
+
+/// Character formatting (blueprint §5.2 Layer A/B). A closed set: no raw
+/// CSS, no HTML attributes.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Marks {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bold: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub italic: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub underline: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub strike: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<Color>,
+    /// Font family name, checked against the local/bundled allowlist at
+    /// render time (Phase 3); here only its characters are checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+    /// Size in half-points (22 = 11 pt), 2..=1638.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_half_pt: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Link>,
+}
+
+impl Marks {
+    /// No formatting.
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Inline content inside a paragraph, heading, list item or caption.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Inline {
+    Text {
+        text: String,
+        #[serde(default, skip_serializing_if = "Marks::is_plain")]
+        marks: Marks,
+    },
+    /// A live value from a table, e.g. `Capital[TierTotal]` or `Summary!C2`
+    /// (resolved in Phase 2; a reference that does not resolve is flagged).
+    DataPill {
+        reference: String,
+    },
+    /// Inline LaTeX math.
+    Math {
+        latex: String,
+    },
+    /// Cross-reference to another block ("see Table 3").
+    CrossRef {
+        target: BlockId,
+    },
+    /// Footnote; may not contain another footnote.
+    Footnote {
+        inlines: Vec<Inline>,
+    },
+    LineBreak,
+}
+
+impl Inline {
+    /// Plain text with no marks.
+    #[must_use]
+    pub fn text(s: impl Into<String>) -> Self {
+        Self::Text {
+            text: s.into(),
+            marks: Marks::default(),
+        }
+    }
+}
+
+/// A review comment anchored to a block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Comment {
+    pub id: CommentId,
+    pub block: BlockId,
+    pub author: String,
+    pub text: String,
+    /// RFC 3339 timestamp, as written by the app.
+    pub created: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub resolved: bool,
+}
+
+impl Document {
+    /// A new document with one empty "Report Body" section.
+    ///
+    /// # Errors
+    /// [`AstError::Random`] if IDs cannot be generated.
+    pub fn new(title: impl Into<String>) -> Result<Self, AstError> {
+        Ok(Self {
+            schema_version: SCHEMA_VERSION,
+            title: title.into(),
+            sections: vec![Section {
+                id: SectionId::generate()?,
+                master_page: "Report Body".to_string(),
+                title: None,
+                blocks: Vec::new(),
+            }],
+            comments: Vec::new(),
+        })
+    }
+
+    /// Parses and fully validates `document.json`.
+    ///
+    /// # Errors
+    /// [`AstError::Schema`] for malformed JSON or schema mismatches, other
+    /// variants for validation failures.
+    pub fn from_json(bytes: &[u8]) -> Result<Self, AstError> {
+        let doc: Self =
+            serde_json::from_slice(bytes).map_err(|e| AstError::Schema(e.to_string()))?;
+        doc.validate()?;
+        Ok(doc)
+    }
+
+    /// Serialises to compact, deterministic JSON.
+    ///
+    /// # Errors
+    /// Only if serialisation fails, which valid documents never do.
+    pub fn to_json(&self) -> Result<Vec<u8>, AstError> {
+        serde_json::to_vec(self).map_err(|e| AstError::Schema(e.to_string()))
+    }
+
+    /// Finds a block by ID: `(section index, block index)`.
+    #[must_use]
+    pub fn locate(&self, id: &BlockId) -> Option<(usize, usize)> {
+        self.sections
+            .iter()
+            .enumerate()
+            .find_map(|(si, s)| s.blocks.iter().position(|b| &b.id == id).map(|bi| (si, bi)))
+    }
+
+    /// Finds a section by ID.
+    #[must_use]
+    pub fn section_index(&self, id: &SectionId) -> Option<usize> {
+        self.sections.iter().position(|s| &s.id == id)
+    }
+
+    /// Looks up a block.
+    #[must_use]
+    pub fn block(&self, id: &BlockId) -> Option<&Block> {
+        self.locate(id).map(|(s, b)| &self.sections[s].blocks[b])
+    }
+
+    /// Total number of blocks.
+    #[must_use]
+    pub fn block_count(&self) -> usize {
+        self.sections.iter().map(|s| s.blocks.len()).sum()
+    }
+
+    /// Cross-references and `#block` links that point at no block
+    /// (shown in soft crimson by the editor; export is blocked until fixed).
+    #[must_use]
+    pub fn broken_references(&self) -> Vec<BlockId> {
+        let mut out = Vec::new();
+        let mut check = |target: &str| {
+            if let Ok(id) = BlockId::new(target)
+                && self.locate(&id).is_none()
+                && !out.contains(&id)
+            {
+                out.push(id);
+            }
+        };
+        fn walk(inlines: &[Inline], f: &mut dyn FnMut(&str)) {
+            for i in inlines {
+                match i {
+                    Inline::CrossRef { target } => f(target.as_str()),
+                    Inline::Text { marks, .. } => {
+                        if let Some(link) = &marks.link
+                            && let Some(id) = link.as_str().strip_prefix('#')
+                        {
+                            f(id);
+                        }
+                    }
+                    Inline::Footnote { inlines } => walk(inlines, f),
+                    _ => {}
+                }
+            }
+        }
+        fn walk_items(items: &[ListItem], f: &mut dyn FnMut(&str)) {
+            for it in items {
+                walk(&it.inlines, f);
+                walk_items(&it.children, f);
+            }
+        }
+        for s in &self.sections {
+            for b in &s.blocks {
+                match &b.content {
+                    BlockContent::Paragraph { inlines, .. }
+                    | BlockContent::Heading { inlines, .. } => {
+                        walk(inlines, &mut check);
+                    }
+                    BlockContent::List { items, .. } => walk_items(items, &mut check),
+                    BlockContent::Table { caption, .. }
+                    | BlockContent::Chart { caption, .. }
+                    | BlockContent::Image { caption, .. } => walk(caption, &mut check),
+                    BlockContent::Equation { .. } | BlockContent::PageBreak => {}
+                }
+            }
+        }
+        out
+    }
+}
