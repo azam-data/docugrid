@@ -38,8 +38,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, LocalFree, SetHandleInformation, WAIT_OBJECT_0,
-    WAIT_TIMEOUT,
+    CloseHandle, ERROR_INVALID_PARAMETER, HANDLE, HANDLE_FLAG_INHERIT, LocalFree,
+    SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW, SDDL_REVISION_1,
@@ -61,7 +61,9 @@ use windows_sys::Win32::System::JobObjects::{
     JobObjectCpuRateControlInformation, JobObjectExtendedLimitInformation,
     QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
-use windows_sys::Win32::System::SystemServices::{JOB_OBJECT_UILIMIT_ALL, SE_GROUP_INTEGRITY};
+use windows_sys::Win32::System::SystemServices::{
+    JOB_OBJECT_UILIMIT_ALL, JOB_OBJECT_UILIMIT_IME, SE_GROUP_INTEGRITY,
+};
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW,
     DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
@@ -253,22 +255,43 @@ fn create_job(limits: &Limits) -> std::io::Result<Owned> {
     {
         return Err(last_error("SetInformationJobObject(cpu)"));
     }
-    let ui = JOBOBJECT_BASIC_UI_RESTRICTIONS {
-        UIRestrictionsClass: JOB_OBJECT_UILIMIT_ALL,
-    };
-    // SAFETY: as above.
-    if unsafe {
-        SetInformationJobObject(
-            job.0,
-            JobObjectBasicUIRestrictions,
-            (&raw const ui).cast(),
-            size_of::<JOBOBJECT_BASIC_UI_RESTRICTIONS>() as u32,
-        )
-    } == 0
-    {
-        return Err(last_error("SetInformationJobObject(ui)"));
-    }
+    set_ui_restrictions(&job)?;
     Ok(job)
+}
+
+/// UI restrictions the worker gets on every supported Windows version
+/// (handles, clipboard, system parameters, display settings, global atoms,
+/// desktop, exit). Recent Windows 11 and Server builds also know
+/// `JOB_OBJECT_UILIMIT_IME`, which older Windows 10 builds reject with
+/// `ERROR_INVALID_PARAMETER`, so it is only added where it is accepted.
+const UI_LIMITS_BASE: u32 = JOB_OBJECT_UILIMIT_ALL & !JOB_OBJECT_UILIMIT_IME;
+
+fn set_ui_restrictions(job: &Owned) -> std::io::Result<()> {
+    for class in [JOB_OBJECT_UILIMIT_ALL, UI_LIMITS_BASE] {
+        let ui = JOBOBJECT_BASIC_UI_RESTRICTIONS {
+            UIRestrictionsClass: class,
+        };
+        // SAFETY: valid job handle; `ui` is a live, correctly sized struct.
+        let ok = unsafe {
+            SetInformationJobObject(
+                job.0,
+                JobObjectBasicUIRestrictions,
+                (&raw const ui).cast(),
+                size_of::<JOBOBJECT_BASIC_UI_RESTRICTIONS>() as u32,
+            )
+        } != 0;
+        if ok {
+            return Ok(());
+        }
+        let err = std::io::Error::last_os_error();
+        if class == UI_LIMITS_BASE || err.raw_os_error() != Some(ERROR_INVALID_PARAMETER as i32) {
+            return Err(std::io::Error::new(
+                err.kind(),
+                format!("SetInformationJobObject(ui): {err}"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn low_integrity_token() -> std::io::Result<Owned> {

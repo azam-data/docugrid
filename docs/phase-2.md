@@ -87,7 +87,9 @@ compiler).
 5. **The sandbox:** restricted token with `DISABLE_MAX_PRIVILEGE`, Low
    integrity, only the three pipe handles inherited, process mitigation
    policies, and a Job Object with 512 MiB process and job memory, one
-   process, kill-on-close, a 50% CPU hard cap and UI restrictions. DuckDB's
+   process, kill-on-close, a 50% CPU hard cap and UI restrictions (the
+   newer IME restriction is added only where Windows accepts it; older
+   Windows 10 builds refuse it). DuckDB's
    spill folder is a per-worker folder under `%LOCALAPPDATA%\DocuGrid\dataworker`
    labelled Low so the worker can write there and nowhere else in your
    profile. DuckDB's own memory limit is 320 MiB so it spills before the Job
