@@ -1,0 +1,896 @@
+//! The Visual Pipeline AST stored in `data_queries.json` (blueprint §4.1).
+//!
+//! Everything a user can build in the Applied Steps panel is one of these
+//! typed values. There is deliberately no variant that carries SQL text, a
+//! function name chosen by the user, a file path inside a step, or a DuckDB
+//! setting: the compiler turns this closed vocabulary into SQL, so statements
+//! such as `COPY ... TO`, `ATTACH`, `INSTALL`, `LOAD` or `SET` cannot be
+//! expressed at all.
+
+use serde::{Deserialize, Serialize};
+
+use crate::PipelineError;
+use crate::names::{ColumnName, Id};
+use crate::source::Source;
+
+/// Current `data_queries.json` schema version.
+pub const DATA_QUERIES_VERSION: u32 = 1;
+
+/// The whole `data_queries.json` part.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DataQueries {
+    /// Schema version; must equal [`DATA_QUERIES_VERSION`].
+    pub version: u32,
+    /// Data sources (linked files, pasted data, embedded snapshots).
+    #[serde(default)]
+    pub sources: Vec<Source>,
+    /// Saved pipelines (Applied Steps stacks).
+    #[serde(default)]
+    pub pipelines: Vec<Pipeline>,
+}
+
+/// One Applied Steps stack.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pipeline {
+    /// Pipeline ID (unique across sources and pipelines).
+    pub id: Id,
+    /// Where the rows come from.
+    pub input: Input,
+    /// Steps, applied in order.
+    #[serde(default)]
+    pub steps: Vec<Step>,
+}
+
+/// What a pipeline (or the right side of a join) reads from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub enum Input {
+    /// A data source by ID.
+    Source(Id),
+    /// The output of another pipeline by ID.
+    Pipeline(Id),
+}
+
+/// A literal value. In SQL it is always a bound parameter, never inline text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Value {
+    /// JSON `null`.
+    Null(()),
+    /// JSON `true` / `false`.
+    Bool(bool),
+    /// A JSON integer that fits in `i64`.
+    Int(i64),
+    /// Any other JSON number (must be finite).
+    Float(f64),
+    /// A JSON string (at most [`Limits::max_text_value_chars`] characters).
+    Text(String),
+    /// `{"date": "YYYY-MM-DD"}`.
+    Date(DateValue),
+}
+
+/// A calendar date literal, `{"date": "2026-03-31"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DateValue {
+    /// ISO 8601 calendar date.
+    pub date: String,
+}
+
+/// Comparison operators for filters and conditional columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompareOp {
+    /// `=`
+    Eq,
+    /// `<>`
+    Ne,
+    /// `<`
+    Lt,
+    /// `<=`
+    Le,
+    /// `>`
+    Gt,
+    /// `>=`
+    Ge,
+}
+
+/// Text matching operators (literal text, never a pattern language).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextOp {
+    /// Contains the text.
+    Contains,
+    /// Starts with the text.
+    StartsWith,
+    /// Ends with the text.
+    EndsWith,
+}
+
+/// A row condition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Condition {
+    /// All of the conditions hold (an empty list is true).
+    All {
+        /// Sub-conditions.
+        conditions: Vec<Condition>,
+    },
+    /// Any of the conditions holds (an empty list is false).
+    Any {
+        /// Sub-conditions.
+        conditions: Vec<Condition>,
+    },
+    /// The condition does not hold.
+    Not {
+        /// Sub-condition.
+        condition: Box<Condition>,
+    },
+    /// `expr <op> value`.
+    Compare {
+        /// Left side.
+        left: Expr,
+        /// Operator.
+        op: CompareOp,
+        /// Right side.
+        right: Expr,
+    },
+    /// The expression is (not) empty.
+    IsNull {
+        /// Tested expression.
+        expr: Expr,
+        /// `false` means "is not empty".
+        #[serde(default = "yes")]
+        null: bool,
+    },
+    /// The expression equals one of the listed values.
+    In {
+        /// Tested expression.
+        expr: Expr,
+        /// Accepted values (1..=1000).
+        values: Vec<Value>,
+    },
+    /// Literal text match (no wildcards: `%` and `_` match themselves).
+    Text {
+        /// Tested expression (converted to text).
+        expr: Expr,
+        /// Match kind.
+        op: TextOp,
+        /// Text to look for.
+        text: String,
+        /// Match upper/lower case exactly.
+        #[serde(default)]
+        case_sensitive: bool,
+    },
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Arithmetic operators. Division by zero gives an empty value, not an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BinaryOp {
+    /// `+`
+    Add,
+    /// `-`
+    Sub,
+    /// `*`
+    Mul,
+    /// `/` (empty when the divisor is 0)
+    Div,
+}
+
+/// The closed set of functions a calculated column may use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Function {
+    /// Absolute value (1 argument).
+    Abs,
+    /// Round half away from zero; the second argument is an integer literal 0..=12.
+    Round,
+    /// Round down (1 argument).
+    Floor,
+    /// Round up (1 argument).
+    Ceil,
+    /// Upper case (1 argument).
+    Upper,
+    /// Lower case (1 argument).
+    Lower,
+    /// Remove leading and trailing spaces (1 argument).
+    Trim,
+    /// Number of characters (1 argument).
+    Length,
+    /// Join texts (1..=32 arguments); empty values count as "".
+    Concat,
+    /// First non-empty argument (1..=32 arguments).
+    Coalesce,
+    /// Year of a date (1 argument).
+    Year,
+    /// Month of a date (1 argument).
+    Month,
+    /// Day of a date (1 argument).
+    Day,
+    /// Convert to a number; empty when it is not a number (1 argument).
+    ToNumber,
+    /// Convert to text (1 argument).
+    ToText,
+    /// Convert to a date; empty when it is not a date (1 argument).
+    ToDate,
+}
+
+/// A scalar expression (calculated columns, conditions).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Expr {
+    /// The value of a column in the current row.
+    Column {
+        /// Column name.
+        name: ColumnName,
+    },
+    /// A literal (bound as a parameter).
+    Literal {
+        /// The value.
+        value: Value,
+    },
+    /// Arithmetic.
+    Binary {
+        /// Operator.
+        op: BinaryOp,
+        /// Left operand.
+        left: Box<Expr>,
+        /// Right operand.
+        right: Box<Expr>,
+    },
+    /// Negation.
+    Negate {
+        /// Operand.
+        expr: Box<Expr>,
+    },
+    /// A function from the closed list.
+    Call {
+        /// Function.
+        function: Function,
+        /// Arguments.
+        args: Vec<Expr>,
+    },
+    /// `CASE WHEN ... THEN ... ELSE ... END`.
+    Case {
+        /// Branches, tried in order (1..=64).
+        when: Vec<CaseBranch>,
+        /// Value when no branch matches (empty if omitted).
+        #[serde(default)]
+        otherwise: Option<Box<Expr>>,
+    },
+}
+
+/// One `WHEN condition THEN value` branch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CaseBranch {
+    /// Condition.
+    pub condition: Condition,
+    /// Value when the condition holds.
+    pub then: Expr,
+}
+
+/// Aggregate functions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Aggregate {
+    /// Number of rows (no column) or of non-empty values (with a column).
+    Count,
+    /// Number of distinct non-empty values (needs a column).
+    CountDistinct,
+    /// Sum (needs a column).
+    Sum,
+    /// Mean (needs a column).
+    Average,
+    /// Smallest value (needs a column).
+    Min,
+    /// Largest value (needs a column).
+    Max,
+    /// Median (needs a column).
+    Median,
+}
+
+/// One aggregate output column of a Group step.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AggregateColumn {
+    /// Output column name.
+    pub name: ColumnName,
+    /// Function.
+    pub function: Aggregate,
+    /// Input column (omit only for `count`).
+    #[serde(default)]
+    pub column: Option<ColumnName>,
+}
+
+/// Join kinds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JoinKind {
+    /// Only matching rows.
+    Inner,
+    /// All left rows.
+    Left,
+    /// All right rows.
+    Right,
+    /// All rows from both sides.
+    Full,
+}
+
+/// One join key pair.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinKey {
+    /// Column on the current (left) side.
+    pub left: ColumnName,
+    /// Column on the joined (right) side.
+    pub right: ColumnName,
+}
+
+/// A right-side column brought into the result, under a new name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinColumn {
+    /// Column on the right side.
+    pub column: ColumnName,
+    /// Name in the result (must not clash with a left column; checked by DuckDB).
+    #[serde(rename = "as")]
+    pub alias: ColumnName,
+}
+
+/// A renamed column.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rename {
+    /// Current name.
+    pub from: ColumnName,
+    /// New name.
+    pub to: ColumnName,
+}
+
+/// One pivot output column: rows whose pivot column equals `value`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PivotValue {
+    /// Value of the pivot column.
+    pub value: Value,
+    /// Output column name.
+    #[serde(rename = "as")]
+    pub alias: ColumnName,
+}
+
+/// One sort key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SortKey {
+    /// Column.
+    pub column: ColumnName,
+    /// Largest first.
+    #[serde(default)]
+    pub descending: bool,
+}
+
+/// One Applied Step.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Step {
+    /// Keep rows matching the condition.
+    Filter {
+        /// Condition.
+        condition: Condition,
+    },
+    /// Keep only these columns, in this order.
+    Select {
+        /// Columns.
+        columns: Vec<ColumnName>,
+    },
+    /// Remove these columns.
+    Drop {
+        /// Columns.
+        columns: Vec<ColumnName>,
+    },
+    /// Rename columns.
+    Rename {
+        /// Renames.
+        renames: Vec<Rename>,
+    },
+    /// Add a computed column.
+    CalculatedColumn {
+        /// New column name.
+        name: ColumnName,
+        /// Formula.
+        expr: Expr,
+    },
+    /// Group rows and aggregate.
+    Group {
+        /// Grouping columns (may be empty for a grand total).
+        by: Vec<ColumnName>,
+        /// Aggregates (at least one).
+        aggregates: Vec<AggregateColumn>,
+    },
+    /// Join another source or pipeline.
+    Join {
+        /// The right side.
+        right: Input,
+        /// Join kind.
+        how: JoinKind,
+        /// Key pairs (at least one).
+        on: Vec<JoinKey>,
+        /// Right-side columns to bring in (the keys themselves are not repeated).
+        #[serde(default)]
+        columns: Vec<JoinColumn>,
+    },
+    /// Turn the values of one column into columns.
+    Pivot {
+        /// Columns that stay as row labels.
+        rows: Vec<ColumnName>,
+        /// Column whose values become new columns.
+        pivot_column: ColumnName,
+        /// The values to turn into columns (explicit, so the output shape is fixed).
+        values: Vec<PivotValue>,
+        /// How to combine the cells.
+        function: Aggregate,
+        /// Column to aggregate (omit only for `count`).
+        #[serde(default)]
+        column: Option<ColumnName>,
+    },
+    /// Remove duplicate rows.
+    Distinct,
+    /// Sort rows.
+    Sort {
+        /// Keys, most significant first.
+        by: Vec<SortKey>,
+    },
+    /// Keep at most `count` rows.
+    Limit {
+        /// Row count (1..=10,000,000).
+        count: u64,
+    },
+}
+
+/// Size limits applied to everything in `data_queries.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Largest `data_queries.json` accepted, in bytes.
+    pub max_json_bytes: usize,
+    /// Most sources.
+    pub max_sources: usize,
+    /// Most pipelines.
+    pub max_pipelines: usize,
+    /// Most steps in one pipeline.
+    pub max_steps: usize,
+    /// Most steps across a compiled query, including joined pipelines.
+    pub max_total_steps: usize,
+    /// Deepest pipeline-in-pipeline nesting.
+    pub max_pipeline_depth: usize,
+    /// Deepest expression/condition nesting.
+    pub max_expr_depth: usize,
+    /// Most nodes in one expression/condition tree.
+    pub max_expr_nodes: usize,
+    /// Most items in one list (columns, values, branches, keys).
+    pub max_list_items: usize,
+    /// Longest text literal, in characters.
+    pub max_text_value_chars: usize,
+    /// Most bound parameters in one compiled query.
+    pub max_params: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_json_bytes: 4 * 1024 * 1024,
+            max_sources: 256,
+            max_pipelines: 256,
+            max_steps: 128,
+            max_total_steps: 512,
+            max_pipeline_depth: 8,
+            max_expr_depth: 32,
+            max_expr_nodes: 2_000,
+            max_list_items: 1_000,
+            max_text_value_chars: 4_096,
+            max_params: 20_000,
+        }
+    }
+}
+
+/// Largest `Limit` step.
+pub const MAX_LIMIT_ROWS: u64 = 10_000_000;
+
+impl DataQueries {
+    /// Parses and validates `data_queries.json`.
+    pub fn from_json(bytes: &[u8], limits: &Limits) -> Result<Self, PipelineError> {
+        if bytes.len() > limits.max_json_bytes {
+            return Err(PipelineError::Limit(format!(
+                "data_queries.json is {} bytes; the limit is {}",
+                bytes.len(),
+                limits.max_json_bytes
+            )));
+        }
+        let q: Self =
+            serde_json::from_slice(bytes).map_err(|e| PipelineError::Json(e.to_string()))?;
+        q.validate(limits)?;
+        Ok(q)
+    }
+
+    /// Serialises to JSON.
+    pub fn to_json(&self) -> Result<Vec<u8>, PipelineError> {
+        serde_json::to_vec_pretty(self).map_err(|e| PipelineError::Json(e.to_string()))
+    }
+
+    /// Checks limits, unique IDs, references and every step.
+    pub fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
+        if self.version != DATA_QUERIES_VERSION {
+            return Err(PipelineError::Json(format!(
+                "unsupported data_queries.json version {}",
+                self.version
+            )));
+        }
+        if self.sources.len() > limits.max_sources {
+            return Err(PipelineError::Limit("too many sources".into()));
+        }
+        if self.pipelines.len() > limits.max_pipelines {
+            return Err(PipelineError::Limit("too many pipelines".into()));
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for s in &self.sources {
+            s.validate()?;
+            if !ids.insert(s.id.clone()) {
+                return Err(PipelineError::Duplicate(s.id.to_string()));
+            }
+        }
+        for p in &self.pipelines {
+            if !ids.insert(p.id.clone()) {
+                return Err(PipelineError::Duplicate(p.id.to_string()));
+            }
+        }
+        for p in &self.pipelines {
+            p.validate(limits)?;
+            for input in p.inputs() {
+                let (Input::Source(id) | Input::Pipeline(id)) = input;
+                let ok = match input {
+                    Input::Source(_) => self.sources.iter().any(|s| &s.id == id),
+                    Input::Pipeline(_) => self.pipelines.iter().any(|q| &q.id == id),
+                };
+                if !ok {
+                    return Err(PipelineError::UnknownReference(id.to_string()));
+                }
+            }
+        }
+        // Compiling each pipeline catches cycles and the depth/total limits.
+        for p in &self.pipelines {
+            crate::compile::compile(self, &p.id, limits)?;
+        }
+        Ok(())
+    }
+
+    /// Finds a source by ID.
+    #[must_use]
+    pub fn source(&self, id: &Id) -> Option<&Source> {
+        self.sources.iter().find(|s| &s.id == id)
+    }
+
+    /// Finds a pipeline by ID.
+    #[must_use]
+    pub fn pipeline(&self, id: &Id) -> Option<&Pipeline> {
+        self.pipelines.iter().find(|p| &p.id == id)
+    }
+}
+
+impl Pipeline {
+    /// The main input and every join's right side.
+    pub fn inputs(&self) -> impl Iterator<Item = &Input> {
+        std::iter::once(&self.input).chain(self.steps.iter().filter_map(|s| match s {
+            Step::Join { right, .. } => Some(right),
+            _ => None,
+        }))
+    }
+
+    /// Structural checks for every step.
+    pub fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
+        if self.steps.len() > limits.max_steps {
+            return Err(PipelineError::Limit(format!(
+                "pipeline {} has more than {} steps",
+                self.id, limits.max_steps
+            )));
+        }
+        for (i, step) in self.steps.iter().enumerate() {
+            let fail = |reason: &str| PipelineError::Step {
+                pipeline: self.id.to_string(),
+                step: i,
+                reason: reason.to_owned(),
+            };
+            step.validate(limits).map_err(|e| match e {
+                PipelineError::Step { reason, .. } => fail(&reason),
+                other => other,
+            })?;
+        }
+        Ok(())
+    }
+}
+
+fn step_err(reason: impl Into<String>) -> PipelineError {
+    PipelineError::Step {
+        pipeline: String::new(),
+        step: 0,
+        reason: reason.into(),
+    }
+}
+
+fn check_list<T>(
+    items: &[T],
+    what: &str,
+    min: usize,
+    limits: &Limits,
+) -> Result<(), PipelineError> {
+    if items.len() < min {
+        return Err(step_err(format!("{what}: at least {min} needed")));
+    }
+    if items.len() > limits.max_list_items {
+        return Err(step_err(format!("{what}: too many items")));
+    }
+    Ok(())
+}
+
+fn check_unique<'a>(
+    names: impl IntoIterator<Item = &'a ColumnName>,
+    what: &str,
+) -> Result<(), PipelineError> {
+    let mut seen = std::collections::BTreeSet::new();
+    for n in names {
+        // DuckDB compares identifiers case-insensitively.
+        if !seen.insert(n.as_str().to_lowercase()) {
+            return Err(step_err(format!("{what}: {:?} appears twice", n.as_str())));
+        }
+    }
+    Ok(())
+}
+
+fn check_agg(function: Aggregate, column: Option<&ColumnName>) -> Result<(), PipelineError> {
+    if column.is_none() && function != Aggregate::Count {
+        return Err(step_err(format!("{function:?} needs a column")));
+    }
+    Ok(())
+}
+
+impl Step {
+    fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
+        match self {
+            Step::Filter { condition } => condition.validate(limits),
+            Step::Select { columns } | Step::Drop { columns } => {
+                check_list(columns, "columns", 1, limits)?;
+                check_unique(columns, "columns")
+            }
+            Step::Rename { renames } => {
+                check_list(renames, "renames", 1, limits)?;
+                check_unique(renames.iter().map(|r| &r.from), "renamed columns")?;
+                check_unique(renames.iter().map(|r| &r.to), "new names")
+            }
+            Step::CalculatedColumn { expr, .. } => expr.validate(limits),
+            Step::Group { by, aggregates } => {
+                check_list(by, "group columns", 0, limits)?;
+                check_list(aggregates, "aggregates", 1, limits)?;
+                for a in aggregates {
+                    check_agg(a.function, a.column.as_ref())?;
+                }
+                check_unique(
+                    by.iter().chain(aggregates.iter().map(|a| &a.name)),
+                    "output columns",
+                )
+            }
+            Step::Join { on, columns, .. } => {
+                check_list(on, "join keys", 1, limits)?;
+                check_list(columns, "joined columns", 0, limits)?;
+                check_unique(columns.iter().map(|c| &c.alias), "joined column names")
+            }
+            Step::Pivot {
+                rows,
+                values,
+                function,
+                column,
+                ..
+            } => {
+                check_list(rows, "row columns", 0, limits)?;
+                check_list(values, "pivot values", 1, limits)?;
+                check_agg(*function, column.as_ref())?;
+                for v in values {
+                    v.value.validate(limits)?;
+                    if matches!(v.value, Value::Null(())) {
+                        return Err(step_err("pivot values cannot be empty"));
+                    }
+                }
+                check_unique(
+                    rows.iter().chain(values.iter().map(|v| &v.alias)),
+                    "output columns",
+                )
+            }
+            Step::Distinct => Ok(()),
+            Step::Sort { by } => {
+                check_list(by, "sort keys", 1, limits)?;
+                check_unique(by.iter().map(|k| &k.column), "sort keys")
+            }
+            Step::Limit { count } => {
+                if *count == 0 || *count > MAX_LIMIT_ROWS {
+                    return Err(step_err("row limit must be 1 to 10,000,000"));
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl Value {
+    pub(crate) fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
+        match self {
+            Value::Float(f) if !f.is_finite() => {
+                Err(PipelineError::Value("numbers must be finite".into()))
+            }
+            Value::Text(t) => {
+                if t.chars().count() > limits.max_text_value_chars {
+                    return Err(PipelineError::Value("text value too long".into()));
+                }
+                if t.contains('\0') {
+                    return Err(PipelineError::Value("text cannot contain NUL".into()));
+                }
+                Ok(())
+            }
+            Value::Date(d) => {
+                if is_iso_date(&d.date) {
+                    Ok(())
+                } else {
+                    Err(PipelineError::Value(format!(
+                        "{:?} is not a YYYY-MM-DD date",
+                        d.date.chars().take(40).collect::<String>()
+                    )))
+                }
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// `YYYY-MM-DD` with a real month/day (leap years included), years 1..=9999.
+#[must_use]
+pub fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let num = |r: std::ops::Range<usize>| -> Option<u32> {
+        let part = &s[r];
+        part.bytes()
+            .all(|c| c.is_ascii_digit())
+            .then(|| part.parse().ok())
+            .flatten()
+    };
+    let (Some(y), Some(m), Some(d)) = (num(0..4), num(5..7), num(8..10)) else {
+        return false;
+    };
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    y >= 1 && d >= 1 && d <= days
+}
+
+/// Walks an expression/condition tree counting nodes and depth.
+struct Budget<'l> {
+    limits: &'l Limits,
+    nodes: usize,
+}
+
+impl Budget<'_> {
+    fn enter(&mut self, depth: usize) -> Result<(), PipelineError> {
+        self.nodes += 1;
+        if depth > self.limits.max_expr_depth {
+            return Err(PipelineError::Limit("formula nested too deeply".into()));
+        }
+        if self.nodes > self.limits.max_expr_nodes {
+            return Err(PipelineError::Limit("formula too large".into()));
+        }
+        Ok(())
+    }
+}
+
+impl Condition {
+    /// Validates the condition tree.
+    pub fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
+        self.walk(&mut Budget { limits, nodes: 0 }, 0)
+    }
+
+    fn walk(&self, b: &mut Budget<'_>, depth: usize) -> Result<(), PipelineError> {
+        b.enter(depth)?;
+        match self {
+            Condition::All { conditions } | Condition::Any { conditions } => {
+                check_list(conditions, "conditions", 0, b.limits)?;
+                conditions.iter().try_for_each(|c| c.walk(b, depth + 1))
+            }
+            Condition::Not { condition } => condition.walk(b, depth + 1),
+            Condition::Compare { left, right, .. } => {
+                left.walk(b, depth + 1)?;
+                right.walk(b, depth + 1)
+            }
+            Condition::IsNull { expr, .. } => expr.walk(b, depth + 1),
+            Condition::In { expr, values } => {
+                check_list(values, "values", 1, b.limits)?;
+                values.iter().try_for_each(|v| v.validate(b.limits))?;
+                expr.walk(b, depth + 1)
+            }
+            Condition::Text { expr, text, .. } => {
+                Value::Text(text.clone()).validate(b.limits)?;
+                expr.walk(b, depth + 1)
+            }
+        }
+    }
+}
+
+impl Expr {
+    /// Validates the expression tree.
+    pub fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
+        self.walk(&mut Budget { limits, nodes: 0 }, 0)
+    }
+
+    fn walk(&self, b: &mut Budget<'_>, depth: usize) -> Result<(), PipelineError> {
+        b.enter(depth)?;
+        match self {
+            Expr::Column { .. } => Ok(()),
+            Expr::Literal { value } => value.validate(b.limits),
+            Expr::Binary { left, right, .. } => {
+                left.walk(b, depth + 1)?;
+                right.walk(b, depth + 1)
+            }
+            Expr::Negate { expr } => expr.walk(b, depth + 1),
+            Expr::Call { function, args } => {
+                let (min, max) = function.arity();
+                if args.len() < min || args.len() > max {
+                    return Err(step_err(format!(
+                        "{function:?} takes {min} to {max} arguments"
+                    )));
+                }
+                if *function == Function::Round {
+                    match args.get(1) {
+                        Some(Expr::Literal {
+                            value: Value::Int(0..=12),
+                        }) => {}
+                        _ => {
+                            return Err(step_err(
+                                "Round's second argument is a whole number 0 to 12",
+                            ));
+                        }
+                    }
+                }
+                args.iter().try_for_each(|a| a.walk(b, depth + 1))
+            }
+            Expr::Case { when, otherwise } => {
+                check_list(when, "branches", 1, b.limits)?;
+                for br in when {
+                    br.condition.walk(b, depth + 1)?;
+                    br.then.walk(b, depth + 1)?;
+                }
+                otherwise.as_ref().map_or(Ok(()), |e| e.walk(b, depth + 1))
+            }
+        }
+    }
+}
+
+impl Function {
+    /// Minimum and maximum argument counts.
+    #[must_use]
+    pub fn arity(self) -> (usize, usize) {
+        match self {
+            Function::Round => (2, 2),
+            Function::Concat | Function::Coalesce => (1, 32),
+            _ => (1, 1),
+        }
+    }
+}

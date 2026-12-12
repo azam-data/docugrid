@@ -1,0 +1,282 @@
+//! The worker as DocuGrid runs it: a separate process, sandboxed on Windows.
+//!
+//! On Windows these tests are the Phase 2 exit gate: the worker reports Low
+//! integrity and Job membership, cannot start programs or write to
+//! Documents, cannot allocate past 512 MB, and still aggregates a
+//! 500,000-row Parquet file under that cap.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use dgd_dataworker::client::{ClientError, Worker, WorkerOptions};
+use dgd_dataworker::fixtures::{fixture_lib, write_loans_parquet};
+use dgd_dataworker::protocol::{
+    EngineSettings, PROTOCOL_VIOLATION, Request, Response, START_FAILED, read_frame, write_frame,
+};
+use dgd_dataworker::sandbox::{self, DEFAULT_MEMORY_BYTES, Limits};
+use docugrid_pipeline::{DataQueries, ExternalPath, Id, Limits as QueryLimits};
+use serde_json::json;
+
+fn worker_exe() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_docugrid-dataworker"))
+}
+
+fn start(allowed: &[&Path]) -> Worker {
+    let mut opts = WorkerOptions::new(worker_exe());
+    opts.settings = EngineSettings {
+        allowed_paths: allowed
+            .iter()
+            .map(|p| ExternalPath::new(p.to_str().unwrap()).unwrap())
+            .collect(),
+        ..EngineSettings::default()
+    };
+    Worker::start(opts).expect("worker starts")
+}
+
+fn queries(v: serde_json::Value) -> DataQueries {
+    DataQueries::from_json(v.to_string().as_bytes(), &QueryLimits::default()).unwrap()
+}
+
+#[test]
+fn worker_starts_locked_and_sandboxed() {
+    let mut w = start(&[]);
+    assert_eq!(w.duckdb_version(), "v1.5.4");
+    assert_eq!(
+        Some(w.duckdb_sha256()),
+        dgd_dataworker::duck::expected_sha256()
+    );
+    assert_eq!(w.sandboxed(), cfg!(windows));
+
+    let Response::SelfTest(r) = w.request(&Request::SelfTest).unwrap() else {
+        panic!("expected a self-test report");
+    };
+    println!("{r:#?}");
+    assert_eq!(r.external_access, "false");
+    assert_eq!(r.configuration_locked, "true");
+    assert_eq!(r.extension_autoload, "install=false load=false");
+    assert!(r.unlock_refused);
+    if cfg!(windows) {
+        assert_eq!(r.integrity_level.as_deref(), Some("low"));
+        assert_eq!(r.in_job, Some(true));
+        assert_eq!(r.child_process_blocked, Some(true));
+        assert_ne!(r.documents_write_blocked, Some(false));
+    }
+    assert_eq!(w.shutdown(), Some(0));
+}
+
+#[cfg(windows)]
+#[test]
+fn job_object_caps_memory_at_512_mb() {
+    let mut w = start(&[]);
+    assert_eq!(w.job_memory_limit(), Some(DEFAULT_MEMORY_BYTES));
+    let probe = |w: &mut Worker, mebibytes| match w.request(&Request::AllocateProbe { mebibytes }) {
+        Ok(Response::Allocation { allocated }) => allocated,
+        other => panic!("unexpected {other:?}"),
+    };
+    assert!(probe(&mut w, 64), "64 MB must fit");
+    assert!(
+        !probe(&mut w, 700),
+        "700 MB must be refused by the Job Object"
+    );
+    // The worker survives a refused allocation.
+    assert!(probe(&mut w, 64));
+    let peak = w.peak_memory_bytes().unwrap();
+    assert!(peak < DEFAULT_MEMORY_BYTES, "peak {peak}");
+}
+
+#[test]
+fn large_parquet_stays_under_the_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let parquet = dir.path().join("loans.parquet");
+    write_loans_parquet(&fixture_lib().unwrap(), &parquet, 500_000).unwrap();
+    let mut w = start(&[&parquet]);
+    let q = queries(json!({
+        "version": 1,
+        "sources": [{"id": "loans", "display_name": "loans.parquet",
+                     "kind": {"type": "parquet", "path": parquet.to_str().unwrap()}}],
+        "pipelines": [
+            {"id": "all", "input": {"source": "loans"}},
+            {"id": "by_branch", "input": {"source": "loans"}, "steps": [
+                {"op": "group", "by": ["branch", "product"], "aggregates": [
+                    {"name": "Balance", "function": "sum", "column": "balance"},
+                    {"name": "Median", "function": "median", "column": "balance"},
+                    {"name": "Loans", "function": "count_distinct", "column": "loan_id"}]},
+                {"op": "sort", "by": [{"column": "Balance", "descending": true}]}
+            ]},
+            {"id": "largest", "input": {"source": "loans"}, "steps": [
+                {"op": "calculated_column", "name": "Label", "expr": {"kind": "call",
+                    "function": "concat", "args": [
+                        {"kind": "column", "name": "branch"},
+                        {"kind": "literal", "value": " / "},
+                        {"kind": "column", "name": "product"}]}},
+                {"op": "sort", "by": [{"column": "balance", "descending": true},
+                                       {"column": "loan_id"}]}
+            ]}
+        ]
+    }));
+    w.request(&Request::RegisterSources {
+        sources: q.sources.clone(),
+    })
+    .unwrap();
+    let count = |w: &mut Worker, p: &str| match w
+        .request(&Request::Count {
+            queries: q.clone(),
+            pipeline: Id::new(p).unwrap(),
+        })
+        .unwrap()
+    {
+        Response::Count { rows } => rows,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(count(&mut w, "all"), 500_000);
+    assert_eq!(count(&mut w, "by_branch"), 97 * 4);
+    match w
+        .request(&Request::Materialize {
+            queries: q.clone(),
+            pipeline: Id::new("by_branch").unwrap(),
+            max_rows: 50_000,
+        })
+        .unwrap()
+    {
+        Response::Rows(r) => assert_eq!(r.rows.len(), 388),
+        other => panic!("{other:?}"),
+    }
+    // A full sort of all 500,000 rows, first page.
+    match w
+        .request(&Request::Preview {
+            queries: q.clone(),
+            pipeline: Id::new("largest").unwrap(),
+            offset: 0,
+            limit: 100,
+        })
+        .unwrap()
+    {
+        Response::Rows(r) => assert_eq!(r.rows.len(), 100),
+        other => panic!("{other:?}"),
+    }
+    // The raw table is refused for "Send to Calc Table".
+    match w
+        .request(&Request::Materialize {
+            queries: q.clone(),
+            pipeline: Id::new("all").unwrap(),
+            max_rows: 50_000,
+        })
+        .unwrap()
+    {
+        Response::TooManyRows { rows, limit } => assert_eq!((rows, limit), (500_000, 50_000)),
+        other => panic!("{other:?}"),
+    }
+    let peak = w.peak_memory_bytes().expect("peak memory");
+    println!("peak worker memory: {} MiB", peak / (1024 * 1024));
+    assert!(peak < DEFAULT_MEMORY_BYTES, "peak {peak} bytes");
+    assert_eq!(w.shutdown(), Some(0));
+}
+
+#[test]
+fn files_are_not_readable_until_approved() {
+    let dir = tempfile::tempdir().unwrap();
+    let csv = dir.path().join("secret.csv");
+    std::fs::write(&csv, "a\n1\n").unwrap();
+    let mut w = start(&[]);
+    let q = queries(json!({
+        "version": 1,
+        "sources": [{"id": "secret", "display_name": "secret.csv",
+                     "kind": {"type": "csv", "path": csv.to_str().unwrap()}}]
+    }));
+    match w.request(&Request::RegisterSources { sources: q.sources }) {
+        Err(ClientError::Worker(m)) => assert!(m.contains("not trusted"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Speaks to a worker directly, below the client, to send bytes the client
+/// never would.
+fn raw_worker(exe: &Path) -> (sandbox::Spawned, PathBuf) {
+    let spill = sandbox::create_spill_dir().unwrap();
+    let s = sandbox::spawn(exe, &["--worker".as_ref()], &Limits::default(), &spill).unwrap();
+    (s, spill)
+}
+
+#[test]
+fn sql_text_is_a_protocol_violation() {
+    for body in [
+        r#"{"type":"sql","sql":"COPY (SELECT 1) TO 'x.csv'"}"#,
+        r#"{"type":"count","queries":{"version":1},"pipeline":"p","sql":"SELECT 1"}"#,
+    ] {
+        let (mut s, spill) = raw_worker(&worker_exe());
+        write_frame(
+            &mut s.stdin,
+            &Request::Hello {
+                settings: EngineSettings::default(),
+            },
+        )
+        .unwrap();
+        let ready: Response = read_frame(&mut s.stdout, 1 << 20).unwrap();
+        assert!(matches!(ready, Response::Ready { .. }), "{ready:?}");
+        s.stdin
+            .write_all(&(body.len() as u32).to_le_bytes())
+            .unwrap();
+        s.stdin.write_all(body.as_bytes()).unwrap();
+        s.stdin.flush().unwrap();
+        let code = s.process.wait_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(code, Some(i32::from(PROTOCOL_VIOLATION)), "{body}");
+        drop(s);
+        let _ = std::fs::remove_dir_all(spill);
+    }
+}
+
+#[test]
+fn tampered_duckdb_library_is_refused() {
+    // A copy of the worker next to a DuckDB library with one byte changed.
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join(dgd_dataworker::client::WORKER_FILE_NAME);
+    std::fs::copy(worker_exe(), &exe).unwrap();
+    let lib = fixture_lib().unwrap();
+    let mut bytes = std::fs::read(lib.path()).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    std::fs::write(
+        dir.path().join(dgd_dataworker::duck::LIBRARY_FILE_NAME),
+        bytes,
+    )
+    .unwrap();
+
+    let (mut s, spill) = raw_worker(&exe);
+    write_frame(
+        &mut s.stdin,
+        &Request::Hello {
+            settings: EngineSettings::default(),
+        },
+    )
+    .unwrap();
+    let r: Response = read_frame(&mut s.stdout, 1 << 20).unwrap();
+    match r {
+        Response::Error { message } => assert!(message.contains("hash mismatch"), "{message}"),
+        other => panic!("{other:?}"),
+    }
+    let code = s.process.wait_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(code, Some(i32::from(START_FAILED)));
+    drop(s);
+    let _ = std::fs::remove_dir_all(spill);
+
+    // And through the client, the start fails.
+    match Worker::start(WorkerOptions::new(exe)) {
+        Err(ClientError::Worker(m)) => assert!(m.contains("hash mismatch"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn worker_dies_with_its_owner() {
+    let w = start(&[]);
+    let pid = w.pid();
+    drop(w);
+    std::thread::sleep(Duration::from_millis(500));
+    if cfg!(target_os = "linux") {
+        let alive = std::fs::read_to_string(format!("/proc/{pid}/status"))
+            .is_ok_and(|s| !s.contains("State:\tZ"));
+        assert!(!alive, "worker {pid} still running");
+    }
+}

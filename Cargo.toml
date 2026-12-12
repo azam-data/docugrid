@@ -6,6 +6,9 @@ members = [
     "crates/dgd-crypto",
     "crates/docugrid-ast",
     "crates/dgd-vault",
+    "crates/docugrid-pipeline",
+    "crates/dgd-dataworker",
+    "crates/docugrid-calc",
     "apps/desktop",
 ]
 # `cargo test` / `cargo clippy` with no flags cover the platform-neutral crates.
@@ -15,6 +18,9 @@ default-members = [
     "crates/dgd-crypto",
     "crates/docugrid-ast",
     "crates/dgd-vault",
+    "crates/docugrid-pipeline",
+    "crates/dgd-dataworker",
+    "crates/docugrid-calc",
 ]
 
 [workspace.package]

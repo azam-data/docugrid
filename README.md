@@ -10,3 +10,4 @@ phase; see the repository milestones.
 
 Phase 0 notes, version checks and the Windows test checklist: [docs/phase-0.md](docs/phase-0.md).
 Phase 1 (vault, encryption, document model) notes, file format and Windows checklist: [docs/phase-1.md](docs/phase-1.md).
+Phase 2 (sandboxed DuckDB data engine, IronCalc calc tables) notes, decisions and Windows checklist: [docs/phase-2.md](docs/phase-2.md).
