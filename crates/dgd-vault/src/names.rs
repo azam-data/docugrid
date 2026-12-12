@@ -17,6 +17,8 @@ pub enum PartKind {
     Theme,
     /// `data_queries.json`.
     DataQueries,
+    /// `charts.json`: chart specifications, keyed by chart id.
+    Charts,
     /// `bibliography.bib`.
     Bibliography,
     /// `model.xlsx`: the IronCalc spreadsheet model.
@@ -44,7 +46,7 @@ impl PartKind {
     pub fn is_json(self) -> bool {
         matches!(
             self,
-            Self::Manifest | Self::Document | Self::Theme | Self::DataQueries
+            Self::Manifest | Self::Document | Self::Theme | Self::DataQueries | Self::Charts
         )
     }
 }
@@ -60,6 +62,7 @@ pub fn classify(name: &str) -> Option<PartKind> {
         "document.json" => return Some(PartKind::Document),
         "theme.json" => return Some(PartKind::Theme),
         "data_queries.json" => return Some(PartKind::DataQueries),
+        "charts.json" => return Some(PartKind::Charts),
         "bibliography.bib" => return Some(PartKind::Bibliography),
         "model.xlsx" => return Some(PartKind::Model),
         _ => {}
@@ -97,6 +100,7 @@ mod tests {
             "manifest.json".to_owned(),
             "document.json".to_owned(),
             "model.xlsx".to_owned(),
+            "charts.json".to_owned(),
             format!("assets/{hash}.png"),
             "snapshots/q1_2026-alm.parquet".to_owned(),
         ] {
@@ -129,6 +133,8 @@ mod tests {
             "\\\\server\\share\\x".to_owned(),
             "CON".to_owned(),
             "evil.exe".to_owned(),
+            "charts.JSON".to_owned(),
+            "charts/x.json".to_owned(),
             "mаnifest.json".to_owned(), // Cyrillic а
             String::new(),
         ] {

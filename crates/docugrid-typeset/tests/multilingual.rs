@@ -49,12 +49,30 @@ fn exports_pdf_a2a_and_ua1_with_embedded_fonts() {
         text.contains("pdfuaid:part"),
         "PDF/UA identification missing"
     );
+    // Font dictionaries sit inside compressed object streams; read them.
+    let doc = lopdf::Document::load_mem(&pdf).expect("PDF parses");
+    let mut embedded = Vec::new();
+    for object in doc.objects.values() {
+        if let Ok(dict) = object.as_dict()
+            && dict.get(b"Type").and_then(|t| t.as_name()).ok() == Some(b"FontDescriptor".as_slice())
+        {
+            let name = dict.get(b"FontName").and_then(|n| n.as_name()).unwrap();
+            assert!(
+                dict.has(b"FontFile2") || dict.has(b"FontFile3"),
+                "font program missing"
+            );
+            embedded.push(String::from_utf8_lossy(name).into_owned());
+        }
+    }
     for family in [
         "NotoSans-Regular",
         "NotoSansBengali-Regular",
         "NotoNaskhArabic-Regular",
     ] {
-        assert!(text.contains(family), "{family} not embedded");
+        assert!(
+            embedded.iter().any(|n| n.ends_with(family)),
+            "{family} not embedded: {embedded:?}"
+        );
     }
 }
 

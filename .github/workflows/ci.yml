@@ -49,7 +49,11 @@ jobs:
         shell: pwsh
         run: ./scripts/fetch-duckdb.ps1
 
-      - name: Tests (incl. Phase 2 sandbox gate - Low IL, Job Object, 512 MB cap, 500k-row Parquet)
+      - name: Fetch spellcheck dictionaries (pinned commit, SHA-256 checked)
+        shell: pwsh
+        run: ./scripts/fetch-dictionaries.ps1
+
+      - name: Tests (incl. Phase 2 sandbox gate and Phase 3 render/spellcheck tests)
         run: cargo test --workspace --locked
 
   windows-release:
@@ -72,13 +76,17 @@ jobs:
         shell: pwsh
         run: ./scripts/fetch-duckdb.ps1
 
+      - name: Fetch spellcheck dictionaries (pinned commit, SHA-256 checked)
+        shell: pwsh
+        run: ./scripts/fetch-dictionaries.ps1
+
       - name: Build release app and data worker
         run: cargo build -p docugrid-desktop -p dgd-dataworker --release --locked
 
       - name: Build gate tools
         run: >-
           cargo build --release --locked
-          --example render_fixture -p docugrid-typeset
+          --example render_fixture --example phase3_gate -p docugrid-typeset
           --example dgd -p dgd-vault
           --example datacheck -p dgd-dataworker --features dgd-dataworker/fixtures
 
@@ -98,19 +106,55 @@ jobs:
       - name: Phase 2 gate (sandboxed worker, 512 MB cap, 500k-row Parquet)
         run: target/release/examples/datacheck.exe
 
+      - name: Phase 3 gate (200-page multilingual report, PDF/A-2a + PDF/UA-1, under 5 MB)
+        run: target/release/examples/phase3_gate.exe docugrid-phase3-report.pdf
+
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase2-windows-unsigned
+          name: docugrid-phase3-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
             target/release/duckdb.dll
             target/release/examples/dgd.exe
             target/release/examples/datacheck.exe
+            target/release/examples/phase3_gate.exe
             docugrid-phase0-multilingual.pdf
+            docugrid-phase3-report.pdf
+            dictionaries/
           retention-days: 14
           if-no-files-found: error
+
+  linux-render:
+    name: Linux render engine tests (typeset, charts, SVG, images, spellcheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: linux-render
+
+      - name: Fetch spellcheck dictionaries (pinned commit, SHA-256 checked)
+        run: ./scripts/fetch-dictionaries.sh
+
+      - name: Tests
+        run: >-
+          cargo test --locked -p docugrid-typeset -p docugrid-charts
+          -p docugrid-svg -p docugrid-media -p docugrid-spell -p dgd-vault
+
+      - name: Phase 3 gate (200-page report under 5 MB)
+        run: cargo run --release --locked -p docugrid-typeset --example phase3_gate -- docugrid-phase3-report.pdf
+
+      - name: veraPDF validation of the gate report (PDF/A-2a and PDF/UA-1)
+        run: ./scripts/verapdf-check.sh docugrid-phase3-report.pdf
 
   linux-data:
     name: Linux data engine tests (DuckDB lockdown, pipeline, calc)

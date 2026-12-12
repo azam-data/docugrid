@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+mod compact;
 pub mod compile;
 pub mod data;
 pub mod fonts;
@@ -216,6 +217,8 @@ fn export(document: &PagedDocument, options: &RenderOptions) -> Result<Vec<u8>, 
         tagged: true,
         ..PdfOptions::default()
     };
-    typst_pdf::pdf(document, &pdf_options)
-        .map_err(|errs| TypesetError::Export(errs.iter().map(|e| e.message.to_string()).collect()))
+    let pdf = typst_pdf::pdf(document, &pdf_options).map_err(|errs| {
+        TypesetError::Export(errs.iter().map(|e| e.message.to_string()).collect())
+    })?;
+    compact::compact(&pdf)
 }

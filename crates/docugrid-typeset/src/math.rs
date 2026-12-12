@@ -1,8 +1,10 @@
 //! LaTeX math through MiTeX (blueprint §6 "Reactive LaTeX Math").
 //!
 //! 1. Data Pills written as `{{Table[Column]}}` or `{{Sheet!C2}}` are
-//!    replaced by their current value (escaped for LaTeX) **before**
-//!    conversion, so a value can never become a LaTeX command.
+//!    replaced by numbered placeholders before conversion and by their
+//!    current value, as an escaped Typst string, after it. A value can
+//!    never become a LaTeX command or Typst code, and numbers keep their
+//!    thousands separators without math spacing ("1,250.50").
 //! 2. Commands that read files, run code or reach outside the equation are
 //!    refused up front (`\input`, `\include`, `\includegraphics`, `\href`,
 //!    `\url`, `\def`, `\newcommand`, `\write`, `\vspace`/`\hspace`/
@@ -69,59 +71,85 @@ const FORBIDDEN: &[&str] = &[
     "repeat",
 ];
 
-/// Replaces `{{reference}}` with the resolved value.
+/// Marker used for pill placeholders; refused in user LaTeX.
+const PILL_MARK: &str = "DGPILL";
+
+fn pill_tag(index: usize) -> String {
+    // a, b, ..., z, ba, bb, ...: letters only, so LaTeX keeps it as one word.
+    let mut n = index;
+    let mut tag = Vec::new();
+    loop {
+        tag.push(b'a' + u8::try_from(n % 26).unwrap_or(0));
+        n /= 26;
+        if n == 0 {
+            break;
+        }
+    }
+    tag.reverse();
+    format!("{PILL_MARK}{}", String::from_utf8_lossy(&tag))
+}
+
+/// Replaces each `{{reference}}` with a `\text{}` placeholder and returns
+/// the values in order.
 ///
 /// # Errors
 /// [`MathError::BrokenPill`] for a reference `resolve` cannot answer.
 pub fn resolve_pills(
     latex: &str,
     resolve: &dyn Fn(&str) -> Option<String>,
-) -> Result<String, MathError> {
+) -> Result<(String, Vec<String>), MathError> {
+    if latex.contains(PILL_MARK) {
+        return Err(MathError::Unsafe);
+    }
     let mut out = String::with_capacity(latex.len());
+    let mut values = Vec::new();
     let mut rest = latex;
     while let Some(start) = rest.find("{{") {
         out.push_str(&rest[..start]);
         let after = &rest[start + 2..];
         let Some(end) = after.find("}}") else {
             out.push_str(&rest[start..]);
-            return Ok(out);
+            return Ok((out, values));
         };
         let reference = after[..end].trim();
         let value = resolve(reference).ok_or_else(|| MathError::BrokenPill(reference.into()))?;
-        out.push_str(&latex_value(&value));
+        out.push_str("\\text{");
+        out.push_str(&pill_tag(values.len()));
+        out.push('}');
+        values.push(value.chars().filter(|c| !c.is_control()).collect());
         rest = &after[end + 2..];
     }
     out.push_str(rest);
+    Ok((out, values))
+}
+
+/// Puts the pill values into the converted Typst math as string literals.
+/// Placeholders are found in MiTeX's output before anything is inserted,
+/// so a value's own text is never searched.
+fn insert_pills(typst: &str, values: &[String]) -> Result<String, MathError> {
+    let mut spots = Vec::with_capacity(values.len());
+    for (i, value) in values.iter().enumerate() {
+        let placeholder = format!("#textmath[{}];", pill_tag(i));
+        let mut found = typst.match_indices(&placeholder);
+        let (Some((at, _)), None) = (found.next(), found.next()) else {
+            return Err(MathError::Unsafe);
+        };
+        spots.push((at, placeholder.len(), value));
+    }
+    spots.sort_by_key(|s| s.0);
+    let mut out = String::with_capacity(typst.len() + 32 * values.len());
+    let mut last = 0;
+    for (at, len, value) in spots {
+        out.push_str(&typst[last..at]);
+        out.push_str("#textmath(");
+        out.push_str(&crate::compile::lit(value));
+        out.push_str(");");
+        last = at + len;
+    }
+    out.push_str(&typst[last..]);
     Ok(out)
 }
 
-/// A value as LaTeX: plain numbers stay numbers, anything else is text with
-/// every special character escaped.
-fn latex_value(value: &str) -> String {
-    let numeric = !value.is_empty()
-        && value
-            .chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+'));
-    if numeric {
-        return format!("{{{value}}}");
-    }
-    let mut s = String::from("\\text{");
-    for c in value.chars() {
-        match c {
-            '\\' => s.push_str("\\textbackslash "),
-            '{' | '}' | '%' | '$' | '&' | '#' | '_' => {
-                s.push('\\');
-                s.push(c);
-            }
-            '^' => s.push_str("\\^{}"),
-            '~' => s.push_str("\\~{}"),
-            c if c.is_control() => {}
-            c => s.push(c),
-        }
-    }
-    s.push('}');
-    s
-}
 
 fn check_latex(latex: &str) -> Result<(), MathError> {
     if latex.len() > MAX_LATEX_BYTES {
@@ -192,11 +220,11 @@ pub fn convert(
     latex: &str,
     resolve: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String, MathError> {
-    let latex = resolve_pills(latex, resolve)?;
+    let (latex, values) = resolve_pills(latex, resolve)?;
     check_latex(&latex)?;
     let typst = mitex::convert_math(&latex, None).map_err(|e| MathError::Latex(e.to_string()))?;
     check_converted(&typst)?;
-    Ok(typst)
+    insert_pills(&typst, &values)
 }
 
 #[cfg(test)]
@@ -247,16 +275,31 @@ mod tests {
         let r = |s: &str| match s {
             "Capital[TierTotal]" => Some("1,250.5".to_string()),
             "Summary!C2" => Some("14.8%".to_string()),
-            "Evil[X]" => Some(r"}\input{x}#".to_string()),
+            "Evil[X]" => Some(r#"}\input{x}#" ); #read("/etc/passwd")"#.to_string()),
             _ => None,
         };
-        let l = resolve_pills(r"\frac{ {{Capital[TierTotal]}} }{2} = {{Summary!C2}}", &r).expect("ok");
-        assert_eq!(l, r"\frac{ {1,250.5} }{2} = \text{14.8\%}");
-        let l = resolve_pills("{{Evil[X]}}", &r).expect("ok");
-        assert!(convert(&l, &|_| None).is_ok(), "{l}");
+        let (l, values) =
+            resolve_pills(r"\frac{ {{Capital[TierTotal]}} }{2} = {{Summary!C2}}", &r).expect("ok");
+        assert_eq!(l, r"\frac{ \text{DGPILLa} }{2} = \text{DGPILLb}");
+        assert_eq!(values, ["1,250.5", "14.8%"]);
+        let t = convert(r"\frac{ {{Capital[TierTotal]}} }{2} = {{Summary!C2}}", &r).expect("ok");
+        assert!(t.contains(r#"#textmath("1,250.5");"#), "{t}");
+        assert!(t.contains(r#"#textmath("14.8%");"#), "{t}");
+        let t = convert("{{Evil[X]}}", &r).expect("ok");
+        assert_eq!(t.matches('#').count(), 3, "{t}");
+        assert!(t.starts_with("#textmath(\"") && t.ends_with("\");"), "{t}");
+        let sneaky = |_: &str| Some("#textmath[DGPILLb];".to_string());
+        let t = convert(r"{{A[a]}} + {{A[b]}}", &sneaky).expect("ok");
+        assert_eq!(t.matches("#textmath(").count(), 2, "{t}");
+        assert!(matches!(
+            convert(r"\text{DGPILLa}", &r),
+            Err(MathError::Unsafe)
+        ));
         assert!(matches!(
             resolve_pills("{{Missing[X]}}", &r),
             Err(MathError::BrokenPill(_))
         ));
+        assert_eq!(pill_tag(0), "DGPILLa");
+        assert_eq!(pill_tag(27), "DGPILLbb");
     }
 }
