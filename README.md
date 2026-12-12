@@ -1,0 +1,9 @@
+# DocuGrid (`.dgd`)
+
+A security-first Windows desktop app for building corporate reports: data ingestion,
+Excel-grade calculation tables, multilingual (Latin, Bangla, Arabic) long-report
+typesetting, live vector charts and auditable PDF export.
+
+Built in Rust with Tauri 2 (WebView2), following the *DocuGrid Master Technical
+Blueprint v2.2*. Work lands phase by phase (Phase 0 to Phase 6), one pull request per
+phase; see the repository milestones.
