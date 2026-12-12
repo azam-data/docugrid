@@ -3,14 +3,24 @@
 //! Security invariants (blueprint §1 "Zero-Trust Document Opening" and §4.1
 //! "Typst & Media Sandboxing"):
 //!
-//! * The only source file that exists is the in-memory main file. Every other
-//!   [`World::source`] or [`World::file`] request (relative paths, absolute
-//!   paths, `C:\…` paths, `@preview/…` packages) is answered with
-//!   [`FileError::AccessDenied`]. Nothing ever touches the real filesystem or
-//!   the network.
+//! * Sources: the in-memory main file, plus (when built for a document) the
+//!   MiTeX scope compiled into the binary. Nothing else.
+//! * Files: only the exact virtual paths the compiler put in the world:
+//!   `assets/<blake3>.<ext>` images prepared from the open archive and
+//!   `charts/<id>.svg` charts rendered from `charts.json`. Every other
+//!   [`World::source`] or [`World::file`] request (relative or absolute
+//!   paths, `..`, `C:\…`, UNC paths, `@preview/…` packages) is answered with
+//!   [`FileError::AccessDenied`]. Nothing ever touches the real filesystem
+//!   or the network.
 //! * Fonts come only from the bundle compiled into the binary
 //!   ([`crate::fonts`]); system fonts are never scanned.
 //! * `datetime.today()` is unavailable, so output is deterministic.
+//! * A [`Cancel`] flag, set when a compile runs past its time limit, makes
+//!   every further request fail so the abandoned compile stops early.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use typst::diag::{FileError, FileResult};
 use typst::foundations::{Bytes, Datetime, Duration};
@@ -22,12 +32,50 @@ use typst::{Library, LibraryExt, World};
 /// Name of the single virtual file that holds the document being compiled.
 pub const MAIN_FILE: &str = "main.typ";
 
-/// An isolated compilation environment holding one in-memory source file.
+/// The MiTeX scope (Apache-2.0, `mitex/LICENSE`), compiled in.
+const MITEX_SOURCES: [(&str, &str); 3] = [
+    ("mitex/specs/mod.typ", include_str!("../mitex/specs/mod.typ")),
+    (
+        "mitex/specs/prelude.typ",
+        include_str!("../mitex/specs/prelude.typ"),
+    ),
+    (
+        "mitex/specs/latex/standard.typ",
+        include_str!("../mitex/specs/latex/standard.typ"),
+    ),
+];
+
+/// Shared cancel flag for a compile.
+#[derive(Debug, Clone, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    /// Asks the compile to stop.
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether [`Cancel::cancel`] was called.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+fn file_id(path: &str) -> Option<FileId> {
+    let vpath = VirtualPath::new(path).ok()?;
+    Some(FileId::new(RootedPath::new(VirtualRoot::Project, vpath)))
+}
+
+/// An isolated compilation environment.
 pub struct SandboxWorld {
     library: LazyHash<Library>,
     book: LazyHash<FontBook>,
     fonts: Vec<Font>,
     main: Source,
+    sources: Vec<Source>,
+    files: HashMap<FileId, Bytes>,
+    cancel: Cancel,
 }
 
 impl std::fmt::Debug for SandboxWorld {
@@ -35,6 +83,7 @@ impl std::fmt::Debug for SandboxWorld {
         f.debug_struct("SandboxWorld")
             .field("fonts", &self.fonts.len())
             .field("main_len", &self.main.text().len())
+            .field("files", &self.files.len())
             .finish_non_exhaustive()
     }
 }
@@ -42,17 +91,66 @@ impl std::fmt::Debug for SandboxWorld {
 impl SandboxWorld {
     /// Builds a world whose only file is `markup`, using the bundled fonts.
     pub fn new(markup: impl Into<String>) -> Self {
+        Self::build(markup.into(), Vec::new(), HashMap::new(), Cancel::default())
+    }
+
+    /// Builds a world for a compiled document: `markup`, the MiTeX scope and
+    /// the given prepared files. Paths must be `assets/<name>` or
+    /// `charts/<name>.svg`; any other path is dropped.
+    pub fn for_document(
+        markup: impl Into<String>,
+        files: BTreeMap<String, Vec<u8>>,
+        cancel: Cancel,
+    ) -> Self {
+        let sources = MITEX_SOURCES
+            .iter()
+            .filter_map(|(path, text)| Some(Source::new(file_id(path)?, (*text).to_string())))
+            .collect();
+        let files = files
+            .into_iter()
+            .filter(|(path, _)| is_served_path(path))
+            .filter_map(|(path, bytes)| Some((file_id(&path)?, Bytes::new(bytes))))
+            .collect();
+        Self::build(markup.into(), sources, files, cancel)
+    }
+
+    fn build(
+        markup: String,
+        sources: Vec<Source>,
+        files: HashMap<FileId, Bytes>,
+        cancel: Cancel,
+    ) -> Self {
         let fonts = crate::fonts::bundled_fonts();
         let book = FontBook::from_fonts(&fonts);
-        let vpath = VirtualPath::new(MAIN_FILE).expect("static path is valid");
-        let id = FileId::new(RootedPath::new(VirtualRoot::Project, vpath));
+        let id = file_id(MAIN_FILE).expect("static path is valid");
         Self {
             library: LazyHash::new(Library::default()),
             book: LazyHash::new(book),
             fonts,
-            main: Source::new(id, markup.into()),
+            main: Source::new(id, markup),
+            sources,
+            files,
+            cancel,
         }
     }
+}
+
+/// Whether a virtual path may be served: `assets/<64 hex>.<svg|png|jpg>` or
+/// `charts/<id>.svg` with a safe id.
+#[must_use]
+pub fn is_served_path(path: &str) -> bool {
+    if let Some(name) = path.strip_prefix("assets/") {
+        return docugrid_media::is_asset_name(name);
+    }
+    if let Some(name) = path.strip_prefix("charts/")
+        && let Some(id) = name.strip_suffix(".svg")
+    {
+        return (1..=64).contains(&id.len())
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    }
+    false
 }
 
 impl World for SandboxWorld {
@@ -69,20 +167,31 @@ impl World for SandboxWorld {
     }
 
     fn source(&self, id: FileId) -> FileResult<Source> {
-        if id == self.main.id() {
-            Ok(self.main.clone())
-        } else {
-            Err(FileError::AccessDenied)
+        if self.cancel.is_cancelled() {
+            return Err(FileError::Other(Some("compile cancelled".into())));
         }
+        if id == self.main.id() {
+            return Ok(self.main.clone());
+        }
+        // Packages (`@preview/...`) have a different root and never match.
+        self.sources
+            .iter()
+            .find(|s| s.id() == id)
+            .cloned()
+            .ok_or(FileError::AccessDenied)
     }
 
-    fn file(&self, _id: FileId) -> FileResult<Bytes> {
-        // No images, data files or packages exist in the Phase 0 sandbox.
-        // Phase 3 will serve validated assets from the open `.dgd` archive only.
-        Err(FileError::AccessDenied)
+    fn file(&self, id: FileId) -> FileResult<Bytes> {
+        if self.cancel.is_cancelled() {
+            return Err(FileError::Other(Some("compile cancelled".into())));
+        }
+        self.files.get(&id).cloned().ok_or(FileError::AccessDenied)
     }
 
     fn font(&self, index: usize) -> Option<Font> {
+        if self.cancel.is_cancelled() {
+            return None;
+        }
         self.fonts.get(index).cloned()
     }
 

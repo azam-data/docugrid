@@ -1,0 +1,335 @@
+//! Phase 3: documents compiled from the AST, in the archive-only world.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod support;
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use docugrid_ast::Document;
+use docugrid_charts::ChartSet;
+use docugrid_media::AssetStore;
+use docugrid_typeset::world::{Cancel, SandboxWorld, is_served_path};
+use docugrid_typeset::{
+    CompileError, Conformance, DocumentOptions, ExportPreset, Input, NoData, PdfDate,
+    RenderOptions, Theme, TypesetError, compile, extract_tagged_text, render_document,
+};
+use serde_json::json;
+use support::report::{assets, charts, fixture, report};
+use typst::World;
+use typst::syntax::{FileId, RootedPath, VirtualPath, VirtualRoot};
+
+fn options(timeout: Duration) -> DocumentOptions {
+    DocumentOptions {
+        pdf: RenderOptions {
+            conformance: Conformance::PdfA2aAndUa1,
+            created: PdfDate {
+                year: 2026,
+                month: 12,
+                day: 12,
+                hour: 0,
+                minute: 0,
+                second: 0,
+            },
+        },
+        timeout,
+    }
+}
+
+fn doc(sections: serde_json::Value) -> Document {
+    let v = json!({"schema_version": 1, "title": "Test", "sections": sections, "comments": []});
+    Document::from_json(&serde_json::to_vec(&v).unwrap()).expect("valid document")
+}
+
+fn body(blocks: serde_json::Value) -> Document {
+    doc(json!([{"id": "s1", "master_page": "report-body", "title": "Body", "blocks": blocks}]))
+}
+
+#[test]
+fn multilingual_report_exports_as_pdf_a_and_ua() {
+    let (store, names) = assets();
+    let data = fixture();
+    let charts = charts();
+    let theme = Theme::default();
+    let document = report(2, &names);
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &data,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Print,
+    };
+    let out = render_document(input, &options(Duration::from_secs(600))).expect("renders");
+    assert!(out.pages >= 8, "pages: {}", out.pages);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let blocks = extract_tagged_text(&out.pdf).expect("read back");
+    let all: String = blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\n");
+    for needle in [
+        "148.2%",
+        "৳ 52,310 crore",
+        "ব্যাংকের তারল্য অবস্থান",
+        "السيولة",
+        "Balance sheet summary",
+        "Contents",
+        "List of Tables",
+    ] {
+        assert!(all.contains(needle), "missing {needle:?}");
+    }
+    // Bangla and Arabic paragraphs carry their language.
+    assert!(blocks.iter().any(|b| b.lang.as_deref() == Some("bn")));
+    assert!(blocks.iter().any(|b| b.lang.as_deref() == Some("ar")));
+}
+
+#[test]
+fn document_text_cannot_become_typst_code() {
+    let hostile = [
+        r#"#read("/etc/passwd")"#,
+        "] #panic(\"x\") [",
+        "$x^2$ <script>alert(1)</script>",
+        "#import \"@preview/x:1.0.0\": *",
+        "\\\" ); #exit",
+        "= Not a heading",
+        "*not bold* _not italic_ `not code` @not-a-ref <not-a-label>",
+    ];
+    let inlines: Vec<_> = hostile
+        .iter()
+        .map(|s| json!({"type": "text", "text": s}))
+        .collect();
+    let document = body(json!([
+        {"id": "p1", "content": {"type": "paragraph", "inlines": inlines}},
+        {"id": "h1", "content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "#eval(\"1\")"}]}}
+    ]));
+    let theme = Theme::default();
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &ChartSet::default(),
+        assets: &AssetStore::new(),
+        preset: ExportPreset::Digital,
+    };
+    let out = render_document(input, &options(Duration::from_secs(300))).expect("renders");
+    let text: String = extract_tagged_text(&out.pdf)
+        .unwrap()
+        .into_iter()
+        .map(|b| b.text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let squash = |s: &str| s.split_whitespace().collect::<String>();
+    for s in hostile {
+        assert!(squash(&text).contains(&squash(s)), "{s:?} not printed literally in {text:?}");
+    }
+}
+
+#[test]
+fn broken_references_block_export() {
+    let document = doc(json!([
+        {"id": "s1", "master_page": "no-such-master", "blocks": []},
+        {"id": "s2", "master_page": "report-body", "blocks": [
+            {"id": "p1", "content": {"type": "paragraph", "inlines": [
+                {"type": "data_pill", "reference": "Missing[X]"},
+                {"type": "cross_ref", "target": "nowhere"}
+            ]}},
+            {"id": "t1", "content": {"type": "table", "table": "NoTable"}},
+            {"id": "c1", "content": {"type": "chart", "chart": "nochart"}},
+            {"id": "i1", "content": {"type": "image", "asset": format!("{}.png", "a".repeat(64)), "alt": "x"}}
+        ]}
+    ]));
+    let theme = Theme::default();
+    let err = compile(Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &ChartSet::default(),
+        assets: &AssetStore::new(),
+        preset: ExportPreset::Print,
+    })
+    .expect_err("broken");
+    let CompileError::BrokenReferences(list) = err else {
+        panic!("{err:?}")
+    };
+    for needle in [
+        "master page no-such-master",
+        "data pill Missing[X]",
+        "#nowhere",
+        "table NoTable",
+        "chart nochart",
+        "image ",
+    ] {
+        assert!(list.iter().any(|b| b.contains(needle)), "{needle} not in {list:?}");
+    }
+}
+
+fn fid(path: &str) -> FileId {
+    FileId::new(RootedPath::new(
+        VirtualRoot::Project,
+        VirtualPath::new(path).unwrap(),
+    ))
+}
+
+#[test]
+fn virtual_file_system_serves_only_prepared_archive_files() {
+    let asset = format!("assets/{}.png", "b".repeat(64));
+    let mut files = BTreeMap::new();
+    files.insert(asset.clone(), vec![1, 2, 3]);
+    files.insert("charts/c0.svg".to_string(), b"<svg/>".to_vec());
+    // Paths the compiler never makes are dropped, even if handed in.
+    files.insert("secret.txt".to_string(), b"secret".to_vec());
+    files.insert("assets/../secret.txt".to_string(), b"secret".to_vec());
+    files.insert("C:/Windows/win.ini".to_string(), b"secret".to_vec());
+    let world = SandboxWorld::for_document("hello", files, Cancel::default());
+    assert!(world.file(fid(&asset)).is_ok());
+    assert!(world.file(fid("charts/c0.svg")).is_ok());
+    assert!(world.source(fid("mitex/specs/mod.typ")).is_ok());
+    for denied in [
+        "secret.txt",
+        "/etc/passwd",
+        "../Cargo.toml",
+        "assets/../secret.txt",
+        "C:/Windows/win.ini",
+        "main.typ.bak",
+        "mitex/specs/mod.typ.bak",
+    ] {
+        if let Ok(path) = VirtualPath::new(denied) {
+            let id = FileId::new(RootedPath::new(VirtualRoot::Project, path));
+            assert!(world.file(id).is_err(), "{denied} was served");
+        }
+    }
+    // The MiTeX sources are code, not files: `read` cannot fetch them.
+    assert!(world.file(fid("mitex/specs/mod.typ")).is_err());
+    for p in ["assets/x.png", "assets/../x", "charts/../a.svg", "charts/a b.svg", "fonts/x.ttf"] {
+        assert!(!is_served_path(p), "{p}");
+    }
+    // A cancelled world answers nothing.
+    let cancel = Cancel::default();
+    let world = SandboxWorld::for_document("hello", BTreeMap::new(), cancel.clone());
+    cancel.cancel();
+    assert!(world.source(world.main()).is_err());
+    assert!(world.font(0).is_none());
+}
+
+#[test]
+fn hostile_latex_is_refused() {
+    let theme = Theme::default();
+    for latex in [
+        r"\includegraphics{/etc/passwd}",
+        r"\input{C:/Windows/win.ini}",
+        r"\hspace{read('/etc/passwd')}",
+        r"\def\x{\x}\x",
+    ] {
+        let document = body(json!([{"id": "e1", "content": {"type": "equation", "latex": latex}}]));
+        let err = compile(Input {
+            document: &document,
+            theme: &theme,
+            data: &NoData,
+            charts: &ChartSet::default(),
+            assets: &AssetStore::new(),
+            preset: ExportPreset::Print,
+        })
+        .expect_err(latex);
+        assert!(matches!(err, CompileError::Math { .. }), "{latex}: {err:?}");
+    }
+}
+
+#[test]
+fn malicious_svg_is_stripped_before_typesetting() {
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 50" onload="alert(1)"><script>fetch('https://evil.example/x')</script><image href="file:///C:/Windows/win.ini" width="10" height="10"/><a href="javascript:alert(1)"><rect width="100" height="50" fill="#0B3D6B"/></a><use xlink:href="https://evil.example/s.svg#x"/><foreignObject><p>hi</p></foreignObject></svg>"##;
+    let name = docugrid_media::asset_name(svg, docugrid_media::Format::Svg);
+    let mut store = AssetStore::new();
+    assert!(store.insert_verified(&name, svg.to_vec()));
+    let document = body(json!([{"id": "i1", "content": {"type": "image", "asset": name, "alt": "Logo"}}]));
+    let theme = Theme::default();
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &ChartSet::default(),
+        assets: &store,
+        preset: ExportPreset::Print,
+    };
+    let compiled = compile(input).expect("compiles");
+    let served: Vec<_> = compiled.files.values().collect();
+    assert_eq!(served.len(), 1);
+    let clean = String::from_utf8(served[0].clone()).unwrap();
+    let body = clean.replace("http://www.w3.org/2000/svg", "");
+    for bad in ["script", "onload", "javascript", "file:", "http", "foreignObject", "evil"] {
+        assert!(!body.contains(bad), "{bad} survived: {clean}");
+    }
+    assert!(clean.contains("<rect"));
+    render_document(input, &options(Duration::from_secs(300))).expect("renders");
+}
+
+#[test]
+fn master_pages_and_auto_landscape() {
+    let mut theme = Theme::default();
+    let body_page = theme.master_pages.get_mut("report-body").unwrap();
+    body_page.watermark = Some(docugrid_typeset::theme::Watermark {
+        text: "DRAFT খসড়া".into(),
+        color: "#9AA4AE".into(),
+        opacity_percent: 20,
+    });
+    // theme.json round-trips and is validated.
+    let json = theme.to_json().unwrap();
+    assert_eq!(Theme::from_json(&json).unwrap(), theme);
+    let mut bad = theme.clone();
+    bad.master_pages.get_mut("cover").unwrap().margins.top = 500.0;
+    assert!(bad.validate().is_err());
+    assert!(Theme::from_json(br#"{"master_pages": {}, "script": "x"}"#).is_err());
+
+    let data = fixture();
+    let document = doc(json!([
+        {"id": "s1", "master_page": "report-body", "title": "Body", "blocks": [
+            {"id": "p1", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Before the wide table."}]}},
+            {"id": "t1", "content": {"type": "table", "table": "Monthly", "layout": "auto_landscape", "caption": [{"type": "text", "text": "Wide"}]}},
+            {"id": "t2", "content": {"type": "table", "table": "Balances", "layout": "auto_landscape", "caption": [{"type": "text", "text": "Narrow"}]}}
+        ]},
+        {"id": "s2", "master_page": "wide-landscape", "title": "Annex", "blocks": [
+            {"id": "p2", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Landscape annex."}]}}
+        ]}
+    ]));
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &data,
+        charts: &ChartSet::default(),
+        assets: &AssetStore::new(),
+        preset: ExportPreset::Print,
+    };
+    let compiled = compile(input).unwrap();
+    // The 14-column table is turned; the 4-column one is not.
+    assert_eq!(compiled.markup.matches("#page(flipped: true)").count(), 1);
+    let out = render_document(input, &options(Duration::from_secs(300))).expect("renders");
+    let pdf = lopdf::Document::load_mem(&out.pdf).unwrap();
+    let mut landscape = 0;
+    let mut portrait = 0;
+    for (_, id) in pdf.get_pages() {
+        let page = pdf.get_dictionary(id).unwrap();
+        let mb = page.get(b"MediaBox").unwrap().as_array().unwrap();
+        let w = mb[2].as_float().unwrap();
+        let h = mb[3].as_float().unwrap();
+        if w > h { landscape += 1 } else { portrait += 1 }
+    }
+    assert!(landscape >= 2, "landscape pages: {landscape}");
+    assert!(portrait >= 1);
+}
+
+#[test]
+fn compile_time_limit_is_enforced() {
+    let (store, names) = assets();
+    let data = fixture();
+    let charts = charts();
+    let theme = Theme::default();
+    let document = report(3, &names);
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &data,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Print,
+    };
+    let err = render_document(input, &options(Duration::from_millis(1))).expect_err("too slow");
+    assert!(matches!(err, TypesetError::Timeout(_)), "{err:?}");
+}
+
