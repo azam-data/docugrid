@@ -1,0 +1,79 @@
+# cargo-deny policy for DocuGrid (Phase 0).
+# Run: cargo deny check
+#
+# The blueprint allows MIT, Apache-2.0 and BSD-3-Clause. Every other licence
+# that reaches the Windows build is listed below with the crate it comes from
+# and the reason it is acceptable, so that adding a new one is a reviewed
+# decision rather than an accident.
+
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+all-features = false
+
+[advisories]
+# RustSec database; any unmaintained/unsound/vulnerable crate fails CI.
+version = 2
+yanked = "deny"
+ignore = [
+    # quick-xml 0.38.4 is pulled in only by citationberg 0.7.0 (latest), which
+    # Typst 0.15.1 uses to parse CSL bibliography styles. No fixed citationberg
+    # release exists yet. Untrusted XML cannot reach it in DocuGrid: the Typst
+    # sandbox refuses every file read, and documents never supply raw Typst
+    # markup (the Phase 3 AST compiler generates it and must not emit
+    # `bibliography` with a custom style). Remove these once citationberg moves
+    # to quick-xml >= 0.41.
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml via citationberg; CSL input unreachable in sandbox" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml via citationberg; CSL input unreachable in sandbox, NsReader unused" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    # Unicode data licence (ICU4X and unicode-* crates used by Typst and
+    # Tauri). Permissive, notice-only, OSI-approved.
+    "Unicode-3.0",
+]
+
+# Licences outside the allow-list, permitted only for the named crates.
+exceptions = [
+    # MPL-2.0 (file-level copyleft): pulled in by tauri-utils' HTML handling.
+    # Using them unmodified as libraries is fine; changes to their own files
+    # would have to be published. Flagged in the Phase 0 PR for review.
+    { allow = ["MPL-2.0"], crate = "cssparser" },
+    { allow = ["MPL-2.0"], crate = "cssparser-macros" },
+    { allow = ["MPL-2.0"], crate = "dtoa-short" },
+    { allow = ["MPL-2.0"], crate = "selectors" },
+    { allow = ["MPL-2.0"], crate = "option-ext" },
+    # BSD-2-Clause: permissive, notice-only.
+    { allow = ["BSD-2-Clause"], crate = "arrayref" },
+    { allow = ["BSD-2-Clause"], crate = "kamadak-exif" },
+    { allow = ["BSD-2-Clause"], crate = "mutate_once" },
+    # Zlib: permissive.
+    { allow = ["Zlib"], crate = "foldhash" },
+    { allow = ["Zlib"], crate = "slotmap" },
+    { allow = ["Zlib"], crate = "zlib-rs" },
+    # Public-domain-equivalent.
+    { allow = ["0BSD", "CC0-1.0"], crate = "roman-numerals-rs" },
+    # Build-time only (rustc's archive writer); Apache-2.0 with LLVM exception.
+    { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "ar_archive_writer" },
+]
+
+# Our own crates and the vendored Typst patch.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

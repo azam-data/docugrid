@@ -1,0 +1,82 @@
+# DocuGrid patch to `typst-layout` 0.15.1
+
+This directory is the unmodified `typst-layout` 0.15.1 crate from crates.io
+(Apache-2.0, <https://github.com/typst/typst>, licence in `LICENSE`) with one
+change, in `src/inline/shaping.rs`. It is wired in through `[patch.crates-io]`
+in the workspace `Cargo.toml`.
+
+## Problem
+
+Typst 0.15.1 splits a line of shaped text into separate text items whenever
+a glyph has a vertical offset. In Arabic (Noto Naskh's dots and marks) and
+Bangla (nukta, ra-phala, some vowel signs) one shaping cluster then lands in
+two text items, and the PDF exporter maps *both* items to the cluster's full
+text. Copying or extracting text from the PDF duplicates letters, for example
+`التتققريير` for `التقرير` and `প্রপ্রতিবেদন` for `প্রতিবেদন`. This breaks the
+Phase 0 exit gate (intact Bangla/Arabic `/ToUnicode` read-back) and PDF/UA
+accessibility.
+
+## Fix
+
+Keep the run in one text item and carry each glyph's vertical offset on the
+glyph itself (`Glyph::y_offset`, which the PDF exporter already honours).
+Page rendering is unchanged: the fixture renders pixel-identical before and
+after the patch (checked with `pdftoppm` at 110 dpi). Text read-back becomes
+exact (`crates/docugrid-typeset/tests/multilingual.rs`).
+
+## Removing it
+
+Delete this directory and the `[patch.crates-io]` entry once upstream Typst
+fixes the issue, then confirm `cargo test -p docugrid-typeset` still passes.
+
+## Diff
+
+```diff
+--- a/src/inline/shaping.rs
++++ b/src/inline/shaping.rs
+@@ -336,7 +336,6 @@
+         let mut frame = Frame::soft(size);
+         frame.set_baseline(top);
+ 
+-        let size = self.styles.resolve(TextElem::size);
+         let shift = self.styles.resolve(TextElem::baseline);
+         let decos = self.styles.get_cloned(TextElem::deco);
+         let fill = self.styles.get_ref(TextElem::fill);
+@@ -344,10 +343,14 @@
+         let span_offset = self.styles.get(TextElem::span_offset);
+ 
+         let mut i = 0;
+-        for ((font, y_offset, glyph_size), group) in self
+-            .glyphs
+-            .all()
+-            .group_by_key(|g| (g.font.clone(), g.y_offset, g.size))
++        // DocuGrid patch: do not split a run into separate text items at
++        // glyphs with a vertical offset (Arabic dots, Bangla nukta, ra-phala,
++        // vowel signs). Splitting put one shaping cluster into two text items,
++        // and the PDF exporter then mapped *both* items to the cluster's
++        // text, duplicating characters in copied/extracted text. The vertical
++        // offset is carried per glyph instead (`Glyph::y_offset`).
++        for ((font, glyph_size), group) in
++            self.glyphs.all().group_by_key(|g| (g.font.clone(), g.size))
+         {
+             let mut range = group[0].range.clone();
+             for glyph in group {
+@@ -355,7 +358,7 @@
+                 range.end = range.end.max(glyph.range.end);
+             }
+ 
+-            let pos = Point::new(offset, top + shift - y_offset.at(size));
++            let pos = Point::new(offset, top + shift);
+             let glyphs: Vec<Glyph> = group
+                 .iter()
+                 .map(|shaped: &ShapedGlyph| {
+@@ -426,7 +429,7 @@
+                         x_advance,
+                         x_offset,
+                         y_advance: Em::zero(),
+-                        y_offset: Em::zero(),
++                        y_offset: shaped.y_offset,
+                         range: (shaped.range.start - range.start).saturating_as()
+                             ..(shaped.range.end - range.start).saturating_as(),
+                         span,
+```

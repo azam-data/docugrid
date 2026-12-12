@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DocuGrid</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-group">
+        <div class="brand-mark" aria-hidden="true">DG</div>
+        <strong class="brand-name">DocuGrid</strong>
+        <span class="crumb-sep" aria-hidden="true">/</span>
+        <span class="doc-title">Untitled.dgd</span>
+        <span class="badge-lock" title="Document encryption arrives in Phase 1">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
+          Unprotected
+        </span>
+      </div>
+      <div class="topbar-group">
+        <button class="btn-subtle" type="button" disabled>Undo</button>
+        <button class="btn-subtle" type="button" disabled>Redo</button>
+        <div class="divider-v" aria-hidden="true"></div>
+        <button class="btn-subtle" type="button" disabled>Refresh All Data</button>
+      </div>
+      <div class="topbar-group">
+        <button id="theme-toggle" class="btn-subtle" type="button" title="Switch Light / Dark chrome (the paper stays white)">Dark Chrome</button>
+        <button class="btn-primary" type="button" disabled>Quick Export PDF</button>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <nav class="activity-rail" aria-label="Workspaces">
+        <div class="rail-group">
+          <button class="rail-btn active" type="button" data-mode="document" data-tooltip="1. Document (Write &amp; Layout)" aria-label="Document">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          </button>
+          <button class="rail-btn" type="button" data-mode="calc" data-tooltip="2. Tables &amp; Calc (Compute)" aria-label="Tables and Calc">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+          </button>
+          <button class="rail-btn" type="button" data-mode="data" data-tooltip="3. Data Panel (Ingest &amp; Transform)" aria-label="Data Panel">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          </button>
+          <button class="rail-btn" type="button" data-mode="publish" data-tooltip="4. Publish &amp; Sign-Back (Export &amp; Audit)" aria-label="Publish and Sign-Back">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+          </button>
+        </div>
+      </nav>
+
+      <main class="workspace-container">
+        <section class="workspace-view active" data-view="document">
+          <div class="desk">
+            <article class="paper">
+              <h1>Document</h1>
+              <p>The block editor, master pages and live Typst preview arrive in Phase 4.</p>
+              <p class="muted">This Phase 0 build is the secure shell: a zero-network content security policy, no navigation away from the app, no pop-ups, downloads or browser permissions.</p>
+            </article>
+          </div>
+        </section>
+        <section class="workspace-view" data-view="calc">
+          <div class="empty-state"><h2>Tables &amp; Calc</h2><p>IronCalc tables with structured column references arrive in Phase 2.</p></div>
+        </section>
+        <section class="workspace-view" data-view="data">
+          <div class="empty-state"><h2>Data Panel</h2><p>The sandboxed DuckDB data panel arrives in Phase 2.</p></div>
+        </section>
+        <section class="workspace-view" data-view="publish">
+          <div class="empty-state"><h2>Publish &amp; Sign-Back</h2><p>Tagged PDF export is proven in the Phase 0 typesetting spike; the Publish workspace arrives in Phase 4.</p></div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="statusbar">
+      <span id="ipc-status" class="status-pill">Connecting to core…</span>
+      <span id="app-version" class="tabular"></span>
+    </footer>
+  </div>
+</body>
+</html>
