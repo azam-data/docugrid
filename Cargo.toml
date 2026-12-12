@@ -9,6 +9,10 @@ members = [
     "crates/docugrid-pipeline",
     "crates/dgd-dataworker",
     "crates/docugrid-calc",
+    "crates/docugrid-svg",
+    "crates/docugrid-charts",
+    "crates/docugrid-media",
+    "crates/docugrid-spell",
     "apps/desktop",
 ]
 # `cargo test` / `cargo clippy` with no flags cover the platform-neutral crates.
@@ -21,6 +25,10 @@ default-members = [
     "crates/docugrid-pipeline",
     "crates/dgd-dataworker",
     "crates/docugrid-calc",
+    "crates/docugrid-svg",
+    "crates/docugrid-charts",
+    "crates/docugrid-media",
+    "crates/docugrid-spell",
 ]
 
 [workspace.package]
@@ -64,6 +72,20 @@ unicode-normalization = "0.1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 libc = "0.2"
 windows-sys = { version = "0.61" }
+# Phase 3: render engines.
+roxmltree = "0.21"
+mitex = "0.2.4"
+# Charts: SVG only. No raster backend, no system-font scanning.
+charts-rs = { version = "2.6", default-features = false }
+# Image pipeline (pure Rust; no C toolchain).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+fast_image_resize = { version = "6.2", default-features = false, features = ["std"] }
+mozjpeg-rs = { version = "0.9", default-features = false }
+oxipng = { version = "10.2", default-features = false }
+vtracer = { version = "1.0", default-features = false }
+# Offline spellcheck (MPL-2.0, see deny.toml).
+spellbook = "0.4"
+unicode-segmentation = "1.12"
 # Test-only
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 tempfile = "3"

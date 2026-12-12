@@ -1,0 +1,420 @@
+//! DocuGrid offline spellcheck (blueprint §5.5).
+//!
+//! English, Bangla and Arabic are checked with the pure-Rust Hunspell port
+//! `spellbook`. Nothing leaves the machine.
+//!
+//! The dictionaries are **not compiled into the program**. They are data
+//! files under their own licences (the Bangla one is GPL-2.0), shipped next
+//! to the program in a `dictionaries` folder and fetched by
+//! `scripts/fetch-dictionaries.{ps1,sh}`. Each file's SHA-256 is pinned in
+//! [`Language::files`]; a file that does not match is refused, so a
+//! dictionary swapped on disk cannot change what the checker accepts.
+//!
+//! A language is loaded the first time a word in its script is checked (the
+//! Arabic dictionary alone is 7 MB), so English-only documents never pay
+//! for the others.
+
+#![forbid(unsafe_code)]
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use sha2::{Digest, Sha256};
+use spellbook::Dictionary;
+use unicode_segmentation::UnicodeSegmentation;
+
+/// Longest word checked, in characters. Longer "words" (hashes, base64,
+/// pasted junk) are skipped instead of being run through the affix engine.
+pub const MAX_WORD_CHARS: usize = 64;
+/// Most suggestions returned for one word.
+pub const MAX_SUGGESTIONS: usize = 8;
+/// Largest dictionary file accepted, in bytes.
+pub const MAX_DICTIONARY_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Spellcheck languages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Language {
+    /// English (United States), SCOWL / Hunspell `en_US`.
+    En,
+    /// Bangla (Bangladesh), Hunspell `bn_BD`.
+    Bn,
+    /// Arabic, Ayaspell `ar`.
+    Ar,
+}
+
+/// A pinned dictionary file.
+#[derive(Debug, Clone, Copy)]
+pub struct DictionaryFile {
+    /// File name inside the dictionaries folder.
+    pub name: &'static str,
+    /// Size in bytes.
+    pub size: u64,
+    /// Lowercase hex SHA-256.
+    pub sha256: &'static str,
+}
+
+/// Where the dictionaries come from (LibreOffice/dictionaries, pinned commit).
+pub const DICTIONARY_SOURCE: &str = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630";
+
+impl Language {
+    /// All languages.
+    pub const ALL: [Self; 3] = [Self::En, Self::Bn, Self::Ar];
+
+    /// BCP 47 code, as used in `document.json`.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Bn => "bn",
+            Self::Ar => "ar",
+        }
+    }
+
+    /// Path of the files inside the upstream repository.
+    #[must_use]
+    pub fn upstream_dir(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Bn => "bn_BD",
+            Self::Ar => "ar",
+        }
+    }
+
+    /// Licence of the dictionary data (not of DocuGrid).
+    #[must_use]
+    pub fn licence(self) -> &'static str {
+        match self {
+            Self::En => "SCOWL permissive licence (MIT-like)",
+            Self::Bn => "GPL-2.0",
+            Self::Ar => "GPL-2.0 / LGPL-2.1 / MPL-1.1 (used under MPL-1.1)",
+        }
+    }
+
+    /// The `.aff` and `.dic` files, with pinned size and SHA-256.
+    #[must_use]
+    pub fn files(self) -> [DictionaryFile; 2] {
+        match self {
+            Self::En => [
+                DictionaryFile {
+                    name: "en_US.aff",
+                    size: 3_205,
+                    sha256: "e746c882dd6f303c2c46e7452804b9201115a6942cfeb15f18f8edf774d2e24e",
+                },
+                DictionaryFile {
+                    name: "en_US.dic",
+                    size: 551_762,
+                    sha256: "f0b1a234bd178bdd01875b2a392a9647f888b8fe879f79c52aae62c2759b3647",
+                },
+            ],
+            Self::Bn => [
+                DictionaryFile {
+                    name: "bn_BD.aff",
+                    size: 125_422,
+                    sha256: "6beeacefab0f691cb415c9ab8de227091a3be65510c3d8c0479513b261e61b97",
+                },
+                DictionaryFile {
+                    name: "bn_BD.dic",
+                    size: 2_237_684,
+                    sha256: "cfc78b361861a726d22f0654d7c4e0b47f843c4a9e8b605c4c99e91ea683e116",
+                },
+            ],
+            Self::Ar => [
+                DictionaryFile {
+                    name: "ar.aff",
+                    size: 86_949,
+                    sha256: "cec30b8621001e49618feb05aec1984c5fcfbf7d2ec309901d5cbf66585217a3",
+                },
+                DictionaryFile {
+                    name: "ar.dic",
+                    size: 7_217_161,
+                    sha256: "2a3e5367f61c1583734db9d66734f5603e6be5c2d227cf5c5cd7e4ca586e34fe",
+                },
+            ],
+        }
+    }
+
+    /// The language a word belongs to, from its script. `None` for words
+    /// with digits, mixed scripts, or scripts without a dictionary.
+    #[must_use]
+    pub fn of_word(word: &str) -> Option<Self> {
+        let mut found: Option<Self> = None;
+        for c in word.chars() {
+            let lang = match c {
+                'a'..='z' | 'A'..='Z' | '\u{00C0}'..='\u{024F}' => Self::En,
+                '\u{0980}'..='\u{09FF}' => Self::Bn,
+                '\u{0600}'..='\u{06FF}'
+                | '\u{0750}'..='\u{077F}'
+                | '\u{08A0}'..='\u{08FF}'
+                | '\u{FB50}'..='\u{FDFF}'
+                | '\u{FE70}'..='\u{FEFF}' => Self::Ar,
+                // Apostrophes and joiners belong to the word around them.
+                '\'' | '’' | '\u{200C}' | '\u{200D}' | '-' => continue,
+                _ => return None,
+            };
+            // Arabic-Indic digits sit in the Arabic block: skip numbers.
+            if matches!(c, '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}' | '\u{09E6}'..='\u{09EF}') {
+                return None;
+            }
+            match found {
+                None => found = Some(lang),
+                Some(l) if l == lang => {}
+                Some(_) => return None,
+            }
+        }
+        found
+    }
+}
+
+/// Spellcheck errors.
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum SpellError {
+    /// The dictionary files are not installed.
+    #[error("{lang} dictionary not found at {path}")]
+    Missing { lang: &'static str, path: String },
+    /// A file exists but is not the pinned one.
+    #[error("{file} does not match the pinned dictionary (expected SHA-256 {expected})")]
+    HashMismatch { file: String, expected: &'static str },
+    /// spellbook refused the files.
+    #[error("{lang} dictionary could not be loaded: {message}")]
+    Parse { lang: &'static str, message: String },
+    /// I/O error.
+    #[error("{0}")]
+    Io(String),
+}
+
+/// A word that failed the check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Misspelling {
+    /// Byte offset of the word in the checked text.
+    pub start: usize,
+    /// Byte offset just past the word.
+    pub end: usize,
+    /// The word.
+    pub word: String,
+    /// Dictionary it was checked against.
+    pub lang: Language,
+}
+
+type Slot = OnceLock<Result<Arc<Dictionary>, SpellError>>;
+
+/// Spellchecker over a folder of pinned dictionaries.
+pub struct SpellChecker {
+    dir: PathBuf,
+    slots: [Slot; 3],
+    personal: Mutex<HashSet<String>>,
+}
+
+impl std::fmt::Debug for SpellChecker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpellChecker")
+            .field("dir", &self.dir)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SpellChecker {
+    /// A checker reading dictionaries from `dir`. Nothing is read until a
+    /// word needs a language.
+    #[must_use]
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self {
+            dir: dir.into(),
+            slots: [OnceLock::new(), OnceLock::new(), OnceLock::new()],
+            personal: Mutex::new(HashSet::new()),
+        }
+    }
+
+    /// Which languages are installed (files present; hashes are checked on
+    /// load).
+    #[must_use]
+    pub fn installed(&self) -> Vec<Language> {
+        Language::ALL
+            .into_iter()
+            .filter(|l| l.files().iter().all(|f| self.dir.join(f.name).is_file()))
+            .collect()
+    }
+
+    /// Loads a language now (otherwise it loads on first use).
+    ///
+    /// # Errors
+    /// [`SpellError`] if the files are missing, altered or unreadable.
+    pub fn load(&self, lang: Language) -> Result<Arc<Dictionary>, SpellError> {
+        let idx = Language::ALL
+            .iter()
+            .position(|l| *l == lang)
+            .unwrap_or_default();
+        self.slots[idx]
+            .get_or_init(|| load_dictionary(&self.dir, lang).map(Arc::new))
+            .clone()
+    }
+
+    /// Adds words the user accepted ("Add to dictionary"). They count as
+    /// correct in every language.
+    pub fn add_personal<I, S>(&self, words: I)
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        if let Ok(mut set) = self.personal.lock() {
+            for w in words {
+                let w = w.as_ref().trim();
+                if !w.is_empty() && w.chars().count() <= MAX_WORD_CHARS {
+                    set.insert(w.to_string());
+                }
+            }
+        }
+    }
+
+    fn is_personal(&self, word: &str) -> bool {
+        self.personal
+            .lock()
+            .map(|s| s.contains(word))
+            .unwrap_or(false)
+    }
+
+    /// Checks one word. Words without a dictionary (numbers, other scripts,
+    /// very long tokens) count as correct.
+    ///
+    /// # Errors
+    /// [`SpellError`] if the word's dictionary cannot be loaded.
+    pub fn check(&self, word: &str) -> Result<bool, SpellError> {
+        let Some(lang) = checkable(word) else {
+            return Ok(true);
+        };
+        if self.is_personal(word) {
+            return Ok(true);
+        }
+        Ok(self.load(lang)?.check(word))
+    }
+
+    /// Up to [`MAX_SUGGESTIONS`] replacements for a word.
+    ///
+    /// # Errors
+    /// [`SpellError`] if the word's dictionary cannot be loaded.
+    pub fn suggest(&self, word: &str) -> Result<Vec<String>, SpellError> {
+        let Some(lang) = checkable(word) else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        self.load(lang)?.suggest(word, &mut out);
+        out.truncate(MAX_SUGGESTIONS);
+        Ok(out)
+    }
+
+    /// Finds misspelled words in a run of text. Each word is checked in the
+    /// language of its script, so mixed English/Bangla/Arabic paragraphs
+    /// work without marking up the language. Languages that fail to load
+    /// are reported once in the error map and their words are skipped.
+    #[must_use]
+    pub fn check_text(&self, text: &str) -> (Vec<Misspelling>, BTreeMap<Language, SpellError>) {
+        let mut found = Vec::new();
+        let mut errors = BTreeMap::new();
+        for (start, word) in text.unicode_word_indices() {
+            let Some(lang) = checkable(word) else {
+                continue;
+            };
+            if errors.contains_key(&lang) || self.is_personal(word) {
+                continue;
+            }
+            match self.load(lang) {
+                Ok(dict) => {
+                    if !dict.check(word) {
+                        found.push(Misspelling {
+                            start,
+                            end: start + word.len(),
+                            word: word.to_string(),
+                            lang,
+                        });
+                    }
+                }
+                Err(e) => {
+                    errors.insert(lang, e);
+                }
+            }
+        }
+        (found, errors)
+    }
+}
+
+/// Language of a word worth checking.
+fn checkable(word: &str) -> Option<Language> {
+    let n = word.chars().count();
+    if n == 0 || n > MAX_WORD_CHARS {
+        return None;
+    }
+    let lang = Language::of_word(word)?;
+    // Skip acronyms such as "VAT" or "IFRS": dictionaries do not list them.
+    if lang == Language::En && n <= 6 && word.chars().all(|c| c.is_ascii_uppercase()) {
+        return None;
+    }
+    Some(lang)
+}
+
+fn read_pinned(dir: &Path, lang: Language, file: DictionaryFile) -> Result<String, SpellError> {
+    let path = dir.join(file.name);
+    let meta = std::fs::metadata(&path).map_err(|_| SpellError::Missing {
+        lang: lang.code(),
+        path: path.display().to_string(),
+    })?;
+    if meta.len() > MAX_DICTIONARY_BYTES || meta.len() != file.size {
+        return Err(SpellError::HashMismatch {
+            file: file.name.to_string(),
+            expected: file.sha256,
+        });
+    }
+    let bytes = std::fs::read(&path).map_err(|e| SpellError::Io(e.to_string()))?;
+    let digest = Sha256::digest(&bytes);
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    if hex != file.sha256 {
+        return Err(SpellError::HashMismatch {
+            file: file.name.to_string(),
+            expected: file.sha256,
+        });
+    }
+    String::from_utf8(bytes).map_err(|e| SpellError::Parse {
+        lang: lang.code(),
+        message: e.to_string(),
+    })
+}
+
+/// Repairs two typos in the upstream `bn_BD.aff` that C Hunspell tolerates
+/// and spellbook (which parses strictly) refuses. Both are applied after the
+/// hash check, so the input is always the pinned file:
+///
+/// - Many lines end with a stray `$` (for example the rule header
+///   `SFX X Y 2$`); C Hunspell reads the count with `atoi`. The `$` is never
+///   part of a rule, so it is dropped.
+/// - Ten verb rules write the condition `^য়া]া` where `[^য়া]া` ("not
+///   ending in য় or া, then া") is meant, as in the neighbouring rules. The
+///   missing `[` is put back.
+fn repair_bn_aff(aff: &str) -> String {
+    let mut out = String::with_capacity(aff.len());
+    for line in aff.lines() {
+        let line = line.trim_end().trim_end_matches('$').trim_end();
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let is_rule = fields.len() >= 5 && matches!(fields[0], "SFX" | "PFX");
+        if is_rule && fields[4].starts_with('^') && fields[4].contains(']') && !fields[4].contains('[') {
+            let mut fixed: Vec<String> = fields.iter().map(|f| (*f).to_string()).collect();
+            fixed[4] = format!("[{}", fields[4]);
+            out.push_str(&fixed.join(" "));
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn load_dictionary(dir: &Path, lang: Language) -> Result<Dictionary, SpellError> {
+    let [aff, dic] = lang.files();
+    let mut aff = read_pinned(dir, lang, aff)?;
+    let dic = read_pinned(dir, lang, dic)?;
+    if lang == Language::Bn {
+        aff = repair_bn_aff(&aff);
+    }
+    Dictionary::new(&aff, &dic).map_err(|e| SpellError::Parse {
+        lang: lang.code(),
+        message: e.to_string(),
+    })
+}

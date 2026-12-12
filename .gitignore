@@ -4,3 +4,4 @@
 !crates/**/testdata/*.pdf
 .DS_Store
 Thumbs.db
+/dictionaries/
