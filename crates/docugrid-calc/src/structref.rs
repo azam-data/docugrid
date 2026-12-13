@@ -41,6 +41,10 @@ pub struct TableGeometry {
     pub rows: i32,
     /// Whether a totals row follows the data.
     pub totals: bool,
+    /// Data pipeline that fills the table ("Send to Calc Table"); Refresh
+    /// All re-runs it. `None` for tables typed in by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 impl TableGeometry {
@@ -511,6 +515,7 @@ mod tests {
             ],
             rows: 500,
             totals: true,
+            source: None,
         }
     }
 

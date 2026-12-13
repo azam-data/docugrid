@@ -1,0 +1,28 @@
+[package]
+name = "docugrid-core"
+description = "DocuGrid application core: one open document, its edit history, calculation, charts, data pipelines and Trust Gate, behind a single typed IPC request/response interface for the desktop UI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+docugrid-ast = { path = "../docugrid-ast" }
+docugrid-calc = { path = "../docugrid-calc" }
+docugrid-charts = { path = "../docugrid-charts" }
+docugrid-media = { path = "../docugrid-media" }
+docugrid-pipeline = { path = "../docugrid-pipeline" }
+docugrid-typeset = { path = "../docugrid-typeset" }
+dgd-dataworker = { path = "../dgd-dataworker" }
+dgd-vault = { path = "../dgd-vault" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

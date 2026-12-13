@@ -13,6 +13,7 @@ members = [
     "crates/docugrid-charts",
     "crates/docugrid-media",
     "crates/docugrid-spell",
+    "crates/docugrid-core",
     "apps/desktop",
 ]
 # `cargo test` / `cargo clippy` with no flags cover the platform-neutral crates.
@@ -29,6 +30,7 @@ default-members = [
     "crates/docugrid-charts",
     "crates/docugrid-media",
     "crates/docugrid-spell",
+    "crates/docugrid-core",
 ]
 
 [workspace.package]
@@ -44,6 +46,7 @@ publish = false
 typst = "=0.15.1"
 typst-layout = "=0.15.1"
 typst-pdf = "=0.15.1"
+typst-svg = "=0.15.1"
 # PDF read-back for the multilingual /ToUnicode exit test (also the Phase 5 post-pass crate)
 lopdf = { version = "0.48", default-features = false }
 thiserror = "2"

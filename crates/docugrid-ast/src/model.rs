@@ -450,7 +450,7 @@ pub struct Comment {
 }
 
 impl Document {
-    /// A new document with one empty "Report Body" section.
+    /// A new document with one empty Report Body section (`report-body`).
     ///
     /// # Errors
     /// [`AstError::Random`] if IDs cannot be generated.
@@ -460,7 +460,7 @@ impl Document {
             title: title.into(),
             sections: vec![Section {
                 id: SectionId::generate()?,
-                master_page: "Report Body".to_string(),
+                master_page: "report-body".to_string(),
                 title: None,
                 blocks: Vec::new(),
             }],

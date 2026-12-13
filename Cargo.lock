@@ -1399,6 +1399,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "docugrid-core"
+version = "0.0.1"
+dependencies = [
+ "dgd-dataworker",
+ "dgd-vault",
+ "docugrid-ast",
+ "docugrid-calc",
+ "docugrid-charts",
+ "docugrid-media",
+ "docugrid-pipeline",
+ "docugrid-typeset",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "docugrid-desktop"
 version = "0.0.1"
 dependencies = [
@@ -1469,6 +1487,7 @@ dependencies = [
  "typst",
  "typst-layout",
  "typst-pdf",
+ "typst-svg",
  "usvg",
 ]
 
