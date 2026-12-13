@@ -183,7 +183,11 @@ fn bad_part(name: &str, reason: &'static str) -> VaultError {
 /// Checks that a part's bytes are what its name says.
 fn check_content(name: &str, kind: PartKind, data: &[u8]) -> Result<(), VaultError> {
     match kind {
-        PartKind::Manifest | PartKind::Document | PartKind::Theme | PartKind::DataQueries => {
+        PartKind::Manifest
+        | PartKind::Document
+        | PartKind::Theme
+        | PartKind::DataQueries
+        | PartKind::Charts => {
             serde_json::from_slice::<serde::de::IgnoredAny>(data)
                 .map_err(|_| bad_part(name, "not well-formed JSON"))?;
         }

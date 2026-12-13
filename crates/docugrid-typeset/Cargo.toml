@@ -1,6 +1,6 @@
 [package]
 name = "docugrid-typeset"
-description = "DocuGrid typesetting core: sandboxed in-memory Typst world, multilingual PDF export and PDF text read-back"
+description = "DocuGrid typesetting core: AST-to-Typst compiler, sandboxed in-memory Typst world, Master Pages, MiTeX math, multilingual PDF export and read-back"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,11 +9,25 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+docugrid-ast = { path = "../docugrid-ast" }
+docugrid-charts = { path = "../docugrid-charts" }
+docugrid-media = { path = "../docugrid-media" }
+docugrid-svg = { path = "../docugrid-svg" }
 typst.workspace = true
 typst-layout.workspace = true
 typst-pdf.workspace = true
 lopdf.workspace = true
+mitex.workspace = true
+# Only to force the prebuilt LaTeX spec (never run a `typst` CLI at build time).
+mitex-spec-gen.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+# Same version the PDF writer uses; draws SVG text as outlines (see src/outline.rs).
+usvg.workspace = true
+
+[dev-dependencies]
+image.workspace = true
 
 [lints]
 workspace = true

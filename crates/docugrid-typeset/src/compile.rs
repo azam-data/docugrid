@@ -1,0 +1,1040 @@
+//! The AST-to-Typst compiler (blueprint §4.1: "Never store raw Typst markup
+//! in `.dgd`. Compile strictly from the Canonical AST").
+//!
+//! Escaping rule: **every piece of text from the document, the theme or the
+//! data becomes a Typst string literal** (`#"…";`), built by [`lit`]. Text
+//! is never spliced into markup or code, so `#read("/etc/passwd")`, `]`,
+//! `$` or `<script>` typed into a paragraph prints as those characters. The
+//! only other inputs that reach Typst are numbers, `#RRGGBB` colours and
+//! IDs that the AST has already checked, plus LaTeX converted by MiTeX and
+//! checked in [`crate::math`].
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+
+use docugrid_ast::{
+    Align, Block, BlockContent, BlockId, ChartWidth, Direction, Document, Inline, Lang, ListItem,
+    Marks, ParagraphStyle, Section, TableLayout,
+};
+use docugrid_charts::ChartSet;
+use docugrid_media::{AssetStore, ExportPreset, Format};
+
+use crate::data::{ColumnAlign, DocumentData, TableData};
+use crate::fonts::{FAMILIES, MATH_FAMILY};
+use crate::theme::{Generated, MasterPage, Orientation, Running, RunningPart, Theme};
+
+/// Largest generated markup accepted.
+pub const MAX_MARKUP_BYTES: usize = 256 * 1024 * 1024;
+/// Most cells in one table.
+pub const MAX_TABLE_CELLS: usize = 2_000_000;
+/// Columns above which an Auto-Landscape table is always turned.
+pub const LANDSCAPE_COLUMNS: usize = 9;
+
+/// Why a document could not be compiled.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CompileError {
+    /// References that do not resolve; PDF export is blocked until they are
+    /// fixed (blueprint §5.2 "flagging broken references").
+    #[error("broken references: {}", .0.join(", "))]
+    BrokenReferences(Vec<String>),
+    /// An equation was refused.
+    #[error("equation in block {block}: {error}")]
+    Math { block: String, error: String },
+    /// A chart could not be rendered.
+    #[error("chart {chart}: {error}")]
+    Chart { chart: String, error: String },
+    /// An image could not be prepared.
+    #[error("image {asset}: {error}")]
+    Image { asset: String, error: String },
+    /// The document or theme is invalid, or too large.
+    #[error("{0}")]
+    Invalid(String),
+}
+
+/// Typst markup and the files it refers to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Compiled {
+    /// Generated `main.typ`.
+    pub markup: String,
+    /// Virtual files (`assets/…`, `charts/…`) the world serves.
+    pub files: BTreeMap<String, Vec<u8>>,
+    /// Non-fatal notes (fonts not available, and so on).
+    pub warnings: Vec<String>,
+}
+
+/// Everything the compiler reads.
+#[derive(Clone, Copy)]
+pub struct Input<'a> {
+    pub document: &'a Document,
+    pub theme: &'a Theme,
+    pub data: &'a dyn DocumentData,
+    pub charts: &'a ChartSet,
+    pub assets: &'a AssetStore,
+    pub preset: ExportPreset,
+}
+
+impl std::fmt::Debug for Input<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Input")
+            .field("title", &self.document.title)
+            .field("preset", &self.preset)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A Typst string literal for any text.
+#[must_use]
+pub fn lit(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') => {
+                let _ = write!(out, "\\u{{{:x}}}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Text as markup: `#"text";`.
+fn text(s: &str) -> String {
+    format!("#{};", lit(s))
+}
+
+fn rgb(color: &str) -> String {
+    // Colours are validated as #RRGGBB by the AST and theme.
+    format!("rgb({})", lit(color))
+}
+
+fn lang_code(lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => "en",
+        Lang::Bn => "bn",
+        Lang::Ar => "ar",
+    }
+}
+
+fn num(v: f64) -> String {
+    let v = if v.is_finite() { v } else { 0.0 };
+    format!("{v:.2}")
+}
+
+/// Plain text of inlines (for alt text and unnumbered cross-references).
+fn plain(inlines: &[Inline], data: &dyn DocumentData) -> String {
+    let mut s = String::new();
+    for i in inlines {
+        match i {
+            Inline::Text { text, .. } => s.push_str(text),
+            Inline::DataPill { reference } => {
+                s.push_str(&data.pill(reference).unwrap_or_default());
+            }
+            Inline::Math { latex } => s.push_str(latex),
+            Inline::LineBreak => s.push(' '),
+            Inline::CrossRef { .. } | Inline::Footnote { .. } => {}
+        }
+    }
+    s.trim().to_string()
+}
+
+/// What a block id refers to, for cross-references.
+#[derive(Debug, Clone)]
+enum Target {
+    /// Numbered element: `ref` prints "Table 3", "Figure 2", "Section 1.2",
+    /// "(4)".
+    Numbered,
+    /// Anything else: a link with this text.
+    Text(String),
+}
+
+struct Ctx<'a> {
+    input: Input<'a>,
+    out: String,
+    files: BTreeMap<String, Vec<u8>>,
+    warnings: Vec<String>,
+    broken: BTreeSet<String>,
+    targets: BTreeMap<String, Target>,
+    /// Block ids that need a location label (link targets).
+    labelled: BTreeSet<String>,
+    uses_math: bool,
+    chart_files: BTreeMap<String, String>,
+}
+
+/// Compiles a document to Typst markup and files.
+///
+/// # Errors
+/// [`CompileError`] for broken references, refused equations, charts or
+/// images, or an invalid document or theme.
+pub fn compile(input: Input<'_>) -> Result<Compiled, CompileError> {
+    input
+        .document
+        .validate()
+        .map_err(|e| CompileError::Invalid(e.to_string()))?;
+    input
+        .theme
+        .validate()
+        .map_err(|e| CompileError::Invalid(e.to_string()))?;
+    let mut ctx = Ctx {
+        input,
+        out: String::new(),
+        files: BTreeMap::new(),
+        warnings: Vec::new(),
+        broken: BTreeSet::new(),
+        targets: BTreeMap::new(),
+        labelled: BTreeSet::new(),
+        uses_math: false,
+        chart_files: BTreeMap::new(),
+    };
+    for id in input.document.broken_references() {
+        ctx.broken.insert(format!("#{id}"));
+    }
+    ctx.scan();
+    let mut body = String::new();
+    for section in &input.document.sections {
+        ctx.section(section, &mut body)?;
+    }
+    if !ctx.broken.is_empty() {
+        return Err(CompileError::BrokenReferences(
+            ctx.broken.into_iter().collect(),
+        ));
+    }
+    ctx.prologue();
+    ctx.out.push_str(&body);
+    if ctx.out.len() > MAX_MARKUP_BYTES {
+        return Err(CompileError::Invalid(
+            "document is too large to typeset".into(),
+        ));
+    }
+    Ok(Compiled {
+        markup: ctx.out,
+        files: ctx.files,
+        warnings: ctx.warnings,
+    })
+}
+
+impl Ctx<'_> {
+    fn data(&self) -> &dyn DocumentData {
+        self.input.data
+    }
+
+    /// First pass: what each id is, which ids are linked to, whether math
+    /// is used.
+    fn scan(&mut self) {
+        let typo = &self.input.theme.typography;
+        let mut linked = BTreeSet::new();
+        fn walk(inlines: &[Inline], linked: &mut BTreeSet<String>, math: &mut bool) {
+            for i in inlines {
+                match i {
+                    Inline::CrossRef { target } => {
+                        linked.insert(target.as_str().to_string());
+                    }
+                    Inline::Text { marks, .. } => {
+                        if let Some(id) = marks
+                            .link
+                            .as_ref()
+                            .and_then(|l| l.as_str().strip_prefix('#'))
+                        {
+                            linked.insert(id.to_string());
+                        }
+                    }
+                    Inline::Footnote { inlines } => walk(inlines, linked, math),
+                    Inline::Math { .. } => *math = true,
+                    _ => {}
+                }
+            }
+        }
+        fn walk_items(items: &[ListItem], linked: &mut BTreeSet<String>, math: &mut bool) {
+            for it in items {
+                walk(&it.inlines, linked, math);
+                walk_items(&it.children, linked, math);
+            }
+        }
+        let mut math = false;
+        for s in &self.input.document.sections {
+            for b in &s.blocks {
+                let id = b.id.as_str().to_string();
+                let target = match &b.content {
+                    BlockContent::Paragraph { inlines, .. } => {
+                        walk(inlines, &mut linked, &mut math);
+                        Target::Text(truncate(&plain(inlines, self.data()), 60))
+                    }
+                    BlockContent::Heading { inlines, .. } => {
+                        walk(inlines, &mut linked, &mut math);
+                        if typo.number_headings {
+                            Target::Numbered
+                        } else {
+                            Target::Text(plain(inlines, self.data()))
+                        }
+                    }
+                    BlockContent::List { items, .. } => {
+                        walk_items(items, &mut linked, &mut math);
+                        Target::Text("list".into())
+                    }
+                    BlockContent::Table { caption, .. }
+                    | BlockContent::Chart { caption, .. }
+                    | BlockContent::Image { caption, .. } => {
+                        walk(caption, &mut linked, &mut math);
+                        Target::Numbered
+                    }
+                    BlockContent::Equation { .. } => {
+                        math = true;
+                        if typo.number_equations {
+                            Target::Numbered
+                        } else {
+                            Target::Text("equation".into())
+                        }
+                    }
+                    BlockContent::PageBreak => Target::Text("page".into()),
+                };
+                self.targets.insert(id, target);
+            }
+        }
+        self.uses_math = math;
+        self.labelled = linked;
+    }
+
+    fn prologue(&mut self) {
+        let doc = self.input.document;
+        let typo = &self.input.theme.typography;
+        let fonts: Vec<String> = FAMILIES.iter().map(|f| lit(f)).collect();
+        let mut p = String::new();
+        p.push_str("// Generated by DocuGrid from document.json. Not stored, not editable.\n");
+        if self.uses_math {
+            p.push_str("#import \"mitex/specs/mod.typ\": mitex-scope\n");
+        }
+        let _ = writeln!(p, "#set document(title: {})", lit(&doc.title));
+        let _ = writeln!(
+            p,
+            "#set text(font: ({},), size: {}pt, fill: {}, lang: \"en\")",
+            fonts.join(", "),
+            num(typo.body_size_pt),
+            rgb(&typo.text_color)
+        );
+        let _ = writeln!(p, "#set par(leading: {}em)", num(typo.leading_em));
+        let _ = writeln!(
+            p,
+            "#show math.equation: set text(font: ({}, {}))",
+            lit(MATH_FAMILY),
+            fonts.join(", ")
+        );
+        let _ = writeln!(
+            p,
+            "#show heading: set text(fill: {})",
+            rgb(&typo.heading_color)
+        );
+        for (i, size) in typo.heading_size_pt.iter().enumerate() {
+            let _ = writeln!(
+                p,
+                "#show heading.where(level: {}): set text(size: {}pt)",
+                i + 1,
+                num(*size)
+            );
+        }
+        if typo.number_headings {
+            p.push_str("#set heading(numbering: \"1.1\")\n");
+        }
+        if typo.number_equations {
+            p.push_str("#set math.equation(numbering: \"(1)\")\n");
+        }
+        let _ = writeln!(
+            p,
+            "#show figure.where(kind: table): set figure(supplement: [{}])",
+            text(&typo.table_supplement)
+        );
+        let _ = writeln!(
+            p,
+            "#show figure.where(kind: image): set figure(supplement: [{}])",
+            text(&typo.figure_supplement)
+        );
+        p.push_str("#show figure.where(kind: table): set figure.caption(position: top)\n");
+        // A figure is one unbreakable block by default, so a table longer than
+        // a page had its last rows drawn on top of each other at the foot of
+        // every page. Let table figures break, so rows flow onto the next page
+        // under the repeated header.
+        p.push_str("#show figure.where(kind: table): set block(breakable: true)\n");
+        // Typst's own outline entry puts an invisible WORD JOINER before the
+        // page number (and direction marks around right-to-left entries).
+        // Copied out of the PDF, those show as boxes in plain-text editors, so
+        // the entry is rebuilt from its parts with a no-break space instead.
+        p.push_str(concat!(
+            "#show outline.entry: it => link(it.element.location(), it.indented(it.prefix(), ",
+            "[#it.body()#if it.fill != none [ #box(width: 1fr, it.fill) ] else [#h(1fr)]",
+            "#sym.space.nobreak#it.page()]))\n",
+        ));
+        let _ = writeln!(p, "#show link: set text(fill: {})", rgb(&typo.link_color));
+        p.push_str("#set table(stroke: 0.5pt + rgb(\"#C9CED6\"), inset: 5pt)\n");
+        p.push_str("#show table.cell.where(y: 0): set text(weight: \"bold\")\n\n");
+        self.out = p;
+    }
+
+    fn master(&self, name: &str) -> Option<&MasterPage> {
+        self.input.theme.master_pages.get(name)
+    }
+
+    fn running(&self, r: &Running, mp: &MasterPage, section: &Section) -> String {
+        let part = |parts: &[RunningPart]| -> String {
+            let mut s = String::new();
+            for p in parts {
+                match p {
+                    RunningPart::Text { text: t } => s.push_str(&text(t)),
+                    RunningPart::PageNumber => {
+                        let pattern = mp.numbering.typst().unwrap_or("1");
+                        let _ = write!(s, "#context counter(page).display({});", lit(pattern));
+                    }
+                    RunningPart::PageCount => {
+                        s.push_str("#context counter(page).final().first();");
+                    }
+                    RunningPart::DocumentTitle => s.push_str(&text(&self.input.document.title)),
+                    RunningPart::SectionTitle => {
+                        s.push_str(&text(section.title.as_deref().unwrap_or("")));
+                    }
+                }
+                s.push(' ');
+            }
+            s
+        };
+        format!(
+            "[#set text(size: 8.5pt, fill: rgb(\"#5B6470\")); #grid(columns: (1fr, auto, 1fr), align: (start, center, end), [{}], [{}], [{}])]",
+            part(&r.start),
+            part(&r.center),
+            part(&r.end)
+        )
+    }
+
+    fn section(&mut self, section: &Section, out: &mut String) -> Result<(), CompileError> {
+        let Some(mp) = self.master(&section.master_page).cloned() else {
+            self.broken
+                .insert(format!("master page {}", section.master_page));
+            return Ok(());
+        };
+        let m = mp.margins;
+        let _ = write!(
+            out,
+            "#set page(paper: {}, flipped: {}, margin: (top: {}mm, bottom: {}mm, left: {}mm, right: {}mm), columns: {}, numbering: {}",
+            lit(mp.paper.typst()),
+            mp.orientation == Orientation::Landscape,
+            num(m.top),
+            num(m.bottom),
+            num(m.left),
+            num(m.right),
+            mp.columns,
+            mp.numbering.typst().map_or_else(|| "none".to_string(), lit),
+        );
+        let header = if mp.header.start.is_empty()
+            && mp.header.center.is_empty()
+            && mp.header.end.is_empty()
+        {
+            "none".to_string()
+        } else {
+            format!(
+                "pdf.artifact(kind: \"header\", {})",
+                self.running(&mp.header, &mp, section)
+            )
+        };
+        let footer = if mp.footer.start.is_empty()
+            && mp.footer.center.is_empty()
+            && mp.footer.end.is_empty()
+        {
+            "none".to_string()
+        } else {
+            format!(
+                "pdf.artifact(kind: \"footer\", {})",
+                self.running(&mp.footer, &mp, section)
+            )
+        };
+        let background = match &mp.watermark {
+            None => "none".to_string(),
+            Some(w) => format!(
+                "pdf.artifact(kind: \"watermark\", place(center + horizon, rotate(-35deg, text(size: 64pt, weight: \"bold\", fill: {}.transparentize({}%))[{}])))",
+                rgb(&w.color),
+                100u8.saturating_sub(w.opacity_percent.min(100)),
+                text(&w.text)
+            ),
+        };
+        let _ = writeln!(
+            out,
+            ", header: {header}, footer: {footer}, background: {background})"
+        );
+        if mp.restart_numbering {
+            out.push_str("#counter(page).update(1)\n");
+        }
+        if mp.show_document_title {
+            out.push_str("#title()\n\n");
+        }
+        let typo = self.input.theme.typography.clone();
+        for g in &mp.generated {
+            let _ = match g {
+                Generated::TableOfContents => writeln!(
+                    out,
+                    "#outline(title: [{}], target: heading)\n",
+                    text(&typo.contents_title)
+                ),
+                Generated::ListOfTables => writeln!(
+                    out,
+                    "#outline(title: [{}], target: figure.where(kind: table))\n",
+                    text(&typo.tables_title)
+                ),
+                Generated::ListOfFigures => writeln!(
+                    out,
+                    "#outline(title: [{}], target: figure.where(kind: image))\n",
+                    text(&typo.figures_title)
+                ),
+            };
+        }
+        let blocks = &section.blocks;
+        let mut i = 0;
+        while i < blocks.len() {
+            // Consecutive half-width charts sit side by side.
+            if matches!(
+                blocks[i].content,
+                BlockContent::Chart {
+                    width: ChartWidth::Half,
+                    ..
+                }
+            ) {
+                let mut j = i;
+                while j < blocks.len()
+                    && matches!(
+                        blocks[j].content,
+                        BlockContent::Chart {
+                            width: ChartWidth::Half,
+                            ..
+                        }
+                    )
+                {
+                    j += 1;
+                }
+                let mut cells = Vec::new();
+                for b in &blocks[i..j] {
+                    cells.push(format!("[{}]", self.chart_figure(b, &mp, "100%")?));
+                }
+                let _ = writeln!(
+                    out,
+                    "#grid(columns: (1fr, 1fr), gutter: 12pt, {})\n",
+                    cells.join(", ")
+                );
+                i = j;
+                continue;
+            }
+            self.block(&blocks[i], &mp, out)?;
+            i += 1;
+        }
+        // Each section starts on a new page.
+        out.push_str("#pagebreak(weak: true)\n\n");
+        Ok(())
+    }
+
+    fn anchor(&self, id: &BlockId) -> String {
+        if self.labelled.contains(id.as_str()) {
+            format!("#metadata(none) <{id}>\n")
+        } else {
+            String::new()
+        }
+    }
+
+    fn wrap_lang(block: &Block, inner: &str) -> String {
+        let mut set = String::new();
+        if let Some(lang) = block.lang {
+            let _ = writeln!(set, "#set text(lang: \"{}\")", lang_code(lang));
+        }
+        match block.dir {
+            Direction::Auto => {}
+            Direction::Ltr => set.push_str("#set text(dir: ltr)\n"),
+            Direction::Rtl => set.push_str("#set text(dir: rtl)\n"),
+        }
+        if set.is_empty() {
+            inner.to_string()
+        } else {
+            format!("#[\n{set}{inner}\n]")
+        }
+    }
+
+    fn block(
+        &mut self,
+        block: &Block,
+        mp: &MasterPage,
+        out: &mut String,
+    ) -> Result<(), CompileError> {
+        let id = &block.id;
+        let typo = self.input.theme.typography.clone();
+        let body = match &block.content {
+            BlockContent::Paragraph {
+                style,
+                align,
+                inlines,
+            } => {
+                let mut inner = self.inlines(inlines, &block.id)?;
+                inner = match align {
+                    Align::Start => inner,
+                    Align::Justify => format!("#set par(justify: true)\n{inner}"),
+                    Align::Center => format!("#align(center)[{inner}]"),
+                    Align::End => format!("#align(end)[{inner}]"),
+                };
+                match style {
+                    ParagraphStyle::Normal => inner,
+                    ParagraphStyle::Callout => format!(
+                        "#block(fill: {}, inset: 9pt, radius: 3pt, width: 100%)[{inner}]",
+                        rgb(&typo.callout_fill)
+                    ),
+                    ParagraphStyle::Quote => format!("#quote(block: true)[{inner}]"),
+                }
+            }
+            BlockContent::Heading { level, inlines } => {
+                let inner = self.inlines(inlines, &block.id)?;
+                format!("#heading(level: {})[{inner}] <{id}>", (*level).clamp(1, 3))
+            }
+            BlockContent::List { ordered, items } => self.list(*ordered, items, &block.id)?,
+            BlockContent::PageBreak => "#pagebreak()".to_string(),
+            BlockContent::Equation { latex } => {
+                let math = self.math(latex, &block.id)?;
+                format!(
+                    "#math.equation(block: true, alt: {}, {math}) <{id}>",
+                    lit(&truncate(latex, 500))
+                )
+            }
+            BlockContent::Table {
+                table,
+                layout,
+                caption,
+            } => self.table(table, *layout, caption, block, mp)?,
+            BlockContent::Chart { width, .. } => {
+                let fig = self.chart_figure(block, mp, "100%")?;
+                if *width == ChartWidth::AutoLandscape && mp.orientation == Orientation::Portrait {
+                    format!("#page(flipped: true)[{fig}]")
+                } else {
+                    fig
+                }
+            }
+            BlockContent::Image {
+                asset,
+                alt,
+                crop,
+                caption,
+            } => self.image(asset.as_str(), alt, crop.as_ref(), caption, block, mp)?,
+        };
+        let anchor = if matches!(
+            block.content,
+            BlockContent::Heading { .. }
+                | BlockContent::Equation { .. }
+                | BlockContent::Table { .. }
+                | BlockContent::Chart { .. }
+                | BlockContent::Image { .. }
+        ) {
+            String::new()
+        } else {
+            self.anchor(id)
+        };
+        out.push_str(&anchor);
+        out.push_str(&Self::wrap_lang(block, &body));
+        out.push_str("\n\n");
+        Ok(())
+    }
+
+    fn list(
+        &mut self,
+        ordered: bool,
+        items: &[ListItem],
+        id: &BlockId,
+    ) -> Result<String, CompileError> {
+        let mut parts = Vec::new();
+        for it in items {
+            let mut s = self.inlines(&it.inlines, id)?;
+            if !it.children.is_empty() {
+                s.push(' ');
+                s.push_str(&self.list(ordered, &it.children, id)?);
+            }
+            parts.push(format!("[{s}]"));
+        }
+        let f = if ordered { "enum" } else { "list" };
+        Ok(format!("#{f}({});", parts.join(", ")))
+    }
+
+    fn math(&mut self, latex: &str, id: &BlockId) -> Result<String, CompileError> {
+        let data = self.input.data;
+        let converted =
+            crate::math::convert(latex, &|r| data.pill(r)).map_err(|e| CompileError::Math {
+                block: id.to_string(),
+                error: e.to_string(),
+            })?;
+        Ok(format!(
+            "eval({}, mode: \"math\", scope: mitex-scope)",
+            lit(&converted)
+        ))
+    }
+
+    fn inlines(&mut self, inlines: &[Inline], id: &BlockId) -> Result<String, CompileError> {
+        let mut s = String::new();
+        for i in inlines {
+            match i {
+                Inline::Text { text: t, marks } => s.push_str(&self.marked(t, marks)),
+                Inline::DataPill { reference } => match self.data().pill(reference) {
+                    Some(v) => {
+                        let _ = write!(s, "#text(number-width: \"tabular\")[{}];", text(&v));
+                    }
+                    None => {
+                        self.broken.insert(format!("data pill {reference}"));
+                    }
+                },
+                Inline::Math { latex } => {
+                    let m = self.math(latex, id)?;
+                    let _ = write!(
+                        s,
+                        "#math.equation(block: false, alt: {}, {m});",
+                        lit(&truncate(latex, 500))
+                    );
+                }
+                Inline::CrossRef { target } => match self.targets.get(target.as_str()) {
+                    Some(Target::Numbered) => {
+                        let _ = write!(s, "#ref(label({}));", lit(target.as_str()));
+                    }
+                    Some(Target::Text(t)) => {
+                        let label = if t.is_empty() { "↗" } else { t.as_str() };
+                        let _ = write!(
+                            s,
+                            "#link(label({}))[{}];",
+                            lit(target.as_str()),
+                            text(label)
+                        );
+                    }
+                    None => {
+                        self.broken.insert(format!("#{target}"));
+                    }
+                },
+                Inline::Footnote { inlines } => {
+                    let inner = self.inlines(inlines, id)?;
+                    let _ = write!(s, "#footnote[{inner}];");
+                }
+                Inline::LineBreak => s.push_str("#linebreak();"),
+            }
+        }
+        Ok(s)
+    }
+
+    fn marked(&mut self, t: &str, marks: &Marks) -> String {
+        let mut s = text(t);
+        let mut args = Vec::new();
+        if marks.bold {
+            args.push("weight: \"bold\"".to_string());
+        }
+        if marks.italic {
+            args.push("style: \"italic\"".to_string());
+        }
+        if let Some(c) = &marks.color {
+            args.push(format!("fill: {}", rgb(c.as_str())));
+        }
+        if let Some(font) = &marks.font {
+            if FAMILIES.contains(&font.as_str()) {
+                let mut list = vec![lit(font)];
+                list.extend(FAMILIES.iter().filter(|f| **f != font).map(|f| lit(f)));
+                args.push(format!("font: ({},)", list.join(", ")));
+            } else {
+                let note = format!("font \"{font}\" is not bundled; using Noto Sans");
+                if !self.warnings.contains(&note) {
+                    self.warnings.push(note);
+                }
+            }
+        }
+        if let Some(size) = marks.size_half_pt {
+            args.push(format!("size: {}pt", num(f64::from(size) / 2.0)));
+        }
+        if !args.is_empty() {
+            s = format!("#text({})[{s}];", args.join(", "));
+        }
+        if marks.underline {
+            s = format!("#underline[{s}];");
+        }
+        if marks.strike {
+            s = format!("#strike[{s}];");
+        }
+        if let Some(h) = &marks.highlight {
+            s = format!("#highlight(fill: {})[{s}];", rgb(h.as_str()));
+        }
+        if let Some(link) = &marks.link {
+            let dest = match link.as_str().strip_prefix('#') {
+                Some(id) => format!("label({})", lit(id)),
+                None => lit(link.as_str()),
+            };
+            s = format!("#link({dest})[{s}];");
+        }
+        s
+    }
+
+    fn caption(&mut self, caption: &[Inline], id: &BlockId) -> Result<String, CompileError> {
+        if caption.is_empty() {
+            Ok("none".into())
+        } else {
+            Ok(format!("[{}]", self.inlines(caption, id)?))
+        }
+    }
+
+    fn table(
+        &mut self,
+        name: &str,
+        layout: TableLayout,
+        caption: &[Inline],
+        block: &Block,
+        mp: &MasterPage,
+    ) -> Result<String, CompileError> {
+        let Some(data) = self.data().table(name) else {
+            self.broken.insert(format!("table {name}"));
+            return Ok(String::new());
+        };
+        let TableData { columns, rows } = data;
+        let n = columns.len();
+        if n == 0 {
+            return Err(CompileError::Invalid(format!(
+                "table {name} has no columns"
+            )));
+        }
+        if n.saturating_mul(rows.len() + 1) > MAX_TABLE_CELLS {
+            return Err(CompileError::Invalid(format!(
+                "table {name} has too many cells"
+            )));
+        }
+        let landscape = layout == TableLayout::AutoLandscape
+            && mp.orientation == Orientation::Portrait
+            && needs_landscape(
+                &columns,
+                &rows,
+                mp.text_width_mm(),
+                self.input.theme.typography.body_size_pt,
+            );
+        let widths = match layout {
+            TableLayout::FitMargin => format!("({})", vec!["1fr"; n].join(", ")),
+            TableLayout::RepeatHeader | TableLayout::AutoLandscape => {
+                format!("({})", vec!["auto"; n].join(", "))
+            }
+        };
+        let aligns: Vec<&str> = columns
+            .iter()
+            .map(|c| match c.align {
+                ColumnAlign::Start => "start",
+                ColumnAlign::End => "end",
+            })
+            .collect();
+        let mut t = String::new();
+        let _ = write!(
+            t,
+            "table(columns: {widths}, align: ({},), table.header(repeat: true, ",
+            aligns.join(", ")
+        );
+        let heads: Vec<String> = columns
+            .iter()
+            .map(|c| format!("[{}]", text(&c.header)))
+            .collect();
+        t.push_str(&heads.join(", "));
+        t.push_str("), ");
+        for row in &rows {
+            for (k, col) in columns.iter().enumerate() {
+                let cell = row.get(k).map_or("", String::as_str);
+                if col.align == ColumnAlign::End {
+                    let _ = write!(t, "[#text(number-width: \"tabular\")[{}]], ", text(cell));
+                } else {
+                    let _ = write!(t, "[{}], ", text(cell));
+                }
+            }
+        }
+        t.push(')');
+        let cap = self.caption(caption, &block.id)?;
+        let small = if n > 6 {
+            "#set text(size: 0.85em)\n"
+        } else {
+            ""
+        };
+        let fig = format!(
+            "#[{small}#figure(kind: table, caption: {cap}, {t}) <{}>]",
+            block.id
+        );
+        Ok(if landscape {
+            format!("#page(flipped: true)[{fig}]")
+        } else {
+            fig
+        })
+    }
+
+    fn chart_figure(
+        &mut self,
+        block: &Block,
+        mp: &MasterPage,
+        width: &str,
+    ) -> Result<String, CompileError> {
+        let BlockContent::Chart { chart, caption, .. } = &block.content else {
+            return Ok(String::new());
+        };
+        let _ = mp;
+        let Some(spec) = self.input.charts.charts.get(chart) else {
+            self.broken.insert(format!("chart {chart}"));
+            return Ok(String::new());
+        };
+        let path = if let Some(p) = self.chart_files.get(chart) {
+            p.clone()
+        } else {
+            let rendered = docugrid_charts::render(spec).map_err(|e| CompileError::Chart {
+                chart: chart.clone(),
+                error: e.to_string(),
+            })?;
+            let svg = crate::outline::outline_text(rendered.svg.as_bytes()).map_err(|error| {
+                CompileError::Chart {
+                    chart: chart.clone(),
+                    error,
+                }
+            })?;
+            let path = format!("charts/c{}.svg", self.chart_files.len());
+            self.files.insert(path.clone(), svg);
+            self.chart_files.insert(chart.clone(), path.clone());
+            path
+        };
+        let mut alt = plain(caption, self.data());
+        if alt.is_empty() {
+            alt = spec.title.clone().unwrap_or_default();
+        }
+        if alt.is_empty() {
+            alt = format!("Chart {chart}");
+        }
+        let cap = self.caption(caption, &block.id)?;
+        Ok(format!(
+            "#figure(kind: image, caption: {cap}, image({}, width: {width}, alt: {})) <{}>",
+            lit(&path),
+            lit(&alt),
+            block.id
+        ))
+    }
+
+    fn image(
+        &mut self,
+        asset: &str,
+        alt: &str,
+        crop: Option<&docugrid_ast::Crop>,
+        caption: &[Inline],
+        block: &Block,
+        mp: &MasterPage,
+    ) -> Result<String, CompileError> {
+        let Some(bytes) = self.input.assets.get(asset) else {
+            self.broken.insert(format!("image {asset}"));
+            return Ok(String::new());
+        };
+        let text_width = mp.text_width_mm() / f64::from(mp.columns.max(1));
+        let natural_mm = natural_width_mm(bytes).unwrap_or(text_width);
+        let shown = natural_mm.min(text_width).max(5.0);
+        let crop = crop.map(|c| docugrid_media::Crop {
+            left: c.left,
+            top: c.top,
+            right: c.right,
+            bottom: c.bottom,
+        });
+        let prepared = docugrid_media::prepare_for_export(bytes, shown, crop, self.input.preset)
+            .map_err(|e| CompileError::Image {
+                asset: asset.to_string(),
+                error: e.to_string(),
+            })?;
+        let bytes = if prepared.format == Format::Svg {
+            crate::outline::outline_text(&prepared.bytes).map_err(|error| CompileError::Image {
+                asset: asset.to_string(),
+                error,
+            })?
+        } else {
+            prepared.bytes
+        };
+        let name = docugrid_media::asset_name(&bytes, prepared.format);
+        let path = format!("assets/{name}");
+        self.files.entry(path.clone()).or_insert(bytes);
+        let mut alt = alt.trim().to_string();
+        if alt.is_empty() {
+            alt = plain(caption, self.data());
+        }
+        if alt.is_empty() {
+            alt = "Image".into();
+        }
+        let cap = self.caption(caption, &block.id)?;
+        Ok(format!(
+            "#figure(kind: image, caption: {cap}, image({}, width: {}mm, alt: {})) <{}>",
+            lit(&path),
+            num(shown),
+            lit(&alt),
+            block.id
+        ))
+    }
+}
+
+fn truncate(s: &str, chars: usize) -> String {
+    s.chars().take(chars).collect()
+}
+
+/// Natural width: SVG at 96 px per inch, rasters at 150 DPI.
+fn natural_width_mm(bytes: &[u8]) -> Option<f64> {
+    match Format::sniff(bytes)? {
+        Format::Svg => {
+            let svg = std::str::from_utf8(bytes).ok()?;
+            let doc = roxml_width(svg)?;
+            Some(doc * 25.4 / 96.0)
+        }
+        Format::Png => {
+            let w = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?);
+            Some(f64::from(w) * 25.4 / 150.0)
+        }
+        Format::Jpeg => None,
+    }
+}
+
+fn roxml_width(svg: &str) -> Option<f64> {
+    // The sanitized SVG root carries viewBox or width; read either cheaply.
+    let start = svg.find("<svg")?;
+    let tag_end = svg[start..].find('>')? + start;
+    let tag = &svg[start..tag_end];
+    if let Some(i) = tag.find("viewBox=\"") {
+        let rest = &tag[i + 9..];
+        let vb = &rest[..rest.find('"')?];
+        let n: Vec<f64> = vb
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| s.parse().ok())
+            .collect();
+        if n.len() == 4 && n[2] > 0.0 {
+            return Some(n[2]);
+        }
+    }
+    let i = tag.find(" width=\"")?;
+    let rest = &tag[i + 8..];
+    rest[..rest.find('"')?].trim_end_matches("px").parse().ok()
+}
+
+/// Rough check whether a table is wider than the portrait text area: each
+/// column needs its longest cell at about 0.55 em per character plus
+/// padding.
+fn needs_landscape(
+    columns: &[crate::data::TableColumn],
+    rows: &[Vec<String>],
+    text_width_mm: f64,
+    size_pt: f64,
+) -> bool {
+    if columns.len() >= LANDSCAPE_COLUMNS {
+        return true;
+    }
+    let size = if columns.len() > 6 {
+        size_pt * 0.85
+    } else {
+        size_pt
+    };
+    let char_mm = size * 0.55 * 0.3528;
+    let mut total = 0.0;
+    for (k, c) in columns.iter().enumerate() {
+        let longest = rows
+            .iter()
+            .take(500)
+            .filter_map(|r| r.get(k))
+            .map(|s| s.chars().count())
+            .chain([c.header.chars().count()])
+            .max()
+            .unwrap_or(0)
+            .min(40);
+        total += longest as f64 * char_mm + 4.0;
+    }
+    total > text_width_mm
+}

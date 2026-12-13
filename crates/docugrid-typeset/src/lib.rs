@@ -1,26 +1,43 @@
-//! DocuGrid typesetting core (Phase 0 spike).
+//! DocuGrid typesetting core.
 //!
-//! Phase 0 proves the riskiest part of the blueprint early: that Typst
-//! 0.15.1, running in a fully sandboxed in-memory world, can lay out mixed
-//! Latin, Bangla and Arabic text and export a tagged PDF/A-2a + PDF/UA-1 file
-//! whose text reads back intact.
-//!
-//! [`render_pdf`] takes Typst markup and is **internal only**. The blueprint
-//! forbids storing or accepting raw Typst markup from documents or the UI;
-//! from Phase 3 on, markup is generated solely by the AST-to-Typst compiler.
+//! * [`render_document`] (Phase 3) is the export path: the Canonical AST,
+//!   `theme.json`, `charts.json`, the archive's images and the calculation
+//!   tables go through the AST-to-Typst compiler ([`compile`]) into a
+//!   sandboxed in-memory Typst world ([`world`]) that can see nothing but
+//!   those prepared files, under a hard time limit, and come out as tagged
+//!   PDF/A-2a + PDF/UA-1.
+//! * [`render_pdf`] takes Typst markup and is **internal only** (Phase 0
+//!   spike and tests). The blueprint forbids storing or accepting raw Typst
+//!   markup from documents or the UI.
 
 #![forbid(unsafe_code)]
 
+mod compact;
+pub mod compile;
+pub mod data;
 pub mod fonts;
+pub mod math;
+mod outline;
 pub mod readback;
+pub mod theme;
 pub mod world;
+
+use std::sync::mpsc;
+use std::time::Duration;
 
 use typst::foundations::Datetime;
 use typst_layout::PagedDocument;
 use typst_pdf::{PdfOptions, PdfStandard, PdfStandards, Timestamp};
 
+pub use compile::{CompileError, Compiled, Input, compile};
+pub use data::{ColumnAlign, DocumentData, NoData, TableColumn, TableData};
+pub use docugrid_media::ExportPreset;
 pub use readback::{TaggedBlock, extract_tagged_text};
-pub use world::SandboxWorld;
+pub use theme::{MasterPage, Theme, ThemeError};
+pub use world::{Cancel, SandboxWorld};
+
+/// Default time limit for one document compile and export.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// PDF conformance level for an export.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -74,6 +91,99 @@ pub enum TypesetError {
     /// An option was out of range.
     #[error("invalid option: {0}")]
     InvalidOption(&'static str),
+    /// The document could not be compiled to Typst.
+    #[error(transparent)]
+    Document(#[from] CompileError),
+    /// Typesetting ran past its time limit and was abandoned.
+    #[error("typesetting took longer than {} seconds and was stopped", .0.as_secs())]
+    Timeout(Duration),
+}
+
+/// A finished export.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedDocument {
+    /// The PDF file.
+    pub pdf: Vec<u8>,
+    /// Number of pages.
+    pub pages: usize,
+    /// Non-fatal notes for the user.
+    pub warnings: Vec<String>,
+}
+
+/// Options for [`render_document`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentOptions {
+    /// PDF standards and timestamp.
+    pub pdf: RenderOptions,
+    /// Time limit for compile plus export.
+    pub timeout: Duration,
+}
+
+/// Compiles a document from its AST and exports it as PDF.
+///
+/// Compilation and export run on a worker thread. If they pass
+/// `options.timeout`, the world is cancelled (every further file, source
+/// and font request fails, which ends the compile early) and
+/// [`TypesetError::Timeout`] is returned at once. A thread cannot be killed
+/// from outside in Rust, so an abandoned compile may use CPU until its next
+/// world request; Phase 6 moves rendering into a killable sandboxed process
+/// like the data worker.
+///
+/// # Errors
+/// [`TypesetError`] for documents that do not compile, refused content,
+/// export failures and timeouts.
+pub fn render_document(
+    input: Input<'_>,
+    options: &DocumentOptions,
+) -> Result<RenderedDocument, TypesetError> {
+    let compiled = compile(input)?;
+    let Compiled {
+        markup,
+        files,
+        warnings,
+    } = compiled;
+    let pdf_options = options.pdf.clone();
+    let cancel = Cancel::default();
+    let worker_cancel = cancel.clone();
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("docugrid-typeset".into())
+        .stack_size(64 * 1024 * 1024)
+        .spawn(move || {
+            let world = SandboxWorld::for_document(markup, files, worker_cancel);
+            let result = compile_and_export(&world, &pdf_options);
+            let _ = tx.send(result);
+        })
+        .map_err(|e| TypesetError::Compile(vec![e.to_string()]))?;
+    match rx.recv_timeout(options.timeout) {
+        Ok(result) => {
+            let (pdf, pages) = result?;
+            Ok(RenderedDocument {
+                pdf,
+                pages,
+                warnings,
+            })
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            cancel.cancel();
+            Err(TypesetError::Timeout(options.timeout))
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err(TypesetError::Compile(vec![
+            "typesetting stopped unexpectedly".into(),
+        ])),
+    }
+}
+
+fn compile_and_export(
+    world: &SandboxWorld,
+    options: &RenderOptions,
+) -> Result<(Vec<u8>, usize), TypesetError> {
+    let document: PagedDocument = typst::compile(world).output.map_err(|errs| {
+        TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
+    })?;
+    let pages = document.pages().len();
+    let pdf = export(&document, options)?;
+    Ok((pdf, pages))
 }
 
 /// Compiles Typst `markup` in a [`SandboxWorld`] and exports it as PDF.
@@ -84,7 +194,10 @@ pub fn render_pdf(markup: &str, options: &RenderOptions) -> Result<Vec<u8>, Type
     let document: PagedDocument = typst::compile(&world).output.map_err(|errs| {
         TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
     })?;
+    export(&document, options)
+}
 
+fn export(document: &PagedDocument, options: &RenderOptions) -> Result<Vec<u8>, TypesetError> {
     let list: &[PdfStandard] = match options.conformance {
         Conformance::Tagged => &[],
         Conformance::PdfUa1 => &[PdfStandard::Ua_1],
@@ -104,6 +217,8 @@ pub fn render_pdf(markup: &str, options: &RenderOptions) -> Result<Vec<u8>, Type
         tagged: true,
         ..PdfOptions::default()
     };
-    typst_pdf::pdf(&document, &pdf_options)
-        .map_err(|errs| TypesetError::Export(errs.iter().map(|e| e.message.to_string()).collect()))
+    let pdf = typst_pdf::pdf(document, &pdf_options).map_err(|errs| {
+        TypesetError::Export(errs.iter().map(|e| e.message.to_string()).collect())
+    })?;
+    compact::compact(&pdf)
 }

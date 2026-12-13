@@ -24,6 +24,14 @@ ignore = [
     # to quick-xml >= 0.41.
     { id = "RUSTSEC-2026-0194", reason = "quick-xml via citationberg; CSL input unreachable in sandbox" },
     { id = "RUSTSEC-2026-0195", reason = "quick-xml via citationberg; CSL input unreachable in sandbox, NsReader unused" },
+    # Phase 3, MiTeX (LaTeX to Typst math). mitex-spec 0.2.4 (latest) reads
+    # its command table with rkyv 0.7. The only archive it ever reads is the
+    # prebuilt table compiled into the binary at build time; no document data
+    # reaches rkyv, so the shared-pointer validation bug cannot be triggered
+    # by a .dgd file. fxhash is a hash function with no maintainer, not a
+    # security issue. Remove when mitex moves to rkyv >= 0.8.17.
+    { id = "RUSTSEC-2026-0235", reason = "rkyv 0.7 via mitex-spec; only reads the build-time spec compiled into the binary" },
+    { id = "RUSTSEC-2025-0057", reason = "fxhash via mitex-lexer/mitex-spec; unmaintained hash function, no known flaw" },
 ]
 
 [licenses]
@@ -48,7 +56,13 @@ exceptions = [
     { allow = ["MPL-2.0"], crate = "dtoa-short" },
     { allow = ["MPL-2.0"], crate = "selectors" },
     { allow = ["MPL-2.0"], crate = "option-ext" },
+    # Phase 3: offline spellchecker (Hunspell-compatible). Used unmodified as
+    # a library, same terms as the Tauri MPL crates above.
+    { allow = ["MPL-2.0"], crate = "spellbook" },
     # BSD-2-Clause: permissive, notice-only.
+    # roots: polynomial root finder under flo_curves, used by vtracer
+    # (Phase 3 logo vectorisation).
+    { allow = ["BSD-2-Clause"], crate = "roots" },
     { allow = ["BSD-2-Clause"], crate = "arrayref" },
     { allow = ["BSD-2-Clause"], crate = "kamadak-exif" },
     { allow = ["BSD-2-Clause"], crate = "mutate_once" },

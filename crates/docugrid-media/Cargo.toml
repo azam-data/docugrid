@@ -1,0 +1,23 @@
+[package]
+name = "docugrid-media"
+description = "DocuGrid 3-track image pipeline: vtracer logos, Lanczos3 + mozjpeg photos, oxipng screenshots, BLAKE3-named assets, crop baking"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+docugrid-svg = { path = "../docugrid-svg" }
+blake3.workspace = true
+image.workspace = true
+fast_image_resize.workspace = true
+mozjpeg-rs.workspace = true
+oxipng.workspace = true
+vtracer.workspace = true
+roxmltree.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
