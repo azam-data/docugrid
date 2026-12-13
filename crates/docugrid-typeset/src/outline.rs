@@ -72,6 +72,39 @@ pub fn outline_text(svg: &[u8]) -> Result<Vec<u8>, String> {
     Ok(clean.svg.into_bytes())
 }
 
+/// Draws an SVG (bundled fonts only, no external references) as a PNG
+/// `width_px` wide. Returns the PNG and its pixel size. Used for the
+/// picture Word shows when it cannot draw the SVG itself.
+pub fn rasterize_svg(svg: &[u8], width_px: u32) -> Result<(Vec<u8>, u32, u32), String> {
+    let options = usvg::Options {
+        resources_dir: None,
+        font_family: crate::fonts::FAMILIES[0].to_string(),
+        fontdb: font_db(),
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _| None),
+            resolve_string: Box::new(|_, _| None),
+        },
+        ..usvg::Options::default()
+    };
+    let tree = usvg::Tree::from_data(svg, &options).map_err(|e| e.to_string())?;
+    let size = tree.size();
+    if !(size.width() > 0.0 && size.height() > 0.0) {
+        return Err("SVG has no size".into());
+    }
+    let width_px = width_px.clamp(16, 4000);
+    let scale = f64::from(width_px) / f64::from(size.width());
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let height_px = ((f64::from(size.height()) * scale).round() as u32).clamp(1, 8000);
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width_px, height_px)
+        .ok_or_else(|| "picture too large".to_string())?;
+    pixmap.fill(resvg::tiny_skia::Color::WHITE);
+    #[allow(clippy::cast_possible_truncation)]
+    let transform = resvg::tiny_skia::Transform::from_scale(scale as f32, scale as f32);
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    let png = pixmap.encode_png().map_err(|e| e.to_string())?;
+    Ok((png, width_px, height_px))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -100,6 +133,14 @@ mod tests {
             outline_text(svg.as_bytes()).unwrap(),
             svg.as_bytes().to_vec()
         );
+    }
+
+    #[test]
+    fn svg_becomes_png_of_the_asked_width() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="100" height="50" fill="red"/><text x="5" y="80" font-size="14">ঋণ</text></svg>"#;
+        let (png, w, h) = rasterize_svg(svg.as_bytes(), 400).unwrap();
+        assert!(png.starts_with(b"\x89PNG"));
+        assert_eq!((w, h), (400, 200));
     }
 
     #[test]

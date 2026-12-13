@@ -53,7 +53,7 @@ jobs:
         shell: pwsh
         run: ./scripts/fetch-dictionaries.ps1
 
-      - name: Tests (incl. Phase 2 sandbox gate, Phase 3 render/spellcheck and Phase 4 app core tests)
+      - name: Tests (incl. Phase 2 sandbox gate, Phase 3 render/spellcheck, Phase 4 app core and Phase 5 layers/Word tests)
         run: cargo test --workspace --locked
 
   windows-release:
@@ -112,7 +112,7 @@ jobs:
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase4-windows-unsigned
+          name: docugrid-phase5a-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
@@ -148,12 +148,12 @@ jobs:
       - name: Tests
         run: >-
           cargo test --locked -p docugrid-typeset -p docugrid-charts
-          -p docugrid-svg -p docugrid-media -p docugrid-spell -p dgd-vault
+          -p docugrid-svg -p docugrid-media -p docugrid-spell -p dgd-vault -p docugrid-docx
 
       - name: Phase 3 gate (200-page report under 5 MB)
         run: cargo run --release --locked -p docugrid-typeset --example phase3_gate -- docugrid-phase3-report.pdf
 
-      - name: veraPDF validation of the gate report (PDF/A-2a and PDF/UA-1)
+      - name: veraPDF validation of the gate report (PDF/A-2a and PDF/UA-1, with its PDF layers)
         run: ./scripts/verapdf-check.sh docugrid-phase3-report.pdf
 
   linux-data:

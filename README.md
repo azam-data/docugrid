@@ -13,3 +13,4 @@ Phase 1 (vault, encryption, document model) notes, file format and Windows check
 Phase 2 (sandboxed DuckDB data engine, IronCalc calc tables) notes, decisions and Windows checklist: [docs/phase-2.md](docs/phase-2.md).
 Phase 3 (render engines: Typst compiler, charts, images, math, spellcheck) notes, licences and Windows checklist: [docs/phase-3.md](docs/phase-3.md).
 Phase 4 (desktop UI: four workspaces, formatting layers, Chart Creator, Applied Steps, Trust and encryption screens) notes and Windows checklist: [docs/phase-4.md](docs/phase-4.md).
+Phase 5, part 1 (switchable PDF layers, editable Word copy) notes and Windows checklist: [docs/phase-5.md](docs/phase-5.md).

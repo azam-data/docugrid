@@ -12,6 +12,7 @@ publish.workspace = true
 docugrid-ast = { path = "../docugrid-ast" }
 docugrid-calc = { path = "../docugrid-calc" }
 docugrid-charts = { path = "../docugrid-charts" }
+docugrid-docx = { path = "../docugrid-docx" }
 docugrid-media = { path = "../docugrid-media" }
 docugrid-pipeline = { path = "../docugrid-pipeline" }
 docugrid-typeset = { path = "../docugrid-typeset" }

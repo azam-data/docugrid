@@ -66,9 +66,22 @@ pub enum Request {
     Preview {
         #[serde(default = "default_preview_pages")]
         max_pages: u32,
+        /// Layers to leave out of the preview (as a PDF viewer would).
+        #[serde(default)]
+        hidden_layers: Vec<PdfLayer>,
     },
     /// Export to PDF (asks where).
-    ExportPdf { preset: Preset },
+    ExportPdf {
+        preset: Preset,
+        /// Put content on switchable PDF layers (default on).
+        #[serde(default = "default_true")]
+        layers: bool,
+        /// Layers that start switched off when the PDF is opened.
+        #[serde(default)]
+        hidden_layers: Vec<PdfLayer>,
+    },
+    /// Export an editable Word copy (asks where).
+    ExportDocx,
     /// Current values of Data Pill references.
     ResolvePills { references: Vec<String> },
     /// Check a LaTeX equation (and its `{{pill}}` placeholders).
@@ -191,6 +204,22 @@ pub enum Preset {
     Digital,
 }
 
+/// Switchable layers in exported PDFs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PdfLayer {
+    Text,
+    Tables,
+    Charts,
+    Images,
+    /// Running headers, footers and the watermark.
+    MasterChrome,
+}
+
+fn default_true() -> bool {
+    true
+}
+
 /// Linked file formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -252,6 +281,11 @@ pub enum Response {
     Exported {
         file_name: String,
         pages: usize,
+        warnings: Vec<String>,
+    },
+    /// A Word copy was written.
+    ExportedDocx {
+        file_name: String,
         warnings: Vec<String>,
     },
     Pills {

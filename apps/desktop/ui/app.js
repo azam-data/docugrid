@@ -15394,11 +15394,19 @@
       s.broken.map((b) => h("div", { class: "impact-item problem" }, b))
     );
   }
+  function hiddenLayers() {
+    if (!$("chk-layers").checked) return [];
+    return [...document.querySelectorAll("#publish-layers input[data-layer]")].filter((c) => !c.checked).map((c) => c.dataset.layer);
+  }
+  function syncLayerBoxes() {
+    const on2 = $("chk-layers").checked;
+    for (const c of document.querySelectorAll("#publish-layers input[data-layer]")) c.disabled = !on2;
+  }
   async function renderPages() {
     const canvas = $("pdf-preview-canvas");
     fill(canvas, h("div", { class: "muted" }, "Drawing pages…"));
     await settled();
-    const r = await call("preview", { max_pages: 6 });
+    const r = await call("preview", { max_pages: 6, hidden_layers: hiddenLayers() });
     for (const u of urls) URL.revokeObjectURL(u);
     urls = [];
     if (r.kind !== "preview") {
@@ -15419,10 +15427,33 @@
     status.textContent = "Checking the report…";
     await settled();
     const preset = $("select-pdf-preset").value;
-    const r = await callInOrder("export_pdf", { preset });
+    const layers = $("chk-layers").checked;
+    const r = await callInOrder("export_pdf", { preset, layers, hidden_layers: hiddenLayers() });
     btn.disabled = false;
     if (r.kind === "exported") {
       status.textContent = `Saved ${r.file_name} (${r.pages} pages, PDF/A-2a and PDF/UA-1).`;
+      toast(`Exported ${r.file_name}`);
+      if (r.warnings.length) fill($("publish-warnings"), r.warnings.map((w) => h("div", { class: "preview-warning" }, w)));
+    } else if (r.kind === "export_blocked") {
+      status.textContent = "Export is blocked until these are fixed:";
+      fill($("publish-problems"), r.problems.map((p) => h("div", { class: "impact-item problem" }, p)));
+    } else if (r.kind === "cancelled") {
+      status.textContent = "";
+    } else {
+      status.textContent = r.message || "The export did not finish.";
+    }
+  }
+  async function exportDocx() {
+    const btn = $("btn-export-docx");
+    const status = $("export-status");
+    btn.disabled = true;
+    status.textContent = "Checking the report…";
+    fill($("publish-warnings"));
+    await settled();
+    const r = await callInOrder("export_docx", {});
+    btn.disabled = false;
+    if (r.kind === "exported_docx") {
+      status.textContent = `Saved ${r.file_name} (Word copy for editing).`;
       toast(`Exported ${r.file_name}`);
       if (r.warnings.length) fill($("publish-warnings"), r.warnings.map((w) => h("div", { class: "preview-warning" }, w)));
     } else if (r.kind === "export_blocked") {
@@ -15451,6 +15482,14 @@
     });
     on("quick-export", exportPdf);
     $("btn-export").addEventListener("click", exportPdf);
+    $("btn-export-docx").addEventListener("click", exportDocx);
+    $("chk-layers").addEventListener("change", () => {
+      syncLayerBoxes();
+      renderPages();
+    });
+    for (const c of document.querySelectorAll("#publish-layers input[data-layer]")) {
+      c.addEventListener("change", renderPages);
+    }
     $("btn-publish-refresh").addEventListener("click", renderPages);
     $("subtab-pdf").addEventListener("click", () => subtab("pdf"));
     $("subtab-signback").addEventListener("click", () => subtab("signback"));

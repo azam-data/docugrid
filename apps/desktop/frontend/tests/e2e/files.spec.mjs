@@ -95,4 +95,14 @@ test('Publish previews pages and exports a PDF', async ({ page, app }) => {
   await expect(page.locator('#export-status')).toContainText('Saved annual.pdf', { timeout: 60_000 });
   expect(existsSync(pdf)).toBe(true);
   expect(readFileSync(pdf).subarray(0, 5).toString()).toBe('%PDF-');
+
+  // Starting a layer switched off redraws the pages without it.
+  await page.uncheck('#publish-layers input[data-layer="text"]');
+  await expect(page.locator('#pdf-preview-canvas img').first()).toBeVisible();
+
+  const docx = path.join(app.scratch, 'annual.docx');
+  await app.pick('save', docx);
+  await page.click('#btn-export-docx');
+  await expect(page.locator('#export-status')).toContainText('Saved annual.docx', { timeout: 60_000 });
+  expect(readFileSync(docx).subarray(0, 2).toString()).toBe('PK');
 });

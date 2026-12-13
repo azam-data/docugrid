@@ -26,6 +26,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 # Same version the PDF writer uses; draws SVG text as outlines (see src/outline.rs).
 usvg.workspace = true
+# Same version again; draws chart pictures for the Word export's PNG fallback.
+resvg.workspace = true
 
 [dev-dependencies]
 image.workspace = true

@@ -264,8 +264,19 @@
                 <div id="publish-problems"></div>
                 <button id="btn-fix-first" class="btn-subtle" type="button">Go to the document</button>
               </div>
+              <div class="panel-section" id="publish-layers">
+                <label class="check-row"><input id="chk-layers" type="checkbox" checked> Put content on PDF layers</label>
+                <div class="muted">Readers can switch each layer on or off in Acrobat or Foxit. Untick a layer to start it switched off; the pages on the right show what they will see.</div>
+                <div class="layer-check-row"><label><input type="checkbox" data-layer="text" checked> Text</label></div>
+                <div class="layer-check-row"><label><input type="checkbox" data-layer="tables" checked> Tables</label></div>
+                <div class="layer-check-row"><label><input type="checkbox" data-layer="charts" checked> Charts</label></div>
+                <div class="layer-check-row"><label><input type="checkbox" data-layer="images" checked> Images</label></div>
+                <div class="layer-check-row"><label><input type="checkbox" data-layer="master_chrome" checked> Headers, footers and watermark</label></div>
+              </div>
               <div class="panel-section">
                 <button id="btn-export" class="btn-primary" type="button">Export PDF…</button>
+                <button id="btn-export-docx" class="btn-subtle" type="button">Export Word copy (.docx)…</button>
+                <div class="muted">The Word copy is for editing; the PDF stays the record.</div>
                 <div id="export-status" class="export-status" role="status"></div>
                 <div id="publish-warnings"></div>
               </div>
@@ -281,7 +292,7 @@
           <div id="publish-tab-signback" class="panes-row hidden">
             <div class="publish-canvas">
               <div class="empty-state">
-                <strong>Smart Sign-Back arrives in Phase 5.</strong>
+                <strong>Smart Sign-Back arrives in the second part of Phase 5.</strong>
                 <div class="muted">It will line up a scanned, signed page with the exported PDF and keep only the ink.</div>
               </div>
             </div>
