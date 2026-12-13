@@ -13,3 +13,7 @@ The Liquidity Coverage Ratio stood at 148.2% at quarter end.
 #text(lang: "ar", dir: rtl)[التقرير المالي للخزينة]
 
 #text(lang: "ar", dir: rtl)[نسبة تغطية السيولة مرتفعة]
+
+#text(lang: "bn")[ত্রৈমাসিক প্রবৃদ্ধি দ্বারা শক্তিশালী অনুমোদিত ঝুঁকি]
+
+#text(lang: "bn")[জুড়ে খুচরা শৃঙ্খলাবদ্ধ পর্ষদ পর্যবেক্ষণ মোট আমানত ৳ 52,310]

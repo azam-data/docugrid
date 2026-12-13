@@ -36,8 +36,8 @@ use crate::serialize::{MaybeDeviceColorSpace, SerializeContext};
 use crate::stream::Stream;
 use crate::text::glyph::outline::glyph_path;
 use crate::text::group::{
-    assign_cluster_cids, glyph_key, use_text_spanner, GlyphCids, GlyphGroup, GlyphGrouper,
-    GlyphSpan, GlyphSpanner, OutlineGlyphs,
+    assign_cluster_cids, glyph_key, run_is_rtl, use_text_spanner, word_spans, GlyphCids,
+    GlyphGroup, GlyphGrouper, GlyphSpan, GlyphSpanner, OutlineGlyphs,
 };
 use crate::text::type3::ColoredGlyph;
 use crate::text::{Font, FontContainer, FontIdentifier, PdfFont, PDF_UNITS_PER_EM};
@@ -67,6 +67,9 @@ pub(crate) struct ContentBuilder {
     /// DocuGrid patch: outlines to draw once the text object ends: font,
     /// glyph, position (x, y of the glyph origin) and font size.
     pending_outlines: Vec<(Font, GlyphId, f32, f32, f32)>,
+    /// DocuGrid patch: where the last glyph run ended on the page, and its
+    /// font size there, to tell whether the next run starts a new line.
+    last_run_end: Option<(f32, f32, f32)>,
 }
 
 /// Stores either a device-specific color space,
@@ -97,6 +100,7 @@ impl ContentBuilder {
             glyph_cids: Rc::default(),
             outline_glyphs: Rc::default(),
             pending_outlines: Vec::new(),
+            last_run_end: None,
         }
     }
 
@@ -757,9 +761,30 @@ impl ContentBuilder {
                 // DocuGrid patch: one CID per glyph occurrence, see `assign_cluster_cids`.
                 let mut cids = GlyphCids::default();
                 let mut outlines = OutlineGlyphs::default();
+                // DocuGrid patch: a run that does not carry on from the end
+                // of the last one starts a line.
+                let t = sb.cur_transform_with_root_transform();
+                let on_page = |px: f32, py: f32| {
+                    (
+                        t.sx() * px + t.kx() * py + t.tx(),
+                        t.ky() * px + t.sy() * py + t.ty(),
+                    )
+                };
+                let page_size = font_size * (t.ky() * t.ky() + t.sy() * t.sy()).sqrt();
+                let (start_x, start_y) = on_page(cur_x, cur_y);
+                let line_start = sb.last_run_end.is_none_or(|(end_x, end_y, size)| {
+                    (start_y - end_y).abs() > 0.5 * size || start_x < end_x - 0.5 * size
+                });
+                let run_advance: f32 = glyphs.iter().map(|g| g.x_advance(font_size)).sum();
+                sb.last_run_end = {
+                    let (end_x, end_y) = on_page(cur_x + run_advance, cur_y);
+                    Some((end_x, end_y, page_size))
+                };
+
                 let multi = assign_cluster_cids(
                     glyphs,
                     text,
+                    line_start,
                     context_color,
                     &mut font_container.borrow_mut(),
                     &mut cids,
@@ -793,6 +818,17 @@ impl ContentBuilder {
                         font_container.clone(),
                         cids.clone(),
                     );
+
+                    // DocuGrid patch: left-to-right runs get one span per word,
+                    // see `word_spans`. The cluster spanner still runs first
+                    // for its codepoint bookkeeping.
+                    let spanned: Vec<_> = spanned.collect();
+                    let rtl = run_is_rtl(glyphs, text);
+                    let spanned = if reversed || rtl {
+                        spanned
+                    } else {
+                        word_spans(glyphs, text)
+                    };
 
                     for fragment in spanned {
                         sb.fill_stroke_glyph_span(

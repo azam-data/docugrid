@@ -71,6 +71,11 @@ impl FontContainer {
         }
     }
 
+    /// DocuGrid patch: the font itself.
+    pub(crate) fn font(&self) -> &Font {
+        &self.font
+    }
+
     pub(crate) fn type3_mapper(&self) -> &Type3FontMapper {
         &self.type3_mapper
     }

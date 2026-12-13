@@ -43,9 +43,16 @@ spellcheck underlines arrive with Phase 4 and call the code below.
   `vendor/krilla/DOCUGRID-PATCH.md`). Tests read the text back the way these
   viewers do and fail on any zero-width or format character. The contents
   lists are built without Typst's hidden word joiner for the same reason.
-  The drawn shapes add about 0.6 MB to the 200-page report (now about 3.3 MB). Known limit: in Firefox a few Bangla conjuncts
-  drawn as one glyph (such as স্থ) can be followed by an extra space inside
-  the word; the letters are exact. Edge, Chrome and Acrobat copy exactly.
+  Each Bangla word is also wrapped whole in `/ActualText`, so Acrobat,
+  Chrome, Edge and SumatraPDF copy it exactly, conjuncts, ra and ba forms
+  and the taka sign included; tests check this word for word. For readers
+  that copy glyph by glyph, ra and ba forms and vowel signs drawn under or
+  over a letter now carry no text of their own, so no space splits them off.
+  The drawn shapes add about 0.8 MB to the 200-page report (now about 3.4 MB).
+  Known limit: in readers that copy glyph by glyph, a space can still appear
+  inside a word after a conjunct the font draws narrower than its room
+  (শক্তি শালী) and before a mid-word ো or ৌ (অনু মোদিত), and Firefox adds a
+  space after some conjuncts; the letters are exact and in order.
 - **Long tables flow across pages.** Table figures may break, so a wide table
   continues on the next landscape page under its repeated header. Before,
   the last rows of a long table were drawn on top of each other.
@@ -140,8 +147,9 @@ warn.
 2. **Copy text:** select a Bangla paragraph and an Arabic paragraph, copy and
    paste them into Notepad. Do it from Firefox, from Edge and from any other
    PDF reader you use. The letters should come out once each, in order, with
-   no boxes. Firefox may put a space
-   after a few joined Bangla letters inside a word.
+   no boxes. From Edge, Chrome or Acrobat the Bangla should match the page
+   exactly. Firefox and some other readers may still put a space inside a
+   few words.
 3. **Make it yourself:** in PowerShell in `target\release`, run
    `.\examples\phase3_gate.exe my-report.pdf`. The last line should say
    `Phase 3 exit gate: PASS`.

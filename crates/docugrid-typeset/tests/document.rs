@@ -88,6 +88,21 @@ fn multilingual_report_exports_as_pdf_a_and_ua() {
         hidden.is_empty(),
         "hidden characters in copied text: {hidden:?}"
     );
+    // Viewers that read /ActualText copy the Bangla paragraph word for word.
+    let exact = support::glyph_text::actual_text(&out.pdf);
+    for word in [
+        "ত্রৈমাসিক",
+        "শক্তিশালী",
+        "শৃঙ্খলাবদ্ধ",
+        "প্রবৃদ্ধি",
+        "দ্বারা",
+        "অনুমোদিত",
+        "ঝুঁকি",
+        "পর্যবেক্ষণ",
+        "আমানত ৳",
+    ] {
+        assert!(exact.contains(word), "{word} not copied exactly");
+    }
     // Bangla and Arabic paragraphs carry their language.
     assert!(blocks.iter().any(|b| b.lang.as_deref() == Some("bn")));
     assert!(blocks.iter().any(|b| b.lang.as_deref() == Some("ar")));

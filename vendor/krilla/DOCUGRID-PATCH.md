@@ -19,11 +19,22 @@ Arabic draws dots as separate glyphs and shares letter bodies between letters.
 
 ## Fix
 
+- `src/text/group.rs`: `word_spans` wraps each left-to-right word that is
+  not plain one-glyph-per-letter text in one `/ActualText` span holding the
+  whole word (upstream wraps each cluster separately, so viewers that read
+  `/ActualText` copied `প্রবৃদ্ধি` as `প ্র বৃদ্ধি`). Right-to-left runs keep
+  upstream's spans.
 - `src/text/group.rs`: `split_cluster` splits each cluster's text over its
-  glyphs in drawing order, so the pieces join back to the exact text. It
-  prefers giving combining marks to glyphs that do not move the pen, because
-  pdf.js treats a glyph whose text holds a non-spacing mark as having no
-  width. `assign_cluster_cids` picks a code for each glyph occurrence. A glyph
+  glyphs in drawing order, so the pieces join back to the exact text, for
+  viewers that copy glyph by glyph and add a space wherever one glyph's box
+  does not meet the next. In left-to-right runs it keeps text off glyphs
+  that take up no room in the font (ra and ba forms, vowel signs drawn under
+  or over a letter), avoids pieces that start with a mark or end in a
+  virama, and keeps marks off the first glyph of a line (pdf.js would put
+  that text on the line before). A cluster with no glyph that takes up room
+  joins the cluster before it. Right-to-left runs keep the earlier costs
+  (marks on glyphs that do not move the pen), which copy Arabic exactly.
+  `assign_cluster_cids` picks a code for each glyph occurrence. A glyph
   left with no text of its own (an Arabic letter's separate dot, the second
   half of a split Bangla vowel sign) is not written as text at all: it is
   drawn as a filled outline right after the text object, in the same colour.
@@ -38,23 +49,32 @@ Arabic draws dots as separate glyphs and shares letter bodies between letters.
   glyphs are collected and drawn as outlines after `ET` (filled in font
   units under a scaling matrix to keep streams small); a run with a
   multi-glyph cluster always gets its `/ActualText` span.
-- `src/text/mod.rs`: `FontContainer::cid_font_mut`.
+- `src/content.rs` also tracks where the last glyph run ended on the page,
+  to tell whether a run starts a line.
+- `src/text/mod.rs`: `FontContainer::cid_font_mut` and `FontContainer::font`.
 - `Cargo.toml`: depends on `unicode-properties` for character categories.
 
 Page rendering looks the same (checked side by side with `pdftoppm`); the
-200-page test report grows from about 2.6 MB to 3.3 MB because of the drawn
+200-page test report grows from about 2.6 MB to 3.4 MB because of the drawn
 outlines. The full test report still passes veraPDF
 PDF/A-2a and PDF/UA-1. `crates/docugrid-typeset/tests/multilingual.rs`
 reads text from `/ToUnicode` alone and checks Bangla and Arabic come back
 without repeats and without any zero-width, format, replacement or
-private-use character.
+private-use character, and that no Bangla text sits on a glyph that takes
+up no room. It also reads text the way `/ActualText` viewers do and checks
+every Bangla line, conjuncts, ra and ba forms and the taka sign included,
+copies exactly.
 
-## Known limit
+## Known limits
 
-In Firefox, a Bangla conjunct drawn as one glyph (such as স্থ or ক্ষ) still
-holds the virama, so pdf.js may add a space after it inside a word. The
-letters are exact and in order. Viewers that read `/ActualText` are not
-affected.
+Viewers that read `/ActualText` (Acrobat, Chrome, Edge, SumatraPDF) copy
+Bangla exactly. Viewers that copy glyph by glyph get every letter in order,
+but may still add a space inside a word in two cases the font itself
+causes: a conjunct the font draws narrower than the room it takes (such as
+ক্ত in শক্তিশালী), and the vowel signs ো and ৌ in the middle of a word,
+which the font draws as three glyphs for two letters, so one glyph has no
+text (অনু মোদিত). Firefox (pdf.js) also adds a space after some conjuncts
+that hold a virama.
 
 ## Removing it
 

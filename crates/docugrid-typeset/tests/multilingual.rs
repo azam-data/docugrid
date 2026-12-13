@@ -8,9 +8,17 @@ use docugrid_typeset::{
 #[path = "support/glyph_text.rs"]
 mod glyph_text;
 
-use glyph_text::{glyph_text, hidden_characters};
+use glyph_text::{actual_text, glyph_pieces, glyph_text, hidden_characters};
 
 const FIXTURE: &str = include_str!("fixtures/multilingual.typ");
+
+/// Every Bangla line of the fixture, as written.
+const BANGLA_LINES: [&str; 4] = [
+    "বাংলাদেশ ব্যাংকের তারল্য প্রতিবেদন অনুযায়ী ব্যাংকের অবস্থান শক্তিশালী।",
+    "ক্ষ জ্ঞ ত্র শ্র স্ত্র ন্দ্র কি কী কে কৈ কো কৌ",
+    "ত্রৈমাসিক প্রবৃদ্ধি দ্বারা শক্তিশালী অনুমোদিত ঝুঁকি",
+    "জুড়ে খুচরা শৃঙ্খলাবদ্ধ পর্ষদ পর্যবেক্ষণ মোট আমানত ৳ 52,310",
+];
 
 const DATE: PdfDate = PdfDate {
     year: 2026,
@@ -138,10 +146,7 @@ fn bangla_glyph_text_has_no_repeated_letters() {
     // Firefox copies text from /ToUnicode alone. Each glyph must carry only its
     // own share of a cluster, or letters repeat ("ত্রৈত্রৈমি...").
     let text = without_spaces(&glyph_text(&render(Conformance::PdfA2aAndUa1)));
-    for line in [
-        "বাংলাদেশ ব্যাংকের তারল্য প্রতিবেদন অনুযায়ী ব্যাংকের অবস্থান শক্তিশালী।",
-        "ক্ষ জ্ঞ ত্র শ্র স্ত্র ন্দ্র কি কী কে কৈ কো কৌ",
-    ] {
+    for line in BANGLA_LINES {
         assert!(
             text.contains(&without_spaces(line)),
             "Bangla line not found in glyph text: {line}\n{text}"
@@ -176,5 +181,43 @@ fn copied_text_has_no_hidden_characters() {
     assert!(
         hidden.is_empty(),
         "hidden characters in copied text: {hidden:?}\n{text}"
+    );
+}
+
+#[test]
+fn bangla_copies_exactly_in_viewers_that_read_actual_text() {
+    // Acrobat, Chrome, Edge and SumatraPDF copy a word wrapped in /ActualText
+    // as written: every conjunct, ra and ba form, vowel sign and the taka
+    // sign, with spaces only between words.
+    let text = actual_text(&render(Conformance::PdfA2aAndUa1));
+    for line in BANGLA_LINES {
+        assert!(
+            text.contains(line),
+            "Bangla line not copied exactly: {line}\n{text}"
+        );
+    }
+}
+
+#[test]
+fn bangla_text_sits_on_glyphs_that_take_up_room() {
+    // Viewers that copy glyph by glyph put a space wherever one glyph's text
+    // does not meet the next. A ra or ba form or a vowel sign drawn under or
+    // over its letter takes up no room, so its text must ride with the
+    // letter ("প্র", not "প ্র").
+    let pieces = glyph_pieces(&render(Conformance::PdfA2aAndUa1));
+    let stray: Vec<&str> = pieces
+        .iter()
+        .filter(|p| p.font.contains("Bengali") && p.width <= 0.0)
+        .map(|p| p.text.as_str())
+        .collect();
+    assert!(
+        stray.is_empty(),
+        "Bangla text on glyphs that take up no room: {stray:?}"
+    );
+    assert!(
+        pieces
+            .iter()
+            .any(|p| p.font.contains("Bengali") && p.text == "\u{09F3}"),
+        "the taka sign is not copied as itself"
     );
 }

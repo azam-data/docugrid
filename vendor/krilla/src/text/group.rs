@@ -53,29 +53,50 @@ fn resolve_glyph<U: Glyph>(
 pub(crate) const CLUSTER_FILLER: &str = "\u{2060}";
 
 /// DocuGrid patch: split a cluster's text over its glyphs (in drawing order),
-/// so that the pieces joined together give the text back exactly. Glyphs that
-/// end up with no text (such as the separate dot of an Arabic letter) get an
-/// empty piece.
+/// so that the pieces joined together give the text back. Glyphs that end up
+/// with no text (such as the separate dot of an Arabic letter, or a Bangla
+/// vowel sign drawn under its letter) get an empty piece and are drawn as
+/// plain outlines.
 ///
-/// Text extractors that ignore `/ActualText` (Firefox's pdf.js among them)
-/// treat a glyph whose text holds a non-spacing mark as having no width, and
-/// skip a glyph whose text ends in a format character. So the split prefers
-/// pieces where every glyph that moves the pen gets text without a
-/// non-spacing mark, marks go to glyphs that do not move the pen, and no piece
-/// ends in a format character. It tries every split (clusters are short) and
-/// keeps the one with the fewest such problems.
-pub(crate) fn split_cluster<T: Glyph>(text: &str, cluster: &[T]) -> Vec<String> {
+/// Text extractors that ignore `/ActualText` place each glyph's text where
+/// the glyph is drawn and add a space wherever one glyph does not meet the
+/// next. So the split avoids, from worst to least bad:
+/// - a piece ending in a format character (Firefox drops the glyph);
+/// - a glyph that moves the pen getting no text (its width becomes a gap);
+/// - a glyph that does not move the pen getting text (it sits back over the
+///   previous letter, which reads as a new word, so "প্র" pasted as "প ্র");
+/// - a piece starting with a mark, or ending in a virama (a joined letter cut
+///   in two, which shows a dotted circle when pasted on its own);
+/// - a piece holding a non-spacing mark on a glyph that moves the pen
+///   (Firefox treats it as having no width). On the first glyph of a line
+///   this is avoided harder: Firefox does not check where such a glyph
+///   sits, so its text would join the line before.
+///
+/// Right-to-left runs keep the earlier, Firefox-tuned costs (marks go to
+/// glyphs that do not move the pen), which copy Arabic exactly.
+///
+/// It tries every split (clusters are short) and keeps the cheapest. A
+/// cluster with more glyphs that move the pen than characters, such as
+/// Bangla "মো" (drawn as "ে", "ম", "া"), still leaves one such glyph without
+/// text; viewers that read `/ActualText` copy it exactly (see `word_spans`).
+pub(crate) fn split_cluster<T: Glyph>(
+    text: &str,
+    cluster: &[T],
+    room: &[bool],
+    rtl: bool,
+    line_start: bool,
+) -> Vec<String> {
     let n = cluster.len();
     if n <= 1 {
         return vec![text.to_string()];
     }
 
-    let chars: Vec<char> = text.chars().collect();
-    let m = chars.len();
     let advances: Vec<bool> = cluster
         .iter()
         .map(|g| g.x_advance(1.0).abs() > 0.001)
         .collect();
+    let chars: Vec<char> = text.chars().collect();
+    let m = chars.len();
     let is_mark = |c: char| c.general_category() == GeneralCategory::NonspacingMark;
     let is_format = |c: char| c.general_category() == GeneralCategory::Format;
 
@@ -84,17 +105,41 @@ pub(crate) fn split_cluster<T: Glyph>(text: &str, cluster: &[T]) -> Vec<String> 
         let piece = &chars[a..b];
         let mut c = 0;
         if piece.last().is_some_and(|&ch| is_format(ch)) {
-            c += 1000; // the text would be dropped
+            c += 1000;
         }
         let has_mark = piece.iter().any(|&ch| is_mark(ch));
-        if advances[i] {
-            if piece.is_empty() {
-                c += 100; // its width would be lost, making a false space
-            } else if has_mark {
-                c += 10; // its width would be ignored, making a false space
+        if rtl {
+            if advances[i] {
+                if piece.is_empty() {
+                    c += 100;
+                } else if has_mark {
+                    c += 10;
+                }
+            } else if !piece.is_empty() && !has_mark {
+                c += 1;
             }
-        } else if !piece.is_empty() && !has_mark {
-            c += 1; // a positioned glyph is compared with the pen position
+            return c;
+        }
+        if piece.is_empty() {
+            if advances[i] {
+                c += 100;
+            }
+            return c;
+        }
+        if !room[i] {
+            c += 50;
+        }
+        if i == 0 && line_start && has_mark {
+            c += 60;
+        }
+        if has_mark {
+            c += 3;
+        }
+        if is_mark(piece[0]) {
+            c += 5;
+        }
+        if piece.last().is_some_and(|&ch| is_virama(ch)) {
+            c += 4;
         }
         c
     };
@@ -131,6 +176,33 @@ pub(crate) fn split_cluster<T: Glyph>(text: &str, cluster: &[T]) -> Vec<String> 
     pieces
 }
 
+/// The virama (halant) of the Indic scripts, which joins two consonants.
+fn is_virama(c: char) -> bool {
+    matches!(
+        c,
+        '\u{094D}'
+            | '\u{09CD}'
+            | '\u{0A4D}'
+            | '\u{0ACD}'
+            | '\u{0B4D}'
+            | '\u{0BCD}'
+            | '\u{0C4D}'
+            | '\u{0CCD}'
+            | '\u{0D4D}'
+            | '\u{0DCA}'
+    )
+}
+
+/// DocuGrid patch: whether a run holds right-to-left text (Hebrew, Arabic
+/// and the scripts written with them).
+pub(crate) fn run_is_rtl<T: Glyph>(glyphs: &[T], text: &str) -> bool {
+    glyphs.iter().any(|g| {
+        text.get(g.text_range()).unwrap_or_default().chars().any(|c| {
+            matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+        })
+    })
+}
+
 /// DocuGrid patch: map every glyph occurrence of a run that uses a CID font to
 /// exactly its own text: one glyph of each cluster carries the cluster's text,
 /// the others an invisible filler, using an alias CID where the glyph already
@@ -143,12 +215,28 @@ pub(crate) fn split_cluster<T: Glyph>(text: &str, cluster: &[T]) -> Vec<String> 
 pub(crate) fn assign_cluster_cids<T: Glyph>(
     glyphs: &[T],
     text: &str,
+    line_start: bool,
     context_color: rgb::Color,
     font_container: &mut FontContainer,
     cids: &mut GlyphCids,
     outlines: &mut OutlineGlyphs,
 ) -> bool {
-    let mut clusters: Vec<&[T]> = Vec::new();
+    let rtl = run_is_rtl(glyphs, text);
+    // Whether each glyph takes up room in the PDF: its own advance in the
+    // font, which viewers use for its box, not the advance after shaping.
+    let room: Vec<bool> = {
+        let font = font_container.font();
+        glyphs
+            .iter()
+            .map(|g| {
+                font.advance_width(g.glyph_id())
+                    .map_or(g.x_advance(1.0).abs() > 0.001, |w| w > 0.0)
+            })
+            .collect()
+    };
+
+    // Clusters as (glyph range, text range).
+    let mut clusters: Vec<(Range<usize>, Range<usize>)> = Vec::new();
     let mut start = 0;
     while start < glyphs.len() {
         let range = glyphs[start].text_range();
@@ -156,17 +244,51 @@ pub(crate) fn assign_cluster_cids<T: Glyph>(
         while end < glyphs.len() && glyphs[end].text_range() == range {
             end += 1;
         }
-        clusters.push(&glyphs[start..end]);
+        // A cluster with no glyph that takes up room (a letter part or vowel
+        // sign the font shapes on its own) joins the cluster before it, so
+        // its text rides on a glyph with a box of its own.
+        let roomless = !room[start..end].iter().any(|&r| r);
+        match clusters.last_mut() {
+            Some((glyph_range, text_range))
+                if !rtl && roomless && text_range.end == range.start =>
+            {
+                glyph_range.end = end;
+                text_range.end = range.end;
+            }
+            _ => clusters.push((start..end, range)),
+        }
         start = end;
     }
 
+    // The first cluster of a line may not put a mark on its first glyph (see
+    // `split_cluster`). Where it holds a mark, let it share the next
+    // cluster, so the mark can ride on a later glyph that takes up room.
+    if line_start && !rtl && clusters.len() >= 2 && clusters[0].1.end == clusters[1].1.start {
+        let first_has_mark = text
+            .get(clusters[0].1.clone())
+            .unwrap_or_default()
+            .chars()
+            .any(|c| c.general_category() == GeneralCategory::NonspacingMark);
+        if first_has_mark {
+            let (glyphs1, text1) = clusters.remove(1);
+            clusters[0].0.end = glyphs1.end;
+            clusters[0].1.end = text1.end;
+        }
+    }
+
     let mut multi = false;
-    for cluster in clusters {
+    for (index, (glyph_range, text_range)) in clusters.into_iter().enumerate() {
+        let cluster = &glyphs[glyph_range.clone()];
         let n = cluster.len();
         multi |= n > 1;
-        let range = cluster[0].text_range().clone();
-        let text = text.get(range).unwrap_or_default();
-        let pieces = split_cluster(text, cluster);
+        let text = text.get(text_range).unwrap_or_default();
+        let pieces = split_cluster(
+            text,
+            cluster,
+            &room[glyph_range],
+            rtl,
+            line_start && index == 0,
+        );
 
         for (k, g) in cluster.iter().enumerate() {
             let piece = pieces[k].as_str();
@@ -190,6 +312,60 @@ pub(crate) fn assign_cluster_cids<T: Glyph>(
     }
 
     multi
+}
+
+/// DocuGrid patch: split a left-to-right run into words and give each word
+/// that is not a plain one glyph per letter sequence one `/ActualText` span
+/// holding the whole word.
+///
+/// Upstream krilla wraps each cluster in its own span. Viewers that read
+/// `/ActualText` (Acrobat and Edge, Chrome, MuPDF) then copy every cluster
+/// as a separate piece and add a space wherever the pieces do not touch,
+/// so a Bangla word such as "প্রবৃদ্ধি" pasted as "প ্র বৃদ্ধি". One span per
+/// word copies the word exactly as written. Spaces stay outside the spans,
+/// so words are still separated the usual way.
+pub(crate) fn word_spans<'a, T: Glyph>(glyphs: &'a [T], text: &'a str) -> Vec<GlyphSpan<'a, T>> {
+    fn is_space<T: Glyph>(g: &T, text: &str) -> bool {
+        let t = text.get(g.text_range()).unwrap_or_default();
+        !t.is_empty() && t.chars().all(char::is_whitespace)
+    }
+
+    fn plain<T: Glyph>(word: &[T], text: &str) -> bool {
+        let mut prev_end = None;
+        for g in word {
+            let range = g.text_range();
+            let t = text.get(range.clone()).unwrap_or_default();
+            if t.chars().count() != 1 || g.x_advance(1.0) <= 0.0 {
+                return false;
+            }
+            if prev_end.is_some_and(|end| end != range.start) {
+                return false;
+            }
+            prev_end = Some(range.end);
+        }
+        true
+    }
+
+    let mut spans = Vec::new();
+    let mut start = 0;
+    while start < glyphs.len() {
+        let space = is_space(&glyphs[start], text);
+        let mut end = start + 1;
+        while end < glyphs.len() && is_space(&glyphs[end], text) == space {
+            end += 1;
+        }
+        let word = &glyphs[start..end];
+        let lo = word.iter().map(|g| g.text_range().start).min().unwrap_or(0);
+        let hi = word.iter().map(|g| g.text_range().end).max().unwrap_or(0);
+        match text.get(lo..hi) {
+            Some(t) if !space && !t.is_empty() && !plain(word, text) => {
+                spans.push(GlyphSpan::Spanned(word, t))
+            }
+            _ => spans.push(GlyphSpan::Unspanned(word)),
+        }
+        start = end;
+    }
+    spans
 }
 
 pub(crate) enum GlyphSpan<'a, T>
