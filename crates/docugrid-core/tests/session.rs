@@ -445,3 +445,9 @@ fn errors_never_show_folders() {
     assert_eq!(kind(&r), "error");
     assert_no_path(&r, dir.path());
 }
+
+#[test]
+fn session_can_be_shared_across_threads() {
+    fn assert_send<T: Send>() {}
+    assert_send::<Session<FakeHost>>();
+}

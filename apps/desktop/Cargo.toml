@@ -19,6 +19,12 @@ tauri-build = { workspace = true, features = ["config-json"] }
 tauri = { workspace = true, features = ["wry", "common-controls-v6", "compression"] }
 serde.workspace = true
 serde_json.workspace = true
+docugrid-core = { path = "../../crates/docugrid-core" }
+dgd-dataworker = { path = "../../crates/dgd-dataworker" }
+
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
+open = "5.3"
 
 [lints]
 workspace = true

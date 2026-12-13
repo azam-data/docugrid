@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "description": "The only window. It may call DocuGrid's own allow-listed commands and nothing else: no filesystem, shell, HTTP, clipboard or dialog plugins.",
+  "description": "The only window. It may call DocuGrid's own allow-listed commands (app_info and the typed ipc command; files are picked in native dialogs on the Rust side) and nothing else: no filesystem, shell, HTTP, clipboard or dialog plugins.",
   "windows": ["main"],
-  "permissions": ["allow-app-info"]
+  "permissions": ["allow-app-info", "allow-ipc"]
 }
