@@ -53,7 +53,7 @@ jobs:
         shell: pwsh
         run: ./scripts/fetch-dictionaries.ps1
 
-      - name: Tests (incl. Phase 2 sandbox gate and Phase 3 render/spellcheck tests)
+      - name: Tests (incl. Phase 2 sandbox gate, Phase 3 render/spellcheck and Phase 4 app core tests)
         run: cargo test --workspace --locked
 
   windows-release:
@@ -112,7 +112,7 @@ jobs:
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase3-windows-unsigned
+          name: docugrid-phase4-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
@@ -157,7 +157,7 @@ jobs:
         run: ./scripts/verapdf-check.sh docugrid-phase3-report.pdf
 
   linux-data:
-    name: Linux data engine tests (DuckDB lockdown, pipeline, calc)
+    name: Linux data engine and app core tests (DuckDB lockdown, pipeline, calc, IPC)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -176,7 +176,88 @@ jobs:
         run: ./scripts/fetch-duckdb.sh
 
       - name: Tests
-        run: cargo test --locked -p docugrid-pipeline -p dgd-dataworker -p docugrid-calc
+        run: >-
+          cargo test --locked -p docugrid-pipeline -p dgd-dataworker -p docugrid-calc
+          -p docugrid-core -p docugrid-harness
+
+  frontend:
+    name: Frontend checks (sources, licences, unit tests, bundle up to date)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop/frontend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install pinned packages (package-lock.json)
+        run: npm ci --ignore-scripts
+
+      - name: No remote loads or raw HTML in our sources; permissive licences only
+        run: npm run check
+
+      - name: Unit tests (editor <-> document bridge)
+        run: npm test
+
+      - name: The committed bundle matches the sources
+        run: |
+          npm run build
+          git diff --exit-code -- ../ui/app.js
+
+  e2e:
+    name: End-to-end UI tests (Playwright, paste safety, trust, encryption)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: e2e
+
+      - name: Fetch DuckDB (pinned version, both SHA-256 hashes checked)
+        run: ./scripts/fetch-duckdb.sh
+
+      - name: Fetch spellcheck dictionaries (pinned commit, SHA-256 checked)
+        run: ./scripts/fetch-dictionaries.sh
+
+      - name: Build the test harness and the data worker
+        run: cargo build --locked -p docugrid-harness -p dgd-dataworker
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install pinned packages and Chromium
+        working-directory: apps/desktop/frontend
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+
+      - name: Playwright
+        working-directory: apps/desktop/frontend
+        run: npx playwright test
+
+      - name: Keep the report when something fails
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: playwright-report
+          path: |
+            apps/desktop/frontend/playwright-report/
+            apps/desktop/frontend/test-results/
+          retention-days: 7
 
   supply-chain:
     name: cargo-deny & cargo-audit

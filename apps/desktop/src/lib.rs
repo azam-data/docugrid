@@ -201,7 +201,8 @@ mod tests {
 
     #[test]
     fn frontend_has_no_remote_or_inline_code() {
-        for (name, text) in UI_FILES {
+        // The hand-written page and style sheet: nothing remote, nothing inline.
+        for (name, text) in &UI_FILES[..2] {
             let lower = text.to_ascii_lowercase();
             for banned in [
                 "http://",
@@ -210,10 +211,7 @@ mod tests {
                 "@import",
                 "url(",
                 "javascript:",
-                "eval(",
-                "new function(",
-                "innerhtml",
-                "document.write",
+                "expression(",
             ] {
                 assert!(!lower.contains(banned), "{name} contains `{banned}`");
             }
@@ -237,5 +235,47 @@ mod tests {
             handler.is_none(),
             "inline event handler in index.html: {handler:?}"
         );
+
+        // The bundle (our code plus ProseMirror): no way to load or run
+        // anything from elsewhere. ProseMirror's own sources are checked
+        // more strictly by frontend/scripts/check-sources.mjs; addresses
+        // here appear only in its comments and error messages.
+        let js = UI_FILES[2].1.to_ascii_lowercase();
+        for banned in [
+            "fetch(",
+            "xmlhttprequest",
+            "websocket",
+            "eventsource",
+            "sendbeacon",
+            "import(",
+            "importscripts",
+            "eval(",
+            "new function(",
+            "document.write",
+            "javascript:",
+            "localstorage",
+            "sessionstorage",
+            "indexeddb",
+            "window.open",
+            "serviceworker",
+        ] {
+            assert!(!js.contains(banned), "app.js contains `{banned}`");
+        }
+        const DOC_HOSTS: [&str; 4] = [
+            "prosemirror.net/",
+            "developer.mozilla.org/",
+            "w3c.github.io/",
+            "www.w3.org/2000/svg",
+        ];
+        for (i, _) in js.match_indices("://") {
+            let rest = &js[i + 3..];
+            if rest.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+                assert!(
+                    DOC_HOSTS.iter().any(|h| rest.starts_with(h)),
+                    "app.js mentions an unexpected address: {}",
+                    &js[i.saturating_sub(8)..(i + 40).min(js.len())]
+                );
+            }
+        }
     }
 }

@@ -1,0 +1,87 @@
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { test, expect, coreDocument } from './fixtures.mjs';
+
+const DEPOSITS = 'Branch,Amount\nDhaka,120\nChittagong,80\nSylhet,45\n';
+
+async function pasteData(page, name, text) {
+  await page.click('#btn-paste-data');
+  await page.fill('#paste-name', name);
+  await page.fill('#paste-text', text);
+  await page.click('#paste-ok');
+  await expect(page.locator('#modal-paste')).toBeHidden();
+}
+
+async function sendToCalc(page, table, button = '#btn-send-to-calc') {
+  await page.click(button);
+  await page.fill('#prompt-input', table);
+  await page.click('#prompt-ok');
+}
+
+test('data steps, Send to Calc, a data pill and a chart', async ({ page, app }) => {
+  await app.workspace('data');
+  await pasteData(page, 'Deposits', DEPOSITS);
+  await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
+  await expect(page.locator('#duckdb-grid-container')).toContainText('Chittagong');
+
+  // Applied Steps: sort by Amount, ascending.
+  await page.selectOption('#step-add', 'sort');
+  await page.selectOption('#sf-col', 'Amount');
+  await page.click('#step-form-add');
+  await expect(page.locator('#applied-steps-list')).toContainText('Amount');
+  await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('Sylhet');
+
+  await sendToCalc(page, 'Deposits');
+  await expect(page.locator('#toast-container')).toContainText('Sent 3 rows to Calc table Deposits');
+
+  // Calc shows the table, and the impact panel says where it comes from.
+  await app.workspace('calc');
+  await page.locator('#nav-shown-tables .table-nav-item', { hasText: 'Deposits' }).first().click();
+  await expect(page.locator('#calc-grid-container')).toContainText('Sylhet');
+  await page.locator('#calc-grid-container td[data-row="2"][data-col="1"]').click();
+  await page.locator('#calc-grid-container td[data-row="4"][data-col="2"]').click({ modifiers: ['Shift'] });
+  await expect(page.locator('#calc-impact-list')).toContainText('Data Panel');
+
+  // Chart Creator from the selection, inserted into the report.
+  await page.click('#btn-chart-from-selection');
+  await expect(page.locator('#chart-creator-drawer')).toBeVisible();
+  await expect(page.locator('#cc-source')).toHaveValue('Deposits');
+  await expect(page.locator('#cc-live-preview img')).toBeVisible();
+  await page.fill('#cc-title', 'Deposits by branch');
+  await page.click('#cc-submit-btn');
+  await expect(page.locator('#view-document')).toBeVisible();
+  await expect(page.locator('#editor img[data-chart]')).toBeVisible();
+
+  // A data pill bound to a Calc cell shows its live value.
+  await page.locator('#editor .doc-block').last().click();
+  await page.keyboard.type('Sylhet holds ');
+  await page.keyboard.type('=');
+  await expect(page.locator('#popover-value')).toBeVisible();
+  await page.fill('#val-ref', 'Deposits!B2');
+  await expect(page.locator('#val-result')).toContainText('45');
+  await page.click('#val-insert');
+  await expect(page.locator('#editor .data-pill')).toContainText('45');
+
+  await expect.poll(async () => {
+    const doc = await coreDocument(app);
+    const blocks = doc.sections.flatMap((s) => s.blocks);
+    return {
+      chart: blocks.some((b) => b.content.type === 'chart'),
+      pill: blocks.some((b) => (b.content.inlines || []).some((i) => i.type === 'data_pill' && i.reference === 'Deposits!B2')),
+    };
+  }).toEqual({ chart: true, pill: true });
+});
+
+test('Send to Calc stops above 50,000 rows', async ({ page, app }) => {
+  const file = path.join(app.scratch, 'loans.csv');
+  const rows = ['Loan,Amount'];
+  for (let i = 0; i < 50_001; i++) rows.push(`L${i},${i}`);
+  writeFileSync(file, `${rows.join('\n')}\n`);
+  await app.workspace('data');
+  await app.pick('open', file);
+  await page.click('[data-add-source="csv"]');
+  await expect(page.locator('#duckdb-row-header')).toContainText('50,001 rows');
+  await sendToCalc(page, 'Loans');
+  await expect(page.locator('#modal-row-guard')).toBeVisible();
+  await expect(page.locator('#row-guard-msg')).toContainText('50,000');
+});
