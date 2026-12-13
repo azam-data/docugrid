@@ -5,3 +5,6 @@
 .DS_Store
 Thumbs.db
 /dictionaries/
+node_modules/
+/apps/desktop/frontend/test-results/
+/apps/desktop/frontend/playwright-report/

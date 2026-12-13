@@ -1,0 +1,314 @@
+// AST (Rust) <-> editor document, and editor changes -> AST commands.
+import { schema, isSafeLink, COLOR_RE } from './schema.js';
+import { randomHex } from './dom.js';
+
+export const newBlockId = () => `b${randomHex(12)}`;
+export const newSectionId = () => `s${randomHex(12)}`;
+
+// ---------- AST -> editor ----------
+
+function marksFrom(m) {
+  if (!m) return [];
+  const out = [];
+  if (m.bold) out.push(schema.marks.bold.create());
+  if (m.italic) out.push(schema.marks.italic.create());
+  if (m.underline) out.push(schema.marks.underline.create());
+  if (m.strike) out.push(schema.marks.strike.create());
+  if (m.color) out.push(schema.marks.color.create({ value: m.color }));
+  if (m.highlight) out.push(schema.marks.highlight.create({ value: m.highlight }));
+  if (m.font) out.push(schema.marks.font.create({ value: m.font }));
+  if (m.size_half_pt) out.push(schema.marks.size.create({ value: m.size_half_pt }));
+  if (m.link) out.push(schema.marks.link.create({ href: m.link }));
+  return out;
+}
+
+export function inlinesToNodes(inlines) {
+  const out = [];
+  for (const i of inlines || []) {
+    switch (i.type) {
+      case 'text':
+        if (i.text) out.push(schema.text(i.text, marksFrom(i.marks)));
+        break;
+      case 'data_pill':
+        out.push(schema.nodes.data_pill.create({ reference: i.reference }));
+        break;
+      case 'math':
+        out.push(schema.nodes.math_inline.create({ latex: i.latex }));
+        break;
+      case 'cross_ref':
+        out.push(schema.nodes.cross_ref.create({ target: i.target }));
+        break;
+      case 'footnote':
+        out.push(schema.nodes.footnote.create({ inlines: i.inlines }));
+        break;
+      case 'line_break':
+        out.push(schema.nodes.line_break.create());
+        break;
+      default:
+        break;
+    }
+  }
+  return out;
+}
+
+function itemsToNodes(items) {
+  return items.map((it) => {
+    const parts = [schema.nodes.item_text.create(null, inlinesToNodes(it.inlines))];
+    if (it.children && it.children.length) parts.push(schema.nodes.sublist.create(null, itemsToNodes(it.children)));
+    return schema.nodes.list_item.create(null, parts);
+  });
+}
+
+export function blockToNode(b) {
+  const base = { id: b.id, dir: b.dir || 'auto', lang: b.lang || null };
+  const c = b.content;
+  switch (c.type) {
+    case 'paragraph':
+      return schema.nodes.paragraph.create({ ...base, style: c.style || 'normal', align: c.align || 'start' }, inlinesToNodes(c.inlines));
+    case 'heading':
+      return schema.nodes.heading.create({ ...base, level: c.level }, inlinesToNodes(c.inlines));
+    case 'list':
+      return schema.nodes.list.create({ ...base, ordered: c.ordered }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
+    case 'table':
+      return schema.nodes.table_ref.create({ ...base, table: c.table, layout: c.layout || 'fit_margin', caption: c.caption || [] });
+    case 'chart':
+      return schema.nodes.chart_ref.create({ ...base, chart: c.chart, width: c.width || 'full_margin', caption: c.caption || [] });
+    case 'equation':
+      return schema.nodes.equation.create({ ...base, latex: c.latex });
+    case 'image':
+      return schema.nodes.image.create({ ...base, asset: c.asset, alt: c.alt, crop: c.crop || null, caption: c.caption || [] });
+    case 'page_break':
+      return schema.nodes.page_break.create(base);
+    default:
+      return schema.nodes.paragraph.create(base);
+  }
+}
+
+export function docToNode(doc) {
+  const sections = doc.sections.map((s) => {
+    const blocks = s.blocks.map(blockToNode);
+    if (!blocks.length) blocks.push(schema.nodes.paragraph.create({ id: null }));
+    return schema.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null }, blocks);
+  });
+  return schema.nodes.doc.create(null, sections);
+}
+
+// ---------- editor -> AST ----------
+
+function marksTo(marks) {
+  const m = {};
+  for (const mk of marks) {
+    switch (mk.type.name) {
+      case 'bold':
+      case 'italic':
+      case 'underline':
+      case 'strike':
+        m[mk.type.name] = true;
+        break;
+      case 'color':
+        if (COLOR_RE.test(mk.attrs.value)) m.color = mk.attrs.value;
+        break;
+      case 'highlight':
+        if (COLOR_RE.test(mk.attrs.value)) m.highlight = mk.attrs.value;
+        break;
+      case 'font':
+        m.font = mk.attrs.value;
+        break;
+      case 'size':
+        m.size_half_pt = Number(mk.attrs.value);
+        break;
+      case 'link':
+        if (isSafeLink(mk.attrs.href)) m.link = mk.attrs.href;
+        break;
+      default:
+        break;
+    }
+  }
+  return m;
+}
+
+export function nodesToInlines(node) {
+  const out = [];
+  node.forEach((child) => {
+    if (child.isText) {
+      const marks = marksTo(child.marks);
+      const prev = out[out.length - 1];
+      const item = Object.keys(marks).length ? { type: 'text', text: child.text, marks } : { type: 'text', text: child.text };
+      if (prev && prev.type === 'text' && JSON.stringify(prev.marks || {}) === JSON.stringify(item.marks || {})) {
+        prev.text += child.text;
+      } else {
+        out.push(item);
+      }
+      return;
+    }
+    switch (child.type.name) {
+      case 'data_pill':
+        out.push({ type: 'data_pill', reference: child.attrs.reference });
+        break;
+      case 'math_inline':
+        out.push({ type: 'math', latex: child.attrs.latex });
+        break;
+      case 'cross_ref':
+        out.push({ type: 'cross_ref', target: child.attrs.target });
+        break;
+      case 'footnote':
+        out.push({ type: 'footnote', inlines: child.attrs.inlines });
+        break;
+      case 'line_break':
+        out.push({ type: 'line_break' });
+        break;
+      default:
+        break;
+    }
+  });
+  return out;
+}
+
+function itemsTo(listNode) {
+  const items = [];
+  listNode.forEach((li) => {
+    const item = { inlines: nodesToInlines(li.firstChild) };
+    if (li.childCount > 1) item.children = itemsTo(li.child(1));
+    items.push(item);
+  });
+  return items;
+}
+
+export function nodeToBlock(node) {
+  const a = node.attrs;
+  const block = { id: a.id };
+  if (a.dir && a.dir !== 'auto') block.dir = a.dir;
+  if (a.lang) block.lang = a.lang;
+  switch (node.type.name) {
+    case 'paragraph':
+      block.content = { type: 'paragraph', style: a.style, align: a.align, inlines: nodesToInlines(node) };
+      break;
+    case 'heading':
+      block.content = { type: 'heading', level: a.level, inlines: nodesToInlines(node) };
+      break;
+    case 'list':
+      block.content = { type: 'list', ordered: a.ordered, items: itemsTo(node) };
+      break;
+    case 'table_ref':
+      block.content = { type: 'table', table: a.table, layout: a.layout };
+      if (a.caption && a.caption.length) block.content.caption = a.caption;
+      break;
+    case 'chart_ref':
+      block.content = { type: 'chart', chart: a.chart, width: a.width };
+      if (a.caption && a.caption.length) block.content.caption = a.caption;
+      break;
+    case 'equation':
+      block.content = { type: 'equation', latex: a.latex };
+      break;
+    case 'image':
+      block.content = { type: 'image', asset: a.asset, alt: a.alt };
+      if (a.crop) block.content.crop = a.crop;
+      if (a.caption && a.caption.length) block.content.caption = a.caption;
+      break;
+    case 'page_break':
+      block.content = { type: 'page_break' };
+      break;
+    default:
+      block.content = { type: 'paragraph', inlines: [] };
+  }
+  return block;
+}
+
+// ---------- diff ----------
+
+/** What Rust holds: sections in order, each with its blocks' ids and JSON. */
+export function snapshot(pmDoc) {
+  const sections = [];
+  pmDoc.forEach((sec) => {
+    const blocks = [];
+    sec.forEach((b) => blocks.push({ id: b.attrs.id, node: b }));
+    sections.push({ id: sec.attrs.id, master_page: sec.attrs.master_page, title: sec.attrs.title, node: sec, blocks });
+  });
+  return sections;
+}
+
+/**
+ * Commands that turn `before` (what Rust holds) into `after`.
+ * Unchanged blocks are skipped by node identity first, JSON second.
+ */
+export function diff(before, after) {
+  const cmds = [];
+  const oldBlocks = new Map();
+  for (const s of before) for (const b of s.blocks) oldBlocks.set(b.id, b.node);
+  const newIds = new Set();
+  for (const s of after) for (const b of s.blocks) newIds.add(b.id);
+  const newSectionIds = new Set(after.map((s) => s.id));
+
+  // A simulation of Rust's document, kept in step with the commands.
+  const sim = before.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title, blocks: s.blocks.map((b) => b.id) }));
+
+  // 1. Blocks that are gone.
+  for (const s of sim) {
+    for (const id of [...s.blocks]) {
+      if (!newIds.has(id)) {
+        cmds.push({ op: 'remove_block', block: id });
+        s.blocks.splice(s.blocks.indexOf(id), 1);
+      }
+    }
+  }
+  // 2. Sections that are gone (their remaining blocks moved elsewhere first).
+  // 3. Sections: insert new ones (empty), move, update.
+  after.forEach((s, index) => {
+    let at = sim.findIndex((x) => x.id === s.id);
+    if (at === -1) {
+      cmds.push({ op: 'insert_section', index, section: { id: s.id, master_page: s.master_page, title: s.title ?? undefined, blocks: [] } });
+      sim.splice(index, 0, { id: s.id, master_page: s.master_page, title: s.title, blocks: [] });
+      at = index;
+    } else if (at !== index) {
+      cmds.push({ op: 'move_section', section: s.id, index });
+      const [moved] = sim.splice(at, 1);
+      sim.splice(index, 0, moved);
+    }
+    const cur = sim[index];
+    if (cur.master_page !== s.master_page || (cur.title ?? null) !== (s.title ?? null)) {
+      cmds.push({ op: 'update_section', section: s.id, master_page: s.master_page, title: s.title ?? null });
+      cur.master_page = s.master_page;
+      cur.title = s.title;
+    }
+  });
+  // 4. Blocks: insert, move, replace.
+  after.forEach((s) => {
+    const target = sim.find((x) => x.id === s.id);
+    s.blocks.forEach((b, i) => {
+      const where = sim.find((x) => x.blocks.includes(b.id));
+      if (!where) {
+        cmds.push({ op: 'insert_block', section: s.id, index: i, block: nodeToBlock(b.node) });
+        target.blocks.splice(i, 0, b.id);
+        return;
+      }
+      if (where !== target || where.blocks.indexOf(b.id) !== i) {
+        where.blocks.splice(where.blocks.indexOf(b.id), 1);
+        // Rust's index is in the section as it is before the move.
+        const idx = Math.min(i, target.blocks.length);
+        cmds.push({ op: 'move_block', block: b.id, section: s.id, index: idx });
+        target.blocks.splice(idx, 0, b.id);
+      }
+      const old = oldBlocks.get(b.id);
+      if (old !== b.node && !(old && old.eq(b.node))) {
+        cmds.push({ op: 'replace_block', block: nodeToBlock(b.node) });
+      }
+    });
+  });
+  // 5. Remove sections that no longer exist (now empty).
+  for (const s of [...sim]) {
+    if (!newSectionIds.has(s.id)) {
+      cmds.push({ op: 'remove_section', section: s.id });
+      sim.splice(sim.indexOf(s), 1);
+    }
+  }
+  return cmds;
+}
+
+export function collectPills(pmDoc) {
+  const refs = new Set();
+  pmDoc.descendants((n) => {
+    if (n.type.name === 'data_pill') refs.add(n.attrs.reference);
+    return true;
+  });
+  return [...refs];
+}

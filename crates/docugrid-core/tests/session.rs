@@ -141,7 +141,7 @@ fn edit_undo_redo_save_and_reopen() {
             .as_array()
             .unwrap()
             .len(),
-        0
+        1
     );
     let r = call(&mut s, &json!({"cmd":"redo"}));
     assert_eq!(
@@ -149,7 +149,7 @@ fn edit_undo_redo_save_and_reopen() {
             .as_array()
             .unwrap()
             .len(),
-        1
+        2
     );
 
     // A bad edit is refused and changes nothing.

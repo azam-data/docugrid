@@ -113,7 +113,20 @@ struct OpenDoc {
 
 impl OpenDoc {
     fn new() -> std::result::Result<Self, String> {
-        let document = Document::new("Untitled report").map_err(|e| e.to_string())?;
+        let mut document = Document::new("Untitled report").map_err(|e| e.to_string())?;
+        // Start with one empty paragraph so the editor has somewhere to type.
+        if let Some(section) = document.sections.first_mut() {
+            section.blocks.push(Block {
+                id: docugrid_ast::BlockId::generate().map_err(|e| e.to_string())?,
+                dir: docugrid_ast::Direction::Auto,
+                lang: None,
+                content: BlockContent::Paragraph {
+                    style: docugrid_ast::ParagraphStyle::Normal,
+                    align: docugrid_ast::Align::Start,
+                    inlines: Vec::new(),
+                },
+            });
+        }
         let queries = empty_queries();
         Ok(Self {
             package: Package::new(document),

@@ -1431,6 +1431,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "docugrid-harness"
+version = "0.0.1"
+dependencies = [
+ "dgd-dataworker",
+ "dgd-vault",
+ "docugrid-core",
+ "serde_json",
+]
+
+[[package]]
 name = "docugrid-media"
 version = "0.0.1"
 dependencies = [

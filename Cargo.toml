@@ -15,6 +15,7 @@ members = [
     "crates/docugrid-spell",
     "crates/docugrid-core",
     "apps/desktop",
+    "apps/desktop/harness",
 ]
 # `cargo test` / `cargo clippy` with no flags cover the platform-neutral crates.
 # The Tauri shell is built explicitly (`-p docugrid-desktop`) in Windows CI.
@@ -31,6 +32,7 @@ default-members = [
     "crates/docugrid-media",
     "crates/docugrid-spell",
     "crates/docugrid-core",
+    "apps/desktop/harness",
 ]
 
 [workspace.package]

@@ -1,0 +1,18 @@
+[package]
+name = "docugrid-harness"
+description = "Test-only web server that runs the desktop UI against the real app core (Playwright end-to-end tests)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+docugrid-core = { path = "../../../crates/docugrid-core" }
+dgd-dataworker = { path = "../../../crates/dgd-dataworker" }
+dgd-vault = { path = "../../../crates/dgd-vault" }
+serde_json.workspace = true
+
+[lints]
+workspace = true
