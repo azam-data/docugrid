@@ -69,22 +69,27 @@ test('links open only through the app core, never in the window', async ({ page,
 
 test('the page refuses inline scripts and remote loads (CSP)', async ({ page, app }) => {
   expect(page.url()).toBe(`${app.origin}/`);
-  const blocked = await page.evaluate(async () => {
-    const results = {};
+  const csp = (await page.request.get(`${app.origin}/`)).headers()['content-security-policy'];
+  expect(csp).toContain("script-src 'self'");
+  expect(csp).not.toContain('unsafe-');
+  // Code that DevTools runs for the test is exempt from the page's CSP, so
+  // each check makes the page itself compile code later, as an attacker's
+  // injected markup would.
+  const result = await page.evaluate(async () => {
     const s = document.createElement('script');
     s.textContent = 'window.__inline = 1';
     document.head.appendChild(s);
-    results.inline = window.__inline === undefined;
-    try {
-      // eslint-disable-next-line no-new-func
-      new Function('return 1')();
-      results.evalBlocked = false;
-    } catch {
-      results.evalBlocked = true;
-    }
-    return results;
+    // eslint-disable-next-line no-implied-eval
+    setTimeout('window.__timer = 1', 0);
+    const img = document.createElement('img');
+    img.setAttribute('onerror', 'window.__handler = 1');
+    img.src = 'blob:invalid';
+    document.body.appendChild(img);
+    await new Promise((r) => setTimeout(r, 300));
+    img.remove();
+    return { inline: window.__inline, timer: window.__timer, handler: window.__handler };
   });
-  expect(blocked).toEqual({ inline: true, evalBlocked: true });
+  expect(result).toEqual({});
 });
 
 test('dropping a file on the window does nothing', async ({ page, app }) => {
