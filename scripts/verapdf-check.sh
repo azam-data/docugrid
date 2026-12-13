@@ -32,7 +32,24 @@ cat > "$work/pom.xml" <<POM
   </dependencies>
 </project>
 POM
-mvn -q -B -f "$work/pom.xml" --strict-checksums dependency:copy-dependencies -DoutputDirectory="$work/lib"
+# The plugin is named with its full version so Maven needs no plugin-prefix
+# lookup, and the download is retried because Maven Central can time out.
+fetched=0
+for attempt in 1 2 3; do
+  if mvn -q -B -f "$work/pom.xml" --strict-checksums \
+    -Dmaven.wagon.http.retryHandler.count=3 \
+    org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies \
+    -DoutputDirectory="$work/lib"; then
+    fetched=1
+    break
+  fi
+  echo "veraPDF download failed (attempt $attempt of 3), retrying" >&2
+  sleep $((attempt * 15))
+done
+if [ "$fetched" -ne 1 ]; then
+  echo "could not download veraPDF from Maven Central" >&2
+  exit 1
+fi
 
 status=0
 for pdf in "$@"; do
