@@ -38,8 +38,12 @@ spellcheck underlines arrive with Phase 4 and call the code below.
   cluster it was drawn for, so viewers that ignore `/ActualText`, Firefox
   among them, copied Bangla with repeated letters and Arabic with wrong ones.
   `vendor/krilla` maps every glyph occurrence to just its own share of the
-  text (see `vendor/krilla/DOCUGRID-PATCH.md`), and a test reads the text
-  back the way Firefox does. Known limit: in Firefox a few Bangla conjuncts
+  text and draws pieces with no text of their own (Arabic dots, split vowel
+  signs) as shapes, so a copy holds no hidden characters (see
+  `vendor/krilla/DOCUGRID-PATCH.md`). Tests read the text back the way these
+  viewers do and fail on any zero-width or format character. The contents
+  lists are built without Typst's hidden word joiner for the same reason.
+  The drawn shapes add about 0.6 MB to the 200-page report (now about 3.3 MB). Known limit: in Firefox a few Bangla conjuncts
   drawn as one glyph (such as স্থ) can be followed by an extra space inside
   the word; the letters are exact. Edge, Chrome and Acrobat copy exactly.
 - **Long tables flow across pages.** Table figures may break, so a wide table
@@ -134,8 +138,9 @@ warn.
    landscape pages with the header row repeated, and no rows overlap at the
    foot of a page.
 2. **Copy text:** select a Bangla paragraph and an Arabic paragraph, copy and
-   paste them into Notepad. Do it once from Firefox and once from Edge. The
-   letters should come out once each, in order. Firefox may put a space
+   paste them into Notepad. Do it from Firefox, from Edge and from any other
+   PDF reader you use. The letters should come out once each, in order, with
+   no boxes. Firefox may put a space
    after a few joined Bangla letters inside a word.
 3. **Make it yourself:** in PowerShell in `target\release`, run
    `.\examples\phase3_gate.exe my-report.pdf`. The last line should say

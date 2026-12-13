@@ -203,6 +203,12 @@ impl CIDFont {
     /// vowel sign in another cluster) gets an alias CID that draws the same
     /// glyph, so `/ToUnicode` is exact for every occurrence, also in viewers
     /// that ignore `/ActualText`.
+    /// DocuGrid patch: whether this font has TrueType outlines, so glyph
+    /// occurrences can get alias CIDs or be drawn as paths.
+    pub(crate) fn has_glyf_outlines(&self) -> bool {
+        self.can_alias
+    }
+
     pub(crate) fn cid_for_text(
         &mut self,
         base: Cid,

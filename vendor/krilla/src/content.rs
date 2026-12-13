@@ -34,9 +34,10 @@ use crate::resource;
 use crate::resource::{Resource, ResourceDictionaryBuilder};
 use crate::serialize::{MaybeDeviceColorSpace, SerializeContext};
 use crate::stream::Stream;
+use crate::text::glyph::outline::glyph_path;
 use crate::text::group::{
     assign_cluster_cids, glyph_key, use_text_spanner, GlyphCids, GlyphGroup, GlyphGrouper,
-    GlyphSpan, GlyphSpanner,
+    GlyphSpan, GlyphSpanner, OutlineGlyphs,
 };
 use crate::text::type3::ColoredGlyph;
 use crate::text::{Font, FontContainer, FontIdentifier, PdfFont, PDF_UNITS_PER_EM};
@@ -61,6 +62,11 @@ pub(crate) struct ContentBuilder {
     pub(crate) active_marked_content: bool,
     /// DocuGrid patch: per-occurrence CIDs of the glyph run being drawn.
     glyph_cids: Rc<GlyphCids>,
+    /// DocuGrid patch: glyph occurrences of the current run drawn as outlines.
+    outline_glyphs: Rc<OutlineGlyphs>,
+    /// DocuGrid patch: outlines to draw once the text object ends: font,
+    /// glyph, position (x, y of the glyph origin) and font size.
+    pending_outlines: Vec<(Font, GlyphId, f32, f32, f32)>,
 }
 
 /// Stores either a device-specific color space,
@@ -89,6 +95,8 @@ impl ContentBuilder {
             scratch: Vec::new(),
             active_marked_content: false,
             glyph_cids: Rc::default(),
+            outline_glyphs: Rc::default(),
+            pending_outlines: Vec::new(),
         }
     }
 
@@ -571,13 +579,14 @@ impl ContentBuilder {
         // only if `TJ` is used. With `Tj`, it's fine.
         if let [glyph] = glyphs {
             if approx_eq!(f32, glyph.x_offset(1.0), 0.0, epsilon = 0.001) {
-                self.encode_single_glyph(cur_x, pdf_font, size, context_color, glyph);
+                self.encode_single_glyph(cur_x, cur_y, pdf_font, size, context_color, glyph);
                 return;
             }
         }
 
         self.encode_glyphs_with_individual_positioning(
             cur_x,
+            cur_y,
             pdf_font,
             size,
             context_color,
@@ -588,11 +597,24 @@ impl ContentBuilder {
     fn encode_single_glyph(
         &mut self,
         cur_x: &mut f32,
+        cur_y: f32,
         pdf_font: &dyn PdfFont,
         size: f32,
         context_color: rgb::Color,
         glyph: &impl Glyph,
     ) {
+        if self.outline_glyphs.contains(&glyph_key(glyph)) {
+            self.pending_outlines.push((
+                pdf_font.font(),
+                glyph.glyph_id(),
+                *cur_x + glyph.x_offset(size),
+                cur_y,
+                size,
+            ));
+            *cur_x += glyph.x_advance(size);
+            return;
+        }
+
         let pdf_glyph = self
             .glyph_cids
             .get(&glyph_key(glyph))
@@ -609,9 +631,11 @@ impl ContentBuilder {
         *cur_x += glyph.x_advance(size);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn encode_glyphs_with_individual_positioning(
         &mut self,
         cur_x: &mut f32,
+        cur_y: f32,
         pdf_font: &dyn PdfFont,
         size: f32,
         context_color: rgb::Color,
@@ -625,6 +649,22 @@ impl ContentBuilder {
         let mut items = positioned.items();
 
         for glyph in glyphs {
+            // DocuGrid patch: a glyph without text of its own is drawn as an
+            // outline after the text object; the text only moves on by its
+            // advance.
+            if self.outline_glyphs.contains(&glyph_key(glyph)) {
+                self.pending_outlines.push((
+                    pdf_font.font(),
+                    glyph.glyph_id(),
+                    *cur_x + glyph.x_offset(size),
+                    cur_y,
+                    size,
+                ));
+                adjustment += glyph.x_advance(1.0) * pdf_font.units_per_em();
+                *cur_x += glyph.x_advance(size);
+                continue;
+            }
+
             let pdf_glyph = self
                 .glyph_cids
                 .get(&glyph_key(glyph))
@@ -716,15 +756,18 @@ impl ContentBuilder {
 
                 // DocuGrid patch: one CID per glyph occurrence, see `assign_cluster_cids`.
                 let mut cids = GlyphCids::default();
+                let mut outlines = OutlineGlyphs::default();
                 let multi = assign_cluster_cids(
                     glyphs,
                     text,
                     context_color,
                     &mut font_container.borrow_mut(),
                     &mut cids,
+                    &mut outlines,
                 );
                 let cids = Rc::new(cids);
                 sb.glyph_cids = cids.clone();
+                sb.outline_glyphs = Rc::new(outlines);
 
                 let do_text_span = reversed
                     || multi
@@ -784,6 +827,8 @@ impl ContentBuilder {
 
                 sb.content.end_text();
                 sb.glyph_cids = Rc::default();
+                sb.outline_glyphs = Rc::default();
+                sb.draw_pending_outlines(fill_render_mode);
             },
             sc,
             chunk_container,
@@ -1304,6 +1349,40 @@ impl ContentBuilder {
         if let Some(stroke_dash) = &stroke.dash {
             self.content
                 .set_dash_pattern(stroke_dash.array.iter().copied(), stroke_dash.offset);
+        }
+    }
+
+    /// DocuGrid patch: draw the outlines collected while the text object was
+    /// written, in the same colour and render mode as the text.
+    fn draw_pending_outlines(&mut self, render_mode: TextRenderingMode) {
+        for (font, glyph, x, y, size) in std::mem::take(&mut self.pending_outlines) {
+            let scale = size / font.units_per_em();
+            let Some(path) = glyph_path(font, glyph) else {
+                continue;
+            };
+            if render_mode == TextRenderingMode::Stroke
+                || render_mode == TextRenderingMode::FillStroke
+            {
+                // Stroke in page space, so the line width is not scaled.
+                let transform = tiny_skia_path::Transform::from_row(scale, 0.0, 0.0, -scale, x, y);
+                let Some(path) = path.transform(transform) else {
+                    continue;
+                };
+                self.content_draw_path(path.segments());
+                if render_mode == TextRenderingMode::Stroke {
+                    self.content.stroke();
+                } else {
+                    self.content.fill_nonzero_and_stroke();
+                }
+            } else {
+                // Fill in font units (short whole numbers) under a scaling
+                // matrix, which keeps the content stream small.
+                self.content.save_state();
+                self.content.transform([scale, 0.0, 0.0, -scale, x, y]);
+                self.content_draw_path(path.segments());
+                self.content.fill_nonzero();
+                self.content.restore_state();
+            }
         }
     }
 

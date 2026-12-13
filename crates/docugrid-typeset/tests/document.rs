@@ -80,6 +80,14 @@ fn multilingual_report_exports_as_pdf_a_and_ua() {
     ] {
         assert!(all.contains(needle), "missing {needle:?}");
     }
+    // Copying text (contents lists included) gives no zero-width or format
+    // characters, which plain-text editors show as boxes.
+    let copied = support::glyph_text::glyph_text(&out.pdf);
+    let hidden = support::glyph_text::hidden_characters(&copied);
+    assert!(
+        hidden.is_empty(),
+        "hidden characters in copied text: {hidden:?}"
+    );
     // Bangla and Arabic paragraphs carry their language.
     assert!(blocks.iter().any(|b| b.lang.as_deref() == Some("bn")));
     assert!(blocks.iter().any(|b| b.lang.as_deref() == Some("ar")));

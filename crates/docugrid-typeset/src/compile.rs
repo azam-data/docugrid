@@ -359,6 +359,15 @@ impl Ctx<'_> {
         // every page. Let table figures break, so rows flow onto the next page
         // under the repeated header.
         p.push_str("#show figure.where(kind: table): set block(breakable: true)\n");
+        // Typst's own outline entry puts an invisible WORD JOINER before the
+        // page number (and direction marks around right-to-left entries).
+        // Copied out of the PDF, those show as boxes in plain-text editors, so
+        // the entry is rebuilt from its parts with a no-break space instead.
+        p.push_str(concat!(
+            "#show outline.entry: it => link(it.element.location(), it.indented(it.prefix(), ",
+            "[#it.body()#if it.fill != none [ #box(width: 1fr, it.fill) ] else [#h(1fr)]",
+            "#sym.space.nobreak#it.page()]))\n",
+        ));
         let _ = writeln!(p, "#show link: set text(fill: {})", rgb(&typo.link_color));
         p.push_str("#set table(stroke: 0.5pt + rgb(\"#C9CED6\"), inset: 5pt)\n");
         p.push_str("#show table.cell.where(y: 0): set text(weight: \"bold\")\n\n");

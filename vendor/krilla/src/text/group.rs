@@ -2,7 +2,7 @@ use std::cell::{RefCell, RefMut};
 use std::ops::Range;
 use std::rc::Rc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
 use crate::color::rgb;
@@ -14,6 +14,14 @@ use crate::text::{FontContainer, FontIdentifier};
 /// DocuGrid patch: the CID chosen for each glyph occurrence of one glyph run,
 /// keyed by the glyph's address in the run's slice (see [`glyph_key`]).
 pub(crate) type GlyphCids = FxHashMap<usize, PDFGlyph>;
+
+/// DocuGrid patch: glyph occurrences (keyed like [`GlyphCids`]) that carry no
+/// text of their own, such as the separate dot of an Arabic letter or the
+/// second half of a split Bangla vowel sign. They are drawn as filled outlines
+/// after the text object instead of as text, so text extraction gets nothing
+/// at all for them: no filler character that a pasted copy would show as a
+/// box.
+pub(crate) type OutlineGlyphs = FxHashSet<usize>;
 
 /// DocuGrid patch: identify a glyph occurrence by its address. All slices
 /// handed around while one glyph run is drawn borrow the same buffer.
@@ -38,15 +46,16 @@ fn resolve_glyph<U: Glyph>(
     }
 }
 
-/// DocuGrid patch: an invisible character for the glyphs of a cluster that
-/// don't carry its text. U+2060 WORD JOINER is a format character, so it does
+/// DocuGrid patch: a last-resort character for a glyph of a cluster that
+/// carries none of its text but cannot be drawn as an outline (fonts without
+/// TrueType outlines). U+2060 WORD JOINER is a format character, so it does
 /// not break Arabic joining when pasted, and Firefox's PDF reader drops it.
 pub(crate) const CLUSTER_FILLER: &str = "\u{2060}";
 
 /// DocuGrid patch: split a cluster's text over its glyphs (in drawing order),
 /// so that the pieces joined together give the text back exactly. Glyphs that
-/// end up with no text (such as the separate dot of an Arabic letter) get
-/// [`CLUSTER_FILLER`].
+/// end up with no text (such as the separate dot of an Arabic letter) get an
+/// empty piece.
 ///
 /// Text extractors that ignore `/ActualText` (Firefox's pdf.js among them)
 /// treat a glyph whose text holds a non-spacing mark as having no width, and
@@ -119,12 +128,6 @@ pub(crate) fn split_cluster<T: Glyph>(text: &str, cluster: &[T]) -> Vec<String> 
         b = a;
     }
 
-    for piece in &mut pieces {
-        if piece.is_empty() {
-            *piece = CLUSTER_FILLER.to_string();
-        }
-    }
-
     pieces
 }
 
@@ -143,6 +146,7 @@ pub(crate) fn assign_cluster_cids<T: Glyph>(
     context_color: rgb::Color,
     font_container: &mut FontContainer,
     cids: &mut GlyphCids,
+    outlines: &mut OutlineGlyphs,
 ) -> bool {
     let mut clusters: Vec<&[T]> = Vec::new();
     let mut start = 0;
@@ -169,9 +173,17 @@ pub(crate) fn assign_cluster_cids<T: Glyph>(
             let (_, pdf_glyph) =
                 font_container.add_glyph(ColoredGlyph::new(g.glyph_id(), context_color));
             if let PDFGlyph::Cid(base) = pdf_glyph {
-                let cid = font_container
-                    .cid_font_mut()
-                    .cid_for_text(base, piece, g.location());
+                let cid_font = font_container.cid_font_mut();
+                if piece.is_empty() && n > 1 && cid_font.has_glyf_outlines() {
+                    outlines.insert(glyph_key(g));
+                    continue;
+                }
+                let piece = if piece.is_empty() {
+                    CLUSTER_FILLER
+                } else {
+                    piece
+                };
+                let cid = cid_font.cid_for_text(base, piece, g.location());
                 cids.insert(glyph_key(g), PDFGlyph::Cid(cid));
             }
         }
