@@ -1,0 +1,1809 @@
+//! One open document and everything around it.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use dgd_dataworker::client::{Worker, WorkerOptions};
+use dgd_dataworker::duck::{Cell, Rows};
+use dgd_dataworker::protocol::{Request as WorkerRequest, Response as WorkerResponse};
+use dgd_vault::crypto::{
+    CrashDumpGuard, KdfParams, Keyfile, MasterKey, Passphrase, generate_passphrase,
+    memory_lock_supported,
+};
+use dgd_vault::{
+    ContainerKind, Credentials, Expect, Package, Protection, VaultError, VaultLimits, open,
+    read_limited, write_atomic,
+};
+use docugrid_ast::{
+    Block, BlockContent, Command, DEFAULT_HISTORY_LIMIT, Document, History, Inline, ListItem,
+    Transaction,
+};
+use docugrid_calc::{CalcValue, CalcWorkbook, CellInput, TableSpec};
+use docugrid_charts::{Axis, ChartBinding, ChartSet, ChartSpec, Series};
+use docugrid_media::{AssetStore, ExportPreset, Format, ImportOptions};
+use docugrid_pipeline::{
+    DATA_QUERIES_VERSION, DataQueries, Delimiter, ExternalPath, Id, Input as PipelineInput,
+    Limits as PipelineLimits, Pipeline, Source, SourceKind, TrustGate,
+};
+use docugrid_typeset::{
+    CompileError, Conformance, DocumentOptions, Input, RenderOptions, Theme, TypesetError,
+};
+
+use crate::data::ResolvedData;
+use crate::host::{FileKind, Host};
+use crate::ipc::{
+    CellView, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
+    MAX_REQUEST_BYTES, PipelineView, Preset, Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS,
+    SecurityView, SeriesColumn, SheetView, SourceView, TableView,
+};
+use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
+
+/// Most cells one `calc_cells` call may ask for.
+const MAX_GRID_CELLS: i64 = 20_000;
+
+/// Settings for a session.
+#[derive(Debug, Clone)]
+pub struct SessionConfig {
+    /// `docugrid-dataworker(.exe)`; `None` disables the Data workspace.
+    pub worker_exe: Option<PathBuf>,
+    /// Time limit for one live preview.
+    pub preview_timeout: Duration,
+    /// Time limit for one PDF export.
+    pub export_timeout: Duration,
+    /// Argon2 parameters for newly protected documents.
+    pub kdf: KdfParams,
+    /// App version written into files.
+    pub app_version: String,
+    /// Suppress crash dumps and end the process on a panic (always on in
+    /// the app; tests turn it off to see their own failures).
+    pub crash_guard: bool,
+}
+
+impl Default for SessionConfig {
+    fn default() -> Self {
+        Self {
+            worker_exe: None,
+            preview_timeout: Duration::from_secs(60),
+            export_timeout: docugrid_typeset::DEFAULT_TIMEOUT,
+            kdf: KdfParams::BLUEPRINT,
+            app_version: env!("CARGO_PKG_VERSION").to_owned(),
+            crash_guard: true,
+        }
+    }
+}
+
+/// Work to finish after the session lock is released.
+pub type Job = Box<dyn FnOnce() -> Response + Send>;
+
+/// What handling a request produced.
+#[allow(clippy::large_enum_variant)]
+pub enum Step {
+    /// The answer.
+    Reply(Response),
+    /// A long job; run it without holding the session, then send its answer.
+    Later(Job),
+}
+
+impl std::fmt::Debug for Step {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Reply(r) => f.debug_tuple("Reply").field(r).finish(),
+            Self::Later(_) => f.write_str("Later(..)"),
+        }
+    }
+}
+
+/// The open document.
+struct OpenDoc {
+    package: Package,
+    history: History,
+    theme: Theme,
+    calc: CalcWorkbook,
+    charts: ChartSet,
+    queries: DataQueries,
+    trust: TrustGate,
+    assets: AssetStore,
+    path: Option<PathBuf>,
+    master: Option<MasterKey>,
+    dirty: bool,
+    /// Pasted text by source ID (session only).
+    pasted: BTreeMap<String, String>,
+}
+
+impl OpenDoc {
+    fn new() -> std::result::Result<Self, String> {
+        let mut document = Document::new("Untitled report").map_err(|e| e.to_string())?;
+        // Start with one empty paragraph so the editor has somewhere to type.
+        if let Some(section) = document.sections.first_mut() {
+            section.blocks.push(Block {
+                id: docugrid_ast::BlockId::generate().map_err(|e| e.to_string())?,
+                dir: docugrid_ast::Direction::Auto,
+                lang: None,
+                content: BlockContent::Paragraph {
+                    style: docugrid_ast::ParagraphStyle::Normal,
+                    align: docugrid_ast::Align::Start,
+                    inlines: Vec::new(),
+                },
+            });
+        }
+        let queries = empty_queries();
+        Ok(Self {
+            package: Package::new(document),
+            history: History::new(DEFAULT_HISTORY_LIMIT),
+            theme: Theme::default(),
+            calc: CalcWorkbook::new(),
+            charts: ChartSet::default(),
+            trust: TrustGate::for_document(&queries),
+            queries,
+            assets: AssetStore::new(),
+            path: None,
+            master: None,
+            dirty: false,
+            pasted: BTreeMap::new(),
+        })
+    }
+
+    fn from_package(
+        package: Package,
+        path: PathBuf,
+        master: Option<MasterKey>,
+    ) -> std::result::Result<Self, String> {
+        let theme = match package.part("theme.json") {
+            Some(b) => Theme::from_json(b).map_err(|e| format!("theme.json: {e}"))?,
+            None => Theme::default(),
+        };
+        let calc = match package.part("model.xlsx") {
+            Some(b) => CalcWorkbook::from_xlsx(b).map_err(|e| format!("model.xlsx: {e}"))?,
+            None => CalcWorkbook::new(),
+        };
+        let charts = match package.part("charts.json") {
+            Some(b) => ChartSet::from_json(b).map_err(|e| format!("charts.json: {e}"))?,
+            None => ChartSet::default(),
+        };
+        let queries = match package.part("data_queries.json") {
+            Some(b) => DataQueries::from_json(b, &PipelineLimits::default())
+                .map_err(|e| format!("data_queries.json: {e}"))?,
+            None => empty_queries(),
+        };
+        let mut assets = AssetStore::new();
+        let names: Vec<String> = package
+            .part_names()
+            .filter(|n| n.starts_with("assets/"))
+            .map(str::to_owned)
+            .collect();
+        for n in names {
+            if let Some(bytes) = package.part(&n) {
+                assets.insert_verified(n.trim_start_matches("assets/"), bytes.to_vec());
+            }
+        }
+        let mut calc = calc;
+        calc.evaluate();
+        Ok(Self {
+            history: History::new(DEFAULT_HISTORY_LIMIT),
+            trust: TrustGate::for_document(&queries),
+            theme,
+            calc,
+            charts,
+            queries,
+            assets,
+            path: Some(path),
+            master,
+            dirty: false,
+            pasted: BTreeMap::new(),
+            package,
+        })
+    }
+
+    fn document(&self) -> &Document {
+        self.package.document()
+    }
+
+    fn resolved(&mut self) -> ResolvedData {
+        ResolvedData::from_workbook(self.package.document(), &mut self.calc)
+    }
+
+    fn external_paths(&self) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = self
+            .queries
+            .sources
+            .iter()
+            .filter_map(Source::external_path)
+            .map(|p| PathBuf::from(p.as_str()))
+            .collect();
+        if let Some(p) = &self.path {
+            v.push(p.clone());
+        }
+        v
+    }
+}
+
+fn empty_queries() -> DataQueries {
+    DataQueries {
+        version: DATA_QUERIES_VERSION,
+        sources: Vec::new(),
+        pipelines: Vec::new(),
+    }
+}
+
+/// A protected file waiting for its passphrase.
+struct Locked {
+    bytes: Vec<u8>,
+    path: PathBuf,
+}
+
+/// The data worker and what it was started with.
+struct DataEngine {
+    worker: Worker,
+    allowed: Vec<ExternalPath>,
+    sources_version: u64,
+}
+
+/// The application core for one window.
+pub struct Session<H: Host> {
+    host: H,
+    config: SessionConfig,
+    doc: OpenDoc,
+    locked: Option<Locked>,
+    engine: Option<DataEngine>,
+    sources_version: u64,
+    crash_guard: Option<CrashDumpGuard>,
+}
+
+impl<H: Host> std::fmt::Debug for Session<H> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Session")
+            .field("title", &self.doc.document().title)
+            .finish_non_exhaustive()
+    }
+}
+
+type Result<T> = std::result::Result<T, String>;
+
+impl<H: Host> Session<H> {
+    /// A session with a new untitled document. Engages crash-dump
+    /// suppression for as long as the session lives.
+    ///
+    /// # Errors
+    /// When the system random generator fails (IDs cannot be made).
+    pub fn new(host: H, config: SessionConfig) -> Result<Self> {
+        Ok(Self {
+            crash_guard: config.crash_guard.then(CrashDumpGuard::engage),
+            host,
+            config,
+            doc: OpenDoc::new()?,
+            locked: None,
+            engine: None,
+            sources_version: 0,
+        })
+    }
+
+    /// The host (tests use it to script dialogs).
+    pub fn host_mut(&mut self) -> &mut H {
+        &mut self.host
+    }
+
+    /// Handles one JSON request and returns the JSON answer, running any
+    /// long job inline. For callers that hold the session for the whole
+    /// call; the desktop app uses [`Session::handle_json`] and runs
+    /// [`Step::Later`] jobs after unlocking.
+    pub fn call(&mut self, json: &str) -> String {
+        match self.handle_json(json) {
+            Step::Reply(r) => to_json(&r),
+            Step::Later(job) => to_json(&job()),
+        }
+    }
+
+    /// Parses and handles one JSON request.
+    pub fn handle_json(&mut self, json: &str) -> Step {
+        if json.len() > MAX_REQUEST_BYTES {
+            return Step::Reply(Response::error("request too large"));
+        }
+        match parse_request(json) {
+            Ok(req) => self.handle(req),
+            Err(e) => Step::Reply(Response::error(format!("invalid request: {e}"))),
+        }
+    }
+
+    /// Handles one request.
+    pub fn handle(&mut self, req: Request) -> Step {
+        let scrub: Vec<PathBuf> = self.doc.external_paths();
+        let step = match self.dispatch(req) {
+            Ok(step) => step,
+            Err(message) => Step::Reply(Response::error(message)),
+        };
+        match step {
+            Step::Reply(Response::Error { message }) => {
+                let mut paths = scrub;
+                paths.extend(self.doc.external_paths());
+                Step::Reply(Response::error(scrub_paths(
+                    &message,
+                    paths.iter().map(PathBuf::as_path),
+                )))
+            }
+            other => other,
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn dispatch(&mut self, req: Request) -> Result<Step> {
+        let reply = |r| Ok(Step::Reply(r));
+        match req {
+            Request::AppInfo => reply(Response::AppInfo {
+                name: "DocuGrid".into(),
+                version: self.config.app_version.clone(),
+                build_phase: 4,
+            }),
+            Request::State => reply(Response::State(self.state())),
+            Request::Document => reply(self.document_response()),
+            Request::NewDocument => {
+                self.doc = OpenDoc::new()?;
+                self.locked = None;
+                self.stop_engine();
+                reply(self.document_response())
+            }
+            Request::OpenDocument => reply(self.open_document()?),
+            Request::Unlock {
+                passphrase,
+                keyfile,
+            } => reply(self.unlock(&passphrase, keyfile)?),
+            Request::CancelUnlock => {
+                self.locked = None;
+                reply(Response::State(self.state()))
+            }
+            Request::Save => reply(self.save(false)?),
+            Request::SaveAs => reply(self.save(true)?),
+            Request::Edit {
+                label,
+                commands,
+                coalesce,
+            } => {
+                let label: String = label.chars().filter(|c| !c.is_control()).take(80).collect();
+                let tx = Transaction {
+                    label,
+                    commands,
+                    coalesce,
+                };
+                let doc = self.doc.package.document_mut();
+                self.doc
+                    .history
+                    .apply(doc, tx)
+                    .map_err(|e| format!("edit refused: {e}"))?;
+                self.doc.dirty = true;
+                reply(Response::Edited(self.state()))
+            }
+            Request::SealStep => {
+                self.doc.history.seal_step();
+                reply(Response::Ok)
+            }
+            Request::Undo => {
+                let doc = self.doc.package.document_mut();
+                if self.doc.history.undo(doc).map_err(|e| e.to_string())? {
+                    self.doc.dirty = true;
+                }
+                reply(self.document_response())
+            }
+            Request::Redo => {
+                let doc = self.doc.package.document_mut();
+                if self.doc.history.redo(doc).map_err(|e| e.to_string())? {
+                    self.doc.dirty = true;
+                }
+                reply(self.document_response())
+            }
+            Request::Preview { max_pages } => Ok(self.preview(max_pages)),
+            Request::ExportPdf { preset } => self.export(preset),
+            Request::ResolvePills { references } => {
+                if references.len() > 10_000 {
+                    return Err("too many references".into());
+                }
+                let list: Vec<&str> = references.iter().map(String::as_str).collect();
+                reply(Response::Pills {
+                    values: self.doc.calc.resolve_references(&list),
+                })
+            }
+            Request::CheckEquation { latex } => {
+                let data = self.doc.resolved();
+                let resolve = |r: &str| {
+                    data.value(r)
+                        .map(str::to_owned)
+                        .or_else(|| docugrid_calc::is_pill_reference(r).then(|| "0".to_owned()))
+                };
+                let result = docugrid_typeset::math::convert(&latex, &resolve);
+                reply(Response::Equation {
+                    ok: result.is_ok(),
+                    message: result.err().map(|e| e.to_string()),
+                })
+            }
+            Request::Fonts => reply(Response::Fonts {
+                families: docugrid_typeset::fonts::FAMILIES
+                    .iter()
+                    .map(|s| (*s).to_owned())
+                    .collect(),
+            }),
+            Request::InsertImage => reply(self.insert_image()?),
+            Request::Asset { name } => {
+                let bytes = self
+                    .doc
+                    .assets
+                    .get(&name)
+                    .ok_or("there is no such picture in the document")?;
+                reply(Response::Image(image_view(&name, bytes, 0, 0)))
+            }
+            Request::OpenLink { url } => {
+                if !is_openable_link(&url) {
+                    return Err("only https:// and mailto: links can be opened".into());
+                }
+                self.host.open_link(&url)?;
+                reply(Response::Ok)
+            }
+            Request::CalcOverview => reply(self.calc_overview()),
+            Request::CalcCells {
+                sheet,
+                top,
+                left,
+                rows,
+                cols,
+            } => reply(self.calc_cells(&sheet, top, left, rows, cols)?),
+            Request::CalcSetCell {
+                sheet,
+                row,
+                col,
+                input,
+            } => {
+                let input = parse_cell_input(&input);
+                self.doc
+                    .calc
+                    .set_cell(&sheet, row, col, input)
+                    .map_err(|e| e.to_string())?;
+                self.after_calc_change();
+                reply(Response::State(self.state()))
+            }
+            Request::CalcAddSheet { name } => {
+                self.doc.calc.add_sheet(&name).map_err(|e| e.to_string())?;
+                self.doc.dirty = true;
+                reply(self.calc_overview())
+            }
+            Request::CalcSetSheetHidden { sheet, hidden } => {
+                self.doc
+                    .calc
+                    .set_sheet_hidden(&sheet, hidden)
+                    .map_err(|e| e.to_string())?;
+                self.doc.dirty = true;
+                reply(self.calc_overview())
+            }
+            Request::CalcReferencedBy { table } => reply(Response::ReferencedBy {
+                uses: self.referenced_by(&table),
+            }),
+            Request::ChartRender { spec } => {
+                let r = docugrid_charts::render(&spec).map_err(|e| e.to_string())?;
+                reply(Response::Chart {
+                    svg: r.svg,
+                    points: r.points,
+                })
+            }
+            Request::ChartSvg { id } => {
+                let spec = self
+                    .doc
+                    .charts
+                    .charts
+                    .get(&id)
+                    .ok_or("there is no such chart")?;
+                let r = docugrid_charts::render(spec).map_err(|e| e.to_string())?;
+                reply(Response::Chart {
+                    svg: r.svg,
+                    points: r.points,
+                })
+            }
+            Request::ChartFromTable {
+                table,
+                kind,
+                category_column,
+                series_columns,
+            } => {
+                let spec = self.chart_from_table(
+                    &table,
+                    kind,
+                    category_column.as_deref(),
+                    &series_columns,
+                )?;
+                let points = spec.validate().map_err(|e| e.to_string())?;
+                reply(Response::ChartSpec { spec, points })
+            }
+            Request::ChartSave { id, spec, binding } => reply(self.chart_save(id, spec, binding)?),
+            Request::DataState => reply(Response::Data(self.data_view())),
+            Request::DataAddFile { format } => reply(self.data_add_file(format)?),
+            Request::DataPaste { name, text } => reply(self.data_paste(&name, text)?),
+            Request::DataRemoveSource { source } => {
+                let id = Id::new(&source).map_err(|e| e.to_string())?;
+                let mut q = self.doc.queries.clone();
+                q.sources.retain(|s| s.id != id);
+                let removed: Vec<Id> = q
+                    .pipelines
+                    .iter()
+                    .filter(|p| p.input == PipelineInput::Source(id.clone()))
+                    .map(|p| p.id.clone())
+                    .collect();
+                q.pipelines.retain(|p| {
+                    !removed.contains(&p.id) && p.input != PipelineInput::Source(id.clone())
+                });
+                self.set_queries(q)?;
+                self.doc.pasted.remove(id.as_str());
+                reply(Response::Data(self.data_view()))
+            }
+            Request::DataSetSteps { pipeline, steps } => {
+                let id = Id::new(&pipeline).map_err(|e| e.to_string())?;
+                let mut q = self.doc.queries.clone();
+                let p = q
+                    .pipelines
+                    .iter_mut()
+                    .find(|p| p.id == id)
+                    .ok_or("there is no such pipeline")?;
+                p.steps = steps;
+                self.set_queries(q)?;
+                reply(Response::Data(self.data_view()))
+            }
+            Request::DataPreview {
+                pipeline,
+                offset,
+                limit,
+            } => reply(self.data_preview(&pipeline, offset, limit)?),
+            Request::DataSendToCalc { pipeline, table } => {
+                reply(self.send_to_calc(&pipeline, &table)?)
+            }
+            Request::TrustApprove { source } => {
+                let id = Id::new(&source).map_err(|e| e.to_string())?;
+                self.doc.trust.approve(&id).map_err(|e| e.to_string())?;
+                reply(Response::State(self.state()))
+            }
+            Request::TrustApproveAll => {
+                for f in self.doc.trust.pending() {
+                    self.doc
+                        .trust
+                        .approve(&f.source)
+                        .map_err(|e| e.to_string())?;
+                }
+                reply(Response::State(self.state()))
+            }
+            Request::RefreshAll => reply(self.refresh_all()?),
+            Request::PassphraseStrength { passphrase } => {
+                let p = Passphrase::new(&passphrase).map_err(|e| e.to_string())?;
+                let title = self.doc.document().title.clone();
+                let s = p.strength(&[title.as_str()]);
+                reply(Response::Strength {
+                    bits: s.bits,
+                    acceptable: s.acceptable,
+                    feedback: s.feedback,
+                })
+            }
+            Request::GeneratePassphrase => {
+                let p = generate_passphrase().map_err(|e| e.to_string())?;
+                reply(Response::Passphrase {
+                    passphrase: p.expose().to_owned(),
+                })
+            }
+            Request::Protect {
+                passphrase,
+                keyfile,
+            } => reply(self.protect(&passphrase, keyfile)?),
+            Request::Unprotect => {
+                self.doc.master = None;
+                self.doc.dirty = true;
+                reply(Response::State(self.state()))
+            }
+            Request::Security => {
+                let crash_dumps_blocked = self.crash_guard.as_ref().is_some_and(|g| {
+                    let p = g.protection();
+                    p.terminate_on_crash && (p.wer_heap_excluded || p.core_dumps_disabled)
+                });
+                reply(Response::Security(SecurityView {
+                    protected: self.doc.master.is_some(),
+                    keyfile: self
+                        .doc
+                        .master
+                        .as_ref()
+                        .is_some_and(MasterKey::uses_keyfile),
+                    crash_dumps_blocked,
+                    memory_locked: self
+                        .doc
+                        .master
+                        .as_ref()
+                        .map_or(memory_lock_supported(), MasterKey::is_memory_locked),
+                    data_worker_sandboxed: self.engine.as_ref().map(|e| e.worker.sandboxed()),
+                    trust_pending: self.doc.trust.pending().len(),
+                }))
+            }
+        }
+    }
+
+    // ----- document state -------------------------------------------------
+
+    fn state(&mut self) -> DocState {
+        let broken = self.broken();
+        let doc = &self.doc;
+        DocState {
+            title: doc.document().title.clone(),
+            file_name: doc.path.as_deref().map(file_name),
+            dirty: doc.dirty,
+            protected: doc.master.is_some(),
+            keyfile: doc.master.as_ref().is_some_and(MasterKey::uses_keyfile),
+            can_undo: doc.history.can_undo(),
+            can_redo: doc.history.can_redo(),
+            undo_label: doc.history.undo_label().map(str::to_owned),
+            redo_label: doc.history.redo_label().map(str::to_owned),
+            trust_pending: linked_views(&doc.trust.pending()),
+            broken,
+            master_pages: doc
+                .theme
+                .master_pages
+                .iter()
+                .map(|(k, m)| (k.clone(), m.label.clone()))
+                .collect(),
+            locked_file: self.locked.as_ref().map(|l| file_name(&l.path)),
+        }
+    }
+
+    fn document_response(&mut self) -> Response {
+        Response::Document {
+            document: self.doc.document().clone(),
+            state: self.state(),
+        }
+    }
+
+    /// Everything that does not resolve, in words.
+    fn broken(&mut self) -> Vec<String> {
+        let data = self.doc.resolved();
+        let mut out: Vec<String> = data
+            .broken_pills()
+            .into_iter()
+            .map(|r| format!("Data Pill {r}"))
+            .collect();
+        let doc = self.doc.document();
+        for id in doc.broken_references() {
+            out.push(format!("cross-reference to {}", id.as_str()));
+        }
+        for s in &doc.sections {
+            if !self.doc.theme.master_pages.contains_key(&s.master_page) {
+                out.push(format!("Master Page {}", s.master_page));
+            }
+            for b in &s.blocks {
+                match &b.content {
+                    BlockContent::Table { table, .. } if !data.has_table(table) => {
+                        out.push(format!("table {table}"));
+                    }
+                    BlockContent::Chart { chart, .. }
+                        if !self.doc.charts.charts.contains_key(chart) =>
+                    {
+                        out.push(format!("chart {chart}"));
+                    }
+                    BlockContent::Image { asset, .. }
+                        if self.doc.assets.get(asset.as_str()).is_none() =>
+                    {
+                        out.push(format!("picture {}", asset.as_str()));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
+
+    // ----- files ------------------------------------------------------------
+
+    fn open_document(&mut self) -> Result<Response> {
+        let Some(path) = self.host.pick_open(FileKind::Document) else {
+            return Ok(Response::Cancelled);
+        };
+        let limits = VaultLimits::default();
+        let bytes = read_limited(&path, limits.max_container).map_err(|e| e.to_string())?;
+        if ContainerKind::detect(&bytes).map_err(|e| e.to_string())? == ContainerKind::Encrypted {
+            let name = file_name(&path);
+            self.locked = Some(Locked { bytes, path });
+            return Ok(Response::NeedsUnlock { file_name: name });
+        }
+        let opened = open(&bytes, Expect::Document, Credentials::None, &limits)
+            .map_err(|e| e.to_string())?;
+        self.doc = OpenDoc::from_package(opened.package, path, None)?;
+        self.locked = None;
+        self.stop_engine();
+        Ok(self.document_response())
+    }
+
+    fn unlock(&mut self, passphrase: &str, use_keyfile: bool) -> Result<Response> {
+        let Some(locked) = self.locked.as_ref() else {
+            return Err("no protected file is waiting to be opened".into());
+        };
+        let pass = Passphrase::new(passphrase).map_err(|e| e.to_string())?;
+        let keyfile = if use_keyfile {
+            let Some(kp) = self.host.pick_open(FileKind::Keyfile) else {
+                return Ok(Response::Cancelled);
+            };
+            let bytes = read_limited(&kp, 4096).map_err(|e| e.to_string())?;
+            Some(Keyfile::from_bytes(&bytes).map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
+        let opened = open(
+            &locked.bytes,
+            Expect::Document,
+            Credentials::Passphrase {
+                passphrase: &pass,
+                keyfile: keyfile.as_ref(),
+            },
+            &VaultLimits::default(),
+        )
+        .map_err(|e| match e {
+            VaultError::Crypto(c) => c.to_string(),
+            other => other.to_string(),
+        })?;
+        let Some(locked) = self.locked.take() else {
+            return Err("no protected file is waiting to be opened".into());
+        };
+        self.doc = OpenDoc::from_package(opened.package, locked.path, opened.master)?;
+        self.stop_engine();
+        Ok(self.document_response())
+    }
+
+    fn save(&mut self, choose: bool) -> Result<Response> {
+        let path = match (&self.doc.path, choose) {
+            (Some(p), false) => p.clone(),
+            _ => {
+                let suggested = format!("{}.dgd", safe_file_stem(&self.doc.document().title));
+                match self.host.pick_save(FileKind::Document, &suggested) {
+                    Some(p) => p,
+                    None => return Ok(Response::Cancelled),
+                }
+            }
+        };
+        self.write_parts()?;
+        let protection = match &self.doc.master {
+            Some(m) => Protection::Encrypted(m),
+            None => Protection::None,
+        };
+        dgd_vault::save(&path, &self.doc.package, protection).map_err(|e| e.to_string())?;
+        self.doc.path = Some(path.clone());
+        self.doc.dirty = false;
+        self.doc.history.seal_step();
+        Ok(Response::Saved {
+            file_name: file_name(&path),
+            state: self.state(),
+        })
+    }
+
+    /// Puts theme, charts, queries, workbook and assets into the package.
+    fn write_parts(&mut self) -> Result<()> {
+        let d = &mut self.doc;
+        let theme = d.theme.to_json().map_err(|e| e.to_string())?;
+        d.package
+            .set_part("theme.json", theme)
+            .map_err(|e| e.to_string())?;
+        if d.charts.charts.is_empty() {
+            d.package.remove_part("charts.json");
+        } else {
+            let json = serde_json::to_vec(&d.charts).map_err(|e| e.to_string())?;
+            d.package
+                .set_part("charts.json", json)
+                .map_err(|e| e.to_string())?;
+        }
+        if d.queries.sources.is_empty() && d.queries.pipelines.is_empty() {
+            d.package.remove_part("data_queries.json");
+        } else {
+            let json = d.queries.to_json().map_err(|e| e.to_string())?;
+            d.package
+                .set_part("data_queries.json", json)
+                .map_err(|e| e.to_string())?;
+        }
+        let xlsx = d.calc.to_xlsx().map_err(|e| e.to_string())?;
+        d.package
+            .set_part("model.xlsx", xlsx)
+            .map_err(|e| e.to_string())?;
+        // Keep only pictures the document still shows.
+        let used = used_assets(d.package.document());
+        let stale: Vec<String> = d
+            .package
+            .part_names()
+            .filter(|n| n.starts_with("assets/"))
+            .filter(|n| !used.contains(n.trim_start_matches("assets/")))
+            .map(str::to_owned)
+            .collect();
+        for n in stale {
+            d.package.remove_part(&n);
+        }
+        for name in &used {
+            if d.package.part(&format!("assets/{name}")).is_none()
+                && let Some(bytes) = d.assets.get(name)
+            {
+                d.package
+                    .set_part(&format!("assets/{name}"), bytes.to_vec())
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
+    fn protect(&mut self, passphrase: &str, keyfile: bool) -> Result<Response> {
+        let title = self.doc.document().title.clone();
+        let pass =
+            Passphrase::new_strong(passphrase, &[title.as_str()]).map_err(|e| e.to_string())?;
+        let key = if keyfile {
+            let suggested = format!("{}.dgkey", safe_file_stem(&title));
+            let Some(path) = self.host.pick_save(FileKind::Keyfile, &suggested) else {
+                return Ok(Response::Cancelled);
+            };
+            let k = Keyfile::generate().map_err(|e| e.to_string())?;
+            write_atomic(&path, &k.to_bytes()).map_err(|e| e.to_string())?;
+            Some(k)
+        } else {
+            None
+        };
+        let master =
+            MasterKey::create(&pass, key.as_ref(), self.config.kdf).map_err(|e| e.to_string())?;
+        self.doc.master = Some(master);
+        self.doc.dirty = true;
+        Ok(Response::State(self.state()))
+    }
+
+    // ----- rendering --------------------------------------------------------
+
+    fn snapshot(&mut self, lenient: bool) -> RenderInput {
+        let data = self.doc.resolved();
+        RenderInput {
+            document: self.doc.document().clone(),
+            theme: self.doc.theme.clone(),
+            charts: self.doc.charts.clone(),
+            assets: self.doc.assets.clone(),
+            data: if lenient { data.lenient() } else { data },
+        }
+    }
+
+    fn preview(&mut self, max_pages: u32) -> Step {
+        let input = self.snapshot(true);
+        let timeout = self.config.preview_timeout;
+        let max = usize::try_from(max_pages.clamp(1, 20)).unwrap_or(3);
+        Step::Later(Box::new(move || {
+            match docugrid_typeset::render_preview(input.input(ExportPreset::Digital), timeout, max)
+            {
+                Ok(p) => Response::Preview {
+                    pages: p.pages,
+                    page_count: p.page_count,
+                    warnings: p.warnings,
+                },
+                Err(e) => Response::error(typeset_message(&e)),
+            }
+        }))
+    }
+
+    fn export(&mut self, preset: Preset) -> Result<Step> {
+        let input = self.snapshot(false);
+        // Check before asking where to save.
+        if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
+            return Ok(Step::Reply(match e {
+                CompileError::BrokenReferences(list) => Response::ExportBlocked { problems: list },
+                other => Response::ExportBlocked {
+                    problems: vec![other.to_string()],
+                },
+            }));
+        }
+        let suggested = format!("{}.pdf", safe_file_stem(&input.document.title));
+        let Some(path) = self.host.pick_save(FileKind::Pdf, &suggested) else {
+            return Ok(Step::Reply(Response::Cancelled));
+        };
+        let preset = match preset {
+            Preset::Print => ExportPreset::Print,
+            Preset::Digital => ExportPreset::Digital,
+        };
+        let options = DocumentOptions {
+            pdf: RenderOptions {
+                conformance: Conformance::PdfA2aAndUa1,
+                created: pdf_date_now(),
+            },
+            timeout: self.config.export_timeout,
+        };
+        Ok(Step::Later(Box::new(
+            move || match docugrid_typeset::render_document(input.input(preset), &options) {
+                Ok(out) => match write_atomic(&path, &out.pdf) {
+                    Ok(()) => Response::Exported {
+                        file_name: file_name(&path),
+                        pages: out.pages,
+                        warnings: out.warnings,
+                    },
+                    Err(e) => Response::error(scrub_paths(
+                        &format!("could not write the PDF: {e}"),
+                        [path.as_path()],
+                    )),
+                },
+                Err(e) => Response::error(typeset_message(&e)),
+            },
+        )))
+    }
+
+    fn insert_image(&mut self) -> Result<Response> {
+        let Some(path) = self.host.pick_open(FileKind::Image) else {
+            return Ok(Response::Cancelled);
+        };
+        let bytes = read_limited(&path, 64 * 1024 * 1024).map_err(|e| e.to_string())?;
+        let asset =
+            docugrid_media::import(&bytes, &ImportOptions::default()).map_err(|e| e.to_string())?;
+        let view = image_view(&asset.name, &asset.bytes, asset.width, asset.height);
+        let ext = asset.format.ext();
+        self.doc
+            .package
+            .add_asset(ext, asset.bytes.clone())
+            .map_err(|e| e.to_string())?;
+        self.doc.assets.insert(asset);
+        self.doc.dirty = true;
+        Ok(Response::Image(view))
+    }
+
+    // ----- calc ---------------------------------------------------------------
+
+    fn calc_overview(&self) -> Response {
+        let calc = &self.doc.calc;
+        Response::CalcOverview {
+            sheets: calc
+                .sheet_names()
+                .into_iter()
+                .map(|name| SheetView {
+                    hidden: calc.is_sheet_hidden(&name),
+                    name,
+                })
+                .collect(),
+            tables: calc
+                .tables()
+                .map(|t| TableView {
+                    name: t.name.clone(),
+                    sheet: t.sheet.clone(),
+                    header_row: t.header_row,
+                    left_col: t.left_col,
+                    columns: t.columns.clone(),
+                    rows: t.rows,
+                    source: t.source.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    fn calc_cells(
+        &self,
+        sheet: &str,
+        top: i32,
+        left: i32,
+        rows: i32,
+        cols: i32,
+    ) -> Result<Response> {
+        if top < 1 || left < 1 || rows < 1 || cols < 1 {
+            return Err("cell window out of range".into());
+        }
+        if i64::from(rows) * i64::from(cols) > MAX_GRID_CELLS {
+            return Err("too many cells at once".into());
+        }
+        let calc = &self.doc.calc;
+        let mut out = Vec::with_capacity(usize::try_from(rows).unwrap_or(0));
+        for r in top..top.saturating_add(rows) {
+            let mut line = Vec::with_capacity(usize::try_from(cols).unwrap_or(0));
+            for c in left..left.saturating_add(cols) {
+                let value = calc.value(sheet, r, c).map_err(|e| e.to_string())?;
+                let kind = match value {
+                    CalcValue::Empty => "empty",
+                    CalcValue::Number(_) => "number",
+                    CalcValue::Text(_) => "text",
+                    CalcValue::Bool(_) => "bool",
+                    CalcValue::Error(_) => "error",
+                };
+                line.push(CellView {
+                    text: calc.formatted(sheet, r, c).unwrap_or_default(),
+                    formula: calc.formula(sheet, r, c).map(str::to_owned),
+                    kind,
+                });
+            }
+            out.push(line);
+        }
+        Ok(Response::CalcCells {
+            sheet: sheet.to_owned(),
+            top,
+            left,
+            cells: out,
+        })
+    }
+
+    fn after_calc_change(&mut self) {
+        self.doc.calc.evaluate();
+        self.refresh_bound_charts();
+        self.doc.dirty = true;
+    }
+
+    fn referenced_by(&self, table: &str) -> Vec<String> {
+        let lower = table.to_lowercase();
+        let mut uses = Vec::new();
+        let doc = self.doc.document();
+        let mentions = |r: &str| {
+            let r = r.trim().to_lowercase();
+            r.starts_with(&format!("{lower}[")) || r == lower
+        };
+        for s in &doc.sections {
+            for b in &s.blocks {
+                match &b.content {
+                    BlockContent::Table { table: t, .. } if t.to_lowercase() == lower => {
+                        uses.push(format!("Table block {}", b.id.as_str()));
+                    }
+                    _ => {}
+                }
+                if block_pills(b).iter().any(|r| mentions(r)) {
+                    uses.push(format!("Data Pill in block {}", b.id.as_str()));
+                }
+            }
+        }
+        for (id, binding) in &self.doc.charts.bindings {
+            if binding.table.to_lowercase() == lower {
+                uses.push(format!("Chart {id}"));
+            }
+        }
+        uses
+    }
+
+    // ----- charts ---------------------------------------------------------------
+
+    fn chart_from_table(
+        &self,
+        table: &str,
+        kind: docugrid_charts::ChartKind,
+        category: Option<&str>,
+        series: &[SeriesColumn],
+    ) -> Result<ChartSpec> {
+        if series.is_empty() {
+            return Err("pick at least one value column".into());
+        }
+        let binding = ChartBinding {
+            table: table.to_owned(),
+            category_column: category.map(str::to_owned),
+            series_columns: series.iter().map(|s| s.column.clone()).collect(),
+        };
+        let mut spec = ChartSpec {
+            kind,
+            title: None,
+            categories: Vec::new(),
+            x_values: None,
+            series: series
+                .iter()
+                .map(|s| Series {
+                    name: s.column.clone(),
+                    values: Vec::new(),
+                    axis: if s.right_axis {
+                        Axis::Right
+                    } else {
+                        Axis::Left
+                    },
+                })
+                .collect(),
+            totals: Vec::new(),
+            data_labels: false,
+            palette: Vec::new(),
+            width_px: 800,
+            height_px: 450,
+        };
+        fill_from_table(&self.doc.calc, &binding, &mut spec)?;
+        Ok(spec)
+    }
+
+    fn chart_save(
+        &mut self,
+        id: Option<String>,
+        mut spec: ChartSpec,
+        binding: Option<ChartBinding>,
+    ) -> Result<Response> {
+        let id = match id {
+            Some(id) => {
+                if !self.doc.charts.charts.contains_key(&id) {
+                    return Err("there is no such chart".into());
+                }
+                id
+            }
+            None => new_id("chart", &self.doc.charts.charts)?,
+        };
+        if let Some(b) = &binding {
+            fill_from_table(&self.doc.calc, b, &mut spec)?;
+        }
+        let mut next = self.doc.charts.clone();
+        next.charts.insert(id.clone(), spec);
+        match binding {
+            Some(b) => {
+                next.bindings.insert(id.clone(), b);
+            }
+            None => {
+                next.bindings.remove(&id);
+            }
+        }
+        // Same checks as opening a file.
+        let json = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
+        ChartSet::from_json(&json).map_err(|e| e.to_string())?;
+        self.doc.charts = next;
+        self.doc.dirty = true;
+        Ok(Response::ChartSaved { id })
+    }
+
+    fn refresh_bound_charts(&mut self) {
+        let bindings: Vec<(String, ChartBinding)> = self
+            .doc
+            .charts
+            .bindings
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        for (id, b) in bindings {
+            if let Some(spec) = self.doc.charts.charts.get(&id).cloned() {
+                let mut next = spec;
+                if fill_from_table(&self.doc.calc, &b, &mut next).is_ok() && next.validate().is_ok()
+                {
+                    self.doc.charts.charts.insert(id, next);
+                }
+            }
+        }
+    }
+
+    // ----- data -------------------------------------------------------------------
+
+    fn data_view(&self) -> DataView {
+        let q = &self.doc.queries;
+        let tables_for = |p: &Id| -> Vec<String> {
+            self.doc
+                .calc
+                .tables()
+                .filter(|t| t.source.as_deref() == Some(p.as_str()))
+                .map(|t| t.name.clone())
+                .collect()
+        };
+        DataView {
+            sources: q
+                .sources
+                .iter()
+                .map(|s| SourceView {
+                    id: s.id.to_string(),
+                    display_name: s.display_name.clone(),
+                    kind: match s.kind {
+                        SourceKind::Csv { .. } => "csv",
+                        SourceKind::Parquet { .. } => "parquet",
+                        SourceKind::Excel { .. } => "excel",
+                        SourceKind::Clipboard => "clipboard",
+                        SourceKind::Snapshot { .. } => "snapshot",
+                    },
+                    file_name: s.external_path().map(|p| p.file_name().to_owned()),
+                    readable: match s.kind {
+                        SourceKind::Clipboard => self.doc.pasted.contains_key(s.id.as_str()),
+                        _ => self.doc.trust.is_allowed(&s.id),
+                    },
+                })
+                .collect(),
+            pipelines: q
+                .pipelines
+                .iter()
+                .map(|p| PipelineView {
+                    id: p.id.to_string(),
+                    input: match &p.input {
+                        PipelineInput::Source(s) | PipelineInput::Pipeline(s) => s.to_string(),
+                    },
+                    steps: p.steps.clone(),
+                    tables: tables_for(&p.id),
+                })
+                .collect(),
+            trust_pending: linked_views(&self.doc.trust.pending()),
+        }
+    }
+
+    fn set_queries(&mut self, q: DataQueries) -> Result<()> {
+        q.validate(&PipelineLimits::default())
+            .map_err(|e| e.to_string())?;
+        let sources_changed = q.sources != self.doc.queries.sources;
+        self.doc.queries = q;
+        self.doc.trust.sync(&self.doc.queries);
+        if sources_changed {
+            self.sources_version += 1;
+        }
+        self.doc.dirty = true;
+        Ok(())
+    }
+
+    fn next_data_id(&self, prefix: &str) -> Result<Id> {
+        let taken = |s: &str| {
+            self.doc.queries.sources.iter().any(|x| x.id.as_str() == s)
+                || self
+                    .doc
+                    .queries
+                    .pipelines
+                    .iter()
+                    .any(|x| x.id.as_str() == s)
+        };
+        for n in 1..10_000 {
+            let candidate = format!("{prefix}{n}");
+            if !taken(&candidate) {
+                return Id::new(&candidate).map_err(|e| e.to_string());
+            }
+        }
+        Err("too many data sources".into())
+    }
+
+    fn add_source(&mut self, display_name: String, kind: SourceKind) -> Result<(Id, Id)> {
+        let sid = self.next_data_id("src")?;
+        let mut q = self.doc.queries.clone();
+        q.sources.push(Source {
+            id: sid.clone(),
+            display_name,
+            kind,
+        });
+        let pid = {
+            // IDs are unique across sources and pipelines.
+            let tmp = std::mem::replace(&mut self.doc.queries, q.clone());
+            let pid = self.next_data_id("view");
+            self.doc.queries = tmp;
+            pid?
+        };
+        q.pipelines.push(Pipeline {
+            id: pid.clone(),
+            input: PipelineInput::Source(sid.clone()),
+            steps: Vec::new(),
+        });
+        self.set_queries(q)?;
+        Ok((sid, pid))
+    }
+
+    fn data_add_file(&mut self, format: FileFormat) -> Result<Response> {
+        let kind = match format {
+            FileFormat::Csv => FileKind::Csv,
+            FileFormat::Parquet => FileKind::Parquet,
+            FileFormat::Excel => FileKind::Excel,
+        };
+        let Some(path) = self.host.pick_open(kind) else {
+            return Ok(Response::Cancelled);
+        };
+        let ext = ExternalPath::new(&path.to_string_lossy()).map_err(|e| e.to_string())?;
+        let name: String = ext.file_name().chars().take(200).collect();
+        let kind = match format {
+            FileFormat::Csv => SourceKind::Csv {
+                path: ext,
+                delimiter: Delimiter::Auto,
+                header: None,
+            },
+            FileFormat::Parquet => SourceKind::Parquet { path: ext },
+            FileFormat::Excel => SourceKind::Excel {
+                path: ext,
+                sheet: None,
+                header: true,
+            },
+        };
+        let (sid, _) = self.add_source(name, kind)?;
+        // The user picked this file just now: that is the approval.
+        self.doc.trust.approve(&sid).map_err(|e| e.to_string())?;
+        Ok(Response::Data(self.data_view()))
+    }
+
+    fn data_paste(&mut self, name: &str, text: String) -> Result<Response> {
+        let name: String = name
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(200)
+            .collect();
+        let name = if name.is_empty() {
+            "Pasted data".to_owned()
+        } else {
+            name
+        };
+        if text.trim().is_empty() {
+            return Err("there is nothing to paste".into());
+        }
+        let (sid, _) = self.add_source(name, SourceKind::Clipboard)?;
+        self.doc.pasted.insert(sid.to_string(), text);
+        Ok(Response::Data(self.data_view()))
+    }
+
+    /// Starts (or restarts) the worker so it sees the current approved
+    /// files and sources.
+    fn engine(&mut self) -> Result<&mut Worker> {
+        let allowed = self.doc.trust.allowed_paths();
+        let fresh = self
+            .engine
+            .as_ref()
+            .is_some_and(|e| e.allowed == allowed && e.sources_version == self.sources_version);
+        if !fresh {
+            self.stop_engine();
+            let exe = self
+                .config
+                .worker_exe
+                .clone()
+                .ok_or("the data engine is not available in this build")?;
+            let mut opts = WorkerOptions::new(exe);
+            opts.settings.allowed_paths = allowed.clone();
+            let mut worker = Worker::start(opts).map_err(|e| format!("data engine: {e}"))?;
+            let files: Vec<Source> = self
+                .doc
+                .queries
+                .sources
+                .iter()
+                .filter(|s| matches!(s.kind, SourceKind::Csv { .. } | SourceKind::Parquet { .. }))
+                .filter(|s| self.doc.trust.is_allowed(&s.id))
+                .cloned()
+                .collect();
+            expect_done(worker.request(&WorkerRequest::RegisterSources { sources: files }))?;
+            for s in &self.doc.queries.sources {
+                match &s.kind {
+                    SourceKind::Excel { .. } if self.doc.trust.is_allowed(&s.id) => {
+                        expect_done(
+                            worker.request(&WorkerRequest::ImportExcel { source: s.clone() }),
+                        )?;
+                    }
+                    SourceKind::Clipboard => {
+                        if let Some(text) = self.doc.pasted.get(s.id.as_str()) {
+                            expect_done(worker.request(&WorkerRequest::ImportText {
+                                source: s.id.clone(),
+                                text: text.clone(),
+                                delimiter: Delimiter::Auto,
+                                header: None,
+                            }))?;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            self.engine = Some(DataEngine {
+                worker,
+                allowed,
+                sources_version: self.sources_version,
+            });
+        }
+        self.engine
+            .as_mut()
+            .map(|e| &mut e.worker)
+            .ok_or_else(|| "the data engine did not start".into())
+    }
+
+    fn stop_engine(&mut self) {
+        if let Some(e) = self.engine.take() {
+            let _ = e.worker.shutdown();
+        }
+    }
+
+    /// Refuses a pipeline that reads an unapproved file.
+    fn check_trust(&self, pipeline: &Id) -> Result<()> {
+        let mut seen = Vec::new();
+        let mut todo = vec![pipeline.clone()];
+        while let Some(p) = todo.pop() {
+            if seen.contains(&p) {
+                continue;
+            }
+            seen.push(p.clone());
+            let Some(pl) = self.doc.queries.pipelines.iter().find(|x| x.id == p) else {
+                continue;
+            };
+            let mut inputs = vec![pl.input.clone()];
+            for s in &pl.steps {
+                if let docugrid_pipeline::Step::Join { right, .. } = s {
+                    inputs.push(right.clone());
+                }
+            }
+            for i in inputs {
+                match i {
+                    PipelineInput::Source(s) => {
+                        if !self.doc.trust.is_allowed(&s) {
+                            let name = self
+                                .doc
+                                .queries
+                                .sources
+                                .iter()
+                                .find(|x| x.id == s)
+                                .map_or_else(|| s.to_string(), |x| x.display_name.clone());
+                            return Err(format!(
+                                "{name} is not trusted yet; approve it in the Trust Banner"
+                            ));
+                        }
+                    }
+                    PipelineInput::Pipeline(p) => todo.push(p),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn data_preview(&mut self, pipeline: &str, offset: u64, limit: u32) -> Result<Response> {
+        let id = Id::new(pipeline).map_err(|e| e.to_string())?;
+        self.check_trust(&id)?;
+        let limit = limit.clamp(1, MAX_PREVIEW_ROWS);
+        let queries = self.doc.queries.clone();
+        let w = self.engine()?;
+        let rows = match w.request(&WorkerRequest::Preview {
+            queries: queries.clone(),
+            pipeline: id.clone(),
+            offset,
+            limit,
+        }) {
+            Ok(WorkerResponse::Rows(r)) => r,
+            other => return Err(worker_error(other)),
+        };
+        let total = match w.request(&WorkerRequest::Count {
+            queries,
+            pipeline: id,
+        }) {
+            Ok(WorkerResponse::Count { rows }) => rows,
+            other => return Err(worker_error(other)),
+        };
+        Ok(Response::Rows(RowsView {
+            columns: rows.columns,
+            types: rows.types,
+            rows: rows
+                .rows
+                .into_iter()
+                .map(|r| r.into_iter().map(cell_text).collect())
+                .collect(),
+            offset,
+            total,
+        }))
+    }
+
+    fn send_to_calc(&mut self, pipeline: &str, table: &str) -> Result<Response> {
+        let id = Id::new(pipeline).map_err(|e| e.to_string())?;
+        self.check_trust(&id)?;
+        let queries = self.doc.queries.clone();
+        let w = self.engine()?;
+        let rows = match w.request(&WorkerRequest::Materialize {
+            queries,
+            pipeline: id.clone(),
+            max_rows: SEND_TO_CALC_MAX_ROWS,
+        }) {
+            Ok(WorkerResponse::Rows(r)) => r,
+            Ok(WorkerResponse::TooManyRows { rows, limit }) => {
+                return Ok(Response::TooManyRows { rows, limit });
+            }
+            other => return Err(worker_error(other)),
+        };
+        let n = rows.rows.len() as u64;
+        self.load_table(table, &id, rows)?;
+        self.after_calc_change();
+        Ok(Response::SentToCalc {
+            table: table.to_owned(),
+            rows: n,
+        })
+    }
+
+    /// Creates or replaces a calc table from rows.
+    fn load_table(&mut self, table: &str, pipeline: &Id, rows: Rows) -> Result<()> {
+        let data: Vec<Vec<CellInput>> = rows
+            .rows
+            .into_iter()
+            .map(|r| r.into_iter().map(cell_input).collect())
+            .collect();
+        let calc = &mut self.doc.calc;
+        let same_columns = calc.table(table).is_some_and(|t| t.columns == rows.columns);
+        if same_columns {
+            calc.set_table_rows(table, data)
+                .map_err(|e| e.to_string())?;
+        } else {
+            let sheet = match calc.table(table) {
+                Some(t) => {
+                    let s = t.sheet.clone();
+                    calc.drop_table(table).map_err(|e| e.to_string())?;
+                    s
+                }
+                None => {
+                    let mut sheet: String = table.chars().take(31).collect();
+                    let mut n = 2;
+                    while calc
+                        .sheet_names()
+                        .iter()
+                        .any(|s| s.eq_ignore_ascii_case(&sheet))
+                    {
+                        sheet = format!("{}{n}", table.chars().take(28).collect::<String>());
+                        n += 1;
+                    }
+                    calc.add_sheet(&sheet).map_err(|e| e.to_string())?;
+                    sheet
+                }
+            };
+            calc.create_table(
+                TableSpec {
+                    name: table.to_owned(),
+                    sheet,
+                    header_row: 1,
+                    left_col: 1,
+                    columns: rows.columns,
+                },
+                data,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        calc.set_table_source(table, Some(pipeline.to_string()))
+            .map_err(|e| e.to_string())
+    }
+
+    fn refresh_all(&mut self) -> Result<Response> {
+        let pending = self.doc.trust.pending();
+        if !pending.is_empty() {
+            let names: Vec<String> = pending.iter().map(|f| f.file_name.clone()).collect();
+            return Err(format!(
+                "Refresh is blocked until you review the linked files in the Trust Banner: {}",
+                names.join(", ")
+            ));
+        }
+        let fed: Vec<(String, String)> = self
+            .doc
+            .calc
+            .tables()
+            .filter_map(|t| t.source.clone().map(|s| (t.name.clone(), s)))
+            .collect();
+        let mut problems = Vec::new();
+        for (table, pipeline) in fed {
+            match self.send_to_calc(&pipeline, &table) {
+                Ok(Response::TooManyRows { rows, limit }) => {
+                    problems.push(format!(
+                        "{table}: {rows} rows is over the {limit}-row limit"
+                    ));
+                }
+                Ok(_) => {}
+                Err(e) => problems.push(format!("{table}: {e}")),
+            }
+        }
+        self.after_calc_change();
+        if problems.is_empty() {
+            Ok(Response::State(self.state()))
+        } else {
+            Err(problems.join("; "))
+        }
+    }
+}
+
+impl<H: Host> Drop for Session<H> {
+    fn drop(&mut self) {
+        self.stop_engine();
+    }
+}
+
+/// Owned inputs for a render that runs outside the session lock.
+struct RenderInput {
+    document: Document,
+    theme: Theme,
+    charts: ChartSet,
+    assets: AssetStore,
+    data: ResolvedData,
+}
+
+impl RenderInput {
+    fn input(&self, preset: ExportPreset) -> Input<'_> {
+        Input {
+            document: &self.document,
+            theme: &self.theme,
+            data: &self.data,
+            charts: &self.charts,
+            assets: &self.assets,
+            preset,
+        }
+    }
+}
+
+/// Parses a request, refusing unknown fields everywhere. (Serde ignores
+/// extra fields on commands that take none, so the top-level keys are
+/// compared with the request written back out, which names every field.)
+fn parse_request(json: &str) -> Result<Request> {
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let serde_json::Value::Object(given) = &value else {
+        return Err("a request is a JSON object".into());
+    };
+    let req: Request = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+    let known = serde_json::to_value(&req).map_err(|e| e.to_string())?;
+    if let Some(key) = given.keys().find(|k| known.get(k.as_str()).is_none()) {
+        return Err(format!("unknown field `{key}`"));
+    }
+    Ok(req)
+}
+
+fn to_json(r: &Response) -> String {
+    serde_json::to_string(r).unwrap_or_else(|e| {
+        format!(r#"{{"kind":"error","message":"could not encode the answer: {e}"}}"#)
+    })
+}
+
+fn typeset_message(e: &TypesetError) -> String {
+    match e {
+        TypesetError::Compile(list) | TypesetError::Export(list) => {
+            list.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+        }
+        other => other.to_string(),
+    }
+}
+
+fn linked_views(list: &[docugrid_pipeline::LinkedFile]) -> Vec<LinkedFileView> {
+    list.iter()
+        .map(|f| LinkedFileView {
+            source: f.source.to_string(),
+            display_name: f.display_name.clone(),
+            file_name: f.file_name.clone(),
+            approved: f.approved,
+        })
+        .collect()
+}
+
+fn image_view(name: &str, bytes: &[u8], width: u32, height: u32) -> ImageView {
+    let mime = match Format::sniff(bytes) {
+        Some(Format::Png) => "image/png",
+        Some(Format::Jpeg) => "image/jpeg",
+        Some(Format::Svg) | None => "image/svg+xml",
+    };
+    ImageView {
+        asset: name.to_owned(),
+        mime: mime.into(),
+        data_base64: base64(bytes),
+        width,
+        height,
+    }
+}
+
+/// A file name stem from a title: letters, digits, spaces, `-` and `_`.
+fn safe_file_stem(title: &str) -> String {
+    let s: String = title
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect();
+    let s = s.trim().to_owned();
+    if s.is_empty() { "Report".into() } else { s }
+}
+
+fn parse_cell_input(input: &str) -> CellInput {
+    let t = input.trim();
+    if t.is_empty() {
+        CellInput::Empty
+    } else if t.starts_with('=') {
+        CellInput::Formula(t.to_owned())
+    } else if let Some(text) = input.strip_prefix('\'') {
+        CellInput::Text(text.to_owned())
+    } else if t.eq_ignore_ascii_case("true") {
+        CellInput::Bool(true)
+    } else if t.eq_ignore_ascii_case("false") {
+        CellInput::Bool(false)
+    } else if let Ok(n) = t.replace(',', "").parse::<f64>()
+        && n.is_finite()
+    {
+        CellInput::Number(n)
+    } else {
+        CellInput::Text(input.to_owned())
+    }
+}
+
+fn cell_text(c: Cell) -> Option<String> {
+    match c {
+        Cell::Null(()) => None,
+        Cell::Bool(b) => Some(if b { "TRUE".into() } else { "FALSE".into() }),
+        Cell::Int(i) => Some(i.to_string()),
+        Cell::Number(n) => Some(n.to_string()),
+        Cell::Text(t) => Some(t),
+    }
+}
+
+fn cell_input(c: Cell) -> CellInput {
+    match c {
+        Cell::Null(()) => CellInput::Empty,
+        Cell::Bool(b) => CellInput::Bool(b),
+        #[allow(clippy::cast_precision_loss)]
+        Cell::Int(i) => CellInput::Number(i as f64),
+        Cell::Number(n) if n.is_finite() => CellInput::Number(n),
+        Cell::Number(n) => CellInput::Text(n.to_string()),
+        // Always text, even when it starts with `=`: data never becomes a
+        // formula.
+        Cell::Text(t) => CellInput::Text(t),
+    }
+}
+
+fn expect_done(
+    r: std::result::Result<WorkerResponse, dgd_dataworker::client::ClientError>,
+) -> Result<()> {
+    match r {
+        Ok(WorkerResponse::Done | WorkerResponse::Imported(_)) => Ok(()),
+        other => Err(worker_error(other)),
+    }
+}
+
+fn worker_error(
+    r: std::result::Result<WorkerResponse, dgd_dataworker::client::ClientError>,
+) -> String {
+    match r {
+        Ok(WorkerResponse::Error { message }) => message,
+        Ok(other) => format!("unexpected answer from the data engine: {other:?}")
+            .chars()
+            .take(300)
+            .collect(),
+        Err(e) => format!("data engine: {e}"),
+    }
+}
+
+/// Fills a chart's categories and series from its bound table.
+fn fill_from_table(calc: &CalcWorkbook, b: &ChartBinding, spec: &mut ChartSpec) -> Result<()> {
+    let t = calc
+        .table(&b.table)
+        .ok_or_else(|| format!("there is no table named {}", b.table))?;
+    if b.series_columns.len() != spec.series.len() {
+        return Err("the chart's series do not match its columns".into());
+    }
+    if let Some(cat) = &b.category_column {
+        let lower = cat.to_lowercase();
+        let c = t
+            .columns
+            .iter()
+            .position(|x| x.to_lowercase() == lower)
+            .ok_or_else(|| format!("{} has no column {cat}", b.table))?;
+        let col = t.left_col + i32::try_from(c).unwrap_or(0);
+        spec.categories = (0..t.rows)
+            .map(|r| {
+                calc.formatted(&t.sheet, t.header_row + 1 + r, col)
+                    .unwrap_or_default()
+            })
+            .collect();
+    } else {
+        spec.categories = (1..=t.rows).map(|n| n.to_string()).collect();
+    }
+    for (series, column) in spec.series.iter_mut().zip(&b.series_columns) {
+        series.values = calc
+            .column_numbers(&b.table, column)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn new_id<V>(prefix: &str, taken: &BTreeMap<String, V>) -> Result<String> {
+    for n in 1..100_000 {
+        let id = format!("{prefix}{n}");
+        if !taken.contains_key(&id) {
+            return Ok(id);
+        }
+    }
+    Err("too many charts".into())
+}
+
+fn used_assets(doc: &Document) -> std::collections::BTreeSet<String> {
+    doc.sections
+        .iter()
+        .flat_map(|s| &s.blocks)
+        .filter_map(|b| match &b.content {
+            BlockContent::Image { asset, .. } => Some(asset.as_str().to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn block_pills(b: &Block) -> Vec<String> {
+    fn walk(list: &[Inline], out: &mut Vec<String>) {
+        for i in list {
+            match i {
+                Inline::DataPill { reference } => out.push(reference.clone()),
+                Inline::Footnote { inlines } => walk(inlines, out),
+                _ => {}
+            }
+        }
+    }
+    fn items(list: &[ListItem], out: &mut Vec<String>) {
+        for it in list {
+            walk(&it.inlines, out);
+            items(&it.children, out);
+        }
+    }
+    let mut out = Vec::new();
+    match &b.content {
+        BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
+            walk(inlines, &mut out);
+        }
+        BlockContent::List { items: i, .. } => items(i, &mut out),
+        BlockContent::Table { caption, .. }
+        | BlockContent::Chart { caption, .. }
+        | BlockContent::Image { caption, .. } => walk(caption, &mut out),
+        BlockContent::Equation { .. } | BlockContent::PageBreak => {}
+    }
+    out
+}
+
+#[allow(dead_code)]
+fn _assert_command_is_send(c: Command) -> impl Send {
+    c
+}
+
+#[allow(dead_code)]
+fn _paths_never_serialised(_: &Path) {}

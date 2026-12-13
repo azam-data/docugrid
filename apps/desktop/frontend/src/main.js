@@ -1,0 +1,453 @@
+// App shell: workspaces, top bar, Trust Banner, protection modals, preview.
+import { call, callInOrder, settled, appInfo } from './ipc.js';
+import { $, h, fill, show, svgUrl, toast, placeNear, hideOnOutsideClick } from './dom.js';
+import { store, on, emit, setState, absorb } from './store.js';
+import { initEditor, setDocument, undo, redo, focusEditor, reloadDocument, editorCommands } from './editor.js';
+import { initCalc } from './calc.js';
+import { initData } from './data.js';
+import { initCharts } from './charts.js';
+import { initPublish } from './publish.js';
+
+// ---------------------------------------------------------------- workspaces
+
+const VIEWS = ['document', 'calc', 'data', 'publish'];
+
+export function showWorkspace(name) {
+  if (!VIEWS.includes(name)) return;
+  store.workspace = name;
+  for (const v of VIEWS) {
+    $(`view-${v}`).classList.toggle('active', v === name);
+    const rail = $(`rail-${v}`);
+    rail.classList.toggle('active', v === name);
+    rail.setAttribute('aria-pressed', String(v === name));
+  }
+  emit('workspace', name);
+  if (name === 'document') focusEditor();
+}
+
+on('show-workspace', showWorkspace);
+on('insert-table', (name) => {
+  showWorkspace('document');
+  editorCommands.table(name);
+});
+
+// ---------------------------------------------------------------- chrome state
+
+function renderState(s) {
+  const name = s.file_name || 'Not saved yet';
+  $('doc-file-name').textContent = `${s.dirty ? '● ' : ''}${name}`;
+  $('doc-file-name').title = s.dirty ? 'Unsaved changes' : 'All changes saved';
+  document.title = `${s.title} · DocuGrid`;
+
+  const lock = $('btn-lock-badge');
+  lock.classList.toggle('encrypted', s.protected);
+  $('lock-label').textContent = s.protected ? (s.keyfile ? 'Protected + keyfile' : 'Protected') : 'Not protected';
+
+  $('btn-undo').disabled = !s.can_undo;
+  $('btn-undo').title = s.undo_label ? `Undo ${s.undo_label} (Ctrl+Z)` : 'Nothing to undo';
+  $('btn-redo').disabled = !s.can_redo;
+  $('btn-redo').title = s.redo_label ? `Redo ${s.redo_label} (Ctrl+Y)` : 'Nothing to redo';
+
+  const pending = s.trust_pending.filter((f) => !f.approved);
+  show($('trust-banner'), pending.length > 0);
+  $('trust-banner-text').textContent =
+    pending.length === 1
+      ? `This report reads 1 file from your computer (${pending[0].file_name}). Nothing is read until you allow it.`
+      : `This report reads ${pending.length} files from your computer. Nothing is read until you allow them.`;
+  $('btn-refresh-data').disabled = pending.length > 0;
+  $('btn-refresh-data').title = pending.length ? 'Allow the linked files first (Trust Banner)' : 'Refresh every table fed by a linked file';
+
+  const broken = s.broken.length;
+  $('broken-count').textContent = broken ? `${broken} to fix before export` : '';
+  show($('broken-count'), broken > 0);
+}
+
+on('state', renderState);
+
+// ---------------------------------------------------------------- modals
+
+function openModal(id) {
+  show($(id), true);
+  const first = $(id).querySelector('input, button.btn-primary');
+  if (first) first.focus();
+}
+
+function closeModal(id) {
+  show($(id), false);
+}
+
+function confirmDiscard(message) {
+  return new Promise((resolve) => {
+    $('confirm-text').textContent = message;
+    openModal('modal-confirm');
+    const done = (ok) => {
+      closeModal('modal-confirm');
+      resolve(ok);
+    };
+    $('confirm-ok').onclick = () => done(true);
+    $('confirm-cancel').onclick = () => done(false);
+  });
+}
+
+// ---------------------------------------------------------------- file commands
+
+async function handleDocumentAnswer(r) {
+  if (r.kind === 'document') {
+    store.pills.clear();
+    setState(r.state);
+    setDocument(r.document);
+    emit('document-loaded');
+  } else if (r.kind === 'needs_unlock') {
+    $('unlock-file').textContent = r.file_name;
+    $('unlock-pass').value = '';
+    $('unlock-keyfile').checked = false;
+    $('unlock-error').textContent = '';
+    openModal('modal-unlock');
+  } else if (r.kind === 'error') {
+    toast(r.message, 'error');
+  }
+}
+
+async function newDocument() {
+  await settled();
+  if (store.state && store.state.dirty && !(await confirmDiscard('Start a new report? Unsaved changes in this one will be lost.'))) return;
+  handleDocumentAnswer(await callInOrder('new_document'));
+}
+
+async function openDocument() {
+  await settled();
+  if (store.state && store.state.dirty && !(await confirmDiscard('Open another report? Unsaved changes in this one will be lost.'))) return;
+  handleDocumentAnswer(await callInOrder('open_document'));
+}
+
+async function unlock() {
+  const btn = $('unlock-ok');
+  btn.disabled = true;
+  $('unlock-error').textContent = 'Unlocking…';
+  const r = await callInOrder('unlock', { passphrase: $('unlock-pass').value, keyfile: $('unlock-keyfile').checked });
+  btn.disabled = false;
+  if (r.kind === 'document') {
+    $('unlock-pass').value = '';
+    closeModal('modal-unlock');
+    handleDocumentAnswer(r);
+  } else if (r.kind === 'cancelled') {
+    $('unlock-error').textContent = 'No keyfile was chosen.';
+  } else {
+    $('unlock-error').textContent = r.message || 'That did not unlock the file.';
+  }
+}
+
+async function save(as = false) {
+  await settled();
+  const r = await callInOrder(as ? 'save_as' : 'save');
+  if (r.kind === 'saved') {
+    setState(r.state);
+    toast(`Saved ${r.file_name}`);
+  } else if (r.kind === 'error') toast(r.message, 'error');
+}
+
+async function refreshAll() {
+  const btn = $('btn-refresh-data');
+  btn.disabled = true;
+  const r = await callInOrder('refresh_all');
+  btn.disabled = false;
+  if (r.kind === 'error') toast(r.message, 'error');
+  else {
+    absorb(r);
+    toast('Linked data refreshed.');
+    emit('calc-changed');
+    emit('data-changed');
+    reloadDocument();
+  }
+}
+
+// ---------------------------------------------------------------- trust
+
+function openTrust() {
+  const s = store.state;
+  if (!s) return;
+  fill(
+    $('trust-list'),
+    s.trust_pending.map((f) =>
+      h(
+        'div',
+        { class: 'layer-check-row' },
+        h('div', null, h('strong', null, f.display_name), h('div', { class: 'mono muted' }, f.file_name)),
+        f.approved
+          ? h('span', { class: 'muted' }, 'Allowed')
+          : h(
+              'button',
+              {
+                class: 'btn-subtle',
+                type: 'button',
+                onclick: async () => {
+                  absorb(await call('trust_approve', { source: f.source }));
+                  openTrust();
+                  emit('data-changed');
+                },
+              },
+              'Allow',
+            ),
+      ),
+    ),
+  );
+  openModal('modal-trust');
+}
+
+async function approveAll() {
+  absorb(await call('trust_approve_all'));
+  closeModal('modal-trust');
+  emit('data-changed');
+  toast('Linked files allowed for this session.');
+}
+
+// ---------------------------------------------------------------- protection
+
+let strengthTimer = 0;
+async function checkStrength() {
+  const pass = $('pq-passphrase').value;
+  const fillBar = $('entropy-fill');
+  const msg = $('entropy-msg');
+  if (!pass) {
+    fillBar.style.width = '0%';
+    msg.textContent = 'At least 80 bits. A generated 8-word passphrase is easiest.';
+    $('btn-apply-pq').disabled = true;
+    return;
+  }
+  const r = await call('passphrase_strength', { passphrase: pass });
+  if (r.kind !== 'strength') {
+    msg.textContent = r.message || '';
+    $('btn-apply-pq').disabled = true;
+    return;
+  }
+  fillBar.style.width = `${Math.min(100, Math.round((r.bits / 100) * 100))}%`;
+  fillBar.classList.toggle('ok', r.acceptable);
+  msg.textContent = r.acceptable ? `Strong enough (${r.bits} bits).` : `${r.bits} bits. ${r.feedback.join(' ')}`;
+  $('btn-apply-pq').disabled = !r.acceptable;
+}
+
+function openProtect() {
+  $('pq-passphrase').value = '';
+  $('pq-keyfile').checked = false;
+  $('pq-reveal').checked = false;
+  $('pq-passphrase').type = 'password';
+  checkStrength();
+  openModal('modal-protect');
+}
+
+async function applyProtect() {
+  const r = await callInOrder('protect', { passphrase: $('pq-passphrase').value, keyfile: $('pq-keyfile').checked });
+  if (r.kind === 'error') {
+    $('entropy-msg').textContent = r.message;
+    return;
+  }
+  if (r.kind === 'cancelled') {
+    $('entropy-msg').textContent = 'No keyfile location was chosen, so nothing changed.';
+    return;
+  }
+  $('pq-passphrase').value = '';
+  absorb(r);
+  closeModal('modal-protect');
+  toast('Protection is on from the next save. Keep the passphrase somewhere safe: it cannot be recovered.');
+}
+
+async function openSecurity(anchor) {
+  const r = await call('security');
+  if (r.kind !== 'security') return;
+  const yes = (b) => (b ? '✓' : '✕');
+  fill(
+    $('security-list'),
+    h('div', null, `${yes(r.protected)} File protection${r.keyfile ? ' with keyfile' : ''}`),
+    h('div', null, `${yes(r.crash_dumps_blocked)} Crash dumps blocked`),
+    h('div', null, `${yes(r.memory_locked)} Keys locked in memory`),
+    h('div', null, `${r.data_worker_sandboxed === null ? '–' : yes(r.data_worker_sandboxed)} Data worker sandboxed`),
+    h('div', null, `${yes(r.trust_pending === 0)} Linked files ${r.trust_pending ? `waiting: ${r.trust_pending}` : 'allowed or none'}`),
+  );
+  show($('security-unprotect'), r.protected);
+  show($('security-protect'), !r.protected);
+  placeNear($('popover-security'), anchor.getBoundingClientRect());
+  hideOnOutsideClick($('popover-security'));
+}
+
+// ---------------------------------------------------------------- split preview
+
+let previewTimer = 0;
+let previewUrls = [];
+let previewBusy = false;
+let previewAgain = false;
+
+function previewOpen() {
+  return !$('typst-pane').classList.contains('hidden');
+}
+
+function togglePreview(force) {
+  const open = force === undefined ? !previewOpen() : force;
+  show($('typst-pane'), open);
+  $('btn-split-preview').classList.toggle('btn-active', open);
+  if (open) refreshPreview();
+}
+
+async function refreshPreview() {
+  if (!previewOpen()) return;
+  if (previewBusy) {
+    previewAgain = true;
+    return;
+  }
+  previewBusy = true;
+  await settled();
+  const started = performance.now();
+  const r = await call('preview', { max_pages: 3 });
+  previewBusy = false;
+  if (r.kind === 'preview') {
+    for (const u of previewUrls) URL.revokeObjectURL(u);
+    previewUrls = r.pages.map(svgUrl);
+    fill(
+      $('typst-preview-content'),
+      previewUrls.map((u, i) => h('img', { class: 'a4-sheet preview-page', src: u, alt: `Page ${i + 1}` })),
+      r.page_count > r.pages.length ? h('div', { class: 'muted preview-more' }, `${r.page_count - r.pages.length} more pages in the PDF`) : null,
+      r.warnings.map((w) => h('div', { class: 'preview-warning' }, w)),
+    );
+    $('preview-time').textContent = `${Math.round(performance.now() - started)} ms · ${r.page_count} pages`;
+  } else if (r.kind === 'error') {
+    fill($('typst-preview-content'), h('div', { class: 'preview-warning' }, r.message));
+  }
+  if (previewAgain) {
+    previewAgain = false;
+    refreshPreview();
+  }
+}
+
+on('document-changed', () => {
+  window.clearTimeout(previewTimer);
+  previewTimer = window.setTimeout(refreshPreview, 900);
+});
+
+// ---------------------------------------------------------------- start
+
+function bind(id, fn) {
+  $(id).addEventListener('click', fn);
+}
+
+function shortcuts(e) {
+  const mod = e.ctrlKey || e.metaKey;
+  if (!mod) return;
+  const k = e.key.toLowerCase();
+  if (k === 's') {
+    e.preventDefault();
+    save(e.shiftKey);
+  } else if (k === 'o') {
+    e.preventDefault();
+    openDocument();
+  } else if (k === 'n') {
+    e.preventDefault();
+    newDocument();
+  } else if (k === 'p') {
+    // Printing from the web view is not offered: the split preview shows
+    // the real pages and Publish makes the PDF.
+    e.preventDefault();
+    if (store.workspace !== 'document') showWorkspace('document');
+    togglePreview(true);
+  } else if ((k === 'z' || k === 'y') && store.workspace === 'document' && !e.target.closest('.pm-editor, input, textarea')) {
+    e.preventDefault();
+    if (k === 'y' || e.shiftKey) redo();
+    else undo();
+  }
+}
+
+async function start() {
+  // Files dropped on the window must never open in the web view.
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
+  document.addEventListener('keydown', shortcuts);
+
+  for (const v of VIEWS) bind(`rail-${v}`, () => showWorkspace(v));
+  bind('btn-new', newDocument);
+  bind('btn-open', openDocument);
+  bind('btn-save', () => save(false));
+  bind('btn-save-as', () => save(true));
+  bind('btn-undo', undo);
+  bind('btn-redo', redo);
+  bind('btn-refresh-data', refreshAll);
+  bind('btn-quick-export', () => {
+    showWorkspace('publish');
+    emit('quick-export');
+  });
+  bind('btn-theme', () => {
+    const dark = document.documentElement.dataset.theme !== 'dark';
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  });
+  bind('btn-security', (e) => openSecurity(e.currentTarget));
+  bind('btn-lock-badge', (e) => openSecurity(e.currentTarget));
+  bind('security-protect', () => {
+    show($('popover-security'), false);
+    openProtect();
+  });
+  bind('security-unprotect', async () => {
+    show($('popover-security'), false);
+    absorb(await callInOrder('unprotect'));
+    toast('Protection is off from the next save.');
+  });
+  bind('btn-trust-review', openTrust);
+  bind('trust-approve-all', approveAll);
+  bind('trust-close', () => closeModal('modal-trust'));
+  bind('unlock-ok', unlock);
+  bind('unlock-cancel', async () => {
+    $('unlock-pass').value = '';
+    closeModal('modal-unlock');
+    absorb(await call('cancel_unlock'));
+  });
+  $('unlock-pass').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') unlock();
+  });
+  $('pq-passphrase').addEventListener('input', () => {
+    window.clearTimeout(strengthTimer);
+    strengthTimer = window.setTimeout(checkStrength, 200);
+  });
+  $('pq-reveal').addEventListener('change', (e) => {
+    $('pq-passphrase').type = e.target.checked ? 'text' : 'password';
+  });
+  bind('pq-generate', async () => {
+    const r = await call('generate_passphrase');
+    if (r.kind === 'passphrase') {
+      $('pq-passphrase').value = r.passphrase;
+      $('pq-passphrase').type = 'text';
+      $('pq-reveal').checked = true;
+      checkStrength();
+    }
+  });
+  bind('btn-apply-pq', applyProtect);
+  bind('pq-cancel', () => {
+    $('pq-passphrase').value = '';
+    closeModal('modal-protect');
+  });
+  bind('btn-split-preview', () => togglePreview());
+  bind('preview-close', () => togglePreview(false));
+  for (const el of document.querySelectorAll('[data-close]')) {
+    el.addEventListener('click', () => closeModal(el.dataset.close));
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    for (const m of document.querySelectorAll('.floating-popover:not(.hidden)')) show(m, false);
+  });
+
+  initEditor();
+  initCalc();
+  initData();
+  initCharts();
+  initPublish();
+
+  const info = await appInfo();
+  if (info) $('app-version').textContent = `v${info.version}`;
+  const fonts = await call('fonts');
+  if (fonts.kind === 'fonts') {
+    store.fonts = fonts.families;
+    fill(
+      $('fmt-font'),
+      h('option', { value: '' }, 'Theme font'),
+      fonts.families.map((f) => h('option', { value: f }, f)),
+    );
+  }
+  handleDocumentAnswer(await call('document'));
+}
+
+start();

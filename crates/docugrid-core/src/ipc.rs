@@ -1,0 +1,447 @@
+//! The typed IPC contract between the desktop UI and Rust.
+//!
+//! The UI sends one JSON object with a `cmd` field; Rust answers with one
+//! JSON object with a `kind` field. Unknown commands and unknown fields are
+//! refused. No answer ever carries a file-system path: files are shown by
+//! file name only, and the user picks files in native dialogs.
+
+use docugrid_ast::{Command, Document};
+use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
+use docugrid_pipeline::Step as PipelineStep;
+use serde::{Deserialize, Serialize};
+
+/// Largest request accepted, in bytes (a large clipboard paste fits).
+pub const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
+
+/// Most rows one data preview page may hold.
+pub const MAX_PREVIEW_ROWS: u32 = 200;
+
+/// The "Send to Calc Table" row guardrail (blueprint: 50,000 rows).
+pub const SEND_TO_CALC_MAX_ROWS: u64 = docugrid_calc::MAX_CALC_ROWS as u64;
+
+/// UI → Rust.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    /// App name and version.
+    AppInfo,
+    /// Everything the chrome shows: title, file name, protection, Trust
+    /// Banner, undo labels, broken references.
+    State,
+    /// The whole document (after open, undo and redo).
+    Document,
+    /// Start a new untitled document (unsaved changes are the UI's to
+    /// confirm first).
+    NewDocument,
+    /// Pick a `.dgd` file and open it.
+    OpenDocument,
+    /// Unlock the protected file chosen by `open_document`.
+    Unlock {
+        passphrase: String,
+        /// Ask for the keyfile in a dialog.
+        #[serde(default)]
+        keyfile: bool,
+    },
+    /// Forget a protected file waiting to be unlocked.
+    CancelUnlock,
+    /// Save (asks where the first time).
+    Save,
+    /// Save under a new name.
+    SaveAs,
+    /// Apply edits as one undo step.
+    Edit {
+        label: String,
+        commands: Vec<Command>,
+        /// Consecutive edits with the same key merge into one undo step.
+        #[serde(default)]
+        coalesce: Option<String>,
+    },
+    /// End the current typing step (the next edit starts a new one).
+    SealStep,
+    /// Undo one step.
+    Undo,
+    /// Redo one step.
+    Redo,
+    /// Live split preview: the first pages as SVG.
+    Preview {
+        #[serde(default = "default_preview_pages")]
+        max_pages: u32,
+    },
+    /// Export to PDF (asks where).
+    ExportPdf { preset: Preset },
+    /// Current values of Data Pill references.
+    ResolvePills { references: Vec<String> },
+    /// Check a LaTeX equation (and its `{{pill}}` placeholders).
+    CheckEquation { latex: String },
+    /// Fonts the typesetter has.
+    Fonts,
+    /// Pick a picture, import it into the document and return it.
+    InsertImage,
+    /// A picture already in the document.
+    Asset { name: String },
+    /// Open an `https:` or `mailto:` link in the system browser.
+    OpenLink { url: String },
+    /// Sheets and tables for the Calc navigator and the pill picker.
+    CalcOverview,
+    /// A window of cells.
+    CalcCells {
+        sheet: String,
+        top: i32,
+        left: i32,
+        rows: i32,
+        cols: i32,
+    },
+    /// Set one cell from what the user typed (`=` starts a formula).
+    CalcSetCell {
+        sheet: String,
+        row: i32,
+        col: i32,
+        input: String,
+    },
+    /// Add a sheet.
+    CalcAddSheet { name: String },
+    /// Show or hide a sheet in the navigator.
+    CalcSetSheetHidden { sheet: String, hidden: bool },
+    /// Blocks and charts that use a table.
+    CalcReferencedBy { table: String },
+    /// Draw a chart spec (Chart Creator live preview).
+    ChartRender { spec: ChartSpec },
+    /// Draw a chart stored in the document.
+    ChartSvg { id: String },
+    /// A chart spec built from calculation table columns.
+    ChartFromTable {
+        table: String,
+        kind: ChartKind,
+        #[serde(default)]
+        category_column: Option<String>,
+        series_columns: Vec<SeriesColumn>,
+    },
+    /// Store a chart (new when `id` is absent); returns its ID for a Chart
+    /// block. With a binding the chart stays live.
+    ChartSave {
+        #[serde(default)]
+        id: Option<String>,
+        spec: ChartSpec,
+        #[serde(default)]
+        binding: Option<ChartBinding>,
+    },
+    /// Sources, pipelines and Trust Gate state.
+    DataState,
+    /// Pick a file and link it as a source (with a pipeline for it).
+    DataAddFile { format: FileFormat },
+    /// Add pasted text as a source (kept for this session only until it is
+    /// sent to a Calc table).
+    DataPaste { name: String, text: String },
+    /// Remove a source and the pipelines reading it.
+    DataRemoveSource { source: String },
+    /// Replace a pipeline's Applied Steps.
+    DataSetSteps {
+        pipeline: String,
+        steps: Vec<PipelineStep>,
+    },
+    /// One page of a pipeline's output.
+    DataPreview {
+        pipeline: String,
+        #[serde(default)]
+        offset: u64,
+        #[serde(default = "default_preview_rows")]
+        limit: u32,
+    },
+    /// Copy a pipeline's output into a calculation table.
+    DataSendToCalc { pipeline: String, table: String },
+    /// Approve one linked file for this session.
+    TrustApprove { source: String },
+    /// Approve every linked file for this session.
+    TrustApproveAll,
+    /// Re-run every pipeline that feeds a table (refused while any linked
+    /// file waits for approval).
+    RefreshAll,
+    /// Strength of a candidate passphrase.
+    PassphraseStrength { passphrase: String },
+    /// A generated 8-word passphrase.
+    GeneratePassphrase,
+    /// Protect the document from the next save on.
+    Protect {
+        passphrase: String,
+        /// Also create a keyfile (asks where to save it).
+        #[serde(default)]
+        keyfile: bool,
+    },
+    /// Remove protection from the next save on.
+    Unprotect,
+    /// Security posture for the rail's shield.
+    Security,
+}
+
+fn default_preview_pages() -> u32 {
+    3
+}
+
+fn default_preview_rows() -> u32 {
+    50
+}
+
+/// Export presets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Preset {
+    /// 300 DPI, JPEG quality 85.
+    Print,
+    /// 150 DPI, JPEG quality 78.
+    Digital,
+}
+
+/// Linked file formats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileFormat {
+    Csv,
+    Parquet,
+    Excel,
+}
+
+/// A series column for [`Request::ChartFromTable`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeriesColumn {
+    pub column: String,
+    #[serde(default)]
+    pub right_axis: bool,
+}
+
+/// Rust → UI.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Response {
+    /// Nothing to return.
+    Ok,
+    /// The user closed a dialog.
+    Cancelled,
+    /// A failure, in words for the user.
+    Error {
+        message: String,
+    },
+    AppInfo {
+        name: String,
+        version: String,
+        build_phase: u8,
+    },
+    State(DocState),
+    Document {
+        document: Document,
+        state: DocState,
+    },
+    /// A protected file needs its passphrase (and maybe a keyfile).
+    NeedsUnlock {
+        file_name: String,
+    },
+    Saved {
+        file_name: String,
+        state: DocState,
+    },
+    Edited(DocState),
+    Preview {
+        pages: Vec<String>,
+        page_count: usize,
+        warnings: Vec<String>,
+    },
+    /// PDF export refused until these are fixed.
+    ExportBlocked {
+        problems: Vec<String>,
+    },
+    Exported {
+        file_name: String,
+        pages: usize,
+        warnings: Vec<String>,
+    },
+    Pills {
+        values: Vec<Option<String>>,
+    },
+    Equation {
+        ok: bool,
+        message: Option<String>,
+    },
+    Fonts {
+        families: Vec<String>,
+    },
+    Image(ImageView),
+    CalcOverview {
+        sheets: Vec<SheetView>,
+        tables: Vec<TableView>,
+    },
+    CalcCells {
+        sheet: String,
+        top: i32,
+        left: i32,
+        cells: Vec<Vec<CellView>>,
+    },
+    ReferencedBy {
+        uses: Vec<String>,
+    },
+    Chart {
+        svg: String,
+        points: usize,
+    },
+    ChartSpec {
+        spec: ChartSpec,
+        points: usize,
+    },
+    ChartSaved {
+        id: String,
+    },
+    Data(DataView),
+    Rows(RowsView),
+    /// Send to Calc refused by the row guardrail.
+    TooManyRows {
+        rows: u64,
+        limit: u64,
+    },
+    SentToCalc {
+        table: String,
+        rows: u64,
+    },
+    Strength {
+        bits: u32,
+        acceptable: bool,
+        feedback: Vec<String>,
+    },
+    Passphrase {
+        passphrase: String,
+    },
+    Security(SecurityView),
+}
+
+impl Response {
+    /// An error answer.
+    pub fn error(message: impl Into<String>) -> Self {
+        Self::Error {
+            message: message.into(),
+        }
+    }
+}
+
+/// Document chrome state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DocState {
+    pub title: String,
+    /// File name only; `None` until first saved.
+    pub file_name: Option<String>,
+    pub dirty: bool,
+    pub protected: bool,
+    pub keyfile: bool,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub undo_label: Option<String>,
+    pub redo_label: Option<String>,
+    /// Linked files waiting for the Trust Banner.
+    pub trust_pending: Vec<LinkedFileView>,
+    /// Pills, tables, charts, images, cross-references and Master Pages
+    /// that do not resolve (export is blocked while any remain).
+    pub broken: Vec<String>,
+    /// Master Pages from the theme, as key and label.
+    pub master_pages: Vec<(String, String)>,
+    /// A protected file is waiting for its passphrase.
+    pub locked_file: Option<String>,
+}
+
+/// A linked file for the Trust Banner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LinkedFileView {
+    pub source: String,
+    pub display_name: String,
+    pub file_name: String,
+    pub approved: bool,
+}
+
+/// A picture.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ImageView {
+    pub asset: String,
+    pub mime: String,
+    pub data_base64: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A sheet in the navigator.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SheetView {
+    pub name: String,
+    pub hidden: bool,
+}
+
+/// A calculation table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TableView {
+    pub name: String,
+    pub sheet: String,
+    pub header_row: i32,
+    pub left_col: i32,
+    pub columns: Vec<String>,
+    pub rows: i32,
+    /// Pipeline that fills it, if any.
+    pub source: Option<String>,
+}
+
+/// One cell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CellView {
+    /// Formatted value.
+    pub text: String,
+    /// Source formula, if any.
+    pub formula: Option<String>,
+    /// `number`, `text`, `bool`, `error` or `empty`.
+    pub kind: &'static str,
+}
+
+/// Sources and pipelines.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DataView {
+    pub sources: Vec<SourceView>,
+    pub pipelines: Vec<PipelineView>,
+    pub trust_pending: Vec<LinkedFileView>,
+}
+
+/// A data source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SourceView {
+    pub id: String,
+    pub display_name: String,
+    /// `csv`, `parquet`, `excel`, `clipboard` or `snapshot`.
+    pub kind: &'static str,
+    /// File name of a linked file.
+    pub file_name: Option<String>,
+    /// Whether it may be read now.
+    pub readable: bool,
+}
+
+/// A pipeline.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PipelineView {
+    pub id: String,
+    pub input: String,
+    pub steps: Vec<PipelineStep>,
+    /// Calc tables it fills.
+    pub tables: Vec<String>,
+}
+
+/// A page of rows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RowsView {
+    pub columns: Vec<String>,
+    pub types: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+    pub offset: u64,
+    pub total: u64,
+}
+
+/// The shield popover.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SecurityView {
+    pub protected: bool,
+    pub keyfile: bool,
+    pub crash_dumps_blocked: bool,
+    pub memory_locked: bool,
+    pub data_worker_sandboxed: Option<bool>,
+    pub trust_pending: usize,
+}

@@ -13,6 +13,7 @@ use docugrid_typeset::world::{Cancel, SandboxWorld, is_served_path};
 use docugrid_typeset::{
     CompileError, Conformance, DocumentOptions, ExportPreset, Input, NoData, PdfDate,
     RenderOptions, Theme, TypesetError, compile, extract_tagged_text, render_document,
+    render_preview,
 };
 use serde_json::json;
 use support::report::{assets, charts, fixture, report};
@@ -382,4 +383,32 @@ fn compile_time_limit_is_enforced() {
     };
     let err = render_document(input, &options(Duration::from_millis(1))).expect_err("too slow");
     assert!(matches!(err, TypesetError::Timeout(_)), "{err:?}");
+}
+
+#[test]
+fn split_preview_renders_self_contained_svg_pages() {
+    let document = body(json!([
+        {"id": "h1", "content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "Liquidity / তারল্য"}]}},
+        {"id": "p1", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Preview text."}]}},
+        {"id": "b1", "content": {"type": "page_break"}},
+        {"id": "p2", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Page two."}]}}
+    ]));
+    let theme = Theme::default();
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &ChartSet::default(),
+        assets: &AssetStore::new(),
+        preset: ExportPreset::Digital,
+    };
+    let out = render_preview(input, Duration::from_secs(300), 1).expect("preview");
+    assert_eq!(out.page_count, 2);
+    assert_eq!(out.pages.len(), 1, "only the requested pages are drawn");
+    let svg = &out.pages[0];
+    assert!(svg.starts_with("<svg"));
+    for banned in ["<script", "<foreignObject", "http://", "https://"] {
+        let allowed_ns = svg.replace("http://www.w3.org/", "");
+        assert!(!allowed_ns.contains(banned), "preview SVG holds {banned}");
+    }
 }

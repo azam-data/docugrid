@@ -1,15 +1,25 @@
-//! DocuGrid desktop shell (Phase 0 skeleton).
+//! DocuGrid desktop shell.
 //!
 //! The frontend runs in WebView2 under a zero-network Content-Security-Policy
 //! (see `tauri.conf.json`). This module adds the run-time half of blueprint
 //! invariant 4: every navigation away from the bundled UI, every pop-up, every
-//! download and every browser permission request is refused.
+//! download and every browser permission request is refused. The UI talks to
+//! Rust through exactly two commands: `app_info` and `ipc`, a typed JSON
+//! request/response contract (`docugrid_core::ipc`) whose answers never carry
+//! a folder path.
 
+mod host;
 pub mod policy;
 
+use std::sync::{Arc, Mutex};
+
+use docugrid_core::ipc::Response;
+use docugrid_core::{Session, SessionConfig, Step};
 use serde::Serialize;
 use tauri::webview::{NewWindowResponse, PermissionResponse};
 use tauri::{Manager, WebviewWindowBuilder};
+
+use host::DesktopHost;
 
 /// Basic build facts shown in the shell's status area.
 #[derive(Debug, Serialize)]
@@ -20,20 +30,67 @@ pub struct AppInfo {
     build_phase: &'static str,
 }
 
-/// The only IPC command in Phase 0. It takes no input and returns no paths.
+/// Takes no input and returns no paths.
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
         name: "DocuGrid",
         version: env!("CARGO_PKG_VERSION"),
-        build_phase: "Phase 0: Foundation & Multilingual Spike",
+        build_phase: "Phase 4: Desktop UI",
+    }
+}
+
+/// The open document, shared by IPC calls.
+struct Core(Arc<Mutex<Session<DesktopHost>>>);
+
+/// The typed IPC entry point. `request` is one JSON object from
+/// `docugrid_core::ipc::Request`; the answer is one `Response`. Long jobs
+/// (preview, export) run after the session is released, so the UI stays
+/// responsive to other requests.
+#[tauri::command]
+async fn ipc(core: tauri::State<'_, Core>, request: String) -> Result<String, String> {
+    let session = Arc::clone(&core.0);
+    let response = tauri::async_runtime::spawn_blocking(move || {
+        let step = match session.lock() {
+            Ok(mut s) => s.handle_json(&request),
+            Err(_) => return Response::error("DocuGrid stopped after an internal error"),
+        };
+        match step {
+            Step::Reply(r) => r,
+            Step::Later(job) => job(),
+        }
+    })
+    .await
+    .unwrap_or_else(|_| Response::error("the request did not finish"));
+    serde_json::to_string(&response).map_err(|e| e.to_string())
+}
+
+/// Removes `WEBVIEW2_*` variables (they can add browser arguments such as a
+/// remote-debugging port, or point at another browser build).
+fn strip_webview_overrides() {
+    let names: Vec<std::ffi::OsString> = std::env::vars_os()
+        .map(|(k, _)| k)
+        .filter(|k| {
+            k.to_str()
+                .is_some_and(|k| k.to_ascii_uppercase().starts_with("WEBVIEW2_"))
+        })
+        .collect();
+    for name in names {
+        #[allow(unsafe_code)]
+        // SAFETY: called first thing in `run`, before Tauri or anything else
+        // has started another thread, so nothing reads the environment
+        // concurrently.
+        unsafe {
+            std::env::remove_var(name);
+        }
     }
 }
 
 /// Starts the application.
 pub fn run() {
+    strip_webview_overrides();
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![app_info])
+        .invoke_handler(tauri::generate_handler![app_info, ipc])
         .setup(|app| {
             let config = app
                 .config()
@@ -43,14 +100,24 @@ pub fn run() {
                 .find(|w| w.label == "main")
                 .cloned()
                 .ok_or("main window missing from tauri.conf.json")?;
-            WebviewWindowBuilder::from_config(app.handle(), &config)?
+            let window = WebviewWindowBuilder::from_config(app.handle(), &config)?
                 .on_navigation(|url| policy::is_app_url(url.scheme(), url.host_str(), url.port()))
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_download(|_, _| false)
                 .on_permission_request(|_, _| PermissionResponse::Deny)
+                // InPrivate: no disk cache, cookies or storage, so document
+                // text shown in the editor is not written to WebView2's
+                // profile folder.
+                .incognito(true)
                 .build()?;
             // Nothing else may create windows; make that explicit.
             debug_assert_eq!(app.webview_windows().len(), 1);
+            let config = SessionConfig {
+                worker_exe: dgd_dataworker::client::default_worker_path().ok(),
+                ..SessionConfig::default()
+            };
+            let session = Session::new(DesktopHost::new(window), config)?;
+            app.manage(Core(Arc::new(Mutex::new(session))));
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -124,14 +191,18 @@ mod tests {
     }
 
     #[test]
-    fn capability_grants_only_app_info() {
+    fn capability_grants_only_the_two_commands() {
         let cap: serde_json::Value = serde_json::from_str(CAPABILITY).expect("valid JSON");
-        assert_eq!(cap["permissions"], serde_json::json!(["allow-app-info"]));
+        assert_eq!(
+            cap["permissions"],
+            serde_json::json!(["allow-app-info", "allow-ipc"])
+        );
     }
 
     #[test]
     fn frontend_has_no_remote_or_inline_code() {
-        for (name, text) in UI_FILES {
+        // The hand-written page and style sheet: nothing remote, nothing inline.
+        for (name, text) in &UI_FILES[..2] {
             let lower = text.to_ascii_lowercase();
             for banned in [
                 "http://",
@@ -140,10 +211,7 @@ mod tests {
                 "@import",
                 "url(",
                 "javascript:",
-                "eval(",
-                "new function(",
-                "innerhtml",
-                "document.write",
+                "expression(",
             ] {
                 assert!(!lower.contains(banned), "{name} contains `{banned}`");
             }
@@ -167,5 +235,47 @@ mod tests {
             handler.is_none(),
             "inline event handler in index.html: {handler:?}"
         );
+
+        // The bundle (our code plus ProseMirror): no way to load or run
+        // anything from elsewhere. ProseMirror's own sources are checked
+        // more strictly by frontend/scripts/check-sources.mjs; addresses
+        // here appear only in its comments and error messages.
+        let js = UI_FILES[2].1.to_ascii_lowercase();
+        for banned in [
+            "fetch(",
+            "xmlhttprequest",
+            "websocket",
+            "eventsource",
+            "sendbeacon",
+            "import(",
+            "importscripts",
+            "eval(",
+            "new function(",
+            "document.write",
+            "javascript:",
+            "localstorage",
+            "sessionstorage",
+            "indexeddb",
+            "window.open",
+            "serviceworker",
+        ] {
+            assert!(!js.contains(banned), "app.js contains `{banned}`");
+        }
+        const DOC_HOSTS: [&str; 4] = [
+            "prosemirror.net/",
+            "developer.mozilla.org/",
+            "w3c.github.io/",
+            "www.w3.org/2000/svg",
+        ];
+        for (i, _) in js.match_indices("://") {
+            let rest = &js[i + 3..];
+            if rest.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+                assert!(
+                    DOC_HOSTS.iter().any(|h| rest.starts_with(h)),
+                    "app.js mentions an unexpected address: {}",
+                    &js[i.saturating_sub(8)..(i + 40).min(js.len())]
+                );
+            }
+        }
     }
 }

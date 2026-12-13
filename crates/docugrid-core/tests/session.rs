@@ -1,0 +1,453 @@
+//! The application core through its JSON contract, as the UI uses it.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use dgd_vault::crypto::KdfParams;
+use docugrid_core::{FileKind, Host, Session, SessionConfig};
+use serde_json::{Value, json};
+
+/// Scripted dialogs.
+#[derive(Debug, Default)]
+struct FakeHost {
+    open: VecDeque<PathBuf>,
+    save: VecDeque<PathBuf>,
+    links: Vec<String>,
+    asked: Vec<FileKind>,
+}
+
+impl Host for FakeHost {
+    fn pick_open(&mut self, kind: FileKind) -> Option<PathBuf> {
+        self.asked.push(kind);
+        self.open.pop_front()
+    }
+    fn pick_save(&mut self, kind: FileKind, _suggested: &str) -> Option<PathBuf> {
+        self.asked.push(kind);
+        self.save.pop_front()
+    }
+    fn open_link(&mut self, url: &str) -> Result<(), String> {
+        self.links.push(url.to_owned());
+        Ok(())
+    }
+}
+
+fn worker_exe() -> Option<PathBuf> {
+    // tests run from target/<profile>/deps
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.parent()?;
+    let name = if cfg!(windows) {
+        "docugrid-dataworker.exe"
+    } else {
+        "docugrid-dataworker"
+    };
+    let p = dir.join(name);
+    p.exists().then_some(p)
+}
+
+fn session() -> Session<FakeHost> {
+    let config = SessionConfig {
+        worker_exe: worker_exe(),
+        preview_timeout: Duration::from_secs(120),
+        export_timeout: Duration::from_secs(300),
+        kdf: KdfParams {
+            m_cost_kib: 64 * 1024,
+            t_cost: 3,
+            p_cost: 1,
+        },
+        app_version: "test".into(),
+        crash_guard: false,
+    };
+    Session::new(FakeHost::default(), config).unwrap()
+}
+
+fn call(s: &mut Session<FakeHost>, req: &Value) -> Value {
+    let out = s.call(&req.to_string());
+    serde_json::from_str(&out).unwrap()
+}
+
+fn kind(v: &Value) -> &str {
+    v["kind"].as_str().unwrap_or("")
+}
+
+/// No answer may carry a folder path.
+fn assert_no_path(v: &Value, dir: &Path) {
+    let text = v.to_string();
+    let d = dir.to_string_lossy();
+    assert!(!text.contains(d.as_ref()), "answer leaks a path: {text}");
+    let escaped = d.replace('\\', "\\\\");
+    assert!(!text.contains(&escaped), "answer leaks a path: {text}");
+}
+
+fn first_section(s: &mut Session<FakeHost>) -> String {
+    let d = call(s, &json!({"cmd":"document"}));
+    d["document"]["sections"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn paragraph(id: &str, inlines: Value) -> Value {
+    json!({"id": id, "content": {"type":"paragraph","inlines": inlines}})
+}
+
+fn insert(s: &mut Session<FakeHost>, section: &str, index: usize, block: Value) -> Value {
+    call(
+        s,
+        &json!({"cmd":"edit","label":"Insert","commands":[
+            {"op":"insert_block","section":section,"index":index,"block":block}
+        ]}),
+    )
+}
+
+#[test]
+fn unknown_commands_and_fields_are_refused() {
+    let mut s = session();
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"format_disk"}))), "error");
+    assert_eq!(
+        kind(&call(&mut s, &json!({"cmd":"undo","extra":true}))),
+        "error"
+    );
+    assert_eq!(
+        kind(&serde_json::from_str::<Value>(&s.call("not json")).unwrap()),
+        "error"
+    );
+    let info = call(&mut s, &json!({"cmd":"app_info"}));
+    assert_eq!(info["build_phase"], 4);
+}
+
+#[test]
+fn edit_undo_redo_save_and_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let r = insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000001",
+            json!([{"type":"text","text":"Hello"}]),
+        ),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+    assert_eq!(r["dirty"], true);
+    assert_eq!(r["can_undo"], true);
+
+    let u = call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(
+        u["document"]["sections"][0]["blocks"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let r = call(&mut s, &json!({"cmd":"redo"}));
+    assert_eq!(
+        r["document"]["sections"][0]["blocks"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // A bad edit is refused and changes nothing.
+    let bad = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"x","commands":[{"op":"remove_block","block":"b00000000000000000000dead"}]}),
+    );
+    assert_eq!(kind(&bad), "error");
+
+    let file = dir.path().join("Quarterly report.dgd");
+    s.host_mut().save.push_back(file.clone());
+    let saved = call(&mut s, &json!({"cmd":"save"}));
+    assert_eq!(kind(&saved), "saved", "{saved}");
+    assert_eq!(saved["file_name"], "Quarterly report.dgd");
+    assert_no_path(&saved, dir.path());
+    assert!(file.exists());
+
+    let mut t = session();
+    t.host_mut().open.push_back(file);
+    let opened = call(&mut t, &json!({"cmd":"open_document"}));
+    assert_eq!(kind(&opened), "document", "{opened}");
+    assert_no_path(&opened, dir.path());
+    let text = &opened["document"]["sections"][0]["blocks"][0]["content"]["inlines"][0]["text"];
+    assert_eq!(text, "Hello");
+    assert_eq!(opened["state"]["dirty"], false);
+    assert_eq!(opened["state"]["file_name"], "Quarterly report.dgd");
+}
+
+#[test]
+fn cancelled_dialogs_change_nothing() {
+    let mut s = session();
+    assert_eq!(
+        kind(&call(&mut s, &json!({"cmd":"open_document"}))),
+        "cancelled"
+    );
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "cancelled");
+    assert_eq!(
+        kind(&call(&mut s, &json!({"cmd":"insert_image"}))),
+        "cancelled"
+    );
+}
+
+#[test]
+fn protected_documents_need_their_passphrase() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session();
+    let weak = call(&mut s, &json!({"cmd":"protect","passphrase":"password1"}));
+    assert_eq!(kind(&weak), "error");
+    let strength = call(
+        &mut s,
+        &json!({"cmd":"passphrase_strength","passphrase":"password1"}),
+    );
+    assert_eq!(strength["acceptable"], false);
+    let generated = call(&mut s, &json!({"cmd":"generate_passphrase"}));
+    let pass = generated["passphrase"].as_str().unwrap().to_owned();
+    assert_eq!(pass.split('-').count(), 8);
+
+    let p = call(&mut s, &json!({"cmd":"protect","passphrase":pass}));
+    assert_eq!(p["protected"], true, "{p}");
+    let file = dir.path().join("secret.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let bytes = std::fs::read(&file).unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("Untitled report"));
+
+    let mut t = session();
+    t.host_mut().open.push_back(file);
+    let r = call(&mut t, &json!({"cmd":"open_document"}));
+    assert_eq!(kind(&r), "needs_unlock");
+    assert_eq!(r["file_name"], "secret.dgd");
+    let wrong = call(
+        &mut t,
+        &json!({"cmd":"unlock","passphrase":"wrong words here"}),
+    );
+    assert_eq!(kind(&wrong), "error");
+    let ok = call(&mut t, &json!({"cmd":"unlock","passphrase":pass}));
+    assert_eq!(kind(&ok), "document", "{ok}");
+    assert_eq!(ok["state"]["protected"], true);
+    assert_no_path(&ok, dir.path());
+}
+
+#[test]
+fn only_safe_links_open() {
+    let mut s = session();
+    for bad in [
+        "javascript:alert(1)",
+        "file:///C:/Windows/System32/calc.exe",
+        "http://example.com",
+        "https://user:pw@example.com",
+        "\\\\server\\share",
+    ] {
+        let r = call(&mut s, &json!({"cmd":"open_link","url":bad}));
+        assert_eq!(kind(&r), "error", "{bad}");
+    }
+    let r = call(
+        &mut s,
+        &json!({"cmd":"open_link","url":"https://example.com/a"}),
+    );
+    assert_eq!(kind(&r), "ok");
+    assert_eq!(s.host_mut().links, vec!["https://example.com/a".to_owned()]);
+}
+
+#[test]
+fn calc_cells_pills_and_live_charts() {
+    let mut s = session();
+    call(&mut s, &json!({"cmd":"calc_add_sheet","name":"Data"}));
+    for (r, a, b) in [(1, "Quarter", "Profit"), (2, "Q1", "10"), (3, "Q2", "20")] {
+        call(
+            &mut s,
+            &json!({"cmd":"calc_set_cell","sheet":"Data","row":r,"col":1,"input":a}),
+        );
+        call(
+            &mut s,
+            &json!({"cmd":"calc_set_cell","sheet":"Data","row":r,"col":2,"input":b}),
+        );
+    }
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cell","sheet":"Data","row":4,"col":2,"input":"=SUM(B2:B3)"}),
+    );
+    let cells = call(
+        &mut s,
+        &json!({"cmd":"calc_cells","sheet":"Data","top":4,"left":2,"rows":1,"cols":1}),
+    );
+    assert_eq!(cells["cells"][0][0]["text"], "30");
+    assert_eq!(cells["cells"][0][0]["formula"], "=SUM(B2:B3)");
+
+    // Text that starts with ' stays text.
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cell","sheet":"Data","row":5,"col":1,"input":"'=1+1"}),
+    );
+    let c = call(
+        &mut s,
+        &json!({"cmd":"calc_cells","sheet":"Data","top":5,"left":1,"rows":1,"cols":1}),
+    );
+    assert_eq!(c["cells"][0][0]["kind"], "text");
+
+    let pills = call(
+        &mut s,
+        &json!({"cmd":"resolve_pills","references":["Data!B4","Data!B2:B3","Nope!A1"]}),
+    );
+    assert_eq!(pills["values"], json!(["30", null, null]));
+
+    // Broken pill blocks export but not preview.
+    let sec = first_section(&mut s);
+    insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000002",
+            json!([{"type":"text","text":"Profit was "},{"type":"data_pill","reference":"Missing!Z9"}]),
+        ),
+    );
+    let state = call(&mut s, &json!({"cmd":"state"}));
+    assert!(state["broken"].to_string().contains("Missing!Z9"));
+    let blocked = call(&mut s, &json!({"cmd":"export_pdf","preset":"digital"}));
+    assert_eq!(kind(&blocked), "export_blocked", "{blocked}");
+    let preview = call(&mut s, &json!({"cmd":"preview","max_pages":1}));
+    assert_eq!(kind(&preview), "preview", "{preview}");
+    assert!(preview["pages"][0].as_str().unwrap().starts_with("<svg"));
+}
+
+#[test]
+fn data_paste_send_to_calc_and_chart() {
+    if worker_exe().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = session();
+    let text = "Branch,Deposits\nDhaka,120\nChattogram,80\nSylhet,=cmd|' /c calc'!A0\n";
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_paste","name":"Branches","text":text}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+    let pipeline = r["pipelines"][0]["id"].as_str().unwrap().to_owned();
+    let rows = call(&mut s, &json!({"cmd":"data_preview","pipeline":pipeline}));
+    assert_eq!(kind(&rows), "rows", "{rows}");
+    assert_eq!(rows["total"], 3);
+
+    // Applied Steps: keep two rows.
+    let steps = json!([{"op":"limit","count":2}]);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_set_steps","pipeline":pipeline,"steps":steps}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+    let sent = call(
+        &mut s,
+        &json!({"cmd":"data_send_to_calc","pipeline":pipeline,"table":"Branches"}),
+    );
+    assert_eq!(kind(&sent), "sent_to_calc", "{sent}");
+    assert_eq!(sent["rows"], 2);
+
+    let overview = call(&mut s, &json!({"cmd":"calc_overview"}));
+    let t = &overview["tables"][0];
+    assert_eq!(t["name"], "Branches");
+    assert_eq!(t["source"], pipeline.as_str());
+
+    let spec = call(
+        &mut s,
+        &json!({"cmd":"chart_from_table","table":"Branches","kind":"bar","category_column":"Branch",
+                "series_columns":[{"column":"Deposits"}]}),
+    );
+    assert_eq!(kind(&spec), "chart_spec", "{spec}");
+    assert_eq!(spec["spec"]["categories"], json!(["Dhaka", "Chattogram"]));
+    let saved = call(
+        &mut s,
+        &json!({"cmd":"chart_save","spec":spec["spec"],
+                "binding":{"table":"Branches","category_column":"Branch","series_columns":["Deposits"]}}),
+    );
+    let id = saved["id"].as_str().unwrap().to_owned();
+    let svg = call(&mut s, &json!({"cmd":"chart_svg","id":id}));
+    assert!(svg["svg"].as_str().unwrap().starts_with("<svg"));
+    let uses = call(
+        &mut s,
+        &json!({"cmd":"calc_referenced_by","table":"Branches"}),
+    );
+    assert!(uses["uses"].to_string().contains(&id));
+
+    // Edit the table in Calc: the bound chart follows.
+    let sheet = t["sheet"].as_str().unwrap().to_owned();
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cell","sheet":sheet,"row":2,"col":2,"input":"500"}),
+    );
+    let svg2 = call(&mut s, &json!({"cmd":"chart_svg","id":id}));
+    assert_ne!(svg["svg"], svg2["svg"]);
+}
+
+#[test]
+fn linked_files_wait_for_the_trust_banner() {
+    if worker_exe().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let csv = dir.path().join("deposits.csv");
+    std::fs::write(&csv, "Branch,Deposits\nDhaka,120\n").unwrap();
+    let mut s = session();
+    s.host_mut().open.push_back(csv);
+    let r = call(&mut s, &json!({"cmd":"data_add_file","format":"csv"}));
+    assert_eq!(kind(&r), "data", "{r}");
+    assert_no_path(&r, dir.path());
+    assert_eq!(r["sources"][0]["file_name"], "deposits.csv");
+    assert_eq!(r["sources"][0]["readable"], true);
+    let pipeline = r["pipelines"][0]["id"].as_str().unwrap().to_owned();
+    let sent = call(
+        &mut s,
+        &json!({"cmd":"data_send_to_calc","pipeline":pipeline,"table":"Deposits"}),
+    );
+    assert_eq!(kind(&sent), "sent_to_calc", "{sent}");
+
+    let file = dir.path().join("linked.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+
+    // Reopened: the link is pending until approved.
+    let mut t = session();
+    t.host_mut().open.push_back(file);
+    let opened = call(&mut t, &json!({"cmd":"open_document"}));
+    assert_no_path(&opened, dir.path());
+    let pending = &opened["state"]["trust_pending"];
+    assert_eq!(pending[0]["file_name"], "deposits.csv");
+    let refresh = call(&mut t, &json!({"cmd":"refresh_all"}));
+    assert_eq!(kind(&refresh), "error");
+    assert!(
+        refresh["message"]
+            .as_str()
+            .unwrap()
+            .contains("Trust Banner")
+    );
+    let preview = call(&mut t, &json!({"cmd":"data_preview","pipeline":pipeline}));
+    assert_eq!(kind(&preview), "error");
+    assert_no_path(&preview, dir.path());
+
+    let source = pending[0]["source"].as_str().unwrap().to_owned();
+    let ok = call(&mut t, &json!({"cmd":"trust_approve","source":source}));
+    assert_eq!(ok["trust_pending"], json!([]));
+    let refresh = call(&mut t, &json!({"cmd":"refresh_all"}));
+    assert_eq!(kind(&refresh), "state", "{refresh}");
+}
+
+#[test]
+fn errors_never_show_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session();
+    let missing = dir.path().join("nope").join("missing.dgd");
+    s.host_mut().open.push_back(missing);
+    let r = call(&mut s, &json!({"cmd":"open_document"}));
+    assert_eq!(kind(&r), "error");
+    assert_no_path(&r, dir.path());
+}
+
+#[test]
+fn session_can_be_shared_across_threads() {
+    fn assert_send<T: Send>() {}
+    assert_send::<Session<FakeHost>>();
+}

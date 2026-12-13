@@ -14,68 +14,494 @@
         <div class="brand-mark" aria-hidden="true">DG</div>
         <strong class="brand-name">DocuGrid</strong>
         <span class="crumb-sep" aria-hidden="true">/</span>
-        <span class="doc-title">Untitled.dgd</span>
-        <span class="badge-lock" title="Document encryption arrives in Phase 1">
+        <span id="doc-file-name" class="doc-title">Not saved yet</span>
+        <button id="btn-lock-badge" class="badge-lock" type="button" title="File protection">
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
-          Unprotected
-        </span>
+          <span id="lock-label">Not protected</span>
+        </button>
       </div>
       <div class="topbar-group">
-        <button class="btn-subtle" type="button" disabled>Undo</button>
-        <button class="btn-subtle" type="button" disabled>Redo</button>
+        <button id="btn-new" class="btn-subtle" type="button" title="New report (Ctrl+N)">New</button>
+        <button id="btn-open" class="btn-subtle" type="button" title="Open a .dgd report (Ctrl+O)">Open</button>
+        <button id="btn-save" class="btn-subtle" type="button" title="Save (Ctrl+S)">Save</button>
+        <button id="btn-save-as" class="btn-subtle" type="button" title="Save under a new name (Ctrl+Shift+S)">Save As</button>
         <div class="divider-v" aria-hidden="true"></div>
-        <button class="btn-subtle" type="button" disabled>Refresh All Data</button>
+        <button id="btn-undo" class="btn-subtle" type="button" disabled>Undo</button>
+        <button id="btn-redo" class="btn-subtle" type="button" disabled>Redo</button>
+        <div class="divider-v" aria-hidden="true"></div>
+        <button id="btn-refresh-data" class="btn-subtle" type="button">Refresh All Data</button>
+        <span id="broken-count" class="broken-count hidden"></span>
       </div>
       <div class="topbar-group">
-        <button id="theme-toggle" class="btn-subtle" type="button" title="Switch Light / Dark chrome (the paper stays white)">Dark Chrome</button>
-        <button class="btn-primary" type="button" disabled>Quick Export PDF</button>
+        <button id="btn-theme" class="btn-subtle" type="button" title="Switch light or dark chrome (the paper stays white)">Theme</button>
+        <button id="btn-quick-export" class="btn-primary" type="button">Quick Export PDF</button>
       </div>
     </header>
+
+    <div id="trust-banner" class="trust-banner hidden" role="alert">
+      <div id="trust-banner-text">This report reads files from your computer. Nothing is read until you allow them.</div>
+      <button id="btn-trust-review" class="btn-trust" type="button">Review linked files</button>
+    </div>
 
     <div class="app-body">
       <nav class="activity-rail" aria-label="Workspaces">
         <div class="rail-group">
-          <button class="rail-btn active" type="button" data-mode="document" data-tooltip="1. Document (Write &amp; Layout)" aria-label="Document">
+          <button id="rail-document" class="rail-btn active" type="button" data-tooltip="Document" aria-label="Document" aria-pressed="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           </button>
-          <button class="rail-btn" type="button" data-mode="calc" data-tooltip="2. Tables &amp; Calc (Compute)" aria-label="Tables and Calc">
+          <button id="rail-calc" class="rail-btn" type="button" data-tooltip="Tables &amp; Calc" aria-label="Tables and Calc" aria-pressed="false">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
           </button>
-          <button class="rail-btn" type="button" data-mode="data" data-tooltip="3. Data Panel (Ingest &amp; Transform)" aria-label="Data Panel">
+          <button id="rail-data" class="rail-btn" type="button" data-tooltip="Data Panel" aria-label="Data Panel" aria-pressed="false">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
           </button>
-          <button class="rail-btn" type="button" data-mode="publish" data-tooltip="4. Publish &amp; Sign-Back (Export &amp; Audit)" aria-label="Publish and Sign-Back">
+          <button id="rail-publish" class="rail-btn" type="button" data-tooltip="Publish" aria-label="Publish" aria-pressed="false">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
           </button>
+        </div>
+        <div class="rail-group">
+          <button id="btn-security" class="rail-btn" type="button" data-tooltip="Security" aria-label="Security">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </button>
+          <span id="app-version" class="rail-version"></span>
         </div>
       </nav>
 
       <main class="workspace-container">
-        <section class="workspace-view active" data-view="document">
-          <div class="desk">
-            <article class="paper">
-              <h1>Document</h1>
-              <p>The block editor, master pages and live Typst preview arrive in Phase 4.</p>
-              <p class="muted">This Phase 0 build is the secure shell: a zero-network content security policy, no navigation away from the app, no pop-ups, downloads or browser permissions.</p>
-            </article>
+        <!-- 1. Document -->
+        <section id="view-document" class="workspace-view active" aria-label="Document">
+          <div class="format-strip" role="toolbar" aria-label="Formatting">
+            <div class="fmt-group">
+              <button id="fmt-outline" class="fmt-btn" type="button" title="Outline and Master Pages">☰</button>
+              <div class="divider-v" aria-hidden="true"></div>
+              <select id="fmt-style" title="Block style" aria-label="Block style">
+                <option value="normal">Normal</option>
+                <option value="h1">Heading 1</option>
+                <option value="h2">Heading 2</option>
+                <option value="h3">Heading 3</option>
+                <option value="callout">Callout</option>
+                <option value="quote">Quote</option>
+              </select>
+              <select id="fmt-font" title="Font (installed and bundled fonts only)" aria-label="Font"><option value="">Theme font</option></select>
+              <select id="fmt-size" title="Font size" aria-label="Font size">
+                <option value="">Size</option>
+                <option value="18">9 pt</option>
+                <option value="20">10 pt</option>
+                <option value="22">11 pt</option>
+                <option value="24">12 pt</option>
+                <option value="28">14 pt</option>
+                <option value="36">18 pt</option>
+                <option value="44">22 pt</option>
+              </select>
+              <div class="divider-v" aria-hidden="true"></div>
+              <button id="fmt-bold" class="fmt-btn" type="button" title="Bold (Ctrl+B)" aria-label="Bold"><strong>B</strong></button>
+              <button id="fmt-italic" class="fmt-btn" type="button" title="Italic (Ctrl+I)" aria-label="Italic"><em>I</em></button>
+              <button id="fmt-underline" class="fmt-btn" type="button" title="Underline (Ctrl+U)" aria-label="Underline"><u>U</u></button>
+              <button id="fmt-strike" class="fmt-btn" type="button" title="Strikethrough" aria-label="Strikethrough"><s>S</s></button>
+              <button id="fmt-color" class="fmt-btn" type="button" title="Text colour (theme palette)" aria-label="Text colour">A▾</button>
+              <button id="fmt-highlight" class="fmt-btn" type="button" title="Highlight (theme palette)" aria-label="Highlight">▮▾</button>
+              <button id="fmt-link" class="fmt-btn" type="button" title="Link (Ctrl+K)" aria-label="Link">🔗</button>
+              <button id="fmt-clear" class="fmt-btn" type="button" title="Clear formatting" aria-label="Clear formatting">✕</button>
+              <div class="divider-v" aria-hidden="true"></div>
+              <button class="fmt-btn" type="button" data-align="start" title="Align to start" aria-label="Align to start">≡</button>
+              <button class="fmt-btn" type="button" data-align="center" title="Centre" aria-label="Centre">≣</button>
+              <button class="fmt-btn" type="button" data-align="justify" title="Justify" aria-label="Justify">☰</button>
+              <button class="fmt-btn" type="button" data-list="bullet" title="Bullet list" aria-label="Bullet list">•≡</button>
+              <button class="fmt-btn" type="button" data-list="ordered" title="Numbered list" aria-label="Numbered list">1.</button>
+              <button id="fmt-dir" class="fmt-btn" type="button" title="Text direction: automatic, left to right, or right to left">⇄ Auto</button>
+              <select id="fmt-lang" title="Language of this block (spelling and shaping)" aria-label="Language">
+                <option value="">Lang auto</option>
+                <option value="en">English</option>
+                <option value="bn">বাংলা</option>
+                <option value="ar">العربية</option>
+              </select>
+            </div>
+            <div class="fmt-group">
+              <button id="ins-value" class="fmt-btn insert-chip" type="button" title="Insert a live value from Calc (type = in text)">+ Value (=)</button>
+              <button id="ins-table" class="fmt-btn insert-chip" type="button">+ Table</button>
+              <button id="ins-chart" class="fmt-btn insert-chip" type="button">+ Chart</button>
+              <button id="ins-eq" class="fmt-btn insert-chip" type="button" title="Insert an equation (type $$ for an inline one)">+ Eq ($$)</button>
+              <button id="ins-image" class="fmt-btn insert-chip" type="button">+ Image</button>
+              <button id="ins-break" class="fmt-btn insert-chip" type="button" title="Page break (Ctrl+Enter)">+ Break</button>
+              <button id="ins-section" class="fmt-btn insert-chip" type="button">+ Section</button>
+              <div class="divider-v" aria-hidden="true"></div>
+              <button id="btn-split-preview" class="btn-subtle" type="button" title="Show the real pages beside the editor (Ctrl+P)">Split Typst Preview</button>
+            </div>
+          </div>
+          <div class="panes-row">
+            <aside id="doc-outline" class="side-panel outline-panel" aria-label="Outline">
+              <div class="panel-header"><span>Outline &amp; Master Pages</span></div>
+              <div id="section-list"></div>
+              <div class="panel-section">
+                <span class="panel-label">This section</span>
+                <label class="field-label" for="section-title">Section name</label>
+                <input id="section-title" type="text" placeholder="Shown in the outline">
+                <label class="field-label" for="select-master-page">Master Page</label>
+                <select id="select-master-page"></select>
+                <button id="btn-add-section" class="btn-subtle" type="button">+ New section after this one</button>
+              </div>
+            </aside>
+            <div class="editor-scroll">
+              <article id="paper-editor" class="paper-editor">
+                <input id="paper-title" class="doc-h1 title-input" type="text" aria-label="Report title" placeholder="Report title">
+                <div id="editor"></div>
+              </article>
+            </div>
+            <aside id="typst-pane" class="typst-pane hidden" aria-label="Page preview">
+              <div class="panel-header">
+                <span>Live Typst Preview (PDF/UA-1)</span>
+                <span id="preview-time" class="mono"></span>
+                <button id="preview-close" class="btn-subtle btn-xs" type="button" aria-label="Close preview">✕</button>
+              </div>
+              <div id="typst-preview-content" class="typst-scroll"></div>
+            </aside>
           </div>
         </section>
-        <section class="workspace-view" data-view="calc">
-          <div class="empty-state"><h2>Tables &amp; Calc</h2><p>IronCalc tables with structured column references arrive in Phase 2.</p></div>
+
+        <!-- 2. Tables & Calc -->
+        <section id="view-calc" class="workspace-view" aria-label="Tables and Calc">
+          <div class="panes-row">
+            <aside class="side-panel calc-nav">
+              <div class="panel-header"><span>Table Navigator</span></div>
+              <div class="panel-section">
+                <span class="panel-label">Shown sheets</span>
+                <div id="nav-shown-tables"></div>
+              </div>
+              <div class="panel-section">
+                <span class="panel-label">Hidden background sheets</span>
+                <div id="nav-hidden-tables"></div>
+              </div>
+            </aside>
+            <div class="calc-main">
+              <div class="formula-bar">
+                <div id="calc-cell-ref" class="cell-ref-box">A1</div>
+                <span class="mono">fx</span>
+                <input id="calc-formula-display" class="formula-input" type="text" aria-label="Cell value or formula" placeholder="Type a value, or = to start a formula, then Enter">
+                <button id="btn-chart-from-selection" class="btn-primary" type="button" title="Chart the selected table columns">Create Chart from Selection</button>
+              </div>
+              <div id="calc-grid-container" class="sheet-scroll"></div>
+            </div>
+            <aside class="side-panel right">
+              <div class="panel-header"><span>Referenced By (Impact)</span></div>
+              <div id="calc-impact-list" class="panel-section"></div>
+            </aside>
+          </div>
         </section>
-        <section class="workspace-view" data-view="data">
-          <div class="empty-state"><h2>Data Panel</h2><p>The sandboxed DuckDB data panel arrives in Phase 2.</p></div>
+
+        <!-- 3. Data Panel -->
+        <section id="view-data" class="workspace-view" aria-label="Data Panel">
+          <div class="data-status">
+            <span>● Sandboxed data worker · linked files are read only after you allow them</span>
+          </div>
+          <div class="panes-row">
+            <aside class="side-panel">
+              <div class="panel-header"><span>Sources</span></div>
+              <div class="panel-section source-buttons">
+                <button class="btn-subtle" type="button" data-add-source="csv">+ CSV</button>
+                <button class="btn-subtle" type="button" data-add-source="parquet">+ Parquet</button>
+                <button class="btn-subtle" type="button" data-add-source="excel">+ Excel</button>
+                <button id="btn-paste-data" class="btn-subtle" type="button">+ Paste</button>
+              </div>
+              <div id="data-source-list" class="panel-section"></div>
+            </aside>
+            <div class="calc-main">
+              <div class="data-toolbar">
+                <span id="duckdb-row-header" class="tabular"></span>
+                <span class="spacer"></span>
+                <button id="btn-chart-from-data" class="btn-subtle" type="button">Chart this data</button>
+                <button id="btn-send-to-calc" class="btn-primary" type="button">Send to Calc Table →</button>
+              </div>
+              <div id="duckdb-grid-container" class="sheet-scroll"></div>
+            </div>
+            <aside class="side-panel right">
+              <div class="panel-header"><span>Applied Steps</span></div>
+              <div id="applied-steps-list" class="panel-section"></div>
+              <div class="panel-section">
+                <select id="step-add" aria-label="Add a step">
+                  <option value="">+ Add a step…</option>
+                  <option value="filter">Filter rows</option>
+                  <option value="select">Keep columns</option>
+                  <option value="drop">Remove columns</option>
+                  <option value="rename">Rename a column</option>
+                  <option value="calculated_column">Add a calculated column</option>
+                  <option value="group">Group and summarise</option>
+                  <option value="sort">Sort</option>
+                  <option value="limit">Keep the first rows</option>
+                  <option value="distinct">Remove duplicate rows</option>
+                </select>
+                <div id="step-form" class="step-form hidden">
+                  <div id="step-form-title" class="panel-label"></div>
+                  <div id="step-form-fields" class="step-form-fields"></div>
+                  <div class="modal-footer">
+                    <button id="step-form-cancel" class="btn-subtle" type="button">Cancel</button>
+                    <button id="step-form-add" class="btn-primary" type="button">Add step</button>
+                  </div>
+                </div>
+              </div>
+            </aside>
+          </div>
         </section>
-        <section class="workspace-view" data-view="publish">
-          <div class="empty-state"><h2>Publish &amp; Sign-Back</h2><p>Tagged PDF export is proven in the Phase 0 typesetting spike; the Publish workspace arrives in Phase 4.</p></div>
+
+        <!-- 4. Publish -->
+        <section id="view-publish" class="workspace-view" aria-label="Publish">
+          <div class="subtab-bar">
+            <button id="subtab-pdf" class="subtab-btn active" type="button">Export PDF</button>
+            <button id="subtab-signback" class="subtab-btn" type="button">Smart Sign-Back Studio</button>
+          </div>
+          <div id="publish-tab-pdf" class="panes-row">
+            <aside class="side-panel publish-controls">
+              <div class="panel-header"><span>Export</span></div>
+              <div class="panel-section">
+                <label class="panel-label" for="select-pdf-preset">Export preset</label>
+                <select id="select-pdf-preset">
+                  <option value="print">Print / board pack (300 DPI)</option>
+                  <option value="digital">Digital / email (150 DPI)</option>
+                </select>
+                <div class="muted">Every export is PDF/A-2a and PDF/UA-1.</div>
+              </div>
+              <div class="panel-section">
+                <span class="panel-label">Before export</span>
+                <div id="publish-problems"></div>
+                <button id="btn-fix-first" class="btn-subtle" type="button">Go to the document</button>
+              </div>
+              <div class="panel-section">
+                <button id="btn-export" class="btn-primary" type="button">Export PDF…</button>
+                <div id="export-status" class="export-status" role="status"></div>
+                <div id="publish-warnings"></div>
+              </div>
+            </aside>
+            <div class="publish-canvas">
+              <div class="publish-canvas-bar">
+                <span class="panel-label">Pages</span>
+                <button id="btn-publish-refresh" class="btn-subtle btn-xs" type="button">Redraw</button>
+              </div>
+              <div id="pdf-preview-canvas" class="preview-pages"></div>
+            </div>
+          </div>
+          <div id="publish-tab-signback" class="panes-row hidden">
+            <div class="publish-canvas">
+              <div class="empty-state">
+                <strong>Smart Sign-Back arrives in Phase 5.</strong>
+                <div class="muted">It will line up a scanned, signed page with the exported PDF and keep only the ink.</div>
+              </div>
+            </div>
+          </div>
         </section>
       </main>
     </div>
-
-    <footer class="statusbar">
-      <span id="ipc-status" class="status-pill">Connecting to core…</span>
-      <span id="app-version" class="tabular"></span>
-    </footer>
   </div>
+
+  <!-- Chart Creator -->
+  <div id="chart-creator-drawer" class="slide-over hidden" role="dialog" aria-modal="true" aria-labelledby="cc-heading">
+    <div class="modal-header">
+      <strong id="cc-heading">New chart</strong>
+      <button id="cc-close" class="btn-subtle btn-xs" type="button" aria-label="Close">✕</button>
+    </div>
+    <div class="slide-over-body">
+      <div class="panel-section">
+        <span class="panel-label">1. Data</span>
+        <label class="field-label" for="cc-source">Calc table</label>
+        <select id="cc-source"></select>
+        <label class="field-label" for="cc-category">Labels (x axis)</label>
+        <select id="cc-category"></select>
+        <span class="field-label">Values</span>
+        <div id="cc-col-checks"></div>
+        <div id="cc-dos-warning" class="preview-warning hidden"></div>
+      </div>
+      <div class="panel-section">
+        <span class="panel-label">2. Type</span>
+        <div id="cc-thumb-grid" class="chart-thumb-grid"></div>
+      </div>
+      <div class="panel-section">
+        <span class="panel-label">3. Details</span>
+        <input id="cc-title" type="text" placeholder="Chart title (optional)" aria-label="Chart title">
+        <div id="cc-caption-row"><input id="cc-caption" type="text" placeholder="Caption under the chart (optional)" aria-label="Caption"></div>
+        <label class="check-row"><input id="cc-labels" type="checkbox"> Show data labels</label>
+      </div>
+      <div class="panel-section">
+        <span class="panel-label">4. Preview</span>
+        <div id="cc-live-preview" class="cc-preview"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button id="cc-cancel" class="btn-subtle" type="button">Cancel</button>
+      <button id="cc-submit-btn" class="btn-primary" type="button" disabled>Insert chart</button>
+    </div>
+  </div>
+
+  <!-- Layer B: selection bubble menu -->
+  <div id="bubble-menu" class="bubble-menu hidden" role="toolbar" aria-label="Selection formatting">
+    <button type="button" data-cmd="bold" aria-label="Bold"><strong>B</strong></button>
+    <button type="button" data-cmd="italic" aria-label="Italic"><em>I</em></button>
+    <button type="button" data-cmd="underline" aria-label="Underline"><u>U</u></button>
+    <button type="button" data-cmd="strike" aria-label="Strikethrough"><s>S</s></button>
+    <button type="button" data-cmd="color" aria-label="Text colour">A▾</button>
+    <button type="button" data-cmd="highlight" aria-label="Highlight">▮▾</button>
+    <button type="button" data-cmd="link" aria-label="Link">🔗</button>
+    <button type="button" data-cmd="value" aria-label="Insert value">=</button>
+    <button type="button" data-cmd="clear" aria-label="Clear formatting">✕</button>
+  </div>
+
+  <!-- Layer C: empty-line insert -->
+  <button id="empty-line-plus" class="insert-plus-btn floating-plus hidden" type="button" title="Insert a block or value" aria-label="Insert">+</button>
+  <div id="popover-empty-line" class="floating-popover hidden" role="menu">
+    <button class="table-nav-item" type="button" data-insert="h1">Heading 1</button>
+    <button class="table-nav-item" type="button" data-insert="h2">Heading 2</button>
+    <button class="table-nav-item" type="button" data-insert="bullet">Bullet list</button>
+    <button class="table-nav-item" type="button" data-insert="value">Live value (=)</button>
+    <button class="table-nav-item" type="button" data-insert="table">Calc table</button>
+    <button class="table-nav-item" type="button" data-insert="chart">Chart</button>
+    <button class="table-nav-item" type="button" data-insert="equation">Equation</button>
+    <button class="table-nav-item" type="button" data-insert="image">Picture</button>
+    <button class="table-nav-item" type="button" data-insert="pageBreak">Page break</button>
+  </div>
+  <div id="popover-tables" class="floating-popover hidden" role="menu">
+    <div class="panel-label">Insert a Calc table</div>
+    <div id="popover-table-list"></div>
+  </div>
+
+  <div id="popover-color" class="floating-popover hidden">
+    <div class="panel-label">Theme colours</div>
+    <div id="swatch-grid" class="swatch-grid"></div>
+  </div>
+
+  <div id="popover-value" class="floating-popover popover-wide hidden" role="dialog" aria-label="Insert a live value">
+    <div class="panel-label">Live value from Calc</div>
+    <input id="val-ref" type="text" placeholder="Capital[Total] or Summary!C2" aria-label="Reference">
+    <div id="val-result" class="muted"></div>
+    <div id="val-picker-list" class="picker-list"></div>
+    <div class="modal-footer"><button id="val-insert" class="btn-primary" type="button">Insert value</button></div>
+  </div>
+
+  <div id="pill-tooltip" class="floating-popover hidden">
+    <div id="pt-ref" class="mono"></div>
+    <div id="pt-meta"></div>
+    <div class="modal-footer"><button id="pt-open" class="btn-subtle" type="button">Open in Calc</button></div>
+  </div>
+
+  <div id="popover-safe-link" class="floating-popover hidden" role="dialog" aria-label="Link">
+    <div class="panel-label">This link opens in your web browser</div>
+    <div id="safe-link-url" class="mono"></div>
+    <div class="modal-footer"><button id="safe-link-open" class="btn-primary" type="button">Open in browser</button></div>
+  </div>
+
+  <div id="popover-math" class="floating-popover popover-wide hidden" role="dialog" aria-labelledby="math-title">
+    <div id="math-title" class="panel-label">Equation</div>
+    <textarea id="math-latex" rows="3" spellcheck="false" aria-label="LaTeX"></textarea>
+    <div id="math-status" class="muted"></div>
+    <div class="modal-footer"><button id="math-insert" class="btn-primary" type="button">Done</button></div>
+  </div>
+
+  <div id="popover-security" class="floating-popover hidden" role="dialog" aria-label="Security">
+    <div class="panel-label">Security</div>
+    <div id="security-list" class="security-list"></div>
+    <div class="modal-footer">
+      <button id="security-protect" class="btn-primary" type="button">Protect with a passphrase…</button>
+      <button id="security-unprotect" class="btn-subtle hidden" type="button">Remove protection</button>
+    </div>
+  </div>
+
+  <!-- Modals -->
+  <div id="modal-trust" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="trust-title">
+    <div class="modal-card">
+      <div class="modal-header"><strong id="trust-title">Linked files</strong><button id="trust-close" class="btn-subtle btn-xs" type="button" aria-label="Close">✕</button></div>
+      <div class="modal-body">
+        <p>This report reads these files from your computer when its data is refreshed. Allow only files you expect. You are asked again each time the report is opened.</p>
+        <div id="trust-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-subtle" type="button" data-close="modal-trust">Not now</button>
+        <button id="trust-approve-all" class="btn-primary" type="button">Allow all for this session</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-unlock" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="unlock-title">
+    <div class="modal-card">
+      <div class="modal-header"><strong id="unlock-title">This report is protected</strong></div>
+      <div class="modal-body">
+        <div id="unlock-file" class="mono"></div>
+        <label class="panel-label" for="unlock-pass">Passphrase</label>
+        <input id="unlock-pass" type="password" autocomplete="off" spellcheck="false">
+        <label class="check-row"><input id="unlock-keyfile" type="checkbox"> This file also needs its keyfile (you will be asked to pick it)</label>
+        <div id="unlock-error" class="error-text" role="status"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="unlock-cancel" class="btn-subtle" type="button">Cancel</button>
+        <button id="unlock-ok" class="btn-primary" type="button">Unlock</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-protect" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="protect-title">
+    <div class="modal-card">
+      <div class="modal-header"><strong id="protect-title">Protect this report</strong><button class="btn-subtle btn-xs" type="button" data-close="modal-protect" aria-label="Close">✕</button></div>
+      <div class="modal-body">
+        <div class="muted">The file is encrypted from the next save. Nobody can recover a lost passphrase.</div>
+        <label class="panel-label" for="pq-passphrase">Passphrase</label>
+        <div class="pass-row">
+          <input id="pq-passphrase" type="password" autocomplete="off" spellcheck="false">
+          <button id="pq-generate" class="btn-subtle" type="button">Generate</button>
+        </div>
+        <label class="check-row"><input id="pq-reveal" type="checkbox"> Show passphrase</label>
+        <div class="entropy-bar-track"><div id="entropy-fill" class="entropy-bar-fill"></div></div>
+        <div id="entropy-msg" role="status"></div>
+        <label class="check-row"><input id="pq-keyfile" type="checkbox"> Also require a keyfile (you choose where to save it)</label>
+      </div>
+      <div class="modal-footer">
+        <button id="pq-cancel" class="btn-subtle" type="button">Cancel</button>
+        <button id="btn-apply-pq" class="btn-primary" type="button" disabled>Protect</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-row-guard" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="row-guard-title">
+    <div class="modal-card">
+      <div class="modal-header"><strong id="row-guard-title">Too many rows for a Calc table</strong></div>
+      <div class="modal-body"><p id="row-guard-msg"></p></div>
+      <div class="modal-footer"><button class="btn-primary" type="button" data-close="modal-row-guard">OK</button></div>
+    </div>
+  </div>
+
+  <div id="modal-paste" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="paste-title">
+    <div class="modal-card">
+      <div class="modal-header"><strong id="paste-title">Paste a table</strong></div>
+      <div class="modal-body">
+        <div class="muted">Paste rows copied from Excel or a web page (Ctrl+V). Only the text is kept.</div>
+        <input id="paste-name" type="text" placeholder="Name, e.g. Deposits" aria-label="Name">
+        <textarea id="paste-text" rows="10" spellcheck="false" aria-label="Pasted rows"></textarea>
+        <div id="paste-error" class="error-text" role="status"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-subtle" type="button" data-close="modal-paste">Cancel</button>
+        <button id="paste-ok" class="btn-primary" type="button">Add</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-prompt" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="prompt-label">
+    <div class="modal-card modal-small">
+      <div class="modal-body">
+        <label id="prompt-label" class="panel-label" for="prompt-input"></label>
+        <input id="prompt-input" type="text" spellcheck="false">
+      </div>
+      <div class="modal-footer">
+        <button id="prompt-cancel" class="btn-subtle" type="button">Cancel</button>
+        <button id="prompt-ok" class="btn-primary" type="button">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-confirm" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-text">
+    <div class="modal-card modal-small">
+      <div class="modal-body"><p id="confirm-text"></p></div>
+      <div class="modal-footer">
+        <button id="confirm-cancel" class="btn-subtle" type="button">Cancel</button>
+        <button id="confirm-ok" class="btn-primary" type="button">Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
 </body>
 </html>

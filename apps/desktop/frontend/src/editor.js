@@ -1,0 +1,1150 @@
+// Document workspace: the block editor (ProseMirror) kept in step with the
+// Rust document through AST commands, plus the three formatting layers:
+// A) the format strip, B) the selection bubble menu, C) the empty-line "+".
+import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-state';
+import { EditorView } from 'prosemirror-view';
+import { keymap } from 'prosemirror-keymap';
+import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode } from 'prosemirror-commands';
+import { inputRules, InputRule } from 'prosemirror-inputrules';
+import { schema, isSafeLink, COLOR_RE } from './schema.js';
+import { docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
+import { sanitizeHtml, sanitizeSlice } from './paste.js';
+import { call, callInOrder } from './ipc.js';
+import { h, $, fill, show, svgUrl, base64Url, toast, placeNear, hideOnOutsideClick } from './dom.js';
+import { store, emit, on, absorb, setState, PALETTE } from './store.js';
+
+let view = null;
+let synced = []; // snapshot of what Rust holds
+let placeholderIds = new Set();
+let generation = 0;
+let sealTimer = 0;
+let lastBlockId = null;
+let pillTimer = 0;
+const pillEls = new Set(); // { ref, el }
+const blobUrls = new Map(); // key -> object URL (charts, images)
+
+// ---------------------------------------------------------------- sync
+
+function blockIdAt(state) {
+  const $from = state.selection.$from;
+  return $from.depth >= 2 ? $from.node(2).attrs.id : null;
+}
+
+const idKey = new PluginKey('ids');
+const idPlugin = new Plugin({
+  key: idKey,
+  appendTransaction(trs, _old, state) {
+    if (!trs.some((t) => t.docChanged)) return null;
+    const seen = new Set();
+    let tr = null;
+    state.doc.forEach((sec, secOffset) => {
+      let sid = sec.attrs.id;
+      if (!sid || seen.has(sid)) {
+        sid = newSectionId();
+        tr = tr || state.tr;
+        tr.setNodeMarkup(secOffset, null, { ...sec.attrs, id: sid });
+      }
+      seen.add(sid);
+      sec.forEach((block, blockOffset) => {
+        const id = block.attrs.id;
+        if (!id || seen.has(id)) {
+          tr = tr || state.tr;
+          tr.setNodeMarkup(secOffset + 1 + blockOffset, null, { ...block.attrs, id: newBlockId() });
+          seen.add(tr.doc.nodeAt(secOffset + 1 + blockOffset).attrs.id);
+        } else {
+          seen.add(id);
+        }
+      });
+    });
+    return tr;
+  },
+});
+
+function sendChanges(state, label) {
+  const after = snapshot(state.doc);
+  // Placeholders (an empty section's first line) exist only in the editor
+  // until something is typed into them.
+  const live = after.map((s) => ({ ...s, blocks: s.blocks.filter((b) => !isUntouchedPlaceholder(b)) }));
+  const cmds = diff(synced, live);
+  synced = live;
+  if (!cmds.length) return;
+  const typing = cmds.length === 1 && cmds[0].op === 'replace_block';
+  const gen = generation;
+  callInOrder('edit', {
+    label: label || (typing ? 'Typing' : 'Edit'),
+    commands: cmds,
+    coalesce: typing ? `typing:${cmds[0].block.id}` : null,
+  }).then((resp) => {
+    if (gen !== generation) return;
+    if (resp.kind === 'error') {
+      toast(`That change was not accepted: ${resp.message}`, 'error');
+      reloadDocument();
+      return;
+    }
+    absorb(resp);
+    emit('document-changed');
+    schedulePills();
+  });
+  window.clearTimeout(sealTimer);
+  sealTimer = window.setTimeout(() => callInOrder('seal_step'), 1500);
+}
+
+function isUntouchedPlaceholder(b) {
+  if (!placeholderIds.has(b.id)) return false;
+  if (b.node.type.name === 'paragraph' && b.node.content.size === 0) return true;
+  placeholderIds.delete(b.id);
+  return false;
+}
+
+export function setDocument(astDoc, keepSelection = false) {
+  generation += 1;
+  const pmDoc = docToNode(astDoc);
+  // Give placeholders ids now; they are not in Rust yet.
+  placeholderIds = new Set();
+  let tr = EditorState.create({ doc: pmDoc }).tr;
+  pmDoc.forEach((sec, off) => {
+    sec.forEach((b, bOff) => {
+      if (!b.attrs.id) {
+        const id = newBlockId();
+        placeholderIds.add(id);
+        tr.setNodeMarkup(off + 1 + bOff, null, { ...b.attrs, id });
+      }
+    });
+  });
+  const doc = tr.doc;
+  let selection;
+  if (view && keepSelection) {
+    const pos = Math.min(view.state.selection.from, doc.content.size - 1);
+    selection = TextSelection.near(doc.resolve(Math.max(1, pos)));
+  }
+  const state = EditorState.create({ doc, selection, plugins: view ? view.state.plugins : plugins() });
+  synced = snapshot(doc).map((s) => ({ ...s, blocks: s.blocks.filter((b) => !placeholderIds.has(b.id)) }));
+  if (view) view.updateState(state);
+  else view = mount(state);
+  $('paper-title').value = astDoc.title;
+  renderOutline();
+  schedulePills(0);
+  emit('document-changed');
+}
+
+export async function reloadDocument() {
+  const resp = await call('document');
+  if (resp.kind === 'document') {
+    setState(resp.state);
+    setDocument(resp.document, true);
+  }
+}
+
+export async function undo() {
+  const resp = await callInOrder('undo');
+  if (resp.kind === 'document') {
+    setState(resp.state);
+    setDocument(resp.document, true);
+  } else if (resp.kind === 'error') toast(resp.message, 'error');
+}
+
+export async function redo() {
+  const resp = await callInOrder('redo');
+  if (resp.kind === 'document') {
+    setState(resp.state);
+    setDocument(resp.document, true);
+  } else if (resp.kind === 'error') toast(resp.message, 'error');
+}
+
+// ---------------------------------------------------------------- pills
+
+function schedulePills(delay = 400) {
+  window.clearTimeout(pillTimer);
+  pillTimer = window.setTimeout(refreshPills, delay);
+}
+
+export async function refreshPills() {
+  if (!view) return;
+  const refs = collectPills(view.state.doc);
+  if (!refs.length) return;
+  const resp = await call('resolve_pills', { references: refs });
+  if (resp.kind !== 'pills') return;
+  refs.forEach((r, i) => store.pills.set(r, resp.values[i]));
+  for (const p of pillEls) paintPill(p);
+}
+
+// A pill is painted as soon as its node view is made (before ProseMirror puts
+// it in the page) and again whenever values change; destroy() forgets it.
+function paintPill(p) {
+  const v = store.pills.get(p.ref);
+  p.el.textContent = v === undefined ? '…' : v === null ? '#REF!' : v;
+  p.el.classList.toggle('broken', v === null);
+}
+
+on('calc-changed', () => {
+  schedulePills(0);
+  refreshAllCharts();
+});
+
+// ---------------------------------------------------------------- node views
+
+function stopInside(dom) {
+  return (e) => {
+    const t = e.target;
+    return dom.contains(t) && ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(t.tagName);
+  };
+}
+
+function captionText(caption) {
+  return (caption || []).map((i) => (i.type === 'text' ? i.text : '')).join('');
+}
+
+function captionInput(node, getPos, label) {
+  const input = h('input', { class: 'caption-input', type: 'text', placeholder: label, value: captionText(node.attrs.caption), 'aria-label': label });
+  input.addEventListener('change', () => {
+    const pos = getPos();
+    const current = view.state.doc.nodeAt(pos);
+    const text = input.value.trim();
+    view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current.attrs, caption: text ? [{ type: 'text', text }] : [] }));
+  });
+  return input;
+}
+
+function setAttr(getPos, attrs) {
+  const pos = getPos();
+  const current = view.state.doc.nodeAt(pos);
+  view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current.attrs, ...attrs }));
+}
+
+function blobFor(key, make) {
+  if (blobUrls.has(key)) return Promise.resolve(blobUrls.get(key));
+  return make().then((url) => {
+    if (url) blobUrls.set(key, url);
+    return url;
+  });
+}
+
+/** Redraws every picture of a chart after it was edited or its data changed. */
+export async function refreshChart(id) {
+  const old = blobUrls.get(`chart:${id}`);
+  blobUrls.delete(`chart:${id}`);
+  const r = await call('chart_svg', { id });
+  if (r.kind !== 'chart') return;
+  const url = svgUrl(r.svg);
+  blobUrls.set(`chart:${id}`, url);
+  for (const img of document.querySelectorAll('img.chart-img')) {
+    if (img.dataset.chart === id) img.src = url;
+  }
+  if (old) URL.revokeObjectURL(old);
+}
+
+/** Live charts follow their Calc table. */
+function refreshAllCharts() {
+  for (const key of [...blobUrls.keys()]) {
+    if (key.startsWith('chart:')) refreshChart(key.slice(6));
+  }
+}
+
+const nodeViews = {
+  data_pill(node) {
+    const el = h('span', { class: 'data-pill', title: node.attrs.reference, 'data-ref': node.attrs.reference });
+    const p = { ref: node.attrs.reference, el };
+    pillEls.add(p);
+    paintPill(p);
+    el.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      showPillTooltip(el, node.attrs.reference);
+    });
+    return { dom: el, destroy: () => pillEls.delete(p) };
+  },
+  math_inline(node, v, getPos) {
+    const el = h('span', { class: 'math-inline', title: 'Equation (click to edit)' }, node.attrs.latex);
+    el.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      openMath(el.getBoundingClientRect(), { inline: true, latex: node.attrs.latex, pos: getPos() });
+    });
+    return { dom: el };
+  },
+  cross_ref(node) {
+    return { dom: h('span', { class: 'cross-ref', title: `Cross-reference to ${node.attrs.target}` }, 'see ↗') };
+  },
+  footnote(node, v, getPos) {
+    const text = (node.attrs.inlines || []).map((i) => i.text || '').join('');
+    const el = h('sup', { class: 'footnote-mark', title: text || 'Footnote' }, '†');
+    el.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      promptText('Footnote', text, (value) => {
+        const pos = getPos();
+        view.dispatch(view.state.tr.setNodeMarkup(pos, null, { inlines: value ? [{ type: 'text', text: value }] : [] }));
+      });
+    });
+    return { dom: el };
+  },
+  equation(node, v, getPos) {
+    const status = h('span', { class: 'math-status' });
+    const formula = h('div', { class: 'math-formula' }, node.attrs.latex || 'Empty equation');
+    const dom = h('div', { class: 'doc-block math-block', 'data-id': node.attrs.id }, formula, status);
+    call('check_equation', { latex: node.attrs.latex }).then((r) => {
+      if (r.kind === 'equation' && !r.ok) {
+        status.textContent = r.message || 'This equation has an error';
+        dom.classList.add('has-error');
+      }
+    });
+    dom.addEventListener('dblclick', () => openMath(dom.getBoundingClientRect(), { inline: false, latex: node.attrs.latex, pos: getPos() }));
+    return { dom, ignoreMutation: () => true };
+  },
+  table_ref(node, v, getPos) {
+    const layout = h(
+      'select',
+      { class: 'mini-select', 'aria-label': 'Table layout' },
+      [['fit_margin', 'Fit to margins'], ['auto_landscape', 'Landscape when wide'], ['repeat_header', 'Repeat header']].map(([value, label]) =>
+        h('option', { value, selected: node.attrs.layout === value }, label),
+      ),
+    );
+    layout.addEventListener('change', () => setAttr(getPos, { layout: layout.value }));
+    const open = h('button', { class: 'btn-subtle', type: 'button', onclick: () => emit('open-table', node.attrs.table) }, 'Open in Calc');
+    const body = h('div', { class: 'embed-body' }, 'Loading table…');
+    const dom = h(
+      'div',
+      { class: 'doc-block embed-frame', 'data-id': node.attrs.id },
+      h('div', { class: 'embed-toolbar' }, h('strong', null, `Table · ${node.attrs.table}`), h('span', { class: 'spacer' }), layout, open),
+      body,
+      captionInput(node, getPos, 'Table caption'),
+    );
+    renderTablePreview(node.attrs.table, body);
+    return { dom, stopEvent: stopInside(dom), ignoreMutation: () => true };
+  },
+  chart_ref(node, v, getPos) {
+    const width = h(
+      'select',
+      { class: 'mini-select', 'aria-label': 'Chart width' },
+      [['full_margin', 'Full width'], ['half', 'Half width'], ['auto_landscape', 'Landscape page']].map(([value, label]) =>
+        h('option', { value, selected: node.attrs.width === value }, label),
+      ),
+    );
+    width.addEventListener('change', () => setAttr(getPos, { width: width.value }));
+    const edit = h('button', { class: 'btn-subtle', type: 'button', onclick: () => emit('edit-chart', node.attrs.chart) }, 'Edit chart');
+    const img = h('img', { class: 'chart-img', alt: `Chart ${node.attrs.chart}`, dataset: { chart: node.attrs.chart } });
+    const dom = h(
+      'div',
+      { class: 'doc-block embed-frame', 'data-id': node.attrs.id },
+      h('div', { class: 'embed-toolbar' }, h('strong', null, 'Chart'), h('span', { class: 'spacer' }), width, edit),
+      img,
+      captionInput(node, getPos, 'Chart caption'),
+    );
+    blobFor(`chart:${node.attrs.chart}`, () =>
+      call('chart_svg', { id: node.attrs.chart }).then((r) => (r.kind === 'chart' ? svgUrl(r.svg) : null)),
+    ).then((url) => {
+      if (url) img.src = url;
+      else img.replaceWith(h('div', { class: 'embed-missing' }, 'This chart is missing.'));
+    });
+    return { dom, stopEvent: stopInside(dom), ignoreMutation: () => true };
+  },
+  image(node, v, getPos) {
+    const img = h('img', { class: 'doc-image', alt: node.attrs.alt });
+    const alt = h('input', { class: 'caption-input', type: 'text', placeholder: 'Alt text (read aloud by screen readers)', value: node.attrs.alt, 'aria-label': 'Alt text' });
+    alt.addEventListener('change', () => setAttr(getPos, { alt: alt.value.trim() }));
+    const dom = h('div', { class: 'doc-block embed-frame', 'data-id': node.attrs.id }, img, alt, captionInput(node, getPos, 'Picture caption'));
+    blobFor(`asset:${node.attrs.asset}`, () =>
+      call('asset', { name: node.attrs.asset }).then((r) => (r.kind === 'image' ? base64Url(r.data_base64, r.mime) : null)),
+    ).then((url) => {
+      if (url) img.src = url;
+      else img.replaceWith(h('div', { class: 'embed-missing' }, 'This picture is missing.'));
+    });
+    return { dom, stopEvent: stopInside(dom), ignoreMutation: () => true };
+  },
+  page_break(node) {
+    return { dom: h('div', { class: 'doc-block page-break', 'data-id': node.attrs.id }, h('span', null, 'Page break')) };
+  },
+};
+
+async function renderTablePreview(name, body) {
+  const ov = await call('calc_overview');
+  if (ov.kind !== 'calc_overview') return;
+  store.overview = ov;
+  const t = ov.tables.find((x) => x.name.toLowerCase() === name.toLowerCase());
+  if (!t) {
+    fill(body, h('div', { class: 'embed-missing' }, `There is no table named ${name} in Calc.`));
+    return;
+  }
+  const rows = Math.min(t.rows, 8) + 1;
+  const cells = await call('calc_cells', { sheet: t.sheet, top: t.header_row, left: t.left_col, rows, cols: t.columns.length });
+  if (cells.kind !== 'calc_cells') return;
+  const table = h(
+    'table',
+    { class: 'embed-table' },
+    h('thead', null, h('tr', null, cells.cells[0].map((c) => h('th', null, c.text)))),
+    h(
+      'tbody',
+      null,
+      cells.cells.slice(1).map((row) => h('tr', null, row.map((c) => h('td', { class: c.kind === 'number' ? 'num' : null }, c.text)))),
+    ),
+  );
+  fill(body, table, t.rows > 8 ? h('div', { class: 'embed-more' }, `${t.rows - 8} more rows in the PDF`) : null);
+}
+
+// ---------------------------------------------------------------- commands
+
+const isMac = /Mac/.test(navigator.platform);
+
+function currentBlock(state) {
+  const $from = state.selection.$from;
+  if (state.selection instanceof NodeSelection && state.selection.$from.depth === 1) {
+    return { node: state.selection.node, pos: state.selection.from };
+  }
+  if ($from.depth < 2) return null;
+  return { node: $from.node(2), pos: $from.before(2) };
+}
+
+function setBlockAttrs(attrs) {
+  const b = currentBlock(view.state);
+  if (!b) return;
+  view.dispatch(view.state.tr.setNodeMarkup(b.pos, null, { ...b.node.attrs, ...attrs }));
+  view.focus();
+}
+
+function applyStyle(value) {
+  const b = currentBlock(view.state);
+  if (!b) return;
+  const { id, dir, lang } = b.node.attrs;
+  const inline = b.node.type === schema.nodes.list ? null : b.node.content;
+  if (!b.node.isTextblock && !inline) return;
+  let type;
+  let attrs;
+  if (value.startsWith('h')) {
+    type = schema.nodes.heading;
+    attrs = { id, dir, lang, level: Number(value.slice(1)) };
+  } else {
+    type = schema.nodes.paragraph;
+    attrs = { id, dir, lang, style: value, align: b.node.attrs.align || 'start' };
+  }
+  view.dispatch(view.state.tr.setNodeMarkup(b.pos, type, attrs));
+  view.focus();
+}
+
+function toggleList(ordered) {
+  const b = currentBlock(view.state);
+  if (!b) return;
+  const { state } = view;
+  const { id, dir, lang } = b.node.attrs;
+  if (b.node.type === schema.nodes.list) {
+    // Turn the list back into paragraphs (first keeps the id).
+    if (b.node.attrs.ordered !== ordered) {
+      view.dispatch(state.tr.setNodeMarkup(b.pos, null, { ...b.node.attrs, ordered }));
+      return;
+    }
+    const paras = [];
+    b.node.forEach((li, _o, i) => {
+      paras.push(schema.nodes.paragraph.create({ id: i === 0 ? id : null, dir, lang }, li.firstChild.content));
+    });
+    view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));
+  } else if (b.node.isTextblock) {
+    const list = schema.nodes.list.create({ id, dir, lang, ordered }, [
+      schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, b.node.content)]),
+    ]);
+    const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, list);
+    tr.setSelection(TextSelection.near(tr.doc.resolve(b.pos + 3)));
+    view.dispatch(tr);
+  }
+  view.focus();
+}
+
+function splitListItem(state, dispatch) {
+  const { $from, empty } = state.selection;
+  if ($from.parent.type !== schema.nodes.item_text || !empty) return false;
+  const item = $from.node($from.depth - 1);
+  if ($from.parent.content.size === 0 && item.childCount === 1) {
+    // Empty item: leave the list with a new paragraph after it.
+    const listDepth = $from.depth - 2;
+    const list = $from.node(listDepth);
+    if (list.type !== schema.nodes.list) return false;
+    if (dispatch) {
+      const itemStart = $from.before($from.depth - 1);
+      const listEnd = $from.after(listDepth);
+      const tr = state.tr;
+      tr.insert(listEnd, schema.nodes.paragraph.create());
+      if (list.childCount > 1) tr.delete(itemStart, itemStart + item.nodeSize);
+      else tr.delete($from.before(listDepth), listEnd);
+      const pos = tr.mapping.map(listEnd);
+      tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(pos + 1, tr.doc.content.size))));
+      dispatch(tr.scrollIntoView());
+    }
+    return true;
+  }
+  if (dispatch) dispatch(state.tr.split($from.pos, 2).scrollIntoView());
+  return true;
+}
+
+function insertBlockAfter(node) {
+  const { state } = view;
+  const b = currentBlock(state);
+  let pos;
+  if (b) pos = b.pos + b.node.nodeSize;
+  else pos = state.doc.firstChild.nodeSize - 1;
+  const tr = state.tr.insert(pos, node);
+  // Keep a paragraph after an embed so typing can continue.
+  const after = pos + node.nodeSize;
+  const $after = tr.doc.resolve(after);
+  if (!node.isTextblock && ($after.nodeAfter === null || !$after.nodeAfter.isTextblock)) {
+    tr.insert(after, schema.nodes.paragraph.create());
+  }
+  tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(after + 1, tr.doc.content.size))));
+  view.dispatch(tr.scrollIntoView());
+  view.focus();
+}
+
+function insertInline(node) {
+  const { state } = view;
+  view.dispatch(state.tr.replaceSelectionWith(node, true).scrollIntoView());
+  view.focus();
+}
+
+function applyMark(type, attrs) {
+  const { state } = view;
+  const { from, to, empty } = state.selection;
+  const mt = schema.marks[type];
+  let tr = state.tr;
+  if (empty) {
+    tr = attrs ? tr.addStoredMark(mt.create(attrs)) : tr.removeStoredMark(mt);
+  } else {
+    tr = tr.removeMark(from, to, mt);
+    if (attrs) tr = tr.addMark(from, to, mt.create(attrs));
+  }
+  view.dispatch(tr);
+  view.focus();
+}
+
+function clearFormatting() {
+  const { state } = view;
+  const { from, to } = state.selection;
+  let tr = state.tr;
+  for (const name of ['bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size']) tr = tr.removeMark(from, to, schema.marks[name]);
+  view.dispatch(tr);
+  view.focus();
+}
+
+export const editorCommands = {
+  bold: () => toggleMark(schema.marks.bold)(view.state, view.dispatch),
+  italic: () => toggleMark(schema.marks.italic)(view.state, view.dispatch),
+  underline: () => toggleMark(schema.marks.underline)(view.state, view.dispatch),
+  strike: () => toggleMark(schema.marks.strike)(view.state, view.dispatch),
+  clear: clearFormatting,
+  style: applyStyle,
+  font: (v) => applyMark('font', v ? { value: v } : null),
+  size: (v) => applyMark('size', v ? { value: Number(v) } : null),
+  align: (v) => {
+    const b = currentBlock(view.state);
+    if (b && b.node.type === schema.nodes.paragraph) setBlockAttrs({ align: v });
+  },
+  list: toggleList,
+  dir: () => {
+    const b = currentBlock(view.state);
+    if (!b) return;
+    const next = { auto: 'ltr', ltr: 'rtl', rtl: 'auto' }[b.node.attrs.dir || 'auto'];
+    setBlockAttrs({ dir: next });
+    toast(`Text direction: ${next === 'auto' ? 'automatic' : next.toUpperCase()}`);
+  },
+  lang: (v) => setBlockAttrs({ lang: v || null }),
+  pageBreak: () => insertBlockAfter(schema.nodes.page_break.create()),
+  equation: () => {
+    const rect = view.coordsAtPos(view.state.selection.from);
+    openMath(rectOf(rect), { inline: false, latex: '' });
+  },
+  inlineMath: () => {
+    const rect = view.coordsAtPos(view.state.selection.from);
+    openMath(rectOf(rect), { inline: true, latex: '' });
+  },
+  value: () => openValuePicker(),
+  table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
+  chart: (id, caption) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption ? [{ type: 'text', text: caption }] : [] })),
+  image: async () => {
+    const r = await call('insert_image');
+    if (r.kind === 'image') {
+      blobUrls.set(`asset:${r.asset}`, base64Url(r.data_base64, r.mime));
+      insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: '' }));
+      absorb(await call('state'));
+    } else if (r.kind === 'error') toast(r.message, 'error');
+  },
+  link: () => editLink(),
+  section: () => addSection(),
+};
+
+function rectOf(c) {
+  return { left: c.left, right: c.right, top: c.top, bottom: c.bottom };
+}
+
+// ---------------------------------------------------------------- plugins
+
+function triggerRules() {
+  return inputRules({
+    rules: [
+      new InputRule(/^#\s$/, (state, match, start, end) => headingRule(state, start, end, 1)),
+      new InputRule(/^##\s$/, (state, match, start, end) => headingRule(state, start, end, 2)),
+      new InputRule(/^###\s$/, (state, match, start, end) => headingRule(state, start, end, 3)),
+      new InputRule(/^[-*]\s$/, (state, match, start, end) => listRule(state, start, end, false)),
+      new InputRule(/^1[.)]\s$/, (state, match, start, end) => listRule(state, start, end, true)),
+    ],
+  });
+}
+
+function headingRule(state, start, end, level) {
+  const $s = state.doc.resolve(start);
+  if ($s.parent.type !== schema.nodes.paragraph) return null;
+  const tr = state.tr.delete(start, end);
+  const pos = $s.before();
+  const node = tr.doc.nodeAt(pos);
+  return tr.setNodeMarkup(pos, schema.nodes.heading, { id: node.attrs.id, dir: node.attrs.dir, lang: node.attrs.lang, level });
+}
+
+function listRule(state, start, end, ordered) {
+  const $s = state.doc.resolve(start);
+  if ($s.parent.type !== schema.nodes.paragraph || $s.depth !== 2) return null;
+  const para = $s.parent;
+  const pos = $s.before();
+  const rest = para.content.cut(end - $s.start());
+  const list = schema.nodes.list.create({ id: para.attrs.id, dir: para.attrs.dir, lang: para.attrs.lang, ordered }, [
+    schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, rest)]),
+  ]);
+  const tr = state.tr.replaceWith(pos, pos + para.nodeSize, list);
+  return tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 3)));
+}
+
+function plugins() {
+  const mod = (k) => (isMac ? `Cmd-${k}` : `Ctrl-${k}`);
+  return [
+    triggerRules(),
+    keymap({
+      'Mod-b': toggleMark(schema.marks.bold),
+      'Mod-i': toggleMark(schema.marks.italic),
+      'Mod-u': toggleMark(schema.marks.underline),
+      'Mod-z': () => {
+        undo();
+        return true;
+      },
+      'Shift-Mod-z': () => {
+        redo();
+        return true;
+      },
+      [mod('y')]: () => {
+        redo();
+        return true;
+      },
+      'Mod-k': () => {
+        editLink();
+        return true;
+      },
+      'Mod-Enter': () => {
+        editorCommands.pageBreak();
+        return true;
+      },
+      'Shift-Enter': chainCommands(exitCode, (state, dispatch) => {
+        if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()).scrollIntoView());
+        return true;
+      }),
+      Enter: splitListItem,
+    }),
+    keymap(baseKeymap),
+    idPlugin,
+    new Plugin({
+      view: () => ({
+        update: (v, prev) => {
+          updateBubble(v, prev);
+          updateEmptyLine(v);
+          updateFormatStrip(v);
+        },
+      }),
+    }),
+  ];
+}
+
+function mount(state) {
+  const target = $('editor');
+  return new EditorView(target, {
+    state,
+    nodeViews,
+    attributes: { class: 'pm-editor', spellcheck: 'true', 'aria-label': 'Document' },
+    transformPastedHTML: sanitizeHtml,
+    transformPasted: (slice) => sanitizeSlice(slice, schema),
+    // Dropped files never load in the page.
+    handleDrop: (v, event) => {
+      if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
+        event.preventDefault();
+        toast('Use + Image to add pictures; dropped files are not read.');
+        return true;
+      }
+      return false;
+    },
+    handleTextInput: (v, from, to, text) => {
+      const before = v.state.doc.textBetween(Math.max(0, from - 1), from, '\n', '\n');
+      if (text === '=' && (from === v.state.selection.$from.start() || /\s/.test(before))) {
+        openValuePicker();
+        return true;
+      }
+      if (text === '$' && before === '$') {
+        v.dispatch(v.state.tr.delete(from - 1, from));
+        editorCommands.inlineMath();
+        return true;
+      }
+      return false;
+    },
+    handleClickOn: (v, pos, node, nodePos, event) => {
+      const link = event.target.closest && event.target.closest('.safe-link');
+      if (link) {
+        showSafeLink(link, link.getAttribute('data-href'));
+        return true;
+      }
+      return false;
+    },
+    dispatchTransaction(tr) {
+      const state = view.state.apply(tr);
+      view.updateState(state);
+      if (tr.docChanged && !tr.getMeta('remote')) sendChanges(state, tr.getMeta('label'));
+      const id = blockIdAt(state);
+      if (id !== lastBlockId) {
+        lastBlockId = id;
+        callInOrder('seal_step');
+        renderOutlineActive();
+      }
+    },
+  });
+}
+
+// ---------------------------------------------------------------- layer A: format strip
+
+function updateFormatStrip(v) {
+  const b = currentBlock(v.state);
+  const style = $('fmt-style');
+  if (b) {
+    if (b.node.type === schema.nodes.heading) style.value = `h${b.node.attrs.level}`;
+    else if (b.node.type === schema.nodes.paragraph) style.value = b.node.attrs.style;
+    $('fmt-dir').textContent = { auto: '⇄ Auto', ltr: '⇄ LTR', rtl: '⇄ RTL' }[b.node.attrs.dir || 'auto'];
+    $('fmt-lang').value = b.node.attrs.lang || '';
+  }
+  const marks = v.state.storedMarks || v.state.selection.$from.marks();
+  for (const name of ['bold', 'italic', 'underline', 'strike']) {
+    $(`fmt-${name}`).classList.toggle('btn-active', marks.some((m) => m.type.name === name));
+  }
+}
+
+// ---------------------------------------------------------------- layer B: bubble menu
+
+function updateBubble(v) {
+  const bubble = $('bubble-menu');
+  const { from, to, empty } = v.state.selection;
+  if (empty || !(v.state.selection instanceof TextSelection) || !v.hasFocus()) {
+    show(bubble, false);
+    return;
+  }
+  const start = v.coordsAtPos(from);
+  const end = v.coordsAtPos(to);
+  show(bubble, true);
+  const left = Math.max(8, Math.min((start.left + end.left) / 2 - bubble.offsetWidth / 2, window.innerWidth - bubble.offsetWidth - 8));
+  bubble.style.left = `${left}px`;
+  bubble.style.top = `${Math.max(8, start.top - bubble.offsetHeight - 8)}px`;
+}
+
+// ---------------------------------------------------------------- layer C: empty-line "+"
+
+function updateEmptyLine(v) {
+  const plus = $('empty-line-plus');
+  const { $from, empty } = v.state.selection;
+  const inEmpty = empty && $from.parent.type === schema.nodes.paragraph && $from.parent.content.size === 0 && v.hasFocus();
+  if (!inEmpty) {
+    show(plus, false);
+    return;
+  }
+  const c = v.coordsAtPos($from.pos);
+  const paper = $('editor').getBoundingClientRect();
+  show(plus, true);
+  plus.style.left = `${paper.left - 34}px`;
+  plus.style.top = `${c.top - 3}px`;
+}
+
+// ---------------------------------------------------------------- popovers
+
+function showColorPopover(anchor, kind) {
+  const pop = $('popover-color');
+  fill(
+    $('swatch-grid'),
+    PALETTE.map((c) => {
+      const b = h('button', { class: 'swatch', type: 'button', title: c, 'aria-label': c, onclick: () => pick(c) });
+      b.style.backgroundColor = c;
+      return b;
+    }),
+    h('button', { class: 'swatch swatch-none', type: 'button', title: 'None', onclick: () => pick(null) }, '✕'),
+  );
+  function pick(c) {
+    show(pop, false);
+    applyMark(kind, c && COLOR_RE.test(c) ? { value: c } : null);
+  }
+  placeNear(pop, anchor.getBoundingClientRect());
+  hideOnOutsideClick(pop);
+}
+
+function editLink() {
+  const { from, to, empty } = view.state.selection;
+  if (empty) {
+    toast('Select the words to link first.');
+    return;
+  }
+  let current = '';
+  view.state.doc.nodesBetween(from, to, (n) => {
+    const m = n.marks && n.marks.find((x) => x.type === schema.marks.link);
+    if (m) current = m.attrs.href;
+  });
+  promptText('Link (https:// or mailto:)', current, (value) => {
+    if (!value) {
+      view.dispatch(view.state.tr.removeMark(from, to, schema.marks.link));
+      return;
+    }
+    if (!isSafeLink(value) || value.startsWith('#')) {
+      toast('Only https:// and mailto: links are allowed.', 'error');
+      return;
+    }
+    view.dispatch(view.state.tr.removeMark(from, to, schema.marks.link).addMark(from, to, schema.marks.link.create({ href: value })));
+  });
+}
+
+function showSafeLink(anchor, href) {
+  const pop = $('popover-safe-link');
+  $('safe-link-url').textContent = href;
+  $('safe-link-open').onclick = async () => {
+    show(pop, false);
+    const r = await call('open_link', { url: href });
+    if (r.kind === 'error') toast(r.message, 'error');
+  };
+  placeNear(pop, anchor.getBoundingClientRect());
+  hideOnOutsideClick(pop);
+}
+
+function showPillTooltip(anchor, ref) {
+  const pop = $('pill-tooltip');
+  const v = store.pills.get(ref);
+  $('pt-ref').textContent = ref;
+  $('pt-meta').textContent = v === null ? 'This reference does not resolve to one value. Fix it before export.' : `Current value: ${v ?? '…'}`;
+  $('pt-open').onclick = () => {
+    show(pop, false);
+    const table = ref.includes('[') ? ref.slice(0, ref.indexOf('[')) : null;
+    const sheet = ref.includes('!') ? ref.slice(0, ref.indexOf('!')).replace(/^'|'$/g, '') : null;
+    emit('open-table', table || sheet);
+  };
+  placeNear(pop, anchor.getBoundingClientRect());
+  hideOnOutsideClick(pop);
+}
+
+export function promptText(label, value, done) {
+  const modal = $('modal-prompt');
+  $('prompt-label').textContent = label;
+  const input = $('prompt-input');
+  input.value = value || '';
+  show(modal, true);
+  input.focus();
+  input.select();
+  const finish = (ok) => {
+    show(modal, false);
+    $('prompt-ok').onclick = null;
+    input.onkeydown = null;
+    if (ok) done(input.value.trim());
+    if (view) view.focus();
+  };
+  $('prompt-ok').onclick = () => finish(true);
+  $('prompt-cancel').onclick = () => finish(false);
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter') finish(true);
+    if (e.key === 'Escape') finish(false);
+  };
+}
+
+// "=" value picker: choose a calc table cell or type a reference.
+export async function openValuePicker() {
+  const pop = $('popover-value');
+  const input = $('val-ref');
+  const result = $('val-result');
+  const list = $('val-picker-list');
+  input.value = '';
+  result.textContent = 'Type a reference such as Capital[Total] or Summary!C2, or pick a column.';
+  const rect = view ? view.coordsAtPos(view.state.selection.from) : { left: 200, right: 200, top: 200, bottom: 200 };
+  placeNear(pop, rectOf(rect));
+  input.focus();
+  const ov = await call('calc_overview');
+  if (ov.kind === 'calc_overview') {
+    store.overview = ov;
+    fill(
+      list,
+      ov.tables.length
+        ? ov.tables.map((t) =>
+            h(
+              'div',
+              { class: 'picker-group' },
+              h('div', { class: 'picker-title' }, t.name),
+              t.columns.map((c) =>
+                h(
+                  'button',
+                  {
+                    class: 'picker-item',
+                    type: 'button',
+                    onclick: () => {
+                      input.value = `${t.name}[${c}]`;
+                      check();
+                    },
+                  },
+                  c,
+                ),
+              ),
+            ),
+          )
+        : h('div', { class: 'muted' }, 'No tables yet. Make one in Tables & Calc or send data from the Data Panel.'),
+    );
+  }
+  let timer = 0;
+  async function check() {
+    const ref = input.value.trim();
+    if (!ref) return null;
+    const r = await call('resolve_pills', { references: [ref] });
+    const v = r.kind === 'pills' ? r.values[0] : null;
+    result.textContent = v === null ? 'This does not resolve to one value (a column needs a row, e.g. Capital[Total] on the totals row, or a cell like Summary!C2).' : `Value now: ${v}`;
+    result.classList.toggle('error', v === null);
+    return v;
+  }
+  input.oninput = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(check, 250);
+  };
+  const insert = () => {
+    const ref = input.value.trim();
+    show(pop, false);
+    if (!ref) return;
+    store.pills.delete(ref);
+    insertInline(schema.nodes.data_pill.create({ reference: ref }));
+    schedulePills(0);
+  };
+  $('val-insert').onclick = insert;
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter') insert();
+    if (e.key === 'Escape') {
+      show(pop, false);
+      insertInline(schema.text('='));
+    }
+  };
+  hideOnOutsideClick(pop);
+}
+
+// "$$" / + Eq: LaTeX with live check (and {{Table[Col]}} values).
+function openMath(rect, { inline, latex, pos }) {
+  const pop = $('popover-math');
+  const input = $('math-latex');
+  const status = $('math-status');
+  input.value = latex || '';
+  $('math-title').textContent = inline ? 'Inline equation' : 'Display equation';
+  placeNear(pop, rect);
+  input.focus();
+  let timer = 0;
+  const check = async () => {
+    const r = await call('check_equation', { latex: input.value });
+    if (r.kind !== 'equation') return;
+    status.textContent = r.ok ? 'Looks good.' : r.message;
+    status.classList.toggle('error', !r.ok);
+  };
+  input.oninput = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(check, 300);
+  };
+  if (input.value) check();
+  else status.textContent = 'LaTeX, e.g. \\frac{a}{b}. Use {{Table[Column]}} for live values.';
+  $('math-insert').onclick = () => {
+    show(pop, false);
+    const value = input.value.trim();
+    if (!value) return;
+    if (pos !== undefined) {
+      const node = view.state.doc.nodeAt(pos);
+      if (node) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, latex: value }));
+    } else if (inline) insertInline(schema.nodes.math_inline.create({ latex: value }));
+    else insertBlockAfter(schema.nodes.equation.create({ latex: value }));
+  };
+  hideOnOutsideClick(pop);
+}
+
+// ---------------------------------------------------------------- outline & sections
+
+function renderOutline() {
+  if (!view) return;
+  const list = $('section-list');
+  const masters = (store.state && store.state.master_pages) || [];
+  const items = [];
+  view.state.doc.forEach((sec, offset, index) => {
+    const label = masters.find(([k]) => k === sec.attrs.master_page);
+    items.push(
+      h(
+        'button',
+        {
+          class: 'section-card',
+          type: 'button',
+          dataset: { section: sec.attrs.id || '' },
+          onclick: () => {
+            view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(offset + 2))).scrollIntoView());
+            view.focus();
+          },
+        },
+        h('div', { class: 'section-card-title' }, sec.attrs.title || `Section ${index + 1}`),
+        h('div', { class: 'section-card-meta' }, label ? label[1] : sec.attrs.master_page),
+      ),
+    );
+  });
+  fill(list, items);
+  const select = $('select-master-page');
+  fill(select, masters.map(([k, l]) => h('option', { value: k }, l)));
+  renderOutlineActive();
+}
+
+function currentSection() {
+  if (!view) return null;
+  const $from = view.state.selection.$from;
+  if ($from.depth < 1) return { node: view.state.doc.firstChild, pos: 0 };
+  return { node: $from.node(1), pos: $from.before(1) };
+}
+
+function renderOutlineActive() {
+  const sec = currentSection();
+  if (!sec) return;
+  for (const card of document.querySelectorAll('#section-list .section-card')) {
+    card.classList.toggle('active', card.dataset.section === sec.node.attrs.id);
+  }
+  $('select-master-page').value = sec.node.attrs.master_page;
+  $('section-title').value = sec.node.attrs.title || '';
+}
+
+function updateSection(attrs) {
+  const sec = currentSection();
+  if (!sec) return;
+  view.dispatch(view.state.tr.setNodeMarkup(sec.pos, null, { ...sec.node.attrs, ...attrs }));
+  renderOutline();
+}
+
+function addSection() {
+  const sec = currentSection();
+  const pos = sec ? sec.pos + sec.node.nodeSize : view.state.doc.content.size;
+  const node = schema.nodes.section.create({ id: newSectionId(), master_page: 'report-body' }, [schema.nodes.paragraph.create({ id: newBlockId() })]);
+  const tr = view.state.tr.insert(pos, node);
+  tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 2)));
+  view.dispatch(tr.scrollIntoView());
+  renderOutline();
+  view.focus();
+}
+
+on('state', () => renderOutline());
+
+// ---------------------------------------------------------------- wiring
+
+export function initEditor() {
+  const strip = [
+    ['fmt-bold', 'bold'],
+    ['fmt-italic', 'italic'],
+    ['fmt-underline', 'underline'],
+    ['fmt-strike', 'strike'],
+    ['fmt-clear', 'clear'],
+    ['fmt-dir', 'dir'],
+    ['fmt-link', 'link'],
+    ['ins-value', 'value'],
+    ['ins-eq', 'equation'],
+    ['ins-image', 'image'],
+    ['ins-break', 'pageBreak'],
+    ['ins-section', 'section'],
+  ];
+  for (const [id, cmd] of strip) {
+    $(id).addEventListener('mousedown', (e) => e.preventDefault());
+    $(id).addEventListener('click', () => editorCommands[cmd]());
+  }
+  for (const btn of document.querySelectorAll('[data-align]')) {
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', () => editorCommands.align(btn.dataset.align));
+  }
+  for (const btn of document.querySelectorAll('[data-list]')) {
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', () => editorCommands.list(btn.dataset.list === 'ordered'));
+  }
+  $('fmt-style').addEventListener('change', (e) => editorCommands.style(e.target.value));
+  $('fmt-font').addEventListener('change', (e) => editorCommands.font(e.target.value));
+  $('fmt-size').addEventListener('change', (e) => editorCommands.size(e.target.value));
+  $('fmt-lang').addEventListener('change', (e) => editorCommands.lang(e.target.value));
+  $('fmt-color').addEventListener('click', (e) => showColorPopover(e.currentTarget, 'color'));
+  $('fmt-highlight').addEventListener('click', (e) => showColorPopover(e.currentTarget, 'highlight'));
+  $('fmt-outline').addEventListener('click', () => $('doc-outline').classList.toggle('hidden'));
+  $('ins-table').addEventListener('click', (e) => openTablePicker(e.currentTarget));
+  $('ins-chart').addEventListener('click', () => emit('new-chart'));
+
+  for (const btn of document.querySelectorAll('#bubble-menu [data-cmd]')) {
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', (e) => {
+      const cmd = btn.dataset.cmd;
+      if (cmd === 'color' || cmd === 'highlight') showColorPopover(e.currentTarget, cmd);
+      else editorCommands[cmd]();
+    });
+  }
+  const plus = $('empty-line-plus');
+  plus.addEventListener('mousedown', (e) => e.preventDefault());
+  plus.addEventListener('click', () => {
+    const menu = $('popover-empty-line');
+    placeNear(menu, plus.getBoundingClientRect());
+    hideOnOutsideClick(menu);
+  });
+  for (const btn of document.querySelectorAll('#popover-empty-line [data-insert]')) {
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', (e) => {
+      show($('popover-empty-line'), false);
+      const what = btn.dataset.insert;
+      if (what === 'table') openTablePicker(e.currentTarget);
+      else if (what === 'chart') emit('new-chart');
+      else if (what === 'h1' || what === 'h2') editorCommands.style(what);
+      else if (what === 'bullet') editorCommands.list(false);
+      else editorCommands[what]();
+    });
+  }
+  $('paper-title').addEventListener('change', (e) => {
+    const title = e.target.value.trim() || 'Untitled report';
+    callInOrder('edit', { label: 'Rename', commands: [{ op: 'set_title', title }] }).then((r) => {
+      if (r.kind === 'error') toast(r.message, 'error');
+      else absorb(r);
+    });
+  });
+  $('select-master-page').addEventListener('change', (e) => updateSection({ master_page: e.target.value }));
+  $('section-title').addEventListener('change', (e) => updateSection({ title: e.target.value.trim() || null }));
+  $('btn-add-section').addEventListener('click', addSection);
+
+  window.addEventListener('scroll', () => show($('bubble-menu'), false), true);
+}
+
+async function openTablePicker(anchor) {
+  const ov = await call('calc_overview');
+  if (ov.kind !== 'calc_overview') return;
+  if (!ov.tables.length) {
+    toast('There are no tables yet. Create one in Tables & Calc or send data from the Data Panel.');
+    return;
+  }
+  const pop = $('popover-empty-line');
+  const menu = $('popover-table-list');
+  fill(
+    menu,
+    ov.tables.map((t) =>
+      h(
+        'button',
+        {
+          class: 'picker-item',
+          type: 'button',
+          onclick: () => {
+            show($('popover-tables'), false);
+            editorCommands.table(t.name);
+          },
+        },
+        `${t.name} (${t.rows} rows)`,
+      ),
+    ),
+  );
+  show(pop, false);
+  placeNear($('popover-tables'), anchor.getBoundingClientRect());
+  hideOnOutsideClick($('popover-tables'));
+}
+
+export function editorView() {
+  return view;
+}
+
+export function focusEditor() {
+  if (view) view.focus();
+}
+
+export { nodesToInlines };

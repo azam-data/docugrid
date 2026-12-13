@@ -136,13 +136,86 @@ pub fn render_document(
     input: Input<'_>,
     options: &DocumentOptions,
 ) -> Result<RenderedDocument, TypesetError> {
-    let compiled = compile(input)?;
+    let pdf_options = options.pdf.clone();
+    let (result, warnings) = run_sandboxed(input, options.timeout, move |world| {
+        compile_and_export(world, &pdf_options)
+    })?;
+    let (pdf, pages) = result;
+    Ok(RenderedDocument {
+        pdf,
+        pages,
+        warnings,
+    })
+}
+
+/// A live preview: the first pages of a document as standalone SVG images.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedPreview {
+    /// One SVG document per page, at most `max_pages` of them. Text is drawn
+    /// as glyph outlines and images are inlined, so each page needs nothing
+    /// outside itself.
+    pub pages: Vec<String>,
+    /// Number of pages in the whole document.
+    pub page_count: usize,
+    /// Non-fatal notes for the user.
+    pub warnings: Vec<String>,
+}
+
+/// Compiles a document exactly as [`render_document`] does, but returns SVG
+/// pages for the split Typst preview instead of a PDF. Same sandbox, same
+/// time limit.
+///
+/// # Errors
+/// As [`render_document`].
+pub fn render_preview(
+    input: Input<'_>,
+    timeout: Duration,
+    max_pages: usize,
+) -> Result<RenderedPreview, TypesetError> {
+    let (result, warnings) = run_sandboxed(input, timeout, move |world| {
+        let document: PagedDocument = typst::compile(world).output.map_err(|errs| {
+            TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
+        })?;
+        let options = typst_svg::SvgOptions::default();
+        let pages = document
+            .pages()
+            .iter()
+            .take(max_pages)
+            .map(|p| typst_svg::svg(p, &options))
+            .collect::<Vec<_>>();
+        Ok((pages, document.pages().len()))
+    })?;
+    let (pages, page_count) = result;
+    Ok(RenderedPreview {
+        pages,
+        page_count,
+        warnings,
+    })
+}
+
+/// Compiles `input`, then runs `job` on the sandboxed world on a worker
+/// thread under `timeout`.
+///
+/// If the job passes the limit, the world is cancelled (every further file,
+/// source and font request fails, which ends the compile early) and
+/// [`TypesetError::Timeout`] is returned at once. A thread cannot be killed
+/// from outside in Rust, so an abandoned compile may use CPU until its next
+/// world request; Phase 6 moves rendering into a killable sandboxed process
+/// like the data worker.
+fn run_sandboxed<T, F>(
+    input: Input<'_>,
+    timeout: Duration,
+    job: F,
+) -> Result<(T, Vec<String>), TypesetError>
+where
+    T: Send + 'static,
+    F: FnOnce(&SandboxWorld) -> Result<T, TypesetError> + Send + 'static,
+{
     let Compiled {
         markup,
         files,
         warnings,
-    } = compiled;
-    let pdf_options = options.pdf.clone();
+    } = compile(input)?;
     let cancel = Cancel::default();
     let worker_cancel = cancel.clone();
     let (tx, rx) = mpsc::channel();
@@ -151,22 +224,14 @@ pub fn render_document(
         .stack_size(64 * 1024 * 1024)
         .spawn(move || {
             let world = SandboxWorld::for_document(markup, files, worker_cancel);
-            let result = compile_and_export(&world, &pdf_options);
-            let _ = tx.send(result);
+            let _ = tx.send(job(&world));
         })
         .map_err(|e| TypesetError::Compile(vec![e.to_string()]))?;
-    match rx.recv_timeout(options.timeout) {
-        Ok(result) => {
-            let (pdf, pages) = result?;
-            Ok(RenderedDocument {
-                pdf,
-                pages,
-                warnings,
-            })
-        }
+    match rx.recv_timeout(timeout) {
+        Ok(result) => Ok((result?, warnings)),
         Err(mpsc::RecvTimeoutError::Timeout) => {
             cancel.cancel();
-            Err(TypesetError::Timeout(options.timeout))
+            Err(TypesetError::Timeout(timeout))
         }
         Err(mpsc::RecvTimeoutError::Disconnected) => Err(TypesetError::Compile(vec![
             "typesetting stopped unexpectedly".into(),

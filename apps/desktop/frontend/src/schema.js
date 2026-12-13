@@ -1,0 +1,274 @@
+// The editor schema mirrors the document AST (crates/docugrid-ast) one to one,
+// so every edit can be expressed as AST commands for Rust to check and apply.
+import { Schema } from 'prosemirror-model';
+
+export const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const ASSET_RE = /^[0-9a-f]{64}\.(svg|png|jpg)$/;
+
+/** Same rule as the AST: https:// (no user info, ASCII host), mailto:, #block-id. */
+export function isSafeLink(href) {
+  if (typeof href !== 'string' || href.length === 0 || href.length > 2048) return false;
+  if (/[\s\\"<>\u0000-\u001f\u007f]/.test(href)) return false;
+  if (href.startsWith('#')) return ID_RE.test(href.slice(1));
+  if (href.startsWith('mailto:')) {
+    const addr = href.slice(7);
+    return addr.includes('@') && !addr.startsWith('@');
+  }
+  if (href.startsWith('https://')) {
+    const authority = href.slice(8).split(/[/?#]/)[0];
+    return authority.length > 0 && /^[A-Za-z0-9.\-:[\]]+$/.test(authority);
+  }
+  return false;
+}
+
+const blockAttrs = { id: { default: null }, dir: { default: 'auto' }, lang: { default: null } };
+
+function domAttrs(node, extra) {
+  const a = { 'data-id': node.attrs.id || '' };
+  if (node.attrs.dir !== 'auto') a.dir = node.attrs.dir;
+  if (node.attrs.lang) a.lang = node.attrs.lang;
+  return { ...a, ...extra };
+}
+
+function atom(name, extraAttrs, cls, check = () => true) {
+  return {
+    group: 'block',
+    atom: true,
+    selectable: true,
+    draggable: true,
+    attrs: { ...blockAttrs, ...extraAttrs },
+    toDOM: (node) => {
+      const data = {};
+      for (const key of Object.keys(extraAttrs)) data[key] = node.attrs[key];
+      return ['div', domAttrs(node, { class: `doc-block embed ${cls}`, 'data-kind': name, 'data-json': JSON.stringify(data) })];
+    },
+    // Copy and paste inside the editor keeps embeds; values are checked
+    // again by Rust, and nothing here can load a resource.
+    parseDOM: [
+      {
+        tag: `div[data-kind="${name}"]`,
+        getAttrs: (dom) => {
+          try {
+            const data = JSON.parse(dom.getAttribute('data-json') || 'null');
+            if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+            const attrs = {};
+            for (const key of Object.keys(extraAttrs)) {
+              if (key in data) attrs[key] = data[key];
+            }
+            return check(attrs) ? attrs : false;
+          } catch {
+            return false;
+          }
+        },
+      },
+    ],
+  };
+}
+
+function styledSpan(apply) {
+  return (mark) => {
+    const el = document.createElement('span');
+    apply(el, mark.attrs.value);
+    return { dom: el, contentDOM: el };
+  };
+}
+
+export const schema = new Schema({
+  nodes: {
+    doc: { content: 'section+' },
+    section: {
+      content: 'block+',
+      attrs: { id: { default: null }, master_page: { default: 'report-body' }, title: { default: null } },
+      isolating: true,
+      defining: true,
+      toDOM: (node) => [
+        'section',
+        { class: 'doc-section', 'data-section': node.attrs.id || '', 'data-master': node.attrs.master_page },
+        0,
+      ],
+      parseDOM: [{ tag: 'section.doc-section', getAttrs: () => ({}) }],
+    },
+    paragraph: {
+      group: 'block',
+      content: 'inline*',
+      attrs: { ...blockAttrs, style: { default: 'normal' }, align: { default: 'start' } },
+      toDOM: (node) => [
+        'p',
+        domAttrs(node, { class: `doc-block doc-p style-${node.attrs.style} align-${node.attrs.align}` }),
+        0,
+      ],
+      parseDOM: [
+        { tag: 'p' },
+        { tag: 'blockquote', getAttrs: () => ({ style: 'quote' }) },
+        { tag: 'pre' },
+        { tag: 'div', priority: 10 },
+      ],
+    },
+    heading: {
+      group: 'block',
+      content: 'inline*',
+      defining: true,
+      attrs: { ...blockAttrs, level: { default: 1 } },
+      toDOM: (node) => [`h${node.attrs.level}`, domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level}` }), 0],
+      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: () => ({ level: Math.min(n, 3) }) })),
+    },
+    list: {
+      group: 'block',
+      content: 'list_item+',
+      attrs: { ...blockAttrs, ordered: { default: false } },
+      toDOM: (node) => [node.attrs.ordered ? 'ol' : 'ul', domAttrs(node, { class: 'doc-block doc-list' }), 0],
+      parseDOM: [
+        { tag: 'ul', getAttrs: () => ({ ordered: false }) },
+        { tag: 'ol', getAttrs: () => ({ ordered: true }) },
+      ],
+    },
+    list_item: {
+      content: 'item_text sublist?',
+      defining: true,
+      toDOM: () => ['li', 0],
+      parseDOM: [{ tag: 'li' }],
+    },
+    item_text: {
+      content: 'inline*',
+      toDOM: () => ['div', { class: 'li-text' }, 0],
+      parseDOM: [{ tag: 'div.li-text' }],
+    },
+    sublist: {
+      content: 'list_item+',
+      toDOM: () => ['ul', { class: 'sublist' }, 0],
+      parseDOM: [{ tag: 'ul.sublist' }],
+    },
+    table_ref: atom('table', { table: { default: '' }, layout: { default: 'fit_margin' }, caption: { default: [] } }, 'embed-table-ref'),
+    chart_ref: atom('chart', { chart: { default: '' }, width: { default: 'full_margin' }, caption: { default: [] } }, 'embed-chart-ref'),
+    equation: atom('equation', { latex: { default: '' } }, 'math-block'),
+    image: atom(
+      'image',
+      { asset: { default: '' }, alt: { default: '' }, crop: { default: null }, caption: { default: [] } },
+      'embed-image',
+      (a) => typeof a.asset === 'string' && ASSET_RE.test(a.asset),
+    ),
+    page_break: atom('page_break', {}, 'page-break'),
+    text: { group: 'inline' },
+    data_pill: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      attrs: { reference: { default: '' } },
+      toDOM: (node) => ['span', { class: 'data-pill', 'data-ref': node.attrs.reference }, node.attrs.reference],
+      parseDOM: [{ tag: 'span.data-pill[data-ref]', getAttrs: (dom) => ({ reference: dom.getAttribute('data-ref') }) }],
+    },
+    math_inline: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      attrs: { latex: { default: '' } },
+      toDOM: (node) => ['span', { class: 'math-inline', 'data-latex': node.attrs.latex }, node.attrs.latex],
+      parseDOM: [{ tag: 'span.math-inline[data-latex]', getAttrs: (dom) => ({ latex: dom.getAttribute('data-latex') }) }],
+    },
+    cross_ref: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      attrs: { target: { default: '' } },
+      toDOM: (node) => ['span', { class: 'cross-ref', 'data-target': node.attrs.target }, 'see ↗'],
+      parseDOM: [
+        {
+          tag: 'span.cross-ref[data-target]',
+          getAttrs: (dom) => {
+            const t = dom.getAttribute('data-target');
+            return ID_RE.test(t) ? { target: t } : false;
+          },
+        },
+      ],
+    },
+    footnote: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      attrs: { inlines: { default: [] } },
+      toDOM: () => ['sup', { class: 'footnote-mark' }, '†'],
+      parseDOM: [],
+    },
+    line_break: {
+      group: 'inline',
+      inline: true,
+      selectable: false,
+      toDOM: () => ['br'],
+      parseDOM: [{ tag: 'br' }],
+    },
+  },
+  marks: {
+    bold: {
+      toDOM: () => ['strong', 0],
+      parseDOM: [{ tag: 'strong' }, { tag: 'b' }],
+    },
+    italic: {
+      toDOM: () => ['em', 0],
+      parseDOM: [{ tag: 'em' }, { tag: 'i' }],
+    },
+    underline: {
+      toDOM: () => ['u', 0],
+      parseDOM: [{ tag: 'u' }, { tag: 'ins' }],
+    },
+    strike: {
+      toDOM: () => ['s', 0],
+      parseDOM: [{ tag: 's' }, { tag: 'strike' }, { tag: 'del' }],
+    },
+    // Set through the CSS object model (allowed by the CSP), never as
+    // style attributes in markup; values are checked first.
+    color: {
+      attrs: { value: {} },
+      toDOM: styledSpan((el, v) => {
+        if (COLOR_RE.test(v)) el.style.color = v;
+      }),
+      parseDOM: [],
+    },
+    highlight: {
+      attrs: { value: {} },
+      toDOM: styledSpan((el, v) => {
+        if (COLOR_RE.test(v)) el.style.backgroundColor = v;
+      }),
+      parseDOM: [],
+    },
+    font: {
+      attrs: { value: {} },
+      toDOM: styledSpan((el, v) => {
+        if (/^[A-Za-z0-9 ]{1,64}$/.test(v)) el.style.fontFamily = `"${v}"`;
+      }),
+      parseDOM: [],
+    },
+    size: {
+      attrs: { value: {} },
+      toDOM: styledSpan((el, v) => {
+        const n = Number(v);
+        if (Number.isInteger(n) && n >= 2 && n <= 1638) el.style.fontSize = `${n / 2}pt`;
+      }),
+      parseDOM: [],
+    },
+    link: {
+      attrs: { href: {} },
+      inclusive: false,
+      // Rendered as a span, never <a>: a click can't navigate anywhere.
+      toDOM: (m) => ['span', { class: 'safe-link', 'data-href': m.attrs.href, title: m.attrs.href }, 0],
+      parseDOM: [
+        {
+          tag: 'a[href]',
+          getAttrs: (dom) => {
+            const href = dom.getAttribute('href');
+            return isSafeLink(href) ? { href } : false;
+          },
+        },
+        {
+          tag: 'span.safe-link[data-href]',
+          getAttrs: (dom) => {
+            const href = dom.getAttribute('data-href');
+            return isSafeLink(href) ? { href } : false;
+          },
+        },
+      ],
+    },
+  },
+});
+
+export { ASSET_RE, ID_RE };

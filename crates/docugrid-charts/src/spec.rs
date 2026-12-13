@@ -87,6 +87,25 @@ fn default_height() -> u32 {
 #[serde(deny_unknown_fields)]
 pub struct ChartSet {
     pub charts: BTreeMap<String, ChartSpec>,
+    /// Live charts: which calculation table feeds each chart. A chart with a
+    /// binding has its categories and series values refreshed from the
+    /// table whenever the workbook changes; the stored values are the last
+    /// refresh, so the file still renders on its own.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bindings: BTreeMap<String, ChartBinding>,
+}
+
+/// Where a live chart takes its values from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChartBinding {
+    /// Calculation table name.
+    pub table: String,
+    /// Column that gives the category (x axis) labels, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_column: Option<String>,
+    /// One column per series, in the order of the chart's series.
+    pub series_columns: Vec<String>,
 }
 
 impl ChartSet {
@@ -106,6 +125,32 @@ impl ChartSet {
                 return Err(ChartError::Invalid(format!("bad chart id {id:?}")));
             }
             spec.validate()?;
+        }
+        for (id, binding) in &set.bindings {
+            let Some(spec) = set.charts.get(id) else {
+                return Err(ChartError::Invalid(format!(
+                    "binding for unknown chart {id:?}"
+                )));
+            };
+            if binding.series_columns.len() != spec.series.len() {
+                return Err(ChartError::Invalid(format!(
+                    "chart {id:?} binds {} columns to {} series",
+                    binding.series_columns.len(),
+                    spec.series.len()
+                )));
+            }
+            let names = binding
+                .category_column
+                .iter()
+                .chain(&binding.series_columns)
+                .chain(std::iter::once(&binding.table));
+            for name in names {
+                if name.is_empty() || name.chars().count() > 255 {
+                    return Err(ChartError::Invalid(format!(
+                        "chart {id:?} has a bad table or column name"
+                    )));
+                }
+            }
         }
         Ok(set)
     }

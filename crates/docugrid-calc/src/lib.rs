@@ -39,6 +39,8 @@ pub const MAX_ROW: i32 = 1_048_576;
 pub const MAX_COLUMN: i32 = 16_384;
 
 const META_SHEET: &str = "_DocuGrid";
+/// Temporary sheet used while resolving Data Pill references.
+const SCRATCH_SHEET: &str = "_DocuGridPills";
 const META_CHUNK: usize = 30_000;
 const META_VERSION: u32 = 1;
 
@@ -217,6 +219,44 @@ fn overlaps(a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)) -> bool {
     a.0 <= b.1 && b.0 <= a.1 && a.2 <= b.3 && b.2 <= a.3
 }
 
+/// Whether `s` may be used as a Data Pill reference: a table/column or A1
+/// reference with no function calls, operators, quotes or line breaks.
+/// Allowed: letters, digits, `_ . $ ! : , # @`, square brackets, spaces and
+/// a single-quoted sheet name; at most 255 characters.
+#[must_use]
+pub fn is_pill_reference(s: &str) -> bool {
+    let s = s.trim();
+    if s.is_empty() || s.chars().count() > 255 || s.starts_with('=') {
+        return false;
+    }
+    let mut depth = 0i32;
+    let mut in_quote = false;
+    for c in s.chars() {
+        if in_quote {
+            if c == '\'' {
+                in_quote = false;
+            } else if c.is_control() {
+                return false;
+            }
+            continue;
+        }
+        match c {
+            '\'' => in_quote = true,
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            c if c.is_alphanumeric() => {}
+            '_' | '.' | '$' | '!' | ':' | ',' | '#' | '@' | ' ' => {}
+            _ => return false,
+        }
+    }
+    depth == 0 && !in_quote
+}
+
 fn with_equals(f: &str) -> String {
     let f = f.trim();
     if f.starts_with('=') {
@@ -262,8 +302,34 @@ impl CalcWorkbook {
             .collect()
     }
 
+    /// Whether a sheet is hidden in the Calc navigator.
+    #[must_use]
+    pub fn is_sheet_hidden(&self, sheet: &str) -> bool {
+        self.model
+            .workbook
+            .worksheets
+            .iter()
+            .find(|w| w.name == sheet)
+            .is_some_and(|w| w.state != SheetState::Visible)
+    }
+
+    /// Hides or shows a sheet (the scratch and metadata sheets cannot be
+    /// reached).
+    ///
+    /// # Errors
+    /// [`CalcError::Cell`] for an unknown or reserved sheet.
+    pub fn set_sheet_hidden(&mut self, sheet: &str, hidden: bool) -> Result<()> {
+        let index = self.sheet_index(sheet)?;
+        let state = if hidden {
+            SheetState::Hidden
+        } else {
+            SheetState::Visible
+        };
+        self.model.set_sheet_state(index, state).map_err(engine)
+    }
+
     fn sheet_index(&self, sheet: &str) -> Result<u32> {
-        if sheet == META_SHEET {
+        if sheet == META_SHEET || sheet == SCRATCH_SHEET {
             return Err(CalcError::Cell(format!("{META_SHEET} is reserved")));
         }
         self.model
@@ -277,7 +343,7 @@ impl CalcWorkbook {
 
     /// Adds a sheet.
     pub fn add_sheet(&mut self, name: &str) -> Result<()> {
-        if name.eq_ignore_ascii_case(META_SHEET) {
+        if name.eq_ignore_ascii_case(META_SHEET) || name.eq_ignore_ascii_case(SCRATCH_SHEET) {
             return Err(CalcError::Cell(format!("{META_SHEET} is reserved")));
         }
         self.model.add_sheet(name).map_err(engine)
@@ -418,6 +484,7 @@ impl CalcWorkbook {
             columns: spec.columns.clone(),
             rows: 0,
             totals: false,
+            source: None,
         };
         let (_, _, _, right) = table_bounds(&geometry);
         Self::check_cell(spec.header_row, right)?;
@@ -542,6 +609,130 @@ impl CalcWorkbook {
             .remove(&name.to_lowercase())
             .ok_or_else(|| CalcError::Table(format!("there is no table named {name}")))?;
         self.rewrite_all()
+    }
+
+    /// Records which data pipeline fills a table (`None` to unlink it).
+    ///
+    /// # Errors
+    /// [`CalcError::Table`] if there is no such table.
+    pub fn set_table_source(&mut self, name: &str, source: Option<String>) -> Result<()> {
+        let t = self
+            .tables
+            .get_mut(&name.to_lowercase())
+            .ok_or_else(|| CalcError::Table(format!("there is no table named {name}")))?;
+        t.source = source;
+        Ok(())
+    }
+
+    /// Every table, ordered by name.
+    pub fn tables(&self) -> impl Iterator<Item = &TableGeometry> {
+        self.tables.values()
+    }
+
+    /// Resolves Data Pill references (`Capital[TierTotal]`,
+    /// `Loans[[#Totals],[Principal]]`, `Summary!C2`) to formatted values.
+    ///
+    /// A reference is a structured or A1 reference to exactly one cell. It
+    /// may not call functions or hold operators: anything outside
+    /// [`is_pill_reference`] is refused without touching the engine. Each
+    /// reference is evaluated in a scratch sheet that is removed again, so
+    /// the workbook is left as it was. `None` marks a broken reference (it
+    /// does not resolve, covers several cells, or evaluates to an error).
+    pub fn resolve_references(&mut self, references: &[&str]) -> Vec<Option<String>> {
+        let mut out = vec![None; references.len()];
+        let wanted: Vec<usize> = (0..references.len())
+            .filter(|&i| is_pill_reference(references[i]))
+            .collect();
+        if wanted.is_empty() {
+            return out;
+        }
+        if self.model.add_sheet(SCRATCH_SHEET).is_err() {
+            return out;
+        }
+        let Some(index) = self
+            .model
+            .workbook
+            .worksheets
+            .iter()
+            .position(|w| w.name == SCRATCH_SHEET)
+            .and_then(|i| u32::try_from(i).ok())
+        else {
+            return out;
+        };
+        let tables = &self.tables;
+        let mut placed = Vec::new();
+        for (n, &i) in wanted.iter().enumerate() {
+            let row = i32::try_from(n).unwrap_or(i32::MAX - 1) + 1;
+            let ctx = CellContext {
+                sheet: SCRATCH_SHEET,
+                row,
+                col: 1,
+            };
+            // Wrapping in ROWS/COLUMNS first tells a single cell from a range.
+            let src = references[i].trim();
+            let Ok(value) = structref::rewrite(
+                &format!("={src}"),
+                ctx,
+                |name: &str| tables.get(&name.to_lowercase()),
+                tables.values(),
+            ) else {
+                continue;
+            };
+            let body = value.trim_start_matches('=').to_owned();
+            let size = format!("=ROWS({body})*COLUMNS({body})");
+            if self
+                .model
+                .update_cell_with_formula(index, row, 1, value)
+                .is_ok()
+                && self
+                    .model
+                    .update_cell_with_formula(index, row, 2, size)
+                    .is_ok()
+            {
+                placed.push((i, row));
+            }
+        }
+        self.model.evaluate();
+        for (i, row) in placed {
+            let single = matches!(
+                self.model.get_cell_value_by_index(index, row, 2),
+                Ok(CellValue::Number(n)) if (n - 1.0).abs() < f64::EPSILON
+            );
+            let is_error = matches!(
+                self.model.get_cell_type(index, row, 1),
+                Ok(CellType::ErrorValue)
+            );
+            if single && !is_error {
+                out[i] = self.model.get_formatted_cell_value(index, row, 1).ok();
+            }
+        }
+        let _ = self.model.delete_sheet(index);
+        self.model.evaluate();
+        out
+    }
+
+    /// The numbers in one table column, in row order (text and empty cells
+    /// are skipped). Used for live charts and inline sparklines.
+    pub fn column_numbers(&self, table: &str, column: &str) -> Result<Vec<Option<f64>>> {
+        let t = self
+            .table(table)
+            .ok_or_else(|| CalcError::Table(format!("there is no table named {table}")))?;
+        let lower = column.to_lowercase();
+        let c = t
+            .columns
+            .iter()
+            .position(|x| x.to_lowercase() == lower)
+            .ok_or_else(|| CalcError::Table(format!("{table} has no column {column}")))?;
+        let col = t.left_col + i32::try_from(c).unwrap_or(0);
+        let mut out = Vec::with_capacity(usize::try_from(t.rows).unwrap_or(0));
+        for r in 0..t.rows {
+            let row = t.header_row + 1 + r;
+            out.push(match self.value(&t.sheet, row, col)? {
+                CalcValue::Number(n) => Some(n),
+                _ => None,
+            });
+        }
+        Ok(out)
     }
 
     /// A table's current geometry.
@@ -998,5 +1189,45 @@ mod tests {
         assert!(close(back.value("Sheet1", 1, 2).unwrap(), 42.0));
         assert!(back.table("Loans").is_none());
         assert!(CalcWorkbook::from_xlsx(b"not a zip").is_err());
+    }
+
+    #[test]
+    fn pill_references_resolve_without_changing_the_book() {
+        let mut b = book();
+        let sheets_before = b.sheet_names().len();
+        let got = b.resolve_references(&[
+            "Loans[[#This Row],[Principal]]",
+            "Data!B3",
+            "SUM(Loans[Principal])",
+            "Loans[Principal]",
+            "Nope[X]",
+            "Data!B2",
+        ]);
+        assert_eq!(got[0], None, "this-row has no row outside the table");
+        assert_eq!(got[1].as_deref(), Some("200"));
+        assert_eq!(got[2], None, "function calls are refused");
+        assert_eq!(got[3], None, "a whole column is not one value");
+        assert_eq!(got[4], None);
+        assert_eq!(got[5].as_deref(), Some("100"));
+        assert_eq!(b.sheet_names().len(), sheets_before);
+    }
+
+    #[test]
+    fn pill_reference_charset() {
+        assert!(is_pill_reference("Loans[Principal]"));
+        assert!(is_pill_reference("'Q3 Data'!$B$2"));
+        assert!(!is_pill_reference("SUM(A1)"));
+        assert!(!is_pill_reference("A1+1"));
+        assert!(!is_pill_reference("=A1"));
+        assert!(!is_pill_reference("A1\"\""));
+        assert!(!is_pill_reference("Loans[Principal"));
+    }
+
+    #[test]
+    fn column_numbers_reads_a_table_column() {
+        let b = book();
+        let v = b.column_numbers("loans", "interest").unwrap();
+        assert_eq!(v, vec![Some(10.0), Some(20.0), Some(30.0), Some(40.0)]);
+        assert!(b.column_numbers("Loans", "Missing").is_err());
     }
 }

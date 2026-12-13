@@ -1,0 +1,125 @@
+// Each test gets its own app core (a fresh docugrid-harness process) and a
+// scratch folder, so tests never see each other's documents or data.
+import { test as base, expect } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = path.resolve(here, '../../../../..');
+const harnessExe =
+  process.env.DOCUGRID_HARNESS || path.join(repo, 'target', 'debug', process.platform === 'win32' ? 'docugrid-harness.exe' : 'docugrid-harness');
+const uiDir = path.resolve(here, '../../../ui');
+
+function startHarness() {
+  return new Promise((resolve, reject) => {
+    const child = spawn(harnessExe, [uiDir, '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    const fail = (why) => reject(new Error(`harness did not start: ${why}\n${out}`));
+    child.on('error', (e) => fail(e.message));
+    child.on('exit', (code) => fail(`exited with ${code}`));
+    child.stderr.on('data', (d) => process.stderr.write(d));
+    child.stdout.on('data', (d) => {
+      out += d.toString();
+      const m = out.match(/LISTENING (\d+)/);
+      if (m) {
+        child.removeAllListeners('exit');
+        resolve({ child, origin: `http://127.0.0.1:${m[1]}` });
+      }
+    });
+  });
+}
+
+export const test = base.extend({
+  // A scratch folder for files the "dialogs" pick.
+  // eslint-disable-next-line no-empty-pattern
+  scratch: async ({}, use) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'dgd-e2e-'));
+    await use(dir);
+    rmSync(dir, { recursive: true, force: true });
+  },
+
+  app: async ({ page, scratch }, use) => {
+    const { child, origin } = await startHarness();
+    const outside = [];
+    const ipcBodies = [];
+    const pageErrors = [];
+    page.on('request', (req) => {
+      const url = req.url();
+      if (!url.startsWith(`${origin}/`) && !url.startsWith('blob:') && !url.startsWith('data:')) outside.push(url);
+    });
+    page.on('response', async (res) => {
+      if (res.url() === `${origin}/ipc`) {
+        try {
+          ipcBodies.push(await res.text());
+        } catch {
+          /* page closed */
+        }
+      }
+    });
+    page.on('pageerror', (e) => pageErrors.push(String(e)));
+
+    const app = {
+      origin,
+      scratch,
+      ipcBodies,
+      /** Queues the file the next open/save dialog will "pick". */
+      async pick(kind, file) {
+        const r = await page.request.post(`${origin}/__test/dialog`, { data: { kind, path: file } });
+        expect(r.ok()).toBeTruthy();
+      },
+      async host() {
+        return (await page.request.get(`${origin}/__test/host`)).json();
+      },
+      /** Calls the app core directly (as the UI would). */
+      async ipc(request) {
+        const r = await page.request.post(`${origin}/ipc`, { headers: { 'content-type': 'text/plain' }, data: JSON.stringify(request) });
+        return r.json();
+      },
+      async workspace(name) {
+        await page.click(`#rail-${name}`);
+        await expect(page.locator(`#view-${name}`)).toBeVisible();
+      },
+    };
+
+    await page.goto(`${origin}/`);
+    await expect(page.locator('#editor .doc-section')).toBeVisible();
+    await use(app);
+
+    // Every test: nothing left the machine, no page errors, and no
+    // answer from the app core carried a raw file path.
+    expect(outside, 'requests outside the app').toEqual([]);
+    expect(pageErrors, 'uncaught page errors').toEqual([]);
+    for (const body of ipcBodies) expect(body.includes(scratch), `raw path in an answer: ${body.slice(0, 200)}`).toBe(false);
+    child.kill();
+  },
+});
+
+export { expect };
+
+/** The document as the app core holds it. */
+export async function coreDocument(app) {
+  const r = await app.ipc({ cmd: 'document' });
+  expect(r.kind).toBe('document');
+  return r.document;
+}
+
+/** All plain text in the core's document, block by block. */
+export function blockTexts(doc) {
+  const out = [];
+  for (const s of doc.sections) {
+    for (const b of s.blocks) {
+      const c = b.content;
+      if (c.inlines) out.push(c.inlines.filter((i) => i.type === 'text').map((i) => i.text).join(''));
+    }
+  }
+  return out;
+}
+
+/** Waits until the editor's edits have reached the app core. */
+export async function synced(page) {
+  await page.waitForTimeout(300);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 0)));
+}

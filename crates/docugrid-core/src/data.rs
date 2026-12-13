@@ -1,0 +1,174 @@
+//! Data Pills and calculation tables, resolved for the typesetter.
+
+use std::collections::BTreeMap;
+
+use docugrid_ast::{BlockContent, Document, Inline, ListItem};
+use docugrid_calc::{CalcValue, CalcWorkbook};
+use docugrid_typeset::{ColumnAlign, DocumentData, TableColumn, TableData};
+
+/// Pill values and table contents taken from the workbook at one moment,
+/// so rendering can run without holding the session.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResolvedData {
+    pills: BTreeMap<String, Option<String>>,
+    tables: BTreeMap<String, TableData>,
+    /// For the live preview: show `#REF!` and an empty table instead of
+    /// failing on a broken reference. Export never sets this.
+    lenient: bool,
+}
+
+impl ResolvedData {
+    /// Resolves every pill the document uses and copies every table.
+    pub fn from_workbook(document: &Document, calc: &mut CalcWorkbook) -> Self {
+        let refs = collect_references(document);
+        let list: Vec<&str> = refs.iter().map(String::as_str).collect();
+        let values = calc.resolve_references(&list);
+        let pills = refs.into_iter().zip(values).collect();
+        let mut tables = BTreeMap::new();
+        let geometries: Vec<_> = calc.tables().cloned().collect();
+        for t in geometries {
+            let mut rows = Vec::new();
+            let mut numeric = vec![true; t.columns.len()];
+            let mut seen = vec![false; t.columns.len()];
+            for r in 0..t.rows {
+                let row = t.header_row + 1 + r;
+                let mut out = Vec::with_capacity(t.columns.len());
+                for c in 0..t.columns.len() {
+                    let col = t.left_col + i32::try_from(c).unwrap_or(0);
+                    let text = calc.formatted(&t.sheet, row, col).unwrap_or_default();
+                    match calc.value(&t.sheet, row, col) {
+                        Ok(CalcValue::Number(_)) => seen[c] = true,
+                        Ok(CalcValue::Empty) => {}
+                        _ => numeric[c] = false,
+                    }
+                    out.push(text);
+                }
+                rows.push(out);
+            }
+            let columns = t
+                .columns
+                .iter()
+                .enumerate()
+                .map(|(i, h)| TableColumn {
+                    header: h.clone(),
+                    align: if numeric[i] && seen[i] {
+                        ColumnAlign::End
+                    } else {
+                        ColumnAlign::Start
+                    },
+                })
+                .collect();
+            tables.insert(t.name.to_lowercase(), TableData { columns, rows });
+        }
+        Self {
+            pills,
+            tables,
+            lenient: false,
+        }
+    }
+
+    /// The same data, tolerant of broken pills and tables (live preview).
+    #[must_use]
+    pub fn lenient(mut self) -> Self {
+        self.lenient = true;
+        self
+    }
+
+    /// Pill references that do not resolve.
+    #[must_use]
+    pub fn broken_pills(&self) -> Vec<String> {
+        self.pills
+            .iter()
+            .filter(|(_, v)| v.is_none())
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+
+    /// The value of one pill, if it resolves.
+    #[must_use]
+    pub fn value(&self, reference: &str) -> Option<&str> {
+        self.pills.get(reference.trim()).and_then(Option::as_deref)
+    }
+
+    /// Whether a calculation table exists.
+    #[must_use]
+    pub fn has_table(&self, name: &str) -> bool {
+        self.tables.contains_key(&name.to_lowercase())
+    }
+}
+
+impl DocumentData for ResolvedData {
+    fn pill(&self, reference: &str) -> Option<String> {
+        match self.pills.get(reference.trim()) {
+            Some(Some(v)) => Some(v.clone()),
+            _ if self.lenient => Some("#REF!".into()),
+            _ => None,
+        }
+    }
+
+    fn table(&self, name: &str) -> Option<TableData> {
+        match self.tables.get(&name.to_lowercase()) {
+            Some(t) => Some(t.clone()),
+            None if self.lenient => Some(TableData {
+                columns: vec![TableColumn {
+                    header: format!("Missing table {name}"),
+                    align: ColumnAlign::Start,
+                }],
+                rows: Vec::new(),
+            }),
+            None => None,
+        }
+    }
+}
+
+/// Every Data Pill reference in the document: pill inlines and `{{...}}`
+/// placeholders inside equations and inline math. Sorted, without repeats.
+#[must_use]
+pub fn collect_references(document: &Document) -> Vec<String> {
+    let mut out = std::collections::BTreeSet::new();
+    fn latex(s: &str, out: &mut std::collections::BTreeSet<String>) {
+        let mut rest = s;
+        while let Some(start) = rest.find("{{") {
+            let after = &rest[start + 2..];
+            let Some(end) = after.find("}}") else { break };
+            let r = after[..end].trim();
+            if !r.is_empty() {
+                out.insert(r.to_owned());
+            }
+            rest = &after[end + 2..];
+        }
+    }
+    fn inlines(list: &[Inline], out: &mut std::collections::BTreeSet<String>) {
+        for i in list {
+            match i {
+                Inline::DataPill { reference } => {
+                    out.insert(reference.trim().to_owned());
+                }
+                Inline::Math { latex: l } => latex(l, out),
+                Inline::Footnote { inlines: inner } => inlines(inner, out),
+                _ => {}
+            }
+        }
+    }
+    fn items(list: &[ListItem], out: &mut std::collections::BTreeSet<String>) {
+        for it in list {
+            inlines(&it.inlines, out);
+            items(&it.children, out);
+        }
+    }
+    for s in &document.sections {
+        for b in &s.blocks {
+            match &b.content {
+                BlockContent::Paragraph { inlines: i, .. }
+                | BlockContent::Heading { inlines: i, .. } => inlines(i, &mut out),
+                BlockContent::List { items: i, .. } => items(i, &mut out),
+                BlockContent::Table { caption, .. }
+                | BlockContent::Chart { caption, .. }
+                | BlockContent::Image { caption, .. } => inlines(caption, &mut out),
+                BlockContent::Equation { latex: l } => latex(l, &mut out),
+                BlockContent::PageBreak => {}
+            }
+        }
+    }
+    out.into_iter().collect()
+}

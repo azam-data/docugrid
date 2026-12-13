@@ -1,0 +1,154 @@
+//! Small helpers: dates, links, base64, path scrubbing.
+
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use docugrid_typeset::PdfDate;
+
+/// The current UTC time as a PDF timestamp.
+#[must_use]
+pub fn pdf_date_now() -> PdfDate {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    let rem = secs % 86_400;
+    // Howard Hinnant's civil-from-days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    PdfDate {
+        year: i32::try_from(year).unwrap_or(2026),
+        month: u8::try_from(month).unwrap_or(1),
+        day: u8::try_from(day).unwrap_or(1),
+        hour: u8::try_from(rem / 3600).unwrap_or(0),
+        minute: u8::try_from(rem % 3600 / 60).unwrap_or(0),
+        second: u8::try_from(rem % 60).unwrap_or(0),
+    }
+}
+
+/// Whether a link may be opened outside the app: `https://` with a host,
+/// or `mailto:`. Nothing with spaces, control characters or credentials.
+#[must_use]
+pub fn is_openable_link(url: &str) -> bool {
+    if url.len() > 2048 || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    if let Some(rest) = url.strip_prefix("mailto:") {
+        return !rest.is_empty() && rest.contains('@') && !rest.contains(['<', '>', '"']);
+    }
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !authority.is_empty()
+        && !authority.contains('@')
+        && !authority.contains('\\')
+        && authority
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
+}
+
+/// The file name of a path, for showing to the user.
+#[must_use]
+pub fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Replaces every given path (and its parent folder) in `message` by the
+/// file name alone, so error text from libraries never carries a full path
+/// to the frontend.
+#[must_use]
+pub fn scrub_paths<'a>(message: &str, paths: impl IntoIterator<Item = &'a Path>) -> String {
+    let mut out = message.to_owned();
+    for p in paths {
+        let full = p.to_string_lossy();
+        if !full.is_empty() {
+            out = out.replace(full.as_ref(), &file_name(p));
+        }
+        if let Some(parent) = p.parent() {
+            let dir = parent.to_string_lossy();
+            if dir.len() > 1 {
+                out = out.replace(dir.as_ref(), "…");
+            }
+        }
+    }
+    out
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Standard base64 with padding.
+#[must_use]
+pub fn base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(B64[((n >> (18 - 6 * i)) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links() {
+        assert!(is_openable_link("https://example.com/a?b#c"));
+        assert!(is_openable_link("mailto:a@b.org"));
+        for bad in [
+            "http://example.com",
+            "javascript:alert(1)",
+            "https://user:pw@host",
+            "https://",
+            "https://a b",
+            "file:///C:/x",
+            "https://host\\x",
+            "data:text/html,x",
+        ] {
+            assert!(!is_openable_link(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn base64_matches_rfc4648() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn scrubbing_keeps_only_the_file_name() {
+        let p = Path::new("/home/someone/secret/q3.csv");
+        let m = scrub_paths("cannot read /home/someone/secret/q3.csv here", [p]);
+        assert_eq!(m, "cannot read q3.csv here");
+    }
+
+    #[test]
+    fn today_is_sane() {
+        let d = pdf_date_now();
+        assert!(d.year >= 2026 && (1..=12).contains(&d.month) && (1..=31).contains(&d.day));
+    }
+}

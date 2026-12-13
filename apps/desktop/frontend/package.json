@@ -1,0 +1,27 @@
+{
+  "name": "docugrid-frontend",
+  "private": true,
+  "version": "0.0.1",
+  "description": "DocuGrid desktop UI. Bundled by esbuild into ../ui/app.js; nothing is loaded at run time from anywhere else.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node scripts/check-sources.mjs && node scripts/check-licences.mjs",
+    "test": "node --test \"tests/unit/*.test.mjs\"",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-inputrules": "1.7.0",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-transform": "1.13.0",
+    "prosemirror-view": "1.44.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "esbuild": "0.28.2"
+  }
+}

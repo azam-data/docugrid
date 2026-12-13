@@ -1,0 +1,27 @@
+//! DocuGrid application core (Phase 4).
+//!
+//! The desktop UI talks to Rust through one typed IPC channel: every call
+//! is a JSON [`ipc::Request`] and every answer an [`ipc::Response`]. Both
+//! refuse unknown fields, every document edit is a validated
+//! [`docugrid_ast::Command`], and nothing the frontend receives contains a
+//! file-system path: files are chosen in native dialogs on the Rust side
+//! ([`Host`]) and shown to the UI by file name only.
+//!
+//! A [`Session`] owns the one open document: its package, undo history,
+//! theme, calculation workbook, charts, data pipelines, Trust Gate and the
+//! sandboxed data worker. Long jobs (live preview, PDF export) are prepared
+//! while the session is locked and run after the lock is released
+//! ([`Step::Later`]), so typing never waits for Typst.
+
+#![forbid(unsafe_code)]
+
+mod data;
+mod host;
+pub mod ipc;
+mod session;
+mod util;
+
+pub use data::{ResolvedData, collect_references};
+pub use host::{FileKind, Host};
+pub use session::{Job, Session, SessionConfig, Step};
+pub use util::{is_openable_link, pdf_date_now, scrub_paths};
