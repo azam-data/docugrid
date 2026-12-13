@@ -13541,10 +13541,6 @@
     for (const p of pillEls) paintPill(p);
   }
   function paintPill(p) {
-    if (!p.el.isConnected) {
-      pillEls.delete(p);
-      return;
-    }
     const v = store.pills.get(p.ref);
     p.el.textContent = v === void 0 ? "…" : v === null ? "#REF!" : v;
     p.el.classList.toggle("broken", v === null);

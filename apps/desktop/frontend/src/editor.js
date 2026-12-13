@@ -168,11 +168,9 @@ export async function refreshPills() {
   for (const p of pillEls) paintPill(p);
 }
 
+// A pill is painted as soon as its node view is made (before ProseMirror puts
+// it in the page) and again whenever values change; destroy() forgets it.
 function paintPill(p) {
-  if (!p.el.isConnected) {
-    pillEls.delete(p);
-    return;
-  }
   const v = store.pills.get(p.ref);
   p.el.textContent = v === undefined ? '…' : v === null ? '#REF!' : v;
   p.el.classList.toggle('broken', v === null);

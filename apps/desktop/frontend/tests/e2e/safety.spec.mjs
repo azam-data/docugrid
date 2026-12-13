@@ -67,7 +67,8 @@ test('links open only through the app core, never in the window', async ({ page,
   expect(page.url()).toBe(`${app.origin}/`);
 });
 
-test('the page refuses inline scripts and remote loads (CSP)', async ({ page }) => {
+test('the page refuses inline scripts and remote loads (CSP)', async ({ page, app }) => {
+  expect(page.url()).toBe(`${app.origin}/`);
   const blocked = await page.evaluate(async () => {
     const results = {};
     const s = document.createElement('script');

@@ -62,7 +62,8 @@ test('a section can be added with its own master page', async ({ page, app }) =>
   await expect.poll(async () => blockTexts(await coreDocument(app))).toEqual(['Intro', 'Annex']);
 });
 
-test('split preview shows typeset pages', async ({ page }) => {
+test('split preview shows typeset pages', async ({ page, app }) => {
+  expect(app.origin).toBeTruthy();
   await page.click(firstLine);
   await page.keyboard.type('Preview me');
   await page.click('#btn-split-preview');
