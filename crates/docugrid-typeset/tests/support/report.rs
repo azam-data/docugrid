@@ -10,7 +10,7 @@ use std::io::Cursor;
 use docugrid_ast::Document;
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ImportOptions};
-use docugrid_typeset::{ColumnAlign, DocumentData, TableColumn, TableData};
+use docugrid_typeset::{CellAlign, CellStyle, ColumnAlign, DocumentData, TableColumn, TableData};
 use serde_json::{Value, json};
 
 /// Fixed data standing in for the calculation workbook.
@@ -65,6 +65,25 @@ pub fn fixture() -> Fixture {
                     ]
                 })
                 .collect(),
+            // The first row bold on a fill, the second italic and centred.
+            styles: vec![
+                vec![
+                    CellStyle {
+                        bold: true,
+                        fill: Some("#DDEBF7".into()),
+                        ..CellStyle::default()
+                    };
+                    4
+                ],
+                vec![
+                    CellStyle {
+                        italic: true,
+                        align: Some(CellAlign::Center),
+                        ..CellStyle::default()
+                    };
+                    4
+                ],
+            ],
         },
     );
     let months = [
@@ -90,6 +109,7 @@ pub fn fixture() -> Fixture {
                     row
                 })
                 .collect(),
+            styles: Vec::new(),
         },
     );
     f

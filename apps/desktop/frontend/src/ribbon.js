@@ -12,7 +12,7 @@
 import { h, $, show, placeNear } from './dom.js';
 import { on, store } from './store.js';
 import { editorCommands } from './editor.js';
-import { addSheet } from './calc.js';
+import { calcCommands } from './calc.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
 function press(target) {
@@ -187,19 +187,84 @@ const PANELS = {
       key: 'H',
       groups: [
         {
-          name: 'Sheets',
-          pri: 2,
-          items: [{ label: 'New sheet', icon: '⊞', tip: 'Add a sheet', run: () => addSheet() }],
+          name: 'Edit',
+          pri: 5,
+          items: [
+            { label: 'Undo', icon: '↶', tip: 'Undo the last Calc change (Ctrl+Z)', run: press('btn-undo'), mirror: 'btn-undo' },
+            { label: 'Redo', icon: '↷', tip: 'Redo (Ctrl+Y)', run: press('btn-redo'), mirror: 'btn-redo' },
+            { label: 'Clear', icon: '⌫', tip: 'Clear the selected cells (Delete)', run: calcCommands.clear },
+          ],
         },
         {
-          name: 'Charts',
+          name: 'Font',
+          pri: 4,
+          items: [
+            { label: 'Bold', icon: 'B', tip: 'Bold (Ctrl+B)', run: calcCommands.bold },
+            { label: 'Italic', icon: 'I', tip: 'Italic (Ctrl+I)', run: calcCommands.italic },
+            { label: 'Fill', icon: '▧', tip: 'Fill colour', run: calcCommands.fill },
+            { label: 'No fill', icon: '□', tip: 'Remove the fill', run: calcCommands.noFill },
+          ],
+        },
+        {
+          name: 'Align',
           pri: 2,
-          items: [{ label: 'Chart', icon: '▥', tip: 'Chart the selected table columns', run: press('btn-chart-from-selection') }],
+          items: [
+            { label: 'Left', icon: '⇤', tip: 'Align left', run: calcCommands.align('left') },
+            { label: 'Centre', icon: '↔', tip: 'Centre', run: calcCommands.align('center') },
+            { label: 'Right', icon: '⇥', tip: 'Align right', run: calcCommands.align('right') },
+            { label: 'Auto', icon: '≡', tip: 'Numbers right, text left', run: calcCommands.align('general') },
+          ],
+        },
+        {
+          name: 'Number',
+          pri: 3,
+          items: [
+            { label: 'General', icon: '#', tip: 'As typed', run: calcCommands.numberFormat('general') },
+            { label: '1,234.56', icon: '.00', tip: 'Number with two decimals', run: calcCommands.numberFormat('number') },
+            { label: '1,235', icon: ',', tip: 'Whole thousands', run: calcCommands.numberFormat('thousands') },
+            { label: 'Percent', icon: '%', tip: 'Percent', run: calcCommands.numberFormat('percent') },
+            { label: 'Taka', icon: '৳', tip: 'Taka', run: calcCommands.numberFormat('taka') },
+            { label: 'Accounting', icon: '( )', tip: 'Negatives in brackets, zero as a dash', run: calcCommands.numberFormat('accounting') },
+            { label: 'Date', icon: '◷', tip: 'dd-mmm-yyyy', run: calcCommands.numberFormat('date') },
+            { label: 'More decimals', icon: '+.0', tip: 'One more decimal place', run: calcCommands.decimals(1) },
+            { label: 'Fewer decimals', icon: '-.0', tip: 'One decimal place fewer', run: calcCommands.decimals(-1) },
+          ],
         },
         {
           name: 'Data',
           pri: 1,
           items: [{ label: 'Refresh all', icon: '⟳', tip: 'Read every linked source again', run: press('btn-refresh-data') }],
+        },
+      ],
+    },
+    {
+      id: 'insert',
+      label: 'Insert',
+      key: 'N',
+      groups: [
+        {
+          name: 'Tables',
+          pri: 4,
+          items: [
+            { label: 'Table', icon: '▦', tip: 'Make the selected cells a table', run: calcCommands.newTable },
+            { label: 'Blank table', icon: '⊞', tip: 'A new empty table at the selection', run: calcCommands.blankTable },
+          ],
+        },
+        {
+          name: 'Cells',
+          pri: 3,
+          items: [
+            { label: 'Rows', icon: '⇣', tip: 'Insert rows above the selection', run: calcCommands.insertRows },
+            { label: 'Columns', icon: '⇢', tip: 'Insert columns left of the selection', run: calcCommands.insertColumns },
+          ],
+        },
+        {
+          name: 'More',
+          pri: 2,
+          items: [
+            { label: 'Sheet', icon: '⊕', tip: 'Add a sheet', run: calcCommands.newSheet },
+            { label: 'Chart', icon: '▥', tip: 'Chart the selected table columns', run: calcCommands.chart },
+          ],
         },
       ],
     },
@@ -210,12 +275,98 @@ const PANELS = {
       groups: [
         {
           name: 'Formula bar',
-          pri: 1,
+          pri: 3,
           items: [{ label: 'Edit cell', icon: 'fx', tip: 'Edit the selected cell in the formula bar', run: focusFormula }],
+        },
+        {
+          name: 'Names',
+          pri: 2,
+          items: [
+            { label: 'Name cells', icon: '≔', tip: 'Name the selected cells for use in the report', run: calcCommands.defineName },
+            { label: 'Name manager', icon: '☰', tip: 'See, rename or delete named cells', run: calcCommands.nameManager },
+            { label: 'Go to', icon: '➜', tip: 'Go to a cell, table or name (name box)', run: calcCommands.goToNameBox },
+          ],
+        },
+        {
+          name: 'Auditing',
+          pri: 1,
+          items: [{ label: 'Unsupported', icon: '⚠', tip: 'Functions this workbook uses that Calc cannot work out', run: calcCommands.unsupported }],
         },
       ],
     },
-    viewTab(),
+    {
+      id: 'table',
+      label: 'Table',
+      key: 'T',
+      groups: [
+        {
+          name: 'Table',
+          pri: 2,
+          items: [
+            { label: 'Rename', icon: '✎', tip: 'Rename the table; the report follows', run: calcCommands.renameTable },
+            { label: 'Resize', icon: '⤡', tip: 'Change its rows and columns', run: calcCommands.resizeTable },
+            { label: 'To range', icon: '⊟', tip: 'Keep the cells, drop the table', run: calcCommands.convertTable },
+            { label: 'Delete', icon: '✕', tip: 'Delete the table', run: calcCommands.deleteTable },
+          ],
+        },
+        {
+          name: 'Use',
+          pri: 1,
+          items: [{ label: 'Chart', icon: '▥', tip: 'Chart the selected table columns', run: calcCommands.chart }],
+        },
+      ],
+    },
+    {
+      id: 'sheet',
+      label: 'Sheet',
+      key: 'S',
+      groups: [
+        {
+          name: 'Sheet',
+          pri: 4,
+          items: [
+            { label: 'Rename', icon: '✎', tip: 'Rename this sheet; the report follows', run: calcCommands.renameSheet },
+            { label: 'Duplicate', icon: '⧉', tip: 'Copy this sheet', run: calcCommands.duplicateSheet },
+            { label: 'Move up', icon: '↑', tip: 'Move this sheet up the list', run: calcCommands.moveSheetUp },
+            { label: 'Move down', icon: '↓', tip: 'Move this sheet down the list', run: calcCommands.moveSheetDown },
+            { label: 'Tab colour', icon: '◧', tip: 'Colour this sheet in the navigator', run: calcCommands.sheetColor },
+            { label: 'Delete', icon: '✕', tip: 'Delete this sheet', run: calcCommands.deleteSheet },
+          ],
+        },
+        {
+          name: 'Rows & columns',
+          pri: 3,
+          items: [
+            { label: 'Delete rows', icon: '⊖', tip: 'Delete the selected rows', run: calcCommands.deleteRows },
+            { label: 'Delete columns', icon: '⊖', tip: 'Delete the selected columns', run: calcCommands.deleteColumns },
+            { label: 'Width', icon: '↔', tip: 'Column width', run: calcCommands.columnWidth },
+            { label: 'Height', icon: '↕', tip: 'Row height', run: calcCommands.rowHeight },
+          ],
+        },
+        {
+          name: 'Hide',
+          pri: 2,
+          items: [
+            { label: 'Hide rows', icon: '⊘', tip: 'Hide the selected rows', run: calcCommands.hideRows },
+            { label: 'Show rows', icon: '◎', tip: 'Show hidden rows in the selection', run: calcCommands.showRows },
+            { label: 'Hide columns', icon: '⊘', tip: 'Hide the selected columns', run: calcCommands.hideColumns },
+            { label: 'Show columns', icon: '◎', tip: 'Show hidden columns in the selection', run: calcCommands.showColumns },
+          ],
+        },
+      ],
+    },
+    viewTab([
+      {
+        name: 'Freeze',
+        pri: 2,
+        items: [
+          { label: 'Top row', icon: '⬒', tip: 'Keep row 1 in view', run: calcCommands.freezeRow },
+          { label: 'First column', icon: '◧', tip: 'Keep column A in view', run: calcCommands.freezeColumn },
+          { label: 'At selection', icon: '⊞', tip: 'Keep the rows above and columns left of the selection in view', run: calcCommands.freezeHere },
+          { label: 'Unfreeze', icon: '⊡', tip: 'Scroll everything', run: calcCommands.unfreeze },
+        ],
+      },
+    ]),
   ],
 
   data: [

@@ -19,7 +19,7 @@ use docugrid_ast::{
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
 
-use crate::data::{ColumnAlign, DocumentData, TableData};
+use crate::data::{CellAlign, ColumnAlign, DocumentData, TableData};
 use crate::fonts::{FAMILIES, MATH_FAMILY};
 use crate::layers::Layer;
 use crate::theme::{Generated, MasterPage, Orientation, Running, RunningPart, Theme};
@@ -116,6 +116,12 @@ pub fn lit(s: &str) -> String {
 /// Text as markup: `#"text";`.
 fn text(s: &str) -> String {
     format!("#{};", lit(s))
+}
+
+/// Whether a colour is exactly `#RRGGBB` (cell fills come from the
+/// workbook, which another program may have written).
+fn is_hex_colour(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn rgb(color: &str) -> String {
@@ -800,7 +806,11 @@ impl Ctx<'_> {
             self.broken.insert(format!("table {name}"));
             return Ok(String::new());
         };
-        let TableData { columns, rows } = data;
+        let TableData {
+            columns,
+            rows,
+            styles,
+        } = data;
         let n = columns.len();
         if n == 0 {
             return Err(CompileError::Invalid(format!(
@@ -845,13 +855,46 @@ impl Ctx<'_> {
             .collect();
         t.push_str(&heads.join(", "));
         t.push_str("), ");
-        for row in &rows {
+        for (r, row) in rows.iter().enumerate() {
             for (k, col) in columns.iter().enumerate() {
                 let cell = row.get(k).map_or("", String::as_str);
-                if col.align == ColumnAlign::End {
-                    let _ = write!(t, "[#text(number-width: \"tabular\")[{}]], ", text(cell));
+                let mut body = if col.align == ColumnAlign::End {
+                    format!("#text(number-width: \"tabular\")[{}]", text(cell))
                 } else {
-                    let _ = write!(t, "[{}], ", text(cell));
+                    text(cell)
+                };
+                let style = styles.get(r).and_then(|s| s.get(k));
+                match style {
+                    Some(st) if !st.is_plain() => {
+                        if st.bold {
+                            body = format!("#strong[{body}]");
+                        }
+                        if st.italic {
+                            body = format!("#emph[{body}]");
+                        }
+                        let mut args = Vec::new();
+                        if let Some(fill) = st.fill.as_deref().filter(|f| is_hex_colour(f)) {
+                            args.push(format!("fill: {}", rgb(fill)));
+                        }
+                        if let Some(a) = st.align {
+                            args.push(format!(
+                                "align: {}",
+                                match a {
+                                    CellAlign::Left => "start",
+                                    CellAlign::Center => "center",
+                                    CellAlign::Right => "end",
+                                }
+                            ));
+                        }
+                        if args.is_empty() {
+                            let _ = write!(t, "[{body}], ");
+                        } else {
+                            let _ = write!(t, "table.cell({})[{body}], ", args.join(", "));
+                        }
+                    }
+                    _ => {
+                        let _ = write!(t, "[{body}], ");
+                    }
                 }
             }
         }

@@ -19,7 +19,7 @@ use docugrid_ast::{
     Block, BlockContent, Command, DEFAULT_HISTORY_LIMIT, Document, History, Inline, ListItem,
     Transaction,
 };
-use docugrid_calc::{CalcValue, CalcWorkbook, CellInput, TableSpec};
+use docugrid_calc::{CalcWorkbook, CellInput, TableSpec};
 use docugrid_charts::{Axis, ChartBinding, ChartSet, ChartSpec, Series};
 use docugrid_media::{AssetStore, ExportPreset, Format, ImportOptions};
 use docugrid_pipeline::{
@@ -31,12 +31,15 @@ use docugrid_typeset::{
     TypesetError,
 };
 
+#[path = "calc_ops.rs"]
+mod calc_ops;
+
 use crate::data::ResolvedData;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
-    CellView, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
-    MAX_REQUEST_BYTES, PdfLayer, PipelineView, Preset, Request, Response, RowsView,
-    SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView, SourceView, TableView,
+    DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS, MAX_REQUEST_BYTES,
+    PdfLayer, PipelineView, Preset, Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS,
+    SecurityView, SeriesColumn, SheetView, SourceView, TableView,
 };
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 
@@ -110,6 +113,8 @@ struct OpenDoc {
     dirty: bool,
     /// Pasted text by source ID (session only).
     pasted: BTreeMap<String, String>,
+    /// Calc's own undo steps (session only).
+    calc_history: calc_ops::CalcHistory,
 }
 
 impl OpenDoc {
@@ -142,6 +147,7 @@ impl OpenDoc {
             master: None,
             dirty: false,
             pasted: BTreeMap::new(),
+            calc_history: calc_ops::CalcHistory::default(),
         })
     }
 
@@ -192,6 +198,7 @@ impl OpenDoc {
             master,
             dirty: false,
             pasted: BTreeMap::new(),
+            calc_history: calc_ops::CalcHistory::default(),
             package,
         })
     }
@@ -378,6 +385,23 @@ impl<H: Host> Session<H> {
                 reply(Response::Ok)
             }
             Request::Undo => {
+                match self
+                    .doc
+                    .calc_history
+                    .links(self.doc.history.undo_label(), self.doc.history.undo_depth())
+                {
+                    Some(true) => {
+                        self.calc_undo()?;
+                        return reply(self.document_response());
+                    }
+                    Some(false) => {
+                        return Err(
+                            "this step also changed Calc, which has been edited since; undo those Calc edits first"
+                                .into(),
+                        );
+                    }
+                    None => {}
+                }
                 let doc = self.doc.package.document_mut();
                 if self.doc.history.undo(doc).map_err(|e| e.to_string())? {
                     self.doc.dirty = true;
@@ -385,6 +409,14 @@ impl<H: Host> Session<H> {
                 reply(self.document_response())
             }
             Request::Redo => {
+                if self
+                    .doc
+                    .calc_history
+                    .redo_links(self.doc.history.redo_label())
+                {
+                    self.calc_redo()?;
+                    return reply(self.document_response());
+                }
                 let doc = self.doc.package.document_mut();
                 if self.doc.history.redo(doc).map_err(|e| e.to_string())? {
                     self.doc.dirty = true;
@@ -460,26 +492,46 @@ impl<H: Host> Session<H> {
                 input,
             } => {
                 let input = parse_cell_input(&input);
-                self.doc
-                    .calc
-                    .set_cell(&sheet, row, col, input)
-                    .map_err(|e| e.to_string())?;
-                self.after_calc_change();
+                self.calc_change("Typing in Calc", |c| c.set_cell(&sheet, row, col, input))?;
                 reply(Response::State(self.state()))
             }
             Request::CalcAddSheet { name } => {
-                self.doc.calc.add_sheet(&name).map_err(|e| e.to_string())?;
-                self.doc.dirty = true;
+                self.calc_change(&format!("New sheet {name}"), |c| c.add_sheet(&name))?;
                 reply(self.calc_overview())
             }
             Request::CalcSetSheetHidden { sheet, hidden } => {
-                self.doc
-                    .calc
-                    .set_sheet_hidden(&sheet, hidden)
-                    .map_err(|e| e.to_string())?;
-                self.doc.dirty = true;
+                let label = if hidden { "Hide sheet" } else { "Show sheet" };
+                self.calc_change(label, |c| c.set_sheet_hidden(&sheet, hidden))?;
                 reply(self.calc_overview())
             }
+            req @ (Request::CalcSetCells { .. }
+            | Request::CalcClear { .. }
+            | Request::CalcUndo
+            | Request::CalcRedo
+            | Request::CalcCreateTable { .. }
+            | Request::CalcRenameTable { .. }
+            | Request::CalcDeleteTable { .. }
+            | Request::CalcConvertTable { .. }
+            | Request::CalcResizeTable { .. }
+            | Request::CalcImpact { .. }
+            | Request::CalcRenameSheet { .. }
+            | Request::CalcDeleteSheet { .. }
+            | Request::CalcDuplicateSheet { .. }
+            | Request::CalcMoveSheet { .. }
+            | Request::CalcSetSheetColor { .. }
+            | Request::CalcDefineName { .. }
+            | Request::CalcUpdateName { .. }
+            | Request::CalcDeleteName { .. }
+            | Request::CalcLocate { .. }
+            | Request::CalcInsertRows { .. }
+            | Request::CalcDeleteRows { .. }
+            | Request::CalcInsertColumns { .. }
+            | Request::CalcDeleteColumns { .. }
+            | Request::CalcSetSize { .. }
+            | Request::CalcSetHidden { .. }
+            | Request::CalcFreeze { .. }
+            | Request::CalcFormat { .. }
+            | Request::CalcUnsupported) => reply(self.calc_request(req)?),
             Request::CalcReferencedBy { table } => reply(Response::ReferencedBy {
                 uses: self.referenced_by(&table),
             }),
@@ -639,6 +691,8 @@ impl<H: Host> Session<H> {
             can_redo: doc.history.can_redo(),
             undo_label: doc.history.undo_label().map(str::to_owned),
             redo_label: doc.history.redo_label().map(str::to_owned),
+            calc_undo_label: doc.calc_history.undo_label(),
+            calc_redo_label: doc.calc_history.redo_label(),
             trust_pending: linked_views(&doc.trust.pending()),
             broken,
             master_pages: doc
@@ -996,9 +1050,12 @@ impl<H: Host> Session<H> {
                 .into_iter()
                 .map(|name| SheetView {
                     hidden: calc.is_sheet_hidden(&name),
+                    color: calc.sheet_layout(&name).ok().and_then(|l| l.color),
                     name,
                 })
                 .collect(),
+            names: calc.named_ranges(),
+            next_table_name: calc.next_table_name(),
             tables: calc
                 .tables()
                 .map(|t| TableView {
@@ -1022,39 +1079,10 @@ impl<H: Host> Session<H> {
         rows: i32,
         cols: i32,
     ) -> Result<Response> {
-        if top < 1 || left < 1 || rows < 1 || cols < 1 {
-            return Err("cell window out of range".into());
-        }
         if i64::from(rows) * i64::from(cols) > MAX_GRID_CELLS {
             return Err("too many cells at once".into());
         }
-        let calc = &self.doc.calc;
-        let mut out = Vec::with_capacity(usize::try_from(rows).unwrap_or(0));
-        for r in top..top.saturating_add(rows) {
-            let mut line = Vec::with_capacity(usize::try_from(cols).unwrap_or(0));
-            for c in left..left.saturating_add(cols) {
-                let value = calc.value(sheet, r, c).map_err(|e| e.to_string())?;
-                let kind = match value {
-                    CalcValue::Empty => "empty",
-                    CalcValue::Number(_) => "number",
-                    CalcValue::Text(_) => "text",
-                    CalcValue::Bool(_) => "bool",
-                    CalcValue::Error(_) => "error",
-                };
-                line.push(CellView {
-                    text: calc.formatted(sheet, r, c).unwrap_or_default(),
-                    formula: calc.formula(sheet, r, c).map(str::to_owned),
-                    kind,
-                });
-            }
-            out.push(line);
-        }
-        Ok(Response::CalcCells {
-            sheet: sheet.to_owned(),
-            top,
-            left,
-            cells: out,
-        })
+        self.calc_window(sheet, top, left, rows, cols)
     }
 
     fn after_calc_change(&mut self) {

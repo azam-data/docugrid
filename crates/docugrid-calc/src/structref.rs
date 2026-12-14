@@ -496,6 +496,225 @@ pub fn function_names(formula: &str) -> Vec<String> {
     out
 }
 
+/// A name to change everywhere it is used (see [`rename_refs`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rename<'a> {
+    /// A table: `Old[...]` becomes `New[...]`.
+    Table {
+        /// Current name.
+        old: &'a str,
+        /// New name.
+        new: &'a str,
+    },
+    /// A named cell or range: `Old` (not followed by `[`, `(` or `!`).
+    Name {
+        /// Current name.
+        old: &'a str,
+        /// New name.
+        new: &'a str,
+    },
+    /// A sheet: `Old!A1` or `'Old name'!A1`.
+    Sheet {
+        /// Current name.
+        old: &'a str,
+        /// New name.
+        new: &'a str,
+    },
+}
+
+/// Whether a sheet name can stand in a formula without quotes.
+fn bare_sheet_ok(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    let upper = name.to_uppercase();
+    (first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+        && !crate::looks_like_cell(&upper)
+        && !crate::looks_like_r1c1(&upper)
+}
+
+/// A sheet name as it is written before `!`.
+#[must_use]
+pub fn sheet_prefix(name: &str) -> String {
+    if bare_sheet_ok(name) {
+        name.to_owned()
+    } else {
+        quote_sheet(name)
+    }
+}
+
+/// Renames a table, named cell or sheet in a formula or Data Pill
+/// reference. Text in double quotes and the inside of `[...]` are copied
+/// untouched; names compare without regard to case.
+#[must_use]
+pub fn rename_refs(formula: &str, rename: Rename<'_>) -> String {
+    let chars: Vec<char> = formula.chars().collect();
+    let mut out = String::with_capacity(formula.len() + 8);
+    let mut i = 0;
+    let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' || c == '\'' {
+            let start = i;
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == c {
+                    if chars.get(i + 1) == Some(&c) {
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
+                i += 1;
+            }
+            let end = (i + 1).min(chars.len());
+            let quoted: String = chars[start..end].iter().collect();
+            i = end;
+            if let (Rename::Sheet { old, new }, '\'') = (rename, c)
+                && chars.get(i) == Some(&'!')
+            {
+                let inner = quoted
+                    .get(1..quoted.len().saturating_sub(1))
+                    .unwrap_or_default()
+                    .replace("''", "'");
+                if same(&inner, old) {
+                    out.push_str(&sheet_prefix(new));
+                    continue;
+                }
+            }
+            out.push_str(&quoted);
+        } else if c == '[' {
+            let start = i;
+            let mut depth = 0;
+            while i < chars.len() {
+                match chars[i] {
+                    '\'' => i += 1,
+                    '[' => depth += 1,
+                    ']' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            let end = (i + 1).min(chars.len());
+            out.extend(&chars[start..end]);
+            i = end;
+        } else if is_ident_start(c) && (i == 0 || !is_ident_char(chars[i - 1])) {
+            let start = i;
+            while i < chars.len() && is_ident_char(chars[i]) {
+                i += 1;
+            }
+            let ident: String = chars[start..i].iter().collect();
+            let next = chars.get(i).copied();
+            let replaced = match rename {
+                Rename::Table { old, new } if next == Some('[') && same(&ident, old) => {
+                    Some(new.to_owned())
+                }
+                Rename::Name { old, new }
+                    if !matches!(next, Some('[' | '(' | '!')) && same(&ident, old) =>
+                {
+                    Some(new.to_owned())
+                }
+                Rename::Sheet { old, new } if next == Some('!') && same(&ident, old) => {
+                    Some(sheet_prefix(new))
+                }
+                _ => None,
+            };
+            out.push_str(replaced.as_deref().unwrap_or(&ident));
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Tables named in a formula (`Name[...]`), lower case, in order of first use.
+#[must_use]
+pub fn table_names(formula: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let chars: Vec<char> = formula.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' || c == '\'' {
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == c {
+                    if chars.get(i + 1) == Some(&c) {
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
+                i += 1;
+            }
+            i += 1;
+        } else if c == '[' {
+            let mut depth = 0;
+            while i < chars.len() {
+                match chars[i] {
+                    '\'' => i += 1,
+                    '[' => depth += 1,
+                    ']' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            i += 1;
+        } else if is_ident_start(c) && (i == 0 || !is_ident_char(chars[i - 1])) {
+            let start = i;
+            while i < chars.len() && is_ident_char(chars[i]) {
+                i += 1;
+            }
+            if chars.get(i) == Some(&'[') {
+                let name = chars[start..i].iter().collect::<String>().to_lowercase();
+                if !found.contains(&name) {
+                    found.push(name);
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+/// Whether a formula or reference uses the named cell or range `name`.
+#[must_use]
+pub fn uses_name(formula: &str, name: &str) -> bool {
+    rename_refs(
+        formula,
+        Rename::Name {
+            old: name,
+            new: "\u{1}",
+        },
+    ) != formula
+}
+
+/// Whether a formula or reference points at the sheet `sheet`.
+#[must_use]
+pub fn uses_sheet(formula: &str, sheet: &str) -> bool {
+    rename_refs(
+        formula,
+        Rename::Sheet {
+            old: sheet,
+            new: "\u{1}",
+        },
+    ) != formula
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -640,5 +859,69 @@ mod tests {
             function_names(r#"=sum(Loans[Principal])+XLOOKUP("a(",B:B,C:C)+'x('!A1"#),
             vec!["SUM", "XLOOKUP"]
         );
+    }
+
+    #[test]
+    fn renames_tables_names_and_sheets() {
+        let f = "=SUM(Loans[Principal])+loans[[#Totals],[NPL]]+LoansX[A]+\"Loans[x]\"";
+        assert_eq!(
+            rename_refs(
+                f,
+                Rename::Table {
+                    old: "Loans",
+                    new: "Credit"
+                }
+            ),
+            "=SUM(Credit[Principal])+Credit[[#Totals],[NPL]]+LoansX[A]+\"Loans[x]\""
+        );
+        let f = "=Rate*2+RATE(1,2,3)+Rate[x]+Sheet1!Rate+Rates";
+        assert_eq!(
+            rename_refs(
+                f,
+                Rename::Name {
+                    old: "rate",
+                    new: "CAR"
+                }
+            ),
+            "=CAR*2+RATE(1,2,3)+Rate[x]+Sheet1!CAR+Rates"
+        );
+        let f = "=Data!A1+'Data'!B2+'My Data'!C3+DataX!A1+Data";
+        assert_eq!(
+            rename_refs(
+                f,
+                Rename::Sheet {
+                    old: "data",
+                    new: "Loan book"
+                }
+            ),
+            "='Loan book'!A1+'Loan book'!B2+'My Data'!C3+DataX!A1+Data"
+        );
+        assert_eq!(
+            rename_refs(
+                "='My Data'!C3",
+                Rename::Sheet {
+                    old: "My Data",
+                    new: "Summary"
+                }
+            ),
+            "=Summary!C3"
+        );
+        assert_eq!(
+            rename_refs(
+                "=x!A1",
+                Rename::Sheet {
+                    old: "x",
+                    new: "A1"
+                }
+            ),
+            "='A1'!A1"
+        );
+        assert_eq!(
+            table_names("=Loans[A]+x+capital[[#All]]+\"T[1]\""),
+            ["loans", "capital"]
+        );
+        assert!(uses_name("=CAR*2", "car"));
+        assert!(!uses_name("=CAR(1)", "car"));
+        assert!(uses_sheet("='Sheet 1'!A1", "sheet 1"));
     }
 }

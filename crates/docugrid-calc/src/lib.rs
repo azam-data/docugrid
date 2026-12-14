@@ -15,6 +15,7 @@
 //! sheet, so Excel opens the file with plain A1 formulas and DocuGrid gets
 //! its structured references back on open.
 
+pub mod edit;
 pub mod structref;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,7 +26,10 @@ use ironcalc_base::cell::CellValue;
 use ironcalc_base::types::{CellType, SheetState};
 use serde::{Deserialize, Serialize};
 
-pub use structref::{CellContext, RewriteError, TableGeometry};
+pub use edit::{
+    CalcSnapshot, CellLook, CellRange, FormatChange, Location, NamedRange, SheetLayout,
+};
+pub use structref::{CellContext, Rename, RewriteError, TableGeometry};
 
 /// Most data rows a calc table may hold (blueprint: 50k-row guardrail).
 pub const MAX_CALC_ROWS: usize = 50_000;

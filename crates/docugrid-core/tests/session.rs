@@ -502,3 +502,128 @@ fn session_can_be_shared_across_threads() {
     fn assert_send<T: Send>() {}
     assert_send::<Session<FakeHost>>();
 }
+
+#[test]
+fn calc_tables_names_renames_and_undo() {
+    let mut s = session();
+    call(&mut s, &json!({"cmd":"calc_add_sheet","name":"Data"}));
+    // Typing a block of cells at once, as a paste does.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_set_cells","sheet":"Data","top":1,"left":1,
+                "rows":[["Item","Amount"],["Cash","10"],["Loans","20"]]}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","sheet":"Data","name":"Sales",
+                "range":{"top":1,"left":1,"bottom":3,"right":2},"header":true}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    assert_eq!(r["state"]["calc_undo_label"], "New table Sales");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_define_name","name":"Total","refers_to":"Data!B3"}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    let ov = call(&mut s, &json!({"cmd":"calc_overview"}));
+    assert_eq!(ov["names"][0]["name"], "Total", "{ov}");
+    // A named cell works as a Data Pill.
+    let pills = call(
+        &mut s,
+        &json!({"cmd":"resolve_pills","references":["Total"]}),
+    );
+    assert_eq!(pills["values"], json!(["20"]), "{pills}");
+
+    let sec = first_section(&mut s);
+    insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000003",
+            json!([{"type":"data_pill","reference":"Sales[Amount]"},
+                   {"type":"text","text":" and "},
+                   {"type":"data_pill","reference":"Total"}]),
+        ),
+    );
+    let imp = call(
+        &mut s,
+        &json!({"cmd":"calc_impact","target":{"type":"table","name":"Sales"}}),
+    );
+    assert_eq!(imp["sentences"], 1, "{imp}");
+
+    // Renaming the table rewrites the sentence in the same step.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_rename_table","table":"Sales","name":"Revenue"}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    let text = r["document"].to_string();
+    assert!(text.contains("Revenue[Amount]"), "{text}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_update_name","name":"Total","new_name":"GrandTotal","refers_to":"Data!B3"}),
+    );
+    assert!(r["document"].to_string().contains("GrandTotal"), "{r}");
+
+    // A document edit after a rename blocks undoing the rename from Calc.
+    insert(
+        &mut s,
+        &sec,
+        1,
+        paragraph(
+            "b000000000000000000000004",
+            json!([{"type":"text","text":"Later"}]),
+        ),
+    );
+    let r = call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert_eq!(kind(&r), "error", "{r}");
+    // The document's own undo steps back through both.
+    call(&mut s, &json!({"cmd":"undo"}));
+    let r = call(&mut s, &json!({"cmd":"undo"}));
+    let text = r["document"].to_string();
+    assert!(text.contains("\"Total\""), "{text}");
+    let r = call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert!(r["document"].to_string().contains("Sales[Amount]"), "{r}");
+    let ov = call(&mut s, &json!({"cmd":"calc_overview"}));
+    assert_eq!(ov["tables"][0]["name"], "Sales");
+    let r = call(&mut s, &json!({"cmd":"calc_redo"}));
+    assert!(r["document"].to_string().contains("Revenue[Amount]"), "{r}");
+
+    // Formats and frozen panes show in the grid.
+    call(
+        &mut s,
+        &json!({"cmd":"calc_format","sheet":"Data","range":{"top":2,"left":1,"bottom":2,"right":2},
+                "change":{"type":"bold","value":true}}),
+    );
+    call(
+        &mut s,
+        &json!({"cmd":"calc_freeze","sheet":"Data","rows":1,"columns":0}),
+    );
+    let g = call(
+        &mut s,
+        &json!({"cmd":"calc_cells","sheet":"Data","top":3,"left":1,"rows":2,"cols":2}),
+    );
+    assert_eq!(g["frozen_rows"], 1, "{g}");
+    assert_eq!(g["row_numbers"], json!([1, 3]), "{g}");
+
+    // Bad names and the last sheet are refused, and nothing changes.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_define_name","name":"A1","refers_to":"Data!B3"}),
+    );
+    assert_eq!(kind(&r), "error", "{r}");
+    // Deleting a sheet says which tables went with it, and undo brings
+    // them back.
+    let before = call(&mut s, &json!({"cmd":"state"}))["broken"].clone();
+    let r = call(&mut s, &json!({"cmd":"calc_delete_sheet","sheet":"Data"}));
+    assert_eq!(r["message"], "Deleted with the sheet: Revenue.", "{r}");
+    assert_ne!(r["state"]["broken"], before);
+    call(&mut s, &json!({"cmd":"calc_undo"}));
+    let st = call(&mut s, &json!({"cmd":"state"}));
+    assert_eq!(st["broken"], before, "{st}");
+    call(&mut s, &json!({"cmd":"calc_delete_sheet","sheet":"Sheet1"}));
+    let r = call(&mut s, &json!({"cmd":"calc_delete_sheet","sheet":"Data"}));
+    assert_eq!(kind(&r), "error", "{r}");
+}

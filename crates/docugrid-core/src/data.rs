@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use docugrid_ast::{BlockContent, Document, Inline, ListItem};
 use docugrid_calc::{CalcValue, CalcWorkbook};
-use docugrid_typeset::{ColumnAlign, DocumentData, TableColumn, TableData};
+use docugrid_typeset::{CellAlign, CellStyle, ColumnAlign, DocumentData, TableColumn, TableData};
 
 /// Pill values and table contents taken from the workbook at one moment,
 /// so rendering can run without holding the session.
@@ -28,13 +28,16 @@ impl ResolvedData {
         let geometries: Vec<_> = calc.tables().cloned().collect();
         for t in geometries {
             let mut rows = Vec::new();
+            let mut styles = Vec::new();
             let mut numeric = vec![true; t.columns.len()];
             let mut seen = vec![false; t.columns.len()];
             for r in 0..t.rows {
                 let row = t.header_row + 1 + r;
                 let mut out = Vec::with_capacity(t.columns.len());
+                let mut looks = Vec::with_capacity(t.columns.len());
                 for c in 0..t.columns.len() {
                     let col = t.left_col + i32::try_from(c).unwrap_or(0);
+                    looks.push(cell_style(&calc.look(&t.sheet, row, col)));
                     let text = calc.formatted(&t.sheet, row, col).unwrap_or_default();
                     match calc.value(&t.sheet, row, col) {
                         Ok(CalcValue::Number(_)) => seen[c] = true,
@@ -44,6 +47,10 @@ impl ResolvedData {
                     out.push(text);
                 }
                 rows.push(out);
+                styles.push(looks);
+            }
+            if styles.iter().flatten().all(CellStyle::is_plain) {
+                styles.clear();
             }
             let columns = t
                 .columns
@@ -58,7 +65,14 @@ impl ResolvedData {
                     },
                 })
                 .collect();
-            tables.insert(t.name.to_lowercase(), TableData { columns, rows });
+            tables.insert(
+                t.name.to_lowercase(),
+                TableData {
+                    columns,
+                    rows,
+                    styles,
+                },
+            );
         }
         Self {
             pills,
@@ -115,6 +129,7 @@ impl DocumentData for ResolvedData {
                     align: ColumnAlign::Start,
                 }],
                 rows: Vec::new(),
+                styles: Vec::new(),
             }),
             None => None,
         }
@@ -171,4 +186,19 @@ pub fn collect_references(document: &Document) -> Vec<String> {
         }
     }
     out.into_iter().collect()
+}
+
+/// A Calc cell look as the typesetter takes it.
+fn cell_style(look: &docugrid_calc::CellLook) -> CellStyle {
+    CellStyle {
+        bold: look.bold,
+        italic: look.italic,
+        fill: look.fill.clone(),
+        align: match look.align.as_deref() {
+            Some("left") => Some(CellAlign::Left),
+            Some("center") => Some(CellAlign::Center),
+            Some("right") => Some(CellAlign::Right),
+            _ => None,
+        },
+    }
 }

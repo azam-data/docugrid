@@ -25,6 +25,36 @@ pub struct TableData {
     pub columns: Vec<TableColumn>,
     /// Rows of formatted cells; each row has one cell per column.
     pub rows: Vec<Vec<String>>,
+    /// How each cell looks (bold, italic, fill, alignment), row by row.
+    /// Empty, or shorter than `rows`, means plain cells.
+    pub styles: Vec<Vec<CellStyle>>,
+}
+
+/// How one table cell looks, as set in Calc.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CellStyle {
+    pub bold: bool,
+    pub italic: bool,
+    /// Fill colour; only `#RRGGBB` is drawn.
+    pub fill: Option<String>,
+    /// Alignment override.
+    pub align: Option<CellAlign>,
+}
+
+/// A cell's own horizontal alignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CellAlign {
+    Left,
+    Center,
+    Right,
+}
+
+impl CellStyle {
+    /// Whether the cell has no style of its own.
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Values the document refers to by name. In the app this is backed by the
