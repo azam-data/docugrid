@@ -9179,13 +9179,13 @@
         brKludge = prev && (prev.nodeName == "BR" || prev.contentEditable == "false");
       }
     }
-    let selRange = view2.domSel.readRange();
-    if (gecko && selRange.focusNode && selRange.focusNode != headDOM.node && isElt(selRange.focusNode)) {
-      let after = selRange.focusNode.childNodes[selRange.focusOffset];
+    let selRange2 = view2.domSel.readRange();
+    if (gecko && selRange2.focusNode && selRange2.focusNode != headDOM.node && isElt(selRange2.focusNode)) {
+      let after = selRange2.focusNode.childNodes[selRange2.focusOffset];
       if (after && after.contentEditable == "false")
         force = true;
     }
-    if (!(force || brKludge && safari) && isEquivalentPosition(anchorDOM.node, anchorDOM.offset, selRange.anchorNode, selRange.anchorOffset) && isEquivalentPosition(headDOM.node, headDOM.offset, selRange.focusNode, selRange.focusOffset))
+    if (!(force || brKludge && safari) && isEquivalentPosition(anchorDOM.node, anchorDOM.offset, selRange2.anchorNode, selRange2.anchorOffset) && isEquivalentPosition(headDOM.node, headDOM.offset, selRange2.focusNode, selRange2.focusOffset))
       return;
     let domSel = view2.domSelection(), mouse = view2.input.mouseSelecting;
     if (mouse && mouse.affinity && anchor == head && mouse.pos == anchor) {
@@ -10063,9 +10063,9 @@
       capturePaste(view2, event);
   };
   var Dragging = class {
-    constructor(slice, move, node) {
+    constructor(slice, move2, node) {
       this.slice = slice;
-      this.move = move;
+      this.move = move2;
       this.node = node;
     }
   };
@@ -10135,8 +10135,8 @@
     } else {
       slice = parseFromClipboard(view2, getText(event.dataTransfer), brokenClipboardAPI ? null : event.dataTransfer.getData("text/html"), false, $mouse);
     }
-    let move = !!(dragging && dragMoves(view2, event));
-    if (view2.someProp("handleDrop", (f) => f(view2, event, slice || Slice.empty, move))) {
+    let move2 = !!(dragging && dragMoves(view2, event));
+    if (view2.someProp("handleDrop", (f) => f(view2, event, slice || Slice.empty, move2))) {
       event.preventDefault();
       return;
     }
@@ -10147,7 +10147,7 @@
     if (insertPos == null)
       insertPos = $mouse.pos;
     let tr = view2.state.tr;
-    if (move) {
+    if (move2) {
       let { node } = dragging;
       if (node)
         node.replace(tr);
@@ -10977,16 +10977,16 @@
       preferredSide = "start";
     }
     view2.input.lastKeyCode = null;
-    let change = findDiff(compare.content, parse.doc.content, parse.from, preferredPos, preferredSide);
-    if (change)
+    let change2 = findDiff(compare.content, parse.doc.content, parse.from, preferredPos, preferredSide);
+    if (change2)
       view2.input.domChangeCount++;
-    if ((ios && view2.input.lastIOSEnter > Date.now() - 225 || android) && addedNodes.some((n) => isElt(n) && !isInline.test(n.nodeName)) && (!change || change.endA >= change.endB) && dispatchKey(view2, "Enter")) {
+    if ((ios && view2.input.lastIOSEnter > Date.now() - 225 || android) && addedNodes.some((n) => isElt(n) && !isInline.test(n.nodeName)) && (!change2 || change2.endA >= change2.endB) && dispatchKey(view2, "Enter")) {
       view2.input.lastIOSEnter = 0;
       return;
     }
-    if (!change) {
+    if (!change2) {
       if (typeOver && sel instanceof TextSelection && !sel.empty && sel.$head.sameParent(sel.$anchor) && !view2.composing && !(parse.sel && parse.sel.anchor != parse.sel.head)) {
-        change = { start: sel.from, endA: sel.to, endB: sel.to };
+        change2 = { start: sel.from, endA: sel.to, endB: sel.to };
       } else {
         if (parse.sel) {
           let sel2 = resolveSelection(view2, view2.state.doc, parse.sel);
@@ -11000,40 +11000,40 @@
         return;
       }
     }
-    if (view2.state.selection.from < view2.state.selection.to && change.start == change.endB && view2.state.selection instanceof TextSelection) {
-      if (change.start > view2.state.selection.from && change.start <= view2.state.selection.from + 2 && view2.state.selection.from >= parse.from) {
-        change.start = view2.state.selection.from;
-      } else if (change.endA < view2.state.selection.to && change.endA >= view2.state.selection.to - 2 && view2.state.selection.to <= parse.to) {
-        change.endB += view2.state.selection.to - change.endA;
-        change.endA = view2.state.selection.to;
+    if (view2.state.selection.from < view2.state.selection.to && change2.start == change2.endB && view2.state.selection instanceof TextSelection) {
+      if (change2.start > view2.state.selection.from && change2.start <= view2.state.selection.from + 2 && view2.state.selection.from >= parse.from) {
+        change2.start = view2.state.selection.from;
+      } else if (change2.endA < view2.state.selection.to && change2.endA >= view2.state.selection.to - 2 && view2.state.selection.to <= parse.to) {
+        change2.endB += view2.state.selection.to - change2.endA;
+        change2.endA = view2.state.selection.to;
       }
     }
-    let $from = parse.doc.resolveNoCache(change.start - parse.from);
-    let $to = parse.doc.resolveNoCache(change.endB - parse.from);
-    let $fromA = doc3.resolve(change.start);
-    let inlineChange = $from.sameParent($to) && $from.parent.inlineContent && $fromA.end() >= change.endA;
+    let $from = parse.doc.resolveNoCache(change2.start - parse.from);
+    let $to = parse.doc.resolveNoCache(change2.endB - parse.from);
+    let $fromA = doc3.resolve(change2.start);
+    let inlineChange = $from.sameParent($to) && $from.parent.inlineContent && $fromA.end() >= change2.endA;
     if ((ios && view2.input.lastIOSEnter > Date.now() - 225 && (!inlineChange || addedNodes.some((n) => n.nodeName == "DIV" || n.nodeName == "P")) || !inlineChange && looksLikeEnter(parse.doc, $from.pos, $to.pos)) && dispatchKey(view2, "Enter")) {
       view2.input.lastIOSEnter = 0;
       return;
     }
-    if (view2.state.selection.anchor > change.start && (inlineChange ? change.endA > change.start && change.endB == change.start : looksLikeBlockJoin(doc3, change.start, change.endA, $from, $to)) && dispatchKey(view2, "Backspace")) {
+    if (view2.state.selection.anchor > change2.start && (inlineChange ? change2.endA > change2.start && change2.endB == change2.start : looksLikeBlockJoin(doc3, change2.start, change2.endA, $from, $to)) && dispatchKey(view2, "Backspace")) {
       if (android && chrome)
         view2.domSel.suppressChanges();
       return;
     }
-    if (chrome && change.endB == change.start)
+    if (chrome && change2.endB == change2.start)
       view2.input.lastChromeDelete = Date.now();
-    if (android && !inlineChange && $from.start() != $to.start() && $to.parentOffset == 0 && $from.depth == $to.depth && parse.sel && parse.sel.anchor == parse.sel.head && parse.sel.head == change.endA) {
-      change.endB -= 2;
-      $to = parse.doc.resolveNoCache(change.endB - parse.from);
+    if (android && !inlineChange && $from.start() != $to.start() && $to.parentOffset == 0 && $from.depth == $to.depth && parse.sel && parse.sel.anchor == parse.sel.head && parse.sel.head == change2.endA) {
+      change2.endB -= 2;
+      $to = parse.doc.resolveNoCache(change2.endB - parse.from);
       setTimeout(() => dispatchKey(view2, "Enter"), 20);
     }
-    let chFrom = change.start, chTo = change.endA;
+    let chFrom = change2.start, chTo = change2.endA;
     let mkTr = (base2) => {
-      let tr = base2 || view2.state.tr.replace(chFrom, chTo, parse.doc.slice(change.start - parse.from, change.endB - parse.from));
+      let tr = base2 || view2.state.tr.replace(chFrom, chTo, parse.doc.slice(change2.start - parse.from, change2.endB - parse.from));
       if (parse.sel) {
         let sel2 = resolveSelection(view2, tr.doc, parse.sel);
-        if (sel2 && !(chrome && view2.composing && sel2.empty && (change.start != change.endB || view2.input.lastChromeDelete < Date.now() - 100) && (sel2.head == chFrom || sel2.head == tr.mapping.map(chTo) - 1)))
+        if (sel2 && !(chrome && view2.composing && sel2.empty && (change2.start != change2.endB || view2.input.lastChromeDelete < Date.now() - 100) && (sel2.head == chFrom || sel2.head == tr.mapping.map(chTo) - 1)))
           tr.setSelection(sel2);
       }
       if (compositionID)
@@ -11044,13 +11044,13 @@
     if (inlineChange) {
       if ($from.pos == $to.pos) {
         let tr = mkTr(view2.state.tr.delete(chFrom, chTo));
-        let marks = doc3.resolve(change.start).marksAcross(doc3.resolve(change.endA));
+        let marks = doc3.resolve(change2.start).marksAcross(doc3.resolve(change2.endA));
         if (marks)
           tr.ensureMarks(marks);
         view2.dispatch(tr);
       } else if (
         // Adding or removing a mark
-        change.endA == change.endB && (markChange = isMarkChange($from.parent.content.cut($from.parentOffset, $to.parentOffset), $fromA.parent.content.cut($fromA.parentOffset, change.endA - $fromA.start())))
+        change2.endA == change2.endB && (markChange = isMarkChange($from.parent.content.cut($from.parentOffset, $to.parentOffset), $fromA.parent.content.cut($fromA.parentOffset, change2.endA - $fromA.start())))
       ) {
         let tr = mkTr(view2.state.tr);
         if (markChange.type == "add")
@@ -11154,13 +11154,13 @@
       preferredPos -= endA + adjust - start2;
     }
     if (endA < start2 && lenA < lenB) {
-      let move = preferredPos <= start2 && preferredPos >= endA ? start2 - preferredPos : 0;
-      start2 -= move;
+      let move2 = preferredPos <= start2 && preferredPos >= endA ? start2 - preferredPos : 0;
+      start2 -= move2;
       endB = start2 + (endB - endA);
       endA = start2;
     } else if (endB < start2) {
-      let move = preferredPos <= start2 && preferredPos >= endB ? start2 - preferredPos : 0;
-      start2 -= move;
+      let move2 = preferredPos <= start2 && preferredPos >= endB ? start2 - preferredPos : 0;
+      start2 -= move2;
       endA = start2 + (endA - endB);
       endB = start2;
     }
@@ -14443,25 +14443,64 @@
   // src/calc.js
   var PAGE_ROWS = 40;
   var PAGE_COLS = 12;
+  var MAX_PASTE = 1e4;
+  var HEX = /^#[0-9A-Fa-f]{6}$/;
   var calc = {
     sheet: null,
     // Rows and columns count from 1, as in the workbook.
     top: 1,
     left: 1,
     rows: PAGE_ROWS,
-    cells: [],
+    view: null,
+    // the last calc_cells answer
     sel: null,
     // { row, col }
     anchor: null,
     // range start for Shift+click
-    table: null
+    table: null,
     // table under the selection
+    editing: null
+    // { row, col, input }
   };
-  function tableAt(row, col2) {
+  function tableAt(row, col2, sheet = calc.sheet) {
     if (!store.overview) return null;
     return store.overview.tables.find(
-      (t) => t.sheet === calc.sheet && row >= t.header_row && row <= t.header_row + t.rows && col2 >= t.left_col && col2 < t.left_col + t.columns.length
+      (t) => t.sheet === sheet && row >= t.header_row && row <= t.header_row + t.rows && col2 >= t.left_col && col2 < t.left_col + t.columns.length
     ) || null;
+  }
+  function selRange() {
+    if (!calc.sel) return null;
+    const a = calc.anchor || calc.sel;
+    return {
+      top: Math.min(a.row, calc.sel.row),
+      left: Math.min(a.col, calc.sel.col),
+      bottom: Math.max(a.row, calc.sel.row),
+      right: Math.max(a.col, calc.sel.col)
+    };
+  }
+  function rangeText(r) {
+    const a = `${columnLetter(r.left)}${r.top}`;
+    return r.top === r.bottom && r.left === r.right ? a : `${a}:${columnLetter(r.right)}${r.bottom}`;
+  }
+  function absolute(r) {
+    const one = (row, col2) => `$${columnLetter(col2)}$${row}`;
+    return r.top === r.bottom && r.left === r.right ? one(r.top, r.left) : `${one(r.top, r.left)}:${one(r.bottom, r.right)}`;
+  }
+  function quoteSheet(name) {
+    return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? name : `'${name.replace(/'/g, "''")}'`;
+  }
+  async function change(cmd, args = {}) {
+    const r = await callInOrder(cmd, args);
+    if (r.kind === "error") {
+      toast(r.message, "error");
+      return null;
+    }
+    absorb(r);
+    if (r.document) setDocument(r.document, true);
+    if (r.message) toast(r.message);
+    await loadOverview();
+    await loadGrid();
+    return r;
   }
   async function loadOverview() {
     const ov = await call("calc_overview");
@@ -14473,13 +14512,21 @@
     }
     renderNavigator();
   }
-  function navItem(label, meta, active, onclick, extra) {
-    return h(
+  function navItem(label, meta, active, onclick, extra, color) {
+    const el = h(
       "div",
-      { class: `table-nav-item${active ? " active" : ""}`, role: "button", tabindex: "0", onclick, onkeydown: (e) => e.key === "Enter" && onclick() },
+      {
+        class: `table-nav-item${active ? " active" : ""}`,
+        role: "button",
+        tabindex: "0",
+        onclick,
+        onkeydown: (e) => e.key === "Enter" && onclick()
+      },
       h("div", { class: "nav-item-text" }, h("strong", null, label), meta ? h("div", { class: "tabular muted" }, meta) : null),
       extra
     );
+    if (color && HEX.test(color)) el.style.borderInlineStart = `4px solid ${color}`;
+    return el;
   }
   function renderNavigator() {
     const ov = store.overview;
@@ -14490,22 +14537,66 @@
           class: "btn-subtle btn-xs",
           type: "button",
           title: s.hidden ? "Show in the navigator" : "Hide in the background",
-          onclick: async (e) => {
+          onclick: (e) => {
             e.stopPropagation();
-            const r = await callInOrder("calc_set_sheet_hidden", { sheet: s.name, hidden: !s.hidden });
-            if (r.kind === "calc_overview") {
-              store.overview = r;
-              renderNavigator();
-            } else if (r.kind === "error") toast(r.message, "error");
+            change("calc_set_sheet_hidden", { sheet: s.name, hidden: !s.hidden });
           }
         },
         s.hidden ? "Show" : "Hide"
       );
       const tables = ov.tables.filter((t) => t.sheet === s.name).map((t) => `${t.name} (${t.rows})`);
-      return navItem(s.name, tables.join(" · ") || "No tables", s.name === calc.sheet, () => selectSheet(s.name), toggle);
+      const item = navItem(s.name, tables.join(" · ") || "No tables", s.name === calc.sheet, () => selectSheet(s.name), toggle, s.color);
+      item.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        sheetMenu(s.name, e.clientX, e.clientY);
+      });
+      return item;
     };
     fill($("nav-shown-tables"), ov.sheets.filter((s) => !s.hidden).map(sheetRow));
     fill($("nav-hidden-tables"), ov.sheets.filter((s) => s.hidden).map(sheetRow));
+    const names = ov.names || [];
+    fill(
+      $("nav-names"),
+      names.length ? names.map((n) => navItem(n.name, n.refers_to, false, () => goTo(n.name))) : h("div", { class: "muted" }, "Select cells and type a name in the name box.")
+    );
+  }
+  function sheetMenu(sheet, x, y) {
+    const menu = $("calc-context-menu");
+    const item = (label, run2) => h(
+      "button",
+      {
+        class: "menu-item",
+        type: "button",
+        role: "menuitem",
+        onclick: () => {
+          show(menu, false);
+          run2();
+        }
+      },
+      label
+    );
+    fill(
+      menu,
+      item("Rename…", () => renameSheet(sheet)),
+      item("Duplicate", () => change("calc_duplicate_sheet", { sheet })),
+      item("Move up", () => change("calc_move_sheet", { sheet, by: -1 })),
+      item("Move down", () => change("calc_move_sheet", { sheet, by: 1 })),
+      item("Tab colour…", () => sheetColor(sheet)),
+      item("Delete…", () => deleteSheet(sheet))
+    );
+    menu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
+    menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
+    show(menu, true);
+    menu.querySelector("button").focus();
+    const close3 = (e) => {
+      if (e.type === "keydown" ? e.key === "Escape" : !menu.contains(e.target)) {
+        show(menu, false);
+        document.removeEventListener("mousedown", close3, true);
+        document.removeEventListener("keydown", close3, true);
+      }
+    };
+    document.addEventListener("mousedown", close3, true);
+    document.addEventListener("keydown", close3, true);
   }
   function selectSheet(name) {
     calc.sheet = name;
@@ -14513,6 +14604,7 @@
     calc.left = 1;
     calc.rows = PAGE_ROWS;
     calc.sel = null;
+    calc.anchor = null;
     renderNavigator();
     loadGrid();
   }
@@ -14526,29 +14618,49 @@
       if (r.kind === "error") toast(r.message, "error");
       return;
     }
-    calc.cells = r.cells;
+    calc.view = r;
     renderGrid();
+    if (calc.sel) showSelection();
   }
   function inRange(row, col2) {
-    if (!calc.sel) return false;
-    const a = calc.anchor || calc.sel;
-    return row >= Math.min(a.row, calc.sel.row) && row <= Math.max(a.row, calc.sel.row) && col2 >= Math.min(a.col, calc.sel.col) && col2 <= Math.max(a.col, calc.sel.col);
+    const r = selRange();
+    return Boolean(r) && row >= r.top && row <= r.bottom && col2 >= r.left && col2 <= r.right;
+  }
+  function applyLook(td, look) {
+    if (!look) return;
+    if (look.bold) td.style.fontWeight = "700";
+    if (look.italic) td.style.fontStyle = "italic";
+    if (look.fill && HEX.test(look.fill)) td.style.backgroundColor = look.fill;
+    if (["left", "center", "right"].includes(look.align)) td.style.textAlign = look.align;
   }
   function renderGrid() {
+    const v = calc.view;
+    const cols = h(
+      "colgroup",
+      null,
+      h("col", { class: "row-num-col" }),
+      v.col_numbers.map((c, i2) => {
+        const col2 = h("col", { dataset: { col: c } });
+        col2.style.width = `${Math.round(v.widths[i2] || 90)}px`;
+        return col2;
+      })
+    );
     const head = h(
       "tr",
       null,
       h("th", { class: "row-num" }, ""),
-      Array.from({ length: PAGE_COLS }, (_, c) => h("th", null, columnLetter(calc.left + c)))
+      v.col_numbers.map(
+        (c) => h("th", { class: c <= v.frozen_columns ? "frozen-col" : null, onmousedown: (e) => selectColumn(c, e.shiftKey) }, columnLetter(c))
+      )
     );
-    const body = calc.cells.map(
-      (row, r) => h(
+    const body = v.cells.map((row, r) => {
+      const R = v.row_numbers[r];
+      return h(
         "tr",
-        null,
-        h("td", { class: "row-num" }, String(calc.top + r)),
+        { class: R <= v.frozen_rows ? "frozen-row" : null },
+        h("td", { class: "row-num", onmousedown: (e) => selectRow(R, e.shiftKey) }, String(R)),
         row.map((cell, c) => {
-          const R = calc.top + r;
-          const C = calc.left + c;
+          const C = v.col_numbers[c];
           const t = tableAt(R, C);
           const cls = ["excel-cell-static"];
           if (cell.kind === "number") cls.push("num");
@@ -14556,22 +14668,29 @@
           if (cell.formula) cls.push("excel-cell-formula");
           if (t && R === t.header_row) cls.push("cell-header");
           else if (t) cls.push("cell-in-table");
+          if (C <= v.frozen_columns) cls.push("frozen-col");
           if (inRange(R, C)) cls.push("cell-selected");
-          return h(
+          const td = h(
             "td",
             {
               class: cls.join(" "),
               dataset: { row: R, col: C },
               title: cell.formula || null,
-              onmousedown: (e) => selectCell(R, C, e.shiftKey),
+              onmousedown: (e) => {
+                if (e.button !== 0) return;
+                selectCell(R, C, e.shiftKey);
+                $("calc-grid-container").focus({ preventScroll: true });
+              },
               ondblclick: () => editCell(R, C)
             },
             cell.text
           );
+          applyLook(td, cell.look);
+          return td;
         })
-      )
-    );
-    const table = h("table", { class: "excel-grid", role: "grid", "aria-label": `Sheet ${calc.sheet}` }, h("thead", null, head), h("tbody", null, body));
+      );
+    });
+    const table = h("table", { class: "excel-grid", role: "grid", "aria-label": `Sheet ${calc.sheet}` }, cols, h("thead", null, head), h("tbody", null, body));
     const more = h(
       "div",
       { class: "grid-pager" },
@@ -14582,6 +14701,32 @@
       h("button", { class: "btn-subtle", type: "button", onclick: addSheet }, "+ Sheet")
     );
     fill($("calc-grid-container"), table, more);
+    stickPanes(table);
+  }
+  function stickPanes(table) {
+    const v = calc.view;
+    if (!v.frozen_rows && !v.frozen_columns) return;
+    let top = table.tHead.offsetHeight;
+    for (const tr of table.tBodies[0].rows) {
+      if (!tr.classList.contains("frozen-row")) break;
+      for (const td of tr.cells) td.style.top = `${top}px`;
+      top += tr.offsetHeight;
+    }
+    const lefts = [];
+    let left = 0;
+    for (const cell of table.tHead.rows[0].cells) {
+      lefts.push(left);
+      left += cell.offsetWidth;
+    }
+    for (const tr of [...table.tHead.rows, ...table.tBodies[0].rows]) {
+      [...tr.cells].forEach((cell, i2) => {
+        if (i2 === 0 || cell.classList.contains("frozen-col")) {
+          if (i2 === 0 && !v.frozen_columns) return;
+          cell.style.left = `${lefts[i2]}px`;
+          if (i2 === 0) cell.classList.add("frozen-col");
+        }
+      });
+    }
   }
   function page(dr, dc) {
     calc.top = Math.max(1, calc.top + dr);
@@ -14589,47 +14734,130 @@
     loadGrid();
   }
   function cellAt(row, col2) {
-    const r = calc.cells[row - calc.top];
-    return r ? r[col2 - calc.left] : null;
+    const v = calc.view;
+    if (!v) return null;
+    const r = v.row_numbers.indexOf(row);
+    const c = v.col_numbers.indexOf(col2);
+    return r >= 0 && c >= 0 ? v.cells[r][c] : null;
+  }
+  function editText(cell) {
+    return cell ? cell.formula || (cell.kind === "empty" ? "" : cell.text) : "";
+  }
+  function showSelection() {
+    const r = selRange();
+    const box = $("calc-cell-ref");
+    if (document.activeElement !== box) box.value = r ? rangeText(r) : "";
+    const cell = calc.sel ? cellAt(calc.sel.row, calc.sel.col) : null;
+    $("calc-formula-display").value = editText(cell);
+    for (const td of document.querySelectorAll("#calc-grid-container td[data-row]")) {
+      td.classList.toggle("cell-selected", inRange(Number(td.dataset.row), Number(td.dataset.col)));
+    }
+    const t = calc.sel ? tableAt(calc.sel.row, calc.sel.col) : null;
+    if (t !== calc.table) {
+      calc.table = t;
+      renderImpact();
+    }
   }
   function selectCell(row, col2, extend) {
     if (extend && calc.sel) {
       if (!calc.anchor) calc.anchor = calc.sel;
     } else calc.anchor = null;
     calc.sel = { row, col: col2 };
-    const cell = cellAt(row, col2);
-    $("calc-cell-ref").textContent = `${columnLetter(col2)}${row}`;
-    $("calc-formula-display").value = cell ? cell.formula || (cell.kind === "empty" ? "" : cell.text) : "";
-    for (const td of document.querySelectorAll("#calc-grid-container td[data-row]")) {
-      td.classList.toggle("cell-selected", inRange(Number(td.dataset.row), Number(td.dataset.col)));
-    }
-    const t = tableAt(row, col2);
-    if (t !== calc.table) {
-      calc.table = t;
-      renderImpact();
-    }
+    showSelection();
   }
-  function editCell(row, col2) {
+  function selectRow(row, extend) {
+    if (!extend || !calc.sel) calc.anchor = { row, col: 1 };
+    calc.sel = { row, col: 16384 };
+    showSelection();
+  }
+  function selectColumn(col2, extend) {
+    if (!extend || !calc.sel) calc.anchor = { row: 1, col: col2 };
+    calc.sel = { row: 1048576, col: col2 };
+    showSelection();
+  }
+  async function move(dr, dc, extend) {
+    if (!calc.sel) {
+      selectCell(calc.top, calc.left, false);
+      return;
+    }
+    const v = calc.view;
+    const step = (list, at, d, max) => {
+      const i2 = list.indexOf(at);
+      if (i2 >= 0 && list[i2 + d] !== void 0) return list[i2 + d];
+      return Math.min(max, Math.max(1, at + d));
+    };
+    const row = dr ? step(v.row_numbers, calc.sel.row, dr, 1048576) : calc.sel.row;
+    const col2 = dc ? step(v.col_numbers, calc.sel.col, dc, 16384) : calc.sel.col;
+    if (extend) {
+      if (!calc.anchor) calc.anchor = calc.sel;
+    } else calc.anchor = null;
+    calc.sel = { row, col: col2 };
+    const lastRow = v.row_numbers[v.row_numbers.length - 1];
+    const lastCol = v.col_numbers[v.col_numbers.length - 1];
+    const firstRow = v.row_numbers[v.frozen_rows] ?? v.row_numbers[0];
+    const firstCol = v.col_numbers[v.frozen_columns] ?? v.col_numbers[0];
+    let reload = false;
+    if (row > lastRow) {
+      calc.top += row - lastRow;
+      reload = true;
+    } else if (row < firstRow && row > v.frozen_rows) {
+      calc.top = row;
+      reload = true;
+    }
+    if (col2 > lastCol) {
+      calc.left += col2 - lastCol;
+      reload = true;
+    } else if (col2 < firstCol && col2 > v.frozen_columns) {
+      calc.left = col2;
+      reload = true;
+    }
+    if (reload) await loadGrid();
+    else showSelection();
+  }
+  function editCell(row, col2, first) {
     const td = document.querySelector(`#calc-grid-container td[data-row="${row}"][data-col="${col2}"]`);
     if (!td) return;
-    const cell = cellAt(row, col2);
-    const input = h("input", { class: "excel-cell-input", type: "text", value: cell ? cell.formula || (cell.kind === "empty" ? "" : cell.text) : "" });
+    selectCell(row, col2, false);
+    const input = h("input", { class: "excel-cell-input", type: "text", "aria-label": `Cell ${columnLetter(col2)}${row}` });
+    input.value = first !== void 0 ? first : editText(cellAt(row, col2));
     td.replaceChildren(input);
     input.focus();
+    if (first === void 0) input.select();
+    calc.editing = { row, col: col2, input };
     let done = false;
-    const finish = (commit) => {
+    const finish = async (commit, dr, dc) => {
       if (done) return;
       done = true;
-      if (commit) setCell(row, col2, input.value);
+      calc.editing = null;
+      if (commit) await setCell(row, col2, input.value);
       else renderGrid();
+      $("calc-grid-container").focus({ preventScroll: true });
+      if (dr || dc) await move(dr, dc, false);
     };
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") finish(true);
-      if (e.key === "Escape") finish(false);
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finish(true, e.shiftKey ? -1 : 1, 0);
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        finish(true, 0, e.shiftKey ? -1 : 1);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener("input", () => {
+      $("calc-formula-display").value = input.value;
     });
     input.addEventListener("blur", () => finish(true));
   }
   async function setCell(row, col2, input) {
+    const before = cellAt(row, col2);
+    if (before && editText(before) === input) {
+      renderGrid();
+      return;
+    }
     const r = await callInOrder("calc_set_cell", { sheet: calc.sheet, row, col: col2, input });
     if (r.kind === "error") {
       toast(r.message, "error");
@@ -14639,27 +14867,425 @@
     absorb(r);
     await loadOverview();
     await loadGrid();
-    emit("calc-changed");
   }
-  async function renderImpact() {
-    const list = $("calc-impact-list");
-    if (!calc.table) {
-      fill(list, h("div", { class: "muted" }, "Select a cell in a table to see where the report uses it."));
+  function selectionText() {
+    const r = selRange();
+    if (!r) return "";
+    const lines = [];
+    for (const R of calc.view.row_numbers) {
+      if (R < r.top || R > r.bottom) continue;
+      const line = [];
+      for (const C of calc.view.col_numbers) {
+        if (C < r.left || C > r.right) continue;
+        const cell = cellAt(R, C);
+        line.push(cell ? cell.text : "");
+      }
+      lines.push(line.join("	"));
+    }
+    return lines.join("\r\n");
+  }
+  async function pasteText(text) {
+    if (!calc.sel || !text) return;
+    const rows = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").map((l) => l.split("	"));
+    const count = rows.reduce((n, r2) => n + r2.length, 0);
+    if (count > MAX_PASTE) {
+      toast(`That is ${count.toLocaleString()} cells; one paste takes up to 10,000.`, "error");
       return;
     }
-    const r = await call("calc_referenced_by", { table: calc.table.name });
-    if (r.kind !== "referenced_by") return;
+    const r = selRange();
+    await change("calc_set_cells", { sheet: calc.sheet, top: r.top, left: r.left, rows });
+  }
+  function gridKeys(e) {
+    if (calc.editing || !calc.sheet) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key;
+    const arrows = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    if (arrows[k]) {
+      e.preventDefault();
+      const [dr, dc] = arrows[k];
+      if (mod && calc.sel) {
+        const v = calc.view;
+        calc.anchor = e.shiftKey ? calc.anchor || calc.sel : null;
+        if (dr) calc.sel = { row: dr < 0 ? 1 : v.row_numbers[v.row_numbers.length - 1], col: calc.sel.col };
+        else calc.sel = { row: calc.sel.row, col: dc < 0 ? 1 : v.col_numbers[v.col_numbers.length - 1] };
+        if (dr < 0) calc.top = 1;
+        if (dc < 0) calc.left = 1;
+        if (dr < 0 || dc < 0) loadGrid();
+        else showSelection();
+        return;
+      }
+      move(dr, dc, e.shiftKey);
+    } else if (k === "Enter") {
+      e.preventDefault();
+      move(e.shiftKey ? -1 : 1, 0, false);
+    } else if (k === "Tab") {
+      e.preventDefault();
+      move(0, e.shiftKey ? -1 : 1, false);
+    } else if (k === "F2" && calc.sel) {
+      e.preventDefault();
+      editCell(calc.sel.row, calc.sel.col);
+    } else if ((k === "Delete" || k === "Backspace") && calc.sel) {
+      e.preventDefault();
+      clearCells();
+    } else if (mod && k.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) calcRedo();
+      else calcUndo();
+    } else if (mod && k.toLowerCase() === "y") {
+      e.preventDefault();
+      calcRedo();
+    } else if (mod && k.toLowerCase() === "b") {
+      e.preventDefault();
+      toggleLook("bold");
+    } else if (mod && k.toLowerCase() === "i") {
+      e.preventDefault();
+      toggleLook("italic");
+    } else if (mod && k === "Home") {
+      e.preventDefault();
+      calc.top = 1;
+      calc.left = 1;
+      calc.sel = { row: 1, col: 1 };
+      calc.anchor = null;
+      loadGrid();
+    } else if (!mod && !e.altKey && k.length === 1 && calc.sel) {
+      e.preventDefault();
+      editCell(calc.sel.row, calc.sel.col, k);
+    }
+  }
+  async function calcUndo() {
+    await change("calc_undo");
+  }
+  async function calcRedo() {
+    await change("calc_redo");
+  }
+  function dialog(title, intro, fields, okLabel, done, danger = false) {
+    const modal = $("modal-calc");
+    const inputs = {};
+    const rows = fields.map((f) => {
+      let input;
+      if (f.type === "checkbox") {
+        input = h("input", { id: `cd-${f.id}`, type: "checkbox", checked: Boolean(f.value) });
+      } else {
+        input = h("input", { id: `cd-${f.id}`, type: f.type || "text", min: f.min, max: f.max });
+        input.value = f.value ?? "";
+      }
+      inputs[f.id] = input;
+      return f.type === "checkbox" ? h("label", { class: "check-row" }, input, " ", f.label) : h("label", { class: "field" }, h("span", { class: "panel-label" }, f.label), input);
+    });
+    const ok = h("button", { class: danger ? "btn-danger" : "btn-primary", type: "button" }, okLabel);
+    const cancel = h("button", { class: "btn-subtle", type: "button" }, "Cancel");
+    const close3 = () => {
+      show(modal, false);
+      modal.onkeydown = null;
+      $("calc-grid-container").focus({ preventScroll: true });
+    };
+    const submit2 = async () => {
+      const values = {};
+      for (const [id, el] of Object.entries(inputs)) {
+        if (el.type === "checkbox") values[id] = el.checked;
+        else if (el.type === "number") values[id] = Number(el.value);
+        else values[id] = el.value.trim();
+      }
+      if (await done(values)) close3();
+    };
+    ok.onclick = submit2;
+    cancel.onclick = close3;
     fill(
-      list,
-      h("div", { class: "panel-label" }, calc.table.name),
-      calc.table.source ? h("div", { class: "muted" }, "Filled from the Data Panel") : null,
-      r.uses.length ? r.uses.map((u) => h("div", { class: "impact-item" }, u)) : h("div", { class: "muted" }, "Not used in the report yet."),
-      h(
-        "button",
-        { class: "btn-subtle", type: "button", onclick: () => emit("insert-table", calc.table.name) },
-        "Insert this table in the report"
+      $("modal-calc-card"),
+      h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
+      h("div", { class: "modal-body" }, typeof intro === "string" ? h("p", null, intro) : intro, rows),
+      h("div", { class: "modal-footer" }, fields.length || okLabel !== "Close" ? cancel : null, ok)
+    );
+    modal.onkeydown = (e) => {
+      if (e.key === "Escape") close3();
+      else if (e.key === "Enter" && e.target.tagName === "INPUT") submit2();
+    };
+    show(modal, true);
+    const first = Object.values(inputs)[0];
+    (first || ok).focus();
+    if (first && first.select) first.select();
+  }
+  async function impactLines(type, name) {
+    const r = await call("calc_impact", { target: { type, name } });
+    if (r.kind !== "impact") return [h("p", null, r.message || "")];
+    const lines = [h("p", null, r.summary)];
+    if (r.formula_cells.length) {
+      const more = r.formula_cells.length > 8 ? "…" : "";
+      lines.push(h("p", { class: "muted" }, `Formulas: ${r.formula_cells.slice(0, 8).join(", ")}${more}`));
+    }
+    return lines;
+  }
+  function needSel() {
+    if (!calc.sel) toast("Select some cells first.");
+    return Boolean(calc.sel);
+  }
+  function needTable() {
+    if (!calc.table) toast("Select a cell inside a table first.");
+    return calc.table;
+  }
+  function newTable(blank) {
+    if (!calc.sheet) return;
+    const r = selRange() || { top: 1, left: 1, bottom: 1, right: 1 };
+    const fields = [{ id: "name", label: "Table name", value: store.overview?.next_table_name || "Table1" }];
+    if (blank) {
+      fields.push({ id: "columns", label: "Columns", type: "number", value: 3, min: 1, max: 50 });
+      fields.push({ id: "rows", label: "Rows", type: "number", value: 5, min: 1, max: 1e3 });
+    } else {
+      fields.push({ id: "header", label: "The first row holds the column names", type: "checkbox", value: true });
+    }
+    const where = blank ? `starting at ${columnLetter(r.left)}${r.top}` : `from ${rangeText(r)}`;
+    dialog(
+      blank ? "New blank table" : "Make a table",
+      `A table ${where}. The report can use it as soon as it exists. Names start with a letter and use letters, digits, _ or .`,
+      fields,
+      "Create",
+      async (v) => {
+        const args = { sheet: calc.sheet, range: r, name: v.name, header: Boolean(v.header) };
+        if (blank) args.blank = { columns: v.columns, rows: v.rows };
+        return Boolean(await change("calc_create_table", args));
+      }
+    );
+  }
+  async function renameTable() {
+    const t = needTable();
+    if (!t) return;
+    const intro = await impactLines("table", t.name);
+    intro.push(h("p", null, "Every use in the report follows the new name. Undo puts both back."));
+    dialog(
+      "Rename table",
+      intro,
+      [{ id: "name", label: "New name", value: t.name }],
+      "Rename",
+      async (v) => Boolean(await change("calc_rename_table", { table: t.name, name: v.name }))
+    );
+  }
+  async function deleteTable() {
+    const t = needTable();
+    if (!t) return;
+    const intro = await impactLines("table", t.name);
+    intro.push(h("p", null, "Uses of it in the report show as broken until you fix them. Undo brings it back."));
+    dialog(
+      `Delete ${t.name}`,
+      intro,
+      [{ id: "keep", label: "Keep the cell values on the sheet", type: "checkbox", value: true }],
+      "Delete",
+      async (v) => Boolean(await change("calc_delete_table", { table: t.name, keep_cells: v.keep })),
+      true
+    );
+  }
+  async function convertTable() {
+    const t = needTable();
+    if (!t) return;
+    const intro = await impactLines("table", t.name);
+    intro.push(h("p", null, "The cells and formulas stay; the table name goes, so uses of it in the report break."));
+    dialog("Convert to a range", intro, [], "Convert", async () => Boolean(await change("calc_convert_table", { table: t.name })));
+  }
+  function resizeTable() {
+    const t = needTable();
+    if (!t) return;
+    dialog(
+      `Resize ${t.name}`,
+      `It has ${t.rows} data rows and ${t.columns.length} columns now.`,
+      [
+        { id: "rows", label: "Data rows", type: "number", value: t.rows, min: 0 },
+        { id: "columns", label: "Columns", type: "number", value: t.columns.length, min: 1 }
+      ],
+      "Resize",
+      async (v) => Boolean(await change("calc_resize_table", { table: t.name, rows: v.rows, columns: v.columns }))
+    );
+  }
+  async function renameSheet(sheet = calc.sheet) {
+    if (!sheet) return;
+    const intro = await impactLines("sheet", sheet);
+    dialog("Rename sheet", intro, [{ id: "name", label: "New name", value: sheet }], "Rename", async (v) => {
+      const wasCurrent = calc.sheet === sheet;
+      const r = await change("calc_rename_sheet", { sheet, name: v.name });
+      if (r && wasCurrent) selectSheet(v.name);
+      return Boolean(r);
+    });
+  }
+  async function deleteSheet(sheet = calc.sheet) {
+    if (!sheet) return;
+    const intro = await impactLines("sheet", sheet);
+    intro.push(h("p", null, "Tables on the sheet go with it. Undo brings it all back."));
+    dialog(`Delete ${sheet}`, intro, [], "Delete sheet", async () => Boolean(await change("calc_delete_sheet", { sheet })), true);
+  }
+  function sheetColor(sheet = calc.sheet) {
+    if (!sheet) return;
+    const current = store.overview.sheets.find((s) => s.name === sheet)?.color || "";
+    dialog(
+      "Tab colour",
+      "A colour as #RRGGBB, or leave it empty for none.",
+      [{ id: "color", label: "Colour", value: current }],
+      "Set",
+      async (v) => Boolean(await change("calc_set_sheet_color", { sheet, color: v.color || null }))
+    );
+  }
+  function clearCells() {
+    if (needSel()) change("calc_clear", { sheet: calc.sheet, range: selRange() });
+  }
+  function rowsOrColumns(kind, insert) {
+    if (!needSel()) return;
+    const r = selRange();
+    const columns = kind === "columns";
+    const at = columns ? r.left : r.top;
+    const count = columns ? r.right - r.left + 1 : r.bottom - r.top + 1;
+    if (count > 1e4) {
+      toast("Select fewer rows or columns.", "error");
+      return;
+    }
+    change(`calc_${insert ? "insert" : "delete"}_${kind}`, { sheet: calc.sheet, at, count });
+  }
+  function setSize(columns) {
+    if (!needSel()) return;
+    const r = selRange();
+    dialog(
+      columns ? "Column width" : "Row height",
+      columns ? "Width in pixels, 10 to 800." : "Height in pixels, 8 to 400.",
+      [{ id: "size", label: columns ? "Width" : "Height", type: "number", value: columns ? 90 : 20 }],
+      "Set",
+      async (v) => Boolean(
+        await change("calc_set_size", {
+          sheet: calc.sheet,
+          columns,
+          from: columns ? r.left : r.top,
+          to: columns ? r.right : r.bottom,
+          size: v.size
+        })
       )
     );
+  }
+  function setHidden(columns, hidden) {
+    if (!needSel()) return;
+    const r = selRange();
+    const from = columns ? r.left : r.top;
+    const to = columns ? r.right : r.bottom;
+    change("calc_set_hidden", { sheet: calc.sheet, columns, from, to, hidden });
+  }
+  function freeze(kind) {
+    if (!calc.sheet) return;
+    let rows = 0;
+    let columns = 0;
+    if (kind === "row") rows = 1;
+    else if (kind === "column") columns = 1;
+    else if (kind === "here") {
+      if (!needSel()) return;
+      rows = calc.sel.row - 1;
+      columns = calc.sel.col - 1;
+    }
+    change("calc_freeze", { sheet: calc.sheet, rows, columns });
+  }
+  function format(type, value) {
+    if (needSel()) change("calc_format", { sheet: calc.sheet, range: selRange(), change: { type, value } });
+  }
+  function toggleLook(which) {
+    if (!needSel()) return;
+    const cell = cellAt(calc.sel.row, calc.sel.col);
+    format(which, !(cell && cell.look && cell.look[which]));
+  }
+  function fillColor() {
+    if (!needSel()) return;
+    dialog("Fill colour", "A colour as #RRGGBB, or leave it empty for no fill.", [{ id: "color", label: "Colour", value: "#FEF3C7" }], "Fill", async (v) => {
+      if (v.color && !HEX.test(v.color)) {
+        toast("Use #RRGGBB, for example #FEF3C7.", "error");
+        return false;
+      }
+      format("fill", v.color || null);
+      return true;
+    });
+  }
+  async function goTo(text) {
+    const r = await call("calc_locate", { sheet: calc.sheet, text });
+    if (r.kind !== "location") {
+      toast(r.message || `${text} is not a cell, table or name.`, "error");
+      return;
+    }
+    if (r.sheet !== calc.sheet) {
+      calc.sheet = r.sheet;
+      renderNavigator();
+    }
+    calc.top = Math.max(1, r.range.top - 2);
+    calc.left = Math.max(1, r.range.left - 1);
+    calc.anchor = { row: r.range.top, col: r.range.left };
+    calc.sel = { row: r.range.bottom, col: r.range.right };
+    await loadGrid();
+    $("calc-grid-container").focus({ preventScroll: true });
+  }
+  async function nameBoxEnter(text) {
+    const t = text.trim();
+    if (!t) return;
+    const ov = store.overview;
+    const lower = t.toLowerCase();
+    const known = (ov.names || []).some((n) => n.name.toLowerCase() === lower) || ov.tables.some((x) => x.name.toLowerCase() === lower);
+    const newName = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(t) && !/^[A-Za-z]{1,3}[0-9]+$/.test(t) && !known;
+    if (calc.sel && newName) {
+      const r = await change("calc_define_name", { name: t, refers_to: `${quoteSheet(calc.sheet)}!${absolute(selRange())}` });
+      if (r) toast(`Named ${t}. In the report, type = and ${t} to show its value.`);
+      $("calc-grid-container").focus({ preventScroll: true });
+      return;
+    }
+    await goTo(t);
+  }
+  function defineName() {
+    if (!needSel()) return;
+    const ref = `${quoteSheet(calc.sheet)}!${absolute(selRange())}`;
+    dialog(
+      "Name these cells",
+      `${ref}. In the report, type = and the name to show its value.`,
+      [{ id: "name", label: "Name", value: "" }],
+      "Name",
+      async (v) => Boolean(await change("calc_define_name", { name: v.name, refers_to: ref }))
+    );
+  }
+  function nameManager() {
+    const names = store.overview?.names || [];
+    const close3 = () => show($("modal-calc"), false);
+    const list = names.length ? names.map(
+      (n) => h(
+        "div",
+        { class: "impact-item name-row" },
+        h("strong", null, n.name),
+        h("span", { class: "muted mono" }, ` ${n.refers_to} `),
+        h("button", { class: "btn-subtle btn-xs", type: "button", onclick: () => editName(n) }, "Edit"),
+        h("button", { class: "btn-subtle btn-xs", type: "button", onclick: () => deleteName(n) }, "Delete"),
+        h(
+          "button",
+          {
+            class: "btn-subtle btn-xs",
+            type: "button",
+            onclick: () => {
+              close3();
+              goTo(n.name);
+            }
+          },
+          "Go to"
+        )
+      )
+    ) : [h("p", { class: "muted" }, "No named cells yet.")];
+    dialog("Named cells", list, [], "Close", async () => true);
+  }
+  async function editName(n) {
+    const intro = await impactLines("name", n.name);
+    dialog(
+      `Change ${n.name}`,
+      intro,
+      [
+        { id: "name", label: "Name", value: n.name },
+        { id: "refers", label: "Refers to", value: n.refers_to }
+      ],
+      "Save",
+      async (v) => Boolean(await change("calc_update_name", { name: n.name, new_name: v.name, refers_to: v.refers }))
+    );
+  }
+  async function deleteName(n) {
+    const intro = await impactLines("name", n.name);
+    dialog(`Delete ${n.name}`, intro, [], "Delete", async () => Boolean(await change("calc_delete_name", { name: n.name })), true);
+  }
+  async function unsupportedFunctions() {
+    const r = await call("calc_unsupported");
+    if (r.kind !== "functions") return;
+    const intro = r.names.length ? [h("p", null, "This workbook uses these, but Calc cannot work them out; their cells show an error:"), h("p", { class: "mono" }, r.names.join(", "))] : [h("p", null, "Every function used in this workbook is supported.")];
+    dialog("Unsupported functions", intro, [], "Close", async () => true);
   }
   function addSheet() {
     promptText("New sheet name", "", async (name) => {
@@ -14677,13 +15303,72 @@
       toast("Select some columns inside a table first.");
       return;
     }
-    const a = calc.anchor || calc.sel;
+    const r = selRange();
     const t = calc.table;
-    const from = Math.max(Math.min(a.col, calc.sel.col), t.left_col);
-    const to = Math.min(Math.max(a.col, calc.sel.col), t.left_col + t.columns.length - 1);
-    const columns = t.columns.slice(from - t.left_col, to - t.left_col + 1);
-    emit("new-chart", { table: t.name, columns });
+    const from = Math.max(r.left, t.left_col);
+    const to = Math.min(r.right, t.left_col + t.columns.length - 1);
+    emit("new-chart", { table: t.name, columns: t.columns.slice(from - t.left_col, to - t.left_col + 1) });
   }
+  async function renderImpact() {
+    const list = $("calc-impact-list");
+    if (!calc.table) {
+      fill(list, h("div", { class: "muted" }, "Select a cell in a table to see where the report uses it."));
+      return;
+    }
+    const r = await call("calc_referenced_by", { table: calc.table.name });
+    if (r.kind !== "referenced_by") return;
+    fill(
+      list,
+      h("div", { class: "panel-label" }, calc.table.name),
+      calc.table.source ? h("div", { class: "muted" }, "Filled from the Data Panel") : null,
+      r.uses.length ? r.uses.map((u) => h("div", { class: "impact-item" }, u)) : h("div", { class: "muted" }, "Not used in the report yet."),
+      h("button", { class: "btn-subtle", type: "button", onclick: () => emit("insert-table", calc.table.name) }, "Insert this table in the report")
+    );
+  }
+  var calcCommands = {
+    undo: calcUndo,
+    redo: calcRedo,
+    clear: clearCells,
+    bold: () => toggleLook("bold"),
+    italic: () => toggleLook("italic"),
+    fill: fillColor,
+    noFill: () => format("fill", null),
+    align: (a) => () => format("align", a),
+    numberFormat: (preset) => () => format("number_format", preset),
+    decimals: (by) => () => format("decimals", by),
+    newTable: () => newTable(false),
+    blankTable: () => newTable(true),
+    renameTable,
+    resizeTable,
+    convertTable,
+    deleteTable,
+    insertRows: () => rowsOrColumns("rows", true),
+    deleteRows: () => rowsOrColumns("rows", false),
+    insertColumns: () => rowsOrColumns("columns", true),
+    deleteColumns: () => rowsOrColumns("columns", false),
+    columnWidth: () => setSize(true),
+    rowHeight: () => setSize(false),
+    hideRows: () => setHidden(false, true),
+    showRows: () => setHidden(false, false),
+    hideColumns: () => setHidden(true, true),
+    showColumns: () => setHidden(true, false),
+    freezeRow: () => freeze("row"),
+    freezeColumn: () => freeze("column"),
+    freezeHere: () => freeze("here"),
+    unfreeze: () => freeze("none"),
+    renameSheet: () => renameSheet(),
+    duplicateSheet: () => calc.sheet && change("calc_duplicate_sheet", { sheet: calc.sheet }),
+    moveSheetUp: () => calc.sheet && change("calc_move_sheet", { sheet: calc.sheet, by: -1 }),
+    moveSheetDown: () => calc.sheet && change("calc_move_sheet", { sheet: calc.sheet, by: 1 }),
+    sheetColor: () => sheetColor(),
+    deleteSheet: () => deleteSheet(),
+    defineName,
+    nameManager,
+    unsupported: unsupportedFunctions,
+    chart: chartFromSelection,
+    newSheet: addSheet,
+    goToNameBox: () => $("calc-cell-ref").focus()
+  };
   function initCalc() {
     on("workspace", async (name) => {
       if (name !== "calc") return;
@@ -14714,11 +15399,47 @@
       await loadGrid();
       if (t) selectCell(t.header_row, t.left_col, false);
     });
+    const grid = $("calc-grid-container");
+    grid.setAttribute("tabindex", "0");
+    grid.addEventListener("keydown", gridKeys);
+    grid.addEventListener("copy", (e) => {
+      if (calc.editing || !calc.sel) return;
+      e.preventDefault();
+      e.clipboardData.setData("text/plain", selectionText());
+    });
+    grid.addEventListener("cut", (e) => {
+      if (calc.editing || !calc.sel) return;
+      e.preventDefault();
+      e.clipboardData.setData("text/plain", selectionText());
+      clearCells();
+    });
+    grid.addEventListener("paste", (e) => {
+      if (calc.editing || !calc.sel) return;
+      e.preventDefault();
+      pasteText(e.clipboardData.getData("text/plain"));
+    });
+    const box = $("calc-cell-ref");
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        nameBoxEnter(box.value);
+      } else if (e.key === "Escape") {
+        showSelection();
+        grid.focus({ preventScroll: true });
+      }
+    });
+    box.addEventListener("focus", () => box.select());
     $("calc-formula-display").addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && calc.sel) setCell(calc.sel.row, calc.sel.col, e.target.value);
+      if (e.key === "Enter" && calc.sel) {
+        e.preventDefault();
+        setCell(calc.sel.row, calc.sel.col, e.target.value).then(() => grid.focus({ preventScroll: true }));
+      } else if (e.key === "Escape") {
+        showSelection();
+        grid.focus({ preventScroll: true });
+      }
     });
     $("btn-chart-from-selection").addEventListener("click", chartFromSelection);
-    show($("calc-grid-container"), true);
+    show(grid, true);
   }
 
   // src/data.js
@@ -15053,8 +15774,8 @@
     data.offset = Math.max(0, data.offset + delta);
     loadPreview();
   }
-  async function addFile(format) {
-    const r = await callInOrder("data_add_file", { format });
+  async function addFile(format2) {
+    const r = await callInOrder("data_add_file", { format: format2 });
     if (r.kind === "error") toast(r.message, "error");
     else if (r.kind === "data") {
       data.view = r;
@@ -15662,19 +16383,84 @@
         key: "H",
         groups: [
           {
-            name: "Sheets",
-            pri: 2,
-            items: [{ label: "New sheet", icon: "⊞", tip: "Add a sheet", run: () => addSheet() }]
+            name: "Edit",
+            pri: 5,
+            items: [
+              { label: "Undo", icon: "↶", tip: "Undo the last Calc change (Ctrl+Z)", run: press("btn-undo"), mirror: "btn-undo" },
+              { label: "Redo", icon: "↷", tip: "Redo (Ctrl+Y)", run: press("btn-redo"), mirror: "btn-redo" },
+              { label: "Clear", icon: "⌫", tip: "Clear the selected cells (Delete)", run: calcCommands.clear }
+            ]
           },
           {
-            name: "Charts",
+            name: "Font",
+            pri: 4,
+            items: [
+              { label: "Bold", icon: "B", tip: "Bold (Ctrl+B)", run: calcCommands.bold },
+              { label: "Italic", icon: "I", tip: "Italic (Ctrl+I)", run: calcCommands.italic },
+              { label: "Fill", icon: "▧", tip: "Fill colour", run: calcCommands.fill },
+              { label: "No fill", icon: "□", tip: "Remove the fill", run: calcCommands.noFill }
+            ]
+          },
+          {
+            name: "Align",
             pri: 2,
-            items: [{ label: "Chart", icon: "▥", tip: "Chart the selected table columns", run: press("btn-chart-from-selection") }]
+            items: [
+              { label: "Left", icon: "⇤", tip: "Align left", run: calcCommands.align("left") },
+              { label: "Centre", icon: "↔", tip: "Centre", run: calcCommands.align("center") },
+              { label: "Right", icon: "⇥", tip: "Align right", run: calcCommands.align("right") },
+              { label: "Auto", icon: "≡", tip: "Numbers right, text left", run: calcCommands.align("general") }
+            ]
+          },
+          {
+            name: "Number",
+            pri: 3,
+            items: [
+              { label: "General", icon: "#", tip: "As typed", run: calcCommands.numberFormat("general") },
+              { label: "1,234.56", icon: ".00", tip: "Number with two decimals", run: calcCommands.numberFormat("number") },
+              { label: "1,235", icon: ",", tip: "Whole thousands", run: calcCommands.numberFormat("thousands") },
+              { label: "Percent", icon: "%", tip: "Percent", run: calcCommands.numberFormat("percent") },
+              { label: "Taka", icon: "৳", tip: "Taka", run: calcCommands.numberFormat("taka") },
+              { label: "Accounting", icon: "( )", tip: "Negatives in brackets, zero as a dash", run: calcCommands.numberFormat("accounting") },
+              { label: "Date", icon: "◷", tip: "dd-mmm-yyyy", run: calcCommands.numberFormat("date") },
+              { label: "More decimals", icon: "+.0", tip: "One more decimal place", run: calcCommands.decimals(1) },
+              { label: "Fewer decimals", icon: "-.0", tip: "One decimal place fewer", run: calcCommands.decimals(-1) }
+            ]
           },
           {
             name: "Data",
             pri: 1,
             items: [{ label: "Refresh all", icon: "⟳", tip: "Read every linked source again", run: press("btn-refresh-data") }]
+          }
+        ]
+      },
+      {
+        id: "insert",
+        label: "Insert",
+        key: "N",
+        groups: [
+          {
+            name: "Tables",
+            pri: 4,
+            items: [
+              { label: "Table", icon: "▦", tip: "Make the selected cells a table", run: calcCommands.newTable },
+              { label: "Blank table", icon: "⊞", tip: "A new empty table at the selection", run: calcCommands.blankTable }
+            ]
+          },
+          {
+            name: "Cells",
+            pri: 3,
+            items: [
+              { label: "Rows", icon: "⇣", tip: "Insert rows above the selection", run: calcCommands.insertRows },
+              { label: "Columns", icon: "⇢", tip: "Insert columns left of the selection", run: calcCommands.insertColumns }
+            ]
+          },
+          {
+            name: "More",
+            pri: 2,
+            items: [
+              { label: "Sheet", icon: "⊕", tip: "Add a sheet", run: calcCommands.newSheet },
+              { label: "Chart", icon: "▥", tip: "Chart the selected table columns", run: calcCommands.chart }
+            ]
           }
         ]
       },
@@ -15685,12 +16471,98 @@
         groups: [
           {
             name: "Formula bar",
-            pri: 1,
+            pri: 3,
             items: [{ label: "Edit cell", icon: "fx", tip: "Edit the selected cell in the formula bar", run: focusFormula }]
+          },
+          {
+            name: "Names",
+            pri: 2,
+            items: [
+              { label: "Name cells", icon: "≔", tip: "Name the selected cells for use in the report", run: calcCommands.defineName },
+              { label: "Name manager", icon: "☰", tip: "See, rename or delete named cells", run: calcCommands.nameManager },
+              { label: "Go to", icon: "➜", tip: "Go to a cell, table or name (name box)", run: calcCommands.goToNameBox }
+            ]
+          },
+          {
+            name: "Auditing",
+            pri: 1,
+            items: [{ label: "Unsupported", icon: "⚠", tip: "Functions this workbook uses that Calc cannot work out", run: calcCommands.unsupported }]
           }
         ]
       },
-      viewTab()
+      {
+        id: "table",
+        label: "Table",
+        key: "T",
+        groups: [
+          {
+            name: "Table",
+            pri: 2,
+            items: [
+              { label: "Rename", icon: "✎", tip: "Rename the table; the report follows", run: calcCommands.renameTable },
+              { label: "Resize", icon: "⤡", tip: "Change its rows and columns", run: calcCommands.resizeTable },
+              { label: "To range", icon: "⊟", tip: "Keep the cells, drop the table", run: calcCommands.convertTable },
+              { label: "Delete", icon: "✕", tip: "Delete the table", run: calcCommands.deleteTable }
+            ]
+          },
+          {
+            name: "Use",
+            pri: 1,
+            items: [{ label: "Chart", icon: "▥", tip: "Chart the selected table columns", run: calcCommands.chart }]
+          }
+        ]
+      },
+      {
+        id: "sheet",
+        label: "Sheet",
+        key: "S",
+        groups: [
+          {
+            name: "Sheet",
+            pri: 4,
+            items: [
+              { label: "Rename", icon: "✎", tip: "Rename this sheet; the report follows", run: calcCommands.renameSheet },
+              { label: "Duplicate", icon: "⧉", tip: "Copy this sheet", run: calcCommands.duplicateSheet },
+              { label: "Move up", icon: "↑", tip: "Move this sheet up the list", run: calcCommands.moveSheetUp },
+              { label: "Move down", icon: "↓", tip: "Move this sheet down the list", run: calcCommands.moveSheetDown },
+              { label: "Tab colour", icon: "◧", tip: "Colour this sheet in the navigator", run: calcCommands.sheetColor },
+              { label: "Delete", icon: "✕", tip: "Delete this sheet", run: calcCommands.deleteSheet }
+            ]
+          },
+          {
+            name: "Rows & columns",
+            pri: 3,
+            items: [
+              { label: "Delete rows", icon: "⊖", tip: "Delete the selected rows", run: calcCommands.deleteRows },
+              { label: "Delete columns", icon: "⊖", tip: "Delete the selected columns", run: calcCommands.deleteColumns },
+              { label: "Width", icon: "↔", tip: "Column width", run: calcCommands.columnWidth },
+              { label: "Height", icon: "↕", tip: "Row height", run: calcCommands.rowHeight }
+            ]
+          },
+          {
+            name: "Hide",
+            pri: 2,
+            items: [
+              { label: "Hide rows", icon: "⊘", tip: "Hide the selected rows", run: calcCommands.hideRows },
+              { label: "Show rows", icon: "◎", tip: "Show hidden rows in the selection", run: calcCommands.showRows },
+              { label: "Hide columns", icon: "⊘", tip: "Hide the selected columns", run: calcCommands.hideColumns },
+              { label: "Show columns", icon: "◎", tip: "Show hidden columns in the selection", run: calcCommands.showColumns }
+            ]
+          }
+        ]
+      },
+      viewTab([
+        {
+          name: "Freeze",
+          pri: 2,
+          items: [
+            { label: "Top row", icon: "⬒", tip: "Keep row 1 in view", run: calcCommands.freezeRow },
+            { label: "First column", icon: "◧", tip: "Keep column A in view", run: calcCommands.freezeColumn },
+            { label: "At selection", icon: "⊞", tip: "Keep the rows above and columns left of the selection in view", run: calcCommands.freezeHere },
+            { label: "Unfreeze", icon: "⊡", tip: "Scroll everything", run: calcCommands.unfreeze }
+          ]
+        }
+      ])
     ],
     data: [
       {
@@ -16124,10 +16996,13 @@
     const lock = $("btn-lock-badge");
     lock.classList.toggle("encrypted", s.protected);
     $("lock-label").textContent = s.protected ? s.keyfile ? "Protected + keyfile" : "Protected" : "Not protected";
-    $("btn-undo").disabled = !s.can_undo;
-    $("btn-undo").title = s.undo_label ? `Undo ${s.undo_label} (Ctrl+Z)` : "Nothing to undo";
-    $("btn-redo").disabled = !s.can_redo;
-    $("btn-redo").title = s.redo_label ? `Redo ${s.redo_label} (Ctrl+Y)` : "Nothing to redo";
+    const inCalc = store.workspace === "calc";
+    const undoLabel = inCalc ? s.calc_undo_label : s.undo_label;
+    const redoLabel = inCalc ? s.calc_redo_label : s.redo_label;
+    $("btn-undo").disabled = inCalc ? !undoLabel : !s.can_undo;
+    $("btn-undo").title = undoLabel ? `Undo ${undoLabel} (Ctrl+Z)` : "Nothing to undo";
+    $("btn-redo").disabled = inCalc ? !redoLabel : !s.can_redo;
+    $("btn-redo").title = redoLabel ? `Redo ${redoLabel} (Ctrl+Y)` : "Nothing to redo";
     const pending = s.trust_pending.filter((f) => !f.approved);
     show($("trust-banner"), pending.length > 0);
     $("trust-banner-text").textContent = pending.length === 1 ? `This report reads 1 file from your computer (${pending[0].file_name}). Nothing is read until you allow it.` : `This report reads ${pending.length} files from your computer. Nothing is read until you allow them.`;
@@ -16138,6 +17013,7 @@
     show($("broken-count"), broken > 0);
   }
   on("state", renderState);
+  on("workspace", () => store.state && renderState(store.state));
   function openModal(id) {
     show($(id), true);
     const first = $(id).querySelector("input, button.btn-primary");
@@ -16399,8 +17275,8 @@
     bind2("btn-open", openDocument);
     bind2("btn-save", () => save(false));
     bind2("btn-save-as", () => save(true));
-    bind2("btn-undo", undo);
-    bind2("btn-redo", redo);
+    bind2("btn-undo", () => store.workspace === "calc" ? calcUndo() : undo());
+    bind2("btn-redo", () => store.workspace === "calc" ? calcRedo() : redo());
     bind2("btn-refresh-data", refreshAll);
     bind2("btn-quick-export", () => {
       showWorkspace("publish");

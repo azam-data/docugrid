@@ -3,7 +3,7 @@ import { call, callInOrder, settled, appInfo } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast, placeNear, hideOnOutsideClick } from './dom.js';
 import { store, on, emit, setState, absorb } from './store.js';
 import { initEditor, setDocument, undo, redo, focusEditor, reloadDocument, editorCommands } from './editor.js';
-import { initCalc } from './calc.js';
+import { initCalc, calcUndo, calcRedo } from './calc.js';
 import { initData } from './data.js';
 import { initCharts } from './charts.js';
 import { initPublish } from './publish.js';
@@ -44,10 +44,14 @@ function renderState(s) {
   lock.classList.toggle('encrypted', s.protected);
   $('lock-label').textContent = s.protected ? (s.keyfile ? 'Protected + keyfile' : 'Protected') : 'Not protected';
 
-  $('btn-undo').disabled = !s.can_undo;
-  $('btn-undo').title = s.undo_label ? `Undo ${s.undo_label} (Ctrl+Z)` : 'Nothing to undo';
-  $('btn-redo').disabled = !s.can_redo;
-  $('btn-redo').title = s.redo_label ? `Redo ${s.redo_label} (Ctrl+Y)` : 'Nothing to redo';
+  // In Calc the buttons step through Calc's own changes.
+  const inCalc = store.workspace === 'calc';
+  const undoLabel = inCalc ? s.calc_undo_label : s.undo_label;
+  const redoLabel = inCalc ? s.calc_redo_label : s.redo_label;
+  $('btn-undo').disabled = inCalc ? !undoLabel : !s.can_undo;
+  $('btn-undo').title = undoLabel ? `Undo ${undoLabel} (Ctrl+Z)` : 'Nothing to undo';
+  $('btn-redo').disabled = inCalc ? !redoLabel : !s.can_redo;
+  $('btn-redo').title = redoLabel ? `Redo ${redoLabel} (Ctrl+Y)` : 'Nothing to redo';
 
   const pending = s.trust_pending.filter((f) => !f.approved);
   show($('trust-banner'), pending.length > 0);
@@ -64,6 +68,7 @@ function renderState(s) {
 }
 
 on('state', renderState);
+on('workspace', () => store.state && renderState(store.state));
 
 // ---------------------------------------------------------------- modals
 
@@ -366,8 +371,8 @@ async function start() {
   bind('btn-open', openDocument);
   bind('btn-save', () => save(false));
   bind('btn-save-as', () => save(true));
-  bind('btn-undo', undo);
-  bind('btn-redo', redo);
+  bind('btn-undo', () => (store.workspace === 'calc' ? calcUndo() : undo()));
+  bind('btn-redo', () => (store.workspace === 'calc' ? calcRedo() : redo()));
   bind('btn-refresh-data', refreshAll);
   bind('btn-quick-export', () => {
     showWorkspace('publish');

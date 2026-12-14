@@ -6,6 +6,7 @@
 //! file name only, and the user picks files in native dialogs.
 
 use docugrid_ast::{Command, Document};
+use docugrid_calc::{CellLook, CellRange, FormatChange, NamedRange};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
 use serde::{Deserialize, Serialize};
@@ -83,17 +84,25 @@ pub enum Request {
     /// Export an editable Word copy (asks where).
     ExportDocx,
     /// Current values of Data Pill references.
-    ResolvePills { references: Vec<String> },
+    ResolvePills {
+        references: Vec<String>,
+    },
     /// Check a LaTeX equation (and its `{{pill}}` placeholders).
-    CheckEquation { latex: String },
+    CheckEquation {
+        latex: String,
+    },
     /// Fonts the typesetter has.
     Fonts,
     /// Pick a picture, import it into the document and return it.
     InsertImage,
     /// A picture already in the document.
-    Asset { name: String },
+    Asset {
+        name: String,
+    },
     /// Open an `https:` or `mailto:` link in the system browser.
-    OpenLink { url: String },
+    OpenLink {
+        url: String,
+    },
     /// Sheets and tables for the Calc navigator and the pill picker.
     CalcOverview,
     /// A window of cells.
@@ -112,15 +121,168 @@ pub enum Request {
         input: String,
     },
     /// Add a sheet.
-    CalcAddSheet { name: String },
+    CalcAddSheet {
+        name: String,
+    },
     /// Show or hide a sheet in the navigator.
-    CalcSetSheetHidden { sheet: String, hidden: bool },
+    CalcSetSheetHidden {
+        sheet: String,
+        hidden: bool,
+    },
     /// Blocks and charts that use a table.
-    CalcReferencedBy { table: String },
+    CalcReferencedBy {
+        table: String,
+    },
+    /// Write a block of cells from what was typed or pasted (tab-separated
+    /// text split by the UI; `=` starts a formula). At most 10,000 cells.
+    CalcSetCells {
+        sheet: String,
+        top: i32,
+        left: i32,
+        rows: Vec<Vec<String>>,
+    },
+    /// Clear values and formulas in a range.
+    CalcClear {
+        sheet: String,
+        range: CellRange,
+    },
+    /// Undo the last Calc change (with its document part, if any).
+    CalcUndo,
+    /// Redo the last undone Calc change.
+    CalcRedo,
+    /// Make a table from a range, or a blank one at the range's corner.
+    CalcCreateTable {
+        sheet: String,
+        range: CellRange,
+        name: String,
+        /// The first row holds the column names.
+        #[serde(default)]
+        header: bool,
+        /// Make a blank table of this size instead.
+        #[serde(default)]
+        blank: Option<BlankTable>,
+    },
+    /// Where a sheet, table or named cell is used.
+    CalcImpact {
+        target: CalcTarget,
+    },
+    CalcRenameSheet {
+        sheet: String,
+        name: String,
+    },
+    CalcDeleteSheet {
+        sheet: String,
+    },
+    CalcDuplicateSheet {
+        sheet: String,
+    },
+    /// Move one place left (`-1`) or right (`1`).
+    CalcMoveSheet {
+        sheet: String,
+        by: i32,
+    },
+    /// Tab colour `#RRGGBB`, or none.
+    CalcSetSheetColor {
+        sheet: String,
+        color: Option<String>,
+    },
+    CalcRenameTable {
+        table: String,
+        name: String,
+    },
+    CalcDeleteTable {
+        table: String,
+        #[serde(default)]
+        keep_cells: bool,
+    },
+    /// Keep the cells, drop the table (formulas are fixed to their cells).
+    CalcConvertTable {
+        table: String,
+    },
+    CalcResizeTable {
+        table: String,
+        rows: i32,
+        columns: i32,
+    },
+    /// Name a cell or range (`scope` limits it to one sheet).
+    CalcDefineName {
+        name: String,
+        #[serde(default)]
+        scope: Option<String>,
+        refers_to: String,
+    },
+    /// Rename a named cell and change what it points at.
+    CalcUpdateName {
+        name: String,
+        new_name: String,
+        refers_to: String,
+    },
+    CalcDeleteName {
+        name: String,
+    },
+    /// Find what was typed in the name box.
+    CalcLocate {
+        sheet: String,
+        text: String,
+    },
+    /// Insert (`count` > 0) rows above `at`.
+    CalcInsertRows {
+        sheet: String,
+        at: i32,
+        count: i32,
+    },
+    CalcDeleteRows {
+        sheet: String,
+        at: i32,
+        count: i32,
+    },
+    CalcInsertColumns {
+        sheet: String,
+        at: i32,
+        count: i32,
+    },
+    CalcDeleteColumns {
+        sheet: String,
+        at: i32,
+        count: i32,
+    },
+    /// Column width or row height in pixels.
+    CalcSetSize {
+        sheet: String,
+        columns: bool,
+        from: i32,
+        to: i32,
+        size: f64,
+    },
+    CalcSetHidden {
+        sheet: String,
+        columns: bool,
+        from: i32,
+        to: i32,
+        hidden: bool,
+    },
+    /// Freeze the top rows and left columns (0 to unfreeze).
+    CalcFreeze {
+        sheet: String,
+        rows: i32,
+        columns: i32,
+    },
+    /// Number format, bold, italic, fill or alignment for a range.
+    CalcFormat {
+        sheet: String,
+        range: CellRange,
+        change: FormatChange,
+    },
+    /// Functions used in formulas that the engine does not have.
+    CalcUnsupported,
     /// Draw a chart spec (Chart Creator live preview).
-    ChartRender { spec: ChartSpec },
+    ChartRender {
+        spec: ChartSpec,
+    },
     /// Draw a chart stored in the document.
-    ChartSvg { id: String },
+    ChartSvg {
+        id: String,
+    },
     /// A chart spec built from calculation table columns.
     ChartFromTable {
         table: String,
@@ -141,12 +303,19 @@ pub enum Request {
     /// Sources, pipelines and Trust Gate state.
     DataState,
     /// Pick a file and link it as a source (with a pipeline for it).
-    DataAddFile { format: FileFormat },
+    DataAddFile {
+        format: FileFormat,
+    },
     /// Add pasted text as a source (kept for this session only until it is
     /// sent to a Calc table).
-    DataPaste { name: String, text: String },
+    DataPaste {
+        name: String,
+        text: String,
+    },
     /// Remove a source and the pipelines reading it.
-    DataRemoveSource { source: String },
+    DataRemoveSource {
+        source: String,
+    },
     /// Replace a pipeline's Applied Steps.
     DataSetSteps {
         pipeline: String,
@@ -161,16 +330,23 @@ pub enum Request {
         limit: u32,
     },
     /// Copy a pipeline's output into a calculation table.
-    DataSendToCalc { pipeline: String, table: String },
+    DataSendToCalc {
+        pipeline: String,
+        table: String,
+    },
     /// Approve one linked file for this session.
-    TrustApprove { source: String },
+    TrustApprove {
+        source: String,
+    },
     /// Approve every linked file for this session.
     TrustApproveAll,
     /// Re-run every pipeline that feeds a table (refused while any linked
     /// file waits for approval).
     RefreshAll,
     /// Strength of a candidate passphrase.
-    PassphraseStrength { passphrase: String },
+    PassphraseStrength {
+        passphrase: String,
+    },
     /// A generated 8-word passphrase.
     GeneratePassphrase,
     /// Protect the document from the next save on.
@@ -302,12 +478,40 @@ pub enum Response {
     CalcOverview {
         sheets: Vec<SheetView>,
         tables: Vec<TableView>,
+        /// Named cells and ranges.
+        names: Vec<NamedRange>,
+        /// The name the New table dialog suggests.
+        next_table_name: String,
     },
     CalcCells {
         sheet: String,
         top: i32,
         left: i32,
+        /// Row numbers of `cells`, frozen rows first; hidden rows left out.
+        row_numbers: Vec<i32>,
+        /// Column numbers of each row of `cells`, frozen columns first.
+        col_numbers: Vec<i32>,
+        /// Width of each column in pixels.
+        widths: Vec<f64>,
+        frozen_rows: i32,
+        frozen_columns: i32,
         cells: Vec<Vec<CellView>>,
+    },
+    /// After a Calc change: the chrome state, and whether the document
+    /// changed too (a rename or an undo of one).
+    CalcChanged {
+        state: DocState,
+        document: Option<Document>,
+        /// Extra words for the user, e.g. tables deleted with a sheet.
+        message: Option<String>,
+    },
+    Impact(ImpactView),
+    Location {
+        sheet: String,
+        range: CellRange,
+    },
+    Functions {
+        names: Vec<String>,
     },
     ReferencedBy {
         uses: Vec<String>,
@@ -367,6 +571,9 @@ pub struct DocState {
     pub can_redo: bool,
     pub undo_label: Option<String>,
     pub redo_label: Option<String>,
+    /// Calc's own undo (the top bar's Undo acts on Calc in the Calc panel).
+    pub calc_undo_label: Option<String>,
+    pub calc_redo_label: Option<String>,
     /// Linked files waiting for the Trust Banner.
     pub trust_pending: Vec<LinkedFileView>,
     /// Pills, tables, charts, images, cross-references and Master Pages
@@ -402,6 +609,43 @@ pub struct ImageView {
 pub struct SheetView {
     pub name: String,
     pub hidden: bool,
+    /// Tab colour `#RRGGBB`.
+    pub color: Option<String>,
+}
+
+/// A blank table's size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlankTable {
+    pub columns: i32,
+    pub rows: i32,
+}
+
+/// What an impact check is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "name", rename_all = "snake_case")]
+pub enum CalcTarget {
+    Sheet(String),
+    Table(String),
+    Name(String),
+}
+
+/// Where something is used, before a rename or delete.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ImpactView {
+    /// One sentence, e.g. "Loans is used in 4 sentences, 1 chart and 2 formulas."
+    pub summary: String,
+    /// Paragraphs, headings, lists and captions with a Data Pill or equation that uses it.
+    pub sentences: usize,
+    pub table_blocks: usize,
+    pub charts: usize,
+    pub formulas: usize,
+    /// Data pipelines that fill the table(s).
+    pub pipelines: usize,
+    /// Tables that go with a sheet.
+    pub tables: Vec<String>,
+    /// Formulas by address, at most 50.
+    pub formula_cells: Vec<String>,
 }
 
 /// A calculation table.
@@ -426,6 +670,9 @@ pub struct CellView {
     pub formula: Option<String>,
     /// `number`, `text`, `bool`, `error` or `empty`.
     pub kind: &'static str,
+    /// Bold, italic, fill and alignment, when set.
+    #[serde(skip_serializing_if = "CellLook::is_plain")]
+    pub look: CellLook,
 }
 
 /// Sources and pipelines.

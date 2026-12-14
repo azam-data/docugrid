@@ -33,7 +33,7 @@ use typst_layout::PagedDocument;
 use typst_pdf::{PdfOptions, PdfStandard, PdfStandards, Timestamp};
 
 pub use compile::{CompileError, Compiled, Input, compile};
-pub use data::{ColumnAlign, DocumentData, NoData, TableColumn, TableData};
+pub use data::{CellAlign, CellStyle, ColumnAlign, DocumentData, NoData, TableColumn, TableData};
 pub use docugrid_media::ExportPreset;
 pub use layers::{Layer, LayerOptions, LayerSummary, read_layers};
 pub use outline::{outline_text, rasterize_svg};

@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+mod calcdoc;
 mod data;
 mod host;
 pub mod ipc;
