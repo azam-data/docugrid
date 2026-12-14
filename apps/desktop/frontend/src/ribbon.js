@@ -37,6 +37,17 @@ function focusFormula() {
   input.select();
 }
 
+// The function library's drop-downs, in Excel's order.
+const FUNCTION_MENUS = [
+  ['Financial', '$'],
+  ['Logical', '?'],
+  ['Text', 'A'],
+  ['Date & Time', '◷'],
+  ['Lookup & Reference', '⌕'],
+  ['Math & Trig', 'θ'],
+  ['More functions', '⋯'],
+];
+
 // Shared tail for every panel.
 const viewTab = (extra = []) => ({
   id: 'view',
@@ -273,6 +284,21 @@ const PANELS = {
       label: 'Formulas',
       key: 'M',
       groups: [
+        {
+          name: 'Function library',
+          pri: 4,
+          items: [
+            { label: 'Insert function', icon: 'fx', tip: 'Find a function by name or group and see its syntax (Shift+F3)', run: calcCommands.insertFunction },
+            { label: 'AutoSum', icon: 'Σ', tip: 'Add up the numbers above or left of the cell', run: calcCommands.autoSum },
+            ...FUNCTION_MENUS.map(([label, icon]) => ({
+              label,
+              icon,
+              popup: true,
+              tip: `${label} functions`,
+              run: calcCommands.functionMenu(label),
+            })),
+          ],
+        },
         {
           name: 'Formula bar',
           pri: 3,
@@ -542,6 +568,10 @@ function makeItem(item) {
   }
   el.title = item.tip || item.label;
   el.setAttribute('aria-label', item.label);
+  if (item.popup) {
+    el.setAttribute('aria-haspopup', 'menu');
+    el.setAttribute('aria-expanded', 'false');
+  }
   el.dataset.label = item.label;
   // Keep the editor's selection: a ribbon press must not steal focus.
   el.addEventListener('mousedown', (e) => e.preventDefault());

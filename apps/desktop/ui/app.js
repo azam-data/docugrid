@@ -14449,6 +14449,205 @@
     if (view) view.focus();
   }
 
+  // src/functions.js
+  var GROUPS = [
+    ["Financial", "ACCRINT(issue,first_interest,settlement,rate,par,frequency,[basis],[calc_method]);ACCRINTM(issue,settlement,rate,par,[basis]);AMORDEGRC(cost,date_purchased,first_period,salvage,period,rate,[basis]);AMORLINC(cost,date_purchased,first_period,salvage,period,rate,[basis]);COUPDAYBS(settlement,maturity,frequency,[basis]);COUPDAYS(settlement,maturity,frequency,[basis]);COUPDAYSNC(settlement,maturity,frequency,[basis]);COUPNCD(settlement,maturity,frequency,[basis]);COUPNUM(settlement,maturity,frequency,[basis]);COUPPCD(settlement,maturity,frequency,[basis]);CUMIPMT(rate,nper,pv,start_period,end_period,type);CUMPRINC(rate,nper,pv,start_period,end_period,type);DB(cost,salvage,life,period,[month]);DDB(cost,salvage,life,period,[factor]);DISC(settlement,maturity,pr,redemption,[basis]);DOLLARDE(fractional_dollar,fraction);DOLLARFR(decimal_dollar,fraction);DURATION(settlement,maturity,coupon,yld,frequency,[basis]);EFFECT(nominal_rate,npery);FV(rate,nper,pmt,[pv],[type]);FVSCHEDULE(principal,schedule);INTRATE(settlement,maturity,investment,redemption,[basis]);IPMT(rate,per,nper,pv,[fv],[type]);IRR(values,[guess]);ISPMT(rate,per,nper,pv);MDURATION(settlement,maturity,coupon,yld,frequency,[basis]);MIRR(values,finance_rate,reinvest_rate);NOMINAL(effect_rate,npery);NPER(rate,pmt,pv,[fv],[type]);NPV(rate,value1,[value2],...);ODDFPRICE(settlement,maturity,issue,first_coupon,rate,yld,redemption,frequency,[basis]);ODDFYIELD(settlement,maturity,issue,first_coupon,rate,pr,redemption,frequency,[basis]);ODDLPRICE(settlement,maturity,last_interest,rate,yld,redemption,frequency,[basis]);ODDLYIELD(settlement,maturity,last_interest,rate,pr,redemption,frequency,[basis]);PDURATION(rate,pv,fv);PMT(rate,nper,pv,[fv],[type]);PPMT(rate,per,nper,pv,[fv],[type]);PRICE(settlement,maturity,rate,yld,redemption,frequency,[basis]);PRICEDISC(settlement,maturity,discount,redemption,[basis]);PRICEMAT(settlement,maturity,issue,rate,yld,[basis]);PV(rate,nper,pmt,[fv],[type]);RATE(nper,pmt,pv,[fv],[type],[guess]);RECEIVED(settlement,maturity,investment,discount,[basis]);RRI(nper,pv,fv);SLN(cost,salvage,life);SYD(cost,salvage,life,per);TBILLEQ(settlement,maturity,discount);TBILLPRICE(settlement,maturity,discount);TBILLYIELD(settlement,maturity,pr);VDB(cost,salvage,life,start_period,end_period,[factor],[no_switch]);XIRR(values,dates,[guess]);XNPV(rate,values,dates);YIELD(settlement,maturity,rate,pr,redemption,frequency,[basis]);YIELDDISC(settlement,maturity,pr,redemption,[basis]);YIELDMAT(settlement,maturity,issue,rate,pr,[basis])"],
+    ["Logical", "AND(logical1,[logical2],...);BYCOL(array,lambda);BYROW(array,lambda);FALSE();IF(logical_test,[value_if_true],[value_if_false]);IFERROR(value,value_if_error);IFNA(value,value_if_na);IFS(logical_test1,value_if_true1,...);LAMBDA([parameter1],...,calculation);LET(name1,name_value1,...,calculation);MAKEARRAY(rows,columns,lambda);MAP(array1,...,lambda);NOT(logical);OR(logical1,[logical2],...);REDUCE(initial_value,array,lambda);SCAN(initial_value,array,lambda);SWITCH(expression,value1,result1,...,[default]);TRUE();XOR(logical1,[logical2],...)"],
+    ["Text", "ARRAYTOTEXT(array,[format]);ASC(text);CHAR(number);CLEAN(text);CODE(text);CONCAT(text1,[text2],...);CONCATENATE(text1,[text2],...);DOLLAR(number,[decimals]);ENCODEURL(text);EXACT(text1,text2);FIND(find_text,within_text,[start_num]);FINDB(find_text,within_text,[start_num]);FIXED(number,[decimals],[no_commas]);LEFT(text,[num_chars]);LEFTB(text,[num_bytes]);LEN(text);LENB(text);LOWER(text);MID(text,start_num,num_chars);MIDB(text,start_num,num_bytes);NUMBERVALUE(text,[decimal_separator],[group_separator]);PROPER(text);REGEXEXTRACT(text,pattern,[return_mode],[case_sensitivity]);REGEXREPLACE(text,pattern,replacement,[occurrence],[case_sensitivity]);REGEXTEST(text,pattern,[case_sensitivity]);REPLACE(old_text,start_num,num_chars,new_text);REPLACEB(old_text,start_num,num_bytes,new_text);REPT(text,number_times);RIGHT(text,[num_chars]);RIGHTB(text,[num_bytes]);SEARCH(find_text,within_text,[start_num]);SEARCHB(find_text,within_text,[start_num]);SUBSTITUTE(text,old_text,new_text,[instance_num]);T(value);TEXT(value,format_text);TEXTAFTER(text,delimiter,[instance_num],[match_mode],[match_end],[if_not_found]);TEXTBEFORE(text,delimiter,[instance_num],[match_mode],[match_end],[if_not_found]);TEXTJOIN(delimiter,ignore_empty,text1,...);TEXTSPLIT(text,col_delimiter,[row_delimiter],[ignore_empty],[match_mode],[pad_with]);TRIM(text);UNICHAR(number);UNICODE(text);UPPER(text);VALUE(text);VALUETOTEXT(value,[format])"],
+    ["Date & Time", "DATE(year,month,day);DATEDIF(start_date,end_date,unit);DATEVALUE(date_text);DAY(serial_number);DAYS(end_date,start_date);DAYS360(start_date,end_date,[method]);EDATE(start_date,months);EOMONTH(start_date,months);HOUR(serial_number);ISOWEEKNUM(date);MINUTE(serial_number);MONTH(serial_number);NETWORKDAYS(start_date,end_date,[holidays]);NETWORKDAYS.INTL(start_date,end_date,[weekend],[holidays]);NOW();SECOND(serial_number);TIME(hour,minute,second);TIMEVALUE(time_text);TODAY();WEEKDAY(serial_number,[return_type]);WEEKNUM(serial_number,[return_type]);WORKDAY(start_date,days,[holidays]);WORKDAY.INTL(start_date,days,[weekend],[holidays]);YEAR(serial_number);YEARFRAC(start_date,end_date,[basis])"],
+    ["Lookup & Reference", "ADDRESS(row_num,column_num,[abs_num],[a1],[sheet_text]);AREAS(reference);CHOOSE(index_num,value1,[value2],...);CHOOSECOLS(array,col_num1,...);CHOOSEROWS(array,row_num1,...);COLUMN([reference]);COLUMNS(array);DROP(array,rows,[columns]);EXPAND(array,rows,[columns],[pad_with]);FILTER(array,include,[if_empty]);HLOOKUP(lookup_value,table_array,row_index_num,[range_lookup]);HSTACK(array1,[array2],...);HYPERLINK(link_location,[friendly_name]);INDEX(array,row_num,[column_num]);INDIRECT(ref_text,[a1]);LOOKUP(lookup_value,lookup_vector,[result_vector]);MATCH(lookup_value,lookup_array,[match_type]);OFFSET(reference,rows,cols,[height],[width]);ROW([reference]);ROWS(array);SORT(array,[sort_index],[sort_order],[by_col]);SORTBY(array,by_array1,[sort_order1],...);TAKE(array,rows,[columns]);TOCOL(array,[ignore],[scan_by_column]);TOROW(array,[ignore],[scan_by_column]);TRANSPOSE(array);TRIMRANGE(range,[trim_rows],[trim_cols]);UNIQUE(array,[by_col],[exactly_once]);VLOOKUP(lookup_value,table_array,col_index_num,[range_lookup]);VSTACK(array1,[array2],...);WRAPCOLS(vector,wrap_count,[pad_with]);WRAPROWS(vector,wrap_count,[pad_with]);XLOOKUP(lookup_value,lookup_array,return_array,[if_not_found],[match_mode],[search_mode]);XMATCH(lookup_value,lookup_array,[match_mode],[search_mode])"],
+    ["Math & Trig", "ABS(number);ACOS(number);ACOSH(number);ACOT(number);ACOTH(number);ARABIC(text);ASIN(number);ASINH(number);ATAN(number);ATAN2(x_num,y_num);ATANH(number);BASE(number,radix,[min_length]);CEILING(number,significance);CEILING.MATH(number,[significance],[mode]);CEILING.PRECISE(number,[significance]);COMBIN(number,number_chosen);COMBINA(number,number_chosen);COS(number);COSH(number);COT(number);COTH(number);CSC(number);CSCH(number);DECIMAL(text,radix);DEGREES(angle);ECMA.CEILING(number,significance);EVEN(number);EXP(number);FACT(number);FACTDOUBLE(number);FLOOR(number,significance);FLOOR.MATH(number,[significance],[mode]);FLOOR.PRECISE(number,[significance]);GCD(number1,[number2],...);INT(number);ISO.CEILING(number,[significance]);LCM(number1,[number2],...);LN(number);LOG(number,[base]);LOG10(number);MDETERM(array);MINVERSE(array);MMULT(array1,array2);MOD(number,divisor);MROUND(number,multiple);MULTINOMIAL(number1,[number2],...);MUNIT(dimension);ODD(number);PERCENTOF(data_subset,data_all);PI();POWER(number,power);PRODUCT(number1,[number2],...);QUOTIENT(numerator,denominator);RADIANS(angle);RAND();RANDARRAY([rows],[columns],[min],[max],[whole_number]);RANDBETWEEN(bottom,top);ROMAN(number,[form]);ROUND(number,num_digits);ROUNDDOWN(number,num_digits);ROUNDUP(number,num_digits);SEC(number);SECH(number);SEQUENCE(rows,[columns],[start],[step]);SERIESSUM(x,n,m,coefficients);SIGN(number);SIN(number);SINH(number);SQRT(number);SQRTPI(number);SUBTOTAL(function_num,ref1,[ref2],...);SUM(number1,[number2],...);SUMIF(range,criteria,[sum_range]);SUMIFS(sum_range,criteria_range1,criteria1,...);SUMPRODUCT(array1,[array2],...);SUMSQ(number1,[number2],...);SUMX2MY2(array_x,array_y);SUMX2PY2(array_x,array_y);SUMXMY2(array_x,array_y);TAN(number);TANH(number);TRUNC(number,[num_digits])"],
+    ["Statistical", "AVEDEV(number1,[number2],...);AVERAGE(number1,[number2],...);AVERAGEA(value1,[value2],...);AVERAGEIF(range,criteria,[average_range]);AVERAGEIFS(average_range,criteria_range1,criteria1,...);BETA.DIST(x,alpha,beta,cumulative,[a],[b]);BETA.INV(probability,alpha,beta,[a],[b]);BINOM.DIST(number_s,trials,probability_s,cumulative);BINOM.DIST.RANGE(trials,probability_s,number_s,[number_s2]);BINOM.INV(trials,probability_s,alpha);CHISQ.DIST(x,deg_freedom,cumulative);CHISQ.DIST.RT(x,deg_freedom);CHISQ.INV(probability,deg_freedom);CHISQ.INV.RT(probability,deg_freedom);CHISQ.TEST(actual_range,expected_range);CONFIDENCE.NORM(alpha,standard_dev,size);CONFIDENCE.T(alpha,standard_dev,size);CORREL(array1,array2);COUNT(value1,[value2],...);COUNTA(value1,[value2],...);COUNTBLANK(range);COUNTIF(range,criteria);COUNTIFS(criteria_range1,criteria1,...);COVARIANCE.P(array1,array2);COVARIANCE.S(array1,array2);DEVSQ(number1,[number2],...);EXPON.DIST(x,lambda,cumulative);F.DIST(x,deg_freedom1,deg_freedom2,cumulative);F.DIST.RT(x,deg_freedom1,deg_freedom2);F.INV(probability,deg_freedom1,deg_freedom2);F.INV.RT(probability,deg_freedom1,deg_freedom2);F.TEST(array1,array2);FISHER(x);FISHERINV(y);FORECAST(x,known_ys,known_xs);FORECAST.ETS(target_date,values,timeline,[seasonality],[data_completion],[aggregation]);FORECAST.ETS.CONFINT(target_date,values,timeline,[confidence_level],[seasonality],[data_completion],[aggregation]);FORECAST.ETS.SEASONALITY(values,timeline,[data_completion],[aggregation]);FORECAST.ETS.STAT(values,timeline,statistic_type,[seasonality],[data_completion],[aggregation]);FORECAST.LINEAR(x,known_ys,known_xs);FREQUENCY(data_array,bins_array);GAMMA(x);GAMMA.DIST(x,alpha,beta,cumulative);GAMMA.INV(probability,alpha,beta);GAMMALN(x);GAMMALN.PRECISE(x);GAUSS(z);GEOMEAN(number1,[number2],...);GROWTH(known_ys,[known_xs],[new_xs],[const]);HARMEAN(number1,[number2],...);HYPGEOM.DIST(sample_s,number_sample,population_s,number_pop,cumulative);INTERCEPT(known_ys,known_xs);KURT(number1,[number2],...);LARGE(array,k);LINEST(known_ys,[known_xs],[const],[stats]);LOGEST(known_ys,[known_xs],[const],[stats]);LOGNORM.DIST(x,mean,standard_dev,cumulative);LOGNORM.INV(probability,mean,standard_dev);MAX(number1,[number2],...);MAXA(value1,[value2],...);MAXIFS(max_range,criteria_range1,criteria1,...);MEDIAN(number1,[number2],...);MIN(number1,[number2],...);MINA(value1,[value2],...);MINIFS(min_range,criteria_range1,criteria1,...);MODE.MULT(number1,[number2],...);MODE.SNGL(number1,[number2],...);NEGBINOM.DIST(number_f,number_s,probability_s,cumulative);NORM.DIST(x,mean,standard_dev,cumulative);NORM.INV(probability,mean,standard_dev);NORM.S.DIST(z,cumulative);NORM.S.INV(probability);PEARSON(array1,array2);PERCENTILE.EXC(array,k);PERCENTILE.INC(array,k);PERCENTRANK.EXC(array,x,[significance]);PERCENTRANK.INC(array,x,[significance]);PERMUT(number,number_chosen);PERMUTATIONA(number,number_chosen);PHI(x);POISSON.DIST(x,mean,cumulative);PROB(x_range,prob_range,[lower_limit],[upper_limit]);QUARTILE.EXC(array,quart);QUARTILE.INC(array,quart);RANK.AVG(number,ref,[order]);RANK.EQ(number,ref,[order]);RSQ(known_ys,known_xs);SKEW(number1,[number2],...);SKEW.P(number1,[number2],...);SLOPE(known_ys,known_xs);SMALL(array,k);STANDARDIZE(x,mean,standard_dev);STDEV(number1,[number2],...);STDEV.P(number1,[number2],...);STDEV.S(number1,[number2],...);STDEVA(value1,[value2],...);STDEVPA(value1,[value2],...);STEYX(known_ys,known_xs);T.DIST(x,deg_freedom,cumulative);T.DIST.2T(x,deg_freedom);T.DIST.RT(x,deg_freedom);T.INV(probability,deg_freedom);T.INV.2T(probability,deg_freedom);T.TEST(array1,array2,tails,type);TREND(known_ys,[known_xs],[new_xs],[const]);TRIMMEAN(array,percent);VAR.P(number1,[number2],...);VAR.S(number1,[number2],...);VARA(value1,[value2],...);VARPA(value1,[value2],...);WEIBULL.DIST(x,alpha,beta,cumulative);Z.TEST(array,x,[sigma])"],
+    ["Engineering", "BESSELI(x,n);BESSELJ(x,n);BESSELK(x,n);BESSELY(x,n);BIN2DEC(number);BIN2HEX(number,[places]);BIN2OCT(number,[places]);BITAND(number1,number2);BITLSHIFT(number,shift_amount);BITOR(number1,number2);BITRSHIFT(number,shift_amount);BITXOR(number1,number2);COMPLEX(real_num,i_num,[suffix]);CONVERT(number,from_unit,to_unit);DEC2BIN(number,[places]);DEC2HEX(number,[places]);DEC2OCT(number,[places]);DELTA(number1,[number2]);ERF(lower_limit,[upper_limit]);ERF.PRECISE(x);ERFC(x);ERFC.PRECISE(x);GESTEP(number,[step]);HEX2BIN(number,[places]);HEX2DEC(number);HEX2OCT(number,[places]);IMABS(inumber);IMAGINARY(inumber);IMARGUMENT(inumber);IMCONJUGATE(inumber);IMCOS(inumber);IMCOSH(inumber);IMCOT(inumber);IMCSC(inumber);IMCSCH(inumber);IMDIV(inumber1,inumber2);IMEXP(inumber);IMLN(inumber);IMLOG10(inumber);IMLOG2(inumber);IMPOWER(inumber,number);IMPRODUCT(inumber1,[inumber2],...);IMREAL(inumber);IMSEC(inumber);IMSECH(inumber);IMSIN(inumber);IMSINH(inumber);IMSQRT(inumber);IMSUB(inumber1,inumber2);IMSUM(inumber1,[inumber2],...);IMTAN(inumber);OCT2BIN(number,[places]);OCT2DEC(number);OCT2HEX(number,[places])"],
+    ["Information", "CELL(info_type,[reference]);ERROR.TYPE(error_val);FORMULATEXT(reference);INFO(type_text);ISBLANK(value);ISERR(value);ISERROR(value);ISEVEN(number);ISFORMULA(reference);ISLOGICAL(value);ISNA(value);ISNONTEXT(value);ISNUMBER(value);ISODD(number);ISOMITTED(argument);ISREF(value);ISTEXT(value);N(value);NA();SHEET([value]);SHEETS([reference]);TYPE(value)"],
+    ["Database", "DAVERAGE(database,field,criteria);DCOUNT(database,field,criteria);DCOUNTA(database,field,criteria);DGET(database,field,criteria);DMAX(database,field,criteria);DMIN(database,field,criteria);DPRODUCT(database,field,criteria);DSTDEV(database,field,criteria);DSTDEVP(database,field,criteria);DSUM(database,field,criteria);DVAR(database,field,criteria);DVARP(database,field,criteria)"],
+    ["Compatibility", "BETADIST(x,alpha,beta,[a],[b]);BETAINV(probability,alpha,beta,[a],[b]);BINOMDIST(number_s,trials,probability_s,cumulative);CHIDIST(x,deg_freedom);CHIINV(probability,deg_freedom);CHITEST(actual_range,expected_range);CONFIDENCE(alpha,standard_dev,size);COVAR(array1,array2);CRITBINOM(trials,probability_s,alpha);EXPONDIST(x,lambda,cumulative);FDIST(x,deg_freedom1,deg_freedom2);FINV(probability,deg_freedom1,deg_freedom2);FTEST(array1,array2);GAMMADIST(x,alpha,beta,cumulative);GAMMAINV(probability,alpha,beta);HYPGEOMDIST(sample_s,number_sample,population_s,number_pop);LOGINV(probability,mean,standard_dev);LOGNORMDIST(x,mean,standard_dev);MODE(number1,[number2],...);NEGBINOMDIST(number_f,number_s,probability_s);NORMDIST(x,mean,standard_dev,cumulative);NORMINV(probability,mean,standard_dev);NORMSDIST(z);NORMSINV(probability);PERCENTILE(array,k);PERCENTRANK(array,x,[significance]);POISSON(x,mean,cumulative);QUARTILE(array,quart);RANK(number,ref,[order]);STDEVP(number1,[number2],...);TDIST(x,deg_freedom,tails);TINV(probability,deg_freedom);TTEST(array1,array2,tails,type);VAR(number1,[number2],...);VARP(number1,[number2],...);WEIBULL(x,alpha,beta,cumulative);ZTEST(array,x,[sigma])"]
+  ];
+  var MAIN_GROUPS = ["Financial", "Logical", "Text", "Date & Time", "Lookup & Reference", "Math & Trig"];
+  var MORE_GROUPS = ["Statistical", "Engineering", "Information", "Database", "Compatibility"];
+  var FUNCTIONS = /* @__PURE__ */ new Map();
+  var BY_GROUP = /* @__PURE__ */ new Map();
+  for (const [group, list] of GROUPS) {
+    const fns = [];
+    for (const sig of list.split(";")) {
+      const open2 = sig.indexOf("(");
+      const name = sig.slice(0, open2);
+      const inner = sig.slice(open2 + 1, -1);
+      const fn = { name, group, args: inner ? inner.split(",") : [] };
+      FUNCTIONS.set(name, fn);
+      fns.push(fn);
+    }
+    BY_GROUP.set(group, fns);
+  }
+  function syntaxText(fn) {
+    return `${fn.name}(${fn.args.join(", ")})`;
+  }
+  function argumentSlot(fn, index) {
+    const dots = fn.args.indexOf("...");
+    if (dots < 0) return Math.min(index, fn.args.length - 1);
+    if (index < dots) return index;
+    const pre = fn.args.slice(0, dots);
+    let size = 1;
+    if (!/2\]?$/.test(pre[pre.length - 1] || "")) {
+      size = 0;
+      for (let k = pre.length - 1; k >= 0 && /1\]?$/.test(pre[k]); k -= 1) size += 1;
+      size = Math.max(1, size);
+    }
+    const start2 = dots - size;
+    return start2 + (index - start2) % size;
+  }
+  function formulaContext(text, caret = text.length) {
+    const before = text.slice(0, caret);
+    if (!before.startsWith("=")) return { call: null, typing: "" };
+    const stack = [];
+    let i2 = 1;
+    while (i2 < before.length) {
+      const c = before[i2];
+      if (c === '"' || c === "'") {
+        const end = before.indexOf(c, i2 + 1);
+        if (end < 0) return { call: null, typing: "" };
+        i2 = end + 1;
+        continue;
+      }
+      if (c === "(") {
+        const m2 = /([A-Za-z_][A-Za-z0-9_.]*)$/.exec(before.slice(0, i2));
+        stack.push({ name: m2 ? m2[1].toUpperCase().replace(/^_XLFN\./, "") : "", index: 0, brace: 0 });
+      } else if (c === ")") {
+        stack.pop();
+      } else if (c === "{") {
+        if (stack.length) stack[stack.length - 1].brace += 1;
+      } else if (c === "}") {
+        if (stack.length) stack[stack.length - 1].brace -= 1;
+      } else if (c === "," && stack.length && stack[stack.length - 1].brace <= 0) {
+        stack[stack.length - 1].index += 1;
+      }
+      i2 += 1;
+    }
+    const m = /(?:^|[^A-Za-z0-9_.$!:'])([A-Za-z][A-Za-z0-9.]*)$/.exec(before);
+    const typing = m ? m[1].toUpperCase() : "";
+    for (let k = stack.length - 1; k >= 0; k -= 1) {
+      if (FUNCTIONS.has(stack[k].name)) return { call: { name: stack[k].name, index: stack[k].index }, typing };
+    }
+    return { call: null, typing };
+  }
+  function matchingNames(typing, max = 8) {
+    if (!typing) return [];
+    const out = [];
+    for (const name of FUNCTIONS.keys()) if (name.startsWith(typing)) out.push(name);
+    out.sort((a, b) => a.length - b.length || a.localeCompare(b));
+    return out.slice(0, max);
+  }
+
+  // src/fxhelp.js
+  var tip = { el: null, input: null, names: [], pick: 0 };
+  function tipElement() {
+    if (!tip.el) {
+      tip.el = h("div", { id: "fx-tip", class: "fx-tip hidden", role: "tooltip" });
+      document.body.appendChild(tip.el);
+    }
+    return tip.el;
+  }
+  function hideFormulaHelp() {
+    if (tip.el) show(tip.el, false);
+    tip.input = null;
+    tip.names = [];
+  }
+  function syntaxLine(fn, index) {
+    const slot = argumentSlot(fn, index);
+    const parts = [h("span", { class: "fx-name" }, fn.name), "("];
+    fn.args.forEach((arg, i2) => {
+      if (i2) parts.push(", ");
+      parts.push(i2 === slot ? h("b", { class: "fx-arg-now" }, arg) : h("span", null, arg));
+    });
+    parts.push(")");
+    return h("div", { class: "fx-syntax", "aria-label": `${fn.name} syntax` }, parts);
+  }
+  function nameList() {
+    return h(
+      "div",
+      { class: "fx-names", role: "listbox", "aria-label": "Functions" },
+      tip.names.map(
+        (name, i2) => h(
+          "button",
+          {
+            type: "button",
+            class: i2 === tip.pick ? "fx-pick picked" : "fx-pick",
+            role: "option",
+            "aria-selected": i2 === tip.pick ? "true" : "false",
+            title: `${name}(${FUNCTIONS.get(name).args.join(", ")})`,
+            onmousedown: (e) => e.preventDefault(),
+            onclick: () => acceptName(name)
+          },
+          h("span", { class: "fx-name" }, name),
+          h("span", { class: "fx-group" }, FUNCTIONS.get(name).group)
+        )
+      )
+    );
+  }
+  function updateFormulaHelp(input) {
+    const el = tipElement();
+    const text = input.value;
+    const caret = input.selectionStart ?? text.length;
+    if (input.selectionEnd !== caret) {
+      hideFormulaHelp();
+      return;
+    }
+    const { call: call2, typing } = formulaContext(text, caret);
+    const before = tip.names;
+    tip.names = matchingNames(typing).filter((n) => n !== typing || !text.slice(caret).startsWith("("));
+    if (tip.names.join() !== before.join()) tip.pick = 0;
+    if (!call2 && !tip.names.length) {
+      hideFormulaHelp();
+      return;
+    }
+    tip.input = input;
+    el.replaceChildren(...[call2 ? syntaxLine(FUNCTIONS.get(call2.name), call2.index) : null, tip.names.length ? nameList() : null].filter(Boolean));
+    placeNear(el, input.getBoundingClientRect());
+  }
+  function acceptName(name) {
+    const input = tip.input;
+    if (!input) return;
+    const caret = input.selectionStart ?? input.value.length;
+    const { typing } = formulaContext(input.value, caret);
+    const start2 = caret - typing.length;
+    const after = input.value.slice(caret);
+    const insert = after.startsWith("(") ? name : `${name}(`;
+    input.value = input.value.slice(0, start2) + insert + after;
+    const at = start2 + insert.length + (after.startsWith("(") ? 1 : 0);
+    input.setSelectionRange(at, at);
+    input.focus();
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function attachFormulaHelp(input) {
+    const refresh = () => updateFormulaHelp(input);
+    input.addEventListener("input", refresh);
+    input.addEventListener("click", refresh);
+    input.addEventListener("keyup", (e) => {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) refresh();
+    });
+    input.addEventListener("focus", refresh);
+    input.addEventListener("blur", () => {
+      if (tip.input === input) hideFormulaHelp();
+    });
+    input.addEventListener("keydown", (e) => {
+      if (tip.input !== input || !tip.names.length || e.isComposing) return;
+      let handled = true;
+      if (e.key === "Tab" && !e.shiftKey) acceptName(tip.names[tip.pick]);
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const n = tip.names.length;
+        tip.pick = (tip.pick + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+        refresh();
+      } else if (e.key === "Escape") {
+        tip.names = [];
+        show(tipElement(), false);
+      } else handled = false;
+      if (handled) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    });
+  }
+
   // src/calc.js
   var PAGE_ROWS = 40;
   var PAGE_COLS = 12;
@@ -14472,8 +14671,10 @@
     // { row, col, input }
     dragging: null,
     // 'select' or 'point' while the mouse button is down
-    point: null
+    point: null,
     // { input, start, end, from } while a formula picks cells
+    holdEdit: false
+    // a cell edit stays open while the Insert function box is up
   };
   function tableAt(row, col2, sheet = calc.sheet) {
     if (!store.overview) return null;
@@ -14906,6 +15107,7 @@
     const input = h("input", { class: "excel-cell-input", type: "text", "aria-label": `Cell ${columnLetter(col2)}${row}` });
     input.value = first !== void 0 ? first : editText(cellAt(row, col2));
     td.replaceChildren(input);
+    attachFormulaHelp(input);
     input.focus();
     if (first === void 0) input.select();
     calc.editing = { row, col: col2, input };
@@ -14914,6 +15116,7 @@
       if (done) return;
       done = true;
       calc.editing = null;
+      hideFormulaHelp();
       stopPointing();
       if (commit) await setCell(row, col2, input.value);
       else renderGrid();
@@ -14931,6 +15134,9 @@
       } else if (e.key === "Escape") {
         e.preventDefault();
         finish(false);
+      } else if (e.key === "F3" && e.shiftKey) {
+        e.preventDefault();
+        insertFunctionDialog();
       }
     });
     input.addEventListener("input", () => {
@@ -14942,6 +15148,7 @@
         input.focus();
         return;
       }
+      if (calc.holdEdit) return;
       finish(true);
     });
   }
@@ -15015,6 +15222,9 @@
     } else if (k === "Tab") {
       e.preventDefault();
       move(0, e.shiftKey ? -1 : 1, false);
+    } else if (k === "F3" && e.shiftKey && calc.sel) {
+      e.preventDefault();
+      insertFunctionDialog();
     } else if (k === "F2" && calc.sel) {
       e.preventDefault();
       editCell(calc.sel.row, calc.sel.col);
@@ -15450,6 +15660,173 @@
       h("button", { class: "btn-subtle", type: "button", onclick: () => emit("insert-table", calc.table.name) }, "Insert this table in the report")
     );
   }
+  function formulaInput() {
+    const bar = $("calc-formula-display");
+    if (calc.editing) return calc.editing.input;
+    return document.activeElement === bar && calc.sel ? bar : null;
+  }
+  function insertFunction(name, target = formulaInput(), args = "") {
+    let input = target && target.isConnected ? target : null;
+    if (!input) {
+      if (!calc.sel) {
+        toast("Select a cell first.");
+        return;
+      }
+      editCell(calc.sel.row, calc.sel.col, "=");
+      input = calc.editing && calc.editing.input;
+      if (!input) return;
+    }
+    let v = input.value;
+    let start2 = input.selectionStart ?? v.length;
+    let end = input.selectionEnd ?? start2;
+    if (!v.startsWith("=")) {
+      v = "=";
+      start2 = 1;
+      end = 1;
+    }
+    const lead = POINT_AFTER.test(v.slice(0, start2)) ? "" : "+";
+    const head = `${lead}${name}(${args}`;
+    input.value = v.slice(0, start2) + head + ")" + v.slice(end);
+    input.focus();
+    const caret = start2 + head.length;
+    input.setSelectionRange(args ? start2 + lead.length + name.length + 1 : caret, caret);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function autoSum() {
+    const target = formulaInput();
+    if (target || !calc.sel) {
+      insertFunction("SUM", target);
+      return;
+    }
+    const { row, col: col2 } = calc.sel;
+    const isNumber = (r2, c) => cellAt(r2, c)?.kind === "number";
+    let r = row - 1;
+    while (r >= 1 && isNumber(r, col2)) r -= 1;
+    let range = "";
+    if (r < row - 1) range = rangeText({ top: r + 1, left: col2, bottom: row - 1, right: col2 });
+    else {
+      let c = col2 - 1;
+      while (c >= 1 && isNumber(row, c)) c -= 1;
+      if (c < col2 - 1) range = rangeText({ top: row, left: c + 1, bottom: row, right: col2 - 1 });
+    }
+    insertFunction("SUM", null, range);
+  }
+  var fxMenuClose = null;
+  function closeFunctionMenu() {
+    if (fxMenuClose) fxMenuClose();
+  }
+  function functionMenu(group, button) {
+    closeFunctionMenu();
+    const target = formulaInput();
+    const menu = h("div", { id: "fx-menu", class: "fx-menu", role: "menu", "aria-label": `${group} functions` });
+    const keep = (e) => e.preventDefault();
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFunctionMenu();
+        if (target) target.focus();
+        return;
+      }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const items = [...menu.querySelectorAll('[role="menuitem"]')];
+      if (!items.length) return;
+      e.preventDefault();
+      const at = items.indexOf(document.activeElement);
+      const next = at < 0 ? 0 : (at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+      items[next].focus();
+    };
+    const outside = (e) => {
+      if (!menu.contains(e.target) && e.target !== button && !button.contains(e.target)) closeFunctionMenu();
+    };
+    const item = (label, title, run2, cls = "fx-item") => h("button", { type: "button", class: cls, role: "menuitem", title, onmousedown: keep, onclick: run2 }, label);
+    const fillMenu = (name) => {
+      const back = MORE_GROUPS.includes(name) && group === "More functions";
+      menu.replaceChildren(
+        back ? item(`← ${name}`, "Back to all groups", () => fillMenu("More functions"), "fx-item fx-back") : null,
+        ...name === "More functions" ? MORE_GROUPS.map((g) => item(`${g} ›`, `${BY_GROUP.get(g).length} functions`, () => fillMenu(g), "fx-item fx-sub")) : BY_GROUP.get(name).map(
+          (fn) => item(fn.name, syntaxText(fn), () => {
+            closeFunctionMenu();
+            insertFunction(fn.name, target);
+          })
+        )
+      );
+      menu.setAttribute("aria-label", `${name} functions`);
+      if (!target) menu.querySelector('[role="menuitem"]')?.focus();
+    };
+    document.body.appendChild(menu);
+    fillMenu(group);
+    placeNear(menu, button.getBoundingClientRect());
+    button.setAttribute("aria-expanded", "true");
+    document.addEventListener("mousedown", outside, true);
+    document.addEventListener("keydown", onKey, true);
+    fxMenuClose = () => {
+      fxMenuClose = null;
+      document.removeEventListener("mousedown", outside, true);
+      document.removeEventListener("keydown", onKey, true);
+      button.setAttribute("aria-expanded", "false");
+      menu.remove();
+    };
+  }
+  function insertFunctionDialog() {
+    closeFunctionMenu();
+    const target = formulaInput();
+    const modal = $("modal-calc");
+    const search = h("input", { id: "fx-search", type: "search", "aria-label": "Search for a function", placeholder: "Search, e.g. LOOKUP" });
+    const groups = h(
+      "select",
+      { id: "fx-group", "aria-label": "Function group" },
+      h("option", { value: "" }, "All"),
+      [...MAIN_GROUPS, ...MORE_GROUPS].map((g) => h("option", { value: g }, g))
+    );
+    const list = h("select", { id: "fx-list", size: 10, "aria-label": "Functions" });
+    const syntax = h("p", { id: "fx-syntax", class: "mono fx-dialog-syntax", "aria-live": "polite" });
+    const showSyntax = () => {
+      const fn = FUNCTIONS.get(list.value);
+      syntax.textContent = fn ? `${syntaxText(fn)} · ${fn.group}` : "";
+    };
+    const refill = () => {
+      const q = search.value.trim().toUpperCase();
+      const names = [...FUNCTIONS.values()].filter((fn) => (!groups.value || fn.group === groups.value) && (!q || fn.name.includes(q))).sort((a, b) => (q ? Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)) : 0) || a.name.localeCompare(b.name));
+      list.replaceChildren(...names.map((fn) => h("option", { value: fn.name }, fn.name)));
+      if (names.length) list.selectedIndex = 0;
+      showSyntax();
+    };
+    search.addEventListener("input", refill);
+    groups.addEventListener("change", refill);
+    list.addEventListener("change", showSyntax);
+    calc.holdEdit = Boolean(calc.editing);
+    const close3 = (name) => {
+      show(modal, false);
+      modal.onkeydown = null;
+      calc.holdEdit = false;
+      if (name) insertFunction(name, target);
+      else if (target && target.isConnected) target.focus();
+      else $("calc-grid-container").focus({ preventScroll: true });
+    };
+    const ok = h("button", { id: "fx-insert", class: "btn-primary", type: "button", onclick: () => list.value && close3(list.value) }, "Insert");
+    const cancel = h("button", { class: "btn-subtle", type: "button", onclick: () => close3(null) }, "Cancel");
+    list.addEventListener("dblclick", () => list.value && close3(list.value));
+    fill(
+      $("modal-calc-card"),
+      h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, "Insert function")),
+      h("div", { class: "modal-body fx-dialog" }, h("div", { class: "fx-dialog-find" }, search, groups), list, syntax),
+      h("div", { class: "modal-footer" }, cancel, ok)
+    );
+    modal.onkeydown = (e) => {
+      if (e.key === "Escape") close3(null);
+      else if (e.key === "Enter" && list.value) {
+        e.preventDefault();
+        close3(list.value);
+      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.target === search) {
+        e.preventDefault();
+        list.focus();
+      }
+    };
+    refill();
+    show(modal, true);
+    search.focus();
+  }
   var calcCommands = {
     undo: calcUndo,
     redo: calcRedo,
@@ -15470,6 +15847,9 @@
     insertRows: () => rowsOrColumns("rows", true),
     deleteRows: () => rowsOrColumns("rows", false),
     insertColumns: () => rowsOrColumns("columns", true),
+    insertFunction: () => insertFunctionDialog(),
+    autoSum,
+    functionMenu: (group) => (e) => functionMenu(group, e.currentTarget),
     deleteColumns: () => rowsOrColumns("columns", false),
     columnWidth: () => setSize(true),
     rowHeight: () => setSize(false),
@@ -15559,6 +15939,7 @@
     });
     box.addEventListener("focus", () => box.select());
     const bar = $("calc-formula-display");
+    attachFormulaHelp(bar);
     bar.addEventListener("input", () => {
       if (calc.point) markPointed(null);
     });
@@ -15569,9 +15950,14 @@
     bar.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && calc.sel) {
         e.preventDefault();
+        hideFormulaHelp();
         stopPointing();
         setCell(calc.sel.row, calc.sel.col, e.target.value).then(() => grid.focus({ preventScroll: true }));
+      } else if (e.key === "F3" && e.shiftKey && calc.sel) {
+        e.preventDefault();
+        insertFunctionDialog();
       } else if (e.key === "Escape") {
+        hideFormulaHelp();
         stopPointing();
         showSelection();
         grid.focus({ preventScroll: true });
@@ -16385,11 +16771,17 @@
   var NUMERIC = /INT|DOUBLE|DECIMAL|FLOAT|NUMERIC|REAL/i;
   var SUMMARY_LABELS = { sum: "Sum", average: "Average", count: "Count", min: "Min", max: "Max", median: "Median" };
   var AREAS = [
-    ["filters", "Filters", "Filter"],
-    ["rows", "Rows", "Row"],
-    ["cols", "Columns", "Column"],
-    ["values", "Values", "Value"]
+    ["filters", "Filters", "F"],
+    ["rows", "Rows", "R"],
+    ["cols", "Columns", "C"],
+    ["values", "Values", "V"]
   ];
+  function areaButton(key, title, letter, field, run2) {
+    const b = stepButton(letter, `Add ${field} to ${title}`, run2);
+    b.className = `pb-area-btn pb-area-${key}`;
+    return b;
+  }
+  var areaBadge = (key, letter) => h("span", { class: `pb-area-badge pb-area-${key}`, "aria-hidden": "true" }, letter);
   var summaryLabel = (v) => v.fn === "count" && !v.column ? "Count" : `${SUMMARY_LABELS[v.fn]} of ${v.column}`;
   function freeName(name, taken) {
     const has = (n) => taken.has(n.toLowerCase());
@@ -16520,7 +16912,7 @@
             h(
               "span",
               { class: "pb-field-actions" },
-              AREAS.map(([key, title, short]) => stepButton(short, `Add ${c} to ${title}`, () => add(key, c)))
+              AREAS.map(([key, title, letter]) => areaButton(key, title, letter, c, () => add(key, c)))
             )
           )
         )
@@ -16559,7 +16951,9 @@
         h(
           "div",
           { class: "pb-areas" },
-          AREAS.map(([key, title]) => h("div", { class: "pivot-box" }, h("div", { class: "panel-label" }, title), boxes[key]))
+          AREAS.map(
+            ([key, title, letter]) => h("div", { class: "pivot-box" }, h("div", { class: "panel-label" }, areaBadge(key, letter), " ", title), boxes[key])
+          )
         )
       ),
       h("label", { class: "pb-totals" }, caption("Totals"), totals)
@@ -16968,11 +17362,14 @@
       fill(box, h("div", { class: "muted" }, "Tick at least one value column."));
       return;
     }
-    const r = await call("chart_from_table", { table: t.name, kind: cc.kind, category_column: category, series_columns: series });
+    const skipTotals = $("cc-skip-totals").checked;
+    const r = await call("chart_from_table", { table: t.name, kind: cc.kind, category_column: category, series_columns: series, skip_totals: skipTotals });
     if (r.kind !== "chart_spec") {
       fill(box, h("div", { class: "preview-warning" }, r.message || "This chart could not be drawn."));
       return;
     }
+    show($("cc-totals-row"), r.total_rows > 0);
+    $("cc-totals-label").textContent = `Leave out ${r.total_rows === 1 ? "the Total row" : `${r.total_rows} Total rows`}`;
     const spec = { ...r.spec, data_labels: $("cc-labels").checked };
     const title = $("cc-title").value.trim();
     if (title) spec.title = title;
@@ -16989,6 +17386,7 @@
     fill(box, h("img", { class: "chart-img", src: cc.url, alt: "Chart preview" }));
     cc.spec = spec;
     cc.binding = { table: t.name, category_column: category, series_columns: series.map((s) => s.column) };
+    if (skipTotals && r.total_rows > 0) cc.binding.skip_totals = true;
     if (!category) delete cc.binding.category_column;
     $("cc-submit-btn").disabled = false;
   }
@@ -17022,6 +17420,8 @@
     $("cc-caption").value = "";
     show($("cc-caption-row"), !cc.editId);
     $("cc-labels").checked = false;
+    $("cc-skip-totals").checked = true;
+    show($("cc-totals-row"), false);
     show($("cc-dos-warning"), false);
     fill($("cc-live-preview"));
     renderThumbs();
@@ -17038,6 +17438,7 @@
     $("cc-category").addEventListener("change", schedule);
     $("cc-title").addEventListener("input", schedule);
     $("cc-labels").addEventListener("change", schedule);
+    $("cc-skip-totals").addEventListener("change", schedule);
     $("cc-submit-btn").addEventListener("click", submit);
     $("cc-cancel").addEventListener("click", close2);
     $("cc-close").addEventListener("click", close2);
@@ -17179,6 +17580,15 @@
     input.focus();
     input.select();
   }
+  var FUNCTION_MENUS = [
+    ["Financial", "$"],
+    ["Logical", "?"],
+    ["Text", "A"],
+    ["Date & Time", "◷"],
+    ["Lookup & Reference", "⌕"],
+    ["Math & Trig", "θ"],
+    ["More functions", "⋯"]
+  ];
   var viewTab = (extra = []) => ({
     id: "view",
     label: "View",
@@ -17412,6 +17822,21 @@
         label: "Formulas",
         key: "M",
         groups: [
+          {
+            name: "Function library",
+            pri: 4,
+            items: [
+              { label: "Insert function", icon: "fx", tip: "Find a function by name or group and see its syntax (Shift+F3)", run: calcCommands.insertFunction },
+              { label: "AutoSum", icon: "Σ", tip: "Add up the numbers above or left of the cell", run: calcCommands.autoSum },
+              ...FUNCTION_MENUS.map(([label, icon]) => ({
+                label,
+                icon,
+                popup: true,
+                tip: `${label} functions`,
+                run: calcCommands.functionMenu(label)
+              }))
+            ]
+          },
           {
             name: "Formula bar",
             pri: 3,
@@ -17673,6 +18098,10 @@
     }
     el.title = item.tip || item.label;
     el.setAttribute("aria-label", item.label);
+    if (item.popup) {
+      el.setAttribute("aria-haspopup", "menu");
+      el.setAttribute("aria-expanded", "false");
+    }
     el.dataset.label = item.label;
     el.addEventListener("mousedown", (e) => e.preventDefault());
     return el;

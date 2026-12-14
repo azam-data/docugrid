@@ -182,11 +182,15 @@ async function buildPreview() {
     fill(box, h('div', { class: 'muted' }, 'Tick at least one value column.'));
     return;
   }
-  const r = await call('chart_from_table', { table: t.name, kind: cc.kind, category_column: category, series_columns: series });
+  const skipTotals = $('cc-skip-totals').checked;
+  const r = await call('chart_from_table', { table: t.name, kind: cc.kind, category_column: category, series_columns: series, skip_totals: skipTotals });
   if (r.kind !== 'chart_spec') {
     fill(box, h('div', { class: 'preview-warning' }, r.message || 'This chart could not be drawn.'));
     return;
   }
+  // Group totals ("Total" rows) would dwarf the bars they sum: left out unless asked for.
+  show($('cc-totals-row'), r.total_rows > 0);
+  $('cc-totals-label').textContent = `Leave out ${r.total_rows === 1 ? 'the Total row' : `${r.total_rows} Total rows`}`;
   const spec = { ...r.spec, data_labels: $('cc-labels').checked };
   const title = $('cc-title').value.trim();
   if (title) spec.title = title;
@@ -203,6 +207,7 @@ async function buildPreview() {
   fill(box, h('img', { class: 'chart-img', src: cc.url, alt: 'Chart preview' }));
   cc.spec = spec;
   cc.binding = { table: t.name, category_column: category, series_columns: series.map((s) => s.column) };
+  if (skipTotals && r.total_rows > 0) cc.binding.skip_totals = true;
   if (!category) delete cc.binding.category_column;
   $('cc-submit-btn').disabled = false;
 }
@@ -238,6 +243,8 @@ function open(opts = {}) {
   $('cc-caption').value = '';
   show($('cc-caption-row'), !cc.editId);
   $('cc-labels').checked = false;
+  $('cc-skip-totals').checked = true;
+  show($('cc-totals-row'), false);
   show($('cc-dos-warning'), false);
   fill($('cc-live-preview'));
   renderThumbs();
@@ -256,6 +263,7 @@ export function initCharts() {
   $('cc-category').addEventListener('change', schedule);
   $('cc-title').addEventListener('input', schedule);
   $('cc-labels').addEventListener('change', schedule);
+  $('cc-skip-totals').addEventListener('change', schedule);
   $('cc-submit-btn').addEventListener('click', submit);
   $('cc-cancel').addEventListener('click', close);
   $('cc-close').addEventListener('click', close);

@@ -162,6 +162,12 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     await expect(page.locator('#pb-name')).toHaveValue('Pivot of Sales');
     const field = (label) => page.locator(`#pb-fields button[aria-label="${label}"]`);
     await expect(field('Add Branch to Rows')).toBeVisible();
+    // One letter per area, each in its own colour, so field names keep the room.
+    for (const [area, letter] of [['Filters', 'F'], ['Rows', 'R'], ['Columns', 'C'], ['Values', 'V']]) {
+      await expect(field(`Add Branch to ${area}`)).toHaveText(letter);
+    }
+    const colours = await page.locator('#pb-fields .pb-field').first().locator('button').evaluateAll((bs) => bs.map((b) => getComputedStyle(b).backgroundColor));
+    expect(new Set(colours).size).toBe(4);
     // Nothing is in Rows until it is picked, and a pick can be taken back.
     await expect(page.locator('#pb-rows')).toContainText('None');
     await field('Add Amount to Rows').click();

@@ -843,3 +843,57 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .pb-totals { display: flex; align-items: center; gap: 8px; }
 .pb-totals select { width: auto; }
 .data-toolbar { flex-wrap: wrap; row-gap: 4px; }
+
+/* Pivot builder: one letter and one colour per area (part 4a). */
+.pb-field-actions { gap: 3px; }
+.pb-area-btn, .pb-area-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; border-radius: 4px;
+  font: 700 11px/1 var(--font-sans); color: #fff; border: 1px solid transparent;
+}
+.pb-area-badge { width: 16px; height: 16px; font-size: 10px; vertical-align: -3px; }
+.pb-area-btn { cursor: pointer; }
+.pb-area-btn:hover { filter: brightness(1.12); }
+.pb-area-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pb-area-filters { background: #B45309; }
+.pb-area-rows { background: #1D4ED8; }
+.pb-area-cols { background: #047857; }
+.pb-area-values { background: #7C3AED; }
+
+/* Formula helper and function library (part 4a). */
+.fx-tip {
+  position: fixed; z-index: 60; pointer-events: none; max-width: 520px;
+  background: var(--bg-surface); color: var(--text-primary);
+  border: 1px solid var(--border-strong); border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16); font-size: 12px;
+}
+.fx-syntax { padding: 4px 8px; font-family: var(--font-mono, monospace); white-space: normal; overflow-wrap: anywhere; }
+.fx-syntax .fx-name { font-weight: 600; }
+.fx-arg-now { color: var(--accent); }
+.fx-names { display: flex; flex-direction: column; border-top: 1px solid var(--border); pointer-events: auto; }
+.fx-syntax + .fx-names { border-top: 1px solid var(--border); }
+.fx-tip > .fx-names:first-child { border-top: 0; }
+.fx-pick {
+  display: flex; justify-content: space-between; gap: 16px; padding: 3px 8px; text-align: left;
+  background: none; border: 0; color: inherit; font-size: 12px; cursor: pointer;
+}
+.fx-pick .fx-name { font-family: var(--font-mono, monospace); }
+.fx-pick .fx-group { color: var(--text-muted); }
+.fx-pick.picked, .fx-pick:hover { background: var(--accent-soft); }
+.fx-menu {
+  position: fixed; z-index: 60; display: flex; flex-direction: column; min-width: 170px;
+  max-height: 60vh; overflow-y: auto; padding: 4px 0;
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+}
+.fx-item {
+  padding: 3px 12px; text-align: left; background: none; border: 0; color: var(--text-primary);
+  font-size: 12px; cursor: pointer; font-family: var(--font-mono, monospace);
+}
+.fx-item.fx-sub, .fx-item.fx-back { font-family: inherit; }
+.fx-item.fx-back { color: var(--text-secondary); border-bottom: 1px solid var(--border); margin-bottom: 2px; }
+.fx-item:hover, .fx-item:focus { background: var(--accent-soft); outline: none; }
+.fx-dialog { display: flex; flex-direction: column; gap: 8px; }
+.fx-dialog-find { display: grid; grid-template-columns: 1fr 160px; gap: 8px; }
+.fx-dialog select[size] { width: 100%; font-family: var(--font-mono, monospace); }
+.fx-dialog-syntax { min-height: 2.6em; margin: 0; overflow-wrap: anywhere; }

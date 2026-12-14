@@ -4,9 +4,11 @@
 // Every change goes to Rust as one typed request and comes back as one
 // undo step. The grid keeps only what is on screen.
 import { call, callInOrder } from './ipc.js';
-import { $, h, fill, show, toast, columnLetter } from './dom.js';
+import { $, h, fill, show, toast, columnLetter, placeNear } from './dom.js';
 import { store, on, emit, absorb, PALETTE } from './store.js';
 import { promptText, setDocument } from './editor.js';
+import { attachFormulaHelp, hideFormulaHelp } from './fxhelp.js';
+import { BY_GROUP, FUNCTIONS, MAIN_GROUPS, MORE_GROUPS, syntaxText } from './functions.js';
 
 const PAGE_ROWS = 40;
 const PAGE_COLS = 12;
@@ -26,6 +28,7 @@ const calc = {
   editing: null, // { row, col, input }
   dragging: null, // 'select' or 'point' while the mouse button is down
   point: null, // { input, start, end, from } while a formula picks cells
+  holdEdit: false, // a cell edit stays open while the Insert function box is up
 };
 
 // ------------------------------------------------------------ helpers
@@ -520,6 +523,7 @@ function editCell(row, col, first) {
   const input = h('input', { class: 'excel-cell-input', type: 'text', 'aria-label': `Cell ${columnLetter(col)}${row}` });
   input.value = first !== undefined ? first : editText(cellAt(row, col));
   td.replaceChildren(input);
+  attachFormulaHelp(input);
   input.focus();
   if (first === undefined) input.select();
   calc.editing = { row, col, input };
@@ -528,6 +532,7 @@ function editCell(row, col, first) {
     if (done) return;
     done = true;
     calc.editing = null;
+    hideFormulaHelp();
     stopPointing();
     if (commit) await setCell(row, col, input.value);
     else renderGrid();
@@ -545,6 +550,9 @@ function editCell(row, col, first) {
     } else if (e.key === 'Escape') {
       e.preventDefault();
       finish(false);
+    } else if (e.key === 'F3' && e.shiftKey) {
+      e.preventDefault();
+      insertFunctionDialog();
     }
   });
   input.addEventListener('input', () => {
@@ -557,6 +565,7 @@ function editCell(row, col, first) {
       input.focus();
       return;
     }
+    if (calc.holdEdit) return;
     finish(true);
   });
 }
@@ -636,6 +645,9 @@ function gridKeys(e) {
   } else if (k === 'Tab') {
     e.preventDefault();
     move(0, e.shiftKey ? -1 : 1, false);
+  } else if (k === 'F3' && e.shiftKey && calc.sel) {
+    e.preventDefault();
+    insertFunctionDialog();
   } else if (k === 'F2' && calc.sel) {
     e.preventDefault();
     editCell(calc.sel.row, calc.sel.col);
@@ -1124,6 +1136,196 @@ async function renderImpact() {
   );
 }
 
+// ------------------------------------------------------------ function library
+
+/** The formula input being typed in, if any: a cell being edited or the formula bar. */
+function formulaInput() {
+  const bar = $('calc-formula-display');
+  if (calc.editing) return calc.editing.input;
+  return document.activeElement === bar && calc.sel ? bar : null;
+}
+
+/**
+ * Puts NAME() into a formula with the caret between the brackets, as
+ * Excel's function library does. With no formula being typed, the selected
+ * cell starts a new one.
+ */
+function insertFunction(name, target = formulaInput(), args = '') {
+  let input = target && target.isConnected ? target : null;
+  if (!input) {
+    if (!calc.sel) {
+      toast('Select a cell first.');
+      return;
+    }
+    editCell(calc.sel.row, calc.sel.col, '=');
+    input = calc.editing && calc.editing.input;
+    if (!input) return;
+  }
+  let v = input.value;
+  let start = input.selectionStart ?? v.length;
+  let end = input.selectionEnd ?? start;
+  if (!v.startsWith('=')) {
+    v = '=';
+    start = 1;
+    end = 1;
+  }
+  const lead = POINT_AFTER.test(v.slice(0, start)) ? '' : '+';
+  const head = `${lead}${name}(${args}`;
+  input.value = v.slice(0, start) + head + ')' + v.slice(end);
+  input.focus();
+  const caret = start + head.length;
+  input.setSelectionRange(args ? start + lead.length + name.length + 1 : caret, caret);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** Σ: a SUM of the numbers just above the cell, or just left of it. */
+function autoSum() {
+  const target = formulaInput();
+  if (target || !calc.sel) {
+    insertFunction('SUM', target);
+    return;
+  }
+  const { row, col } = calc.sel;
+  const isNumber = (r, c) => cellAt(r, c)?.kind === 'number';
+  let r = row - 1;
+  while (r >= 1 && isNumber(r, col)) r -= 1;
+  let range = '';
+  if (r < row - 1) range = rangeText({ top: r + 1, left: col, bottom: row - 1, right: col });
+  else {
+    let c = col - 1;
+    while (c >= 1 && isNumber(row, c)) c -= 1;
+    if (c < col - 1) range = rangeText({ top: row, left: c + 1, bottom: row, right: col - 1 });
+  }
+  insertFunction('SUM', null, range);
+}
+
+let fxMenuClose = null;
+
+function closeFunctionMenu() {
+  if (fxMenuClose) fxMenuClose();
+}
+
+/** The drop-down list of one function group (or of the "More" groups). */
+function functionMenu(group, button) {
+  closeFunctionMenu();
+  const target = formulaInput();
+  const menu = h('div', { id: 'fx-menu', class: 'fx-menu', role: 'menu', 'aria-label': `${group} functions` });
+  const keep = (e) => e.preventDefault();
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeFunctionMenu();
+      if (target) target.focus();
+      return;
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const items = [...menu.querySelectorAll('[role="menuitem"]')];
+    if (!items.length) return;
+    e.preventDefault();
+    const at = items.indexOf(document.activeElement);
+    const next = at < 0 ? 0 : (at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length;
+    items[next].focus();
+  };
+  const outside = (e) => {
+    if (!menu.contains(e.target) && e.target !== button && !button.contains(e.target)) closeFunctionMenu();
+  };
+  const item = (label, title, run, cls = 'fx-item') =>
+    h('button', { type: 'button', class: cls, role: 'menuitem', title, onmousedown: keep, onclick: run }, label);
+  const fillMenu = (name) => {
+    const back = MORE_GROUPS.includes(name) && group === 'More functions';
+    menu.replaceChildren(
+      back ? item(`← ${name}`, 'Back to all groups', () => fillMenu('More functions'), 'fx-item fx-back') : null,
+      ...(name === 'More functions'
+        ? MORE_GROUPS.map((g) => item(`${g} ›`, `${BY_GROUP.get(g).length} functions`, () => fillMenu(g), 'fx-item fx-sub'))
+        : BY_GROUP.get(name).map((fn) =>
+            item(fn.name, syntaxText(fn), () => {
+              closeFunctionMenu();
+              insertFunction(fn.name, target);
+            }),
+          )),
+    );
+    menu.setAttribute('aria-label', `${name} functions`);
+    if (!target) menu.querySelector('[role="menuitem"]')?.focus();
+  };
+  document.body.appendChild(menu);
+  fillMenu(group);
+  placeNear(menu, button.getBoundingClientRect());
+  button.setAttribute('aria-expanded', 'true');
+  document.addEventListener('mousedown', outside, true);
+  document.addEventListener('keydown', onKey, true);
+  fxMenuClose = () => {
+    fxMenuClose = null;
+    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('keydown', onKey, true);
+    button.setAttribute('aria-expanded', 'false');
+    menu.remove();
+  };
+}
+
+/** fx: search every function by name or group, see its syntax, put it in. */
+function insertFunctionDialog() {
+  closeFunctionMenu();
+  const target = formulaInput();
+  const modal = $('modal-calc');
+  const search = h('input', { id: 'fx-search', type: 'search', 'aria-label': 'Search for a function', placeholder: 'Search, e.g. LOOKUP' });
+  const groups = h(
+    'select',
+    { id: 'fx-group', 'aria-label': 'Function group' },
+    h('option', { value: '' }, 'All'),
+    [...MAIN_GROUPS, ...MORE_GROUPS].map((g) => h('option', { value: g }, g)),
+  );
+  const list = h('select', { id: 'fx-list', size: 10, 'aria-label': 'Functions' });
+  const syntax = h('p', { id: 'fx-syntax', class: 'mono fx-dialog-syntax', 'aria-live': 'polite' });
+  const showSyntax = () => {
+    const fn = FUNCTIONS.get(list.value);
+    syntax.textContent = fn ? `${syntaxText(fn)} · ${fn.group}` : '';
+  };
+  const refill = () => {
+    const q = search.value.trim().toUpperCase();
+    const names = [...FUNCTIONS.values()]
+      .filter((fn) => (!groups.value || fn.group === groups.value) && (!q || fn.name.includes(q)))
+      .sort((a, b) => (q ? Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)) : 0) || a.name.localeCompare(b.name));
+    list.replaceChildren(...names.map((fn) => h('option', { value: fn.name }, fn.name)));
+    if (names.length) list.selectedIndex = 0;
+    showSyntax();
+  };
+  search.addEventListener('input', refill);
+  groups.addEventListener('change', refill);
+  list.addEventListener('change', showSyntax);
+  calc.holdEdit = Boolean(calc.editing);
+  const close = (name) => {
+    show(modal, false);
+    modal.onkeydown = null;
+    calc.holdEdit = false;
+    if (name) insertFunction(name, target);
+    else if (target && target.isConnected) target.focus();
+    else $('calc-grid-container').focus({ preventScroll: true });
+  };
+  const ok = h('button', { id: 'fx-insert', class: 'btn-primary', type: 'button', onclick: () => list.value && close(list.value) }, 'Insert');
+  const cancel = h('button', { class: 'btn-subtle', type: 'button', onclick: () => close(null) }, 'Cancel');
+  list.addEventListener('dblclick', () => list.value && close(list.value));
+  fill(
+    $('modal-calc-card'),
+    h('div', { class: 'modal-header' }, h('strong', { id: 'modal-calc-title' }, 'Insert function')),
+    h('div', { class: 'modal-body fx-dialog' }, h('div', { class: 'fx-dialog-find' }, search, groups), list, syntax),
+    h('div', { class: 'modal-footer' }, cancel, ok),
+  );
+  modal.onkeydown = (e) => {
+    if (e.key === 'Escape') close(null);
+    else if (e.key === 'Enter' && list.value) {
+      e.preventDefault();
+      close(list.value);
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target === search) {
+      e.preventDefault();
+      list.focus();
+    }
+  };
+  refill();
+  show(modal, true);
+  search.focus();
+}
+
 /** Commands for the ribbon. */
 export const calcCommands = {
   undo: calcUndo,
@@ -1145,6 +1347,9 @@ export const calcCommands = {
   insertRows: () => rowsOrColumns('rows', true),
   deleteRows: () => rowsOrColumns('rows', false),
   insertColumns: () => rowsOrColumns('columns', true),
+  insertFunction: () => insertFunctionDialog(),
+  autoSum,
+  functionMenu: (group) => (e) => functionMenu(group, e.currentTarget),
   deleteColumns: () => rowsOrColumns('columns', false),
   columnWidth: () => setSize(true),
   rowHeight: () => setSize(false),
@@ -1236,6 +1441,7 @@ export function initCalc() {
   });
   box.addEventListener('focus', () => box.select());
   const bar = $('calc-formula-display');
+  attachFormulaHelp(bar);
   bar.addEventListener('input', () => {
     if (calc.point) markPointed(null);
   });
@@ -1246,9 +1452,14 @@ export function initCalc() {
   bar.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && calc.sel) {
       e.preventDefault();
+      hideFormulaHelp();
       stopPointing();
       setCell(calc.sel.row, calc.sel.col, e.target.value).then(() => grid.focus({ preventScroll: true }));
+    } else if (e.key === 'F3' && e.shiftKey && calc.sel) {
+      e.preventDefault();
+      insertFunctionDialog();
     } else if (e.key === 'Escape') {
+      hideFormulaHelp();
       stopPointing();
       showSelection();
       grid.focus({ preventScroll: true });
