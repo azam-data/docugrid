@@ -5,7 +5,7 @@
 // undo step. The grid keeps only what is on screen.
 import { call, callInOrder } from './ipc.js';
 import { $, h, fill, show, toast, columnLetter } from './dom.js';
-import { store, on, emit, absorb } from './store.js';
+import { store, on, emit, absorb, PALETTE } from './store.js';
 import { promptText, setDocument } from './editor.js';
 
 const PAGE_ROWS = 40;
@@ -24,6 +24,8 @@ const calc = {
   anchor: null, // range start for Shift+click
   table: null, // table under the selection
   editing: null, // { row, col, input }
+  dragging: null, // 'select' or 'point' while the mouse button is down
+  point: null, // { input, start, end, from } while a formula picks cells
 };
 
 // ------------------------------------------------------------ helpers
@@ -81,6 +83,7 @@ async function change(cmd, args = {}) {
   if (r.message) toast(r.message);
   await loadOverview();
   await loadGrid();
+  emit('calc-changed', 'calc');
   return r;
 }
 
@@ -275,7 +278,17 @@ function renderGrid() {
             title: cell.formula || null,
             onmousedown: (e) => {
               if (e.button !== 0) return;
+              if (calc.editing && calc.editing.row === R && calc.editing.col === C) return;
+              if (pointTarget()) {
+                // A formula is being typed: the click puts this cell's
+                // address in it, as in Excel. Focus stays in the formula.
+                e.preventDefault();
+                pointAt(R, C, e.shiftKey);
+                calc.dragging = 'point';
+                return;
+              }
               selectCell(R, C, e.shiftKey);
+              calc.dragging = 'select';
               $('calc-grid-container').focus({ preventScroll: true });
             },
             ondblclick: () => editCell(R, C),
@@ -344,6 +357,81 @@ function cellAt(row, col) {
 
 function editText(cell) {
   return cell ? cell.formula || (cell.kind === 'empty' ? '' : cell.text) : '';
+}
+
+// ------------------------------------------------------------ pointing
+
+// After one of these, a click on a cell adds its address to the formula.
+const POINT_AFTER = /[=+\-*/^(,:;&<>]$/;
+
+/** The input a click would add a cell address to, or null. */
+function pointTarget() {
+  const bar = $('calc-formula-display');
+  const input = calc.editing ? calc.editing.input : document.activeElement === bar && calc.sel ? bar : null;
+  if (!input || !input.value.startsWith('=')) return null;
+  const caret = input.selectionStart ?? input.value.length;
+  const p = calc.point;
+  // Clicking again replaces the address the last click put in.
+  if (p && p.input === input && p.end === caret && input.selectionEnd === caret) return input;
+  if (POINT_AFTER.test(input.value.slice(0, caret))) {
+    calc.point = { input, start: caret, end: input.selectionEnd ?? caret, from: null };
+    return input;
+  }
+  return null;
+}
+
+function pointAt(row, col, extend) {
+  const p = calc.point;
+  if (!p) return;
+  if (!extend || !p.from) p.from = { row, col };
+  const r = {
+    top: Math.min(p.from.row, row),
+    left: Math.min(p.from.col, col),
+    bottom: Math.max(p.from.row, row),
+    right: Math.max(p.from.col, col),
+  };
+  const ref = rangeText(r);
+  const v = p.input.value;
+  p.input.value = v.slice(0, p.start) + ref + v.slice(p.end);
+  p.end = p.start + ref.length;
+  p.input.setSelectionRange(p.end, p.end);
+  const bar = $('calc-formula-display');
+  if (p.input !== bar) bar.value = p.input.value;
+  markPointed(r);
+}
+
+function markPointed(r) {
+  for (const td of document.querySelectorAll('#calc-grid-container td[data-row]')) {
+    const R = Number(td.dataset.row);
+    const C = Number(td.dataset.col);
+    td.classList.toggle('cell-pointed', Boolean(r) && R >= r.top && R <= r.bottom && C >= r.left && C <= r.right);
+  }
+}
+
+function stopPointing() {
+  calc.point = null;
+  markPointed(null);
+}
+
+/** Mouse moves with the button down: grow the selection or the address. */
+function dragOver(e) {
+  if (!calc.dragging) return;
+  if (!(e.buttons & 1)) {
+    calc.dragging = null;
+    return;
+  }
+  const td = e.target.closest && e.target.closest('td[data-row]');
+  if (!td) return;
+  const row = Number(td.dataset.row);
+  const col = Number(td.dataset.col);
+  if (calc.dragging === 'point') {
+    pointAt(row, col, true);
+    return;
+  }
+  if (!calc.sel || (calc.sel.row === row && calc.sel.col === col)) return;
+  if (!calc.anchor) calc.anchor = calc.sel;
+  calc.sel = { row, col };
+  showSelection();
 }
 
 function showSelection() {
@@ -440,6 +528,7 @@ function editCell(row, col, first) {
     if (done) return;
     done = true;
     calc.editing = null;
+    stopPointing();
     if (commit) await setCell(row, col, input.value);
     else renderGrid();
     $('calc-grid-container').focus({ preventScroll: true });
@@ -460,8 +549,16 @@ function editCell(row, col, first) {
   });
   input.addEventListener('input', () => {
     $('calc-formula-display').value = input.value;
+    if (calc.point) markPointed(null);
   });
-  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('blur', () => {
+    // A click on a cell while picking keeps focus here; anything else ends it.
+    if (calc.dragging === 'point') {
+      input.focus();
+      return;
+    }
+    finish(true);
+  });
 }
 
 async function setCell(row, col, input) {
@@ -479,6 +576,7 @@ async function setCell(row, col, input) {
   absorb(r);
   await loadOverview();
   await loadGrid();
+  emit('calc-changed', 'calc');
 }
 
 /** Tab-separated text for the selected cells, as Excel copies them. */
@@ -751,12 +849,58 @@ async function deleteSheet(sheet = calc.sheet) {
   dialog(`Delete ${sheet}`, intro, [], 'Delete sheet', async () => Boolean(await change('calc_delete_sheet', { sheet })), true);
 }
 
+/**
+ * Colour picker: the theme swatches and "None" apply at once; any other
+ * colour comes from the system colour chooser. `apply(colour or null)`.
+ */
+function colorDialog(title, current, noneLabel, apply) {
+  const modal = $('modal-calc');
+  const close = () => {
+    show(modal, false);
+    modal.onkeydown = null;
+    $('calc-grid-container').focus({ preventScroll: true });
+  };
+  const pick = (c) => {
+    close();
+    apply(c && HEX.test(c) ? c.toUpperCase() : null);
+  };
+  const swatches = PALETTE.map((c) => {
+    const b = h('button', { class: 'swatch', type: 'button', title: c, 'aria-label': `Colour ${c}`, onclick: () => pick(c) });
+    b.style.backgroundColor = c;
+    if (current && c.toUpperCase() === current.toUpperCase()) b.classList.add('active');
+    return b;
+  });
+  const custom = h('input', { id: 'cd-custom-colour', type: 'color', 'aria-label': 'Another colour' });
+  custom.value = current && HEX.test(current) ? current.toLowerCase() : '#fef3c7';
+  fill(
+    $('modal-calc-card'),
+    h('div', { class: 'modal-header' }, h('strong', { id: 'modal-calc-title' }, title)),
+    h(
+      'div',
+      { class: 'modal-body' },
+      h('div', { class: 'panel-label' }, 'Theme colours'),
+      h('div', { class: 'swatch-grid', id: 'calc-swatches' }, swatches),
+      h('label', { class: 'field color-row' }, h('span', { class: 'panel-label' }, 'Another colour'), custom),
+    ),
+    h(
+      'div',
+      { class: 'modal-footer' },
+      h('button', { class: 'btn-subtle', type: 'button', onclick: close }, 'Cancel'),
+      h('button', { class: 'btn-subtle', type: 'button', onclick: () => pick(null) }, noneLabel),
+      h('button', { class: 'btn-primary', type: 'button', onclick: () => pick(custom.value) }, 'Use this colour'),
+    ),
+  );
+  modal.onkeydown = (e) => {
+    if (e.key === 'Escape') close();
+  };
+  show(modal, true);
+  swatches[0].focus();
+}
+
 function sheetColor(sheet = calc.sheet) {
   if (!sheet) return;
   const current = store.overview.sheets.find((s) => s.name === sheet)?.color || '';
-  dialog('Tab colour', 'A colour as #RRGGBB, or leave it empty for none.', [{ id: 'color', label: 'Colour', value: current }], 'Set', async (v) =>
-    Boolean(await change('calc_set_sheet_color', { sheet, color: v.color || null })),
-  );
+  colorDialog('Tab colour', current, 'No colour', (c) => change('calc_set_sheet_color', { sheet, color: c }));
 }
 
 function clearCells() {
@@ -832,14 +976,8 @@ function toggleLook(which) {
 
 function fillColor() {
   if (!needSel()) return;
-  dialog('Fill colour', 'A colour as #RRGGBB, or leave it empty for no fill.', [{ id: 'color', label: 'Colour', value: '#FEF3C7' }], 'Fill', async (v) => {
-    if (v.color && !HEX.test(v.color)) {
-      toast('Use #RRGGBB, for example #FEF3C7.', 'error');
-      return false;
-    }
-    format('fill', v.color || null);
-    return true;
-  });
+  const cell = cellAt(calc.sel.row, calc.sel.col);
+  colorDialog('Fill colour', cell?.look?.fill || '', 'No fill', (c) => format('fill', c));
 }
 
 // ----- names
@@ -1043,8 +1181,9 @@ export function initCalc() {
     calc.sheet = null;
     store.overview = null;
   });
-  on('calc-changed', () => {
-    if (store.workspace === 'calc') loadOverview().then(loadGrid);
+  on('calc-changed', (from) => {
+    // Calc's own edits have already redrawn the grid.
+    if (from !== 'calc' && store.workspace === 'calc') loadOverview().then(loadGrid);
   });
   on('open-table', async (name) => {
     emit('show-workspace', 'calc');
@@ -1065,6 +1204,10 @@ export function initCalc() {
   const grid = $('calc-grid-container');
   grid.setAttribute('tabindex', '0');
   grid.addEventListener('keydown', gridKeys);
+  grid.addEventListener('mouseover', dragOver);
+  document.addEventListener('mouseup', () => {
+    calc.dragging = null;
+  });
   grid.addEventListener('copy', (e) => {
     if (calc.editing || !calc.sel) return;
     e.preventDefault();
@@ -1092,11 +1235,21 @@ export function initCalc() {
     }
   });
   box.addEventListener('focus', () => box.select());
-  $('calc-formula-display').addEventListener('keydown', (e) => {
+  const bar = $('calc-formula-display');
+  bar.addEventListener('input', () => {
+    if (calc.point) markPointed(null);
+  });
+  bar.addEventListener('blur', () => {
+    if (calc.dragging === 'point') bar.focus();
+    else if (calc.point && calc.point.input === bar) stopPointing();
+  });
+  bar.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && calc.sel) {
       e.preventDefault();
+      stopPointing();
       setCell(calc.sel.row, calc.sel.col, e.target.value).then(() => grid.focus({ preventScroll: true }));
     } else if (e.key === 'Escape') {
+      stopPointing();
       showSelection();
       grid.focus({ preventScroll: true });
     }

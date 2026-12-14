@@ -28,6 +28,8 @@ pub struct TableData {
     /// How each cell looks (bold, italic, fill, alignment), row by row.
     /// Empty, or shorter than `rows`, means plain cells.
     pub styles: Vec<Vec<CellStyle>>,
+    /// How each header cell looks; empty means the theme's header.
+    pub header_styles: Vec<CellStyle>,
 }
 
 /// How one table cell looks, as set in Calc.

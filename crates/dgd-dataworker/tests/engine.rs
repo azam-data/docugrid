@@ -328,3 +328,160 @@ fn pasted_data_and_the_row_guardrail() {
         10
     );
 }
+
+/// Runs one pipeline over two pasted tables and returns its rows as text.
+fn run_steps(e: &mut Engine, steps: serde_json::Value) -> (Vec<String>, Vec<Vec<String>>) {
+    let q = queries(json!({
+        "version": 1,
+        "sources": [
+            {"id": "deals", "display_name": "Deals", "kind": {"type": "clipboard"}},
+            {"id": "rates", "display_name": "Rates", "kind": {"type": "clipboard"}},
+            {"id": "more", "display_name": "More", "kind": {"type": "clipboard"}}
+        ],
+        "pipelines": [
+            {"id": "p", "input": {"source": "deals"}, "steps": steps},
+            {"id": "r", "input": {"source": "rates"}}
+        ]
+    }));
+    let rows = e.preview(&q, &id("p"), 0, 100).unwrap();
+    let text = |c: &Cell| match c {
+        Cell::Null(()) => String::new(),
+        Cell::Bool(b) => b.to_string(),
+        Cell::Int(i) => i.to_string(),
+        Cell::Number(n) => n.to_string(),
+        Cell::Text(t) => t.clone(),
+    };
+    (
+        rows.columns,
+        rows.rows
+            .iter()
+            .map(|r| r.iter().map(text).collect())
+            .collect(),
+    )
+}
+
+#[test]
+fn part_3_steps_run_against_duckdb() {
+    let mut e = engine(&[]);
+    e.import_text(
+        &id("deals"),
+        "Branch\tDate\tAmount\tCode\nGulshan\t2026-01-05\t100\tA-1\n\t2026-01-20\t50\tB-22\nMotijheel\t2026-02-03\t30\tA-3\n",
+        Delimiter::Auto,
+        None,
+    )
+    .unwrap();
+    e.import_text(
+        &id("rates"),
+        "Date\tRate\n2026-01-01\t110\n2026-01-15\t111\n2026-02-01\t112\n",
+        Delimiter::Auto,
+        None,
+    )
+    .unwrap();
+    e.import_text(
+        &id("more"),
+        "Branch\tAmount\nUttara\t7\n",
+        Delimiter::Auto,
+        None,
+    )
+    .unwrap();
+
+    // Nearest earlier match: each deal gets the rate on or before its date.
+    let (cols, rows) = run_steps(
+        &mut e,
+        json!([{"op": "join", "right": {"pipeline": "r"}, "how": "asof",
+                "on": [{"left": "Date", "right": "Date"}],
+                "columns": [{"column": "Rate", "as": "Rate"}]},
+               {"op": "sort", "by": [{"column": "Date"}]}]),
+    );
+    assert_eq!(cols.last().unwrap(), "Rate");
+    let rates: Vec<&str> = rows.iter().map(|r| r[4].as_str()).collect();
+    assert_eq!(rates, ["110", "111", "112"]);
+
+    // Fill down, then a running total and rank.
+    let (_, rows) = run_steps(
+        &mut e,
+        json!([{"op": "fill_down", "columns": ["Branch"]},
+               {"op": "window", "name": "Running", "function": "running_total",
+                "column": "Amount", "order_by": [{"column": "Date"}]},
+               {"op": "window", "name": "Share", "function": "percent_of_total", "column": "Amount"},
+               {"op": "window", "name": "Rank", "function": "rank",
+                "order_by": [{"column": "Amount", "descending": true}]},
+               {"op": "sort", "by": [{"column": "Date"}]}]),
+    );
+    assert_eq!(rows[1][0], "Gulshan", "{rows:?}");
+    let running: Vec<&str> = rows.iter().map(|r| r[4].as_str()).collect();
+    assert_eq!(running, ["100", "150", "180"]);
+    assert!(rows[0][5].starts_with("0.55"), "{rows:?}");
+    assert_eq!(rows[2][6], "3");
+
+    // Split, replace, change type and pattern steps.
+    let (cols, rows) = run_steps(
+        &mut e,
+        json!([{"op": "split_column", "column": "Code", "separator": "-", "into": ["Kind", "No"]},
+               {"op": "change_type", "columns": ["No"], "to": "whole"},
+               {"op": "replace_values", "columns": ["Kind"], "find": "A", "replace": "Asset"},
+               {"op": "filter", "condition": {"kind": "text", "expr": {"kind": "column", "name": "Code"},
+                "op": "matches_pattern", "text": "^a-\\d$"}},
+               {"op": "calculated_column", "name": "Digits", "expr": {"kind": "call",
+                "function": "extract_pattern", "args": [{"kind": "column", "name": "Code"},
+                {"kind": "literal", "value": "[0-9]+"}]}},
+               {"op": "calculated_column", "name": "Q", "expr": {"kind": "call",
+                "function": "quarter", "args": [{"kind": "column", "name": "Date"}]}},
+               {"op": "calculated_column", "name": "End", "expr": {"kind": "call",
+                "function": "month_end", "args": [{"kind": "column", "name": "Date"}]}},
+               {"op": "sort", "by": [{"column": "Date"}]}]),
+    );
+    assert_eq!(&cols[4..], ["Kind", "No", "Digits", "Q", "End"]);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[0][4..], ["Asset", "1", "1", "1", "2026-01-31"]);
+    assert_eq!(rows[1][8], "2026-02-28");
+
+    // Unpivot, then a group with subtotals and a grand total.
+    let (cols, rows) = run_steps(
+        &mut e,
+        json!([{"op": "fill_down", "columns": ["Branch"]},
+               {"op": "change_type", "columns": ["Amount"], "to": "text"},
+               {"op": "unpivot", "columns": ["Amount", "Code"], "name": "Field", "value": "Value"},
+               {"op": "group", "by": ["Branch", "Field"], "totals": "subtotals",
+                "aggregates": [{"name": "Rows", "function": "count"}]}]),
+    );
+    assert_eq!(cols, ["Branch", "Field", "Rows"]);
+    let last = rows.last().unwrap();
+    assert_eq!(last[..], ["Total", "Total", "6"], "{rows:?}");
+    assert!(
+        rows.iter().any(|r| r[..] == ["Gulshan", "Total", "4"]),
+        "{rows:?}"
+    );
+
+    // A pivot on two fields joined into one key, with two summaries.
+    let (cols, rows) = run_steps(
+        &mut e,
+        json!([{"op": "fill_down", "columns": ["Branch"]},
+               {"op": "calculated_column", "name": "Key", "expr": {"kind": "call",
+                "function": "concat", "args": [{"kind": "column", "name": "Branch"},
+                {"kind": "literal", "value": " · "}, {"kind": "call", "function": "extract_pattern",
+                "args": [{"kind": "column", "name": "Code"}, {"kind": "literal", "value": "^[A-Z]"}]}]}},
+               {"op": "pivot", "rows": [], "pivot_column": "Key",
+                "values": [{"value": "Gulshan · A", "as": "Gulshan · A"},
+                           {"value": "Gulshan · B", "as": "Gulshan · B"}],
+                "function": "sum", "column": "Amount",
+                "measures": [{"function": "count", "names": ["n GA", "n GB"]}]}]),
+    );
+    assert_eq!(cols, ["Gulshan · A", "Gulshan · B", "n GA", "n GB"]);
+    assert_eq!(rows, [["100", "50", "1", "1"]], "{rows:?}");
+
+    // Append matches columns by name; a switched-off step is skipped.
+    let q = queries(json!({
+        "version": 1,
+        "sources": [
+            {"id": "deals", "display_name": "Deals", "kind": {"type": "clipboard"}},
+            {"id": "more", "display_name": "More", "kind": {"type": "clipboard"}}
+        ],
+        "pipelines": [{"id": "p", "input": {"source": "deals"}, "off": [1], "steps": [
+            {"op": "append", "right": {"source": "more"}},
+            {"op": "limit", "count": 1}
+        ]}]
+    }));
+    let rows = e.preview(&q, &id("p"), 0, 100).unwrap();
+    assert_eq!(rows.rows.len(), 4);
+}

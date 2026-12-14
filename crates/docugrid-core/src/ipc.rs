@@ -9,6 +9,7 @@ use docugrid_ast::{Command, Document};
 use docugrid_calc::{CellLook, CellRange, FormatChange, NamedRange};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
+use docugrid_pipeline::Value as PipelineValue;
 use serde::{Deserialize, Serialize};
 
 /// Largest request accepted, in bytes (a large clipboard paste fits).
@@ -312,14 +313,26 @@ pub enum Request {
         name: String,
         text: String,
     },
-    /// Remove a source and the pipelines reading it.
+    /// Remove a source and the pipelines reading it, or (given a view's
+    /// pipeline ID) that view; views built on what goes are removed too.
     DataRemoveSource {
         source: String,
+    },
+    /// A new view on another pipeline's output, with its own name and steps
+    /// (the pivot table builder makes these).
+    DataAddView {
+        input: String,
+        name: String,
+        #[serde(default)]
+        steps: Vec<PipelineStep>,
     },
     /// Replace a pipeline's Applied Steps.
     DataSetSteps {
         pipeline: String,
         steps: Vec<PipelineStep>,
+        /// Steps switched off, by position.
+        #[serde(default)]
+        off: Vec<usize>,
     },
     /// One page of a pipeline's output.
     DataPreview {
@@ -328,6 +341,41 @@ pub enum Request {
         offset: u64,
         #[serde(default = "default_preview_rows")]
         limit: u32,
+        /// Run only the first `upto` steps (preview up to a step).
+        #[serde(default)]
+        upto: Option<usize>,
+    },
+    /// Use a Calc table as a data source.
+    DataAddCalcSource {
+        table: String,
+    },
+    /// Distinct values of a column (for Pivot's Find values), after the
+    /// first `upto` steps; at most 50.
+    DataDistinct {
+        pipeline: String,
+        column: String,
+        #[serde(default)]
+        upto: Option<usize>,
+        /// Steps run after those before listing (a joined pivot key, say).
+        #[serde(default)]
+        steps: Vec<PipelineStep>,
+    },
+    /// How many rows a Join step matches: the join is step `step`.
+    DataJoinSummary {
+        pipeline: String,
+        step: usize,
+    },
+    /// Summarise every column (filled, empty, distinct, lowest, highest)
+    /// after the first `upto` steps.
+    DataSummary {
+        pipeline: String,
+        #[serde(default)]
+        upto: Option<usize>,
+    },
+    /// Rename a source (its display name).
+    DataRenameSource {
+        source: String,
+        name: String,
     },
     /// Copy a pipeline's output into a calculation table.
     DataSendToCalc {
@@ -538,6 +586,22 @@ pub enum Response {
         table: String,
         rows: u64,
     },
+    /// Distinct values of a column, typed as pipeline values.
+    Values {
+        values: Vec<PipelineValue>,
+        /// More than 50 values exist.
+        more: bool,
+    },
+    /// Summarise columns.
+    Summary {
+        rows: u64,
+        columns: Vec<ColumnSummary>,
+    },
+    /// A Join step's match count.
+    JoinSummary {
+        left_rows: u64,
+        matched_rows: u64,
+    },
     Strength {
         bits: u32,
         acceptable: bool,
@@ -700,10 +764,29 @@ pub struct SourceView {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PipelineView {
     pub id: String,
+    /// A view's own name; absent for a pipeline on a source.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub input: String,
     pub steps: Vec<PipelineStep>,
+    /// Steps switched off, by position.
+    pub off: Vec<usize>,
     /// Calc tables it fills.
     pub tables: Vec<String>,
+}
+
+/// One column in Summarise columns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ColumnSummary {
+    pub name: String,
+    /// DuckDB type name.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub filled: u64,
+    pub empty: u64,
+    pub distinct: u64,
+    pub lowest: Option<String>,
+    pub highest: Option<String>,
 }
 
 /// A page of rows.

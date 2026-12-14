@@ -179,6 +179,8 @@ function paintPill(p) {
 on('calc-changed', () => {
   schedulePills(0);
   refreshAllCharts();
+  // Table views show the cells and their formats as Calc has them now.
+  for (const body of document.querySelectorAll('.embed-body[data-table]')) renderTablePreview(body.dataset.table, body);
 });
 
 // ---------------------------------------------------------------- node views
@@ -298,7 +300,7 @@ const nodeViews = {
     );
     layout.addEventListener('change', () => setAttr(getPos, { layout: layout.value }));
     const open = h('button', { class: 'btn-subtle', type: 'button', onclick: () => emit('open-table', node.attrs.table) }, 'Open in Calc');
-    const body = h('div', { class: 'embed-body' }, 'Loading table…');
+    const body = h('div', { class: 'embed-body', dataset: { table: node.attrs.table } }, 'Loading table…');
     const dom = h(
       'div',
       { class: 'doc-block embed-frame', 'data-id': node.attrs.id },
@@ -365,14 +367,25 @@ async function renderTablePreview(name, body) {
   const rows = Math.min(t.rows, 8) + 1;
   const cells = await call('calc_cells', { sheet: t.sheet, top: t.header_row, left: t.left_col, rows, cols: t.columns.length });
   if (cells.kind !== 'calc_cells') return;
+  // Bold, italic, fill and alignment from Calc show here as in the PDF.
+  const styled = (el, look) => {
+    if (!look) return el;
+    if (look.bold) el.style.fontWeight = '700';
+    if (look.italic) el.style.fontStyle = 'italic';
+    if (look.fill && /^#[0-9A-Fa-f]{6}$/.test(look.fill)) el.style.backgroundColor = look.fill;
+    if (['left', 'center', 'right'].includes(look.align)) el.style.textAlign = look.align;
+    return el;
+  };
   const table = h(
     'table',
     { class: 'embed-table' },
-    h('thead', null, h('tr', null, cells.cells[0].map((c) => h('th', null, c.text)))),
+    h('thead', null, h('tr', null, cells.cells[0].map((c) => styled(h('th', null, c.text), c.look)))),
     h(
       'tbody',
       null,
-      cells.cells.slice(1).map((row) => h('tr', null, row.map((c) => h('td', { class: c.kind === 'number' ? 'num' : null }, c.text)))),
+      cells.cells
+        .slice(1)
+        .map((row) => h('tr', null, row.map((c) => styled(h('td', { class: c.kind === 'number' ? 'num' : null }, c.text), c.look)))),
     ),
   );
   fill(body, table, t.rows > 8 ? h('div', { class: 'embed-more' }, `${t.rows - 8} more rows in the PDF`) : null);

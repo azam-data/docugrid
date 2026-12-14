@@ -33,13 +33,15 @@ use docugrid_typeset::{
 
 #[path = "calc_ops.rs"]
 mod calc_ops;
+#[path = "data_ops.rs"]
+mod data_ops;
 
 use crate::data::ResolvedData;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
-    DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS, MAX_REQUEST_BYTES,
-    PdfLayer, PipelineView, Preset, Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS,
-    SecurityView, SeriesColumn, SheetView, SourceView, TableView,
+    ColumnSummary, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
+    MAX_REQUEST_BYTES, PdfLayer, PipelineView, Preset, Request, Response, RowsView,
+    SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView, SourceView, TableView,
 };
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 
@@ -245,6 +247,8 @@ struct DataEngine {
     worker: Worker,
     allowed: Vec<ExternalPath>,
     sources_version: u64,
+    /// Calc-table sources as the worker last received them.
+    calc_texts: Vec<(Id, String)>,
 }
 
 /// The application core for one window.
@@ -578,20 +582,45 @@ impl<H: Host> Session<H> {
                 let id = Id::new(&source).map_err(|e| e.to_string())?;
                 let mut q = self.doc.queries.clone();
                 q.sources.retain(|s| s.id != id);
-                let removed: Vec<Id> = q
+                // The source's pipelines (or the view itself), then every
+                // view built on something removed.
+                let mut removed: std::collections::BTreeSet<Id> = q
                     .pipelines
                     .iter()
-                    .filter(|p| p.input == PipelineInput::Source(id.clone()))
+                    .filter(|p| {
+                        p.input == PipelineInput::Source(id.clone())
+                            || (p.id == id && matches!(p.input, PipelineInput::Pipeline(_)))
+                    })
                     .map(|p| p.id.clone())
                     .collect();
-                q.pipelines.retain(|p| {
-                    !removed.contains(&p.id) && p.input != PipelineInput::Source(id.clone())
-                });
+                loop {
+                    let more: Vec<Id> = q
+                        .pipelines
+                        .iter()
+                        .filter(|p| {
+                            !removed.contains(&p.id)
+                                && matches!(&p.input, PipelineInput::Pipeline(x) if removed.contains(x))
+                        })
+                        .map(|p| p.id.clone())
+                        .collect();
+                    if more.is_empty() {
+                        break;
+                    }
+                    removed.extend(more);
+                }
+                q.pipelines.retain(|p| !removed.contains(&p.id));
                 self.set_queries(q)?;
                 self.doc.pasted.remove(id.as_str());
                 reply(Response::Data(self.data_view()))
             }
-            Request::DataSetSteps { pipeline, steps } => {
+            Request::DataAddView { input, name, steps } => {
+                reply(self.data_add_view(&input, &name, steps)?)
+            }
+            Request::DataSetSteps {
+                pipeline,
+                steps,
+                off,
+            } => {
                 let id = Id::new(&pipeline).map_err(|e| e.to_string())?;
                 let mut q = self.doc.queries.clone();
                 let p = q
@@ -600,6 +629,10 @@ impl<H: Host> Session<H> {
                     .find(|p| p.id == id)
                     .ok_or("there is no such pipeline")?;
                 p.steps = steps;
+                let mut off = off;
+                off.sort_unstable();
+                off.dedup();
+                p.off = off;
                 self.set_queries(q)?;
                 reply(Response::Data(self.data_view()))
             }
@@ -607,7 +640,22 @@ impl<H: Host> Session<H> {
                 pipeline,
                 offset,
                 limit,
-            } => reply(self.data_preview(&pipeline, offset, limit)?),
+                upto,
+            } => reply(self.data_preview(&pipeline, offset, limit, upto)?),
+            Request::DataAddCalcSource { table } => reply(self.data_add_calc_source(&table)?),
+            Request::DataDistinct {
+                pipeline,
+                column,
+                upto,
+                steps,
+            } => reply(self.data_distinct(&pipeline, &column, upto, steps)?),
+            Request::DataJoinSummary { pipeline, step } => {
+                reply(self.data_join_summary(&pipeline, step)?)
+            }
+            Request::DataSummary { pipeline, upto } => reply(self.data_summary(&pipeline, upto)?),
+            Request::DataRenameSource { source, name } => {
+                reply(self.data_rename_source(&source, &name)?)
+            }
             Request::DataSendToCalc { pipeline, table } => {
                 reply(self.send_to_calc(&pipeline, &table)?)
             }
@@ -1243,6 +1291,7 @@ impl<H: Host> Session<H> {
                         SourceKind::Parquet { .. } => "parquet",
                         SourceKind::Excel { .. } => "excel",
                         SourceKind::Clipboard => "clipboard",
+                        SourceKind::CalcTable { .. } => "calc",
                         SourceKind::Snapshot { .. } => "snapshot",
                     },
                     file_name: s.external_path().map(|p| p.file_name().to_owned()),
@@ -1257,10 +1306,12 @@ impl<H: Host> Session<H> {
                 .iter()
                 .map(|p| PipelineView {
                     id: p.id.to_string(),
+                    name: p.name.clone(),
                     input: match &p.input {
                         PipelineInput::Source(s) | PipelineInput::Pipeline(s) => s.to_string(),
                     },
                     steps: p.steps.clone(),
+                    off: p.off.clone(),
                     tables: tables_for(&p.id),
                 })
                 .collect(),
@@ -1281,7 +1332,7 @@ impl<H: Host> Session<H> {
         Ok(())
     }
 
-    fn next_data_id(&self, prefix: &str) -> Result<Id> {
+    pub(super) fn next_data_id(&self, prefix: &str) -> Result<Id> {
         let taken = |s: &str| {
             self.doc.queries.sources.iter().any(|x| x.id.as_str() == s)
                 || self
@@ -1319,6 +1370,8 @@ impl<H: Host> Session<H> {
             id: pid.clone(),
             input: PipelineInput::Source(sid.clone()),
             steps: Vec::new(),
+            off: Vec::new(),
+            name: None,
         });
         self.set_queries(q)?;
         Ok((sid, pid))
@@ -1378,11 +1431,30 @@ impl<H: Host> Session<H> {
     /// files and sources.
     fn engine(&mut self) -> Result<&mut Worker> {
         let allowed = self.doc.trust.allowed_paths();
+        let calc_texts = self.calc_source_texts();
         let fresh = self
             .engine
             .as_ref()
             .is_some_and(|e| e.allowed == allowed && e.sources_version == self.sources_version);
-        if !fresh {
+        if fresh {
+            // Only Calc tables changed: send the changed ones again.
+            let e = self
+                .engine
+                .as_mut()
+                .ok_or("the data engine did not start")?;
+            for (id, text) in &calc_texts {
+                let same = e.calc_texts.iter().any(|(i, t)| i == id && t == text);
+                if !same {
+                    expect_done(e.worker.request(&WorkerRequest::ImportText {
+                        source: id.clone(),
+                        text: text.clone(),
+                        delimiter: Delimiter::Tab,
+                        header: Some(true),
+                    }))?;
+                }
+            }
+            e.calc_texts = calc_texts;
+        } else {
             self.stop_engine();
             let exe = self
                 .config
@@ -1409,6 +1481,16 @@ impl<H: Host> Session<H> {
                             worker.request(&WorkerRequest::ImportExcel { source: s.clone() }),
                         )?;
                     }
+                    SourceKind::CalcTable { .. } => {
+                        if let Some((_, text)) = calc_texts.iter().find(|(i, _)| i == &s.id) {
+                            expect_done(worker.request(&WorkerRequest::ImportText {
+                                source: s.id.clone(),
+                                text: text.clone(),
+                                delimiter: Delimiter::Tab,
+                                header: Some(true),
+                            }))?;
+                        }
+                    }
                     SourceKind::Clipboard => {
                         if let Some(text) = self.doc.pasted.get(s.id.as_str()) {
                             expect_done(worker.request(&WorkerRequest::ImportText {
@@ -1426,6 +1508,7 @@ impl<H: Host> Session<H> {
                 worker,
                 allowed,
                 sources_version: self.sources_version,
+                calc_texts,
             });
         }
         self.engine
@@ -1452,12 +1535,7 @@ impl<H: Host> Session<H> {
             let Some(pl) = self.doc.queries.pipelines.iter().find(|x| x.id == p) else {
                 continue;
             };
-            let mut inputs = vec![pl.input.clone()];
-            for s in &pl.steps {
-                if let docugrid_pipeline::Step::Join { right, .. } = s {
-                    inputs.push(right.clone());
-                }
-            }
+            let inputs: Vec<PipelineInput> = pl.inputs().cloned().collect();
             for i in inputs {
                 match i {
                     PipelineInput::Source(s) => {
@@ -1481,11 +1559,17 @@ impl<H: Host> Session<H> {
         Ok(())
     }
 
-    fn data_preview(&mut self, pipeline: &str, offset: u64, limit: u32) -> Result<Response> {
+    fn data_preview(
+        &mut self,
+        pipeline: &str,
+        offset: u64,
+        limit: u32,
+        upto: Option<usize>,
+    ) -> Result<Response> {
         let id = Id::new(pipeline).map_err(|e| e.to_string())?;
         self.check_trust(&id)?;
         let limit = limit.clamp(1, MAX_PREVIEW_ROWS);
-        let queries = self.doc.queries.clone();
+        let queries = self.queries_upto(&id, upto)?;
         let w = self.engine()?;
         let rows = match w.request(&WorkerRequest::Preview {
             queries: queries.clone(),
@@ -1519,6 +1603,7 @@ impl<H: Host> Session<H> {
     fn send_to_calc(&mut self, pipeline: &str, table: &str) -> Result<Response> {
         let id = Id::new(pipeline).map_err(|e| e.to_string())?;
         self.check_trust(&id)?;
+        self.check_no_loop(&id, table)?;
         let queries = self.doc.queries.clone();
         let w = self.engine()?;
         let rows = match w.request(&WorkerRequest::Materialize {
@@ -1600,12 +1685,7 @@ impl<H: Host> Session<H> {
                 names.join(", ")
             ));
         }
-        let fed: Vec<(String, String)> = self
-            .doc
-            .calc
-            .tables()
-            .filter_map(|t| t.source.clone().map(|s| (t.name.clone(), s)))
-            .collect();
+        let fed = self.refresh_order()?;
         let mut problems = Vec::new();
         for (table, pipeline) in fed {
             match self.send_to_calc(&pipeline, &table) {

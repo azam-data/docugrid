@@ -19,8 +19,8 @@ use std::fmt::Write as _;
 
 use crate::PipelineError;
 use crate::ast::{
-    Aggregate, BinaryOp, CompareOp, Condition, DataQueries, Expr, Function, Input, JoinKind,
-    Limits, Step, TextOp, Value,
+    Aggregate, BinaryOp, CompareOp, Condition, DataQueries, Expr, Function, GroupTotals, Input,
+    JoinKind, Limits, Step, TextOp, Value, ValueType, WindowFunction,
 };
 use crate::names::{ColumnName, Id, quote_ident};
 use crate::source::{Source, SourceKind};
@@ -103,6 +103,9 @@ impl Compiler<'_> {
         let base = self.input(&p.input, depth)?;
         let mut prev = self.push(format!("SELECT * FROM {base}"));
         for (i, step) in p.steps.iter().enumerate() {
+            if p.off.contains(&i) {
+                continue;
+            }
             let body = self.step(step, &prev, depth).map_err(|e| match e {
                 PipelineError::Step { reason, .. } => PipelineError::Step {
                     pipeline: id.to_string(),
@@ -174,8 +177,22 @@ impl Compiler<'_> {
                     name.quoted()
                 )
             }
-            Step::Group { by, aggregates } => {
-                let mut cols: Vec<String> = by.iter().map(ColumnName::quoted).collect();
+            Step::Group {
+                by,
+                aggregates,
+                totals,
+            } => {
+                let label = |c: &ColumnName| {
+                    let q = c.quoted();
+                    format!(
+                        "CASE WHEN GROUPING({q}) = 1 THEN 'Total' ELSE CAST({q} AS VARCHAR) END AS {q}"
+                    )
+                };
+                let mut cols: Vec<String> = if *totals == GroupTotals::None {
+                    by.iter().map(ColumnName::quoted).collect()
+                } else {
+                    by.iter().map(label).collect()
+                };
                 for a in aggregates {
                     cols.push(format!(
                         "{} AS {}",
@@ -184,8 +201,28 @@ impl Compiler<'_> {
                     ));
                 }
                 let mut s = format!("SELECT {} FROM {prev}", cols.join(", "));
-                if !by.is_empty() {
-                    let _ = write!(s, " GROUP BY {}", list(by));
+                match (totals, by.is_empty()) {
+                    (_, true) => {}
+                    (GroupTotals::None, false) => {
+                        let _ = write!(s, " GROUP BY {}", list(by));
+                    }
+                    (GroupTotals::Grand, false) => {
+                        let _ = write!(s, " GROUP BY GROUPING SETS (({}), ())", list(by));
+                    }
+                    (GroupTotals::Subtotals, false) => {
+                        let _ = write!(s, " GROUP BY ROLLUP ({})", list(by));
+                    }
+                }
+                if *totals != GroupTotals::None && !by.is_empty() {
+                    // Each group's rows, then its subtotal; the grand total last.
+                    let keys: Vec<String> = by
+                        .iter()
+                        .map(|c| {
+                            let q = c.quoted();
+                            format!("GROUPING({q}), {q}")
+                        })
+                        .collect();
+                    let _ = write!(s, " ORDER BY {}", keys.join(", "));
                 }
                 s
             }
@@ -201,14 +238,24 @@ impl Compiler<'_> {
                     JoinKind::Left => "LEFT",
                     JoinKind::Right => "RIGHT",
                     JoinKind::Full => "FULL OUTER",
+                    JoinKind::Asof => "ASOF LEFT",
                 };
                 let mut sel = String::from("l.*");
                 for c in columns {
                     let _ = write!(sel, ", r.{} AS {}", c.column.quoted(), c.alias.quoted());
                 }
+                let last = on.len().saturating_sub(1);
                 let keys: Vec<String> = on
                     .iter()
-                    .map(|k| format!("l.{} = r.{}", k.left.quoted(), k.right.quoted()))
+                    .enumerate()
+                    .map(|(i, k)| {
+                        let op = if *how == JoinKind::Asof && i == last {
+                            ">="
+                        } else {
+                            "="
+                        };
+                        format!("l.{} {op} r.{}", k.left.quoted(), k.right.quoted())
+                    })
                     .collect();
                 format!(
                     "SELECT {sel} FROM {prev} AS l {kind} JOIN {right} AS r ON {}",
@@ -221,21 +268,28 @@ impl Compiler<'_> {
                 values,
                 function,
                 column,
+                measures,
             } => {
                 let mut cols: Vec<String> = rows.iter().map(ColumnName::quoted).collect();
-                for v in values {
-                    let p = self.param(&v.value)?;
-                    let inner = column
-                        .as_ref()
-                        .map_or_else(|| "1".to_owned(), ColumnName::quoted);
-                    let case =
-                        format!("CASE WHEN {} = {p} THEN {inner} END", pivot_column.quoted());
-                    let agg = if *function == Aggregate::Count {
-                        format!("count({case})")
-                    } else {
-                        agg_sql(*function, Some(case))
-                    };
-                    cols.push(format!("{agg} AS {}", v.alias.quoted()));
+                let first: Vec<&ColumnName> = values.iter().map(|v| &v.alias).collect();
+                let summaries = std::iter::once((*function, column.as_ref(), first)).chain(
+                    measures
+                        .iter()
+                        .map(|m| (m.function, m.column.as_ref(), m.names.iter().collect())),
+                );
+                for (function, column, names) in summaries {
+                    for (v, name) in values.iter().zip(names) {
+                        let p = self.param(&v.value)?;
+                        let inner = column.map_or_else(|| "1".to_owned(), ColumnName::quoted);
+                        let case =
+                            format!("CASE WHEN {} = {p} THEN {inner} END", pivot_column.quoted());
+                        let agg = if function == Aggregate::Count {
+                            format!("count({case})")
+                        } else {
+                            agg_sql(function, Some(case))
+                        };
+                        cols.push(format!("{agg} AS {}", name.quoted()));
+                    }
                 }
                 let mut s = format!("SELECT {} FROM {prev}", cols.join(", "));
                 if !rows.is_empty() {
@@ -258,6 +312,152 @@ impl Compiler<'_> {
                 format!("SELECT * FROM {prev} ORDER BY {}", keys.join(", "))
             }
             Step::Limit { count } => format!("SELECT * FROM {prev} LIMIT {count}"),
+            Step::Append { right } => {
+                let right = self.input(right, depth)?;
+                format!("SELECT * FROM {prev} UNION ALL BY NAME SELECT * FROM {right}")
+            }
+            Step::Unpivot {
+                columns,
+                name,
+                value,
+            } => {
+                let all = list(columns);
+                let mut parts = Vec::new();
+                for c in columns {
+                    let label = self.param(&Value::Text(c.as_str().to_owned()))?;
+                    let q = c.quoted();
+                    parts.push(format!(
+                        "SELECT * EXCLUDE ({all}), CAST({label} AS VARCHAR) AS {}, {q} AS {} \
+                         FROM {prev} WHERE {q} IS NOT NULL",
+                        name.quoted(),
+                        value.quoted()
+                    ));
+                }
+                parts.join(" UNION ALL ")
+            }
+            Step::ChangeType { columns, to } => {
+                let ty = match to {
+                    ValueType::Number => "DOUBLE",
+                    ValueType::Whole => "BIGINT",
+                    ValueType::Text => "VARCHAR",
+                    ValueType::Date => "DATE",
+                    ValueType::TrueFalse => "BOOLEAN",
+                };
+                let r: Vec<String> = columns
+                    .iter()
+                    .map(|c| {
+                        let q = c.quoted();
+                        format!("TRY_CAST({q} AS {ty}) AS {q}")
+                    })
+                    .collect();
+                format!("SELECT * REPLACE ({}) FROM {prev}", r.join(", "))
+            }
+            Step::FillDown { columns } => {
+                let r: Vec<String> = columns
+                    .iter()
+                    .map(|c| {
+                        let q = c.quoted();
+                        format!(
+                            "last_value({q} IGNORE NULLS) OVER (ORDER BY \"__dg_row\" \
+                             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS {q}"
+                        )
+                    })
+                    .collect();
+                format!(
+                    "SELECT * EXCLUDE (\"__dg_row\") REPLACE ({}) FROM \
+                     (SELECT *, row_number() OVER () AS \"__dg_row\" FROM {prev}) \
+                     ORDER BY \"__dg_row\"",
+                    r.join(", ")
+                )
+            }
+            Step::SplitColumn {
+                column,
+                separator,
+                into,
+            } => {
+                let sep = self.param(&Value::Text(separator.clone()))?;
+                let q = column.quoted();
+                let parts: Vec<String> = into
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| {
+                        format!(
+                            "nullif(split_part(CAST({q} AS VARCHAR), {sep}, {}), '') AS {}",
+                            i + 1,
+                            n.quoted()
+                        )
+                    })
+                    .collect();
+                format!("SELECT *, {} FROM {prev}", parts.join(", "))
+            }
+            Step::ReplaceValues {
+                columns,
+                find,
+                replace,
+            } => {
+                let new = self.param(replace)?;
+                let test = if matches!(find, Value::Null(())) {
+                    None
+                } else {
+                    Some(self.param(find)?)
+                };
+                let r: Vec<String> = columns
+                    .iter()
+                    .map(|c| {
+                        let q = c.quoted();
+                        let when = test
+                            .as_ref()
+                            .map_or_else(|| format!("{q} IS NULL"), |p| format!("{q} = {p}"));
+                        format!("CASE WHEN {when} THEN {new} ELSE {q} END AS {q}")
+                    })
+                    .collect();
+                format!("SELECT * REPLACE ({}) FROM {prev}", r.join(", "))
+            }
+            Step::Window {
+                name,
+                function,
+                column,
+                partition_by,
+                order_by,
+            } => {
+                let col = column
+                    .as_ref()
+                    .map_or_else(|| "NULL".to_owned(), ColumnName::quoted);
+                let mut over = String::new();
+                if !partition_by.is_empty() {
+                    let _ = write!(over, "PARTITION BY {}", list(partition_by));
+                }
+                let order: Vec<String> = order_by
+                    .iter()
+                    .map(|k| {
+                        format!(
+                            "{} {} NULLS LAST",
+                            k.column.quoted(),
+                            if k.descending { "DESC" } else { "ASC" }
+                        )
+                    })
+                    .collect();
+                let ordered = |over: &str, frame: &str| {
+                    let sp = if over.is_empty() { "" } else { " " };
+                    format!("{over}{sp}ORDER BY {}{frame}", order.join(", "))
+                };
+                let e = match function {
+                    WindowFunction::RunningTotal => format!(
+                        "sum({col}) OVER ({})",
+                        ordered(&over, " ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW")
+                    ),
+                    WindowFunction::Rank => format!("rank() OVER ({})", ordered(&over, "")),
+                    WindowFunction::RowNumber => {
+                        format!("row_number() OVER ({})", ordered(&over, ""))
+                    }
+                    WindowFunction::PercentOfTotal => {
+                        format!("{col} / NULLIF(sum({col}) OVER ({over}), 0)")
+                    }
+                    WindowFunction::Previous => format!("lag({col}) OVER ({})", ordered(&over, "")),
+                    WindowFunction::Next => format!("lead({col}) OVER ({})", ordered(&over, "")),
+                };
+                format!("SELECT *, {e} AS {} FROM {prev}", name.quoted())
+            }
         })
     }
 
@@ -299,6 +499,19 @@ impl Compiler<'_> {
                 "{f:?}: wrong number of arguments"
             )));
         }
+        if f == Function::ExtractPattern {
+            let pattern = match args.get(1) {
+                Some(Expr::Literal {
+                    value: v @ Value::Text(p),
+                }) if !p.is_empty() => v.clone(),
+                _ => return Err(PipelineError::Value("Extract needs a pattern".into())),
+            };
+            let x = self.expr(&args[0])?;
+            let p = self.param(&pattern)?;
+            return Ok(format!(
+                "nullif(regexp_extract(CAST({x} AS VARCHAR), {p}), '')"
+            ));
+        }
         if f == Function::Round {
             let digits = match args.get(1) {
                 Some(Expr::Literal {
@@ -335,7 +548,11 @@ impl Compiler<'_> {
             Function::ToNumber => format!("TRY_CAST({one} AS DOUBLE)"),
             Function::ToText => format!("CAST({one} AS VARCHAR)"),
             Function::ToDate => format!("TRY_CAST({one} AS DATE)"),
-            Function::Round => unreachable_round(),
+            Function::Quarter => format!("quarter(TRY_CAST({one} AS DATE))"),
+            Function::MonthEnd => format!("last_day(TRY_CAST({one} AS DATE))"),
+            Function::MonthName => format!("monthname(TRY_CAST({one} AS DATE))"),
+            Function::WeekdayName => format!("dayname(TRY_CAST({one} AS DATE))"),
+            Function::Round | Function::ExtractPattern => unreachable_round(),
         })
     }
 
@@ -385,6 +602,12 @@ impl Compiler<'_> {
             } => {
                 let e = self.expr(expr)?;
                 let p = self.param(&Value::Text(text.clone()))?;
+                if *op == TextOp::MatchesPattern {
+                    let flags = if *case_sensitive { "'c'" } else { "'i'" };
+                    return Ok(format!(
+                        "coalesce(regexp_matches(CAST({e} AS VARCHAR), {p}, {flags}), FALSE)"
+                    ));
+                }
                 let (hay, needle) = if *case_sensitive {
                     (format!("CAST({e} AS VARCHAR)"), p)
                 } else {
@@ -396,7 +619,7 @@ impl Compiler<'_> {
                 let f = match op {
                     TextOp::Contains => "contains",
                     TextOp::StartsWith => "starts_with",
-                    TextOp::EndsWith => "ends_with",
+                    TextOp::EndsWith | TextOp::MatchesPattern => "ends_with",
                 };
                 format!("{f}({hay}, {needle})")
             }
@@ -478,6 +701,9 @@ pub fn register_view_sql(source: &Source) -> Option<String> {
             "CREATE OR REPLACE VIEW {table} AS SELECT * FROM read_parquet({})",
             lit(path.as_str())
         )),
-        SourceKind::Excel { .. } | SourceKind::Clipboard | SourceKind::Snapshot { .. } => None,
+        SourceKind::Excel { .. }
+        | SourceKind::Clipboard
+        | SourceKind::CalcTable { .. }
+        | SourceKind::Snapshot { .. } => None,
     }
 }

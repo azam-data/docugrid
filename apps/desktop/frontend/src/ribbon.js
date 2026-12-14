@@ -383,6 +383,7 @@ const PANELS = {
             { label: 'Parquet', icon: '⇣', tip: 'Link a Parquet file', run: press('[data-add-source="parquet"]') },
             { label: 'Excel', icon: '⇣', tip: 'Link an Excel workbook', run: press('[data-add-source="excel"]') },
             { label: 'Paste', icon: '⎘', tip: 'Paste a table', run: press('btn-paste-data') },
+            { label: 'Calc table', icon: '▦', tip: 'Use a Calc table as a source', run: press('btn-add-calc-source') },
           ],
         },
         {
@@ -413,6 +414,8 @@ const PANELS = {
             { label: 'Sort', icon: '⇅', tip: 'Sort', run: addStep('sort') },
             { label: 'First rows', icon: '⤒', tip: 'Keep the first rows', run: addStep('limit') },
             { label: 'Unique', icon: '≠', tip: 'Remove duplicate rows', run: addStep('distinct') },
+            { label: 'Fill down', icon: '⤓', tip: 'Fill empty cells from the row above', run: addStep('fill_down') },
+            { label: 'Replace', icon: '⇄', tip: 'Replace values', run: addStep('replace_values') },
           ],
         },
         {
@@ -423,16 +426,55 @@ const PANELS = {
             { label: 'Remove', icon: '✕', tip: 'Remove columns', run: addStep('drop') },
             { label: 'Rename', icon: '✎', tip: 'Rename a column', run: addStep('rename') },
             { label: 'Calculated', icon: 'ƒ', tip: 'Add a calculated column', run: addStep('calculated_column') },
+            { label: 'Type', icon: '#', tip: 'Change type', run: addStep('change_type') },
+            { label: 'Split', icon: '⫶', tip: 'Split a column', run: addStep('split_column') },
           ],
         },
         {
           name: 'Summarise',
           pri: 1,
-          items: [{ label: 'Group', icon: 'Σ', tip: 'Group and summarise', run: addStep('group') }],
+          items: [
+            { label: 'Group', icon: 'Σ', tip: 'Group and summarise', run: addStep('group') },
+            { label: 'Running', icon: '∑', tip: 'Running total, rank, share of total', run: addStep('window') },
+            { label: 'Profile', icon: 'ⓘ', tip: 'Summarise columns', run: press('btn-data-summary') },
+          ],
         },
       ],
     },
-    viewTab(),
+    {
+      id: 'combine',
+      label: 'Combine',
+      key: 'C',
+      groups: [
+        {
+          name: 'Combine',
+          pri: 3,
+          items: [
+            { label: 'Merge', icon: '⋈', tip: 'Merge with another source (join)', run: addStep('join') },
+            { label: 'Append', icon: '⊕', tip: 'Append rows from another source', run: addStep('append') },
+          ],
+        },
+        {
+          name: 'Pivot',
+          pri: 2,
+          items: [
+            { label: 'Pivot table', icon: '▦', tip: 'Build a pivot table', run: press('btn-pivot-builder') },
+            { label: 'Pivot', icon: '⤨', tip: 'Turn values into columns', run: addStep('pivot') },
+            { label: 'Unpivot', icon: '⤧', tip: 'Turn columns into rows', run: addStep('unpivot') },
+          ],
+        },
+      ],
+    },
+    viewTab([
+      {
+        name: 'Panes',
+        pri: 2,
+        items: [
+          { label: 'Sources', icon: '◧', tip: 'Fold or show the Sources list', run: () => document.querySelector('#data-sources-panel .panel-fold').click() },
+          { label: 'Steps', icon: '◨', tip: 'Fold or show the Applied Steps list', run: () => document.querySelector('#data-steps-panel .panel-fold').click() },
+        ],
+      },
+    ]),
   ],
 
   publish: [

@@ -112,7 +112,7 @@ jobs:
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase4b2-windows-unsigned
+          name: docugrid-phase4b3-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
@@ -248,6 +248,11 @@ jobs:
       - name: Playwright
         working-directory: apps/desktop/frontend
         run: npx playwright test
+
+      - name: Show what the page looked like when a test failed
+        if: failure()
+        working-directory: apps/desktop/frontend
+        run: find test-results -name error-context.md -exec sh -c 'echo "== $1"; head -c 6000 "$1"' _ {} \;
 
       - name: Keep the report when something fails
         if: failure()
