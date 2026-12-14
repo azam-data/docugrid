@@ -1,0 +1,95 @@
+# DocuGrid roadmap: what is left before v1.0
+
+This file keeps the agreed plan for the work that is not built yet. Each part
+is one pull request, and each part starts only on the owner's go. Test notes
+for finished parts are in the `docs/phase-*.md` files.
+
+Last updated: 2026-12-14.
+
+## Order
+
+1. **Phase 4b, the rest** (4 parts)
+   - **4b-4c:** Charts panel (list, preview, inspector; New chart, New pivot
+     chart, Duplicate, Rename, Delete, Insert into document, Go to) and
+     New table from the document on a "Document tables" Calc sheet.
+   - **4b-5:** document outline (blocks in order, collapsible, move up and
+     down), 1 to 4 page columns per section, and the bigger colour picker:
+     base colours with tint and shade rows, greys, theme colours, recent
+     colours (kept in the file or app settings, not browser storage) and the
+     existing `#RRGGBB` box.
+   - **4b-6:** SQL engine on Data panel tables, with the data worker
+     lockdown (network and file access) moved here from Phase 6.
+   - **4b-7:** SQL editor.
+2. **Page view** (new phase, 3 parts)
+   - **PV-1:** the editor shows real page sheets at each section's page size
+     and margins, with the running header and footer, in the same fonts as
+     the PDF. Typing stays in today's editor; typing straight onto laid-out
+     pages (full WYSIWYG) is v2.
+   - **PV-2:** page breaks in the editor match the PDF layout.
+   - **PV-3:** fonts installed on the PC. The app lists installed font
+     families (names only reach the UI), checks the font's embedding
+     permission before putting it in a PDF, stores the font name in the
+     `.dgd` file (and the font itself only where its licence allows), and
+     falls back to Noto with a warning on a PC that lacks it. Bangla text in
+     a font without Bangla letters falls back to Noto Sans Bengali.
+3. **Phase 5, part 2** (about 2 parts): Sign-Back (S49 to S52), review
+   studio, tamper tests.
+4. **Phase 6** (about 6 parts)
+   - **6-1, 6-2:** hardening already planned: render time limit with
+     force-stop, the older Windows 10 Job Object fallback, the rest of the
+     sandbox work, installer and release checks.
+   - **6-3, 6-4: agent access** (must-have before release, see below).
+   - **6-5: beginner's guide** (must-have before release, see below).
+   - **6-6: template-writing guide** (must-have before release, see below).
+
+The guides come last so that their screenshots and steps match the finished
+app.
+
+## Must-haves before release (v1.0)
+
+### 1. Agents can use the whole app
+
+Every feature a person can use from the UI must also be usable by an AI
+agent.
+
+- **6-3, command layer:** a `dgd` command-line tool that drives the same
+  command set the UI uses (the IPC requests and the command-driven document
+  AST), with JSON in and JSON out, and a headless session that needs no
+  window. A parity test fails if a UI action has no matching command.
+- **6-4, local tool server:** the same commands offered to agents as tools
+  over standard input and output (for example an MCP server), with a
+  machine-readable schema for every command. No network port is opened.
+- **Security stays as it is for people:**
+  - the file trust gate and the Trust Banner apply to agents too; an agent
+    can never mark a file as trusted;
+  - opening a file someone else made needs the user's approval in the app;
+  - agents work only inside folders the user grants, with scoped
+    permissions (read only, edit, export);
+  - no raw SQL beyond the rules the SQL engine already enforces, no keys or
+    passphrases through the agent interface, and no plaintext written
+    anywhere new;
+  - every agent action is written to the file's change log.
+
+### 2. A guide for complete beginners (6-5)
+
+An extensive user guide for someone with no technical background: plain
+words, one task per page, screenshots of every step, and no assumed
+knowledge (what a sheet, a table, a data source or a chart source is).
+It covers every panel from first launch to a finished, exported PDF, plus
+common problems and what each warning means. It ships inside the app as an
+offline Help panel and as a PDF.
+
+### 3. A guide for writing templates (6-6)
+
+A guide precise enough that a person can hand it to an LLM, ask for a
+template (letterhead, letter, memo, report, and the like), and get a valid
+template back.
+
+- The full template format: page setup, master pages, headers and footers,
+  styles, placeholders and fields, logos and images, tables and charts.
+- A machine-readable schema for the format.
+- Worked examples, each complete: a letterhead, a formal letter, an
+  internal memo, a multi-section report with a cover page and contents.
+- A `dgd template validate` command that checks a template and explains
+  each error in plain words, so the LLM (or the person) can fix it.
+- A short "rules for the LLM" section to paste with the request.
