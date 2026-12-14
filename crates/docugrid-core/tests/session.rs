@@ -627,3 +627,170 @@ fn calc_tables_names_renames_and_undo() {
     let r = call(&mut s, &json!({"cmd":"calc_delete_sheet","sheet":"Data"}));
     assert_eq!(kind(&r), "error", "{r}");
 }
+
+#[test]
+fn calc_tables_feed_the_data_panel_without_loops() {
+    if worker_exe().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = session();
+    call(&mut s, &json!({"cmd":"calc_add_sheet","name":"Data"}));
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cells","sheet":"Data","top":1,"left":1,
+                "rows":[["Branch","Month","Amount"],["Dhaka","Jan","10"],["Dhaka","Feb","20"],
+                        ["Sylhet","Jan","5"]]}),
+    );
+    call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","sheet":"Data","name":"Sales",
+                "range":{"top":1,"left":1,"bottom":4,"right":3},"header":true}),
+    );
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_add_calc_source","table":"Sales"}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+    assert_eq!(r["sources"][0]["kind"], "calc");
+    let pipeline = r["pipelines"][0]["id"].as_str().unwrap().to_owned();
+
+    // Summarise columns.
+    let sm = call(&mut s, &json!({"cmd":"data_summary","pipeline":pipeline}));
+    assert_eq!(kind(&sm), "summary", "{sm}");
+    assert_eq!(sm["rows"], 3, "{sm}");
+    assert_eq!(sm["columns"][0]["name"], "Branch");
+    assert_eq!(sm["columns"][0]["distinct"], 2);
+    assert_eq!(sm["columns"][0]["lowest"], "Dhaka");
+    assert_eq!(sm["columns"][2]["empty"], 0);
+
+    // Find values for a pivot, and a pivot that uses them.
+    let v = call(
+        &mut s,
+        &json!({"cmd":"data_distinct","pipeline":pipeline,"column":"Month"}),
+    );
+    assert_eq!(v["values"], json!(["Feb", "Jan"]), "{v}");
+    let steps = json!([
+        {"op":"pivot","rows":["Branch"],"pivot_column":"Month","function":"sum","column":"Amount",
+         "values":[{"value":"Jan","as":"Jan"},{"value":"Feb","as":"Feb"}]},
+        {"op":"sort","by":[{"column":"Branch"}]}
+    ]);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_set_steps","pipeline":pipeline,"steps":steps,"off":[1]}),
+    );
+    assert_eq!(r["pipelines"][0]["off"], json!([1]), "{r}");
+    let rows = call(&mut s, &json!({"cmd":"data_preview","pipeline":pipeline}));
+    assert_eq!(rows["total"], 2, "{rows}");
+    let before = call(
+        &mut s,
+        &json!({"cmd":"data_preview","pipeline":pipeline,"upto":0}),
+    );
+    assert_eq!(before["total"], 3, "{before}");
+
+    let sent = call(
+        &mut s,
+        &json!({"cmd":"data_send_to_calc","pipeline":pipeline,"table":"SalesPivot"}),
+    );
+    assert_eq!(kind(&sent), "sent_to_calc", "{sent}");
+
+    // A table cannot be filled from steps that read it.
+    let loop_ = call(
+        &mut s,
+        &json!({"cmd":"data_send_to_calc","pipeline":pipeline,"table":"Sales"}),
+    );
+    assert_eq!(kind(&loop_), "error", "{loop_}");
+    assert!(
+        loop_["message"].as_str().unwrap().contains("itself"),
+        "{loop_}"
+    );
+
+    // Editing the Calc table reaches the data engine, and Refresh All
+    // refills the pivot.
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cell","sheet":"Data","row":4,"col":3,"input":"7"}),
+    );
+    let r = call(&mut s, &json!({"cmd":"refresh_all"}));
+    assert_ne!(kind(&r), "error", "{r}");
+    let ov = call(&mut s, &json!({"cmd":"calc_overview"}));
+    let pivot = ov["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "SalesPivot")
+        .unwrap()
+        .clone();
+    let cells = call(
+        &mut s,
+        &json!({"cmd":"calc_cells","sheet":pivot["sheet"],"top":1,"left":1,"rows":3,"cols":3}),
+    );
+    assert!(cells.to_string().contains("\"7\""), "{cells}");
+
+    // A join's match count.
+    call(
+        &mut s,
+        &json!({"cmd":"data_paste","name":"Heads","text":"Branch\tHead\nDhaka\tRahim\n"}),
+    );
+    let view = call(&mut s, &json!({"cmd":"data_state"}));
+    let heads = view["pipelines"].as_array().unwrap().last().unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let steps = json!([{"op":"join","right":{"pipeline":heads},"how":"left",
+        "on":[{"left":"Branch","right":"Branch"}],"columns":[{"column":"Head","as":"Head"}]}]);
+    call(
+        &mut s,
+        &json!({"cmd":"data_set_steps","pipeline":pipeline,"steps":steps}),
+    );
+    let j = call(
+        &mut s,
+        &json!({"cmd":"data_join_summary","pipeline":pipeline,"step":0}),
+    );
+    assert_eq!(j["left_rows"], 3, "{j}");
+    assert_eq!(j["matched_rows"], 2, "{j}");
+}
+
+#[test]
+fn calc_header_and_cell_formats_reach_the_report_data() {
+    let mut s = session();
+    call(&mut s, &json!({"cmd":"calc_add_sheet","name":"Data"}));
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cells","sheet":"Data","top":1,"left":1,
+                "rows":[["Item","Amount"],["Cash","10"]]}),
+    );
+    call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","sheet":"Data","name":"Sales",
+                "range":{"top":1,"left":1,"bottom":2,"right":2},"header":true}),
+    );
+    for change in [
+        json!({"type":"fill","value":"#FDE68A"}),
+        json!({"type":"bold","value":true}),
+    ] {
+        let r = call(
+            &mut s,
+            &json!({"cmd":"calc_format","sheet":"Data",
+                    "range":{"top":1,"left":1,"bottom":2,"right":2},"change":change}),
+        );
+        assert_eq!(kind(&r), "calc_changed", "{r}");
+    }
+    // The document's table view reads the looks with the cells.
+    let cells = call(
+        &mut s,
+        &json!({"cmd":"calc_cells","sheet":"Data","top":1,"left":1,"rows":2,"cols":2}),
+    );
+    assert_eq!(cells["cells"][0][0]["look"]["fill"], "#FDE68A", "{cells}");
+    assert_eq!(cells["cells"][1][1]["look"]["bold"], true, "{cells}");
+    // The live preview (and so the PDF) compiles with them.
+    let sec = first_section(&mut s);
+    insert(
+        &mut s,
+        &sec,
+        0,
+        json!({"id":"b000000000000000000000009","content":{"type":"table","table":"Sales"}}),
+    );
+    let preview = call(&mut s, &json!({"cmd":"preview","max_pages":1}));
+    assert_eq!(kind(&preview), "preview", "{preview}");
+}

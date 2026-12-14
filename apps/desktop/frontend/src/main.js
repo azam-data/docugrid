@@ -323,6 +323,10 @@ async function refreshPreview() {
   }
 }
 
+on('calc-changed', () => {
+  window.clearTimeout(previewTimer);
+  previewTimer = window.setTimeout(refreshPreview, 900);
+});
 on('document-changed', () => {
   window.clearTimeout(previewTimer);
   previewTimer = window.setTimeout(refreshPreview, 900);

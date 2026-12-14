@@ -207,13 +207,17 @@
                 <button class="btn-subtle" type="button" data-add-source="parquet">+ Parquet</button>
                 <button class="btn-subtle" type="button" data-add-source="excel">+ Excel</button>
                 <button id="btn-paste-data" class="btn-subtle" type="button">+ Paste</button>
+                <button id="btn-add-calc-source" class="btn-subtle" type="button">+ Calc table</button>
               </div>
               <div id="data-source-list" class="panel-section"></div>
             </aside>
             <div class="calc-main">
               <div class="data-toolbar">
                 <span id="duckdb-row-header" class="tabular"></span>
+                <button id="btn-show-all-steps" class="btn-subtle btn-xs hidden" type="button">Show all steps</button>
                 <span class="spacer"></span>
+                <button id="btn-data-summary" class="btn-subtle" type="button">Summarise columns</button>
+                <button id="btn-pivot-builder" class="btn-subtle" type="button">Pivot table</button>
                 <button id="btn-chart-from-data" class="btn-subtle" type="button">Chart this data</button>
                 <button id="btn-send-to-calc" class="btn-primary" type="button">Send to Calc Table →</button>
               </div>
@@ -234,6 +238,15 @@
                   <option value="sort">Sort</option>
                   <option value="limit">Keep the first rows</option>
                   <option value="distinct">Remove duplicate rows</option>
+                  <option value="fill_down">Fill down</option>
+                  <option value="replace_values">Replace values</option>
+                  <option value="change_type">Change type</option>
+                  <option value="split_column">Split a column</option>
+                  <option value="window">Running total, rank…</option>
+                  <option value="join">Merge with another source</option>
+                  <option value="append">Append another source</option>
+                  <option value="pivot">Pivot (values to columns)</option>
+                  <option value="unpivot">Unpivot (columns to rows)</option>
                 </select>
                 <div id="step-form" class="step-form hidden">
                   <div id="step-form-title" class="panel-label"></div>
@@ -494,6 +507,10 @@
         <button id="paste-ok" class="btn-primary" type="button">Add</button>
       </div>
     </div>
+  </div>
+
+  <div id="modal-data" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-data-title">
+    <div id="modal-data-card" class="modal-card"></div>
   </div>
 
   <div id="modal-calc" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-calc-title">

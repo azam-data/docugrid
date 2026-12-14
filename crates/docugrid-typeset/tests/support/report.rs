@@ -84,6 +84,14 @@ pub fn fixture() -> Fixture {
                     4
                 ],
             ],
+            // A filled header, as Calc's header formatting gives.
+            header_styles: vec![
+                CellStyle {
+                    fill: Some("#FCE7F3".into()),
+                    ..CellStyle::default()
+                };
+                4
+            ],
         },
     );
     let months = [
@@ -110,6 +118,7 @@ pub fn fixture() -> Fixture {
                 })
                 .collect(),
             styles: Vec::new(),
+            header_styles: Vec::new(),
         },
     );
     f

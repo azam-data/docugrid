@@ -537,3 +537,37 @@ fn preview_hides_layers_like_the_pdf_viewer() {
     assert!(!bare.pages[0].contains("<image"), "the logo is hidden");
     assert!(bare.pages[0].len() < full.pages[0].len() / 2);
 }
+
+#[test]
+fn calc_cell_formats_reach_the_markup() {
+    let (store, names) = assets();
+    let data = fixture();
+    let charts = charts();
+    let theme = Theme::default();
+    let document = report(1, &names);
+    let c = compile(Input {
+        document: &document,
+        theme: &theme,
+        data: &data,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Print,
+    })
+    .unwrap();
+    let m = &c.markup;
+    // Header fill, a bold filled first row, an italic centred second row.
+    assert!(
+        m.contains(r##"table.cell(fill: rgb("#FCE7F3"))[#"Item";]"##),
+        "{m}"
+    );
+    assert!(
+        m.contains(r##"table.cell(fill: rgb("#DDEBF7"))[#strong[#"Cash 1";]]"##),
+        "{m}"
+    );
+    assert!(
+        m.contains(r##"table.cell(align: center)[#emph[#"Loans 2";]]"##),
+        "{m}"
+    );
+    // Plain rows stay plain.
+    assert!(m.contains(r##"[#"Deposits 3";]"##), "{m}");
+}

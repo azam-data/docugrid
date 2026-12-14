@@ -9,6 +9,8 @@ const data = {
   pipeline: null, // selected pipeline id
   rows: null, // RowsView
   offset: 0,
+  upto: null, // steps shown in the preview; null for all
+  joinColumns: null, // the other side's columns while a Merge form is open
 };
 const LIMIT = 50;
 
@@ -19,6 +21,7 @@ async function loadData() {
   if (!data.pipeline || !r.pipelines.some((p) => p.id === data.pipeline)) {
     data.pipeline = r.pipelines.length ? r.pipelines[0].id : null;
     data.offset = 0;
+    data.upto = null;
   }
   renderSources();
   renderSteps();
@@ -46,6 +49,8 @@ function renderSources() {
         onclick: () => {
           data.pipeline = p.id;
           data.offset = 0;
+          data.upto = null;
+          show($('step-form'), false);
           renderSources();
           renderSteps();
           loadPreview();
@@ -77,14 +82,32 @@ function renderSources() {
 // ---------------------------------------------------------------- steps
 
 const col = (name) => ({ kind: 'column', name });
-function literal(text) {
-  const t = text.trim();
-  if (/^-?\d+$/.test(t)) return { kind: 'literal', value: Number(t) };
-  if (/^-?\d*\.\d+$/.test(t)) return { kind: 'literal', value: Number(t) };
-  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return { kind: 'literal', value: { date: t } };
-  if (t === 'true' || t === 'false') return { kind: 'literal', value: t === 'true' };
-  return { kind: 'literal', value: text };
+/** A typed value from what someone typed: number, date, true/false or text. */
+function value(text) {
+  const t = String(text).trim();
+  if (/^-?\d+$/.test(t)) return Number(t);
+  if (/^-?\d*\.\d+$/.test(t)) return Number(t);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return { date: t };
+  if (t === 'true' || t === 'false') return t === 'true';
+  return String(text);
 }
+const literal = (text) => ({ kind: 'literal', value: value(text) });
+const valueText = (v) => (v === null ? '' : v && typeof v === 'object' ? v.date : String(v));
+
+const FUNCTION_LABELS = {
+  year: 'Year',
+  month: 'Month number',
+  day: 'Day',
+  quarter: 'Quarter',
+  month_end: 'Month end',
+  month_name: 'Month name',
+  weekday_name: 'Weekday name',
+  upper: 'UPPER CASE',
+  lower: 'lower case',
+  trim: 'Trim spaces',
+  length: 'Length',
+  extract_pattern: 'Extract a pattern',
+};
 
 function exprText(e) {
   if (!e) return '';
@@ -98,23 +121,24 @@ function exprText(e) {
     case 'negate':
       return `−${exprText(e.expr)}`;
     case 'call':
-      return `${e.function}(…)`;
+      return `${FUNCTION_LABELS[e.function] || e.function}(${e.args.map(exprText).join(', ')})`;
     default:
       return e.kind;
   }
 }
 
 const CMP = { eq: '=', ne: '≠', lt: '<', le: '≤', gt: '>', ge: '≥' };
+const TEXT_OPS = { contains: 'contains', starts_with: 'starts with', ends_with: 'ends with', matches_pattern: 'matches pattern' };
 function condText(c) {
   switch (c.kind) {
     case 'compare':
       return `${exprText(c.left)} ${CMP[c.op]} ${exprText(c.right)}`;
     case 'text':
-      return `${exprText(c.expr)} ${c.op.replace('_', ' ')} "${c.text}"`;
+      return `${exprText(c.expr)} ${TEXT_OPS[c.op] || c.op} "${c.text}"`;
     case 'is_null':
       return `${exprText(c.expr)} is ${c.null ? '' : 'not '}empty`;
     case 'in':
-      return `${exprText(c.expr)} in list`;
+      return `${exprText(c.expr)} is ${c.values.slice(0, 4).map(valueText).join(', ')}${c.values.length > 4 ? '…' : ''}`;
     case 'all':
       return c.conditions ? c.conditions.map(condText).join(' and ') : 'all';
     case 'any':
@@ -124,6 +148,33 @@ function condText(c) {
     default:
       return c.kind;
   }
+}
+
+const JOIN_KINDS = {
+  inner: 'Only matching rows',
+  left: 'All rows here, matches from the other',
+  right: 'All rows from the other',
+  full: 'All rows from both',
+  asof: 'Nearest earlier match',
+};
+const TYPES = { number: 'Decimal number', whole: 'Whole number', text: 'Text', date: 'Date', true_false: 'True or false' };
+const WINDOWS = {
+  running_total: 'Running total',
+  rank: 'Rank',
+  row_number: 'Row number',
+  percent_of_total: 'Share of total',
+  previous: 'Previous row’s value',
+  next: 'Next row’s value',
+};
+const AGGREGATES = ['sum', 'average', 'count', 'count_distinct', 'min', 'max', 'median'];
+const TOTALS = { none: 'No totals', grand: 'Grand total row', subtotals: 'Subtotals and grand total' };
+
+function inputName(input) {
+  if (!input || !data.view) return 'another source';
+  const id = input.pipeline || input.source;
+  const p = data.view.pipelines.find((x) => x.id === id);
+  const s = data.view.sources.find((x) => x.id === (p ? p.input : id));
+  return s ? s.display_name : id;
 }
 
 function stepText(s) {
@@ -138,12 +189,28 @@ function stepText(s) {
       return ['Rename', s.renames.map((r) => `${r.from} → ${r.to}`).join(', ')];
     case 'calculated_column':
       return ['Add column', `${s.name} = ${exprText(s.expr)}`];
-    case 'group':
-      return ['Group', `by ${s.by.join(', ') || '(all)'}: ${s.aggregates.map((a) => `${a.name} = ${a.function}(${a.column || ''})`).join(', ')}`];
+    case 'group': {
+      const totals = s.totals && s.totals !== 'none' ? ` · ${TOTALS[s.totals]}` : '';
+      return ['Group', `by ${s.by.join(', ') || '(all)'}: ${s.aggregates.map((a) => `${a.name} = ${a.function}(${a.column || ''})`).join(', ')}${totals}`];
+    }
     case 'join':
-      return ['Merge', `${s.how} with another step list`];
+      return ['Merge', `${JOIN_KINDS[s.how] || s.how} · ${inputName(s.right)} on ${s.on.map((k) => (k.left === k.right ? k.left : `${k.left} = ${k.right}`)).join(', ')}`];
+    case 'append':
+      return ['Append', inputName(s.right)];
     case 'pivot':
-      return ['Pivot', ''];
+      return ['Pivot', `${s.pivot_column} → ${s.values.map((v) => v.as).join(', ')} (${s.function}${s.column ? ` of ${s.column}` : ''})`];
+    case 'unpivot':
+      return ['Unpivot', `${s.columns.join(', ')} → ${s.name}, ${s.value}`];
+    case 'change_type':
+      return ['Change type', `${s.columns.join(', ')} → ${TYPES[s.to] || s.to}`];
+    case 'fill_down':
+      return ['Fill down', s.columns.join(', ')];
+    case 'split_column':
+      return ['Split', `${s.column} at "${s.separator}" → ${s.into.join(', ')}`];
+    case 'replace_values':
+      return ['Replace', `${s.columns.join(', ')}: ${s.find === null ? '(empty)' : valueText(s.find)} → ${s.replace === null ? '(empty)' : valueText(s.replace)}`];
+    case 'window':
+      return [WINDOWS[s.function] || 'Calculation', `${s.name}${s.column ? ` from ${s.column}` : ''}${s.partition_by.length ? ` within ${s.partition_by.join(', ')}` : ''}`];
     case 'distinct':
       return ['Remove duplicates', ''];
     case 'sort':
@@ -159,6 +226,29 @@ function currentPipeline() {
   return data.view && data.view.pipelines.find((p) => p.id === data.pipeline);
 }
 
+/** Positions of switched-off steps after a list change. */
+function moveOff(off, map) {
+  return off.map(map).filter((j) => j !== null);
+}
+
+function stepButton(label, title, run, disabled = false) {
+  return h(
+    'button',
+    {
+      class: 'btn-subtle btn-xs',
+      type: 'button',
+      title,
+      'aria-label': title,
+      disabled,
+      onclick: (e) => {
+        e.stopPropagation();
+        run();
+      },
+    },
+    label,
+  );
+}
+
 function renderSteps() {
   const p = currentPipeline();
   const list = $('applied-steps-list');
@@ -167,141 +257,673 @@ function renderSteps() {
     return;
   }
   const s = sourceOf(p);
+  const off = p.off || [];
+  const n = p.steps.length;
+  const at = data.upto === null ? n : data.upto;
+  const source = h(
+    'div',
+    { class: `step-card${at === 0 && n ? ' at' : ''}`, role: 'button', tabindex: '0', title: 'Show the rows before any step', onclick: () => previewAt(0) },
+    h('span', { class: 'step-num' }, '0'),
+    h('div', { class: 'step-text' }, h('strong', null, 'Source'), h('div', { class: 'muted' }, s ? s.display_name : p.input)),
+  );
   fill(
     list,
-    h('div', { class: 'step-card' }, h('span', { class: 'step-num' }, '0'), h('div', null, h('strong', null, 'Source'), h('div', { class: 'muted' }, s ? s.display_name : p.input))),
+    source,
     p.steps.map((step, i) => {
       const [title, detail] = stepText(step);
-      return h(
+      const isOff = off.includes(i);
+      const detailEl = h('div', { class: 'muted' }, detail);
+      const card = h(
         'div',
-        { class: 'step-card', dataset: { step: i } },
+        {
+          class: `step-card${isOff ? ' off' : ''}${at === i + 1 && at !== n ? ' at' : ''}`,
+          dataset: { step: i },
+          role: 'button',
+          tabindex: '0',
+          title: 'Show the rows after this step',
+          onclick: () => previewAt(i + 1),
+        },
         h('span', { class: 'step-num' }, String(i + 1)),
-        h('div', { class: 'step-text' }, h('strong', null, title), detail ? h('div', { class: 'muted' }, detail) : null),
-        h('button', { class: 'btn-subtle btn-xs', type: 'button', title: 'Remove this step', onclick: () => setSteps(p.steps.filter((_, j) => j !== i)) }, '✕'),
+        h('div', { class: 'step-text' }, h('strong', null, title, isOff ? ' (off)' : ''), detail ? detailEl : null),
+        h(
+          'div',
+          { class: 'step-actions' },
+          stepButton('↑', 'Move up', () => moveStep(i, -1), i === 0),
+          stepButton('↓', 'Move down', () => moveStep(i, 1), i === n - 1),
+          stepButton(isOff ? '▶' : '⏸', isOff ? 'Switch on' : 'Switch off', () => toggleStep(i)),
+          STEP_FORMS[step.op] ? stepButton('✎', 'Edit this step', () => openStepForm(step.op, i)) : null,
+          stepButton('✕', 'Remove this step', () => removeStep(i)),
+        ),
       );
+      if (step.op === 'join' && !isOff) joinSummary(i, detailEl, detail);
+      return card;
     }),
   );
 }
 
-async function setSteps(steps) {
-  const r = await callInOrder('data_set_steps', { pipeline: data.pipeline, steps });
+/** "12 of 15 rows found a match", under a Merge step. */
+async function joinSummary(i, el, detail) {
+  const r = await call('data_join_summary', { pipeline: data.pipeline, step: i });
+  if (r.kind !== 'join_summary') return;
+  const missed = r.left_rows - r.matched_rows;
+  el.textContent = `${detail} · ${r.matched_rows.toLocaleString()} of ${r.left_rows.toLocaleString()} rows matched${missed > 0 ? `, ${missed.toLocaleString()} did not` : ''}`;
+}
+
+function previewAt(upto) {
+  const p = currentPipeline();
+  data.upto = !p || upto >= p.steps.length ? null : upto;
+  data.offset = 0;
+  renderSteps();
+  loadPreview();
+}
+
+async function setSteps(steps, off = currentPipeline()?.off || []) {
+  const r = await callInOrder('data_set_steps', { pipeline: data.pipeline, steps, off });
   if (r.kind === 'error') {
     toast(r.message, 'error');
     return false;
   }
   data.view = r;
   data.offset = 0;
+  data.upto = null;
+  renderSources();
   renderSteps();
   loadPreview();
   return true;
 }
 
-function columnSelect(id, multiple = false) {
-  const cols = data.rows ? data.rows.columns : [];
-  return h(
-    'select',
-    { id, multiple, class: multiple ? 'multi-select' : null, 'aria-label': 'Column' },
-    cols.map((c) => h('option', { value: c }, c)),
+function removeStep(i) {
+  const p = currentPipeline();
+  setSteps(
+    p.steps.filter((_, j) => j !== i),
+    moveOff(p.off || [], (j) => (j === i ? null : j > i ? j - 1 : j)),
   );
 }
+
+function moveStep(i, d) {
+  const p = currentPipeline();
+  const k = i + d;
+  if (k < 0 || k >= p.steps.length) return;
+  const steps = p.steps.slice();
+  [steps[i], steps[k]] = [steps[k], steps[i]];
+  setSteps(steps, moveOff(p.off || [], (j) => (j === i ? k : j === k ? i : j)));
+}
+
+function toggleStep(i) {
+  const p = currentPipeline();
+  const off = p.off || [];
+  setSteps(p.steps, off.includes(i) ? off.filter((j) => j !== i) : [...off, i]);
+}
+
+// ----- form parts
+
+function option(value, label, selected) {
+  return h('option', { value, selected: Boolean(selected) }, label);
+}
+
+function columnSelect(id, multiple = false, chosen = [], cols = data.rows ? data.rows.columns : [], label = 'Column') {
+  const pick = Array.isArray(chosen) ? chosen : [chosen];
+  return h(
+    'select',
+    { id, multiple, class: multiple ? 'multi-select' : null, 'aria-label': label },
+    cols.map((c) => option(c, c, pick.includes(c))),
+  );
+}
+
+function choice(id, entries, chosen, label) {
+  return h('select', { id, 'aria-label': label }, Object.entries(entries).map(([v, l]) => option(v, l, v === chosen)));
+}
+
+function textBox(id, placeholder, v = '', type = 'text') {
+  const el = h('input', { id, type, placeholder, 'aria-label': placeholder });
+  el.value = v;
+  return el;
+}
+
+function caption(text) {
+  return h('span', { class: 'panel-label' }, text);
+}
+
+const chosenCols = (id) => [...$(id).selectedOptions].map((o) => o.value);
+
+function otherPipelines() {
+  return data.view.pipelines.filter((p) => p.id !== data.pipeline);
+}
+
+function pipelineSelect(id, chosen) {
+  const others = otherPipelines();
+  return h(
+    'select',
+    { id, 'aria-label': 'Other source' },
+    others.length ? others.map((p) => option(p.id, inputName({ pipeline: p.id }), p.id === chosen)) : option('', 'Add another source first'),
+  );
+}
+
+/** Column names of another step list, for Merge. */
+async function columnsOf(pipeline) {
+  if (!pipeline) return [];
+  const r = await call('data_preview', { pipeline, offset: 0, limit: 1 });
+  return r.kind === 'rows' ? r.columns : [];
+}
+
+// ----- the forms
 
 const STEP_FORMS = {
   filter: {
     label: 'Filter rows',
-    fields: () => [
-      columnSelect('sf-col'),
-      h(
-        'select',
-        { id: 'sf-op', 'aria-label': 'Test' },
-        [...Object.entries(CMP), ['contains', 'contains'], ['starts_with', 'starts with'], ['ends_with', 'ends with'], ['empty', 'is empty'], ['not_empty', 'is not empty']].map(([v, l]) => h('option', { value: v }, l)),
-      ),
-      h('input', { id: 'sf-value', type: 'text', placeholder: 'Value' }),
-    ],
+    fields: (s) => {
+      const c = s && s.condition;
+      let column = '';
+      let op = 'eq';
+      let v = '';
+      if (c && c.kind === 'compare' && c.left.kind === 'column') [column, op, v] = [c.left.name, c.op, valueText(c.right.value ?? '')];
+      else if (c && c.kind === 'text' && c.expr.kind === 'column') [column, op, v] = [c.expr.name, c.op, c.text];
+      else if (c && c.kind === 'is_null' && c.expr.kind === 'column') [column, op] = [c.expr.name, c.null ? 'empty' : 'not_empty'];
+      return [
+        columnSelect('sf-col', false, column),
+        choice('sf-op', { ...CMP, ...TEXT_OPS, empty: 'is empty', not_empty: 'is not empty' }, op, 'Test'),
+        textBox('sf-value', 'Value, or a pattern such as ^BR-\\d+', v),
+      ];
+    },
     build: () => {
       const c = col($('sf-col').value);
       const op = $('sf-op').value;
       const v = $('sf-value').value;
       if (op === 'empty' || op === 'not_empty') return { op: 'filter', condition: { kind: 'is_null', expr: c, null: op === 'empty' } };
-      if (['contains', 'starts_with', 'ends_with'].includes(op)) return { op: 'filter', condition: { kind: 'text', expr: c, op, text: v, case_sensitive: false } };
+      if (TEXT_OPS[op]) return { op: 'filter', condition: { kind: 'text', expr: c, op, text: v, case_sensitive: false } };
       return { op: 'filter', condition: { kind: 'compare', left: c, op, right: literal(v) } };
     },
   },
   select: {
     label: 'Keep columns',
-    fields: () => [columnSelect('sf-cols', true)],
-    build: () => ({ op: 'select', columns: [...$('sf-cols').selectedOptions].map((o) => o.value) }),
+    fields: (s) => [columnSelect('sf-cols', true, s ? s.columns : [])],
+    build: () => ({ op: 'select', columns: chosenCols('sf-cols') }),
   },
   drop: {
     label: 'Remove columns',
-    fields: () => [columnSelect('sf-cols', true)],
-    build: () => ({ op: 'drop', columns: [...$('sf-cols').selectedOptions].map((o) => o.value) }),
+    fields: (s) => [columnSelect('sf-cols', true, s ? s.columns : [])],
+    build: () => ({ op: 'drop', columns: chosenCols('sf-cols') }),
   },
   rename: {
     label: 'Rename a column',
-    fields: () => [columnSelect('sf-col'), h('input', { id: 'sf-value', type: 'text', placeholder: 'New name' })],
+    fields: (s) => [columnSelect('sf-col', false, s ? s.renames[0].from : ''), textBox('sf-value', 'New name', s ? s.renames[0].to : '')],
     build: () => ({ op: 'rename', renames: [{ from: $('sf-col').value, to: $('sf-value').value.trim() }] }),
   },
   calculated_column: {
     label: 'Add a calculated column',
-    fields: () => [
-      h('input', { id: 'sf-name', type: 'text', placeholder: 'New column name' }),
-      columnSelect('sf-col'),
-      h('select', { id: 'sf-op', 'aria-label': 'Operation' }, [['add', '+'], ['sub', '−'], ['mul', '×'], ['div', '÷']].map(([v, l]) => h('option', { value: v }, l))),
-      h('input', { id: 'sf-value', type: 'text', placeholder: 'Number or [Column]' }),
-    ],
+    fields: (s) => {
+      const e = s && s.expr;
+      let column = '';
+      let how = 'add';
+      let v = '';
+      if (e && e.kind === 'binary' && e.left.kind === 'column') {
+        [column, how] = [e.left.name, e.op];
+        v = e.right.kind === 'column' ? `[${e.right.name}]` : valueText(e.right.value);
+      } else if (e && e.kind === 'call' && e.args[0] && e.args[0].kind === 'column') {
+        [column, how] = [e.args[0].name, e.function];
+        if (e.args[1]) v = valueText(e.args[1].value);
+      }
+      return [
+        textBox('sf-name', 'New column name', s ? s.name : ''),
+        columnSelect('sf-col', false, column),
+        choice('sf-op', { add: '+', sub: '−', mul: '×', div: '÷', ...FUNCTION_LABELS }, how, 'Calculation'),
+        textBox('sf-value', 'Number, [Column] or pattern', v),
+      ];
+    },
     build: () => {
+      const how = $('sf-op').value;
       const raw = $('sf-value').value.trim();
+      const name = $('sf-name').value.trim();
+      const c = col($('sf-col').value);
+      if (FUNCTION_LABELS[how]) {
+        const args = how === 'extract_pattern' ? [c, { kind: 'literal', value: raw }] : [c];
+        return { op: 'calculated_column', name, expr: { kind: 'call', function: how, args } };
+      }
       const m = /^\[(.+)\]$/.exec(raw);
-      return {
-        op: 'calculated_column',
-        name: $('sf-name').value.trim(),
-        expr: { kind: 'binary', op: $('sf-op').value, left: col($('sf-col').value), right: m ? col(m[1]) : literal(raw) },
-      };
+      return { op: 'calculated_column', name, expr: { kind: 'binary', op: how, left: c, right: m ? col(m[1]) : literal(raw) } };
     },
   },
   group: {
     label: 'Group and summarise',
-    fields: () => [
-      h('label', { class: 'panel-label' }, 'Group by'),
-      columnSelect('sf-cols', true),
-      h(
-        'select',
-        { id: 'sf-op', 'aria-label': 'Summary' },
-        ['sum', 'average', 'count', 'count_distinct', 'min', 'max', 'median'].map((f) => h('option', { value: f }, f.replace('_', ' '))),
-      ),
-      columnSelect('sf-col'),
-      h('input', { id: 'sf-name', type: 'text', placeholder: 'Result column name' }),
-    ],
-    build: () => {
+    fields: (s) => {
+      const a = s && s.aggregates[0];
+      return [
+        caption('Group by'),
+        columnSelect('sf-cols', true, s ? s.by : []),
+        caption('Summary'),
+        choice('sf-op', Object.fromEntries(AGGREGATES.map((f) => [f, f.replace('_', ' ')])), a ? a.function : 'sum', 'Summary'),
+        columnSelect('sf-col', false, a ? a.column || '' : ''),
+        textBox('sf-name', 'Result column name', a ? a.name : ''),
+        choice('sf-totals', TOTALS, s ? s.totals || 'none' : 'none', 'Totals'),
+      ];
+    },
+    build: (s) => {
       const fn = $('sf-op').value;
       const agg = { name: $('sf-name').value.trim() || `${fn}_${$('sf-col').value}`, function: fn };
       if (fn !== 'count') agg.column = $('sf-col').value;
-      return { op: 'group', by: [...$('sf-cols').selectedOptions].map((o) => o.value), aggregates: [agg] };
+      const step = { op: 'group', by: chosenCols('sf-cols'), aggregates: [agg, ...(s ? s.aggregates.slice(1) : [])] };
+      if ($('sf-totals').value !== 'none') step.totals = $('sf-totals').value;
+      return step;
     },
   },
   sort: {
     label: 'Sort',
-    fields: () => [columnSelect('sf-col'), h('label', { class: 'check-row' }, h('input', { id: 'sf-desc', type: 'checkbox' }), ' Largest first')],
+    fields: (s) => [
+      columnSelect('sf-col', false, s ? s.by[0].column : ''),
+      h('label', { class: 'check-row' }, h('input', { id: 'sf-desc', type: 'checkbox', checked: Boolean(s && s.by[0].descending) }), ' Largest first'),
+    ],
     build: () => ({ op: 'sort', by: [{ column: $('sf-col').value, descending: $('sf-desc').checked }] }),
   },
   limit: {
     label: 'Keep the first rows',
-    fields: () => [h('input', { id: 'sf-value', type: 'number', min: '1', value: '100' })],
+    fields: (s) => [textBox('sf-value', 'Rows', s ? String(s.count) : '100', 'number')],
     build: () => ({ op: 'limit', count: Math.max(1, Number($('sf-value').value) || 1) }),
   },
   distinct: { label: 'Remove duplicate rows', fields: () => [], build: () => ({ op: 'distinct' }) },
+  fill_down: {
+    label: 'Fill down empty cells',
+    fields: (s) => [caption('Each empty cell takes the value above it'), columnSelect('sf-cols', true, s ? s.columns : [])],
+    build: () => ({ op: 'fill_down', columns: chosenCols('sf-cols') }),
+  },
+  replace_values: {
+    label: 'Replace values',
+    fields: (s) => [
+      columnSelect('sf-cols', true, s ? s.columns : []),
+      textBox('sf-find', 'Find (leave empty for empty cells)', s ? valueText(s.find) : ''),
+      textBox('sf-replace', 'Replace with (empty for an empty cell)', s ? valueText(s.replace) : ''),
+    ],
+    build: () => {
+      const f = $('sf-find').value;
+      const r = $('sf-replace').value;
+      return { op: 'replace_values', columns: chosenCols('sf-cols'), find: f === '' ? null : value(f), replace: r === '' ? null : value(r) };
+    },
+  },
+  change_type: {
+    label: 'Change type',
+    fields: (s) => [columnSelect('sf-cols', true, s ? s.columns : []), choice('sf-type', TYPES, s ? s.to : 'number', 'New type')],
+    build: () => ({ op: 'change_type', columns: chosenCols('sf-cols'), to: $('sf-type').value }),
+  },
+  split_column: {
+    label: 'Split a column',
+    fields: (s) => [
+      columnSelect('sf-col', false, s ? s.column : ''),
+      textBox('sf-sep', 'Separator, such as , or -', s ? s.separator : ','),
+      textBox('sf-into', 'New column names, separated by commas', s ? s.into.join(', ') : ''),
+    ],
+    build: () => {
+      const c = $('sf-col').value;
+      const names = $('sf-into').value.split(',').map((x) => x.trim()).filter(Boolean);
+      return { op: 'split_column', column: c, separator: $('sf-sep').value, into: names.length ? names : [`${c}_1`, `${c}_2`] };
+    },
+  },
+  window: {
+    label: 'Running total, rank…',
+    fields: (s) => {
+      const o = s && s.order_by[0];
+      return [
+        choice('sf-fn', WINDOWS, s ? s.function : 'running_total', 'Calculation'),
+        textBox('sf-name', 'New column name', s ? s.name : ''),
+        caption('Of the column'),
+        columnSelect('sf-col', false, s ? s.column || '' : ''),
+        caption('In the order of'),
+        columnSelect('sf-order', false, o ? o.column : ''),
+        h('label', { class: 'check-row' }, h('input', { id: 'sf-desc', type: 'checkbox', checked: Boolean(o && o.descending) }), ' Largest first'),
+        caption('Start again for each (optional)'),
+        columnSelect('sf-cols', true, s ? s.partition_by : []),
+      ];
+    },
+    build: () => {
+      const fn = $('sf-fn').value;
+      const step = {
+        op: 'window',
+        name: $('sf-name').value.trim() || WINDOWS[fn],
+        function: fn,
+        partition_by: chosenCols('sf-cols'),
+        order_by: fn === 'percent_of_total' ? [] : [{ column: $('sf-order').value, descending: $('sf-desc').checked }],
+      };
+      if (fn !== 'rank' && fn !== 'row_number') step.column = $('sf-col').value;
+      return step;
+    },
+  },
+  join: {
+    label: 'Merge with another source',
+    wide: true,
+    fields: (s) => {
+      const right = s ? s.right.pipeline || s.right.source : otherPipelines()[0]?.id;
+      const keys = h('div', { id: 'sf-keys', class: 'step-form-fields' });
+      const bring = h('div', { id: 'sf-bring' });
+      const addKey = (l = '', r = '') => {
+        if (keys.children.length >= 8) return;
+        keys.append(
+          h(
+            'div',
+            { class: 'key-row' },
+            columnSelect('', false, l, undefined, 'Column here'),
+            h('span', null, '='),
+            columnSelect('', false, r, data.joinColumns || [], 'Column there'),
+          ),
+        );
+      };
+      const load = async (id, first) => {
+        data.joinColumns = await columnsOf(id);
+        const kept = first && s ? s.on : [...keys.children].map((row) => ({ left: row.children[0].value, right: '' }));
+        keys.replaceChildren();
+        for (const k of kept.length ? kept : [{ left: '', right: '' }]) {
+          addKey(k.left, k.right || (data.joinColumns.includes(k.left) ? k.left : ''));
+        }
+        const brought = first && s ? s.columns.map((c) => c.column) : [];
+        fill(bring, caption('Columns to bring in (leave none ticked for all)'), columnSelect('sf-bring-cols', true, brought, data.joinColumns, 'Columns to bring in'));
+      };
+      const rightSel = pipelineSelect('sf-right', right);
+      rightSel.addEventListener('change', () => load(rightSel.value, false));
+      load(right, true);
+      return [
+        caption('Merge with'),
+        rightSel,
+        choice('sf-how', JOIN_KINDS, s ? s.how : 'left', 'Which rows'),
+        caption('Match on (for nearest earlier, the last pair is the date or number)'),
+        keys,
+        h('button', { class: 'btn-subtle btn-xs', type: 'button', onclick: () => addKey() }, '+ Another match column'),
+        bring,
+      ];
+    },
+    build: () => {
+      const left = new Set(data.rows ? data.rows.columns : []);
+      const on = [...$('sf-keys').children]
+        .map((row) => ({ left: row.children[0].value, right: row.children[2].value }))
+        .filter((k) => k.left && k.right);
+      const keyRight = new Set(on.map((k) => k.right));
+      let picked = $('sf-bring-cols') ? chosenCols('sf-bring-cols') : [];
+      if (!picked.length) picked = (data.joinColumns || []).filter((c) => !keyRight.has(c));
+      const columns = picked.map((c) => ({ column: c, as: left.has(c) ? `${c}_2` : c }));
+      return { op: 'join', right: { pipeline: $('sf-right').value }, how: $('sf-how').value, on, columns };
+    },
+  },
+  append: {
+    label: 'Append another source',
+    fields: (s) => [caption('Rows from (columns match by name)'), pipelineSelect('sf-right', s ? s.right.pipeline || s.right.source : '')],
+    build: () => ({ op: 'append', right: { pipeline: $('sf-right').value } }),
+  },
+  pivot: {
+    label: 'Pivot (values to columns)',
+    wide: true,
+    fields: (s, at) => {
+      const list = h('div', { id: 'sf-values', class: 'value-list' });
+      const showValues = (values, ticked, more) => {
+        fill(
+          list,
+          values.map((v) =>
+            h('label', { class: 'check-row' }, h('input', { type: 'checkbox', checked: ticked(v), dataset: { value: JSON.stringify(v) } }), ' ', valueText(v)),
+          ),
+          more ? h('div', { class: 'muted' }, 'Only the first 50 values are listed.') : null,
+        );
+      };
+      if (s) showValues(s.values.map((v) => v.value), () => true, false);
+      const find = async () => {
+        const r = await call('data_distinct', { pipeline: data.pipeline, column: $('sf-pcol').value, upto: at });
+        if (r.kind !== 'values') {
+          toast(r.message || 'Could not list the values.', 'error');
+          return;
+        }
+        const had = new Set([...list.querySelectorAll('input:checked')].map((i) => i.dataset.value));
+        showValues(r.values, (v) => !had.size || had.has(JSON.stringify(v)), r.more);
+      };
+      return [
+        caption('Row labels'),
+        columnSelect('sf-cols', true, s ? s.rows : []),
+        caption('Column whose values become columns'),
+        columnSelect('sf-pcol', false, s ? s.pivot_column : ''),
+        h('button', { id: 'sf-find', class: 'btn-subtle btn-xs', type: 'button', onclick: find }, 'Find values'),
+        list,
+        caption('Fill each cell with'),
+        choice('sf-op', Object.fromEntries(AGGREGATES.filter((f) => f !== 'count_distinct').map((f) => [f, f])), s ? s.function : 'sum', 'Summary'),
+        columnSelect('sf-col', false, s ? s.column || '' : ''),
+      ];
+    },
+    build: () => {
+      const values = [...$('sf-values').querySelectorAll('input:checked')].map((i) => {
+        const v = JSON.parse(i.dataset.value);
+        return { value: v, as: valueText(v) };
+      });
+      const fn = $('sf-op').value;
+      const step = { op: 'pivot', rows: chosenCols('sf-cols'), pivot_column: $('sf-pcol').value, values, function: fn };
+      if (fn !== 'count') step.column = $('sf-col').value;
+      return step;
+    },
+  },
+  unpivot: {
+    label: 'Unpivot (columns to rows)',
+    fields: (s) => [
+      caption('Columns to turn into rows'),
+      columnSelect('sf-cols', true, s ? s.columns : []),
+      textBox('sf-name', 'Name column', s ? s.name : 'Attribute'),
+      textBox('sf-value', 'Value column', s ? s.value : 'Value'),
+    ],
+    build: () => ({ op: 'unpivot', columns: chosenCols('sf-cols'), name: $('sf-name').value.trim(), value: $('sf-value').value.trim() }),
+  },
 };
 
-function openStepForm(kind) {
+/** Opens a step form; with `index`, it edits that step in place. */
+async function openStepForm(kind, index) {
   const form = STEP_FORMS[kind];
-  if (!form || !currentPipeline()) return;
-  $('step-form-title').textContent = form.label;
-  fill($('step-form-fields'), form.fields());
+  const p = currentPipeline();
+  if (!form || !p) return;
+  if ((kind === 'join' || kind === 'append') && !otherPipelines().length) {
+    toast('Add another source first, then merge or append it here.');
+    return;
+  }
+  const editing = Number.isInteger(index) ? p.steps[index] : null;
+  // The form lists the columns as they are just before the step.
+  const at = editing ? index : p.steps.length;
+  const want = at >= p.steps.length ? null : at;
+  if (data.upto !== want) {
+    data.upto = want;
+    renderSteps();
+    await loadPreview();
+  }
+  $('step-form-title').textContent = editing ? `Edit: ${form.label}` : form.label;
+  fill($('step-form-fields'), form.fields(editing, want ?? undefined));
+  $('step-form').classList.toggle('wide', Boolean(form.wide));
+  $('step-form-add').textContent = editing ? 'Save step' : 'Add step';
   show($('step-form'), true);
   $('step-form-add').onclick = async () => {
-    const step = form.build();
-    if (await setSteps([...currentPipeline().steps, step])) show($('step-form'), false);
+    const step = form.build(editing);
+    const steps = p.steps.slice();
+    if (editing) steps[index] = step;
+    else steps.push(step);
+    if (await setSteps(steps, p.off || [])) show($('step-form'), false);
   };
+}
+
+// ---------------------------------------------------------------- dialogs
+
+/** The Data panel's own dialog. Returns a close function. */
+function dataDialog(title, body, actions = []) {
+  const modal = $('modal-data');
+  const close = () => {
+    show(modal, false);
+    modal.onkeydown = null;
+  };
+  fill(
+    $('modal-data-card'),
+    h('div', { class: 'modal-header' }, h('strong', { id: 'modal-data-title' }, title)),
+    h('div', { class: 'modal-body' }, body),
+    h(
+      'div',
+      { class: 'modal-footer' },
+      h('button', { class: 'btn-subtle', type: 'button', onclick: close }, actions.length ? 'Cancel' : 'Close'),
+      actions.map(([label, run]) => h('button', { class: 'btn-primary', type: 'button', onclick: () => run(close) }, label)),
+    ),
+  );
+  modal.onkeydown = (e) => {
+    if (e.key === 'Escape') close();
+  };
+  show(modal, true);
+  return close;
+}
+
+async function useCalcTable() {
+  const ov = await call('calc_overview');
+  const tables = ov.kind === 'calc_overview' ? ov.tables : [];
+  if (!tables.length) {
+    toast('Make a table in Calc first.');
+    return;
+  }
+  const pick = h('select', { id: 'dd-calc-table', 'aria-label': 'Calc table' }, tables.map((t) => option(t.name, `${t.name} (${t.rows} rows)`)));
+  dataDialog(
+    'Use a Calc table',
+    [h('p', null, 'The table’s rows become a source here. Edits in Calc show up here, and Calc tables filled from this source update with Refresh all.'), pick],
+    [
+      [
+        'Use table',
+        async (close) => {
+          const r = await callInOrder('data_add_calc_source', { table: pick.value });
+          if (r.kind === 'error') {
+            toast(r.message, 'error');
+            return;
+          }
+          close();
+          data.view = r;
+          data.pipeline = r.pipelines.length ? r.pipelines[r.pipelines.length - 1].id : null;
+          data.offset = 0;
+          data.upto = null;
+          renderSources();
+          renderSteps();
+          loadPreview();
+        },
+      ],
+    ],
+  );
+}
+
+async function summarise() {
+  const p = currentPipeline();
+  if (!p) return;
+  const r = await call('data_summary', { pipeline: p.id, upto: data.upto });
+  if (r.kind !== 'summary') {
+    toast(r.message || 'Could not summarise these rows.', 'error');
+    return;
+  }
+  const n = (x) => x.toLocaleString();
+  dataDialog(
+    `Summarise columns · ${n(r.rows)} rows`,
+    h(
+      'div',
+      { class: 'summary-scroll' },
+      h(
+        'table',
+        { class: 'excel-grid', id: 'dd-summary' },
+        h('thead', null, h('tr', null, ['Column', 'Type', 'Filled', 'Empty', 'Different values', 'Lowest', 'Highest'].map((t) => h('th', null, t)))),
+        h(
+          'tbody',
+          null,
+          r.columns.map((c) =>
+            h(
+              'tr',
+              null,
+              h('td', null, c.name),
+              h('td', { class: 'muted' }, c.type),
+              h('td', { class: 'num' }, n(c.filled)),
+              h('td', { class: 'num' }, n(c.empty)),
+              h('td', { class: 'num' }, n(c.distinct)),
+              h('td', null, c.lowest ?? ''),
+              h('td', null, c.highest ?? ''),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/**
+ * Pivot table builder: Filters, Rows, Columns and Values, written as
+ * ordinary steps (Filter, then Group or Pivot, then Sort) on this source.
+ */
+async function pivotBuilder() {
+  const p = currentPipeline();
+  if (!p) {
+    toast('Pick a source first.');
+    return;
+  }
+  // The builder adds to the end, so it lists the columns after every step.
+  if (data.upto !== null || !data.rows) {
+    data.upto = null;
+    renderSteps();
+    await loadPreview();
+  }
+  if (!data.rows) return;
+  const cols = data.rows.columns;
+  const none = (id, label) => h('select', { id, 'aria-label': label }, option('', '(none)'), cols.map((c) => option(c, c)));
+  const filterValues = h('div', { id: 'pb-filter-values', class: 'value-list' });
+  const filterCol = none('pb-filter', 'Filter column');
+  filterCol.addEventListener('change', async () => {
+    fill(filterValues);
+    if (!filterCol.value) return;
+    const r = await call('data_distinct', { pipeline: p.id, column: filterCol.value });
+    if (r.kind !== 'values') return;
+    fill(
+      filterValues,
+      r.values.map((v) => h('label', { class: 'check-row' }, h('input', { type: 'checkbox', checked: true, dataset: { value: JSON.stringify(v) } }), ' ', valueText(v))),
+      r.more ? h('div', { class: 'muted' }, 'Only the first 50 values are listed; the rest are left out.') : null,
+    );
+  });
+  const box = (title, ...children) => h('div', { class: 'pivot-box' }, h('div', { class: 'panel-label' }, title), children);
+  const body = h(
+    'div',
+    { class: 'pivot-builder' },
+    box('Filters', filterCol, filterValues),
+    box('Rows', columnSelect('pb-rows', true, [], cols, 'Row fields')),
+    box('Columns', none('pb-cols', 'Column field')),
+    box(
+      'Values',
+      choice('pb-fn', Object.fromEntries(AGGREGATES.filter((f) => f !== 'count_distinct').map((f) => [f, f])), 'sum', 'Summary'),
+      columnSelect('pb-val', false, cols.find((c) => /amount|total|value|balance/i.test(c)) || '', cols, 'Value field'),
+      choice('pb-totals', TOTALS, 'grand', 'Totals'),
+      h('div', { class: 'muted' }, 'Totals apply when there is no Columns field.'),
+    ),
+  );
+  dataDialog('Pivot table', body, [
+    [
+      'Add steps',
+      async (close) => {
+        const rows = chosenCols('pb-rows');
+        const fn = $('pb-fn').value;
+        const valueCol = $('pb-val').value;
+        const pivotCol = $('pb-cols').value;
+        const steps = [];
+        if (filterCol.value) {
+          const values = [...filterValues.querySelectorAll('input:checked')].map((i) => JSON.parse(i.dataset.value));
+          if (!values.length) {
+            toast('Tick at least one value to keep, or set Filters to (none).', 'error');
+            return;
+          }
+          steps.push({ op: 'filter', condition: { kind: 'in', expr: col(filterCol.value), values } });
+        }
+        if (pivotCol) {
+          const r = await call('data_distinct', { pipeline: p.id, column: pivotCol });
+          if (r.kind !== 'values') {
+            toast(r.message || 'Could not list the column values.', 'error');
+            return;
+          }
+          const step = { op: 'pivot', rows, pivot_column: pivotCol, values: r.values.map((v) => ({ value: v, as: valueText(v) })), function: fn };
+          if (fn !== 'count') step.column = valueCol;
+          steps.push(step);
+        } else {
+          const agg = { name: fn === 'count' ? 'Count' : `${fn[0].toUpperCase()}${fn.slice(1)} of ${valueCol}`, function: fn };
+          if (fn !== 'count') agg.column = valueCol;
+          const step = { op: 'group', by: rows, aggregates: [agg] };
+          if ($('pb-totals').value !== 'none' && rows.length) step.totals = $('pb-totals').value;
+          steps.push(step);
+        }
+        if (rows.length && (pivotCol || $('pb-totals').value === 'none')) steps.push({ op: 'sort', by: rows.map((c) => ({ column: c, descending: false })) });
+        if (await setSteps([...p.steps, ...steps], p.off || [])) {
+          close();
+          toast('Pivot table steps added. Send to Calc to keep it as a table that refreshes.');
+        }
+      },
+    ],
+  ]);
 }
 
 // ---------------------------------------------------------------- preview
@@ -321,7 +943,8 @@ async function loadPreview() {
     return;
   }
   $('duckdb-row-header').textContent = 'Loading…';
-  const r = await call('data_preview', { pipeline: p.id, offset: data.offset, limit: LIMIT });
+  show($('btn-show-all-steps'), data.upto !== null);
+  const r = await call('data_preview', { pipeline: p.id, offset: data.offset, limit: LIMIT, upto: data.upto });
   if (r.kind !== 'rows') {
     data.rows = null;
     $('duckdb-row-header').textContent = '';
@@ -329,7 +952,8 @@ async function loadPreview() {
     return;
   }
   data.rows = r;
-  $('duckdb-row-header').textContent = `${r.total.toLocaleString()} rows · showing ${r.total ? r.offset + 1 : 0}–${r.offset + r.rows.length}`;
+  const at = data.upto === null ? '' : data.upto === 0 ? ' · before any step' : ` · after step ${data.upto}`;
+  $('duckdb-row-header').textContent = `${r.total.toLocaleString()} rows · showing ${r.total ? r.offset + 1 : 0}–${r.offset + r.rows.length}${at}`;
   fill(
     grid,
     h(
@@ -443,4 +1067,8 @@ export function initData() {
     e.target.value = '';
   });
   $('step-form-cancel').addEventListener('click', () => show($('step-form'), false));
+  $('btn-add-calc-source').addEventListener('click', useCalcTable);
+  $('btn-data-summary').addEventListener('click', summarise);
+  $('btn-pivot-builder').addEventListener('click', pivotBuilder);
+  $('btn-show-all-steps').addEventListener('click', () => previewAt(Infinity));
 }

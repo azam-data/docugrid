@@ -103,3 +103,64 @@ test('renaming a table rewrites the report in the same step', async ({ page, app
   await expect(page.locator('#nav-shown-tables')).toContainText('Sales');
   expect(JSON.stringify((await coreDocument(app)).sections)).toContain('Sales[Amount]');
 });
+
+// Phase 4b-3: clicking cells into a formula, drag to select, the colour
+// picker, and Calc formats showing in the report's table view.
+test('point at cells in a formula, drag to select, fill colour in the report', async ({ page, app }) => {
+  await app.ipc({ cmd: 'calc_set_cells', sheet: 'Sheet1', top: 1, left: 1, rows: [['Item', 'Amount'], ['Cash', '10'], ['Loans', '20']] });
+  await app.ipc({ cmd: 'calc_create_table', sheet: 'Sheet1', name: 'Sales', range: { top: 1, left: 1, bottom: 3, right: 2 }, header: true });
+  await app.workspace('calc');
+  await expect(cell(page, 3, 2)).toHaveText('20');
+
+  // Put the table in the report first.
+  await cell(page, 2, 1).click();
+  await page.getByRole('button', { name: 'Insert this table in the report' }).click();
+  await expect(page.locator('#editor .embed-table')).toContainText('Cash');
+  await app.workspace('calc');
+
+  // =, click B2, +, click B3, Enter.
+  await cell(page, 5, 2).click();
+  await page.keyboard.type('=');
+  await cell(page, 2, 2).click();
+  await expect(page.locator('#calc-formula-display')).toHaveValue('=B2');
+  await page.keyboard.type('+');
+  await cell(page, 3, 2).click();
+  await expect(page.locator('#calc-formula-display')).toHaveValue('=B2+B3');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 5, 2)).toHaveText('30');
+
+  // Dragging over cells puts a range in the formula.
+  await cell(page, 6, 2).click();
+  await page.keyboard.type('=SUM(');
+  await cell(page, 2, 2).hover();
+  await page.mouse.down();
+  await cell(page, 3, 2).hover();
+  await page.mouse.up();
+  await expect(page.locator('#calc-formula-display')).toHaveValue('=SUM(B2:B3');
+  await page.keyboard.type(')');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 6, 2)).toHaveText('30');
+
+  // Dragging with no formula open selects a range.
+  await cell(page, 2, 1).hover();
+  await page.mouse.down();
+  await cell(page, 3, 2).hover();
+  await page.mouse.up();
+  await expect(page.locator('#calc-cell-ref')).toHaveValue('A2:B3');
+
+  // Fill colour comes from a picker, not a typed code.
+  await page.click('#rtab-calc-home');
+  await page.locator('#rpane-calc-home [data-label="Fill"]').click();
+  await page.getByRole('button', { name: 'Colour #FEF3C7' }).click();
+  await expect(page.locator('#modal-calc')).toBeHidden();
+  await expect(cell(page, 2, 1)).toHaveCSS('background-color', 'rgb(254, 243, 199)');
+  await cell(page, 3, 1).click();
+  await page.keyboard.press('Control+i');
+  await expect(cell(page, 3, 1)).toHaveCSS('font-style', 'italic');
+
+  // The report's table view shows the same formats.
+  await app.workspace('document');
+  const td = page.locator('#editor .embed-table td');
+  await expect(td.first()).toHaveCSS('background-color', 'rgb(254, 243, 199)');
+  await expect(page.locator('#editor .embed-table td', { hasText: 'Loans' })).toHaveCSS('font-style', 'italic');
+});

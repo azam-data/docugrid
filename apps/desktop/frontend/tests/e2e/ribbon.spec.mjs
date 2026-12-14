@@ -5,7 +5,7 @@ import { test, expect } from './fixtures.mjs';
 const PANELS = {
   document: ['home', 'insert', 'layout', 'review', 'view'],
   calc: ['home', 'formulas', 'view'],
-  data: ['home', 'transform', 'view'],
+  data: ['home', 'transform', 'combine', 'view'],
   publish: ['home'],
 };
 

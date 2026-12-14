@@ -97,6 +97,12 @@ pub enum SourceKind {
     },
     /// Data pasted from the clipboard; held in the document, not on disk.
     Clipboard,
+    /// A Calc table's calculated values, read from the workbook when the
+    /// data engine starts or the table changes.
+    CalcTable {
+        /// Calc table name.
+        table: String,
+    },
     /// An embedded Parquet snapshot (`snapshots/<name>.parquet`).
     Snapshot {
         /// Snapshot name inside the package.
@@ -133,6 +139,19 @@ impl Source {
                 path.check_extension(&["xlsx", "xlsm", "xlsb", "xls", "ods"])
             }
             SourceKind::Clipboard => Ok(()),
+            SourceKind::CalcTable { table } => {
+                let ok = !table.is_empty()
+                    && table.len() <= 64
+                    && table
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    && !table.as_bytes()[0].is_ascii_digit();
+                if ok {
+                    Ok(())
+                } else {
+                    Err(PipelineError::Value("invalid Calc table name".into()))
+                }
+            }
             SourceKind::Snapshot { name } => {
                 let ok = !name.is_empty()
                     && name.len() <= 64
@@ -155,7 +174,9 @@ impl Source {
             SourceKind::Csv { path, .. }
             | SourceKind::Parquet { path }
             | SourceKind::Excel { path, .. } => Some(path),
-            SourceKind::Clipboard | SourceKind::Snapshot { .. } => None,
+            SourceKind::Clipboard | SourceKind::CalcTable { .. } | SourceKind::Snapshot { .. } => {
+                None
+            }
         }
     }
 }

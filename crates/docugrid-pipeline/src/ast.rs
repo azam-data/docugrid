@@ -41,6 +41,9 @@ pub struct Pipeline {
     /// Steps, applied in order.
     #[serde(default)]
     pub steps: Vec<Step>,
+    /// Steps switched off (by position): kept, but skipped when it runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub off: Vec<usize>,
 }
 
 /// What a pipeline (or the right side of a join) reads from.
@@ -107,6 +110,8 @@ pub enum TextOp {
     StartsWith,
     /// Ends with the text.
     EndsWith,
+    /// Matches a pattern (RE2 regular expression, linear time).
+    MatchesPattern,
 }
 
 /// A row condition.
@@ -220,6 +225,17 @@ pub enum Function {
     ToText,
     /// Convert to a date; empty when it is not a date (1 argument).
     ToDate,
+    /// Quarter of a date, 1 to 4 (1 argument).
+    Quarter,
+    /// Last day of the date's month (1 argument).
+    MonthEnd,
+    /// English month name of a date (1 argument).
+    MonthName,
+    /// English weekday name of a date (1 argument).
+    WeekdayName,
+    /// The part of a text that matches a pattern; the second argument is a
+    /// text literal (RE2 regular expression). Empty when nothing matches.
+    ExtractPattern,
 }
 
 /// A scalar expression (calculated columns, conditions).
@@ -322,6 +338,58 @@ pub enum JoinKind {
     Right,
     /// All rows from both sides.
     Full,
+    /// All left rows, each with the nearest earlier right row: the last key
+    /// pair matches `left >= right` (DuckDB `ASOF LEFT JOIN`), the others
+    /// match exactly.
+    Asof,
+}
+
+/// Totals a Group step adds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupTotals {
+    /// No total rows.
+    #[default]
+    None,
+    /// One grand total row.
+    Grand,
+    /// A subtotal for each level and a grand total (`ROLLUP`).
+    Subtotals,
+}
+
+/// The type a Change type step converts to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ValueType {
+    /// Decimal number.
+    Number,
+    /// Whole number.
+    Whole,
+    /// Text.
+    Text,
+    /// Calendar date.
+    Date,
+    /// True or false.
+    TrueFalse,
+}
+
+/// Row-by-row calculations over neighbouring rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowFunction {
+    /// Sum of the column up to this row (needs a column and an order).
+    RunningTotal,
+    /// Rank, with ties sharing a rank and gaps after them (needs an order).
+    Rank,
+    /// Row number 1, 2, 3, ... (needs an order).
+    RowNumber,
+    /// The value as a share (0 to 1) of the column's total in the group
+    /// (needs a column).
+    PercentOfTotal,
+    /// The value in the row before (needs a column and an order).
+    Previous,
+    /// The value in the row after (needs a column and an order).
+    Next,
 }
 
 /// One join key pair.
@@ -414,6 +482,9 @@ pub enum Step {
         by: Vec<ColumnName>,
         /// Aggregates (at least one).
         aggregates: Vec<AggregateColumn>,
+        /// Grand total or subtotal rows.
+        #[serde(default, skip_serializing_if = "is_no_totals")]
+        totals: GroupTotals,
     },
     /// Join another source or pipeline.
     Join {
@@ -453,6 +524,73 @@ pub enum Step {
         /// Row count (1..=10,000,000).
         count: u64,
     },
+    /// Add the rows of another source or pipeline below, matching columns
+    /// by name (missing columns are empty).
+    Append {
+        /// What to add.
+        right: Input,
+    },
+    /// Turn columns into rows: one row per column, with its name and value.
+    Unpivot {
+        /// Columns to turn into rows (at least one).
+        columns: Vec<ColumnName>,
+        /// Output column that holds the old column name.
+        name: ColumnName,
+        /// Output column that holds the value.
+        value: ColumnName,
+    },
+    /// Convert columns to another type; values that do not convert become
+    /// empty.
+    ChangeType {
+        /// Columns.
+        columns: Vec<ColumnName>,
+        /// New type.
+        to: ValueType,
+    },
+    /// Fill empty cells with the value above.
+    FillDown {
+        /// Columns.
+        columns: Vec<ColumnName>,
+    },
+    /// Split a text column at a separator into new columns.
+    SplitColumn {
+        /// Column to split (kept).
+        column: ColumnName,
+        /// Separator text (1 to 16 characters, bound as a parameter).
+        separator: String,
+        /// New columns, one per piece (2 to 16).
+        into: Vec<ColumnName>,
+    },
+    /// Replace one value with another in some columns.
+    ReplaceValues {
+        /// Columns.
+        columns: Vec<ColumnName>,
+        /// Value to find (`null` finds empty cells).
+        find: Value,
+        /// New value.
+        replace: Value,
+    },
+    /// Add a column calculated over neighbouring rows.
+    Window {
+        /// New column name.
+        name: ColumnName,
+        /// Calculation.
+        function: WindowFunction,
+        /// Column it reads (not needed for Rank and Row number).
+        #[serde(default)]
+        column: Option<ColumnName>,
+        /// Calculate separately within each group of these columns.
+        #[serde(default)]
+        partition_by: Vec<ColumnName>,
+        /// Row order for running totals, ranks and previous/next values.
+        #[serde(default)]
+        order_by: Vec<SortKey>,
+    },
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_no_totals(t: &GroupTotals) -> bool {
+    *t == GroupTotals::None
 }
 
 /// Size limits applied to everything in `data_queries.json`.
@@ -587,7 +725,7 @@ impl Pipeline {
     /// The main input and every join's right side.
     pub fn inputs(&self) -> impl Iterator<Item = &Input> {
         std::iter::once(&self.input).chain(self.steps.iter().filter_map(|s| match s {
-            Step::Join { right, .. } => Some(right),
+            Step::Join { right, .. } | Step::Append { right } => Some(right),
             _ => None,
         }))
     }
@@ -599,6 +737,15 @@ impl Pipeline {
                 "pipeline {} has more than {} steps",
                 self.id, limits.max_steps
             )));
+        }
+        let mut seen_off = std::collections::BTreeSet::new();
+        for &i in &self.off {
+            if i >= self.steps.len() || !seen_off.insert(i) {
+                return Err(PipelineError::Value(format!(
+                    "pipeline {}: switched-off step {i} does not exist",
+                    self.id
+                )));
+            }
         }
         for (i, step) in self.steps.iter().enumerate() {
             let fail = |reason: &str| PipelineError::Step {
@@ -673,7 +820,7 @@ impl Step {
                 check_unique(renames.iter().map(|r| &r.to), "new names")
             }
             Step::CalculatedColumn { expr, .. } => expr.validate(limits),
-            Step::Group { by, aggregates } => {
+            Step::Group { by, aggregates, .. } => {
                 check_list(by, "group columns", 0, limits)?;
                 check_list(aggregates, "aggregates", 1, limits)?;
                 for a in aggregates {
@@ -718,6 +865,62 @@ impl Step {
             Step::Limit { count } => {
                 if *count == 0 || *count > MAX_LIMIT_ROWS {
                     return Err(step_err("row limit must be 1 to 10,000,000"));
+                }
+                Ok(())
+            }
+            Step::Append { .. } => Ok(()),
+            Step::Unpivot {
+                columns,
+                name,
+                value,
+            } => {
+                check_list(columns, "columns", 1, limits)?;
+                check_unique(columns, "columns")?;
+                check_unique([name, value], "new column names")
+            }
+            Step::ChangeType { columns, .. } | Step::FillDown { columns } => {
+                check_list(columns, "columns", 1, limits)?;
+                check_unique(columns, "columns")
+            }
+            Step::SplitColumn {
+                separator, into, ..
+            } => {
+                let n = separator.chars().count();
+                if n == 0 || n > 16 || separator.contains('\0') {
+                    return Err(step_err("the separator is 1 to 16 characters"));
+                }
+                if into.len() < 2 || into.len() > 16 {
+                    return Err(step_err("split into 2 to 16 columns"));
+                }
+                check_unique(into, "new column names")
+            }
+            Step::ReplaceValues {
+                columns,
+                find,
+                replace,
+            } => {
+                check_list(columns, "columns", 1, limits)?;
+                check_unique(columns, "columns")?;
+                find.validate(limits)?;
+                replace.validate(limits)
+            }
+            Step::Window {
+                function,
+                column,
+                partition_by,
+                order_by,
+                ..
+            } => {
+                check_list(partition_by, "group columns", 0, limits)?;
+                check_list(order_by, "order", 0, limits)?;
+                check_unique(order_by.iter().map(|k| &k.column), "order columns")?;
+                let needs_column =
+                    !matches!(function, WindowFunction::Rank | WindowFunction::RowNumber);
+                if needs_column && column.is_none() {
+                    return Err(step_err(format!("{function:?} needs a column")));
+                }
+                if *function != WindowFunction::PercentOfTotal && order_by.is_empty() {
+                    return Err(step_err(format!("{function:?} needs a row order")));
                 }
                 Ok(())
             }
@@ -869,6 +1072,16 @@ impl Expr {
                         }
                     }
                 }
+                if *function == Function::ExtractPattern {
+                    match args.get(1) {
+                        Some(Expr::Literal {
+                            value: Value::Text(p),
+                        }) if !p.is_empty() => {}
+                        _ => {
+                            return Err(step_err("Extract needs a pattern as its second argument"));
+                        }
+                    }
+                }
                 args.iter().try_for_each(|a| a.walk(b, depth + 1))
             }
             Expr::Case { when, otherwise } => {
@@ -888,7 +1101,7 @@ impl Function {
     #[must_use]
     pub fn arity(self) -> (usize, usize) {
         match self {
-            Function::Round => (2, 2),
+            Function::Round | Function::ExtractPattern => (2, 2),
             Function::Concat | Function::Coalesce => (1, 32),
             _ => (1, 1),
         }

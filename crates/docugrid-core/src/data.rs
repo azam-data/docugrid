@@ -52,6 +52,15 @@ impl ResolvedData {
             if styles.iter().flatten().all(CellStyle::is_plain) {
                 styles.clear();
             }
+            let mut header_styles: Vec<CellStyle> = (0..t.columns.len())
+                .map(|c| {
+                    let col = t.left_col + i32::try_from(c).unwrap_or(0);
+                    cell_style(&calc.look(&t.sheet, t.header_row, col))
+                })
+                .collect();
+            if header_styles.iter().all(CellStyle::is_plain) {
+                header_styles.clear();
+            }
             let columns = t
                 .columns
                 .iter()
@@ -71,6 +80,7 @@ impl ResolvedData {
                     columns,
                     rows,
                     styles,
+                    header_styles,
                 },
             );
         }
@@ -130,6 +140,7 @@ impl DocumentData for ResolvedData {
                 }],
                 rows: Vec::new(),
                 styles: Vec::new(),
+                header_styles: Vec::new(),
             }),
             None => None,
         }

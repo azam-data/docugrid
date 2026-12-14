@@ -19,7 +19,7 @@ use docugrid_ast::{
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
 
-use crate::data::{CellAlign, ColumnAlign, DocumentData, TableData};
+use crate::data::{CellAlign, CellStyle, ColumnAlign, DocumentData, TableData};
 use crate::fonts::{FAMILIES, MATH_FAMILY};
 use crate::layers::Layer;
 use crate::theme::{Generated, MasterPage, Orientation, Running, RunningPart, Theme};
@@ -810,6 +810,7 @@ impl Ctx<'_> {
             columns,
             rows,
             styles,
+            header_styles,
         } = data;
         let n = columns.len();
         if n == 0 {
@@ -851,51 +852,21 @@ impl Ctx<'_> {
         );
         let heads: Vec<String> = columns
             .iter()
-            .map(|c| format!("[{}]", text(&c.header)))
+            .enumerate()
+            .map(|(k, c)| styled_cell(text(&c.header), header_styles.get(k)))
             .collect();
         t.push_str(&heads.join(", "));
         t.push_str("), ");
         for (r, row) in rows.iter().enumerate() {
             for (k, col) in columns.iter().enumerate() {
                 let cell = row.get(k).map_or("", String::as_str);
-                let mut body = if col.align == ColumnAlign::End {
+                let body = if col.align == ColumnAlign::End {
                     format!("#text(number-width: \"tabular\")[{}]", text(cell))
                 } else {
                     text(cell)
                 };
-                let style = styles.get(r).and_then(|s| s.get(k));
-                match style {
-                    Some(st) if !st.is_plain() => {
-                        if st.bold {
-                            body = format!("#strong[{body}]");
-                        }
-                        if st.italic {
-                            body = format!("#emph[{body}]");
-                        }
-                        let mut args = Vec::new();
-                        if let Some(fill) = st.fill.as_deref().filter(|f| is_hex_colour(f)) {
-                            args.push(format!("fill: {}", rgb(fill)));
-                        }
-                        if let Some(a) = st.align {
-                            args.push(format!(
-                                "align: {}",
-                                match a {
-                                    CellAlign::Left => "start",
-                                    CellAlign::Center => "center",
-                                    CellAlign::Right => "end",
-                                }
-                            ));
-                        }
-                        if args.is_empty() {
-                            let _ = write!(t, "[{body}], ");
-                        } else {
-                            let _ = write!(t, "table.cell({})[{body}], ", args.join(", "));
-                        }
-                    }
-                    _ => {
-                        let _ = write!(t, "[{body}], ");
-                    }
-                }
+                let cell = styled_cell(body, styles.get(r).and_then(|s| s.get(k)));
+                let _ = write!(t, "{cell}, ");
             }
         }
         t.push(')');
@@ -1062,6 +1033,39 @@ fn roxml_width(svg: &str) -> Option<f64> {
     let i = tag.find(" width=\"")?;
     let rest = &tag[i + 8..];
     rest[..rest.find('"')?].trim_end_matches("px").parse().ok()
+}
+
+/// One table cell, with the look set in Calc (bold, italic, fill, alignment).
+fn styled_cell(body: String, style: Option<&CellStyle>) -> String {
+    let Some(st) = style.filter(|s| !s.is_plain()) else {
+        return format!("[{body}]");
+    };
+    let mut body = body;
+    if st.bold {
+        body = format!("#strong[{body}]");
+    }
+    if st.italic {
+        body = format!("#emph[{body}]");
+    }
+    let mut args = Vec::new();
+    if let Some(fill) = st.fill.as_deref().filter(|f| is_hex_colour(f)) {
+        args.push(format!("fill: {}", rgb(fill)));
+    }
+    if let Some(a) = st.align {
+        args.push(format!(
+            "align: {}",
+            match a {
+                CellAlign::Left => "start",
+                CellAlign::Center => "center",
+                CellAlign::Right => "end",
+            }
+        ));
+    }
+    if args.is_empty() {
+        format!("[{body}]")
+    } else {
+        format!("table.cell({})[{body}]", args.join(", "))
+    }
 }
 
 /// Rough check whether a table is wider than the portrait text area: each
