@@ -1,0 +1,149 @@
+//! The Word copy of the multilingual test report: a valid package whose
+//! parts parse, with the report's text, tables, charts, pictures,
+//! equations, footnotes and page setup in it.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+#[path = "../../docugrid-typeset/tests/support/report.rs"]
+mod report;
+
+use std::collections::BTreeMap;
+use std::io::{Cursor, Read};
+
+use docugrid_docx::{DocxError, export};
+use docugrid_typeset::{ExportPreset, Input, NoData, Theme};
+use report::{assets, charts, fixture, report};
+
+fn unzip(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).expect("a ZIP");
+    let mut out = BTreeMap::new();
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).unwrap();
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).unwrap();
+        out.insert(f.name().unwrap().into_owned(), buf);
+    }
+    out
+}
+
+#[test]
+fn report_becomes_a_word_file() {
+    let (store, names) = assets();
+    let data = fixture();
+    let charts = charts();
+    let theme = Theme::default();
+    let document = report(2, &names);
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &data,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+    })
+    .expect("exports");
+    if let Ok(dir) = std::env::var("DOCUGRID_DOCX_OUT") {
+        std::fs::write(std::path::Path::new(&dir).join("report.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    for part in [
+        "[Content_Types].xml",
+        "_rels/.rels",
+        "word/document.xml",
+        "word/_rels/document.xml.rels",
+        "word/styles.xml",
+        "word/numbering.xml",
+        "word/footnotes.xml",
+        "word/settings.xml",
+        "docProps/core.xml",
+    ] {
+        assert!(files.contains_key(part), "missing {part}");
+    }
+    // Every XML part is well-formed.
+    for (name, bytes) in &files {
+        if name.ends_with(".xml") || name.ends_with(".rels") {
+            let text = std::str::from_utf8(bytes).unwrap();
+            roxmltree::Document::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+    }
+    let doc = std::str::from_utf8(&files["word/document.xml"]).unwrap();
+    for needle in [
+        "Balance sheet summary",
+        "ব্যাংকের তারল্য অবস্থান",
+        "السيولة",
+        "148.2%",
+        "<w:pStyle w:val=\"Heading1\"/>",
+        "<w:tblHeader/>",
+        "<m:oMath>",
+        "<m:f>",
+        "<w:footnoteReference",
+        "asvg:svgBlip",
+        "SEQ Table",
+        "TOC \\o",
+        "<w:pgSz",
+        "w:orient=\"landscape\"",
+        "<w:hyperlink w:anchor=\"dg",
+        "<w:bidi/>",
+    ] {
+        assert!(doc.contains(needle), "document.xml lacks {needle}");
+    }
+    // Every picture the document points at is in the package.
+    let rels = std::str::from_utf8(&files["word/_rels/document.xml.rels"]).unwrap();
+    let rels = roxmltree::Document::parse(rels).unwrap();
+    let mut images = 0;
+    for r in rels
+        .descendants()
+        .filter(|n| n.has_tag_name("Relationship"))
+    {
+        let target = r.attribute("Target").unwrap();
+        if r.attribute("TargetMode") == Some("External") {
+            assert!(target.starts_with("https://") || target.starts_with("mailto:"));
+            continue;
+        }
+        assert!(files.contains_key(&format!("word/{target}")), "{target}");
+        if target.starts_with("media/") {
+            images += 1;
+        }
+        let id = r.attribute("Id").unwrap();
+        if ["rId1", "rId2", "rId3", "rId4"].contains(&id) {
+            continue; // styles, numbering, footnotes, settings
+        }
+        assert!(doc.contains(&format!("\"{id}\"")), "{id} is never used");
+    }
+    assert!(images >= 4, "{images} media files");
+    let footnotes = std::str::from_utf8(&files["word/footnotes.xml"]).unwrap();
+    assert!(footnotes.contains("Bangladesh Bank guidelines"));
+    // The test report has a watermark-free theme and only equations the
+    // converter knows, so nothing should need a look except the lists.
+    for w in &out.warnings {
+        assert!(w.contains("Update Field"), "unexpected warning: {w}");
+    }
+}
+
+#[test]
+fn broken_references_stop_the_export() {
+    let (store, names) = assets();
+    let charts = charts();
+    let theme = Theme::default();
+    let document = report(1, &names);
+    let err = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+    })
+    .unwrap_err();
+    let DocxError::Broken(list) = err else {
+        panic!("{err}");
+    };
+    assert!(list.iter().any(|p| p.starts_with("data pill")), "{list:?}");
+}
+
+#[test]
+fn text_is_escaped() {
+    assert_eq!(
+        docugrid_docx::esc("a<b & \"c\"\u{1}"),
+        "a&lt;b &amp; &quot;c&quot;"
+    );
+}

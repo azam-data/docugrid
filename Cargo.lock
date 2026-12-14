@@ -1407,6 +1407,7 @@ dependencies = [
  "docugrid-ast",
  "docugrid-calc",
  "docugrid-charts",
+ "docugrid-docx",
  "docugrid-media",
  "docugrid-pipeline",
  "docugrid-typeset",
@@ -1428,6 +1429,21 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+]
+
+[[package]]
+name = "docugrid-docx"
+version = "0.0.1"
+dependencies = [
+ "docugrid-ast",
+ "docugrid-charts",
+ "docugrid-media",
+ "docugrid-typeset",
+ "image",
+ "roxmltree",
+ "serde_json",
+ "thiserror 2.0.21",
+ "zip",
 ]
 
 [[package]]
@@ -1495,6 +1511,7 @@ dependencies = [
  "lopdf",
  "mitex",
  "mitex-spec-gen",
+ "resvg",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

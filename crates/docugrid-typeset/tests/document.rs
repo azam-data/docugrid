@@ -11,9 +11,9 @@ use docugrid_charts::ChartSet;
 use docugrid_media::AssetStore;
 use docugrid_typeset::world::{Cancel, SandboxWorld, is_served_path};
 use docugrid_typeset::{
-    CompileError, Conformance, DocumentOptions, ExportPreset, Input, NoData, PdfDate,
-    RenderOptions, Theme, TypesetError, compile, extract_tagged_text, render_document,
-    render_preview,
+    CompileError, Conformance, DocumentOptions, ExportPreset, Input, Layer, LayerOptions, NoData,
+    PdfDate, RenderOptions, Theme, TypesetError, compile, extract_tagged_text, read_layers,
+    render_document, render_preview, render_preview_layers,
 };
 use serde_json::json;
 use support::report::{assets, charts, fixture, report};
@@ -34,6 +34,7 @@ fn options(timeout: Duration) -> DocumentOptions {
             },
         },
         timeout,
+        layers: LayerOptions::default(),
     }
 }
 
@@ -411,4 +412,128 @@ fn split_preview_renders_self_contained_svg_pages() {
         let allowed_ns = svg.replace("http://www.w3.org/", "");
         assert!(!allowed_ns.contains(banned), "preview SVG holds {banned}");
     }
+}
+
+/// Phase 5: the export splits the page content into PDF layers.
+#[test]
+fn export_puts_content_on_pdf_layers() {
+    let (store, names) = assets();
+    let data = fixture();
+    let charts = charts();
+    let theme = Theme::default();
+    let document = report(1, &names);
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &data,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+    };
+    let mut opts = options(Duration::from_secs(300));
+    opts.layers.hidden.insert(Layer::MasterChrome);
+    let out = render_document(input, &opts).expect("export");
+    assert!(
+        !out.warnings
+            .iter()
+            .any(|w| w.contains("layer") || w.contains("told apart")),
+        "{:?}",
+        out.warnings
+    );
+    assert_eq!(out.layers.len(), 5, "{:?}", out.layers);
+    let summary = read_layers(&out.pdf).expect("read layers");
+    assert_eq!(
+        summary.names,
+        [
+            "Text",
+            "Tables",
+            "Charts",
+            "Images",
+            "Master Pages (headers, footers, watermark)"
+        ]
+    );
+    assert_eq!(summary.off, ["Master Pages (headers, footers, watermark)"]);
+    assert_eq!(summary.unlayered, 0, "every tagged piece is on a layer");
+    let roles = |l: Layer| summary.tagged.get(&l).cloned().unwrap_or_default();
+    let text = roles(Layer::Text);
+    let tables = roles(Layer::Tables);
+    assert!(
+        text.contains_key("P") && text.contains_key("H1"),
+        "{text:?}"
+    );
+    assert!(
+        tables.contains_key("TD") && tables.contains_key("TH"),
+        "{tables:?}"
+    );
+    for role in ["TD", "TH", "Figure"] {
+        assert!(
+            !text.contains_key(role),
+            "{role} on the Text layer: {text:?}"
+        );
+    }
+    assert!(roles(Layer::Charts).contains_key("Figure"));
+    assert!(roles(Layer::Images).contains_key("Figure"));
+    assert!(!tables.contains_key("Figure"));
+    assert!(
+        summary
+            .artifacts
+            .get(&Layer::MasterChrome)
+            .copied()
+            .unwrap_or(0)
+            > 0
+    );
+    // Still PDF/A-2a + PDF/UA-1 tagged text after the layer pass.
+    let blocks = extract_tagged_text(&out.pdf).expect("read back");
+    assert!(blocks.iter().any(|b| b.text.contains("প্রতিবেদন")));
+}
+
+#[test]
+fn layers_can_be_left_out() {
+    let document = body(json!([
+        {"id": "p1", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Plain"}]}}
+    ]));
+    let theme = Theme::default();
+    let charts = ChartSet::default();
+    let store = AssetStore::new();
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+    };
+    let mut opts = options(Duration::from_secs(120));
+    opts.layers.enabled = false;
+    let out = render_document(input, &opts).expect("export");
+    let summary = read_layers(&out.pdf).expect("read");
+    assert!(summary.names.is_empty());
+    assert!(out.layers.is_empty());
+}
+
+#[test]
+fn preview_hides_layers_like_the_pdf_viewer() {
+    let (store, names) = assets();
+    let data = fixture();
+    let charts = charts();
+    let theme = Theme::default();
+    let document = report(1, &names);
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &data,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+    };
+    let full = render_preview(input, Duration::from_secs(300), 1).expect("preview");
+    assert!(full.pages[0].contains("<image"), "the cover logo is drawn");
+    let hidden = Layer::ALL.into_iter().collect();
+    let bare = render_preview_layers(input, Duration::from_secs(300), 1, &hidden).expect("preview");
+    assert_eq!(
+        bare.page_count, full.page_count,
+        "hidden content keeps its space"
+    );
+    assert!(!bare.pages[0].contains("<image"), "the logo is hidden");
+    assert!(bare.pages[0].len() < full.pages[0].len() / 2);
 }

@@ -10,11 +10,16 @@
 
 use crate::TypesetError;
 
-/// Rewrites `pdf` with object streams and a cross-reference stream.
-pub fn compact(pdf: &[u8]) -> Result<Vec<u8>, TypesetError> {
+/// Rewrites `pdf` with object streams and a cross-reference stream, after
+/// `edit` has changed the loaded document (the layer pass).
+pub fn compact(
+    pdf: &[u8],
+    edit: impl FnOnce(&mut lopdf::Document) -> Result<(), TypesetError>,
+) -> Result<Vec<u8>, TypesetError> {
     let fail =
         |e: &dyn std::fmt::Display| TypesetError::Export(vec![format!("could not pack PDF: {e}")]);
     let mut document = lopdf::Document::load_mem(pdf).map_err(|e| fail(&e))?;
+    edit(&mut document)?;
     let options = lopdf::SaveOptions::builder()
         .use_object_streams(true)
         .use_xref_streams(true)

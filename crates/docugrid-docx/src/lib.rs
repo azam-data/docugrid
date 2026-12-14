@@ -1,0 +1,1275 @@
+//! An editable Word (`.docx`) copy of a DocuGrid report (blueprint S47–S48).
+//!
+//! The PDF stays the record; the Word copy is for people who need to edit
+//! or reuse the text. It is written as plain Office Open XML from the same
+//! document, theme and data the PDF uses:
+//!
+//! * prose with bold, italic, underline, strike, colour, highlight, size
+//!   and links; headings as Word's Heading 1–3 (so the navigation pane and
+//!   a table of contents work); bulleted and numbered lists, nested;
+//! * calculation tables as Word tables with a repeating header row;
+//! * charts as SVG pictures with a PNG fallback for older Word versions;
+//! * pictures (crop applied);
+//! * equations as Office Math, so they stay editable;
+//! * footnotes, cross-references (as links to bookmarks), captions with
+//!   Word's own `SEQ` numbering, and contents lists as Word fields;
+//! * one Word section per DocuGrid section, with paper size, orientation,
+//!   margins, columns, headers, footers and page numbers.
+//!
+//! What does not carry over is reported as warnings (for example the
+//! diagonal watermark, or LaTeX the equation converter does not know).
+//! Nothing here reads or writes files: the caller gets bytes.
+
+mod omml;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::io::{Cursor, Write as _};
+
+use docugrid_ast::{
+    Align, Block, BlockContent, BlockId, ChartWidth, Direction, Inline, Lang, ListItem, Marks,
+    ParagraphStyle, Section, TableLayout,
+};
+use docugrid_media::Format;
+use docugrid_typeset::compile::Input;
+use docugrid_typeset::compile::needs_landscape;
+use docugrid_typeset::theme::{MasterPage, Numbering, Orientation, Running, RunningPart};
+use docugrid_typeset::{ColumnAlign, TableData, theme::Generated};
+
+pub use omml::{Converted, to_omml};
+
+/// A finished Word file.
+#[derive(Debug, Clone)]
+pub struct DocxOutput {
+    pub bytes: Vec<u8>,
+    /// What did not carry over exactly.
+    pub warnings: Vec<String>,
+}
+
+/// Why no Word file was written.
+#[derive(Debug, thiserror::Error)]
+pub enum DocxError {
+    /// References that do not resolve (the same check the PDF export makes).
+    #[error("broken references: {}", .0.join(", "))]
+    Broken(Vec<String>),
+    #[error("chart {chart}: {error}")]
+    Chart { chart: String, error: String },
+    #[error("image {asset}: {error}")]
+    Image { asset: String, error: String },
+    #[error("writing the Word file: {0}")]
+    Zip(String),
+}
+
+/// XML text: escapes markup characters and drops characters XML 1.0 cannot
+/// hold (control characters other than tab and line breaks).
+#[must_use]
+pub fn esc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\t' | '\n' | '\r' => out.push(c),
+            c if c.is_control() || matches!(c, '\u{FFFE}' | '\u{FFFF}') => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+const NS: &str = concat!(
+    r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" "#,
+    r#"xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" "#,
+    r#"xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" "#,
+    r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" "#,
+    r#"xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" "#,
+    r#"xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math""#
+);
+
+const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const REL_LINK: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
+const REL_HEADER: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
+const REL_FOOTER: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
+
+const EMU_PER_MM: f64 = 36_000.0;
+
+fn twips(mm: f64) -> i64 {
+    #[allow(clippy::cast_possible_truncation)]
+    let t = (mm * 1440.0 / 25.4).round() as i64;
+    t
+}
+
+fn emu(mm: f64) -> i64 {
+    #[allow(clippy::cast_possible_truncation)]
+    let e = (mm * EMU_PER_MM).round() as i64;
+    e
+}
+
+fn half_points(pt: f64) -> i64 {
+    #[allow(clippy::cast_possible_truncation)]
+    let h = (pt * 2.0).round() as i64;
+    h
+}
+
+fn hex(color: &str) -> String {
+    color.trim_start_matches('#').to_ascii_uppercase()
+}
+
+fn is_arabic(c: char) -> bool {
+    matches!(u32::from(c), 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF)
+}
+
+fn is_bangla(c: char) -> bool {
+    matches!(u32::from(c), 0x0980..=0x09FF)
+}
+
+/// How a block may be referred to ("Table 3", a heading's text, ...).
+#[derive(Debug, Clone)]
+struct Target {
+    bookmark: String,
+    text: String,
+}
+
+struct Rel {
+    id: String,
+    kind: &'static str,
+    target: String,
+    external: bool,
+}
+
+/// A picture already in the package: (png rel, svg rel, aspect h/w).
+#[derive(Clone)]
+struct Picture {
+    png: String,
+    svg: Option<String>,
+    aspect: f64,
+}
+
+struct Writer<'a> {
+    input: Input<'a>,
+    rels: Vec<Rel>,
+    media: Vec<(String, Vec<u8>)>,
+    parts: Vec<(String, String)>,
+    content_overrides: Vec<(String, &'static str)>,
+    charts: BTreeMap<String, Picture>,
+    images: BTreeMap<String, Picture>,
+    footnotes: Vec<String>,
+    /// Ordered flag of each list instance (`w:num`), in order.
+    lists: Vec<bool>,
+    targets: BTreeMap<String, Target>,
+    broken: BTreeSet<String>,
+    warnings: Vec<String>,
+    drawing_id: u32,
+    bookmark_id: u32,
+    /// Section being written (for headers, footers and widths).
+    text_width_mm: f64,
+    current: Option<(Section, MasterPage)>,
+    /// The section's page numbers still have to restart.
+    restart_pending: bool,
+}
+
+impl<'a> Writer<'a> {
+    fn new(input: Input<'a>) -> Self {
+        Self {
+            input,
+            rels: Vec::new(),
+            media: Vec::new(),
+            parts: Vec::new(),
+            content_overrides: Vec::new(),
+            charts: BTreeMap::new(),
+            images: BTreeMap::new(),
+            footnotes: Vec::new(),
+            lists: Vec::new(),
+            targets: BTreeMap::new(),
+            broken: BTreeSet::new(),
+            warnings: Vec::new(),
+            drawing_id: 0,
+            bookmark_id: 0,
+            text_width_mm: 160.0,
+            current: None,
+            restart_pending: false,
+        }
+    }
+
+    fn warn(&mut self, w: impl Into<String>) {
+        let w = w.into();
+        if !self.warnings.contains(&w) {
+            self.warnings.push(w);
+        }
+    }
+
+    fn rel(&mut self, kind: &'static str, target: String, external: bool) -> String {
+        // rId1–rId9 are the fixed parts (styles, numbering, ...).
+        let id = format!("rId{}", self.rels.len() + 10);
+        self.rels.push(Rel {
+            id: id.clone(),
+            kind,
+            target,
+            external,
+        });
+        id
+    }
+
+    fn add_media(&mut self, ext: &str, bytes: Vec<u8>) -> String {
+        let name = format!("media/image{}.{ext}", self.media.len() + 1);
+        self.media.push((name.clone(), bytes));
+        self.rel(REL_IMAGE, name, false)
+    }
+
+    /// Captions numbered the way the PDF numbers them, so cross-references
+    /// read the same.
+    fn scan(&mut self) {
+        let typo = self.input.theme.typography.clone();
+        let (mut tables, mut figures, mut equations) = (0u32, 0u32, 0u32);
+        let data = self.input.data;
+        for (n, block) in self
+            .input
+            .document
+            .sections
+            .iter()
+            .flat_map(|s| s.blocks.iter())
+            .enumerate()
+        {
+            let text = match &block.content {
+                BlockContent::Table { .. } => {
+                    tables += 1;
+                    format!("{} {tables}", typo.table_supplement)
+                }
+                BlockContent::Chart { .. } | BlockContent::Image { .. } => {
+                    figures += 1;
+                    format!("{} {figures}", typo.figure_supplement)
+                }
+                BlockContent::Equation { .. } if typo.number_equations => {
+                    equations += 1;
+                    format!("({equations})")
+                }
+                BlockContent::Equation { .. } => "equation".into(),
+                BlockContent::Heading { inlines, .. } | BlockContent::Paragraph { inlines, .. } => {
+                    plain(inlines, data).chars().take(60).collect()
+                }
+                BlockContent::List { .. } => "list".into(),
+                BlockContent::PageBreak => "page".into(),
+            };
+            self.targets.insert(
+                block.id.as_str().to_string(),
+                Target {
+                    bookmark: format!("dg{n}"),
+                    text,
+                },
+            );
+        }
+    }
+
+    fn bookmark(&mut self, id: &BlockId) -> (String, String) {
+        let Some(t) = self.targets.get(id.as_str()) else {
+            return (String::new(), String::new());
+        };
+        self.bookmark_id += 1;
+        let n = self.bookmark_id;
+        (
+            format!("<w:bookmarkStart w:id=\"{n}\" w:name=\"{}\"/>", t.bookmark),
+            format!("<w:bookmarkEnd w:id=\"{n}\"/>"),
+        )
+    }
+
+    // ---- runs ---------------------------------------------------------
+
+    fn run_props(&self, text: &str, marks: &Marks, lang: Option<Lang>) -> String {
+        let mut p = String::new();
+        if marks.link.is_some() {
+            p.push_str("<w:rStyle w:val=\"Hyperlink\"/>");
+        }
+        let cs_font = if text.chars().any(is_arabic) || lang == Some(Lang::Ar) {
+            Some("Noto Naskh Arabic")
+        } else if text.chars().any(is_bangla) || lang == Some(Lang::Bn) {
+            Some("Noto Sans Bengali")
+        } else {
+            None
+        };
+        let family = marks
+            .font
+            .as_deref()
+            .filter(|f| docugrid_typeset::fonts::FAMILIES.contains(f));
+        if family.is_some() || cs_font.is_some() {
+            let latin = family.unwrap_or("Noto Sans");
+            let cs = cs_font.or(family).unwrap_or("Noto Sans");
+            let _ = write!(
+                p,
+                "<w:rFonts w:ascii=\"{latin}\" w:hAnsi=\"{latin}\" w:cs=\"{cs}\"/>"
+            );
+        }
+        if marks.bold {
+            p.push_str("<w:b/><w:bCs/>");
+        }
+        if marks.italic {
+            p.push_str("<w:i/><w:iCs/>");
+        }
+        if marks.strike {
+            p.push_str("<w:strike/>");
+        }
+        if let Some(c) = &marks.color {
+            let _ = write!(p, "<w:color w:val=\"{}\"/>", hex(c.as_str()));
+        }
+        if let Some(size) = marks.size_half_pt {
+            let _ = write!(p, "<w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/>");
+        }
+        if let Some(h) = &marks.highlight {
+            let _ = write!(
+                p,
+                "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{}\"/>",
+                hex(h.as_str())
+            );
+        }
+        if marks.underline {
+            p.push_str("<w:u w:val=\"single\"/>");
+        }
+        if text.chars().any(is_arabic) || lang == Some(Lang::Ar) {
+            p.push_str("<w:rtl/><w:lang w:bidi=\"ar-SA\"/>");
+        } else if text.chars().any(is_bangla) || lang == Some(Lang::Bn) {
+            p.push_str("<w:lang w:bidi=\"bn-BD\"/>");
+        }
+        if p.is_empty() {
+            p
+        } else {
+            format!("<w:rPr>{p}</w:rPr>")
+        }
+    }
+
+    fn text_run(&self, text: &str, marks: &Marks, lang: Option<Lang>) -> String {
+        let props = self.run_props(text, marks, lang);
+        format!(
+            "<w:r>{props}<w:t xml:space=\"preserve\">{}</w:t></w:r>",
+            esc(text)
+        )
+    }
+
+    fn link(&mut self, link: &str, inner: &str) -> String {
+        if let Some(id) = link.strip_prefix('#') {
+            match self.targets.get(id) {
+                Some(t) => format!(
+                    "<w:hyperlink w:anchor=\"{}\" w:history=\"1\">{inner}</w:hyperlink>",
+                    t.bookmark
+                ),
+                None => {
+                    self.broken.insert(format!("#{id}"));
+                    inner.to_string()
+                }
+            }
+        } else {
+            let rel = self.rel(REL_LINK, link.to_string(), true);
+            format!("<w:hyperlink r:id=\"{rel}\" w:history=\"1\">{inner}</w:hyperlink>")
+        }
+    }
+
+    fn inlines(&mut self, inlines: &[Inline], lang: Option<Lang>) -> String {
+        let mut s = String::new();
+        let data = self.input.data;
+        for i in inlines {
+            match i {
+                Inline::Text { text, marks } => {
+                    let mut runs = String::new();
+                    for (n, line) in text.split('\n').enumerate() {
+                        if n > 0 {
+                            runs.push_str("<w:r><w:br/></w:r>");
+                        }
+                        if !line.is_empty() {
+                            runs.push_str(&self.text_run(line, marks, lang));
+                        }
+                    }
+                    match &marks.link {
+                        Some(l) => {
+                            let l = l.as_str().to_string();
+                            s.push_str(&self.link(&l, &runs));
+                        }
+                        None => s.push_str(&runs),
+                    }
+                }
+                Inline::DataPill { reference } => match data.pill(reference) {
+                    Some(v) => s.push_str(&self.text_run(&v, &Marks::default(), lang)),
+                    None => {
+                        self.broken.insert(format!("data pill {reference}"));
+                    }
+                },
+                Inline::Math { latex } => match to_omml(latex, &|r| data.pill(r)) {
+                    Ok(c) => {
+                        if !c.exact {
+                            self.warn(format!(
+                                "an equation ({}) was partly kept as text; check it in Word",
+                                latex.chars().take(40).collect::<String>()
+                            ));
+                        }
+                        let _ = write!(s, "<m:oMath>{}</m:oMath>", c.xml);
+                    }
+                    Err(r) => {
+                        self.broken.insert(format!("data pill {r}"));
+                    }
+                },
+                Inline::CrossRef { target } => match self.targets.get(target.as_str()).cloned() {
+                    Some(t) => {
+                        let run = self.text_run(&t.text, &Marks::default(), lang);
+                        let _ = write!(
+                            s,
+                            "<w:hyperlink w:anchor=\"{}\" w:history=\"1\">{run}</w:hyperlink>",
+                            t.bookmark
+                        );
+                    }
+                    None => {
+                        self.broken.insert(format!("#{target}"));
+                    }
+                },
+                Inline::Footnote { inlines } => {
+                    let inner = self.inlines(inlines, lang);
+                    let id = self.footnotes.len() + 1;
+                    self.footnotes.push(format!(
+                        "<w:footnote w:id=\"{id}\"><w:p><w:pPr><w:pStyle w:val=\"FootnoteText\"/></w:pPr><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> </w:t></w:r>{inner}</w:p></w:footnote>"
+                    ));
+                    let _ = write!(
+                        s,
+                        "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"{id}\"/></w:r>"
+                    );
+                }
+                Inline::LineBreak => s.push_str("<w:r><w:br/></w:r>"),
+            }
+        }
+        s
+    }
+
+    // ---- blocks -------------------------------------------------------
+
+    fn para_props(style: Option<&str>, block: &Block, extra: &str) -> String {
+        let mut p = String::new();
+        if let Some(st) = style {
+            let _ = write!(p, "<w:pStyle w:val=\"{st}\"/>");
+        }
+        p.push_str(extra);
+        let rtl = match block.dir {
+            Direction::Rtl => true,
+            Direction::Ltr => false,
+            Direction::Auto => block.lang == Some(Lang::Ar),
+        };
+        if rtl {
+            p.push_str("<w:bidi/>");
+        }
+        if p.is_empty() {
+            p
+        } else {
+            format!("<w:pPr>{p}</w:pPr>")
+        }
+    }
+
+    fn caption(&mut self, block: &Block, caption: &[Inline], seq: &str, before: bool) -> String {
+        let label = self
+            .targets
+            .get(block.id.as_str())
+            .map(|t| t.text.clone())
+            .unwrap_or_default();
+        let (supplement, number) = label.rsplit_once(' ').unwrap_or((label.as_str(), ""));
+        let (bs, be) = self.bookmark(&block.id);
+        let body = self.inlines(caption, block.lang);
+        let keep = if before { "<w:keepNext/>" } else { "" };
+        format!(
+            "<w:p><w:pPr><w:pStyle w:val=\"Caption\"/>{keep}</w:pPr>{bs}<w:r><w:t xml:space=\"preserve\">{} </w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> SEQ {seq} \\* ARABIC </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>{be}{}{body}</w:p>",
+            esc(supplement),
+            esc(number),
+            if caption.is_empty() {
+                ""
+            } else {
+                "<w:r><w:t xml:space=\"preserve\">: </w:t></w:r>"
+            }
+        )
+    }
+
+    fn list(
+        &mut self,
+        items: &[ListItem],
+        num: usize,
+        level: usize,
+        block: &Block,
+        out: &mut String,
+    ) {
+        for item in items {
+            let (bs, be) = if level == 0 && out.is_empty() {
+                self.bookmark(&block.id)
+            } else {
+                (String::new(), String::new())
+            };
+            let body = self.inlines(&item.inlines, block.lang);
+            let props = Self::para_props(
+                Some("ListParagraph"),
+                block,
+                &format!(
+                    "<w:numPr><w:ilvl w:val=\"{}\"/><w:numId w:val=\"{num}\"/></w:numPr>",
+                    level.min(8)
+                ),
+            );
+            let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
+            self.list(&item.children, num, level + 1, block, out);
+        }
+    }
+
+    fn picture_xml(&mut self, pic: &Picture, width_mm: f64, alt: &str) -> String {
+        self.drawing_id += 1;
+        let id = self.drawing_id;
+        let cx = emu(width_mm);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+        let cy = ((cx as f64) * pic.aspect).round() as i64;
+        let svg = pic.svg.as_ref().map_or_else(String::new, |svg| {
+            format!(
+                "<a:extLst><a:ext uri=\"{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}\"><asvg:svgBlip xmlns:asvg=\"http://schemas.microsoft.com/office/drawing/2016/SVG/main\" r:embed=\"{svg}\"/></a:ext></a:extLst>"
+            )
+        });
+        let alt = esc(alt);
+        format!(
+            "<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{id}\" name=\"Picture {id}\" descr=\"{alt}\"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"{id}\" name=\"Picture {id}\" descr=\"{alt}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"{}\">{svg}</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>",
+            pic.png
+        )
+    }
+
+    /// An SVG as a picture: the SVG itself plus a PNG for Word versions
+    /// that cannot draw SVG (Word 2013 and older).
+    fn svg_picture(&mut self, svg: &[u8], width_mm: f64) -> Result<Picture, String> {
+        let svg = docugrid_typeset::outline_text(svg)?;
+        // 200 DPI at the width shown.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let px = (width_mm / 25.4 * 200.0).round().clamp(64.0, 3000.0) as u32;
+        let (png, w, h) = docugrid_typeset::rasterize_svg(&svg, px)?;
+        let png_rel = self.add_media("png", png);
+        let svg_rel = self.add_media("svg", svg);
+        Ok(Picture {
+            png: png_rel,
+            svg: Some(svg_rel),
+            aspect: f64::from(h) / f64::from(w),
+        })
+    }
+
+    fn chart(
+        &mut self,
+        block: &Block,
+        chart: &str,
+        width: ChartWidth,
+        caption: &[Inline],
+    ) -> Result<String, DocxError> {
+        let Some(spec) = self.input.charts.charts.get(chart) else {
+            self.broken.insert(format!("chart {chart}"));
+            return Ok(String::new());
+        };
+        let width_mm = match width {
+            ChartWidth::Half => self.text_width_mm / 2.0,
+            _ => self.text_width_mm,
+        };
+        let pic = if let Some(p) = self.charts.get(chart) {
+            p.clone()
+        } else {
+            let rendered = docugrid_charts::render(spec).map_err(|e| DocxError::Chart {
+                chart: chart.to_string(),
+                error: e.to_string(),
+            })?;
+            let p = self
+                .svg_picture(rendered.svg.as_bytes(), self.text_width_mm)
+                .map_err(|error| DocxError::Chart {
+                    chart: chart.to_string(),
+                    error,
+                })?;
+            self.charts.insert(chart.to_string(), p.clone());
+            p
+        };
+        let data = self.input.data;
+        let mut alt = plain(caption, data);
+        if alt.is_empty() {
+            alt = spec
+                .title
+                .clone()
+                .unwrap_or_else(|| format!("Chart {chart}"));
+        }
+        let drawing = self.picture_xml(&pic, width_mm, &alt);
+        let cap = self.caption(block, caption, "Figure", false);
+        Ok(format!(
+            "<w:p><w:pPr><w:keepNext/><w:jc w:val=\"center\"/></w:pPr>{drawing}</w:p>{cap}"
+        ))
+    }
+
+    fn image(
+        &mut self,
+        block: &Block,
+        asset: &str,
+        alt: &str,
+        crop: Option<&docugrid_ast::Crop>,
+        caption: &[Inline],
+    ) -> Result<String, DocxError> {
+        let Some(bytes) = self.input.assets.get(asset) else {
+            self.broken.insert(format!("image {asset}"));
+            return Ok(String::new());
+        };
+        let width_mm = natural_width_mm(bytes)
+            .unwrap_or(self.text_width_mm)
+            .min(self.text_width_mm)
+            .max(5.0);
+        let key = format!("{asset}/{crop:?}");
+        let pic = if let Some(p) = self.images.get(&key) {
+            p.clone()
+        } else {
+            let crop = crop.map(|c| docugrid_media::Crop {
+                left: c.left,
+                top: c.top,
+                right: c.right,
+                bottom: c.bottom,
+            });
+            let err = |error: String| DocxError::Image {
+                asset: asset.to_string(),
+                error,
+            };
+            let prepared =
+                docugrid_media::prepare_for_export(bytes, width_mm, crop, self.input.preset)
+                    .map_err(|e| err(e.to_string()))?;
+            let p = match prepared.format {
+                Format::Svg => self.svg_picture(&prepared.bytes, width_mm).map_err(err)?,
+                f => {
+                    let aspect = if prepared.width > 0 {
+                        f64::from(prepared.height) / f64::from(prepared.width)
+                    } else {
+                        0.75
+                    };
+                    let rel = self.add_media(f.ext(), prepared.bytes);
+                    Picture {
+                        png: rel,
+                        svg: None,
+                        aspect,
+                    }
+                }
+            };
+            self.images.insert(key, p.clone());
+            p
+        };
+        let mut alt = alt.trim().to_string();
+        if alt.is_empty() {
+            alt = plain(caption, self.input.data);
+        }
+        if alt.is_empty() {
+            alt = "Image".into();
+        }
+        let drawing = self.picture_xml(&pic, width_mm, &alt);
+        let cap = self.caption(block, caption, "Figure", false);
+        Ok(format!(
+            "<w:p><w:pPr><w:keepNext/><w:jc w:val=\"center\"/></w:pPr>{drawing}</w:p>{cap}"
+        ))
+    }
+
+    fn table(
+        &mut self,
+        block: &Block,
+        name: &str,
+        layout: TableLayout,
+        caption: &[Inline],
+    ) -> String {
+        let Some(data) = self.input.data.table(name) else {
+            self.broken.insert(format!("table {name}"));
+            return String::new();
+        };
+        // A wide table gets a landscape page of its own, as in the PDF.
+        if layout == TableLayout::AutoLandscape
+            && let Some((section, mp)) = self.current.clone()
+            && mp.orientation == Orientation::Portrait
+            && needs_landscape(
+                &data.columns,
+                &data.rows,
+                self.text_width_mm,
+                self.input.theme.typography.body_size_pt,
+            )
+        {
+            let restart = std::mem::take(&mut self.restart_pending);
+            let before = self.sect_pr(&section, &mp, false, restart);
+            let saved = self.text_width_mm;
+            self.text_width_mm = mp.landscape_text_width_mm();
+            let cap = self.caption(block, caption, "Table", true);
+            let t = self.table_xml(&data, block.lang);
+            self.text_width_mm = saved;
+            let after = self.sect_pr(&section, &mp, true, false);
+            return format!(
+                "<w:p><w:pPr>{before}</w:pPr></w:p>{cap}{t}<w:p><w:pPr>{after}</w:pPr></w:p>"
+            );
+        }
+        let cap = self.caption(block, caption, "Table", true);
+        let t = self.table_xml(&data, block.lang);
+        // A table must be followed by a paragraph before the next table.
+        format!("{cap}{t}<w:p><w:pPr><w:pStyle w:val=\"AfterTable\"/></w:pPr></w:p>")
+    }
+
+    fn table_xml(&self, data: &TableData, lang: Option<Lang>) -> String {
+        let cell = |w: &Self, text: &str, align: ColumnAlign, header: bool| -> String {
+            let jc = match align {
+                ColumnAlign::Start => "",
+                ColumnAlign::End => "<w:jc w:val=\"end\"/>",
+            };
+            let marks = Marks {
+                bold: header,
+                ..Marks::default()
+            };
+            let shade = if header {
+                "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"EEF1F4\"/>"
+            } else {
+                ""
+            };
+            format!(
+                "<w:tc><w:tcPr>{shade}</w:tcPr><w:p><w:pPr><w:pStyle w:val=\"TableText\"/>{jc}</w:pPr>{}</w:p></w:tc>",
+                w.text_run(text, &marks, lang)
+            )
+        };
+        let mut t = String::from(
+            "<w:tbl><w:tblPr><w:tblStyle w:val=\"DocuGridTable\"/><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:noHBand=\"1\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid>",
+        );
+        let cols = data.columns.len().max(1);
+        #[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
+        let col_w = twips(self.text_width_mm) / cols as i64;
+        for _ in 0..cols {
+            let _ = write!(t, "<w:gridCol w:w=\"{col_w}\"/>");
+        }
+        t.push_str("</w:tblGrid><w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>");
+        for c in &data.columns {
+            t.push_str(&cell(self, &c.header, c.align, true));
+        }
+        t.push_str("</w:tr>");
+        for row in &data.rows {
+            t.push_str("<w:tr><w:trPr><w:cantSplit/></w:trPr>");
+            for (i, c) in data.columns.iter().enumerate() {
+                let v = row.get(i).map_or("", String::as_str);
+                t.push_str(&cell(self, v, c.align, false));
+            }
+            t.push_str("</w:tr>");
+        }
+        t.push_str("</w:tbl>");
+        t
+    }
+
+    fn equation(&mut self, block: &Block, latex: &str) -> String {
+        let data = self.input.data;
+        let converted = match to_omml(latex, &|r| data.pill(r)) {
+            Ok(c) => c,
+            Err(r) => {
+                self.broken.insert(format!("data pill {r}"));
+                return String::new();
+            }
+        };
+        if !converted.exact {
+            self.warn(format!(
+                "an equation ({}) was partly kept as text; check it in Word",
+                latex.chars().take(40).collect::<String>()
+            ));
+        }
+        let (bs, be) = self.bookmark(&block.id);
+        let w = twips(self.text_width_mm);
+        let number = if self.input.theme.typography.number_equations {
+            self.targets
+                .get(block.id.as_str())
+                .map(|t| t.text.clone())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        format!(
+            "<w:p><w:pPr><w:tabs><w:tab w:val=\"center\" w:pos=\"{}\"/><w:tab w:val=\"right\" w:pos=\"{w}\"/></w:tabs></w:pPr>{bs}<w:r><w:tab/></w:r><m:oMath>{}</m:oMath><w:r><w:tab/><w:t xml:space=\"preserve\">{}</w:t></w:r>{be}</w:p>",
+            w / 2,
+            converted.xml,
+            esc(&number)
+        )
+    }
+
+    fn block(&mut self, block: &Block, out: &mut String) -> Result<(), DocxError> {
+        match &block.content {
+            BlockContent::Paragraph {
+                style,
+                align,
+                inlines,
+            } => {
+                let st = match style {
+                    ParagraphStyle::Normal => None,
+                    ParagraphStyle::Callout => Some("Callout"),
+                    ParagraphStyle::Quote => Some("Quote"),
+                };
+                let jc = match align {
+                    Align::Start => "",
+                    Align::Center => "<w:jc w:val=\"center\"/>",
+                    Align::End => "<w:jc w:val=\"end\"/>",
+                    Align::Justify => "<w:jc w:val=\"both\"/>",
+                };
+                let props = Self::para_props(st, block, jc);
+                let (bs, be) = self.bookmark(&block.id);
+                let body = self.inlines(inlines, block.lang);
+                let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
+            }
+            BlockContent::Heading { level, inlines } => {
+                let style = format!("Heading{}", (*level).clamp(1, 3));
+                let props = Self::para_props(Some(&style), block, "");
+                let (bs, be) = self.bookmark(&block.id);
+                let body = self.inlines(inlines, block.lang);
+                let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
+            }
+            BlockContent::List { ordered, items } => {
+                self.lists.push(*ordered);
+                let num = self.lists.len();
+                let mut s = String::new();
+                self.list(items, num, 0, block, &mut s);
+                out.push_str(&s);
+            }
+            BlockContent::Table {
+                table,
+                layout,
+                caption,
+            } => {
+                let t = self.table(block, table, *layout, caption);
+                out.push_str(&t);
+            }
+            BlockContent::Chart {
+                chart,
+                width,
+                caption,
+            } => {
+                let c = self.chart(block, chart, *width, caption)?;
+                out.push_str(&c);
+            }
+            BlockContent::Equation { latex } => {
+                let e = self.equation(block, latex);
+                out.push_str(&e);
+            }
+            BlockContent::Image {
+                asset,
+                alt,
+                crop,
+                caption,
+            } => {
+                let i = self.image(block, asset.as_str(), alt, crop.as_ref(), caption)?;
+                out.push_str(&i);
+            }
+            BlockContent::PageBreak => {
+                out.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+            }
+        }
+        Ok(())
+    }
+
+    // ---- sections -----------------------------------------------------
+
+    fn running(
+        &mut self,
+        r: &Running,
+        width_mm: f64,
+        section: &Section,
+        footer: bool,
+    ) -> Option<String> {
+        if r.start.is_empty() && r.center.is_empty() && r.end.is_empty() {
+            return None;
+        }
+        let marks = Marks::default();
+        let parts = |list: &[RunningPart]| -> String {
+            let mut s = String::new();
+            for p in list {
+                match p {
+                    RunningPart::Text { text } => s.push_str(&self.text_run(text, &marks, None)),
+                    RunningPart::PageNumber => s.push_str(&field("PAGE", "1")),
+                    RunningPart::PageCount => s.push_str(&field("NUMPAGES", "1")),
+                    RunningPart::DocumentTitle => {
+                        let t = self.input.document.title.clone();
+                        s.push_str(&self.text_run(&t, &marks, None));
+                    }
+                    RunningPart::SectionTitle => {
+                        let t = section.title.clone().unwrap_or_default();
+                        s.push_str(&self.text_run(&t, &marks, None));
+                    }
+                }
+                s.push_str("<w:r><w:t xml:space=\"preserve\"> </w:t></w:r>");
+            }
+            s
+        };
+        let start = parts(&r.start);
+        let center = parts(&r.center);
+        let end = parts(&r.end);
+        let w = twips(width_mm);
+        let tag = if footer { "ftr" } else { "hdr" };
+        let xml = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{tag} {NS}><w:p><w:pPr><w:pStyle w:val=\"Running\"/><w:tabs><w:tab w:val=\"center\" w:pos=\"{}\"/><w:tab w:val=\"right\" w:pos=\"{w}\"/></w:tabs></w:pPr>{start}<w:r><w:tab/></w:r>{center}<w:r><w:tab/></w:r>{end}</w:p></w:{tag}>",
+            w / 2
+        );
+        let kind = if footer { "footer" } else { "header" };
+        let name = format!("{kind}{}.xml", self.parts.len() + 1);
+        self.parts.push((format!("word/{name}"), xml));
+        self.content_overrides.push((
+            format!("/word/{name}"),
+            if footer {
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"
+            } else {
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"
+            },
+        ));
+        Some(self.rel(if footer { REL_FOOTER } else { REL_HEADER }, name, false))
+    }
+
+    fn sect_pr(&mut self, section: &Section, mp: &MasterPage, turn: bool, restart: bool) -> String {
+        let (w, h) = mp.paper.size_mm();
+        let landscape = (mp.orientation == Orientation::Landscape) != turn;
+        let (w, h, orient) = if landscape {
+            (w.max(h), w.min(h), " w:orient=\"landscape\"")
+        } else {
+            (w.min(h), w.max(h), "")
+        };
+        let m = mp.margins;
+        let width_mm = if turn {
+            mp.landscape_text_width_mm()
+        } else {
+            mp.text_width_mm()
+        };
+        let mut s = String::from("<w:sectPr>");
+        if let Some(rel) = self.running(&mp.header.clone(), width_mm, section, false) {
+            let _ = write!(s, "<w:headerReference w:type=\"default\" r:id=\"{rel}\"/>");
+        }
+        if let Some(rel) = self.running(&mp.footer.clone(), width_mm, section, true) {
+            let _ = write!(s, "<w:footerReference w:type=\"default\" r:id=\"{rel}\"/>");
+        }
+        let _ = write!(
+            s,
+            "<w:type w:val=\"nextPage\"/><w:pgSz w:w=\"{}\" w:h=\"{}\"{orient}/><w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" w:header=\"{}\" w:footer=\"{}\" w:gutter=\"0\"/>",
+            twips(w),
+            twips(h),
+            twips(m.top),
+            twips(m.right),
+            twips(m.bottom),
+            twips(m.left),
+            twips((m.top / 2.0).max(5.0)),
+            twips((m.bottom / 2.0).max(5.0)),
+        );
+        let fmt = match mp.numbering {
+            Numbering::LowerRoman => Some("lowerRoman"),
+            Numbering::UpperRoman => Some("upperRoman"),
+            Numbering::ArabicIndic => Some("hindiNumbers"),
+            Numbering::Bangla => {
+                self.warn("Bangla page numbers are shown as 1, 2, 3 in the Word copy");
+                Some("decimal")
+            }
+            Numbering::Arabic | Numbering::None => Some("decimal"),
+        };
+        let start = if restart { " w:start=\"1\"" } else { "" };
+        if let Some(f) = fmt {
+            let _ = write!(s, "<w:pgNumType w:fmt=\"{f}\"{start}/>");
+        }
+        if mp.columns > 1 {
+            let _ = write!(s, "<w:cols w:num=\"{}\" w:space=\"425\"/>", mp.columns);
+        }
+        s.push_str("</w:sectPr>");
+        s
+    }
+
+    fn body(&mut self) -> Result<String, DocxError> {
+        let mut body = String::new();
+        let sections = self.input.document.sections.clone();
+        let typo = self.input.theme.typography.clone();
+        let count = sections.len();
+        let mut needs_update = false;
+        for (n, section) in sections.iter().enumerate() {
+            let Some(mp) = self
+                .input
+                .theme
+                .master_pages
+                .get(&section.master_page)
+                .cloned()
+            else {
+                self.broken
+                    .insert(format!("master page {}", section.master_page));
+                continue;
+            };
+            self.text_width_mm = mp.text_width_mm() / f64::from(mp.columns.max(1));
+            self.current = Some((section.clone(), mp.clone()));
+            self.restart_pending = mp.restart_numbering;
+            if mp.watermark.is_some() {
+                self.warn("the diagonal watermark is left out of the Word copy");
+            }
+            if mp.show_document_title {
+                let t = esc(&self.input.document.title);
+                let _ = write!(
+                    body,
+                    "<w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{t}</w:t></w:r></w:p>"
+                );
+            }
+            for g in &mp.generated {
+                needs_update = true;
+                let (title, instr) = match g {
+                    Generated::TableOfContents => {
+                        (&typo.contents_title, "TOC \\o \"1-3\" \\h \\z \\u")
+                    }
+                    Generated::ListOfTables => (&typo.tables_title, "TOC \\h \\z \\c \"Table\""),
+                    Generated::ListOfFigures => (&typo.figures_title, "TOC \\h \\z \\c \"Figure\""),
+                };
+                let _ = write!(
+                    body,
+                    "<w:p><w:pPr><w:pStyle w:val=\"TOCHeading\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p><w:p><w:r><w:fldChar w:fldCharType=\"begin\" w:dirty=\"true\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>Right-click and choose Update Field to fill this list.</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>",
+                    esc(title)
+                );
+            }
+            for block in &section.blocks {
+                self.block(block, &mut body)?;
+            }
+            let restart = std::mem::take(&mut self.restart_pending);
+            let sect = self.sect_pr(section, &mp, false, restart);
+            if n + 1 == count {
+                body.push_str(&sect);
+            } else {
+                let _ = write!(body, "<w:p><w:pPr>{sect}</w:pPr></w:p>");
+            }
+        }
+        if body.is_empty() || !body.ends_with("</w:sectPr>") {
+            body.push_str("<w:sectPr/>");
+        }
+        if needs_update {
+            self.warn(
+                "contents lists are Word fields: Word fills them when you choose Update Field",
+            );
+        }
+        Ok(body)
+    }
+}
+
+fn field(instr: &str, cached: &str) -> String {
+    format!(
+        "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{cached}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"
+    )
+}
+
+fn plain(inlines: &[Inline], data: &dyn docugrid_typeset::DocumentData) -> String {
+    let mut s = String::new();
+    for i in inlines {
+        match i {
+            Inline::Text { text, .. } => s.push_str(text),
+            Inline::DataPill { reference } => s.push_str(&data.pill(reference).unwrap_or_default()),
+            Inline::Math { latex } => s.push_str(latex),
+            Inline::LineBreak => s.push(' '),
+            Inline::CrossRef { .. } | Inline::Footnote { .. } => {}
+        }
+    }
+    s.trim().to_string()
+}
+
+/// Natural width: SVG at 96 px per inch, PNG at 150 DPI (as in the PDF).
+fn natural_width_mm(bytes: &[u8]) -> Option<f64> {
+    match Format::sniff(bytes)? {
+        Format::Png => {
+            let w = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?);
+            Some(f64::from(w) * 25.4 / 150.0)
+        }
+        Format::Svg | Format::Jpeg => None,
+    }
+}
+
+fn styles(theme: &docugrid_typeset::Theme) -> String {
+    let t = &theme.typography;
+    let body = half_points(t.body_size_pt);
+    let text = hex(&t.text_color);
+    let heading = hex(&t.heading_color);
+    let link = hex(&t.link_color);
+    let callout = hex(&t.callout_fill);
+    #[allow(clippy::cast_possible_truncation)]
+    let line = ((t.leading_em + 1.0) * 240.0).round().clamp(240.0, 720.0) as i64;
+    let mut s = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Noto Sans" w:hAnsi="Noto Sans" w:eastAsia="Noto Sans" w:cs="Noto Sans Bengali"/><w:color w:val="{text}"/><w:sz w:val="{body}"/><w:szCs w:val="{body}"/><w:lang w:val="en-GB" w:bidi="bn-BD"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="{line}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{heading}"/><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr></w:style>
+"#
+    );
+    for level in 1..=3usize {
+        let size = half_points(t.heading_size_pt[level - 1]);
+        let _ = writeln!(
+            s,
+            r#"<w:style w:type="paragraph" w:styleId="Heading{level}"><w:name w:val="heading {level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="{}"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{heading}"/><w:sz w:val="{size}"/><w:szCs w:val="{size}"/></w:rPr></w:style>"#,
+            level - 1
+        );
+    }
+    let _ = write!(
+        s,
+        r#"<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="60" w:after="200"/></w:pPr><w:rPr><w:i/><w:iCs/><w:color w:val="5B6470"/><w:sz w:val="{small}"/><w:szCs w:val="{small}"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:left="567" w:right="567"/></w:pPr><w:rPr><w:i/><w:iCs/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Callout"><w:name w:val="Callout"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="{callout}"/><w:ind w:left="170" w:right="170"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="60"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:sz w:val="{small}"/><w:szCs w:val="{small}"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="AfterTable"><w:name w:val="After Table"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="120" w:line="120" w:lineRule="exact"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Running"><w:name w:val="Running Header"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:color w:val="5B6470"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOCHeading"><w:name w:val="TOC Heading"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{heading}"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr></w:style>
+<w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>
+<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="{link}"/><w:u w:val="single"/></w:rPr></w:style>
+<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
+<w:style w:type="table" w:styleId="DocuGridTable"><w:name w:val="DocuGrid Table"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="8" w:space="0" w:color="{heading}"/><w:bottom w:val="single" w:sz="8" w:space="0" w:color="{heading}"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="D5DAE0"/></w:tblBorders><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
+</w:styles>"#,
+        small = (body - 2).max(12)
+    );
+    s
+}
+
+fn numbering(lists: &[bool]) -> String {
+    let mut s = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+    );
+    for (abs, ordered) in [(1, false), (2, true)] {
+        let _ = write!(
+            s,
+            "<w:abstractNum w:abstractNumId=\"{abs}\"><w:multiLevelType w:val=\"hybridMultilevel\"/>"
+        );
+        for lvl in 0..9 {
+            let (fmt, text) = if ordered {
+                let fmt = match lvl % 3 {
+                    0 => "decimal",
+                    1 => "lowerLetter",
+                    _ => "lowerRoman",
+                };
+                (fmt, format!("%{}.", lvl + 1))
+            } else {
+                let bullet = match lvl % 3 {
+                    0 => "•",
+                    1 => "◦",
+                    _ => "▪",
+                };
+                ("bullet", bullet.to_string())
+            };
+            let left = 360 * (lvl + 1);
+            let _ = write!(
+                s,
+                "<w:lvl w:ilvl=\"{lvl}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"{fmt}\"/><w:lvlText w:val=\"{text}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{left}\" w:hanging=\"360\"/></w:pPr></w:lvl>"
+            );
+        }
+        s.push_str("</w:abstractNum>");
+    }
+    for (n, ordered) in lists.iter().enumerate() {
+        let id = n + 1;
+        let abs = if *ordered { 2 } else { 1 };
+        let _ = write!(
+            s,
+            "<w:num w:numId=\"{id}\"><w:abstractNumId w:val=\"{abs}\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>"
+        );
+    }
+    s.push_str("</w:numbering>");
+    s
+}
+
+fn footnotes(notes: &[String]) -> String {
+    let mut s = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:footnotes {NS}><w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>"
+    );
+    for n in notes {
+        s.push_str(n);
+    }
+    s.push_str("</w:footnotes>");
+    s
+}
+
+/// Writes the Word copy.
+///
+/// # Errors
+/// [`DocxError::Broken`] when a Data Pill, table, chart, picture, master
+/// page or cross-reference does not resolve; chart and picture errors as
+/// the PDF export reports them.
+pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
+    let mut w = Writer::new(input);
+    w.scan();
+    let body = w.body()?;
+    if !w.broken.is_empty() {
+        return Err(DocxError::Broken(w.broken.into_iter().collect()));
+    }
+    let doc = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document {NS}><w:body>{body}</w:body></w:document>"
+    );
+    let mut rels = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>"#,
+    );
+    for r in &w.rels {
+        let mode = if r.external {
+            " TargetMode=\"External\""
+        } else {
+            ""
+        };
+        let _ = write!(
+            rels,
+            "<Relationship Id=\"{}\" Type=\"{}\" Target=\"{}\"{mode}/>",
+            r.id,
+            r.kind,
+            esc(&r.target)
+        );
+    }
+    rels.push_str("</Relationships>");
+
+    let mut types = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="svg" ContentType="image/svg+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>"#,
+    );
+    for (part, ct) in &w.content_overrides {
+        let _ = write!(
+            types,
+            "<Override PartName=\"{part}\" ContentType=\"{ct}\"/>"
+        );
+    }
+    types.push_str("</Types>");
+
+    let settings = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#;
+    let core = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>{}</dc:title><dc:creator>DocuGrid</dc:creator></cp:coreProperties>"#,
+        esc(&w.input.document.title)
+    );
+    let app = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>DocuGrid</Application></Properties>"#;
+    let package_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>"#;
+
+    let mut files: Vec<(String, Vec<u8>)> = vec![
+        ("[Content_Types].xml".into(), types.into_bytes()),
+        ("_rels/.rels".into(), package_rels.as_bytes().to_vec()),
+        ("docProps/core.xml".into(), core.into_bytes()),
+        ("docProps/app.xml".into(), app.as_bytes().to_vec()),
+        ("word/document.xml".into(), doc.into_bytes()),
+        ("word/_rels/document.xml.rels".into(), rels.into_bytes()),
+        ("word/styles.xml".into(), styles(w.input.theme).into_bytes()),
+        (
+            "word/numbering.xml".into(),
+            numbering(&w.lists).into_bytes(),
+        ),
+        (
+            "word/footnotes.xml".into(),
+            footnotes(&w.footnotes).into_bytes(),
+        ),
+        ("word/settings.xml".into(), settings.as_bytes().to_vec()),
+    ];
+    for (name, xml) in std::mem::take(&mut w.parts) {
+        files.push((name, xml.into_bytes()));
+    }
+    for (name, bytes) in std::mem::take(&mut w.media) {
+        files.push((format!("word/{name}"), bytes));
+    }
+    let bytes = zip_files(&files).map_err(DocxError::Zip)?;
+    Ok(DocxOutput {
+        bytes,
+        warnings: w.warnings,
+    })
+}
+
+fn zip_files(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, bytes) in files {
+        let method = if name.ends_with(".png") || name.ends_with(".jpg") {
+            zip::CompressionMethod::Stored
+        } else {
+            zip::CompressionMethod::Deflated
+        };
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(method)
+            .last_modified_time(zip::DateTime::DEFAULT);
+        zip.start_file(name.as_str(), options)
+            .map_err(|e| e.to_string())?;
+        zip.write_all(bytes).map_err(|e| e.to_string())?;
+    }
+    zip.finish()
+        .map(Cursor::into_inner)
+        .map_err(|e| e.to_string())
+}

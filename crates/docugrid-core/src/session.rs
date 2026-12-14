@@ -27,15 +27,16 @@ use docugrid_pipeline::{
     Limits as PipelineLimits, Pipeline, Source, SourceKind, TrustGate,
 };
 use docugrid_typeset::{
-    CompileError, Conformance, DocumentOptions, Input, RenderOptions, Theme, TypesetError,
+    CompileError, Conformance, DocumentOptions, Input, Layer, LayerOptions, RenderOptions, Theme,
+    TypesetError,
 };
 
 use crate::data::ResolvedData;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
     CellView, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
-    MAX_REQUEST_BYTES, PipelineView, Preset, Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS,
-    SecurityView, SeriesColumn, SheetView, SourceView, TableView,
+    MAX_REQUEST_BYTES, PdfLayer, PipelineView, Preset, Request, Response, RowsView,
+    SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView, SourceView, TableView,
 };
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 
@@ -390,8 +391,16 @@ impl<H: Host> Session<H> {
                 }
                 reply(self.document_response())
             }
-            Request::Preview { max_pages } => Ok(self.preview(max_pages)),
-            Request::ExportPdf { preset } => self.export(preset),
+            Request::Preview {
+                max_pages,
+                hidden_layers,
+            } => Ok(self.preview(max_pages, &hidden_layers)),
+            Request::ExportPdf {
+                preset,
+                layers,
+                hidden_layers,
+            } => self.export(preset, layers, &hidden_layers),
+            Request::ExportDocx => self.export_docx(),
             Request::ResolvePills { references } => {
                 if references.len() > 10_000 {
                     return Err("too many references".into());
@@ -855,24 +864,29 @@ impl<H: Host> Session<H> {
         }
     }
 
-    fn preview(&mut self, max_pages: u32) -> Step {
+    fn preview(&mut self, max_pages: u32, hidden: &[PdfLayer]) -> Step {
         let input = self.snapshot(true);
         let timeout = self.config.preview_timeout;
         let max = usize::try_from(max_pages.clamp(1, 20)).unwrap_or(3);
-        Step::Later(Box::new(move || {
-            match docugrid_typeset::render_preview(input.input(ExportPreset::Digital), timeout, max)
-            {
+        let hidden = typeset_layers(hidden);
+        Step::Later(Box::new(
+            move || match docugrid_typeset::render_preview_layers(
+                input.input(ExportPreset::Digital),
+                timeout,
+                max,
+                &hidden,
+            ) {
                 Ok(p) => Response::Preview {
                     pages: p.pages,
                     page_count: p.page_count,
                     warnings: p.warnings,
                 },
                 Err(e) => Response::error(typeset_message(&e)),
-            }
-        }))
+            },
+        ))
     }
 
-    fn export(&mut self, preset: Preset) -> Result<Step> {
+    fn export(&mut self, preset: Preset, layers: bool, hidden: &[PdfLayer]) -> Result<Step> {
         let input = self.snapshot(false);
         // Check before asking where to save.
         if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
@@ -897,6 +911,10 @@ impl<H: Host> Session<H> {
                 created: pdf_date_now(),
             },
             timeout: self.config.export_timeout,
+            layers: LayerOptions {
+                enabled: layers,
+                hidden: typeset_layers(hidden),
+            },
         };
         Ok(Step::Later(Box::new(
             move || match docugrid_typeset::render_document(input.input(preset), &options) {
@@ -914,6 +932,40 @@ impl<H: Host> Session<H> {
                 Err(e) => Response::error(typeset_message(&e)),
             },
         )))
+    }
+
+    fn export_docx(&mut self) -> Result<Step> {
+        let input = self.snapshot(false);
+        if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
+            return Ok(Step::Reply(match e {
+                CompileError::BrokenReferences(list) => Response::ExportBlocked { problems: list },
+                other => Response::ExportBlocked {
+                    problems: vec![other.to_string()],
+                },
+            }));
+        }
+        let suggested = format!("{}.docx", safe_file_stem(&input.document.title));
+        let Some(path) = self.host.pick_save(FileKind::Docx, &suggested) else {
+            return Ok(Step::Reply(Response::Cancelled));
+        };
+        Ok(Step::Later(Box::new(move || {
+            match docugrid_docx::export(input.input(ExportPreset::Print)) {
+                Ok(out) => match write_atomic(&path, &out.bytes) {
+                    Ok(()) => Response::ExportedDocx {
+                        file_name: file_name(&path),
+                        warnings: out.warnings,
+                    },
+                    Err(e) => Response::error(scrub_paths(
+                        &format!("could not write the Word file: {e}"),
+                        [path.as_path()],
+                    )),
+                },
+                Err(docugrid_docx::DocxError::Broken(list)) => {
+                    Response::ExportBlocked { problems: list }
+                }
+                Err(e) => Response::error(e.to_string()),
+            }
+        })))
     }
 
     fn insert_image(&mut self) -> Result<Response> {
@@ -1630,6 +1682,20 @@ fn image_view(name: &str, bytes: &[u8], width: u32, height: u32) -> ImageView {
         width,
         height,
     }
+}
+
+/// IPC layer names to the typesetter's.
+fn typeset_layers(layers: &[PdfLayer]) -> std::collections::BTreeSet<Layer> {
+    layers
+        .iter()
+        .map(|l| match l {
+            PdfLayer::Text => Layer::Text,
+            PdfLayer::Tables => Layer::Tables,
+            PdfLayer::Charts => Layer::Charts,
+            PdfLayer::Images => Layer::Images,
+            PdfLayer::MasterChrome => Layer::MasterChrome,
+        })
+        .collect()
 }
 
 /// A file name stem from a title: letters, digits, spaces, `-` and `_`.

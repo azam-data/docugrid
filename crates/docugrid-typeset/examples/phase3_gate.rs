@@ -45,6 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
         },
         timeout: Duration::from_secs(600),
+        layers: docugrid_typeset::LayerOptions::default(),
     };
     let input = Input {
         document: &document,

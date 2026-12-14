@@ -179,6 +179,57 @@ fn edit_undo_redo_save_and_reopen() {
 }
 
 #[test]
+fn exports_layered_pdf_and_word_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session();
+    let sec = first_section(&mut s);
+    insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000001",
+            json!([{"type":"text","text":"Liquidity stayed strong"}]),
+        ),
+    );
+    let preview = call(
+        &mut s,
+        &json!({"cmd":"preview","max_pages":1,"hidden_layers":["text"]}),
+    );
+    assert_eq!(kind(&preview), "preview", "{preview}");
+    let bad = call(
+        &mut s,
+        &json!({"cmd":"preview","max_pages":1,"hidden_layers":["secrets"]}),
+    );
+    assert_eq!(kind(&bad), "error", "{bad}");
+
+    let pdf = dir.path().join("Layered.pdf");
+    s.host_mut().save.push_back(pdf.clone());
+    let r = call(
+        &mut s,
+        &json!({"cmd":"export_pdf","preset":"digital","hidden_layers":["master_chrome"]}),
+    );
+    assert_eq!(kind(&r), "exported", "{r}");
+    assert_no_path(&r, dir.path());
+    let layers = docugrid_typeset::read_layers(&std::fs::read(&pdf).unwrap()).unwrap();
+    // Only layers with something on them are listed: here text and the
+    // footer's page number.
+    assert_eq!(layers.names.len(), 2, "{layers:?}");
+    assert_eq!(layers.off.len(), 1, "{layers:?}");
+    assert!(layers.off[0].starts_with("Master Pages"), "{layers:?}");
+
+    let docx = dir.path().join("Copy.docx");
+    s.host_mut().save.push_back(docx.clone());
+    let r = call(&mut s, &json!({"cmd":"export_docx"}));
+    assert_eq!(kind(&r), "exported_docx", "{r}");
+    assert_eq!(r["file_name"], "Copy.docx");
+    assert_no_path(&r, dir.path());
+    let bytes = std::fs::read(&docx).unwrap();
+    assert!(bytes.starts_with(b"PK"));
+    assert!(s.host_mut().asked.contains(&FileKind::Docx));
+}
+
+#[test]
 fn cancelled_dialogs_change_nothing() {
     let mut s = session();
     assert_eq!(

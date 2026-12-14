@@ -19,6 +19,8 @@ pub enum FileKind {
     Keyfile,
     /// A PDF export.
     Pdf,
+    /// A Word (.docx) export.
+    Docx,
 }
 
 impl FileKind {
@@ -33,6 +35,7 @@ impl FileKind {
             Self::Image => &["png", "jpg", "jpeg", "svg"],
             Self::Keyfile => &["dgkey"],
             Self::Pdf => &["pdf"],
+            Self::Docx => &["docx"],
         }
     }
 
@@ -47,6 +50,7 @@ impl FileKind {
             Self::Image => "Picture",
             Self::Keyfile => "DocuGrid keyfile",
             Self::Pdf => "PDF document",
+            Self::Docx => "Word document",
         }
     }
 }

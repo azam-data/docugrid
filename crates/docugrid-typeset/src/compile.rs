@@ -21,6 +21,7 @@ use docugrid_media::{AssetStore, ExportPreset, Format};
 
 use crate::data::{ColumnAlign, DocumentData, TableData};
 use crate::fonts::{FAMILIES, MATH_FAMILY};
+use crate::layers::Layer;
 use crate::theme::{Generated, MasterPage, Orientation, Running, RunningPart, Theme};
 
 /// Largest generated markup accepted.
@@ -60,7 +61,15 @@ pub struct Compiled {
     pub files: BTreeMap<String, Vec<u8>>,
     /// Non-fatal notes (fonts not available, and so on).
     pub warnings: Vec<String>,
+    /// Every chart and picture figure in document order, with its layer
+    /// ([`Layer::Charts`] or [`Layer::Images`]) and its block id. The PDF
+    /// layer pass matches them to the `Figure` elements of the structure
+    /// tree; the preview hides them by label.
+    pub figures: Vec<(Layer, String)>,
 }
+
+/// The line the preview replaces with rules that hide layers.
+pub(crate) const PREVIEW_LAYERS_MARKER: &str = "// docugrid: preview layers\n";
 
 /// Everything the compiler reads.
 #[derive(Clone, Copy)]
@@ -165,6 +174,7 @@ struct Ctx<'a> {
     labelled: BTreeSet<String>,
     uses_math: bool,
     chart_files: BTreeMap<String, String>,
+    figures: Vec<(Layer, String)>,
 }
 
 /// Compiles a document to Typst markup and files.
@@ -191,6 +201,7 @@ pub fn compile(input: Input<'_>) -> Result<Compiled, CompileError> {
         labelled: BTreeSet::new(),
         uses_math: false,
         chart_files: BTreeMap::new(),
+        figures: Vec::new(),
     };
     for id in input.document.broken_references() {
         ctx.broken.insert(format!("#{id}"));
@@ -216,6 +227,7 @@ pub fn compile(input: Input<'_>) -> Result<Compiled, CompileError> {
         markup: ctx.out,
         files: ctx.files,
         warnings: ctx.warnings,
+        figures: ctx.figures,
     })
 }
 
@@ -370,7 +382,9 @@ impl Ctx<'_> {
         ));
         let _ = writeln!(p, "#show link: set text(fill: {})", rgb(&typo.link_color));
         p.push_str("#set table(stroke: 0.5pt + rgb(\"#C9CED6\"), inset: 5pt)\n");
-        p.push_str("#show table.cell.where(y: 0): set text(weight: \"bold\")\n\n");
+        p.push_str("#show table.cell.where(y: 0): set text(weight: \"bold\")\n");
+        p.push_str(PREVIEW_LAYERS_MARKER);
+        p.push('\n');
         self.out = p;
     }
 
@@ -899,6 +913,7 @@ impl Ctx<'_> {
             alt = format!("Chart {chart}");
         }
         let cap = self.caption(caption, &block.id)?;
+        self.figures.push((Layer::Charts, block.id.to_string()));
         Ok(format!(
             "#figure(kind: image, caption: {cap}, image({}, width: {width}, alt: {})) <{}>",
             lit(&path),
@@ -953,6 +968,7 @@ impl Ctx<'_> {
             alt = "Image".into();
         }
         let cap = self.caption(caption, &block.id)?;
+        self.figures.push((Layer::Images, block.id.to_string()));
         Ok(format!(
             "#figure(kind: image, caption: {cap}, image({}, width: {}mm, alt: {})) <{}>",
             lit(&path),
@@ -1007,8 +1023,9 @@ fn roxml_width(svg: &str) -> Option<f64> {
 
 /// Rough check whether a table is wider than the portrait text area: each
 /// column needs its longest cell at about 0.55 em per character plus
-/// padding.
-fn needs_landscape(
+/// padding. (The Word export uses the same rule.)
+#[must_use]
+pub fn needs_landscape(
     columns: &[crate::data::TableColumn],
     rows: &[Vec<String>],
     text_width_mm: f64,
