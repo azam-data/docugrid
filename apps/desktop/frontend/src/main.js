@@ -7,6 +7,7 @@ import { initCalc } from './calc.js';
 import { initData } from './data.js';
 import { initCharts } from './charts.js';
 import { initPublish } from './publish.js';
+import { initRibbon, fit as fitRibbon } from './ribbon.js';
 
 // ---------------------------------------------------------------- workspaces
 
@@ -435,6 +436,7 @@ async function start() {
   initData();
   initCharts();
   initPublish();
+  initRibbon();
 
   const info = await appInfo();
   if (info) $('app-version').textContent = `v${info.version}`;
@@ -446,6 +448,7 @@ async function start() {
       h('option', { value: '' }, 'Theme font'),
       fonts.families.map((f) => h('option', { value: f }, f)),
     );
+    fitRibbon();
   }
   handleDocumentAnswer(await call('document'));
 }

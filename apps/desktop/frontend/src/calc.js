@@ -249,7 +249,7 @@ async function renderImpact() {
   );
 }
 
-function addSheet() {
+export function addSheet() {
   promptText('New sheet name', '', async (name) => {
     if (!name) return;
     const r = await callInOrder('calc_add_sheet', { name });

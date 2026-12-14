@@ -68,9 +68,11 @@
       </nav>
 
       <main class="workspace-container">
+        <div id="ribbon" class="ribbon" role="region" aria-label="Ribbon" aria-expanded="true"></div>
         <!-- 1. Document -->
         <section id="view-document" class="workspace-view active" aria-label="Document">
-          <div class="format-strip" role="toolbar" aria-label="Formatting">
+          <!-- These controls move into the ribbon when the app starts. -->
+          <div id="ribbon-parts" class="hidden">
             <div class="fmt-group">
               <button id="fmt-outline" class="fmt-btn" type="button" title="Outline and Master Pages">☰</button>
               <div class="divider-v" aria-hidden="true"></div>

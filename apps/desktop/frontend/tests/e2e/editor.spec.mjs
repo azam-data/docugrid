@@ -66,6 +66,7 @@ test('split preview shows typeset pages', async ({ page, app }) => {
   expect(app.origin).toBeTruthy();
   await page.click(firstLine);
   await page.keyboard.type('Preview me');
+  await page.click('#rtab-document-view');
   await page.click('#btn-split-preview');
   await expect(page.locator('#typst-pane')).toBeVisible();
   await expect(page.locator('#typst-preview-content img').first()).toBeVisible();

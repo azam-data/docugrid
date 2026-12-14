@@ -4771,9 +4771,9 @@
     }
     fit() {
       while (this.unplaced.size) {
-        let fit = this.findFittable();
-        if (fit)
-          this.placeNodes(fit);
+        let fit2 = this.findFittable();
+        if (fit2)
+          this.placeNodes(fit2);
         else
           this.openMore() || this.dropNode();
       }
@@ -4907,8 +4907,8 @@
       scan: for (let i2 = Math.min(this.depth, $to.depth); i2 >= 0; i2--) {
         let { match, type } = this.frontier[i2];
         let dropInner = i2 < $to.depth && $to.end(i2 + 1) == $to.pos + ($to.depth - (i2 + 1));
-        let fit = contentAfterFits($to, i2, type, match, dropInner);
-        if (!fit)
+        let fit2 = contentAfterFits($to, i2, type, match, dropInner);
+        if (!fit2)
           continue;
         for (let d = i2 - 1; d >= 0; d--) {
           let { match: match2, type: type2 } = this.frontier[d];
@@ -4916,7 +4916,7 @@
           if (!matches2 || matches2.childCount)
             continue scan;
         }
-        return { depth: i2, fit, move: dropInner ? $to.doc.resolve($to.after(i2 + 1)) : $to };
+        return { depth: i2, fit: fit2, move: dropInner ? $to.doc.resolve($to.after(i2 + 1)) : $to };
       }
     }
     close($to) {
@@ -4979,8 +4979,8 @@
     let node = $to.node(depth), index = open2 ? $to.indexAfter(depth) : $to.index(depth);
     if (index == node.childCount && !type.compatibleContent(node.type))
       return null;
-    let fit = match.fillBefore(node.content, true, index);
-    return fit && !invalidMarks(type, node.content, index) ? fit : null;
+    let fit2 = match.fillBefore(node.content, true, index);
+    return fit2 && !invalidMarks(type, node.content, index) ? fit2 : null;
   }
   function invalidMarks(type, fragment, start2) {
     for (let i2 = start2; i2 < fragment.childCount; i2++)
@@ -10883,12 +10883,12 @@
   function parseBetween(view2, from_, to_, addedNodes) {
     let { node: parent, fromOffset, toOffset, from, to } = view2.docView.parseRange(from_, to_);
     let domSel = view2.domSel.range;
-    let find;
+    let find2;
     let anchor = domSel.anchorNode;
     if (anchor && contains(view2.dom, anchor)) {
-      find = [{ node: anchor, offset: domSel.anchorOffset }];
+      find2 = [{ node: anchor, offset: domSel.anchorOffset }];
       if (!selectionCollapsed(domSel))
-        find.push({ node: domSel.focusNode, offset: domSel.focusOffset });
+        find2.push({ node: domSel.focusNode, offset: domSel.focusOffset });
     }
     if (chrome && view2.input.lastKeyCode === 8) {
       for (let off = toOffset; off > fromOffset; off--) {
@@ -10911,12 +10911,12 @@
       from: fromOffset,
       to: toOffset,
       preserveWhitespace: $from.parent.type.whitespace == "pre" ? "full" : true,
-      findPositions: find,
+      findPositions: find2,
       ruleFromNode: ruleFromNode(addedNodes),
       context: $from
     });
-    if (find && find[0].pos != null) {
-      let anchor2 = find[0].pos, head = find[1] && find[1].pos;
+    if (find2 && find2[0].pos != null) {
+      let anchor2 = find2[0].pos, head = find2[1] && find2[1].pos;
       if (head == null)
         head = anchor2;
       sel = { anchor: anchor2 + from, head: head + from };
@@ -15496,6 +15496,607 @@
     $("btn-fix-first").addEventListener("click", () => emit("show-workspace", "document"));
   }
 
+  // src/ribbon.js
+  function press(target) {
+    return () => {
+      const el = target.startsWith("[") ? document.querySelector(target) : $(target);
+      if (el && !el.disabled) el.click();
+    };
+  }
+  function addStep(kind) {
+    return () => {
+      const sel = $("step-add");
+      sel.value = kind;
+      sel.dispatchEvent(new Event("change"));
+    };
+  }
+  function focusFormula() {
+    const input = $("calc-formula-display");
+    input.focus();
+    input.select();
+  }
+  var viewTab = (extra = []) => ({
+    id: "view",
+    label: "View",
+    key: "W",
+    groups: [
+      ...extra,
+      {
+        name: "Appearance",
+        pri: 1,
+        items: [
+          { label: "Light / dark", icon: "◐", tip: "Switch light or dark chrome (the paper stays white)", run: press("btn-theme") },
+          { label: "Fold ribbon", icon: "⌃", tip: "Show only the tab names (Ctrl+F1)", run: () => toggleFolded() }
+        ]
+      }
+    ]
+  });
+  var PANELS = {
+    document: [
+      {
+        id: "home",
+        label: "Home",
+        key: "H",
+        groups: [
+          {
+            name: "Edit",
+            pri: 1,
+            items: [
+              { label: "Undo", icon: "↶", tip: "Undo (Ctrl+Z)", run: press("btn-undo"), mirror: "btn-undo" },
+              { label: "Redo", icon: "↷", tip: "Redo (Ctrl+Y)", run: press("btn-redo"), mirror: "btn-redo" }
+            ]
+          },
+          {
+            name: "Font",
+            pri: 3,
+            rows: [
+              ["fmt-style", "fmt-font", "fmt-size"],
+              ["fmt-bold", "fmt-italic", "fmt-underline", "fmt-strike", "fmt-color", "fmt-highlight", "fmt-clear"]
+            ]
+          },
+          {
+            name: "Paragraph",
+            pri: 2,
+            rows: [
+              ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]'],
+              ["fmt-dir", "fmt-lang"]
+            ]
+          }
+        ]
+      },
+      {
+        id: "insert",
+        label: "Insert",
+        key: "N",
+        groups: [
+          {
+            name: "Live content",
+            pri: 4,
+            items: [
+              { adopt: "ins-value", label: "Value", icon: "=", tip: "Insert a live value from Calc (type = in text)" },
+              { adopt: "ins-table", label: "Table", icon: "▦", tip: "Insert a Calc table" },
+              { adopt: "ins-chart", label: "Chart", icon: "▥", tip: "Insert a chart" }
+            ]
+          },
+          {
+            name: "Equations",
+            pri: 2,
+            items: [
+              { adopt: "ins-eq", label: "Equation", icon: "∑", tip: "Insert an equation on its own line" },
+              { label: "Inline eq.", icon: "$", tip: "Insert an equation inside the line (type $$)", run: () => editorCommands.inlineMath(), keepFocus: true }
+            ]
+          },
+          {
+            name: "Media",
+            pri: 1,
+            items: [
+              { adopt: "ins-image", label: "Image", icon: "▣", tip: "Insert an image" },
+              { adopt: "fmt-link", label: "Link", icon: "🔗", tip: "Link (Ctrl+K)" }
+            ]
+          },
+          {
+            name: "Pages",
+            pri: 3,
+            items: [
+              { adopt: "ins-break", label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)" },
+              { adopt: "ins-section", label: "Section", icon: "§", tip: "Start a new section" }
+            ]
+          }
+        ]
+      },
+      {
+        id: "layout",
+        label: "Layout",
+        key: "P",
+        groups: [
+          {
+            name: "Sections",
+            pri: 2,
+            items: [
+              { adopt: "fmt-outline", label: "Outline", icon: "☰", tip: "Show sections and master pages" },
+              { label: "New section", icon: "§", tip: "Add a section at the end", run: press("btn-add-section") }
+            ]
+          },
+          {
+            name: "Pages",
+            pri: 1,
+            items: [{ label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)", run: press("ins-break"), keepFocus: true }]
+          }
+        ]
+      },
+      {
+        id: "review",
+        label: "Review",
+        key: "R",
+        groups: [
+          {
+            name: "Data",
+            pri: 2,
+            items: [
+              { label: "Refresh all", icon: "⟳", tip: "Read every linked source again", run: press("btn-refresh-data") },
+              { label: "Linked files", icon: "⛓", tip: "See and allow the files this report reads", run: press("btn-trust-review") }
+            ]
+          },
+          {
+            name: "Protection",
+            pri: 1,
+            items: [{ label: "Security", icon: "🔒", tip: "Protect or unprotect this file", run: press("btn-security") }]
+          }
+        ]
+      },
+      viewTab([
+        {
+          name: "Panes",
+          pri: 2,
+          items: [
+            { adopt: "btn-split-preview", label: "Page preview", icon: "◫", tip: "Show the real pages beside the editor (Ctrl+P)" },
+            { label: "Outline", icon: "☰", tip: "Show sections and master pages", run: press("fmt-outline") }
+          ]
+        }
+      ])
+    ],
+    calc: [
+      {
+        id: "home",
+        label: "Home",
+        key: "H",
+        groups: [
+          {
+            name: "Sheets",
+            pri: 2,
+            items: [{ label: "New sheet", icon: "⊞", tip: "Add a sheet", run: () => addSheet() }]
+          },
+          {
+            name: "Charts",
+            pri: 2,
+            items: [{ label: "Chart", icon: "▥", tip: "Chart the selected table columns", run: press("btn-chart-from-selection") }]
+          },
+          {
+            name: "Data",
+            pri: 1,
+            items: [{ label: "Refresh all", icon: "⟳", tip: "Read every linked source again", run: press("btn-refresh-data") }]
+          }
+        ]
+      },
+      {
+        id: "formulas",
+        label: "Formulas",
+        key: "M",
+        groups: [
+          {
+            name: "Formula bar",
+            pri: 1,
+            items: [{ label: "Edit cell", icon: "fx", tip: "Edit the selected cell in the formula bar", run: focusFormula }]
+          }
+        ]
+      },
+      viewTab()
+    ],
+    data: [
+      {
+        id: "home",
+        label: "Home",
+        key: "H",
+        groups: [
+          {
+            name: "Get data",
+            pri: 3,
+            items: [
+              { label: "CSV", icon: "⇣", tip: "Link a CSV file", run: press('[data-add-source="csv"]') },
+              { label: "Parquet", icon: "⇣", tip: "Link a Parquet file", run: press('[data-add-source="parquet"]') },
+              { label: "Excel", icon: "⇣", tip: "Link an Excel workbook", run: press('[data-add-source="excel"]') },
+              { label: "Paste", icon: "⎘", tip: "Paste a table", run: press("btn-paste-data") }
+            ]
+          },
+          {
+            name: "Use",
+            pri: 2,
+            items: [
+              { label: "Chart", icon: "▥", tip: "Chart this data", run: press("btn-chart-from-data") },
+              { label: "To Calc", icon: "→", tip: "Send to a Calc table", run: press("btn-send-to-calc") }
+            ]
+          },
+          {
+            name: "Refresh",
+            pri: 1,
+            items: [{ label: "Refresh all", icon: "⟳", tip: "Read every linked source again", run: press("btn-refresh-data") }]
+          }
+        ]
+      },
+      {
+        id: "transform",
+        label: "Transform",
+        key: "T",
+        groups: [
+          {
+            name: "Rows",
+            pri: 3,
+            items: [
+              { label: "Filter", icon: "▽", tip: "Filter rows", run: addStep("filter") },
+              { label: "Sort", icon: "⇅", tip: "Sort", run: addStep("sort") },
+              { label: "First rows", icon: "⤒", tip: "Keep the first rows", run: addStep("limit") },
+              { label: "Unique", icon: "≠", tip: "Remove duplicate rows", run: addStep("distinct") }
+            ]
+          },
+          {
+            name: "Columns",
+            pri: 2,
+            items: [
+              { label: "Keep", icon: "▥", tip: "Keep columns", run: addStep("select") },
+              { label: "Remove", icon: "✕", tip: "Remove columns", run: addStep("drop") },
+              { label: "Rename", icon: "✎", tip: "Rename a column", run: addStep("rename") },
+              { label: "Calculated", icon: "ƒ", tip: "Add a calculated column", run: addStep("calculated_column") }
+            ]
+          },
+          {
+            name: "Summarise",
+            pri: 1,
+            items: [{ label: "Group", icon: "Σ", tip: "Group and summarise", run: addStep("group") }]
+          }
+        ]
+      },
+      viewTab()
+    ],
+    publish: [
+      {
+        id: "home",
+        label: "Home",
+        key: "H",
+        groups: [
+          {
+            name: "Export",
+            pri: 3,
+            items: [
+              { label: "Export PDF", icon: "⇩", tip: "Export PDF/A-2a", run: press("btn-export") },
+              { label: "Word copy", icon: "W", tip: "Export a Word copy (.docx) for editing", run: press("btn-export-docx") }
+            ]
+          },
+          {
+            name: "Pages",
+            pri: 2,
+            items: [
+              { label: "Redraw", icon: "⟳", tip: "Draw the pages again", run: press("btn-publish-refresh") },
+              { label: "To document", icon: "↩", tip: "Go to the document", run: press("btn-fix-first") }
+            ]
+          },
+          {
+            name: "Studio",
+            pri: 1,
+            items: [
+              { label: "PDF export", icon: "▤", tip: "Export PDF settings", run: press("subtab-pdf") },
+              { label: "Sign-back", icon: "✍", tip: "Smart Sign-Back Studio", run: press("subtab-signback") }
+            ]
+          },
+          {
+            name: "Protect",
+            pri: 1,
+            items: [{ label: "Security", icon: "🔒", tip: "Protect or unprotect this file", run: press("btn-security") }]
+          }
+        ]
+      }
+    ]
+  };
+  var ribbon = { root: null, panels: {}, active: {}, folded: false, tips: null };
+  function find(target) {
+    return target.startsWith("[") ? document.querySelector(target) : $(target);
+  }
+  function buttonFace(icon, label) {
+    return [h("span", { class: "rb-icon", "aria-hidden": "true" }, icon), h("span", { class: "rb-label" }, label)];
+  }
+  function makeItem(item) {
+    let el;
+    if (item.adopt) {
+      el = find(item.adopt);
+      if (!el) return null;
+      el.className = "rb";
+      el.replaceChildren(...buttonFace(item.icon, item.label));
+    } else {
+      el = h("button", { class: "rb", type: "button", onclick: item.run }, buttonFace(item.icon, item.label));
+      if (item.mirror) mirrorDisabled(el, $(item.mirror));
+    }
+    el.title = item.tip || item.label;
+    el.setAttribute("aria-label", item.label);
+    el.dataset.label = item.label;
+    el.addEventListener("mousedown", (e) => e.preventDefault());
+    return el;
+  }
+  function mirrorDisabled(el, source) {
+    if (!source) return;
+    const sync = () => {
+      el.disabled = source.disabled;
+    };
+    sync();
+    new MutationObserver(sync).observe(source, { attributes: true, attributeFilter: ["disabled"] });
+  }
+  function makeGroup(group) {
+    const body = h("div", { class: group.rows ? "rg-body rg-rows" : "rg-body" });
+    if (group.rows) {
+      for (const row of group.rows) {
+        const line = h("div", { class: "rg-row" });
+        for (const target of row) {
+          const el2 = find(target);
+          if (el2) line.appendChild(el2);
+        }
+        body.appendChild(line);
+      }
+    } else {
+      for (const item of group.items) {
+        const el2 = makeItem(item);
+        if (el2) body.appendChild(el2);
+      }
+    }
+    const fold = h(
+      "button",
+      { class: "rg-fold", type: "button", title: group.name, "aria-haspopup": "true", dataset: { label: group.name } },
+      h("span", { class: "rb-icon", "aria-hidden": "true" }, "▾"),
+      h("span", { class: "rb-label" }, group.name)
+    );
+    fold.addEventListener("mousedown", (e) => e.preventDefault());
+    const el = h(
+      "div",
+      { class: "rg", role: "group", "aria-label": group.name, dataset: { pri: group.pri || 1, rows: group.rows ? "1" : "0" } },
+      body,
+      fold,
+      h("div", { class: "rg-name" }, group.name)
+    );
+    fold.addEventListener("click", () => openFolded(el));
+    body.addEventListener("click", (e) => {
+      if (body.classList.contains("rg-pop") && e.target.closest("button")) window.setTimeout(closeFolded, 0);
+    });
+    return el;
+  }
+  function buildPanel(name, tabs) {
+    const tabRow = h("div", { class: "rtabs", role: "tablist", "aria-label": "Ribbon tabs" });
+    const panes = h("div", { class: "rpanes" });
+    for (const tab of tabs) {
+      const tabBtn = h(
+        "button",
+        {
+          id: `rtab-${name}-${tab.id}`,
+          class: "rtab",
+          type: "button",
+          role: "tab",
+          "aria-controls": `rpane-${name}-${tab.id}`,
+          dataset: { tab: tab.id, keytip: tab.key }
+        },
+        tab.label
+      );
+      tabBtn.addEventListener("click", () => {
+        if (ribbon.folded) setFolded(false);
+        selectTab(name, tab.id);
+      });
+      tabBtn.addEventListener("dblclick", () => toggleFolded());
+      tabRow.appendChild(tabBtn);
+      const pane = h("div", { id: `rpane-${name}-${tab.id}`, class: "rpane hidden", role: "tabpanel" });
+      for (const group of tab.groups) pane.appendChild(makeGroup(group));
+      panes.appendChild(pane);
+    }
+    const panel = h("div", { id: `rpanel-${name}`, class: "rpanel hidden", dataset: { panel: name } }, tabRow, panes);
+    ribbon.root.appendChild(panel);
+    ribbon.panels[name] = panel;
+    ribbon.active[name] = tabs[0].id;
+  }
+  function activePane() {
+    const name = store.workspace || "document";
+    return $(`rpane-${name}-${ribbon.active[name]}`);
+  }
+  function selectTab(name, tabId) {
+    ribbon.active[name] = tabId;
+    const panel = ribbon.panels[name];
+    for (const t of panel.querySelectorAll(".rtab")) {
+      const on2 = t.dataset.tab === tabId;
+      t.classList.toggle("active", on2);
+      t.setAttribute("aria-selected", on2 ? "true" : "false");
+    }
+    for (const p of panel.querySelectorAll(".rpane")) show(p, p.id === `rpane-${name}-${tabId}`);
+    fit();
+  }
+  function showPanel(name) {
+    for (const [n, p] of Object.entries(ribbon.panels)) show(p, n === name);
+    if (ribbon.panels[name]) selectTab(name, ribbon.active[name]);
+  }
+  function setLevel(group, level) {
+    group.classList.remove("lv1", "lv2", "folded");
+    if (level === 1) group.classList.add("lv1");
+    else if (level === 2) group.classList.add("lv2");
+    else if (level === 3) group.classList.add("folded");
+  }
+  function fit() {
+    if (ribbon.folded) return;
+    const pane = activePane();
+    if (!pane || pane.classList.contains("hidden")) return;
+    closeFolded();
+    const groups = [...pane.querySelectorAll(".rg")];
+    for (const g of groups) setLevel(g, 0);
+    const order = groups.slice().sort((a, b) => Number(a.dataset.pri) - Number(b.dataset.pri));
+    const over = () => pane.scrollWidth > pane.clientWidth + 1;
+    for (const level of [1, 2, 3]) {
+      for (const g of order) {
+        if (!over()) return;
+        if (level < 3 && g.dataset.rows === "1") continue;
+        setLevel(g, level);
+      }
+    }
+  }
+  var openGroup = null;
+  var outsideHandler = null;
+  function openFolded(group) {
+    if (openGroup === group) {
+      closeFolded();
+      return;
+    }
+    closeFolded();
+    const body = group.querySelector(".rg-body");
+    const fold = group.querySelector(".rg-fold");
+    openGroup = group;
+    body.classList.add("rg-pop");
+    placeNear(body, fold.getBoundingClientRect());
+    outsideHandler = (e) => {
+      if (!body.contains(e.target) && !fold.contains(e.target)) closeFolded();
+    };
+    document.addEventListener("mousedown", outsideHandler, true);
+  }
+  function closeFolded() {
+    if (outsideHandler) document.removeEventListener("mousedown", outsideHandler, true);
+    outsideHandler = null;
+    if (!openGroup) return;
+    const body = openGroup.querySelector(".rg-body");
+    body.classList.remove("rg-pop", "hidden");
+    body.style.left = "";
+    body.style.top = "";
+    openGroup = null;
+  }
+  function setFolded(folded) {
+    ribbon.folded = folded;
+    ribbon.root.classList.toggle("minimized", folded);
+    ribbon.root.setAttribute("aria-expanded", folded ? "false" : "true");
+    clearTips();
+    closeFolded();
+    if (!folded) fit();
+  }
+  function toggleFolded() {
+    setFolded(!ribbon.folded);
+  }
+  function clearTips() {
+    ribbon.tips = null;
+    ribbon.root.classList.remove("tips-tabs", "tips-cmds");
+    for (const el of ribbon.root.querySelectorAll("[data-tip]")) delete el.dataset.tip;
+  }
+  function tipsForTabs() {
+    clearTips();
+    const panel = ribbon.panels[store.workspace || "document"];
+    if (!panel) return;
+    for (const t of panel.querySelectorAll(".rtab")) t.dataset.tip = t.dataset.keytip;
+    ribbon.tips = "tabs";
+    ribbon.root.classList.add("tips-tabs");
+  }
+  function visibleCommands(pane) {
+    const out = [];
+    for (const g of pane.querySelectorAll(".rg")) {
+      if (g.classList.contains("folded")) out.push(g.querySelector(".rg-fold"));
+      else for (const el of g.querySelectorAll(".rg-body button")) out.push(el);
+    }
+    return out;
+  }
+  function labelOf(el) {
+    return (el.dataset.label || el.getAttribute("aria-label") || el.title || el.textContent || "").trim();
+  }
+  function tipsForCommands() {
+    const pane = activePane();
+    clearTips();
+    if (!pane) return;
+    const used = /* @__PURE__ */ new Set();
+    const pool = "ABCDEFGHIJKLMNOPQRSTUVWXYZ123456789";
+    for (const el of visibleCommands(pane)) {
+      const letters = labelOf(el).toUpperCase().replace(/[^A-Z]/g, "");
+      let key = [...letters].find((c) => !used.has(c));
+      if (!key) key = [...pool].find((c) => !used.has(c));
+      if (!key) break;
+      used.add(key);
+      el.dataset.tip = key;
+    }
+    ribbon.tips = "cmds";
+    ribbon.root.classList.add("tips-cmds");
+  }
+  function runTip(el) {
+    clearTips();
+    el.click();
+  }
+  var altAlone = false;
+  function onKeyDown(e) {
+    if (e.isComposing) return;
+    if (e.key === "F1" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      toggleFolded();
+      return;
+    }
+    if (e.key === "Alt") {
+      altAlone = !e.ctrlKey && !e.metaKey && !e.shiftKey;
+      return;
+    }
+    altAlone = false;
+    if (e.key === "Escape" && openGroup) {
+      closeFolded();
+      return;
+    }
+    if (!ribbon.tips) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (ribbon.tips === "cmds") tipsForTabs();
+      else clearTips();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) {
+      clearTips();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const k = e.key.toUpperCase();
+    const name = store.workspace || "document";
+    if (ribbon.tips === "tabs") {
+      const tab = ribbon.panels[name]?.querySelector(`.rtab[data-tip="${k}"]`);
+      if (!tab) {
+        clearTips();
+        return;
+      }
+      if (ribbon.folded) setFolded(false);
+      selectTab(name, tab.dataset.tab);
+      tipsForCommands();
+      return;
+    }
+    const pane = activePane();
+    const target = pane && [...pane.querySelectorAll("[data-tip]")].find((el) => el.dataset.tip === k);
+    if (target) runTip(target);
+    else clearTips();
+  }
+  function onKeyUp(e) {
+    if (e.key !== "Alt") return;
+    const alone = altAlone;
+    altAlone = false;
+    if (!alone) return;
+    e.preventDefault();
+    if (ribbon.tips) clearTips();
+    else tipsForTabs();
+  }
+  function initRibbon() {
+    ribbon.root = $("ribbon");
+    for (const [name, tabs] of Object.entries(PANELS)) buildPanel(name, tabs);
+    const parts = $("ribbon-parts");
+    if (parts) parts.remove();
+    on("workspace", (name) => {
+      clearTips();
+      showPanel(name);
+    });
+    window.addEventListener("resize", () => fit());
+    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("keyup", onKeyUp, true);
+    document.addEventListener("mousedown", () => {
+      if (ribbon.tips) clearTips();
+    });
+    showPanel(store.workspace || "document");
+  }
+
   // src/main.js
   var VIEWS = ["document", "calc", "data", "publish"];
   function showWorkspace(name) {
@@ -15867,6 +16468,7 @@
     initData();
     initCharts();
     initPublish();
+    initRibbon();
     const info = await appInfo();
     if (info) $("app-version").textContent = `v${info.version}`;
     const fonts = await call("fonts");
@@ -15877,6 +16479,7 @@
         h("option", { value: "" }, "Theme font"),
         fonts.families.map((f) => h("option", { value: f }, f))
       );
+      fit();
     }
     handleDocumentAnswer(await call("document"));
   }
