@@ -16835,6 +16835,7 @@
       choices.map((p) => option(p.id, pipelineLabel(p), p.id === pb.source))
     );
     const nameBox = textBox("pb-name", "Pivot table name");
+    if (editing) nameBox.value = editing.name || "";
     const fieldList = h("div", { id: "pb-fields", class: "pb-fields" });
     const boxes = Object.fromEntries(AREAS.map(([key]) => [key, h("div", { id: `pb-${key}`, class: "pb-chips" })]));
     const totals = choice("pb-totals", TOTALS, "grand", "Totals");
