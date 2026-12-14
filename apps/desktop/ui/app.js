@@ -13545,6 +13545,7 @@
     p.el.textContent = v === void 0 ? "…" : v === null ? "#REF!" : v;
     p.el.classList.toggle("broken", v === null);
   }
+  on("charts-changed", () => refreshAllCharts());
   on("calc-changed", () => {
     schedulePills(0);
     refreshAllCharts();
@@ -16205,6 +16206,7 @@
   function renderSteps() {
     const p = currentPipeline();
     const list = $("applied-steps-list");
+    show($("btn-edit-pivot"), Boolean(p && p.pivot));
     if (!p) {
       fill(list, h("div", { class: "muted" }, "Pick a source to see its steps."));
       return;
@@ -16790,18 +16792,50 @@
     taken.add(out.toLowerCase());
     return out;
   }
-  async function pivotBuilder() {
+  function viewAndDependents(id) {
+    const out = /* @__PURE__ */ new Set([id]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const p of data.view.pipelines) {
+        if (!out.has(p.id) && out.has(p.input)) {
+          out.add(p.id);
+          grew = true;
+        }
+      }
+    }
+    return out;
+  }
+  function editablePivot() {
+    const p = currentPipeline();
+    return p && p.pivot ? p : null;
+  }
+  async function pivotBuilder(edit = null) {
     if (!data.view || !data.view.pipelines.length) {
       toast("Add a source first, then build a pivot table from it.");
       return;
     }
-    const pb = { source: data.pipeline || data.view.pipelines[0].id, fields: [], types: [], filters: [], rows: [], cols: [], values: [] };
+    const editing = edit ? data.view.pipelines.find((p) => p.id === edit && p.pivot) : null;
+    if (edit && !editing) {
+      toast("This view was not made with the pivot table builder, so its steps are edited in Applied Steps.", "error");
+      return;
+    }
+    const blocked = editing ? viewAndDependents(editing.id) : /* @__PURE__ */ new Set();
+    const choices = data.view.pipelines.filter((p) => !blocked.has(p.id));
+    if (!choices.length) {
+      toast("There is no other source for this pivot to read.", "error");
+      return;
+    }
+    const start2 = editing ? editing.input : data.pipeline || choices[0].id;
+    const pb = { source: choices.some((p) => p.id === start2) ? start2 : choices[0].id, fields: [], types: [], filters: [], rows: [], cols: [], values: [] };
+    let layout = editing ? editing.pivot : null;
     const sourceSel = h(
       "select",
       { id: "pb-source", "aria-label": "Source" },
-      data.view.pipelines.map((p) => option(p.id, pipelineLabel(p), p.id === pb.source))
+      choices.map((p) => option(p.id, pipelineLabel(p), p.id === pb.source))
     );
     const nameBox = textBox("pb-name", "Pivot table name");
+    if (editing) nameBox.value = editing.name || "";
     const fieldList = h("div", { id: "pb-fields", class: "pb-fields" });
     const boxes = Object.fromEntries(AREAS.map(([key]) => [key, h("div", { id: `pb-${key}`, class: "pb-chips" })]));
     const totals = choice("pb-totals", TOTALS, "grand", "Totals");
@@ -16924,7 +16958,7 @@
     }
     async function loadFields() {
       const p = p0();
-      nameBox.value = `Pivot of ${p ? pipelineLabel(p) : "data"}`;
+      if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : "data"}`;
       Object.assign(pb, { fields: [], types: [], filters: [], rows: [], cols: [], values: [] });
       draw();
       const r = await call("data_preview", { pipeline: pb.source, offset: 0, limit: 1 });
@@ -16934,7 +16968,31 @@
       }
       pb.fields = r.columns;
       pb.types = r.types;
+      if (layout) {
+        const saved = layout;
+        layout = null;
+        await applyLayout(saved);
+      }
       draw();
+    }
+    async function applyLayout(saved) {
+      const has = (c) => pb.fields.includes(c);
+      const gone = [...saved.rows, ...saved.columns, ...saved.filters.map((f) => f.column), ...saved.values.map((v) => v.column).filter(Boolean)].filter((c) => !has(c));
+      pb.rows = saved.rows.filter(has).map((column) => ({ column }));
+      pb.cols = saved.columns.filter(has).map((column) => ({ column }));
+      pb.values = saved.values.filter((v) => !v.column || has(v.column)).map((v) => ({ column: v.column || null, fn: v.function }));
+      totals.value = saved.totals || "grand";
+      for (const f of saved.filters.filter((x) => has(x.column))) {
+        const item = { column: f.column, values: null, ticked: /* @__PURE__ */ new Set(), more: false };
+        pb.filters.push(item);
+        const r = await call("data_distinct", { pipeline: pb.source, column: f.column });
+        if (r.kind !== "values") continue;
+        item.values = r.values;
+        item.more = r.more;
+        const keep = f.keep.length ? new Set(f.keep.map((v) => JSON.stringify(v))) : null;
+        item.ticked = new Set(r.values.map((v) => JSON.stringify(v)).filter((k) => !keep || keep.has(k)));
+      }
+      if (gone.length) toast(`The source no longer has ${[...new Set(gone)].join(", ")}, so ${gone.length === 1 ? "it was" : "they were"} left out.`);
     }
     sourceSel.addEventListener("change", () => {
       pb.source = sourceSel.value;
@@ -16958,7 +17016,7 @@
       ),
       h("label", { class: "pb-totals" }, caption("Totals"), totals)
     );
-    async function create(close3) {
+    async function create(close3, thenChart = false) {
       const name = nameBox.value.trim();
       if (!name) {
         toast("Give the pivot table a name.", "error");
@@ -17029,23 +17087,51 @@
         steps.push(step);
       }
       if (rows.length && (cols.length || totals.value === "none")) steps.push({ op: "sort", by: rows.map((c) => ({ column: c, descending: false })) });
-      const r = await callInOrder("data_add_view", { input: pb.source, name, steps });
+      const pivot = {
+        filters: pb.filters.map((f) => ({ column: f.column, keep: f.ticked.size === f.values.length && !f.more ? [] : [...f.ticked].map((k) => JSON.parse(k)) })),
+        rows,
+        columns: cols,
+        values: pb.values.map((v) => v.column ? { column: v.column, function: v.fn } : { function: v.fn }),
+        totals: totals.value
+      };
+      const r = editing ? await callInOrder("data_update_view", { view: editing.id, name, steps, pivot }) : await callInOrder("data_add_view", { input: pb.source, name, steps, pivot });
       if (r.kind === "error") {
         toast(r.message, "error");
+        if (editing && r.message.startsWith("The pivot was saved")) {
+          close3();
+          loadData();
+          emit("charts-changed");
+        }
         return;
       }
       close3();
+      const id = editing ? editing.id : r.pipelines[r.pipelines.length - 1].id;
       data.view = r;
-      data.pipeline = r.pipelines[r.pipelines.length - 1].id;
+      data.pipeline = id;
       data.offset = 0;
       data.upto = null;
       show($("step-form"), false);
       renderSources();
       renderSteps();
       loadPreview();
-      toast(`${name} is ready. Send to Calc to keep it as a table that refreshes.`);
+      if (editing) {
+        emit("charts-changed");
+        toast(`${name} is updated. Charts that read it are updated too; Calc tables filled from it update with Refresh all.`);
+      } else if (!thenChart) {
+        toast(`${name} is ready. Send to Calc to keep it as a table that refreshes.`);
+      }
+      if (thenChart) {
+        const out = await call("data_preview", { pipeline: id, offset: 0, limit: 1 });
+        const columns = out.kind === "rows" ? out.columns : [];
+        const category = rows.find((c) => columns.includes(c)) || "";
+        emit("new-chart", { view: id, name, category, values: columns.filter((c) => !rows.includes(c)) });
+      }
     }
-    dataDialog("Pivot table", body, [["Create pivot table", create]]);
+    dataDialog(
+      editing ? "Edit pivot" : "Pivot table",
+      body,
+      editing ? [["Save pivot", create]] : [["Create pivot chart", (close3) => create(close3, true)], ["Create pivot table", create]]
+    );
     $("modal-data-card").classList.add("wide");
     await loadFields();
   }
@@ -17130,7 +17216,7 @@
     renderSteps();
     loadPreview();
   }
-  function sendToCalc(thenChart = false) {
+  function sendToCalc() {
     const p = currentPipeline();
     if (!p) return;
     const s = sourceOf(p);
@@ -17151,7 +17237,6 @@
       absorb(await call("state"));
       emit("calc-changed");
       loadData();
-      if (thenChart) emit("new-chart", { table: r.table });
     });
   }
   function initData() {
@@ -17182,8 +17267,11 @@
       $("paste-text").focus();
     });
     $("paste-ok").addEventListener("click", pasteData);
-    $("btn-send-to-calc").addEventListener("click", () => sendToCalc(false));
-    $("btn-chart-from-data").addEventListener("click", () => sendToCalc(true));
+    $("btn-send-to-calc").addEventListener("click", () => sendToCalc());
+    $("btn-chart-from-data").addEventListener("click", () => {
+      const p = currentPipeline();
+      if (p) emit("new-chart", { view: p.id, name: p.name || "" });
+    });
     $("step-add").addEventListener("change", (e) => {
       openStepForm(e.target.value);
       e.target.value = "";
@@ -17191,7 +17279,16 @@
     $("step-form-cancel").addEventListener("click", () => show($("step-form"), false));
     $("btn-add-calc-source").addEventListener("click", useCalcTable);
     $("btn-data-summary").addEventListener("click", summarise);
-    $("btn-pivot-builder").addEventListener("click", pivotBuilder);
+    $("btn-pivot-builder").addEventListener("click", () => pivotBuilder());
+    $("btn-edit-pivot").addEventListener("click", () => {
+      const p = editablePivot();
+      if (p) pivotBuilder(p.id);
+      else toast("Pick a view made with the pivot table builder first.");
+    });
+    on("edit-pivot", async (id) => {
+      if (!data.view) await loadData();
+      pivotBuilder(id);
+    });
     $("btn-show-all-steps").addEventListener("click", () => previewAt(Infinity));
   }
 
@@ -17213,6 +17310,10 @@
     editId: null,
     // chart being edited
     kind: "bar",
+    views: [],
+    // Data views: { id, label, pivot }
+    columns: /* @__PURE__ */ new Map(),
+    // Data view id → column names
     spec: null,
     binding: null,
     url: null,
@@ -17299,45 +17400,86 @@
       )
     );
   }
-  async function loadTables(preferred, columns) {
-    const ov = await call("calc_overview");
+  var viewLabel = (p, all) => {
+    if (p.name) return p.name;
+    const s = all.sources.find((x) => x.id === p.input);
+    return s ? s.display_name : p.id;
+  };
+  async function loadSources(pick) {
+    const [ov, dv] = await Promise.all([call("calc_overview"), call("data_state")]);
     if (ov.kind !== "calc_overview") return;
     store.overview = ov;
+    cc.views = dv.kind === "data" ? dv.pipelines.map((p) => ({ id: p.id, label: viewLabel(p, dv), pivot: p.pivot || null })) : [];
+    cc.columns.clear();
+    const wanted = pick.view ? `view:${pick.view}` : pick.table;
     const select = $("cc-source");
     fill(
       select,
-      ov.tables.length ? null : h("option", { value: "" }, "No tables yet"),
-      ov.tables.map((t) => h("option", { value: t.name, selected: t.name === preferred }, `${t.name} (${t.rows} rows)`))
+      ov.tables.length || cc.views.length ? null : h("option", { value: "" }, "No tables or Data views yet"),
+      ov.tables.length ? h(
+        "optgroup",
+        { label: "Calc tables" },
+        ov.tables.map((t) => h("option", { value: t.name, selected: t.name === wanted }, `${t.name} (${t.rows} rows)`))
+      ) : null,
+      cc.views.length ? h(
+        "optgroup",
+        { label: "Data views" },
+        cc.views.map((v) => h("option", { value: `view:${v.id}`, selected: `view:${v.id}` === wanted }, v.pivot ? `${v.label} (pivot)` : v.label))
+      ) : null
     );
-    renderColumns(columns);
+    await renderColumns(pick);
   }
-  function currentTable() {
-    const name = $("cc-source").value;
-    return store.overview && store.overview.tables.find((t) => t.name === name);
+  async function currentSource() {
+    const value2 = $("cc-source").value;
+    if (value2.startsWith("view:")) {
+      const id = value2.slice(5);
+      const v = cc.views.find((x) => x.id === id);
+      if (!v) return null;
+      if (!cc.columns.has(id)) {
+        const r = await call("data_preview", { pipeline: id, offset: 0, limit: 1 });
+        if (r.kind !== "rows") return { view: id, columns: [], problem: r.message || "This Data view could not be read." };
+        cc.columns.set(id, r.columns);
+      }
+      return { view: id, pivot: v.pivot, columns: cc.columns.get(id) };
+    }
+    const t = store.overview && store.overview.tables.find((x) => x.name === value2);
+    return t ? { table: t.name, columns: t.columns } : null;
   }
-  function renderColumns(preselect) {
-    const t = currentTable();
-    if (!t) {
-      fill($("cc-col-checks"), h("div", { class: "muted" }, "Make a table in Tables & Calc, or send data from the Data Panel, then come back."));
+  async function renderColumns(pick = {}) {
+    const src = await currentSource();
+    show($("cc-edit-pivot"), Boolean(src && src.pivot));
+    if (!src || src.problem) {
+      fill($("cc-col-checks"), h("div", { class: src ? "preview-warning" : "muted" }, src ? src.problem : "Make a table in Tables & Calc, or add data in the Data Panel, then come back."));
       fill($("cc-category"));
+      fill($("cc-live-preview"));
+      $("cc-submit-btn").disabled = true;
       return;
     }
-    const pre = preselect && preselect.length ? preselect : null;
-    const category = pre && pre.length > 1 ? pre[0] : t.columns[0];
+    const cols = src.columns;
+    let category;
+    let values;
+    if (pick.values) {
+      category = pick.category || "";
+      values = pick.values;
+    } else {
+      const pre = pick.columns && pick.columns.length ? pick.columns : null;
+      category = pre && pre.length > 1 ? pre[0] : cols[0];
+      values = pre ? pre.filter((c) => c !== category) : cols.slice(1, 3);
+    }
+    const right = new Set(pick.right || []);
     fill(
       $("cc-category"),
-      h("option", { value: "" }, "(row numbers)"),
-      t.columns.map((c) => h("option", { value: c, selected: c === category }, c))
+      h("option", { value: "", selected: !category }, "(row numbers)"),
+      cols.map((c) => h("option", { value: c, selected: c === category }, c))
     );
-    const values = pre ? pre.filter((c) => c !== category) : t.columns.slice(1, 3);
     fill(
       $("cc-col-checks"),
-      t.columns.map(
+      cols.map(
         (c) => h(
           "div",
           { class: "layer-check-row" },
           h("label", null, h("input", { type: "checkbox", class: "cc-value", value: c, checked: values.includes(c), onchange: schedule }), ` ${c}`),
-          h("label", { class: "muted cc-right-axis" }, h("input", { type: "checkbox", class: "cc-right", value: c, onchange: schedule }), " right axis")
+          h("label", { class: "muted cc-right-axis" }, h("input", { type: "checkbox", class: "cc-right", value: c, checked: right.has(c), onchange: schedule }), " right axis")
         )
       )
     );
@@ -17348,10 +17490,10 @@
     cc.timer = window.setTimeout(buildPreview, 200);
   }
   async function buildPreview() {
-    const t = currentTable();
+    const src = await currentSource();
     const box = $("cc-live-preview");
     $("cc-submit-btn").disabled = true;
-    if (!t) {
+    if (!src || src.problem) {
       fill(box);
       return;
     }
@@ -17363,7 +17505,8 @@
       return;
     }
     const skipTotals = $("cc-skip-totals").checked;
-    const r = await call("chart_from_table", { table: t.name, kind: cc.kind, category_column: category, series_columns: series, skip_totals: skipTotals });
+    const args = { kind: cc.kind, category_column: category, series_columns: series, skip_totals: skipTotals };
+    const r = src.view ? await call("chart_from_view", { view: src.view, ...args }) : await call("chart_from_table", { table: src.table, ...args });
     if (r.kind !== "chart_spec") {
       fill(box, h("div", { class: "preview-warning" }, r.message || "This chart could not be drawn."));
       return;
@@ -17374,6 +17517,9 @@
     const title = $("cc-title").value.trim();
     if (title) spec.title = title;
     else delete spec.title;
+    const name = $("cc-name").value.trim();
+    if (name) spec.name = name;
+    else delete spec.name;
     show($("cc-dos-warning"), r.points > POINT_WARNING);
     $("cc-dos-warning").textContent = `This chart has ${r.points.toLocaleString()} points. Charts over ${POINT_WARNING.toLocaleString()} points are hard to read and slow to print; a Group step in the Data Panel can summarise them.`;
     const drawn = await call("chart_render", { spec });
@@ -17385,7 +17531,8 @@
     cc.url = svgUrl(drawn.svg);
     fill(box, h("img", { class: "chart-img", src: cc.url, alt: "Chart preview" }));
     cc.spec = spec;
-    cc.binding = { table: t.name, category_column: category, series_columns: series.map((s) => s.column) };
+    cc.binding = src.view ? { view: src.view } : { table: src.table };
+    Object.assign(cc.binding, { category_column: category, series_columns: series.map((s) => s.column) });
     if (skipTotals && r.total_rows > 0) cc.binding.skip_totals = true;
     if (!category) delete cc.binding.category_column;
     $("cc-submit-btn").disabled = false;
@@ -17394,7 +17541,14 @@
     if (!cc.spec) return;
     const btn = $("cc-submit-btn");
     btn.disabled = true;
-    const r = await callInOrder("chart_save", { id: cc.editId || void 0, spec: cc.spec, binding: cc.binding });
+    const spec = { ...cc.spec };
+    const name = $("cc-name").value.trim();
+    const title = $("cc-title").value.trim();
+    if (name) spec.name = name;
+    else delete spec.name;
+    if (title) spec.title = title;
+    else delete spec.title;
+    const r = await callInOrder("chart_save", { id: cc.editId || void 0, spec, binding: cc.binding });
     btn.disabled = false;
     if (r.kind !== "chart_saved") {
       toast(r.message || "The chart was not saved.", "error");
@@ -17411,22 +17565,41 @@
       editorCommands.chart(r.id, caption2);
     }
   }
-  function open(opts = {}) {
+  async function open(opts = {}) {
     cc.editId = opts.edit || null;
     cc.spec = null;
+    cc.kind = "bar";
     $("cc-heading").textContent = cc.editId ? "Edit chart" : "New chart";
     $("cc-submit-btn").textContent = cc.editId ? "Update chart" : "Insert chart";
     $("cc-title").value = "";
+    $("cc-name").value = opts.name || "";
     $("cc-caption").value = "";
     show($("cc-caption-row"), !cc.editId);
     $("cc-labels").checked = false;
     $("cc-skip-totals").checked = true;
     show($("cc-totals-row"), false);
     show($("cc-dos-warning"), false);
+    show($("cc-edit-pivot"), false);
     fill($("cc-live-preview"));
+    let pick = opts;
+    if (cc.editId) {
+      const r = await call("chart_get", { id: cc.editId });
+      if (r.kind === "chart_info") {
+        const { spec, binding } = r;
+        cc.kind = spec.kind;
+        $("cc-title").value = spec.title || "";
+        $("cc-name").value = spec.name || "";
+        $("cc-labels").checked = Boolean(spec.data_labels);
+        if (binding) {
+          $("cc-skip-totals").checked = Boolean(binding.skip_totals);
+          const right = spec.series.filter((x) => x.axis === "right").map((x) => x.name);
+          pick = { table: binding.table, view: binding.view, category: binding.category_column || "", values: binding.series_columns, right };
+        }
+      }
+    }
     renderThumbs();
     show($("chart-creator-drawer"), true);
-    loadTables(opts.table, opts.columns);
+    loadSources(pick);
   }
   function close2() {
     show($("chart-creator-drawer"), false);
@@ -17434,7 +17607,15 @@
   function initCharts() {
     on("new-chart", (opts) => open(opts || {}));
     on("edit-chart", (id) => open({ edit: id }));
-    $("cc-source").addEventListener("change", () => renderColumns(null));
+    $("cc-source").addEventListener("change", () => renderColumns());
+    $("cc-name").addEventListener("input", schedule);
+    $("cc-edit-pivot").addEventListener("click", () => {
+      const value2 = $("cc-source").value;
+      if (!value2.startsWith("view:")) return;
+      close2();
+      emit("show-workspace", "data");
+      emit("edit-pivot", value2.slice(5));
+    });
     $("cc-category").addEventListener("change", schedule);
     $("cc-title").addEventListener("input", schedule);
     $("cc-labels").addEventListener("change", schedule);
@@ -18021,7 +18202,8 @@
             name: "Pivot",
             pri: 2,
             items: [
-              { label: "Pivot table", icon: "▦", tip: "Build a pivot table", run: press("btn-pivot-builder") },
+              { label: "Pivot table", icon: "▦", tip: "Build a pivot table or a pivot chart", run: press("btn-pivot-builder") },
+              { label: "Edit pivot", icon: "✎", tip: "Change the fields of the pivot shown", run: press("btn-edit-pivot") },
               { label: "Pivot", icon: "⤨", tip: "Turn values into columns", run: addStep("pivot") },
               { label: "Unpivot", icon: "⤧", tip: "Turn columns into rows", run: addStep("unpivot") }
             ]

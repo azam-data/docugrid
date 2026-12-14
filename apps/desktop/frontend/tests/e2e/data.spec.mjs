@@ -208,3 +208,72 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     await expect(page.locator('#data-sources-panel')).not.toHaveClass(/folded/);
   });
 });
+
+test('pivot chart from the builder, chart names, and Edit pivot', async ({ page, app }) => {
+  await app.workspace('data');
+  await pasteData(page, 'Sales', 'Branch,Month,Amount\nDhaka,Jan,10\nDhaka,Feb,20\nSylhet,Jan,5\n');
+  const field = (label) => page.locator(`#pb-fields button[aria-label="${label}"]`);
+  const footer = (text) => page.locator('#modal-data-card .modal-footer button', { hasText: text });
+
+  await test.step('Create pivot chart opens the Chart Creator on the new view', async () => {
+    await page.click('#btn-pivot-builder');
+    await field('Add Branch to Rows').click();
+    await field('Add Amount to Values').click();
+    await page.fill('#pb-name', 'Sales by branch');
+    await footer('Create pivot chart').click();
+    await expect(page.locator('#chart-creator-drawer')).toBeVisible();
+    await expect(page.locator('#cc-source')).toHaveValue(/^view:/);
+    await expect(page.locator('#cc-name')).toHaveValue('Sales by branch');
+    await expect(page.locator('#cc-category')).toHaveValue('Branch');
+    await expect(page.locator('#cc-edit-pivot')).toBeVisible();
+    // The grand total row is found and left out by default.
+    await expect(page.locator('#cc-totals-row')).toBeVisible();
+    await expect(page.locator('#cc-skip-totals')).toBeChecked();
+    await expect(page.locator('#cc-live-preview img')).toBeVisible();
+    await page.click('#cc-submit-btn');
+    await expect(page.locator('#editor img[data-chart]')).toBeVisible();
+  });
+
+  const chartId = await page.locator('#editor img[data-chart]').first().getAttribute('data-chart');
+  const chart = async () => app.ipc({ cmd: 'chart_get', id: chartId });
+  let info = await chart();
+  expect(info.spec.name).toBe('Sales by branch');
+  expect(info.binding.view).toMatch(/./);
+  expect(info.spec.categories).toEqual(['Dhaka', 'Sylhet']);
+
+  await test.step('Edit pivot keeps the layout and the chart follows', async () => {
+    await app.workspace('data');
+    await page.locator('#data-source-list .table-nav-item', { hasText: 'Sales by branch' }).click();
+    await page.click('#btn-edit-pivot');
+    await expect(page.locator('#modal-data-title')).toHaveText('Edit pivot');
+    await expect(page.locator('#pb-name')).toHaveValue('Sales by branch');
+    await expect(page.locator('#pb-rows')).toContainText('Branch');
+    await expect(page.locator('#pb-values')).toContainText('Amount');
+    await field('Add Branch to Filters').click();
+    await page.locator('#pb-filters input[aria-label="Keep Sylhet"]').uncheck();
+    await footer('Save pivot').click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+    await expect(page.locator('#duckdb-grid-container')).not.toContainText('Sylhet');
+    await expect.poll(async () => (await chart()).spec.categories).toEqual(['Dhaka']);
+    // Opened again, the filter is still there with Sylhet left out.
+    await page.click('#btn-edit-pivot');
+    await expect(page.locator('#pb-filters input[aria-label="Keep Sylhet"]')).not.toBeChecked();
+    await expect(page.locator('#pb-filters input[aria-label="Keep Dhaka"]')).toBeChecked();
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
+  });
+
+  await test.step('Edit chart starts from the stored chart, and a rename is kept', async () => {
+    await app.workspace('document');
+    await page.locator('#editor .embed-frame', { has: page.locator('img[data-chart]') }).getByRole('button', { name: 'Edit chart' }).click();
+    await expect(page.locator('#cc-heading')).toHaveText('Edit chart');
+    await expect(page.locator('#cc-source')).toHaveValue(`view:${info.binding.view}`);
+    await expect(page.locator('#cc-name')).toHaveValue('Sales by branch');
+    await expect(page.locator('#cc-category')).toHaveValue('Branch');
+    await expect(page.locator('#cc-live-preview img')).toBeVisible();
+    await page.fill('#cc-name', 'Dhaka sales');
+    await expect(page.locator('#cc-submit-btn')).toBeEnabled();
+    await page.click('#cc-submit-btn');
+    await expect(page.locator('#chart-creator-drawer')).toBeHidden();
+    await expect.poll(async () => (await chart()).spec.name).toBe('Dhaka sales');
+  });
+});

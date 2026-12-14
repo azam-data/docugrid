@@ -176,6 +176,8 @@ function paintPill(p) {
   p.el.classList.toggle('broken', v === null);
 }
 
+on('charts-changed', () => refreshAllCharts());
+
 on('calc-changed', () => {
   schedulePills(0);
   refreshAllCharts();

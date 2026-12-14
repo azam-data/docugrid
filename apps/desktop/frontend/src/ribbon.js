@@ -484,7 +484,8 @@ const PANELS = {
           name: 'Pivot',
           pri: 2,
           items: [
-            { label: 'Pivot table', icon: '▦', tip: 'Build a pivot table', run: press('btn-pivot-builder') },
+            { label: 'Pivot table', icon: '▦', tip: 'Build a pivot table or a pivot chart', run: press('btn-pivot-builder') },
+            { label: 'Edit pivot', icon: '✎', tip: 'Change the fields of the pivot shown', run: press('btn-edit-pivot') },
             { label: 'Pivot', icon: '⤨', tip: 'Turn values into columns', run: addStep('pivot') },
             { label: 'Unpivot', icon: '⤧', tip: 'Turn columns into rows', run: addStep('unpivot') },
           ],

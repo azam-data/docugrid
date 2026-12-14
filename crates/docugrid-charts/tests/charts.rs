@@ -14,6 +14,7 @@ fn series(name: &str, values: &[f64]) -> Series {
 fn spec(kind: ChartKind) -> ChartSpec {
     ChartSpec {
         kind,
+        name: None,
         title: Some("Deposits by quarter".into()),
         categories: vec!["Q1".into(), "Q2".into(), "Q3".into(), "Q4".into()],
         x_values: None,
@@ -157,6 +158,36 @@ fn charts_json_rejects_raw_svg_and_unknown_fields() {
     assert!(ChartSet::from_json(svg).is_err());
     let bad_id = br#"{"charts":{"../x":{"kind":"bar","categories":["A"],"series":[{"name":"S","values":[1]}]}}}"#;
     assert!(ChartSet::from_json(bad_id).is_err());
+}
+
+#[test]
+fn chart_bindings_read_one_table_or_one_view() {
+    let set = |binding: &str| {
+        format!(
+            r#"{{"charts":{{"c1":{{"kind":"bar","name":"Sales","categories":["A"],"series":[{{"name":"S","values":[1]}}]}}}},"bindings":{{"c1":{binding}}}}}"#
+        )
+    };
+    let table = set(r#"{"table":"Sales","series_columns":["S"]}"#);
+    assert!(ChartSet::from_json(table.as_bytes()).is_ok());
+    let view = set(r#"{"view":"view3","series_columns":["S"]}"#);
+    let parsed = ChartSet::from_json(view.as_bytes()).expect("a view binding is valid");
+    assert_eq!(parsed.charts["c1"].name.as_deref(), Some("Sales"));
+    for bad in [
+        r#"{"series_columns":["S"]}"#,
+        r#"{"table":"Sales","view":"view3","series_columns":["S"]}"#,
+        r#"{"view":"../x","series_columns":["S"]}"#,
+        r#"{"view":"","series_columns":["S"]}"#,
+    ] {
+        assert!(ChartSet::from_json(set(bad).as_bytes()).is_err(), "{bad}");
+    }
+    let long = format!(
+        r#"{{"charts":{{"c1":{{"kind":"bar","name":"{}","categories":["A"],"series":[{{"name":"S","values":[1]}}]}}}}}}"#,
+        "x".repeat(10_000)
+    );
+    assert!(
+        ChartSet::from_json(long.as_bytes()).is_err(),
+        "names are labels"
+    );
 }
 
 #[test]

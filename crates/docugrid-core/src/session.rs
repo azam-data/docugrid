@@ -583,6 +583,40 @@ impl<H: Host> Session<H> {
                     total_rows,
                 })
             }
+            Request::ChartGet { id } => {
+                let spec = self
+                    .doc
+                    .charts
+                    .charts
+                    .get(&id)
+                    .cloned()
+                    .ok_or("there is no such chart")?;
+                let binding = self.doc.charts.bindings.get(&id).cloned();
+                reply(Response::ChartInfo { id, spec, binding })
+            }
+            Request::ChartFromView {
+                view,
+                kind,
+                category_column,
+                series_columns,
+                skip_totals,
+            } => {
+                let binding = ChartBinding {
+                    table: String::new(),
+                    view: Some(view),
+                    category_column,
+                    series_columns: series_columns.iter().map(|s| s.column.clone()).collect(),
+                    skip_totals,
+                };
+                let mut spec = new_spec(kind, &series_columns)?;
+                let total_rows = self.fill_chart(&binding, &mut spec)?;
+                let points = spec.validate().map_err(|e| e.to_string())?;
+                reply(Response::ChartSpec {
+                    spec,
+                    points,
+                    total_rows,
+                })
+            }
             Request::ChartSave { id, spec, binding } => reply(self.chart_save(id, spec, binding)?),
             Request::DataState => reply(Response::Data(self.data_view())),
             Request::DataAddFile { format } => reply(self.data_add_file(format)?),
@@ -619,12 +653,27 @@ impl<H: Host> Session<H> {
                 }
                 q.pipelines.retain(|p| !removed.contains(&p.id));
                 self.set_queries(q)?;
+                // Charts that read a removed view keep their last values.
+                self.doc.charts.bindings.retain(|_, b| {
+                    b.view
+                        .as_deref()
+                        .is_none_or(|v| !removed.iter().any(|r| r.as_str() == v))
+                });
                 self.doc.pasted.remove(id.as_str());
                 reply(Response::Data(self.data_view()))
             }
-            Request::DataAddView { input, name, steps } => {
-                reply(self.data_add_view(&input, &name, steps)?)
-            }
+            Request::DataAddView {
+                input,
+                name,
+                steps,
+                pivot,
+            } => reply(self.data_add_view(&input, &name, steps, pivot)?),
+            Request::DataUpdateView {
+                view,
+                name,
+                steps,
+                pivot,
+            } => reply(self.data_update_view(&view, &name, steps, pivot)?),
             Request::DataSetSteps {
                 pipeline,
                 steps,
@@ -637,6 +686,11 @@ impl<H: Host> Session<H> {
                     .iter_mut()
                     .find(|p| p.id == id)
                     .ok_or("there is no such pipeline")?;
+                // Steps changed by hand no longer match a pivot layout, so
+                // Edit pivot would undo them: the layout is dropped.
+                if p.steps != steps {
+                    p.pivot = None;
+                }
                 p.steps = steps;
                 let mut off = off;
                 off.sort_unstable();
@@ -1187,40 +1241,88 @@ impl<H: Host> Session<H> {
         series: &[SeriesColumn],
         skip_totals: bool,
     ) -> Result<ChartSpec> {
-        if series.is_empty() {
-            return Err("pick at least one value column".into());
-        }
         let binding = ChartBinding {
             table: table.to_owned(),
+            view: None,
             category_column: category.map(str::to_owned),
             series_columns: series.iter().map(|s| s.column.clone()).collect(),
             skip_totals,
         };
-        let mut spec = ChartSpec {
-            kind,
-            title: None,
-            categories: Vec::new(),
-            x_values: None,
-            series: series
-                .iter()
-                .map(|s| Series {
-                    name: s.column.clone(),
-                    values: Vec::new(),
-                    axis: if s.right_axis {
-                        Axis::Right
-                    } else {
-                        Axis::Left
-                    },
-                })
-                .collect(),
-            totals: Vec::new(),
-            data_labels: false,
-            palette: Vec::new(),
-            width_px: 800,
-            height_px: 450,
-        };
+        let mut spec = new_spec(kind, series)?;
         fill_from_table(&self.doc.calc, &binding, &mut spec)?;
         Ok(spec)
+    }
+
+    /// Fills a chart from its binding: a Calc table, or a Data view run
+    /// through the data engine. Returns how many total rows the source has.
+    fn fill_chart(&mut self, b: &ChartBinding, spec: &mut ChartSpec) -> Result<usize> {
+        match &b.view {
+            None => {
+                fill_from_table(&self.doc.calc, b, spec)?;
+                Ok(total_rows(&self.doc.calc, &b.table)
+                    .map(|rows| rows.iter().filter(|t| **t).count())
+                    .unwrap_or(0))
+            }
+            Some(view) => {
+                let rows = self.view_rows(view)?;
+                fill_from_rows(&rows, b, spec)
+            }
+        }
+    }
+
+    /// A Data view's rows for a chart, up to the chart point limit.
+    fn view_rows(&mut self, view: &str) -> Result<Rows> {
+        let id = Id::new(view).map_err(|e| e.to_string())?;
+        if self.doc.queries.pipeline(&id).is_none() {
+            return Err("there is no such Data view".into());
+        }
+        self.check_trust(&id)?;
+        let queries = self.doc.queries.clone();
+        let w = self.engine()?;
+        match w.request(&WorkerRequest::Materialize {
+            queries,
+            pipeline: id,
+            max_rows: docugrid_charts::MAX_DATA_POINTS as u64,
+        }) {
+            Ok(WorkerResponse::Rows(r)) => Ok(r),
+            Ok(WorkerResponse::TooManyRows { rows, limit }) => Err(format!(
+                "this view has {rows} rows and a chart takes at most {limit}; add a Group step to summarise it first"
+            )),
+            other => Err(worker_error(other)),
+        }
+    }
+
+    /// Refreshes charts that read Data views (all of them, or the ones
+    /// reading `only`). Returns problems by chart.
+    fn refresh_view_charts(&mut self, only: Option<&str>) -> Vec<String> {
+        let bindings: Vec<(String, ChartBinding)> = self
+            .doc
+            .charts
+            .bindings
+            .iter()
+            .filter(|(_, b)| b.view.is_some() && (only.is_none() || b.view.as_deref() == only))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let mut problems = Vec::new();
+        for (id, b) in bindings {
+            let Some(mut next) = self.doc.charts.charts.get(&id).cloned() else {
+                continue;
+            };
+            match self
+                .fill_chart(&b, &mut next)
+                .and_then(|_| next.validate().map_err(|e| e.to_string()))
+            {
+                Ok(_) => {
+                    self.doc.charts.charts.insert(id, next);
+                    self.doc.dirty = true;
+                }
+                Err(e) => problems.push(format!(
+                    "chart {}: {e}",
+                    next.name.as_deref().unwrap_or(&id)
+                )),
+            }
+        }
+        problems
     }
 
     fn chart_save(
@@ -1239,7 +1341,13 @@ impl<H: Host> Session<H> {
             None => new_id("chart", &self.doc.charts.charts)?,
         };
         if let Some(b) = &binding {
-            fill_from_table(&self.doc.calc, b, &mut spec)?;
+            self.fill_chart(b, &mut spec)?;
+        }
+        if let Some(n) = &mut spec.name {
+            *n = n.trim().chars().filter(|c| !c.is_control()).collect();
+            if n.is_empty() {
+                spec.name = None;
+            }
         }
         let mut next = self.doc.charts.clone();
         next.charts.insert(id.clone(), spec);
@@ -1265,6 +1373,7 @@ impl<H: Host> Session<H> {
             .charts
             .bindings
             .iter()
+            .filter(|(_, b)| b.view.is_none())
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         for (id, b) in bindings {
@@ -1324,6 +1433,7 @@ impl<H: Host> Session<H> {
                     steps: p.steps.clone(),
                     off: p.off.clone(),
                     tables: tables_for(&p.id),
+                    pivot: p.pivot.clone(),
                 })
                 .collect(),
             trust_pending: linked_views(&self.doc.trust.pending()),
@@ -1383,6 +1493,7 @@ impl<H: Host> Session<H> {
             steps: Vec::new(),
             off: Vec::new(),
             name: None,
+            pivot: None,
         });
         self.set_queries(q)?;
         Ok((sid, pid))
@@ -1710,6 +1821,7 @@ impl<H: Host> Session<H> {
             }
         }
         self.after_calc_change();
+        problems.extend(self.refresh_view_charts(None));
         if problems.is_empty() {
             Ok(Response::State(self.state()))
         } else {
@@ -1964,6 +2076,84 @@ fn fill_from_table(calc: &CalcWorkbook, b: &ChartBinding, spec: &mut ChartSpec) 
             .collect();
     }
     Ok(())
+}
+
+/// An empty chart spec with one series per value column.
+fn new_spec(kind: docugrid_charts::ChartKind, series: &[SeriesColumn]) -> Result<ChartSpec> {
+    if series.is_empty() {
+        return Err("pick at least one value column".into());
+    }
+    Ok(ChartSpec {
+        kind,
+        name: None,
+        title: None,
+        categories: Vec::new(),
+        x_values: None,
+        series: series
+            .iter()
+            .map(|s| Series {
+                name: s.column.clone(),
+                values: Vec::new(),
+                axis: if s.right_axis {
+                    Axis::Right
+                } else {
+                    Axis::Left
+                },
+            })
+            .collect(),
+        totals: Vec::new(),
+        data_labels: false,
+        palette: Vec::new(),
+        width_px: 800,
+        height_px: 450,
+    })
+}
+
+/// Fills a chart's categories and series from a Data view's rows; returns
+/// how many of the rows are total rows (a cell reading "Total").
+fn fill_from_rows(rows: &Rows, b: &ChartBinding, spec: &mut ChartSpec) -> Result<usize> {
+    if b.series_columns.len() != spec.series.len() {
+        return Err("the chart's series do not match its columns".into());
+    }
+    let find = |name: &str| {
+        let lower = name.to_lowercase();
+        rows.columns
+            .iter()
+            .position(|c| c.to_lowercase() == lower)
+            .ok_or_else(|| format!("the view has no column {name}"))
+    };
+    let is_total = |r: &Vec<Cell>| {
+        r.iter()
+            .any(|c| matches!(c, Cell::Text(t) if t.trim().eq_ignore_ascii_case("total")))
+    };
+    let totals = rows.rows.iter().filter(|r| is_total(r)).count();
+    let kept: Vec<&Vec<Cell>> = rows
+        .rows
+        .iter()
+        .filter(|r| !(b.skip_totals && is_total(r)))
+        .collect();
+    spec.categories = match &b.category_column {
+        Some(cat) => {
+            let c = find(cat)?;
+            kept.iter()
+                .map(|r| r.get(c).cloned().and_then(cell_text).unwrap_or_default())
+                .collect()
+        }
+        None => (1..=kept.len()).map(|n| n.to_string()).collect(),
+    };
+    for (series, column) in spec.series.iter_mut().zip(&b.series_columns) {
+        let c = find(column)?;
+        series.values = kept
+            .iter()
+            .map(|r| match r.get(c) {
+                Some(Cell::Int(i)) => Some(*i as f64),
+                Some(Cell::Number(n)) if n.is_finite() => Some(*n),
+                Some(Cell::Text(t)) => t.trim().parse::<f64>().ok().filter(|n| n.is_finite()),
+                _ => None,
+            })
+            .collect();
+    }
+    Ok(totals)
 }
 
 fn new_id<V>(prefix: &str, taken: &BTreeMap<String, V>) -> Result<String> {

@@ -8,6 +8,7 @@
 use docugrid_ast::{Command, Document};
 use docugrid_calc::{CellLook, CellRange, FormatChange, NamedRange};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
+use docugrid_pipeline::PivotLayout;
 use docugrid_pipeline::Step as PipelineStep;
 use docugrid_pipeline::Value as PipelineValue;
 use serde::{Deserialize, Serialize};
@@ -295,6 +296,22 @@ pub enum Request {
         #[serde(default)]
         skip_totals: bool,
     },
+    /// A stored chart's spec and binding (for Edit chart).
+    ChartGet {
+        id: String,
+    },
+    /// A chart spec built from a Data Panel view's columns (the view is
+    /// run, up to the chart's point limit).
+    ChartFromView {
+        view: String,
+        kind: ChartKind,
+        #[serde(default)]
+        category_column: Option<String>,
+        series_columns: Vec<SeriesColumn>,
+        /// Leave out "Total" rows made by a Group step's totals.
+        #[serde(default)]
+        skip_totals: bool,
+    },
     /// Store a chart (new when `id` is absent); returns its ID for a Chart
     /// block. With a binding the chart stays live.
     ChartSave {
@@ -328,6 +345,19 @@ pub enum Request {
         name: String,
         #[serde(default)]
         steps: Vec<PipelineStep>,
+        /// The pivot table builder's layout, kept for Edit pivot.
+        #[serde(default)]
+        pivot: Option<PivotLayout>,
+    },
+    /// Replace a view's name, steps and pivot layout (Edit pivot). Charts
+    /// that read the view are refreshed.
+    DataUpdateView {
+        view: String,
+        name: String,
+        #[serde(default)]
+        steps: Vec<PipelineStep>,
+        #[serde(default)]
+        pivot: Option<PivotLayout>,
     },
     /// Replace a pipeline's Applied Steps.
     DataSetSteps {
@@ -581,6 +611,12 @@ pub enum Response {
     ChartSaved {
         id: String,
     },
+    ChartInfo {
+        id: String,
+        spec: ChartSpec,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        binding: Option<ChartBinding>,
+    },
     Data(DataView),
     Rows(RowsView),
     /// Send to Calc refused by the row guardrail.
@@ -779,6 +815,9 @@ pub struct PipelineView {
     pub off: Vec<usize>,
     /// Calc tables it fills.
     pub tables: Vec<String>,
+    /// The pivot table builder's layout, for a view it made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pivot: Option<PivotLayout>,
 }
 
 /// One column in Summarise columns.
