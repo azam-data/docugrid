@@ -431,6 +431,46 @@ fn data_paste_send_to_calc_and_chart() {
     );
     let svg2 = call(&mut s, &json!({"cmd":"chart_svg","id":id}));
     assert_ne!(svg["svg"], svg2["svg"]);
+
+    // A Group step with a grand total: charts leave the Total row out
+    // when asked, and say how many there are.
+    let steps = json!([{"op":"limit","count":2},
+        {"op":"group","by":["Branch"],"aggregates":[{"name":"N","function":"count"}],"totals":"grand"}]);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_set_steps","pipeline":pipeline,"steps":steps}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+    let sent = call(
+        &mut s,
+        &json!({"cmd":"data_send_to_calc","pipeline":pipeline,"table":"ByBranch"}),
+    );
+    assert_eq!(kind(&sent), "sent_to_calc", "{sent}");
+    let ask = |skip: bool| {
+        json!({"cmd":"chart_from_table","table":"ByBranch","kind":"bar","category_column":"Branch",
+               "series_columns":[{"column":"N"}],"skip_totals":skip})
+    };
+    let with = call(&mut s, &ask(false));
+    assert_eq!(kind(&with), "chart_spec", "{with}");
+    assert_eq!(with["total_rows"], 1);
+    assert!(with["spec"]["categories"].to_string().contains("Total"));
+    let without = call(&mut s, &ask(true));
+    assert_eq!(without["total_rows"], 1);
+    assert_eq!(without["spec"]["categories"].as_array().unwrap().len(), 2);
+    assert!(!without["spec"]["categories"].to_string().contains("Total"));
+    assert_eq!(
+        without["spec"]["series"][0]["values"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let saved = call(
+        &mut s,
+        &json!({"cmd":"chart_save","spec":without["spec"],
+                "binding":{"table":"ByBranch","category_column":"Branch","series_columns":["N"],"skip_totals":true}}),
+    );
+    assert_eq!(kind(&saved), "chart_saved", "{saved}");
 }
 
 #[test]

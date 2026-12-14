@@ -861,12 +861,22 @@ function pipelineLabel(p) {
 
 const NUMERIC = /INT|DOUBLE|DECIMAL|FLOAT|NUMERIC|REAL/i;
 const SUMMARY_LABELS = { sum: 'Sum', average: 'Average', count: 'Count', min: 'Min', max: 'Max', median: 'Median' };
+// Each area has a letter and a colour: the field list's buttons and the
+// area boxes share them, so a field name keeps the room.
 const AREAS = [
-  ['filters', 'Filters', 'Filter'],
-  ['rows', 'Rows', 'Row'],
-  ['cols', 'Columns', 'Column'],
-  ['values', 'Values', 'Value'],
+  ['filters', 'Filters', 'F'],
+  ['rows', 'Rows', 'R'],
+  ['cols', 'Columns', 'C'],
+  ['values', 'Values', 'V'],
 ];
+
+function areaButton(key, title, letter, field, run) {
+  const b = stepButton(letter, `Add ${field} to ${title}`, run);
+  b.className = `pb-area-btn pb-area-${key}`;
+  return b;
+}
+
+const areaBadge = (key, letter) => h('span', { class: `pb-area-badge pb-area-${key}`, 'aria-hidden': 'true' }, letter);
 
 /** "Sum of Amount", "Count". */
 const summaryLabel = (v) => (v.fn === 'count' && !v.column ? 'Count' : `${SUMMARY_LABELS[v.fn]} of ${v.column}`);
@@ -1012,7 +1022,7 @@ async function pivotBuilder() {
           h(
             'span',
             { class: 'pb-field-actions' },
-            AREAS.map(([key, title, short]) => stepButton(short, `Add ${c} to ${title}`, () => add(key, c))),
+            AREAS.map(([key, title, letter]) => areaButton(key, title, letter, c, () => add(key, c))),
           ),
         ),
       ),
@@ -1053,7 +1063,9 @@ async function pivotBuilder() {
       h(
         'div',
         { class: 'pb-areas' },
-        AREAS.map(([key, title]) => h('div', { class: 'pivot-box' }, h('div', { class: 'panel-label' }, title), boxes[key])),
+        AREAS.map(([key, title, letter]) =>
+          h('div', { class: 'pivot-box' }, h('div', { class: 'panel-label' }, areaBadge(key, letter), ' ', title), boxes[key]),
+        ),
       ),
     ),
     h('label', { class: 'pb-totals' }, caption('Totals'), totals),

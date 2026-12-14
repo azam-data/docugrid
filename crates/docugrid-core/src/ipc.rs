@@ -291,6 +291,9 @@ pub enum Request {
         #[serde(default)]
         category_column: Option<String>,
         series_columns: Vec<SeriesColumn>,
+        /// Leave out "Total" rows made by a Group step's totals.
+        #[serde(default)]
+        skip_totals: bool,
     },
     /// Store a chart (new when `id` is absent); returns its ID for a Chart
     /// block. With a binding the chart stays live.
@@ -571,6 +574,9 @@ pub enum Response {
     ChartSpec {
         spec: ChartSpec,
         points: usize,
+        /// Rows of the table that read "Total" (left out or not).
+        #[serde(default)]
+        total_rows: usize,
     },
     ChartSaved {
         id: String,

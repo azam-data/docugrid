@@ -1134,6 +1134,31 @@ mod tests {
         assert!(b.add_sheet("_DocuGrid").is_err());
     }
 
+    /// The Formulas tab and the formula helper list every function from
+    /// this table; each one must be a function the engine runs.
+    #[test]
+    fn the_function_library_lists_only_engine_functions() {
+        let table = include_str!("../../../apps/desktop/frontend/src/functions.js");
+        let language = ironcalc_base::language::get_language("en").unwrap();
+        let mut names = 0;
+        for line in table.lines().filter(|l| l.starts_with("  [\"")) {
+            let list = line
+                .split("\", \"")
+                .nth(1)
+                .unwrap()
+                .trim_end_matches("\"],");
+            for sig in list.split(';') {
+                let name = &sig[..sig.find('(').unwrap()];
+                assert!(
+                    language.functions.lookup(name).is_some(),
+                    "{name} is not an engine function"
+                );
+                names += 1;
+            }
+        }
+        assert_eq!(names, 497);
+    }
+
     #[test]
     fn unsupported_functions_are_reported() {
         let mut b = CalcWorkbook::new();

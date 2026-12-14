@@ -106,6 +106,15 @@ pub struct ChartBinding {
     pub category_column: Option<String>,
     /// One column per series, in the order of the chart's series.
     pub series_columns: Vec<String>,
+    /// Leave out rows that a Group step's totals made (a cell reading
+    /// "Total"), so a grand total does not dwarf the bars it sums.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub skip_totals: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl ChartSet {

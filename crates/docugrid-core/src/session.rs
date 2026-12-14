@@ -564,15 +564,24 @@ impl<H: Host> Session<H> {
                 kind,
                 category_column,
                 series_columns,
+                skip_totals,
             } => {
                 let spec = self.chart_from_table(
                     &table,
                     kind,
                     category_column.as_deref(),
                     &series_columns,
+                    skip_totals,
                 )?;
                 let points = spec.validate().map_err(|e| e.to_string())?;
-                reply(Response::ChartSpec { spec, points })
+                let total_rows = total_rows(&self.doc.calc, &table)
+                    .map(|rows| rows.iter().filter(|t| **t).count())
+                    .unwrap_or(0);
+                reply(Response::ChartSpec {
+                    spec,
+                    points,
+                    total_rows,
+                })
             }
             Request::ChartSave { id, spec, binding } => reply(self.chart_save(id, spec, binding)?),
             Request::DataState => reply(Response::Data(self.data_view())),
@@ -1176,6 +1185,7 @@ impl<H: Host> Session<H> {
         kind: docugrid_charts::ChartKind,
         category: Option<&str>,
         series: &[SeriesColumn],
+        skip_totals: bool,
     ) -> Result<ChartSpec> {
         if series.is_empty() {
             return Err("pick at least one value column".into());
@@ -1184,6 +1194,7 @@ impl<H: Host> Session<H> {
             table: table.to_owned(),
             category_column: category.map(str::to_owned),
             series_columns: series.iter().map(|s| s.column.clone()).collect(),
+            skip_totals,
         };
         let mut spec = ChartSpec {
             kind,
@@ -1890,11 +1901,34 @@ fn worker_error(
     }
 }
 
+/// Which data rows of a table are total rows: a cell in the row reads
+/// "Total", as a Group step's grand total and subtotals do.
+fn total_rows(calc: &CalcWorkbook, table: &str) -> Result<Vec<bool>> {
+    let t = calc
+        .table(table)
+        .ok_or_else(|| format!("there is no table named {table}"))?;
+    let width = i32::try_from(t.columns.len()).unwrap_or(0);
+    Ok((0..t.rows)
+        .map(|r| {
+            (0..width).any(|c| {
+                calc.formatted(&t.sheet, t.header_row + 1 + r, t.left_col + c)
+                    .is_ok_and(|v| v.trim().eq_ignore_ascii_case("total"))
+            })
+        })
+        .collect())
+}
+
 /// Fills a chart's categories and series from its bound table.
 fn fill_from_table(calc: &CalcWorkbook, b: &ChartBinding, spec: &mut ChartSpec) -> Result<()> {
     let t = calc
         .table(&b.table)
         .ok_or_else(|| format!("there is no table named {}", b.table))?;
+    let skip = if b.skip_totals {
+        total_rows(calc, &b.table)?
+    } else {
+        Vec::new()
+    };
+    let keep = |r: usize| !skip.get(r).copied().unwrap_or(false);
     if b.series_columns.len() != spec.series.len() {
         return Err("the chart's series do not match its columns".into());
     }
@@ -1907,18 +1941,27 @@ fn fill_from_table(calc: &CalcWorkbook, b: &ChartBinding, spec: &mut ChartSpec) 
             .ok_or_else(|| format!("{} has no column {cat}", b.table))?;
         let col = t.left_col + i32::try_from(c).unwrap_or(0);
         spec.categories = (0..t.rows)
+            .filter(|r| keep(usize::try_from(*r).unwrap_or(0)))
             .map(|r| {
                 calc.formatted(&t.sheet, t.header_row + 1 + r, col)
                     .unwrap_or_default()
             })
             .collect();
     } else {
-        spec.categories = (1..=t.rows).map(|n| n.to_string()).collect();
+        spec.categories = (1..=t.rows)
+            .filter(|n| keep(usize::try_from(n - 1).unwrap_or(0)))
+            .map(|n| n.to_string())
+            .collect();
     }
     for (series, column) in spec.series.iter_mut().zip(&b.series_columns) {
         series.values = calc
             .column_numbers(&b.table, column)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .enumerate()
+            .filter(|(r, _)| keep(*r))
+            .map(|(_, v)| v)
+            .collect();
     }
     Ok(())
 }
