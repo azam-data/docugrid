@@ -15,5 +15,7 @@ export default defineConfig({
     viewport: { width: 1400, height: 900 },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    // A stuck click or pick fails on its own, with what it was waiting for.
+    actionTimeout: 20_000,
   },
 });

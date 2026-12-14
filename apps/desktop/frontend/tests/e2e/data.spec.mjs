@@ -87,79 +87,96 @@ test('Send to Calc stops above 50,000 rows', async ({ page, app }) => {
 });
 
 // Phase 4b-3: Merge with a match count, switching steps off, previews at a
-// step, editing and moving steps, Summarise columns, the pivot table builder
-// and a Calc table as a source.
-test('merge, step tools, pivot table and a Calc table source', async ({ page, app }) => {
+// step, editing and moving steps.
+const stepCard = (page, i) => page.locator(`#applied-steps-list .step-card[data-step="${i}"]`);
+const stepAction = (page, i, label) => stepCard(page, i).locator(`.step-actions button[aria-label="${label}"]`);
+
+test('merge with a match count, then switch, edit, move and preview steps', async ({ page, app }) => {
   await app.workspace('data');
-  await pasteData(page, 'Regions', 'Branch,Region\nDhaka,Central\nSylhet,North\n');
-  await pasteData(page, 'Deposits', DEPOSITS);
+  await test.step('paste two sources', async () => {
+    await pasteData(page, 'Regions', 'Branch,Region\nDhaka,Central\nSylhet,North\n');
+    await pasteData(page, 'Deposits', DEPOSITS);
+    await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
+  });
+
+  await test.step('merge Deposits with Regions on Branch', async () => {
+    await page.selectOption('#step-add', 'join');
+    await expect(page.locator('#sf-bring-cols')).toBeVisible();
+    await page.click('#step-form-add');
+    await expect(stepCard(page, 0)).toContainText('Merge');
+    await expect(stepCard(page, 0)).toContainText('2 of 3 rows matched, 1 did not');
+    await expect(page.locator('#duckdb-grid-container')).toContainText('Central');
+  });
+
+  await test.step('switch the merge off and on', async () => {
+    await stepAction(page, 0, 'Switch off').click();
+    await expect(stepCard(page, 0)).toHaveClass(/off/);
+    await expect(page.locator('#duckdb-grid-container')).not.toContainText('Central');
+    await stepAction(page, 0, 'Switch on').click();
+    await expect(page.locator('#duckdb-grid-container')).toContainText('Central');
+  });
+
+  await test.step('add a sort, edit it and move it up', async () => {
+    await page.selectOption('#step-add', 'sort');
+    await page.selectOption('#sf-col', 'Amount');
+    await page.click('#step-form-add');
+    await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('Sylhet');
+    await stepAction(page, 1, 'Edit this step').click();
+    await expect(page.locator('#step-form-add')).toHaveText('Save step');
+    await expect(page.locator('#sf-col')).toHaveValue('Amount');
+    await page.check('#sf-desc');
+    await page.click('#step-form-add');
+    await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('Dhaka');
+    await stepAction(page, 1, 'Move up').click();
+    await expect(stepCard(page, 0)).toContainText('Sort');
+    await expect(stepCard(page, 1)).toContainText('Merge');
+  });
+
+  await test.step('preview before any step, then all steps', async () => {
+    await page.locator('#applied-steps-list .step-card').first().click();
+    await expect(page.locator('#duckdb-row-header')).toContainText('before any step');
+    await expect(page.locator('#duckdb-grid-container')).not.toContainText('Central');
+    await page.click('#btn-show-all-steps');
+    await expect(page.locator('#duckdb-grid-container')).toContainText('Central');
+  });
+});
+
+// Phase 4b-3: Summarise columns, the pivot table builder and a Calc table
+// as a source.
+test('summarise columns, pivot table builder and a Calc table source', async ({ page, app }) => {
+  await app.workspace('data');
+  await pasteData(page, 'Sales', 'Branch,Month,Amount\nDhaka,Jan,10\nDhaka,Feb,20\nSylhet,Jan,5\n');
   await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
 
-  // Merge Deposits with Regions on Branch; one branch has no region.
-  await page.selectOption('#step-add', 'join');
-  await expect(page.locator('#sf-bring-cols')).toBeVisible();
-  await page.click('#step-form-add');
-  const step = (i) => page.locator(`#applied-steps-list .step-card[data-step="${i}"]`);
-  await expect(step(0)).toContainText('Merge');
-  await expect(step(0)).toContainText('2 of 3 rows matched, 1 did not');
-  await expect(page.locator('#duckdb-grid-container')).toContainText('Central');
+  await test.step('summarise columns', async () => {
+    await page.click('#btn-data-summary');
+    await expect(page.locator('#dd-summary')).toContainText('Month');
+    await expect(page.locator('#dd-summary tbody tr').first()).toContainText('Branch');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Close' }).click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+  });
 
-  // Switched off, the step stays in the list but does nothing.
-  await step(0).getByRole('button', { name: 'Switch off' }).click();
-  await expect(step(0)).toHaveClass(/off/);
-  await expect(page.locator('#duckdb-grid-container')).not.toContainText('Central');
-  await step(0).getByRole('button', { name: 'Switch on' }).click();
-  await expect(page.locator('#duckdb-grid-container')).toContainText('Central');
+  await test.step('pivot table: Branch down, Month across, sum of Amount', async () => {
+    await page.click('#btn-pivot-builder');
+    await expect(page.locator('#pb-rows')).toBeVisible();
+    await page.selectOption('#pb-rows', 'Branch');
+    await page.selectOption('#pb-cols', 'Month');
+    await page.selectOption('#pb-val', 'Amount');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Add steps' }).click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+    await expect(page.locator('#duckdb-grid-container thead')).toContainText('Feb');
+    await expect(page.locator('#duckdb-grid-container thead')).toContainText('Jan');
+    await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('Dhaka');
+    await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('20');
+  });
 
-  // Sort, then edit the sort and move it above the merge.
-  await page.selectOption('#step-add', 'sort');
-  await page.selectOption('#sf-col', 'Amount');
-  await page.click('#step-form-add');
-  await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('Sylhet');
-  await step(1).getByRole('button', { name: 'Edit this step' }).click();
-  await expect(page.locator('#step-form-add')).toHaveText('Save step');
-  await expect(page.locator('#sf-col')).toHaveValue('Amount');
-  await page.check('#sf-desc');
-  await page.click('#step-form-add');
-  await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('Dhaka');
-  await step(1).getByRole('button', { name: 'Move up' }).click();
-  await expect(step(0)).toContainText('Sort');
-  await expect(step(1)).toContainText('Merge');
-
-  // Preview before any step, then all steps again.
-  await page.locator('#applied-steps-list .step-card').first().click();
-  await expect(page.locator('#duckdb-row-header')).toContainText('before any step');
-  await expect(page.locator('#duckdb-grid-container')).not.toContainText('Central');
-  await page.click('#btn-show-all-steps');
-  await expect(page.locator('#duckdb-grid-container')).toContainText('Central');
-
-  // Summarise columns.
-  await page.click('#btn-data-summary');
-  await expect(page.locator('#dd-summary')).toContainText('Region');
-  await expect(page.locator('#dd-summary tbody tr').first()).toContainText('Branch');
-  await page.locator('#modal-data-card .modal-footer button', { hasText: 'Close' }).click();
-  await expect(page.locator('#modal-data')).toBeHidden();
-
-  // Pivot table builder: Branch down, Month across, sum of Amount.
-  await pasteData(page, 'Sales', 'Branch,Month,Amount\nDhaka,Jan,10\nDhaka,Feb,20\nSylhet,Jan,5\n');
-  await page.click('#btn-pivot-builder');
-  await page.selectOption('#pb-rows', 'Branch');
-  await page.selectOption('#pb-cols', 'Month');
-  await page.selectOption('#pb-val', 'Amount');
-  await page.locator('#modal-data-card .modal-footer button', { hasText: 'Add steps' }).click();
-  await expect(page.locator('#modal-data')).toBeHidden();
-  await expect(page.locator('#duckdb-grid-container thead')).toContainText('Feb');
-  await expect(page.locator('#duckdb-grid-container thead')).toContainText('Jan');
-  await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('Dhaka');
-  await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('20');
-
-  await sendToCalc(page, 'SalesPivot');
-  await expect(page.locator('#toast-container')).toContainText('Calc table SalesPivot');
-
-  // The Calc table comes back in as a source.
-  await page.click('#btn-add-calc-source');
-  await page.selectOption('#dd-calc-table', 'SalesPivot');
-  await page.locator('#modal-data-card .modal-footer button', { hasText: 'Use table' }).click();
-  await expect(page.locator('#data-source-list')).toContainText('Calc: SalesPivot');
-  await expect(page.locator('#duckdb-grid-container')).toContainText('Sylhet');
+  await test.step('send the pivot to Calc and use it as a source', async () => {
+    await sendToCalc(page, 'SalesPivot');
+    await expect(page.locator('#toast-container')).toContainText('Calc table SalesPivot');
+    await page.click('#btn-add-calc-source');
+    await page.selectOption('#dd-calc-table', 'SalesPivot');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Use table' }).click();
+    await expect(page.locator('#data-source-list')).toContainText('Calc: SalesPivot');
+    await expect(page.locator('#duckdb-grid-container')).toContainText('Sylhet');
+  });
 });
