@@ -465,7 +465,16 @@ const PANELS = {
         },
       ],
     },
-    viewTab(),
+    viewTab([
+      {
+        name: 'Panes',
+        pri: 2,
+        items: [
+          { label: 'Sources', icon: '◧', tip: 'Fold or show the Sources list', run: () => document.querySelector('#data-sources-panel .panel-fold').click() },
+          { label: 'Steps', icon: '◨', tip: 'Fold or show the Applied Steps list', run: () => document.querySelector('#data-steps-panel .panel-fold').click() },
+        ],
+      },
+    ]),
   ],
 
   publish: [

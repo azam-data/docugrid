@@ -200,8 +200,9 @@
             <span>● Sandboxed data worker · linked files are read only after you allow them</span>
           </div>
           <div class="panes-row">
-            <aside class="side-panel">
-              <div class="panel-header"><span>Sources</span></div>
+            <aside id="data-sources-panel" class="side-panel data-side">
+              <div class="panel-header"><span>Sources</span><button class="btn-subtle btn-xs panel-fold" type="button" data-fold="data-sources-panel" aria-label="Fold the Sources list" title="Fold the Sources list">‹</button></div>
+              <button class="panel-unfold" type="button" data-fold="data-sources-panel" aria-label="Show the Sources list" title="Show the Sources list">Sources ›</button>
               <div class="panel-section source-buttons">
                 <button class="btn-subtle" type="button" data-add-source="csv">+ CSV</button>
                 <button class="btn-subtle" type="button" data-add-source="parquet">+ Parquet</button>
@@ -223,8 +224,9 @@
               </div>
               <div id="duckdb-grid-container" class="sheet-scroll"></div>
             </div>
-            <aside class="side-panel right">
-              <div class="panel-header"><span>Applied Steps</span></div>
+            <aside id="data-steps-panel" class="side-panel right data-side">
+              <div class="panel-header"><span>Applied Steps</span><button class="btn-subtle btn-xs panel-fold" type="button" data-fold="data-steps-panel" aria-label="Fold the Applied Steps list" title="Fold the Applied Steps list">›</button></div>
+              <button class="panel-unfold" type="button" data-fold="data-steps-panel" aria-label="Show the Applied Steps list" title="Show the Applied Steps list">‹ Steps</button>
               <div id="applied-steps-list" class="panel-section"></div>
               <div class="panel-section">
                 <select id="step-add" aria-label="Add a step">

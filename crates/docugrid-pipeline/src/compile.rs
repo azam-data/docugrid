@@ -268,21 +268,28 @@ impl Compiler<'_> {
                 values,
                 function,
                 column,
+                measures,
             } => {
                 let mut cols: Vec<String> = rows.iter().map(ColumnName::quoted).collect();
-                for v in values {
-                    let p = self.param(&v.value)?;
-                    let inner = column
-                        .as_ref()
-                        .map_or_else(|| "1".to_owned(), ColumnName::quoted);
-                    let case =
-                        format!("CASE WHEN {} = {p} THEN {inner} END", pivot_column.quoted());
-                    let agg = if *function == Aggregate::Count {
-                        format!("count({case})")
-                    } else {
-                        agg_sql(*function, Some(case))
-                    };
-                    cols.push(format!("{agg} AS {}", v.alias.quoted()));
+                let first: Vec<&ColumnName> = values.iter().map(|v| &v.alias).collect();
+                let summaries = std::iter::once((*function, column.as_ref(), first)).chain(
+                    measures
+                        .iter()
+                        .map(|m| (m.function, m.column.as_ref(), m.names.iter().collect())),
+                );
+                for (function, column, names) in summaries {
+                    for (v, name) in values.iter().zip(names) {
+                        let p = self.param(&v.value)?;
+                        let inner = column.map_or_else(|| "1".to_owned(), ColumnName::quoted);
+                        let case =
+                            format!("CASE WHEN {} = {p} THEN {inner} END", pivot_column.quoted());
+                        let agg = if function == Aggregate::Count {
+                            format!("count({case})")
+                        } else {
+                            agg_sql(function, Some(case))
+                        };
+                        cols.push(format!("{agg} AS {}", name.quoted()));
+                    }
                 }
                 let mut s = format!("SELECT {} FROM {prev}", cols.join(", "));
                 if !rows.is_empty() {

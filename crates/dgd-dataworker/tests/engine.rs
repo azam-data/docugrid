@@ -453,6 +453,23 @@ fn part_3_steps_run_against_duckdb() {
         "{rows:?}"
     );
 
+    // A pivot on two fields joined into one key, with two summaries.
+    let (cols, rows) = run_steps(
+        &mut e,
+        json!([{"op": "fill_down", "columns": ["Branch"]},
+               {"op": "calculated_column", "name": "Key", "expr": {"kind": "call",
+                "function": "concat", "args": [{"kind": "column", "name": "Branch"},
+                {"kind": "literal", "value": " · "}, {"kind": "call", "function": "extract_pattern",
+                "args": [{"kind": "column", "name": "Code"}, {"kind": "literal", "value": "^[A-Z]"}]}]}},
+               {"op": "pivot", "rows": [], "pivot_column": "Key",
+                "values": [{"value": "Gulshan · A", "as": "Gulshan · A"},
+                           {"value": "Gulshan · B", "as": "Gulshan · B"}],
+                "function": "sum", "column": "Amount",
+                "measures": [{"function": "count", "names": ["n GA", "n GB"]}]}]),
+    );
+    assert_eq!(cols, ["Gulshan · A", "Gulshan · B", "n GA", "n GB"]);
+    assert_eq!(rows, [["100", "50", "1", "1"]], "{rows:?}");
+
     // Append matches columns by name; a switched-off step is skipped.
     let q = queries(json!({
         "version": 1,

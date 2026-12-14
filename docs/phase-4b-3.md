@@ -11,12 +11,12 @@ range by dragging, and a colour picker.
 
 | Path | Purpose |
 |---|---|
-| `crates/docugrid-pipeline/src/ast.rs`, `compile.rs` | New steps: Append, Unpivot, Change type, Fill down, Split a column, Replace values, Running total / Rank / Row number / Share of total / Previous / Next; Group subtotals and grand total; "Nearest earlier match" (ASOF) merge; pattern filter; Extract a pattern, Quarter, Month end, Month name, Weekday name; steps can be switched off. Every value is a bound parameter |
+| `crates/docugrid-pipeline/src/ast.rs`, `compile.rs` | New steps: Append, Unpivot, Change type, Fill down, Split a column, Replace values, Running total / Rank / Row number / Share of total / Previous / Next; Group subtotals and grand total; several summaries in one Pivot; named views on another step list; "Nearest earlier match" (ASOF) merge; pattern filter; Extract a pattern, Quarter, Month end, Month name, Weekday name; steps can be switched off. Every value is a bound parameter |
 | `crates/docugrid-pipeline/src/source.rs` | A Calc table as a source (`calc_table`) |
 | `crates/docugrid-pipeline/tests/part3_steps.rs` | Property tests: typed values never reach the SQL text; hostile column names stay quoted; bad steps are refused |
 | `crates/dgd-dataworker/tests/engine.rs` | Every new step run against DuckDB |
 | `crates/docugrid-core/src/data_ops.rs` | New. Calc tables as sources (sent to the worker as text, never as a path), the loop check, Find values, the merge match count, Summarise columns, previews up to a step, refresh in dependency order |
-| `crates/docugrid-core/src/ipc.rs` | `data_add_calc_source`, `data_distinct`, `data_join_summary`, `data_summary`, `data_rename_source`; `upto` on `data_preview`; `off` on `data_set_steps` |
+| `crates/docugrid-core/src/ipc.rs` | `data_add_calc_source`, `data_distinct`, `data_join_summary`, `data_summary`, `data_rename_source`, `data_add_view`; `steps` on `data_distinct`; removing a view; `upto` on `data_preview`; `off` on `data_set_steps` |
 | `crates/docugrid-typeset`, `crates/docugrid-core/src/data.rs` | Header-row formats from Calc reach the PDF (body cells already did) |
 | `apps/desktop/frontend/src/data.js` | Step forms, step edit / move / switch off, preview at a step, pivot table builder, Summarise columns, Use a Calc table |
 | `apps/desktop/frontend/src/calc.js` | Click and drag cells into a formula, drag to select, colour picker; Calc edits tell the rest of the app |
@@ -39,11 +39,22 @@ range by dragging, and a colour picker.
 - **Pivot:** Row labels, the column whose values become columns, Find
   values (up to 50, tick the ones to keep), and the summary. The ticked
   list is saved, so the output keeps the same columns after a refresh.
-- **Pivot table builder** (Data > Combine > Pivot table, or the toolbar):
-  Filters, Rows, Columns and Values boxes. It writes ordinary steps (Filter,
-  Group or Pivot, Sort) at the end of the list. With no Columns field it can
-  add a grand total row or subtotals. Send to Calc then makes a Calc table
-  that updates with Refresh all.
+- **Pivot table builder** (Data > Combine > Pivot table, or the toolbar),
+  like Excel's field list: pick the source (any source or view), then put
+  its fields in Filters, Rows, Columns and Values with the Filter / Row /
+  Column / Value buttons. Each box takes several fields; ↑ ↓ reorder and ✕
+  removes. Each value has its own summary (Sum, Average, Count, Min, Max,
+  Median). Each filter lists its values to tick. Several Columns fields are
+  joined into one key ("Jan · A"). The builder makes a new named view,
+  "Pivot of Sales", on that source; the source itself is left as it is.
+  The view holds ordinary steps (Filter, Group or Pivot, Sort), so they can
+  be edited like any others. With no Columns field it can add a grand total
+  row or subtotals. Send to Calc then makes a Calc table that updates with
+  Refresh all. ✕ on a view removes it; removing a source removes the views
+  built on it.
+- **Fold the side lists:** ‹ in the Sources header folds it to a thin strip
+  (› on Applied Steps likewise); click the strip, or View > Panes, to show
+  it again.
 - **Steps:** each step card has ↑ ↓ (move), ⏸ (switch off; ▶ switches it
   back on), ✎ (edit in place) and ✕. Click a card to preview the rows after
   that step; click Source for the rows before any step; Show all steps goes
@@ -94,9 +105,11 @@ request's CI run, unzip it, and start `docugrid.exe` (keep
    with the same columns). The preview shows all three together.
 3. **Step tools:** switch the first merge off and on (⏸ / ▶), move a step
    up, edit a step with ✎, and click a step to see the rows at that point.
-4. **Pivot table:** Combine > Pivot table: Rows = a branch or category
-   column, Columns = a month or type column, Values = Sum of an amount.
-   Add steps, then Send to Calc as `PivotTest`.
+4. **Pivot table:** Combine > Pivot table. Pick a source. Rows = a branch
+   or category column, Columns = a month or type column, Values = an amount
+   twice (set the second to Count), Filters = a branch with one value
+   unticked. Create pivot table: "Pivot of …" appears in Sources with one
+   column per month and summary. Send it to Calc as `PivotTest`.
 5. **Refresh:** change a number in the source CSV file and save it. Press
    Refresh all. `PivotTest` in Calc shows the new total.
 6. **Calc table as a source:** + Calc table, pick a Calc table; its rows
@@ -113,5 +126,7 @@ request's CI run, unzip it, and start `docugrid.exe` (keep
    type `)`, Enter.
 10. **Drag to select and colour picker:** drag across A2:C4; the name box
     says `A2:C4`. Home > Fill: pick a swatch, then try "Another colour".
-11. **Fits at 720p:** at 1280×720 every Data ribbon tab (Home, Transform,
+11. **Fold Sources:** press ‹ in the Sources header; the rows widen. Click
+    the strip to bring it back.
+12. **Fits at 720p:** at 1280×720 every Data ribbon tab (Home, Transform,
     Combine, View) fits with no scroll bar.

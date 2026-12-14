@@ -23,8 +23,8 @@ mod trust;
 pub use ast::{
     Aggregate, AggregateColumn, BinaryOp, CaseBranch, CompareOp, Condition, DATA_QUERIES_VERSION,
     DataQueries, DateValue, Expr, Function, GroupTotals, Input, JoinColumn, JoinKey, JoinKind,
-    Limits, MAX_LIMIT_ROWS, Pipeline, PivotValue, Rename, SortKey, Step, TextOp, Value, ValueType,
-    WindowFunction, is_iso_date,
+    Limits, MAX_LIMIT_ROWS, MAX_PIPELINE_NAME_CHARS, Pipeline, PivotMeasure, PivotValue, Rename,
+    SortKey, Step, TextOp, Value, ValueType, WindowFunction, is_iso_date,
 };
 pub use compile::{CompiledQuery, compile, register_view_sql};
 pub use error::PipelineError;

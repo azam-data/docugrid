@@ -752,6 +752,67 @@ fn calc_tables_feed_the_data_panel_without_loops() {
 }
 
 #[test]
+fn pivot_views_have_names_and_go_with_their_source() {
+    let mut s = session();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_paste","name":"Sales",
+                "text":"Branch,Month,Kind,Amount\nDhaka,Jan,A,10\nDhaka,Feb,B,20\nSylhet,Jan,A,5\n"}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+    let source = r["sources"][0]["id"].as_str().unwrap().to_owned();
+    let base = r["pipelines"][0]["id"].as_str().unwrap().to_owned();
+
+    // Find values for a key joined from two fields, after a filter.
+    let key = json!([
+        {"op":"filter","condition":{"kind":"in","expr":{"kind":"column","name":"Branch"},"values":["Dhaka"]}},
+        {"op":"calculated_column","name":"Key","expr":{"kind":"call","function":"concat","args":[
+            {"kind":"column","name":"Month"},{"kind":"literal","value":" · "},{"kind":"column","name":"Kind"}]}}
+    ]);
+    let v = call(
+        &mut s,
+        &json!({"cmd":"data_distinct","pipeline":base,"column":"Key","steps":key}),
+    );
+    assert_eq!(v["values"], json!(["Feb · B", "Jan · A"]), "{v}");
+
+    // A named view on the source, with a pivot of two summaries.
+    let mut steps = key.as_array().unwrap().clone();
+    steps.push(json!({"op":"pivot","rows":["Branch"],"pivot_column":"Key","function":"sum","column":"Amount",
+        "values":[{"value":"Feb · B","as":"Feb · B"},{"value":"Jan · A","as":"Jan · A"}],
+        "measures":[{"function":"count","names":["Feb · B · Count","Jan · A · Count"]}]}));
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_add_view","input":base,"name":"Pivot of Sales","steps":steps}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+    let view = r["pipelines"][1].clone();
+    assert_eq!(view["name"], "Pivot of Sales", "{r}");
+    assert_eq!(view["input"], base.as_str());
+    let rows = call(&mut s, &json!({"cmd":"data_preview","pipeline":view["id"]}));
+    assert_eq!(
+        rows["columns"],
+        json!([
+            "Branch",
+            "Feb · B",
+            "Jan · A",
+            "Feb · B · Count",
+            "Jan · A · Count"
+        ]),
+        "{rows}"
+    );
+    assert_eq!(rows["total"], 1, "{rows}");
+
+    // An empty name is refused; removing the source removes the view too.
+    let bad = call(
+        &mut s,
+        &json!({"cmd":"data_add_view","input":base,"name":"  ","steps":[]}),
+    );
+    assert_eq!(kind(&bad), "error", "{bad}");
+    let r = call(&mut s, &json!({"cmd":"data_remove_source","source":source}));
+    assert_eq!(r["pipelines"], json!([]), "{r}");
+}
+
+#[test]
 fn calc_header_and_cell_formats_reach_the_report_data() {
     let mut s = session();
     call(&mut s, &json!({"cmd":"calc_add_sheet","name":"Data"}));

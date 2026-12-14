@@ -582,18 +582,39 @@ impl<H: Host> Session<H> {
                 let id = Id::new(&source).map_err(|e| e.to_string())?;
                 let mut q = self.doc.queries.clone();
                 q.sources.retain(|s| s.id != id);
-                let removed: Vec<Id> = q
+                // The source's pipelines (or the view itself), then every
+                // view built on something removed.
+                let mut removed: std::collections::BTreeSet<Id> = q
                     .pipelines
                     .iter()
-                    .filter(|p| p.input == PipelineInput::Source(id.clone()))
+                    .filter(|p| {
+                        p.input == PipelineInput::Source(id.clone())
+                            || (p.id == id && matches!(p.input, PipelineInput::Pipeline(_)))
+                    })
                     .map(|p| p.id.clone())
                     .collect();
-                q.pipelines.retain(|p| {
-                    !removed.contains(&p.id) && p.input != PipelineInput::Source(id.clone())
-                });
+                loop {
+                    let more: Vec<Id> = q
+                        .pipelines
+                        .iter()
+                        .filter(|p| {
+                            !removed.contains(&p.id)
+                                && matches!(&p.input, PipelineInput::Pipeline(x) if removed.contains(x))
+                        })
+                        .map(|p| p.id.clone())
+                        .collect();
+                    if more.is_empty() {
+                        break;
+                    }
+                    removed.extend(more);
+                }
+                q.pipelines.retain(|p| !removed.contains(&p.id));
                 self.set_queries(q)?;
                 self.doc.pasted.remove(id.as_str());
                 reply(Response::Data(self.data_view()))
+            }
+            Request::DataAddView { input, name, steps } => {
+                reply(self.data_add_view(&input, &name, steps)?)
             }
             Request::DataSetSteps {
                 pipeline,
@@ -626,7 +647,8 @@ impl<H: Host> Session<H> {
                 pipeline,
                 column,
                 upto,
-            } => reply(self.data_distinct(&pipeline, &column, upto)?),
+                steps,
+            } => reply(self.data_distinct(&pipeline, &column, upto, steps)?),
             Request::DataJoinSummary { pipeline, step } => {
                 reply(self.data_join_summary(&pipeline, step)?)
             }
@@ -1284,6 +1306,7 @@ impl<H: Host> Session<H> {
                 .iter()
                 .map(|p| PipelineView {
                     id: p.id.to_string(),
+                    name: p.name.clone(),
                     input: match &p.input {
                         PipelineInput::Source(s) | PipelineInput::Pipeline(s) => s.to_string(),
                     },
@@ -1309,7 +1332,7 @@ impl<H: Host> Session<H> {
         Ok(())
     }
 
-    fn next_data_id(&self, prefix: &str) -> Result<Id> {
+    pub(super) fn next_data_id(&self, prefix: &str) -> Result<Id> {
         let taken = |s: &str| {
             self.doc.queries.sources.iter().any(|x| x.id.as_str() == s)
                 || self
@@ -1348,6 +1371,7 @@ impl<H: Host> Session<H> {
             input: PipelineInput::Source(sid.clone()),
             steps: Vec::new(),
             off: Vec::new(),
+            name: None,
         });
         self.set_queries(q)?;
         Ok((sid, pid))

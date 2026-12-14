@@ -313,9 +313,18 @@ pub enum Request {
         name: String,
         text: String,
     },
-    /// Remove a source and the pipelines reading it.
+    /// Remove a source and the pipelines reading it, or (given a view's
+    /// pipeline ID) that view; views built on what goes are removed too.
     DataRemoveSource {
         source: String,
+    },
+    /// A new view on another pipeline's output, with its own name and steps
+    /// (the pivot table builder makes these).
+    DataAddView {
+        input: String,
+        name: String,
+        #[serde(default)]
+        steps: Vec<PipelineStep>,
     },
     /// Replace a pipeline's Applied Steps.
     DataSetSteps {
@@ -347,6 +356,9 @@ pub enum Request {
         column: String,
         #[serde(default)]
         upto: Option<usize>,
+        /// Steps run after those before listing (a joined pivot key, say).
+        #[serde(default)]
+        steps: Vec<PipelineStep>,
     },
     /// How many rows a Join step matches: the join is step `step`.
     DataJoinSummary {
@@ -752,6 +764,9 @@ pub struct SourceView {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PipelineView {
     pub id: String,
+    /// A view's own name; absent for a pipeline on a source.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub input: String,
     pub steps: Vec<PipelineStep>,
     /// Steps switched off, by position.

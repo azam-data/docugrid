@@ -156,18 +156,33 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     await expect(page.locator('#modal-data')).toBeHidden();
   });
 
-  await test.step('pivot table: Branch down, Month across, sum of Amount', async () => {
+  await test.step('pivot table: pick fields into Filters, Rows, Columns and Values', async () => {
     await page.click('#btn-pivot-builder');
-    await expect(page.locator('#pb-rows')).toBeVisible();
-    await page.selectOption('#pb-rows', 'Branch');
-    await page.selectOption('#pb-cols', 'Month');
-    await page.selectOption('#pb-val', 'Amount');
-    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Add steps' }).click();
+    await expect(page.locator('#pb-source')).toHaveValue(/./);
+    await expect(page.locator('#pb-name')).toHaveValue('Pivot of Sales');
+    const field = (label) => page.locator(`#pb-fields button[aria-label="${label}"]`);
+    await expect(field('Add Branch to Rows')).toBeVisible();
+    // Nothing is in Rows until it is picked, and a pick can be taken back.
+    await expect(page.locator('#pb-rows')).toContainText('None');
+    await field('Add Amount to Rows').click();
+    await page.locator('#pb-rows button[aria-label="Remove Amount from Rows"]').click();
+    await expect(page.locator('#pb-rows')).toContainText('None');
+    await field('Add Branch to Rows').click();
+    await field('Add Month to Columns').click();
+    await field('Add Amount to Values').click();
+    await field('Add Amount to Values').click();
+    await page.locator('#pb-values select').nth(1).selectOption('count');
+    await field('Add Branch to Filters').click();
+    await page.locator('#pb-filters input[aria-label="Keep Sylhet"]').uncheck();
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Create pivot table' }).click();
     await expect(page.locator('#modal-data')).toBeHidden();
-    await expect(page.locator('#duckdb-grid-container thead')).toContainText('Feb');
-    await expect(page.locator('#duckdb-grid-container thead')).toContainText('Jan');
+    await expect(page.locator('#data-source-list')).toContainText('Pivot of Sales');
+    const head = page.locator('#duckdb-grid-container thead');
+    await expect(head).toContainText('Feb · Sum of Amount');
+    await expect(head).toContainText('Jan · Count of Amount');
     await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('Dhaka');
     await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('20');
+    await expect(page.locator('#duckdb-grid-container')).not.toContainText('Sylhet');
   });
 
   await test.step('send the pivot to Calc and use it as a source', async () => {
@@ -177,6 +192,13 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     await page.selectOption('#dd-calc-table', 'SalesPivot');
     await page.locator('#modal-data-card .modal-footer button', { hasText: 'Use table' }).click();
     await expect(page.locator('#data-source-list')).toContainText('Calc: SalesPivot');
-    await expect(page.locator('#duckdb-grid-container')).toContainText('Sylhet');
+    await expect(page.locator('#duckdb-grid-container')).toContainText('Dhaka');
+  });
+
+  await test.step('fold the Sources list and show it again', async () => {
+    await page.click('#data-sources-panel button[aria-label="Fold the Sources list"]');
+    await expect(page.locator('#data-sources-panel')).toHaveClass(/folded/);
+    await page.click('#data-sources-panel button[aria-label="Show the Sources list"]');
+    await expect(page.locator('#data-sources-panel')).not.toHaveClass(/folded/);
   });
 });

@@ -76,6 +76,13 @@ fn bad_new_steps_are_refused() {
         json!([{"op": "calculated_column", "name": "e", "expr": {"kind": "call", "function": "extract_pattern",
             "args": [{"kind": "column", "name": "c"}, {"kind": "column", "name": "d"}]}}]),
         json!([{"op": "change_type", "columns": ["a"], "to": "sql"}]),
+        // A pivot summary needs one name per value, and names stay unique.
+        json!([{"op": "pivot", "rows": [], "pivot_column": "k", "values": [{"value": "x", "as": "x"}],
+            "function": "count", "measures": [{"function": "sum", "column": "v", "names": []}]}]),
+        json!([{"op": "pivot", "rows": [], "pivot_column": "k", "values": [{"value": "x", "as": "x"}],
+            "function": "count", "measures": [{"function": "sum", "column": "v", "names": ["X"]}]}]),
+        json!([{"op": "pivot", "rows": [], "pivot_column": "k", "values": [{"value": "x", "as": "x"}],
+            "function": "count", "measures": [{"function": "sum", "names": ["y"]}]}]),
     ] {
         assert!(queries(steps.clone()).is_err(), "{steps}");
     }
@@ -87,6 +94,26 @@ fn bad_new_steps_are_refused() {
     let bad_table = json!({"version": 1,
         "sources": [{"id": "a", "display_name": "A", "kind": {"type": "calc_table", "table": "x'; DROP"}}]});
     assert!(DataQueries::from_json(bad_table.to_string().as_bytes(), &Limits::default()).is_err());
+}
+
+#[test]
+fn pivot_summaries_bind_every_value_and_pipelines_take_names() {
+    let s = sql(json!([{"op": "pivot", "rows": ["r"], "pivot_column": "k",
+        "values": [{"value": "ZQXa", "as": "a"}, {"value": "ZQXb", "as": "b"}],
+        "function": "sum", "column": "v",
+        "measures": [{"function": "average", "column": "w", "names": ["a avg", "b avg"]}]}]));
+    assert!(!s.contains("ZQX"), "{s}");
+    assert!(s.contains("AS \"b avg\""), "{s}");
+    let named = |name: &str| {
+        let v = json!({"version": 1,
+            "sources": [{"id": "a", "display_name": "A", "kind": {"type": "clipboard"}}],
+            "pipelines": [{"id": "p", "input": {"source": "a"}},
+                          {"id": "v", "input": {"pipeline": "p"}, "name": name}]});
+        DataQueries::from_json(v.to_string().as_bytes(), &Limits::default())
+    };
+    assert!(named("Pivot of A").is_ok());
+    assert!(named("").is_err());
+    assert!(named("bad\nname").is_err());
 }
 
 #[test]

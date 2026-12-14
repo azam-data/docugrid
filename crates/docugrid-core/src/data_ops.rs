@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 use docugrid_calc::CalcValue;
 use docugrid_pipeline::{
     Aggregate, AggregateColumn, ColumnName, Condition, DataQueries, Expr, Id,
-    Input as PipelineInput, JoinColumn, SortKey, SourceKind, Step, Value as PipelineValue,
+    Input as PipelineInput, JoinColumn, Pipeline, SortKey, SourceKind, Step,
+    Value as PipelineValue,
 };
 
 use super::{
@@ -264,12 +265,17 @@ impl<H: Host> Session<H> {
         pipeline: &str,
         column: &str,
         upto: Option<usize>,
+        before: Vec<Step>,
     ) -> Result<Response> {
         let id = Id::new(pipeline).map_err(|e| e.to_string())?;
         let col = ColumnName::new(column).map_err(|e| e.to_string())?;
+        if before.len() > 20 {
+            return Err("too many steps before listing values".into());
+        }
         self.check_trust(&id)?;
         let mut q = self.queries_upto(&id, upto)?;
         if let Some(p) = q.pipelines.iter_mut().find(|p| p.id == id) {
+            p.steps.extend(before);
             p.steps.extend([
                 Step::Select {
                     columns: vec![col.clone()],
@@ -329,6 +335,32 @@ impl<H: Host> Session<H> {
             Ok(WorkerResponse::Count { rows }) => Ok(rows),
             other => Err(worker_error(other)),
         }
+    }
+
+    /// A named view on another pipeline's output; the new view is last in
+    /// the list.
+    pub(super) fn data_add_view(
+        &mut self,
+        input: &str,
+        name: &str,
+        steps: Vec<Step>,
+    ) -> Result<Response> {
+        let input = Id::new(input).map_err(|e| e.to_string())?;
+        let name: String = name.trim().chars().filter(|c| !c.is_control()).collect();
+        if self.doc.queries.pipeline(&input).is_none() {
+            return Err("there is no such source".into());
+        }
+        let id = self.next_data_id("view")?;
+        let mut q = self.doc.queries.clone();
+        q.pipelines.push(Pipeline {
+            id,
+            input: PipelineInput::Pipeline(input),
+            steps,
+            off: Vec::new(),
+            name: Some(name),
+        });
+        self.set_queries(q)?;
+        Ok(Response::Data(self.data_view()))
     }
 
     pub(super) fn data_join_summary(&mut self, pipeline: &str, step: usize) -> Result<Response> {

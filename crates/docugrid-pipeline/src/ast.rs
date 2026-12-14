@@ -44,7 +44,14 @@ pub struct Pipeline {
     /// Steps switched off (by position): kept, but skipped when it runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub off: Vec<usize>,
+    /// The name shown for a view built on another pipeline (a pivot table,
+    /// say); pipelines on a source show the source's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
+
+/// Longest pipeline name, in characters.
+pub const MAX_PIPELINE_NAME_CHARS: usize = 200;
 
 /// What a pipeline (or the right side of a join) reads from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -434,6 +441,20 @@ pub struct PivotValue {
     pub alias: ColumnName,
 }
 
+/// A further summary in a Pivot step: its own function and column, with
+/// its own output name for each pivot value (same order as `values`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PivotMeasure {
+    /// How to combine the cells.
+    pub function: Aggregate,
+    /// Column to aggregate (omit only for `count`).
+    #[serde(default)]
+    pub column: Option<ColumnName>,
+    /// One output column name per pivot value.
+    pub names: Vec<ColumnName>,
+}
+
 /// One sort key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -511,6 +532,9 @@ pub enum Step {
         /// Column to aggregate (omit only for `count`).
         #[serde(default)]
         column: Option<ColumnName>,
+        /// Further summaries (Excel's several Values fields).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        measures: Vec<PivotMeasure>,
     },
     /// Remove duplicate rows.
     Distinct,
@@ -738,6 +762,15 @@ impl Pipeline {
                 self.id, limits.max_steps
             )));
         }
+        if let Some(name) = &self.name {
+            let n = name.chars().count();
+            if n == 0 || n > MAX_PIPELINE_NAME_CHARS || name.chars().any(char::is_control) {
+                return Err(PipelineError::Value(format!(
+                    "pipeline {}: a name is 1 to {MAX_PIPELINE_NAME_CHARS} characters, without control characters",
+                    self.id
+                )));
+            }
+        }
         let mut seen_off = std::collections::BTreeSet::new();
         for &i in &self.off {
             if i >= self.steps.len() || !seen_off.insert(i) {
@@ -841,10 +874,12 @@ impl Step {
                 values,
                 function,
                 column,
+                measures,
                 ..
             } => {
                 check_list(rows, "row columns", 0, limits)?;
                 check_list(values, "pivot values", 1, limits)?;
+                check_list(measures, "pivot summaries", 0, limits)?;
                 check_agg(*function, column.as_ref())?;
                 for v in values {
                     v.value.validate(limits)?;
@@ -852,8 +887,21 @@ impl Step {
                         return Err(step_err("pivot values cannot be empty"));
                     }
                 }
+                for m in measures {
+                    check_agg(m.function, m.column.as_ref())?;
+                    if m.names.len() != values.len() {
+                        return Err(step_err(
+                            "each pivot summary needs one name per pivot value",
+                        ));
+                    }
+                }
+                if values.len() * (1 + measures.len()) > limits.max_list_items {
+                    return Err(step_err("this pivot makes too many columns"));
+                }
                 check_unique(
-                    rows.iter().chain(values.iter().map(|v| &v.alias)),
+                    rows.iter()
+                        .chain(values.iter().map(|v| &v.alias))
+                        .chain(measures.iter().flat_map(|m| m.names.iter())),
                     "output columns",
                 )
             }

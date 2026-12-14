@@ -36,10 +36,11 @@ function renderSources() {
   const v = data.view;
   const items = v.pipelines.map((p) => {
     const s = sourceOf(p);
-    const name = s ? s.display_name : p.input;
+    const name = pipelineLabel(p);
+    const from = !s && data.view.pipelines.find((x) => x.id === p.input);
     const meta = s
       ? `${s.kind === 'clipboard' ? 'Pasted (this session)' : s.kind.toUpperCase()}${s.file_name ? ` · ${s.file_name}` : ''}${s.readable ? '' : ' · waiting to be allowed'}`
-      : 'From another step list';
+      : `View of ${from ? pipelineLabel(from) : 'another step list'}`;
     return h(
       'div',
       {
@@ -57,16 +58,17 @@ function renderSources() {
         },
       },
       h('div', { class: 'nav-item-text' }, h('strong', null, name), h('div', { class: 'tabular muted' }, meta), p.tables.length ? h('div', { class: 'muted' }, `Feeds ${p.tables.join(', ')}`) : null),
-      s
+      s || p.name
         ? h(
             'button',
             {
               class: 'btn-subtle btn-xs',
               type: 'button',
-              title: 'Remove this source',
+              title: s ? 'Remove this source' : 'Remove this view',
+              'aria-label': s ? `Remove ${name}` : `Remove the view ${name}`,
               onclick: async (e) => {
                 e.stopPropagation();
-                const r = await callInOrder('data_remove_source', { source: s.id });
+                const r = await callInOrder('data_remove_source', { source: s ? s.id : p.id });
                 if (r.kind === 'error') toast(r.message, 'error');
                 else loadData();
               },
@@ -173,6 +175,7 @@ function inputName(input) {
   if (!input || !data.view) return 'another source';
   const id = input.pipeline || input.source;
   const p = data.view.pipelines.find((x) => x.id === id);
+  if (p && p.name) return p.name;
   const s = data.view.sources.find((x) => x.id === (p ? p.input : id));
   return s ? s.display_name : id;
 }
@@ -198,7 +201,10 @@ function stepText(s) {
     case 'append':
       return ['Append', inputName(s.right)];
     case 'pivot':
-      return ['Pivot', `${s.pivot_column} → ${s.values.map((v) => v.as).join(', ')} (${s.function}${s.column ? ` of ${s.column}` : ''})`];
+      return [
+        'Pivot',
+        `${s.pivot_column} → ${s.values.map((v) => v.as).join(', ')} (${s.function}${s.column ? ` of ${s.column}` : ''}${s.measures && s.measures.length ? ` and ${s.measures.length} more` : ''})`,
+      ];
     case 'unpivot':
       return ['Unpivot', `${s.columns.join(', ')} → ${s.name}, ${s.value}`];
     case 'change_type':
@@ -680,7 +686,7 @@ const STEP_FORMS = {
         columnSelect('sf-col', false, s ? s.column || '' : ''),
       ];
     },
-    build: () => {
+    build: (old) => {
       const values = [...$('sf-values').querySelectorAll('input:checked')].map((i) => {
         const v = JSON.parse(i.dataset.value);
         return { value: v, as: valueText(v) };
@@ -688,6 +694,15 @@ const STEP_FORMS = {
       const fn = $('sf-op').value;
       const step = { op: 'pivot', rows: chosenCols('sf-cols'), pivot_column: $('sf-pcol').value, values, function: fn };
       if (fn !== 'count') step.column = $('sf-col').value;
+      // Further summaries from the pivot table builder stay while the
+      // values do; with other values their column names no longer fit.
+      if (old && old.measures && old.measures.length) {
+        const same = old.values.length === values.length && old.values.every((v, i) => JSON.stringify(v.value) === JSON.stringify(values[i].value));
+        if (same) {
+          step.values = old.values;
+          step.measures = old.measures;
+        } else toast('The other summaries were dropped because the values changed. Build it again with Pivot table to keep several.');
+      }
       return step;
     },
   },
@@ -744,6 +759,7 @@ function dataDialog(title, body, actions = []) {
     show(modal, false);
     modal.onkeydown = null;
   };
+  $('modal-data-card').classList.remove('wide');
   fill(
     $('modal-data-card'),
     h('div', { class: 'modal-header' }, h('strong', { id: 'modal-data-title' }, title)),
@@ -836,94 +852,304 @@ async function summarise() {
   );
 }
 
+/** The name a step list goes by: a view's own name, or its source's. */
+function pipelineLabel(p) {
+  if (p.name) return p.name;
+  const s = sourceOf(p);
+  return s ? s.display_name : p.input;
+}
+
+const NUMERIC = /INT|DOUBLE|DECIMAL|FLOAT|NUMERIC|REAL/i;
+const SUMMARY_LABELS = { sum: 'Sum', average: 'Average', count: 'Count', min: 'Min', max: 'Max', median: 'Median' };
+const AREAS = [
+  ['filters', 'Filters', 'Filter'],
+  ['rows', 'Rows', 'Row'],
+  ['cols', 'Columns', 'Column'],
+  ['values', 'Values', 'Value'],
+];
+
+/** "Sum of Amount", "Count". */
+const summaryLabel = (v) => (v.fn === 'count' && !v.column ? 'Count' : `${SUMMARY_LABELS[v.fn]} of ${v.column}`);
+
+/** A name not yet in `taken` (compared as DuckDB does, ignoring case). */
+function freeName(name, taken) {
+  const has = (n) => taken.has(n.toLowerCase());
+  let out = name;
+  for (let i = 2; has(out); i += 1) out = `${name} (${i})`;
+  taken.add(out.toLowerCase());
+  return out;
+}
+
 /**
- * Pivot table builder: Filters, Rows, Columns and Values, written as
- * ordinary steps (Filter, then Group or Pivot, then Sort) on this source.
+ * Pivot table builder, like Excel's field list: pick a source, then put its
+ * fields in Filters, Rows, Columns and Values (several in each). It makes a
+ * new named view on that source, so the source itself stays as it is; the
+ * view holds ordinary steps (Filter, Group or Pivot, Sort).
  */
 async function pivotBuilder() {
-  const p = currentPipeline();
-  if (!p) {
-    toast('Pick a source first.');
+  if (!data.view || !data.view.pipelines.length) {
+    toast('Add a source first, then build a pivot table from it.');
     return;
   }
-  // The builder adds to the end, so it lists the columns after every step.
-  if (data.upto !== null || !data.rows) {
-    data.upto = null;
-    renderSteps();
-    await loadPreview();
-  }
-  if (!data.rows) return;
-  const cols = data.rows.columns;
-  const none = (id, label) => h('select', { id, 'aria-label': label }, option('', '(none)'), cols.map((c) => option(c, c)));
-  const filterValues = h('div', { id: 'pb-filter-values', class: 'value-list' });
-  const filterCol = none('pb-filter', 'Filter column');
-  filterCol.addEventListener('change', async () => {
-    fill(filterValues);
-    if (!filterCol.value) return;
-    const r = await call('data_distinct', { pipeline: p.id, column: filterCol.value });
-    if (r.kind !== 'values') return;
-    fill(
-      filterValues,
-      r.values.map((v) => h('label', { class: 'check-row' }, h('input', { type: 'checkbox', checked: true, dataset: { value: JSON.stringify(v) } }), ' ', valueText(v))),
-      r.more ? h('div', { class: 'muted' }, 'Only the first 50 values are listed; the rest are left out.') : null,
+  const pb = { source: data.pipeline || data.view.pipelines[0].id, fields: [], types: [], filters: [], rows: [], cols: [], values: [] };
+  const sourceSel = h(
+    'select',
+    { id: 'pb-source', 'aria-label': 'Source' },
+    data.view.pipelines.map((p) => option(p.id, pipelineLabel(p), p.id === pb.source)),
+  );
+  const nameBox = textBox('pb-name', 'Pivot table name');
+  const fieldList = h('div', { id: 'pb-fields', class: 'pb-fields' });
+  const boxes = Object.fromEntries(AREAS.map(([key]) => [key, h('div', { id: `pb-${key}`, class: 'pb-chips' })]));
+  const totals = choice('pb-totals', TOTALS, 'grand', 'Totals');
+  const p0 = () => data.view.pipelines.find((p) => p.id === pb.source);
+
+  const inArea = (key, column) => pb[key].some((x) => x.column === column);
+  const add = async (key, column) => {
+    if (key !== 'values' && inArea(key, column)) return;
+    // A field is a row or a column, not both.
+    if (key === 'rows') pb.cols = pb.cols.filter((x) => x.column !== column);
+    if (key === 'cols') pb.rows = pb.rows.filter((x) => x.column !== column);
+    if (key === 'values') {
+      const numeric = NUMERIC.test(pb.types[pb.fields.indexOf(column)] || '');
+      pb.values.push({ column, fn: numeric ? 'sum' : 'count' });
+    } else if (key === 'filters') {
+      const f = { column, values: null, ticked: new Set(), more: false };
+      pb.filters.push(f);
+      draw();
+      const r = await call('data_distinct', { pipeline: pb.source, column });
+      if (r.kind !== 'values') {
+        toast(r.message || 'Could not list the values.', 'error');
+        return;
+      }
+      f.values = r.values;
+      f.more = r.more;
+      f.ticked = new Set(r.values.map((v) => JSON.stringify(v)));
+    } else {
+      pb[key].push({ column });
+    }
+    draw();
+  };
+  const move = (key, i, d) => {
+    const list = pb[key];
+    const k = i + d;
+    if (k < 0 || k >= list.length) return;
+    [list[i], list[k]] = [list[k], list[i]];
+    draw();
+  };
+  const remove = (key, i) => {
+    pb[key].splice(i, 1);
+    draw();
+  };
+
+  function chip(key, title, item, i) {
+    const n = pb[key].length;
+    const label = key === 'values' ? summaryLabel(item) : item.column;
+    const parts = [h('span', { class: 'pb-chip-name' }, label)];
+    if (key === 'values') {
+      parts.push(
+        h(
+          'select',
+          {
+            'aria-label': `Summary for ${item.column}`,
+            onchange: (e) => {
+              item.fn = e.target.value;
+              draw();
+            },
+          },
+          Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item.fn)),
+        ),
+      );
+    }
+    parts.push(
+      h(
+        'span',
+        { class: 'pb-chip-actions' },
+        stepButton('↑', `Move ${item.column} up in ${title}`, () => move(key, i, -1), i === 0),
+        stepButton('↓', `Move ${item.column} down in ${title}`, () => move(key, i, 1), i === n - 1),
+        stepButton('✕', `Remove ${item.column} from ${title}`, () => remove(key, i)),
+      ),
     );
+    const row = h('div', { class: 'pb-chip' }, h('div', { class: 'pb-chip-head' }, parts));
+    if (key === 'filters') {
+      if (!item.values) row.append(h('div', { class: 'muted' }, 'Listing values…'));
+      else {
+        row.append(
+          h(
+            'div',
+            { class: 'value-list' },
+            item.values.map((v) => {
+              const k = JSON.stringify(v);
+              return h(
+                'label',
+                { class: 'check-row' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: item.ticked.has(k),
+                  'aria-label': `Keep ${valueText(v)}`,
+                  onchange: (e) => (e.target.checked ? item.ticked.add(k) : item.ticked.delete(k)),
+                }),
+                ' ',
+                valueText(v),
+              );
+            }),
+            item.more ? h('div', { class: 'muted' }, 'Only the first 50 values are listed; the rest are left out.') : null,
+          ),
+        );
+      }
+    }
+    return row;
+  }
+
+  function draw() {
+    fill(
+      fieldList,
+      pb.fields.length ? null : h('div', { class: 'muted' }, 'This source has no columns.'),
+      pb.fields.map((c, i) =>
+        h(
+          'div',
+          { class: 'pb-field' },
+          h('span', { class: 'pb-field-name', title: pb.types[i] }, c),
+          h(
+            'span',
+            { class: 'pb-field-actions' },
+            AREAS.map(([key, title, short]) => stepButton(short, `Add ${c} to ${title}`, () => add(key, c))),
+          ),
+        ),
+      ),
+    );
+    for (const [key, title] of AREAS) {
+      fill(boxes[key], pb[key].length ? pb[key].map((item, i) => chip(key, title, item, i)) : h('div', { class: 'muted' }, 'None'));
+    }
+    show(totals.parentElement, !pb.cols.length && pb.rows.length > 0);
+  }
+
+  async function loadFields() {
+    const p = p0();
+    nameBox.value = `Pivot of ${p ? pipelineLabel(p) : 'data'}`;
+    Object.assign(pb, { fields: [], types: [], filters: [], rows: [], cols: [], values: [] });
+    draw();
+    const r = await call('data_preview', { pipeline: pb.source, offset: 0, limit: 1 });
+    if (r.kind !== 'rows') {
+      fill(fieldList, h('div', { class: 'preview-warning' }, r.message || 'This source could not be read.'));
+      return;
+    }
+    pb.fields = r.columns;
+    pb.types = r.types;
+    draw();
+  }
+  sourceSel.addEventListener('change', () => {
+    pb.source = sourceSel.value;
+    loadFields();
   });
-  const box = (title, ...children) => h('div', { class: 'pivot-box' }, h('div', { class: 'panel-label' }, title), children);
+
   const body = h(
     'div',
     { class: 'pivot-builder' },
-    box('Filters', filterCol, filterValues),
-    box('Rows', columnSelect('pb-rows', true, [], cols, 'Row fields')),
-    box('Columns', none('pb-cols', 'Column field')),
-    box(
-      'Values',
-      choice('pb-fn', Object.fromEntries(AGGREGATES.filter((f) => f !== 'count_distinct').map((f) => [f, f])), 'sum', 'Summary'),
-      columnSelect('pb-val', false, cols.find((c) => /amount|total|value|balance/i.test(c)) || '', cols, 'Value field'),
-      choice('pb-totals', TOTALS, 'grand', 'Totals'),
-      h('div', { class: 'muted' }, 'Totals apply when there is no Columns field.'),
+    h('div', { class: 'pb-top' }, h('label', null, caption('Source'), sourceSel), h('label', null, caption('Name'), nameBox)),
+    h(
+      'div',
+      { class: 'pb-main' },
+      h('div', { class: 'pivot-box' }, h('div', { class: 'panel-label' }, 'Fields'), fieldList),
+      h(
+        'div',
+        { class: 'pb-areas' },
+        AREAS.map(([key, title]) => h('div', { class: 'pivot-box' }, h('div', { class: 'panel-label' }, title), boxes[key])),
+      ),
     ),
+    h('label', { class: 'pb-totals' }, caption('Totals'), totals),
   );
-  dataDialog('Pivot table', body, [
-    [
-      'Add steps',
-      async (close) => {
-        const rows = chosenCols('pb-rows');
-        const fn = $('pb-fn').value;
-        const valueCol = $('pb-val').value;
-        const pivotCol = $('pb-cols').value;
-        const steps = [];
-        if (filterCol.value) {
-          const values = [...filterValues.querySelectorAll('input:checked')].map((i) => JSON.parse(i.dataset.value));
-          if (!values.length) {
-            toast('Tick at least one value to keep, or set Filters to (none).', 'error');
-            return;
-          }
-          steps.push({ op: 'filter', condition: { kind: 'in', expr: col(filterCol.value), values } });
-        }
-        if (pivotCol) {
-          const r = await call('data_distinct', { pipeline: p.id, column: pivotCol });
-          if (r.kind !== 'values') {
-            toast(r.message || 'Could not list the column values.', 'error');
-            return;
-          }
-          const step = { op: 'pivot', rows, pivot_column: pivotCol, values: r.values.map((v) => ({ value: v, as: valueText(v) })), function: fn };
-          if (fn !== 'count') step.column = valueCol;
-          steps.push(step);
-        } else {
-          const agg = { name: fn === 'count' ? 'Count' : `${fn[0].toUpperCase()}${fn.slice(1)} of ${valueCol}`, function: fn };
-          if (fn !== 'count') agg.column = valueCol;
-          const step = { op: 'group', by: rows, aggregates: [agg] };
-          if ($('pb-totals').value !== 'none' && rows.length) step.totals = $('pb-totals').value;
-          steps.push(step);
-        }
-        if (rows.length && (pivotCol || $('pb-totals').value === 'none')) steps.push({ op: 'sort', by: rows.map((c) => ({ column: c, descending: false })) });
-        if (await setSteps([...p.steps, ...steps], p.off || [])) {
-          close();
-          toast('Pivot table steps added. Send to Calc to keep it as a table that refreshes.');
-        }
-      },
-    ],
-  ]);
+
+  async function create(close) {
+    const name = nameBox.value.trim();
+    if (!name) {
+      toast('Give the pivot table a name.', 'error');
+      return;
+    }
+    const rows = pb.rows.map((x) => x.column);
+    const cols = pb.cols.map((x) => x.column);
+    const values = pb.values.length ? pb.values : [{ column: null, fn: 'count' }];
+    if (!rows.length && !cols.length && !pb.values.length) {
+      toast('Put at least one field in Rows, Columns or Values.', 'error');
+      return;
+    }
+    const steps = [];
+    for (const f of pb.filters) {
+      if (!f.values) {
+        toast(`The values of ${f.column} are still loading.`, 'error');
+        return;
+      }
+      if (f.ticked.size === f.values.length && !f.more) continue;
+      if (!f.ticked.size) {
+        toast(`Tick at least one value of ${f.column} to keep, or remove it from Filters.`, 'error');
+        return;
+      }
+      steps.push({ op: 'filter', condition: { kind: 'in', expr: col(f.column), values: [...f.ticked].map((k) => JSON.parse(k)) } });
+    }
+    const taken = new Set(rows.map((r) => r.toLowerCase()));
+    if (cols.length) {
+      let key = cols[0];
+      if (cols.length > 1) {
+        key = freeName('Pivot key', new Set(pb.fields.map((c) => c.toLowerCase())));
+        const args = [];
+        cols.forEach((c, i) => {
+          if (i) args.push({ kind: 'literal', value: ' · ' });
+          args.push({ kind: 'call', function: 'to_text', args: [col(c)] });
+        });
+        steps.push({ op: 'calculated_column', name: key, expr: { kind: 'call', function: 'concat', args } });
+      }
+      const r = await call('data_distinct', { pipeline: pb.source, column: key, steps });
+      if (r.kind !== 'values') {
+        toast(r.message || 'Could not list the column values.', 'error');
+        return;
+      }
+      if (!r.values.length) {
+        toast('No rows are left to make columns from.', 'error');
+        return;
+      }
+      if (r.more) toast('Only the first 50 values become columns.');
+      const names = values.map((v) => r.values.map((x) => freeName(values.length > 1 ? `${valueText(x)} · ${summaryLabel(v)}` : valueText(x), taken)));
+      const [first, ...rest] = values;
+      const step = { op: 'pivot', rows, pivot_column: key, values: r.values.map((x, i) => ({ value: x, as: names[0][i] })), function: first.fn };
+      if (first.column) step.column = first.column;
+      if (rest.length) {
+        step.measures = rest.map((v, j) => {
+          const m = { function: v.fn, names: names[j + 1] };
+          if (v.column) m.column = v.column;
+          return m;
+        });
+      }
+      steps.push(step);
+    } else {
+      const aggregates = values.map((v) => {
+        const a = { name: freeName(summaryLabel(v), taken), function: v.fn };
+        if (v.column) a.column = v.column;
+        return a;
+      });
+      const step = { op: 'group', by: rows, aggregates };
+      if (totals.value !== 'none' && rows.length) step.totals = totals.value;
+      steps.push(step);
+    }
+    if (rows.length && (cols.length || totals.value === 'none')) steps.push({ op: 'sort', by: rows.map((c) => ({ column: c, descending: false })) });
+    const r = await callInOrder('data_add_view', { input: pb.source, name, steps });
+    if (r.kind === 'error') {
+      toast(r.message, 'error');
+      return;
+    }
+    close();
+    data.view = r;
+    data.pipeline = r.pipelines[r.pipelines.length - 1].id;
+    data.offset = 0;
+    data.upto = null;
+    show($('step-form'), false);
+    renderSources();
+    renderSteps();
+    loadPreview();
+    toast(`${name} is ready. Send to Calc to keep it as a table that refreshes.`);
+  }
+
+  dataDialog('Pivot table', body, [['Create pivot table', create]]);
+  $('modal-data-card').classList.add('wide');
+  await loadFields();
 }
 
 // ---------------------------------------------------------------- preview
@@ -1019,7 +1245,7 @@ function sendToCalc(thenChart = false) {
   const p = currentPipeline();
   if (!p) return;
   const s = sourceOf(p);
-  const suggestion = (p.tables[0] || (s ? s.display_name : 'Data')).replace(/\.[a-z]+$/i, '').replace(/[^A-Za-z0-9_]+/g, '_').replace(/^(\d)/, 'T$1');
+  const suggestion = (p.tables[0] || p.name || (s ? s.display_name : 'Data')).replace(/\.[a-z]+$/i, '').replace(/[^A-Za-z0-9_]+/g, '_').replace(/^(\d)/, 'T$1');
   promptText('Calc table name', suggestion, async (table) => {
     if (!table) return;
     const r = await callInOrder('data_send_to_calc', { pipeline: p.id, table });
@@ -1041,6 +1267,15 @@ function sendToCalc(thenChart = false) {
 }
 
 export function initData() {
+  // Fold a side list to a thin strip to give the rows more room.
+  for (const b of document.querySelectorAll('#view-data [data-fold]')) {
+    b.addEventListener('click', () => {
+      const panel = $(b.dataset.fold);
+      panel.classList.toggle('folded');
+      const open = !panel.classList.contains('folded');
+      panel.querySelector(open ? '.panel-fold' : '.panel-unfold').focus();
+    });
+  }
   on('workspace', (name) => {
     if (name === 'data') loadData();
   });
