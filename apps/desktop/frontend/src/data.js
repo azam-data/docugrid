@@ -258,6 +258,7 @@ function stepButton(label, title, run, disabled = false) {
 function renderSteps() {
   const p = currentPipeline();
   const list = $('applied-steps-list');
+  show($('btn-edit-pivot'), Boolean(p && p.pivot));
   if (!p) {
     fill(list, h('div', { class: 'muted' }, 'Pick a source to see its steps.'));
     return;
@@ -896,16 +897,57 @@ function freeName(name, taken) {
  * new named view on that source, so the source itself stays as it is; the
  * view holds ordinary steps (Filter, Group or Pivot, Sort).
  */
-async function pivotBuilder() {
+/** The view `id` and every view built on it (a pivot cannot read itself). */
+function viewAndDependents(id) {
+  const out = new Set([id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const p of data.view.pipelines) {
+      if (!out.has(p.id) && out.has(p.input)) {
+        out.add(p.id);
+        grew = true;
+      }
+    }
+  }
+  return out;
+}
+
+/** The pipeline whose pivot the Edit pivot button opens, if any. */
+function editablePivot() {
+  const p = currentPipeline();
+  return p && p.pivot ? p : null;
+}
+
+/**
+ * The pivot table builder. With `edit` (a view's ID) it opens that view's
+ * saved layout and saves the changes back to the same view, so tables and
+ * charts that read it follow.
+ */
+async function pivotBuilder(edit = null) {
   if (!data.view || !data.view.pipelines.length) {
     toast('Add a source first, then build a pivot table from it.');
     return;
   }
-  const pb = { source: data.pipeline || data.view.pipelines[0].id, fields: [], types: [], filters: [], rows: [], cols: [], values: [] };
+  const editing = edit ? data.view.pipelines.find((p) => p.id === edit && p.pivot) : null;
+  if (edit && !editing) {
+    toast('This view was not made with the pivot table builder, so its steps are edited in Applied Steps.', 'error');
+    return;
+  }
+  const blocked = editing ? viewAndDependents(editing.id) : new Set();
+  const choices = data.view.pipelines.filter((p) => !blocked.has(p.id));
+  if (!choices.length) {
+    toast('There is no other source for this pivot to read.', 'error');
+    return;
+  }
+  const start = editing ? editing.input : data.pipeline || choices[0].id;
+  const pb = { source: choices.some((p) => p.id === start) ? start : choices[0].id, fields: [], types: [], filters: [], rows: [], cols: [], values: [] };
+  // The saved layout, applied once the source's fields are known.
+  let layout = editing ? editing.pivot : null;
   const sourceSel = h(
     'select',
     { id: 'pb-source', 'aria-label': 'Source' },
-    data.view.pipelines.map((p) => option(p.id, pipelineLabel(p), p.id === pb.source)),
+    choices.map((p) => option(p.id, pipelineLabel(p), p.id === pb.source)),
   );
   const nameBox = textBox('pb-name', 'Pivot table name');
   const fieldList = h('div', { id: 'pb-fields', class: 'pb-fields' });
@@ -1035,7 +1077,7 @@ async function pivotBuilder() {
 
   async function loadFields() {
     const p = p0();
-    nameBox.value = `Pivot of ${p ? pipelineLabel(p) : 'data'}`;
+    if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : 'data'}`;
     Object.assign(pb, { fields: [], types: [], filters: [], rows: [], cols: [], values: [] });
     draw();
     const r = await call('data_preview', { pipeline: pb.source, offset: 0, limit: 1 });
@@ -1045,7 +1087,33 @@ async function pivotBuilder() {
     }
     pb.fields = r.columns;
     pb.types = r.types;
+    if (layout) {
+      const saved = layout;
+      layout = null;
+      await applyLayout(saved);
+    }
     draw();
+  }
+
+  /** Puts a saved layout back in the areas; fields the source no longer has are left out. */
+  async function applyLayout(saved) {
+    const has = (c) => pb.fields.includes(c);
+    const gone = [...saved.rows, ...saved.columns, ...saved.filters.map((f) => f.column), ...saved.values.map((v) => v.column).filter(Boolean)].filter((c) => !has(c));
+    pb.rows = saved.rows.filter(has).map((column) => ({ column }));
+    pb.cols = saved.columns.filter(has).map((column) => ({ column }));
+    pb.values = saved.values.filter((v) => !v.column || has(v.column)).map((v) => ({ column: v.column || null, fn: v.function }));
+    totals.value = saved.totals || 'grand';
+    for (const f of saved.filters.filter((x) => has(x.column))) {
+      const item = { column: f.column, values: null, ticked: new Set(), more: false };
+      pb.filters.push(item);
+      const r = await call('data_distinct', { pipeline: pb.source, column: f.column });
+      if (r.kind !== 'values') continue;
+      item.values = r.values;
+      item.more = r.more;
+      const keep = f.keep.length ? new Set(f.keep.map((v) => JSON.stringify(v))) : null;
+      item.ticked = new Set(r.values.map((v) => JSON.stringify(v)).filter((k) => !keep || keep.has(k)));
+    }
+    if (gone.length) toast(`The source no longer has ${[...new Set(gone)].join(', ')}, so ${gone.length === 1 ? 'it was' : 'they were'} left out.`);
   }
   sourceSel.addEventListener('change', () => {
     pb.source = sourceSel.value;
@@ -1071,7 +1139,7 @@ async function pivotBuilder() {
     h('label', { class: 'pb-totals' }, caption('Totals'), totals),
   );
 
-  async function create(close) {
+  async function create(close, thenChart = false) {
     const name = nameBox.value.trim();
     if (!name) {
       toast('Give the pivot table a name.', 'error');
@@ -1142,24 +1210,56 @@ async function pivotBuilder() {
       steps.push(step);
     }
     if (rows.length && (cols.length || totals.value === 'none')) steps.push({ op: 'sort', by: rows.map((c) => ({ column: c, descending: false })) });
-    const r = await callInOrder('data_add_view', { input: pb.source, name, steps });
+    // Kept with the view so Edit pivot can open it again.
+    const pivot = {
+      filters: pb.filters.map((f) => ({ column: f.column, keep: f.ticked.size === f.values.length && !f.more ? [] : [...f.ticked].map((k) => JSON.parse(k)) })),
+      rows,
+      columns: cols,
+      values: pb.values.map((v) => (v.column ? { column: v.column, function: v.fn } : { function: v.fn })),
+      totals: totals.value,
+    };
+    const r = editing
+      ? await callInOrder('data_update_view', { view: editing.id, name, steps, pivot })
+      : await callInOrder('data_add_view', { input: pb.source, name, steps, pivot });
     if (r.kind === 'error') {
       toast(r.message, 'error');
+      if (editing && r.message.startsWith('The pivot was saved')) {
+        close();
+        loadData();
+        emit('charts-changed');
+      }
       return;
     }
     close();
+    const id = editing ? editing.id : r.pipelines[r.pipelines.length - 1].id;
     data.view = r;
-    data.pipeline = r.pipelines[r.pipelines.length - 1].id;
+    data.pipeline = id;
     data.offset = 0;
     data.upto = null;
     show($('step-form'), false);
     renderSources();
     renderSteps();
     loadPreview();
-    toast(`${name} is ready. Send to Calc to keep it as a table that refreshes.`);
+    if (editing) {
+      emit('charts-changed');
+      toast(`${name} is updated. Charts that read it are updated too; Calc tables filled from it update with Refresh all.`);
+    } else if (!thenChart) {
+      toast(`${name} is ready. Send to Calc to keep it as a table that refreshes.`);
+    }
+    if (thenChart) {
+      // Labels from the first Rows field, a series for every other column.
+      const out = await call('data_preview', { pipeline: id, offset: 0, limit: 1 });
+      const columns = out.kind === 'rows' ? out.columns : [];
+      const category = rows.find((c) => columns.includes(c)) || '';
+      emit('new-chart', { view: id, name, category, values: columns.filter((c) => !rows.includes(c)) });
+    }
   }
 
-  dataDialog('Pivot table', body, [['Create pivot table', create]]);
+  dataDialog(
+    editing ? 'Edit pivot' : 'Pivot table',
+    body,
+    editing ? [['Save pivot', create]] : [['Create pivot chart', (close) => create(close, true)], ['Create pivot table', create]],
+  );
   $('modal-data-card').classList.add('wide');
   await loadFields();
 }
@@ -1253,7 +1353,7 @@ async function pasteData() {
   loadPreview();
 }
 
-function sendToCalc(thenChart = false) {
+function sendToCalc() {
   const p = currentPipeline();
   if (!p) return;
   const s = sourceOf(p);
@@ -1274,7 +1374,6 @@ function sendToCalc(thenChart = false) {
     absorb(await call('state'));
     emit('calc-changed');
     loadData();
-    if (thenChart) emit('new-chart', { table: r.table });
   });
 }
 
@@ -1307,8 +1406,11 @@ export function initData() {
     $('paste-text').focus();
   });
   $('paste-ok').addEventListener('click', pasteData);
-  $('btn-send-to-calc').addEventListener('click', () => sendToCalc(false));
-  $('btn-chart-from-data').addEventListener('click', () => sendToCalc(true));
+  $('btn-send-to-calc').addEventListener('click', () => sendToCalc());
+  $('btn-chart-from-data').addEventListener('click', () => {
+    const p = currentPipeline();
+    if (p) emit('new-chart', { view: p.id, name: p.name || '' });
+  });
   $('step-add').addEventListener('change', (e) => {
     openStepForm(e.target.value);
     e.target.value = '';
@@ -1316,6 +1418,15 @@ export function initData() {
   $('step-form-cancel').addEventListener('click', () => show($('step-form'), false));
   $('btn-add-calc-source').addEventListener('click', useCalcTable);
   $('btn-data-summary').addEventListener('click', summarise);
-  $('btn-pivot-builder').addEventListener('click', pivotBuilder);
+  $('btn-pivot-builder').addEventListener('click', () => pivotBuilder());
+  $('btn-edit-pivot').addEventListener('click', () => {
+    const p = editablePivot();
+    if (p) pivotBuilder(p.id);
+    else toast('Pick a view made with the pivot table builder first.');
+  });
+  on('edit-pivot', async (id) => {
+    if (!data.view) await loadData();
+    pivotBuilder(id);
+  });
   $('btn-show-all-steps').addEventListener('click', () => previewAt(Infinity));
 }

@@ -52,6 +52,10 @@ pub struct Series {
 #[serde(deny_unknown_fields)]
 pub struct ChartSpec {
     pub kind: ChartKind,
+    /// The chart's own name, as listed when picking a chart (the title is
+    /// what is drawn on it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// X-axis categories (labels).
@@ -99,8 +103,12 @@ pub struct ChartSet {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChartBinding {
-    /// Calculation table name.
+    /// Calculation table name (empty when the chart reads a Data view).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub table: String,
+    /// Data Panel view (pipeline ID) the chart reads instead of a table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
     /// Column that gives the category (x axis) labels, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category_column: Option<String>,
@@ -148,11 +156,20 @@ impl ChartSet {
                     spec.series.len()
                 )));
             }
+            match (&binding.view, binding.table.is_empty()) {
+                (Some(v), true) if is_id(v) => {}
+                (None, false) => {}
+                _ => {
+                    return Err(ChartError::Invalid(format!(
+                        "chart {id:?} must read one table or one Data view"
+                    )));
+                }
+            }
             let names = binding
                 .category_column
                 .iter()
                 .chain(&binding.series_columns)
-                .chain(std::iter::once(&binding.table));
+                .chain(Some(&binding.table).filter(|t| !t.is_empty()));
             for name in names {
                 if name.is_empty() || name.chars().count() > 255 {
                     return Err(ChartError::Invalid(format!(
@@ -215,6 +232,9 @@ impl ChartSpec {
         }
         if let Some(t) = &self.title {
             check_label("title", t)?;
+        }
+        if let Some(n) = &self.name {
+            check_label("name", n)?;
         }
         for c in &self.categories {
             check_label("category", c)?;

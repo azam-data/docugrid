@@ -219,6 +219,7 @@
                 <span class="spacer"></span>
                 <button id="btn-data-summary" class="btn-subtle" type="button">Summarise columns</button>
                 <button id="btn-pivot-builder" class="btn-subtle" type="button">Pivot table</button>
+                <button id="btn-edit-pivot" class="btn-subtle hidden" type="button">Edit pivot</button>
                 <button id="btn-chart-from-data" class="btn-subtle" type="button">Chart this data</button>
                 <button id="btn-send-to-calc" class="btn-primary" type="button">Send to Calc Table →</button>
               </div>
@@ -332,8 +333,8 @@
     <div class="slide-over-body">
       <div class="panel-section">
         <span class="panel-label">1. Data</span>
-        <label class="field-label" for="cc-source">Calc table</label>
-        <select id="cc-source"></select>
+        <label class="field-label" for="cc-source">Source</label>
+        <div class="cc-source-row"><select id="cc-source"></select><button id="cc-edit-pivot" class="btn-subtle btn-xs hidden" type="button" title="Change this pivot's fields in the pivot table builder">Edit pivot</button></div>
         <label class="field-label" for="cc-category">Labels (x axis)</label>
         <select id="cc-category"></select>
         <span class="field-label">Values</span>
@@ -347,6 +348,7 @@
       </div>
       <div class="panel-section">
         <span class="panel-label">3. Details</span>
+        <input id="cc-name" type="text" maxlength="200" placeholder="Chart name (shown when picking charts)" aria-label="Chart name">
         <input id="cc-title" type="text" placeholder="Chart title (optional)" aria-label="Chart title">
         <div id="cc-caption-row"><input id="cc-caption" type="text" placeholder="Caption under the chart (optional)" aria-label="Caption"></div>
         <label class="check-row"><input id="cc-labels" type="checkbox"> Show data labels</label>

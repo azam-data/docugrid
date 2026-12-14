@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use docugrid_calc::CalcValue;
 use docugrid_pipeline::{
     Aggregate, AggregateColumn, ColumnName, Condition, DataQueries, Expr, Id,
-    Input as PipelineInput, JoinColumn, Pipeline, SortKey, SourceKind, Step,
+    Input as PipelineInput, JoinColumn, Pipeline, PivotLayout, SortKey, SourceKind, Step,
     Value as PipelineValue,
 };
 
@@ -344,6 +344,7 @@ impl<H: Host> Session<H> {
         input: &str,
         name: &str,
         steps: Vec<Step>,
+        pivot: Option<PivotLayout>,
     ) -> Result<Response> {
         let input = Id::new(input).map_err(|e| e.to_string())?;
         let name: String = name.trim().chars().filter(|c| !c.is_control()).collect();
@@ -358,8 +359,42 @@ impl<H: Host> Session<H> {
             steps,
             off: Vec::new(),
             name: Some(name),
+            pivot,
         });
         self.set_queries(q)?;
+        Ok(Response::Data(self.data_view()))
+    }
+
+    /// Edit pivot: a view's new name, steps and layout. Charts reading the
+    /// view are refreshed; a chart that no longer fits keeps its last values
+    /// and the problem is reported.
+    pub(super) fn data_update_view(
+        &mut self,
+        view: &str,
+        name: &str,
+        steps: Vec<Step>,
+        pivot: Option<PivotLayout>,
+    ) -> Result<Response> {
+        let id = Id::new(view).map_err(|e| e.to_string())?;
+        let name: String = name.trim().chars().filter(|c| !c.is_control()).collect();
+        let mut q = self.doc.queries.clone();
+        let p = q
+            .pipelines
+            .iter_mut()
+            .find(|p| p.id == id)
+            .ok_or("there is no such view")?;
+        if !matches!(p.input, PipelineInput::Pipeline(_)) {
+            return Err("only a view built on another view can be edited this way".into());
+        }
+        p.steps = steps;
+        p.off.clear();
+        p.name = Some(name);
+        p.pivot = pivot;
+        self.set_queries(q)?;
+        let problems = self.refresh_view_charts(Some(view));
+        if !problems.is_empty() {
+            return Err(format!("The pivot was saved, but {}", problems.join("; ")));
+        }
         Ok(Response::Data(self.data_view()))
     }
 

@@ -48,10 +48,85 @@ pub struct Pipeline {
     /// say); pipelines on a source show the source's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The pivot table builder's layout for a view it made, so the builder
+    /// can open it again ("Edit pivot"). Only the builder reads it; the
+    /// steps alone decide the rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pivot: Option<PivotLayout>,
 }
 
 /// Longest pipeline name, in characters.
 pub const MAX_PIPELINE_NAME_CHARS: usize = 200;
+
+/// How a pivot view was laid out in the pivot table builder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PivotLayout {
+    /// Fields in Filters, each with the values kept.
+    #[serde(default)]
+    pub filters: Vec<PivotFilter>,
+    /// Fields in Rows, in order.
+    #[serde(default)]
+    pub rows: Vec<ColumnName>,
+    /// Fields in Columns, in order.
+    #[serde(default)]
+    pub columns: Vec<ColumnName>,
+    /// Fields in Values, each with its summary.
+    #[serde(default)]
+    pub values: Vec<PivotSummary>,
+    /// Totals asked for (used when there are rows and no columns).
+    #[serde(default)]
+    pub totals: GroupTotals,
+}
+
+/// A field in a pivot layout's Filters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PivotFilter {
+    /// The filtered column.
+    pub column: ColumnName,
+    /// Values kept; empty when every value is kept.
+    #[serde(default)]
+    pub keep: Vec<Value>,
+}
+
+/// A field in a pivot layout's Values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PivotSummary {
+    /// The summarised column (none for a plain row count).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<ColumnName>,
+    /// How it is summarised.
+    pub function: Aggregate,
+}
+
+impl PivotLayout {
+    fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
+        let bad = |what: &str| PipelineError::Value(format!("pivot layout: {what}"));
+        for (len, what) in [
+            (self.filters.len(), "too many filters"),
+            (self.rows.len(), "too many row fields"),
+            (self.columns.len(), "too many column fields"),
+            (self.values.len(), "too many value fields"),
+        ] {
+            if len > limits.max_list_items {
+                return Err(bad(what));
+            }
+        }
+        for f in &self.filters {
+            if f.keep.len() > limits.max_list_items {
+                return Err(bad("too many kept values"));
+            }
+            f.keep.iter().try_for_each(|v| v.validate(limits))?;
+        }
+        for v in &self.values {
+            check_agg(v.function, v.column.as_ref())
+                .map_err(|_| bad("a summary needs a column"))?;
+        }
+        Ok(())
+    }
+}
 
 /// What a pipeline (or the right side of a join) reads from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -770,6 +845,9 @@ impl Pipeline {
                     self.id
                 )));
             }
+        }
+        if let Some(layout) = &self.pivot {
+            layout.validate(limits)?;
         }
         let mut seen_off = std::collections::BTreeSet::new();
         for &i in &self.off {

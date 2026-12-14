@@ -853,6 +853,110 @@ fn pivot_views_have_names_and_go_with_their_source() {
 }
 
 #[test]
+fn pivot_charts_read_their_view_and_follow_edit_pivot() {
+    let mut s = session();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_paste","name":"Sales",
+                "text":"Branch,Kind,Amount\nDhaka,A,10\nDhaka,B,20\nSylhet,A,5\n"}),
+    );
+    let base = r["pipelines"][0]["id"].as_str().unwrap().to_owned();
+    let layout = json!({"filters":[],"rows":["Branch"],"columns":[],
+        "values":[{"column":"Amount","function":"sum"}],"totals":"grand"});
+    let steps = json!([{"op":"group","by":["Branch"],"totals":"grand",
+        "aggregates":[{"name":"Sum of Amount","function":"sum","column":"Amount"}]}]);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_add_view","input":base,"name":"By branch","steps":steps,"pivot":layout}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+    let view = r["pipelines"][1]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        r["pipelines"][1]["pivot"], layout,
+        "the layout comes back for Edit pivot"
+    );
+
+    // A chart straight from the view, with the grand total left out.
+    let spec = call(
+        &mut s,
+        &json!({"cmd":"chart_from_view","view":view,"kind":"bar","category_column":"Branch",
+                "series_columns":[{"column":"Sum of Amount"}],"skip_totals":true}),
+    );
+    assert_eq!(kind(&spec), "chart_spec", "{spec}");
+    assert_eq!(spec["total_rows"], 1, "{spec}");
+    assert_eq!(
+        spec["spec"]["categories"],
+        json!(["Dhaka", "Sylhet"]),
+        "{spec}"
+    );
+    assert_eq!(
+        spec["spec"]["series"][0]["values"],
+        json!([30.0, 5.0]),
+        "{spec}"
+    );
+
+    // Saved with a name and a view binding.
+    let mut chart = spec["spec"].clone();
+    chart["name"] = json!("  Sales by branch ");
+    let binding = json!({"view":view,"category_column":"Branch","series_columns":["Sum of Amount"],"skip_totals":true});
+    let saved = call(
+        &mut s,
+        &json!({"cmd":"chart_save","spec":chart,"binding":binding}),
+    );
+    assert_eq!(kind(&saved), "chart_saved", "{saved}");
+    let id = saved["id"].as_str().unwrap().to_owned();
+    let info = call(&mut s, &json!({"cmd":"chart_get","id":id}));
+    assert_eq!(info["spec"]["name"], "Sales by branch", "{info}");
+    assert_eq!(info["binding"]["view"], view.as_str(), "{info}");
+    assert!(info["binding"].get("table").is_none(), "{info}");
+
+    // A binding must name exactly one source.
+    let both = json!({"table":"T","view":view,"series_columns":["Sum of Amount"]});
+    let bad = call(
+        &mut s,
+        &json!({"cmd":"chart_save","spec":spec["spec"],"binding":both}),
+    );
+    assert_eq!(kind(&bad), "error", "{bad}");
+
+    // Edit pivot: only Dhaka is kept; the chart follows.
+    let layout = json!({"filters":[{"column":"Branch","keep":["Dhaka"]}],"rows":["Branch"],"columns":[],
+        "values":[{"column":"Amount","function":"sum"}],"totals":"grand"});
+    let steps = json!([
+        {"op":"filter","condition":{"kind":"in","expr":{"kind":"column","name":"Branch"},"values":["Dhaka"]}},
+        {"op":"group","by":["Branch"],"totals":"grand",
+         "aggregates":[{"name":"Sum of Amount","function":"sum","column":"Amount"}]}]);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_update_view","view":view,"name":"Dhaka only","steps":steps,"pivot":layout}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+    assert_eq!(r["pipelines"][1]["name"], "Dhaka only", "{r}");
+    assert_eq!(r["pipelines"][1]["pivot"], layout, "{r}");
+    let info = call(&mut s, &json!({"cmd":"chart_get","id":id}));
+    assert_eq!(info["spec"]["categories"], json!(["Dhaka"]), "{info}");
+    assert_eq!(info["spec"]["series"][0]["values"], json!([30.0]), "{info}");
+
+    // A bad layout is refused; a source pipeline cannot be edited as a view.
+    let bad = call(
+        &mut s,
+        &json!({"cmd":"data_update_view","view":view,"name":"x","steps":[],
+                "pivot":{"values":[{"function":"sum"}]}}),
+    );
+    assert_eq!(kind(&bad), "error", "{bad}");
+    let bad = call(
+        &mut s,
+        &json!({"cmd":"data_update_view","view":base,"name":"x","steps":[]}),
+    );
+    assert_eq!(kind(&bad), "error", "{bad}");
+
+    // Removing the view leaves the chart with its last values, unbound.
+    call(&mut s, &json!({"cmd":"data_remove_source","source":view}));
+    let info = call(&mut s, &json!({"cmd":"chart_get","id":id}));
+    assert!(info.get("binding").is_none(), "{info}");
+    assert_eq!(info["spec"]["categories"], json!(["Dhaka"]), "{info}");
+}
+
+#[test]
 fn calc_header_and_cell_formats_reach_the_report_data() {
     let mut s = session();
     call(&mut s, &json!({"cmd":"calc_add_sheet","name":"Data"}));
