@@ -8,6 +8,7 @@ import { initData } from './data.js';
 import { initCharts } from './charts.js';
 import { initChartsPanel } from './chartspanel.js';
 import { initDocTables } from './doctables.js';
+import { initOutline } from './outline.js';
 import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
 
@@ -458,6 +459,7 @@ async function start() {
   initCharts();
   initChartsPanel();
   initDocTables();
+  initOutline();
   initPublish();
   initRibbon();
 

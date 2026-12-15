@@ -892,3 +892,23 @@ proptest! {
         let _ = open_plain(&bytes);
     }
 }
+
+#[test]
+fn single_byte_changes_never_alter_content_silently() {
+    // Found by the fuzz test below: a flip in a central-directory name used
+    // to rename a part while the local header kept the old name.
+    let pkg = package();
+    let good = pkg.to_bytes(Protection::None).unwrap();
+    for mask in [0x01u8, 0x41, 0xFF] {
+        for at in 8..good.len() {
+            let mut b = good.clone();
+            b[at] ^= mask;
+            if let Ok(o) = open_plain(&b) {
+                assert!(
+                    o.package == pkg,
+                    "byte {at} ^ {mask:#x} changed content silently"
+                );
+            }
+        }
+    }
+}

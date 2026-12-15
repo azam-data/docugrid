@@ -12,8 +12,9 @@
 //!    *before any data is decompressed*: name on the allow-list, no
 //!    duplicates, no directories, symlinks or encrypted entries, only
 //!    Stored/Deflate, declared sizes within limits, compression ratio within
-//!    limits, and entry data ranges inside the archive and not overlapping
-//!    (overlapping entries are how non-recursive zip bombs work).
+//!    limits, the local header naming the same entry as the central
+//!    directory, and entry data ranges inside the archive and not
+//!    overlapping (overlapping entries are how non-recursive zip bombs work).
 //! 2. **Data.** Each entry is decompressed into a zeroizing buffer, reading
 //!    at most its declared size plus one byte; anything that is longer or
 //!    shorter than declared, or fails its CRC, is rejected.
@@ -179,6 +180,18 @@ pub(crate) fn read_entries(zip: &[u8], limits: &VaultLimits) -> Result<Vec<Entry
         if end > eocd.cd_offset as u64 || start >= data_start {
             return Err(VaultError::malformed(format!(
                 "{name}: data outside the archive body"
+            )));
+        }
+        // The local header must name the same part as the central
+        // directory; otherwise one byte can quietly rename a part.
+        let local = usize::try_from(start).map_err(|_| VaultError::malformed("bad offset"))?;
+        let name_len = zip
+            .get(local + 26..local + 28)
+            .map(|b| usize::from(u16::from_le_bytes([b[0], b[1]])))
+            .ok_or_else(|| VaultError::malformed(format!("{name}: truncated local header")))?;
+        if zip.get(local + 30..local + 30 + name_len) != Some(raw.as_slice()) {
+            return Err(VaultError::malformed(format!(
+                "{name}: local header names a different entry"
             )));
         }
         ranges.push((start, end));

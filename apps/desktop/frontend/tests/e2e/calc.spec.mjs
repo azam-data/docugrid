@@ -151,9 +151,10 @@ test('point at cells in a formula, drag to select, fill colour in the report', a
   // Fill colour comes from a picker, not a typed code.
   await page.click('#rtab-calc-home');
   await page.locator('#rpane-calc-home [data-label="Fill"]').click();
-  await page.getByRole('button', { name: 'Colour #FEF3C7' }).click();
+  await expect(page.locator('#modal-calc .cp-theme .swatch')).toHaveCount(60);
+  await page.locator('#modal-calc').getByRole('button', { name: 'Yellow #FFFF00' }).click();
   await expect(page.locator('#modal-calc')).toBeHidden();
-  await expect(cell(page, 2, 1)).toHaveCSS('background-color', 'rgb(254, 243, 199)');
+  await expect(cell(page, 2, 1)).toHaveCSS('background-color', 'rgb(255, 255, 0)');
   await cell(page, 3, 1).click();
   await page.keyboard.press('Control+i');
   await expect(cell(page, 3, 1)).toHaveCSS('font-style', 'italic');
@@ -161,6 +162,6 @@ test('point at cells in a formula, drag to select, fill colour in the report', a
   // The report's table view shows the same formats.
   await app.workspace('document');
   const td = page.locator('#editor .embed-table td');
-  await expect(td.first()).toHaveCSS('background-color', 'rgb(254, 243, 199)');
+  await expect(td.first()).toHaveCSS('background-color', 'rgb(255, 255, 0)');
   await expect(page.locator('#editor .embed-table td', { hasText: 'Loans' })).toHaveCSS('font-style', 'italic');
 });

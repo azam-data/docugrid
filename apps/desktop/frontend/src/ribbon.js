@@ -149,8 +149,16 @@ const PANELS = {
           name: 'Sections',
           pri: 2,
           items: [
-            { adopt: 'fmt-outline', label: 'Outline', icon: '☰', tip: 'Show sections and master pages' },
+            { adopt: 'fmt-outline', label: 'Outline', icon: '☰', tip: 'Show or hide the outline of sections and blocks' },
             { label: 'New section', icon: '§', tip: 'Add a section at the end', run: press('btn-add-section') },
+          ],
+        },
+        {
+          name: 'Blocks',
+          pri: 1,
+          items: [
+            { label: 'Move up', icon: '↑', tip: 'Move this block up; a heading takes its content (Alt+Shift+Up)', run: () => editorCommands.moveBlock(-1), keepFocus: true },
+            { label: 'Move down', icon: '↓', tip: 'Move this block down; a heading takes its content (Alt+Shift+Down)', run: () => editorCommands.moveBlock(1), keepFocus: true },
           ],
         },
         {
@@ -186,7 +194,7 @@ const PANELS = {
         pri: 2,
         items: [
           { adopt: 'btn-split-preview', label: 'Page preview', icon: '◫', tip: 'Show the real pages beside the editor (Ctrl+P)' },
-          { label: 'Outline', icon: '☰', tip: 'Show sections and master pages', run: press('fmt-outline') },
+          { label: 'Outline', icon: '☰', tip: 'Show or hide the outline of sections and blocks', run: press('fmt-outline') },
         ],
       },
     ]),
