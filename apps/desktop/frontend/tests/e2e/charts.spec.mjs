@@ -1,12 +1,18 @@
 // Part 4b-4c: New table from the document, and the Charts panel.
 import { test, expect } from './fixtures.mjs';
 
-async function newTable(page, name, paste) {
+// New table sits on the document ribbon's Insert tab.
+async function openNewTable(page) {
+  await page.click('#rtab-document-insert');
   await page.click('#ins-new-table');
+}
+
+async function newTable(page, name, paste) {
+  await openNewTable(page);
   await expect(page.locator('#modal-calc-title')).toHaveText('New table');
   await page.fill('#cd-name', name);
   if (paste) await page.fill('#cd-paste', paste);
-  await page.getByRole('button', { name: 'Create table' }).click();
+  await page.locator('#modal-calc').getByRole('button', { name: 'Create table' }).click();
   await expect(page.locator('#modal-calc')).toBeHidden();
 }
 
@@ -25,11 +31,13 @@ test('New table from the document lands on its own sheet and opens in Calc', asy
   expect(plan.header_row).toBeGreaterThan(rates.header_row + rates.rows);
 
   // A bad name is refused and nothing is made.
-  await page.click('#ins-new-table');
+  await openNewTable(page);
   await page.fill('#cd-name', 'Rates');
-  await page.getByRole('button', { name: 'Create table' }).click();
+  await page.locator('#modal-calc').getByRole('button', { name: 'Create table' }).click();
+  await expect(page.locator('#toast-container')).toContainText('Rates');
   await expect(page.locator('#modal-calc')).toBeVisible();
-  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('#modal-calc').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('#modal-calc')).toBeHidden();
 
   // Open in Calc, then back to the same place in the document.
   const block = page.locator('#editor .embed-frame', { hasText: 'Rates' }).first();
@@ -60,13 +68,14 @@ test('Charts panel: new, rename, duplicate, insert, go to, delete and undo', asy
   await expect(page.locator('#charts-preview img')).toBeVisible();
   await expect(page.locator('#charts-details')).toContainText('Calc table Rates');
 
-  // Rename, then undo and redo it with the panel's Undo.
+  // Rename, then undo it (Undo button) and redo it (Ctrl+Y) on the panel.
   await page.click('#btn-chart-rename');
   await page.fill('#prompt-input', 'Branch rates');
   await page.click('#prompt-ok');
   await expect(page.locator('#charts-heading')).toHaveText('Branch rates');
-  await page.keyboard.press('Control+z');
+  await page.click('#btn-undo');
   await expect(page.locator('#charts-heading')).toHaveText('Rates by branch');
+  await page.locator('#charts-list .chart-item').first().click();
   await page.keyboard.press('Control+y');
   await expect(page.locator('#charts-heading')).toHaveText('Branch rates');
 
@@ -88,7 +97,7 @@ test('Charts panel: new, rename, duplicate, insert, go to, delete and undo', asy
   await app.workspace('charts');
   await page.locator('#charts-list .chart-item', { hasText: 'Branch rates (copy)' }).click();
   await page.click('#btn-chart-delete');
-  await page.getByRole('button', { name: 'Delete chart and remove from document' }).click();
+  await page.locator('#modal-calc').getByRole('button', { name: 'Delete chart and remove from document' }).click();
   await expect(page.locator('#charts-count')).toHaveText('1');
   await app.workspace('document');
   await expect(page.locator('#editor img[data-chart]')).toHaveCount(0);
