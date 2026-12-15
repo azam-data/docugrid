@@ -33,6 +33,8 @@ use docugrid_typeset::{
 
 #[path = "calc_ops.rs"]
 mod calc_ops;
+#[path = "chart_ops.rs"]
+mod chart_ops;
 #[path = "data_ops.rs"]
 mod data_ops;
 
@@ -618,6 +620,20 @@ impl<H: Host> Session<H> {
                 })
             }
             Request::ChartSave { id, spec, binding } => reply(self.chart_save(id, spec, binding)?),
+            Request::ChartList => reply(self.chart_list()),
+            Request::ChartRename { id, name } => reply(self.chart_rename(&id, &name)?),
+            Request::ChartDuplicate { id } => reply(self.chart_duplicate(&id)?),
+            Request::ChartDelete {
+                id,
+                remove_from_document,
+            } => reply(self.chart_delete(&id, remove_from_document)?),
+            Request::DocNewTable {
+                name,
+                columns,
+                rows,
+                cells,
+                header,
+            } => reply(self.doc_new_table(&name, columns, rows, cells, header)?),
             Request::DataState => reply(Response::Data(self.data_view())),
             Request::DataAddFile { format } => reply(self.data_add_file(format)?),
             Request::DataPaste { name, text } => reply(self.data_paste(&name, text)?),

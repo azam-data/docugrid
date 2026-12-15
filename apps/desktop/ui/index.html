@@ -55,6 +55,9 @@
           <button id="rail-data" class="rail-btn" type="button" data-tooltip="Data Panel" aria-label="Data Panel" aria-pressed="false">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
           </button>
+          <button id="rail-charts" class="rail-btn" type="button" data-tooltip="Charts" aria-label="Charts" aria-pressed="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><line x1="4" y1="20" x2="20" y2="20"/><rect x="6" y="11" width="3" height="7"/><rect x="11" y="6" width="3" height="12"/><rect x="16" y="13" width="3" height="5"/></svg>
+          </button>
           <button id="rail-publish" class="rail-btn" type="button" data-tooltip="Publish" aria-label="Publish" aria-pressed="false">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
           </button>
@@ -121,6 +124,7 @@
             <div class="fmt-group">
               <button id="ins-value" class="fmt-btn insert-chip" type="button" title="Insert a live value from Calc (type = in text)">+ Value (=)</button>
               <button id="ins-table" class="fmt-btn insert-chip" type="button">+ Table</button>
+              <button id="ins-new-table" class="fmt-btn insert-chip" type="button">+ New table</button>
               <button id="ins-chart" class="fmt-btn insert-chip" type="button">+ Chart</button>
               <button id="ins-eq" class="fmt-btn insert-chip" type="button" title="Insert an equation (type $$ for an inline one)">+ Eq ($$)</button>
               <button id="ins-image" class="fmt-btn insert-chip" type="button">+ Image</button>
@@ -183,6 +187,7 @@
                 <input id="calc-cell-ref" class="cell-ref-box" type="text" spellcheck="false" aria-label="Name box: go to a cell, table or name, or type a new name for the selection" title="Go to a cell, table or name. Type a new name to name the selected cells." value="A1">
                 <span class="mono">fx</span>
                 <input id="calc-formula-display" class="formula-input" type="text" aria-label="Cell value or formula" placeholder="Type a value, or = to start a formula, then Enter">
+                <button id="btn-calc-back" class="btn-subtle hidden" type="button" title="Go back to the table in the document">← Back to document</button>
                 <button id="btn-chart-from-selection" class="btn-primary" type="button" title="Chart the selected table columns">Create Chart from Selection</button>
               </div>
               <div id="calc-grid-container" class="sheet-scroll"></div>
@@ -260,6 +265,37 @@
                   </div>
                 </div>
               </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- 3b. Charts -->
+        <section id="view-charts" class="workspace-view" aria-label="Charts">
+          <div class="panes-row">
+            <aside class="side-panel charts-side">
+              <div class="panel-header"><span>Charts</span><span id="charts-count" class="muted tabular"></span></div>
+              <div class="panel-section source-buttons">
+                <button id="btn-charts-new" class="btn-subtle" type="button">+ New chart</button>
+                <button id="btn-charts-new-pivot" class="btn-subtle" type="button">+ Pivot chart</button>
+              </div>
+              <div id="charts-list" class="charts-list"></div>
+            </aside>
+            <div class="calc-main">
+              <div class="data-toolbar">
+                <strong id="charts-heading" class="charts-heading">No chart selected</strong>
+                <span class="spacer"></span>
+                <button id="btn-chart-edit" class="btn-subtle" type="button">Edit chart</button>
+                <button id="btn-chart-rename" class="btn-subtle" type="button">Rename</button>
+                <button id="btn-chart-duplicate" class="btn-subtle" type="button">Duplicate</button>
+                <button id="btn-chart-goto" class="btn-subtle" type="button">Go to in document</button>
+                <button id="btn-chart-insert" class="btn-primary" type="button">Insert into document</button>
+                <button id="btn-chart-delete" class="btn-danger" type="button">Delete</button>
+              </div>
+              <div id="charts-preview" class="charts-preview"></div>
+            </div>
+            <aside class="side-panel right charts-side">
+              <div class="panel-header"><span>Details</span></div>
+              <div id="charts-details" class="panel-section charts-details"></div>
             </aside>
           </div>
         </section>
@@ -384,6 +420,7 @@
     <button class="table-nav-item" type="button" data-insert="h2">Heading 2</button>
     <button class="table-nav-item" type="button" data-insert="bullet">Bullet list</button>
     <button class="table-nav-item" type="button" data-insert="value">Live value (=)</button>
+    <button class="table-nav-item" type="button" data-insert="newTable">New table</button>
     <button class="table-nav-item" type="button" data-insert="table">Calc table</button>
     <button class="table-nav-item" type="button" data-insert="chart">Chart</button>
     <button class="table-nav-item" type="button" data-insert="equation">Equation</button>

@@ -484,11 +484,11 @@
     replaced by the given node.
     */
     replaceChild(index, node) {
-      let current = this.content[index];
-      if (current == node)
+      let current2 = this.content[index];
+      if (current2 == node)
         return this;
       let copy2 = this.content.slice();
-      let size = this.size + node.nodeSize - current.nodeSize;
+      let size = this.size + node.nodeSize - current2.nodeSize;
       copy2[index] = node;
       return new _Fragment(copy2, size);
     }
@@ -919,14 +919,14 @@
       throw new RangeError("Removing non-flat range");
     return content.replaceChild(index, child.copy(removeRange(child.content, from - offset - 1, to - offset - 1)));
   }
-  function insertInto(content, dist, insert, openStart, openEnd, parent) {
+  function insertInto(content, dist, insert2, openStart, openEnd, parent) {
     let { index, offset } = content.findIndex(dist), child = content.maybeChild(index);
     if (offset == dist || child.isText) {
-      if (parent && openStart <= 0 && openEnd <= 0 && !parent.canReplace(index, index, insert))
+      if (parent && openStart <= 0 && openEnd <= 0 && !parent.canReplace(index, index, insert2))
         return null;
-      return content.cut(0, dist).append(insert).append(content.cut(dist));
+      return content.cut(0, dist).append(insert2).append(content.cut(dist));
     }
-    let inner = insertInto(child.content, dist - offset - 1, insert, index == 0 ? openStart - 1 : 0, index == content.childCount - 1 ? openEnd - 1 : 0, child);
+    let inner = insertInto(child.content, dist - offset - 1, insert2, index == 0 ? openStart - 1 : 0, index == content.childCount - 1 ? openEnd - 1 : 0, child);
     return inner && content.replaceChild(index, child.copy(inner));
   }
   function replace($from, $to, slice) {
@@ -1942,17 +1942,17 @@
     computeWrapping(target) {
       let seen = /* @__PURE__ */ Object.create(null), active = [{ match: this, type: null, via: null }];
       while (active.length) {
-        let current = active.shift(), match = current.match;
+        let current2 = active.shift(), match = current2.match;
         if (match.matchType(target)) {
           let result = [];
-          for (let obj = current; obj.type; obj = obj.via)
+          for (let obj = current2; obj.type; obj = obj.via)
             result.push(obj.type);
           return result.reverse();
         }
         for (let i2 = 0; i2 < match.next.length; i2++) {
           let { type, next } = match.next[i2];
-          if (!type.isLeaf && !type.hasRequiredAttrs() && !(type.name in seen) && (!current.type || next.validEnd)) {
-            active.push({ match: type.contentMatch, type, via: current });
+          if (!type.isLeaf && !type.hasRequiredAttrs() && !(type.name in seen) && (!current2.type || next.validEnd)) {
+            active.push({ match: type.contentMatch, type, via: current2 });
             seen[type.name] = true;
           }
         }
@@ -2735,7 +2735,7 @@
     */
     static schemaRules(schema2) {
       let result = [];
-      function insert(rule) {
+      function insert2(rule) {
         let priority = rule.priority == null ? 50 : rule.priority, i2 = 0;
         for (; i2 < result.length; i2++) {
           let next = result[i2], nextPriority = next.priority == null ? 50 : next.priority;
@@ -2748,7 +2748,7 @@
         let rules = schema2.marks[name].spec.parseDOM;
         if (rules)
           rules.forEach((rule) => {
-            insert(rule = copy(rule));
+            insert2(rule = copy(rule));
             if (!(rule.mark || rule.ignore || rule.clearMark))
               rule.mark = name;
           });
@@ -2757,7 +2757,7 @@
         let rules = schema2.nodes[name].spec.parseDOM;
         if (rules)
           rules.forEach((rule) => {
-            insert(rule = copy(rule));
+            insert2(rule = copy(rule));
             if (!(rule.node || rule.ignore || rule.mark))
               rule.node = name;
           });
@@ -4317,14 +4317,14 @@
     of the gap should be moved. `structure` has the same meaning as
     it has in the [`ReplaceStep`](https://prosemirror.net/docs/ref/#transform.ReplaceStep) class.
     */
-    constructor(from, to, gapFrom, gapTo, slice, insert, structure = false) {
+    constructor(from, to, gapFrom, gapTo, slice, insert2, structure = false) {
       super();
       this.from = from;
       this.to = to;
       this.gapFrom = gapFrom;
       this.gapTo = gapTo;
       this.slice = slice;
-      this.insert = insert;
+      this.insert = insert2;
       this.structure = structure;
     }
     apply(doc3) {
@@ -5037,8 +5037,8 @@
     }
     for (let j = slice.openStart; j >= 0; j--) {
       let openDepth = (j + preferredDepth + 1) % (slice.openStart + 1);
-      let insert = leftNodes[openDepth];
-      if (!insert)
+      let insert2 = leftNodes[openDepth];
+      if (!insert2)
         continue;
       for (let i2 = 0; i2 < targetDepths.length; i2++) {
         let targetDepth = targetDepths[(i2 + preferredTargetIndex) % targetDepths.length], expand = true;
@@ -5047,7 +5047,7 @@
           targetDepth = -targetDepth;
         }
         let parent = $from.node(targetDepth - 1), index = $from.index(targetDepth - 1);
-        if (parent.canReplaceWith(index, index, insert.type, insert.marks))
+        if (parent.canReplaceWith(index, index, insert2.type, insert2.marks))
           return tr.replace($from.before(targetDepth), expand ? $to.after(targetDepth) : to, new Slice(closeFragment(slice.content, 0, slice.openStart, openDepth), openDepth, slice.openEnd));
       }
     }
@@ -12616,18 +12616,18 @@
   };
   function stringHandler(string) {
     return function(state, match, start2, end) {
-      let insert = string;
+      let insert2 = string;
       if (match[1]) {
         let offset = match[0].lastIndexOf(match[1]);
-        insert += match[0].slice(offset + match[1].length);
+        insert2 += match[0].slice(offset + match[1].length);
         start2 += offset;
         let cutOff = start2 - end;
         if (cutOff > 0) {
-          insert = match[0].slice(offset - cutOff, offset) + insert;
+          insert2 = match[0].slice(offset - cutOff, offset) + insert2;
           start2 = end;
         }
       }
-      return state.tr.insertText(insert, start2, end);
+      return state.tr.insertText(insert2, start2, end);
     };
   }
   var MAX_MATCH = 500;
@@ -13092,11 +13092,11 @@
       if (child.isText) {
         const marks = marksTo(child.marks);
         const prev = out[out.length - 1];
-        const item = Object.keys(marks).length ? { type: "text", text: child.text, marks } : { type: "text", text: child.text };
-        if (prev && prev.type === "text" && JSON.stringify(prev.marks || {}) === JSON.stringify(item.marks || {})) {
+        const item2 = Object.keys(marks).length ? { type: "text", text: child.text, marks } : { type: "text", text: child.text };
+        if (prev && prev.type === "text" && JSON.stringify(prev.marks || {}) === JSON.stringify(item2.marks || {})) {
           prev.text += child.text;
         } else {
-          out.push(item);
+          out.push(item2);
         }
         return;
       }
@@ -13125,9 +13125,9 @@
   function itemsTo(listNode) {
     const items = [];
     listNode.forEach((li) => {
-      const item = { inlines: nodesToInlines(li.firstChild) };
-      if (li.childCount > 1) item.children = itemsTo(li.child(1));
-      items.push(item);
+      const item2 = { inlines: nodesToInlines(li.firstChild) };
+      if (li.childCount > 1) item2.children = itemsTo(li.child(1));
+      items.push(item2);
     });
     return items;
   }
@@ -13445,7 +13445,7 @@
       return tr;
     }
   });
-  function sendChanges(state, label) {
+  function sendChanges(state, label2) {
     const after = snapshot(state.doc);
     const live = after.map((s) => ({ ...s, blocks: s.blocks.filter((b) => !isUntouchedPlaceholder(b)) }));
     const cmds = diff(synced, live);
@@ -13454,7 +13454,7 @@
     const typing = cmds.length === 1 && cmds[0].op === "replace_block";
     const gen = generation;
     callInOrder("edit", {
-      label: label || (typing ? "Typing" : "Edit"),
+      label: label2 || (typing ? "Typing" : "Edit"),
       commands: cmds,
       coalesce: typing ? `typing:${cmds[0].block.id}` : null
     }).then((resp) => {
@@ -13560,20 +13560,20 @@
   function captionText(caption2) {
     return (caption2 || []).map((i2) => i2.type === "text" ? i2.text : "").join("");
   }
-  function captionInput(node, getPos, label) {
-    const input = h("input", { class: "caption-input", type: "text", placeholder: label, value: captionText(node.attrs.caption), "aria-label": label });
+  function captionInput(node, getPos, label2) {
+    const input = h("input", { class: "caption-input", type: "text", placeholder: label2, value: captionText(node.attrs.caption), "aria-label": label2 });
     input.addEventListener("change", () => {
       const pos = getPos();
-      const current = view.state.doc.nodeAt(pos);
+      const current2 = view.state.doc.nodeAt(pos);
       const text = input.value.trim();
-      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current.attrs, caption: text ? [{ type: "text", text }] : [] }));
+      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current2.attrs, caption: text ? [{ type: "text", text }] : [] }));
     });
     return input;
   }
   function setAttr(getPos, attrs) {
     const pos = getPos();
-    const current = view.state.doc.nodeAt(pos);
-    view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current.attrs, ...attrs }));
+    const current2 = view.state.doc.nodeAt(pos);
+    view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current2.attrs, ...attrs }));
   }
   function blobFor(key, make) {
     if (blobUrls.has(key)) return Promise.resolve(blobUrls.get(key));
@@ -13652,12 +13652,13 @@
         "select",
         { class: "mini-select", "aria-label": "Table layout" },
         [["fit_margin", "Fit to margins"], ["auto_landscape", "Landscape when wide"], ["repeat_header", "Repeat header"]].map(
-          ([value2, label]) => h("option", { value: value2, selected: node.attrs.layout === value2 }, label)
+          ([value2, label2]) => h("option", { value: value2, selected: node.attrs.layout === value2 }, label2)
         )
       );
       layout.addEventListener("change", () => setAttr(getPos, { layout: layout.value }));
-      const open2 = h("button", { class: "btn-subtle", type: "button", onclick: () => emit("open-table", node.attrs.table) }, "Open in Calc");
-      const body = h("div", { class: "embed-body", dataset: { table: node.attrs.table } }, "Loading table…");
+      const openInCalc = () => emit("open-table", { name: node.attrs.table, back: node.attrs.id });
+      const open2 = h("button", { class: "btn-subtle", type: "button", onclick: openInCalc, title: "Edit this table in Tables & Calc (or double-click the table)" }, "Open in Calc");
+      const body = h("div", { class: "embed-body", dataset: { table: node.attrs.table }, title: "Double-click to edit in Tables & Calc", ondblclick: openInCalc }, "Loading table…");
       const dom = h(
         "div",
         { class: "doc-block embed-frame", "data-id": node.attrs.id },
@@ -13673,7 +13674,7 @@
         "select",
         { class: "mini-select", "aria-label": "Chart width" },
         [["full_margin", "Full width"], ["half", "Half width"], ["auto_landscape", "Landscape page"]].map(
-          ([value2, label]) => h("option", { value: value2, selected: node.attrs.width === value2 }, label)
+          ([value2, label2]) => h("option", { value: value2, selected: node.attrs.width === value2 }, label2)
         )
       );
       width.addEventListener("change", () => setAttr(getPos, { width: width.value }));
@@ -13806,8 +13807,8 @@
   function splitListItem(state, dispatch) {
     const { $from, empty: empty2 } = state.selection;
     if ($from.parent.type !== schema.nodes.item_text || !empty2) return false;
-    const item = $from.node($from.depth - 1);
-    if ($from.parent.content.size === 0 && item.childCount === 1) {
+    const item2 = $from.node($from.depth - 1);
+    if ($from.parent.content.size === 0 && item2.childCount === 1) {
       const listDepth = $from.depth - 2;
       const list = $from.node(listDepth);
       if (list.type !== schema.nodes.list) return false;
@@ -13816,7 +13817,7 @@
         const listEnd = $from.after(listDepth);
         const tr = state.tr;
         tr.insert(listEnd, schema.nodes.paragraph.create());
-        if (list.childCount > 1) tr.delete(itemStart, itemStart + item.nodeSize);
+        if (list.childCount > 1) tr.delete(itemStart, itemStart + item2.nodeSize);
         else tr.delete($from.before(listDepth), listEnd);
         const pos = tr.mapping.map(listEnd);
         tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(pos + 1, tr.doc.content.size))));
@@ -13913,7 +13914,28 @@
       } else if (r.kind === "error") toast(r.message, "error");
     },
     link: () => editLink(),
-    section: () => addSection()
+    section: () => addSection(),
+    newTable: () => emit("new-doc-table"),
+    /** Selects a block by ID and scrolls to it; false if it is not there. */
+    goToBlock: (id) => {
+      let found2 = -1;
+      view.state.doc.descendants((node, pos) => {
+        if (found2 >= 0) return false;
+        if (node.attrs && node.attrs.id === id && node.type !== schema.nodes.section) {
+          found2 = pos;
+          return false;
+        }
+        return true;
+      });
+      if (found2 < 0) return false;
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, found2)).scrollIntoView());
+      const dom = view.nodeDOM(found2);
+      if (dom && dom.scrollIntoView) dom.scrollIntoView({ block: "center" });
+      view.focus();
+      return true;
+    },
+    /** The block the cursor is in (where Back to document returns to). */
+    currentBlockId: () => blockIdAt(view.state)
   };
   function rectOf(c) {
     return { left: c.left, right: c.right, top: c.top, bottom: c.bottom };
@@ -14113,12 +14135,12 @@
       toast("Select the words to link first.");
       return;
     }
-    let current = "";
+    let current2 = "";
     view.state.doc.nodesBetween(from, to, (n) => {
       const m = n.marks && n.marks.find((x) => x.type === schema.marks.link);
-      if (m) current = m.attrs.href;
+      if (m) current2 = m.attrs.href;
     });
-    promptText("Link (https:// or mailto:)", current, (value2) => {
+    promptText("Link (https:// or mailto:)", current2, (value2) => {
       if (!value2) {
         view.dispatch(view.state.tr.removeMark(from, to, schema.marks.link));
         return;
@@ -14155,9 +14177,9 @@
     placeNear(pop, anchor.getBoundingClientRect());
     hideOnOutsideClick(pop);
   }
-  function promptText(label, value2, done) {
+  function promptText(label2, value2, done) {
     const modal = $("modal-prompt");
-    $("prompt-label").textContent = label;
+    $("prompt-label").textContent = label2;
     const input = $("prompt-input");
     input.value = value2 || "";
     show(modal, true);
@@ -14229,7 +14251,7 @@
       window.clearTimeout(timer);
       timer = window.setTimeout(check, 250);
     };
-    const insert = () => {
+    const insert2 = () => {
       const ref = input.value.trim();
       show(pop, false);
       if (!ref) return;
@@ -14237,9 +14259,9 @@
       insertInline(schema.nodes.data_pill.create({ reference: ref }));
       schedulePills(0);
     };
-    $("val-insert").onclick = insert;
+    $("val-insert").onclick = insert2;
     input.onkeydown = (e) => {
-      if (e.key === "Enter") insert();
+      if (e.key === "Enter") insert2();
       if (e.key === "Escape") {
         show(pop, false);
         insertInline(schema.text("="));
@@ -14286,7 +14308,7 @@
     const masters = store.state && store.state.master_pages || [];
     const items = [];
     view.state.doc.forEach((sec, offset, index) => {
-      const label = masters.find(([k]) => k === sec.attrs.master_page);
+      const label2 = masters.find(([k]) => k === sec.attrs.master_page);
       items.push(
         h(
           "button",
@@ -14300,7 +14322,7 @@
             }
           },
           h("div", { class: "section-card-title" }, sec.attrs.title || `Section ${index + 1}`),
-          h("div", { class: "section-card-meta" }, label ? label[1] : sec.attrs.master_page)
+          h("div", { class: "section-card-meta" }, label2 ? label2[1] : sec.attrs.master_page)
         )
       );
     });
@@ -14377,6 +14399,7 @@
     $("fmt-outline").addEventListener("click", () => $("doc-outline").classList.toggle("hidden"));
     $("ins-table").addEventListener("click", (e) => openTablePicker(e.currentTarget));
     $("ins-chart").addEventListener("click", () => emit("new-chart"));
+    $("ins-new-table").addEventListener("click", () => emit("new-doc-table"));
     for (const btn of document.querySelectorAll("#bubble-menu [data-cmd]")) {
       btn.addEventListener("mousedown", (e) => e.preventDefault());
       btn.addEventListener("click", (e) => {
@@ -14419,14 +14442,22 @@
   async function openTablePicker(anchor) {
     const ov = await call("calc_overview");
     if (ov.kind !== "calc_overview") return;
-    if (!ov.tables.length) {
-      toast("There are no tables yet. Create one in Tables & Calc or send data from the Data Panel.");
-      return;
-    }
     const pop = $("popover-empty-line");
     const menu = $("popover-table-list");
     fill(
       menu,
+      h(
+        "button",
+        {
+          class: "picker-item",
+          type: "button",
+          onclick: () => {
+            show($("popover-tables"), false);
+            emit("new-doc-table");
+          }
+        },
+        "+ New table…"
+      ),
       ov.tables.map(
         (t) => h(
           "button",
@@ -14612,9 +14643,9 @@
     const { typing } = formulaContext(input.value, caret);
     const start2 = caret - typing.length;
     const after = input.value.slice(caret);
-    const insert = after.startsWith("(") ? name : `${name}(`;
-    input.value = input.value.slice(0, start2) + insert + after;
-    const at = start2 + insert.length + (after.startsWith("(") ? 1 : 0);
+    const insert2 = after.startsWith("(") ? name : `${name}(`;
+    input.value = input.value.slice(0, start2) + insert2 + after;
+    const at = start2 + insert2.length + (after.startsWith("(") ? 1 : 0);
     input.setSelectionRange(at, at);
     input.focus();
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -14656,6 +14687,8 @@
   var HEX = /^#[0-9A-Fa-f]{6}$/;
   var calc = {
     sheet: null,
+    back: null,
+    // document block to go back to (opened from a table block)
     // Rows and columns count from 1, as in the workbook.
     top: 1,
     left: 1,
@@ -14728,7 +14761,7 @@
     }
     renderNavigator();
   }
-  function navItem(label, meta, active, onclick, extra, color) {
+  function navItem(label2, meta, active, onclick, extra, color) {
     const el = h(
       "div",
       {
@@ -14738,7 +14771,7 @@
         onclick,
         onkeydown: (e) => e.key === "Enter" && onclick()
       },
-      h("div", { class: "nav-item-text" }, h("strong", null, label), meta ? h("div", { class: "tabular muted" }, meta) : null),
+      h("div", { class: "nav-item-text" }, h("strong", null, label2), meta ? h("div", { class: "tabular muted" }, meta) : null),
       extra
     );
     if (color && HEX.test(color)) el.style.borderInlineStart = `4px solid ${color}`;
@@ -14761,12 +14794,12 @@
         s.hidden ? "Show" : "Hide"
       );
       const tables = ov.tables.filter((t) => t.sheet === s.name).map((t) => `${t.name} (${t.rows})`);
-      const item = navItem(s.name, tables.join(" · ") || "No tables", s.name === calc.sheet, () => selectSheet(s.name), toggle, s.color);
-      item.addEventListener("contextmenu", (e) => {
+      const item2 = navItem(s.name, tables.join(" · ") || "No tables", s.name === calc.sheet, () => selectSheet(s.name), toggle, s.color);
+      item2.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         sheetMenu(s.name, e.clientX, e.clientY);
       });
-      return item;
+      return item2;
     };
     fill($("nav-shown-tables"), ov.sheets.filter((s) => !s.hidden).map(sheetRow));
     fill($("nav-hidden-tables"), ov.sheets.filter((s) => s.hidden).map(sheetRow));
@@ -14778,7 +14811,7 @@
   }
   function sheetMenu(sheet, x, y) {
     const menu = $("calc-context-menu");
-    const item = (label, run2) => h(
+    const item2 = (label2, run2) => h(
       "button",
       {
         class: "menu-item",
@@ -14789,16 +14822,16 @@
           run2();
         }
       },
-      label
+      label2
     );
     fill(
       menu,
-      item("Rename…", () => renameSheet(sheet)),
-      item("Duplicate", () => change("calc_duplicate_sheet", { sheet })),
-      item("Move up", () => change("calc_move_sheet", { sheet, by: -1 })),
-      item("Move down", () => change("calc_move_sheet", { sheet, by: 1 })),
-      item("Tab colour…", () => sheetColor(sheet)),
-      item("Delete…", () => deleteSheet(sheet))
+      item2("Rename…", () => renameSheet(sheet)),
+      item2("Duplicate", () => change("calc_duplicate_sheet", { sheet })),
+      item2("Move up", () => change("calc_move_sheet", { sheet, by: -1 })),
+      item2("Move down", () => change("calc_move_sheet", { sheet, by: 1 })),
+      item2("Tab colour…", () => sheetColor(sheet)),
+      item2("Delete…", () => deleteSheet(sheet))
     );
     menu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
     menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
@@ -15270,6 +15303,9 @@
       let input;
       if (f.type === "checkbox") {
         input = h("input", { id: `cd-${f.id}`, type: "checkbox", checked: Boolean(f.value) });
+      } else if (f.type === "textarea") {
+        input = h("textarea", { id: `cd-${f.id}`, rows: 5, spellcheck: "false", placeholder: f.placeholder || "" });
+        input.value = f.value ?? "";
       } else {
         input = h("input", { id: `cd-${f.id}`, type: f.type || "text", min: f.min, max: f.max });
         input.value = f.value ?? "";
@@ -15282,12 +15318,13 @@
     const close3 = () => {
       show(modal, false);
       modal.onkeydown = null;
-      $("calc-grid-container").focus({ preventScroll: true });
+      if (store.workspace === "calc") $("calc-grid-container").focus({ preventScroll: true });
     };
     const submit2 = async () => {
       const values = {};
       for (const [id, el] of Object.entries(inputs)) {
         if (el.type === "checkbox") values[id] = el.checked;
+        else if (el.tagName === "TEXTAREA") values[id] = el.value;
         else if (el.type === "number") values[id] = Number(el.value);
         else values[id] = el.value.trim();
       }
@@ -15415,7 +15452,7 @@
     intro.push(h("p", null, "Tables on the sheet go with it. Undo brings it all back."));
     dialog(`Delete ${sheet}`, intro, [], "Delete sheet", async () => Boolean(await change("calc_delete_sheet", { sheet })), true);
   }
-  function colorDialog(title, current, noneLabel, apply2) {
+  function colorDialog(title, current2, noneLabel, apply2) {
     const modal = $("modal-calc");
     const close3 = () => {
       show(modal, false);
@@ -15429,11 +15466,11 @@
     const swatches = PALETTE.map((c) => {
       const b = h("button", { class: "swatch", type: "button", title: c, "aria-label": `Colour ${c}`, onclick: () => pick(c) });
       b.style.backgroundColor = c;
-      if (current && c.toUpperCase() === current.toUpperCase()) b.classList.add("active");
+      if (current2 && c.toUpperCase() === current2.toUpperCase()) b.classList.add("active");
       return b;
     });
     const custom = h("input", { id: "cd-custom-colour", type: "color", "aria-label": "Another colour" });
-    custom.value = current && HEX.test(current) ? current.toLowerCase() : "#fef3c7";
+    custom.value = current2 && HEX.test(current2) ? current2.toLowerCase() : "#fef3c7";
     fill(
       $("modal-calc-card"),
       h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
@@ -15460,13 +15497,13 @@
   }
   function sheetColor(sheet = calc.sheet) {
     if (!sheet) return;
-    const current = store.overview.sheets.find((s) => s.name === sheet)?.color || "";
-    colorDialog("Tab colour", current, "No colour", (c) => change("calc_set_sheet_color", { sheet, color: c }));
+    const current2 = store.overview.sheets.find((s) => s.name === sheet)?.color || "";
+    colorDialog("Tab colour", current2, "No colour", (c) => change("calc_set_sheet_color", { sheet, color: c }));
   }
   function clearCells() {
     if (needSel()) change("calc_clear", { sheet: calc.sheet, range: selRange() });
   }
-  function rowsOrColumns(kind, insert) {
+  function rowsOrColumns(kind, insert2) {
     if (!needSel()) return;
     const r = selRange();
     const columns = kind === "columns";
@@ -15476,7 +15513,7 @@
       toast("Select fewer rows or columns.", "error");
       return;
     }
-    change(`calc_${insert ? "insert" : "delete"}_${kind}`, { sheet: calc.sheet, at, count });
+    change(`calc_${insert2 ? "insert" : "delete"}_${kind}`, { sheet: calc.sheet, at, count });
   }
   function setSize(columns) {
     if (!needSel()) return;
@@ -15740,13 +15777,13 @@
     const outside = (e) => {
       if (!menu.contains(e.target) && e.target !== button && !button.contains(e.target)) closeFunctionMenu();
     };
-    const item = (label, title, run2, cls = "fx-item") => h("button", { type: "button", class: cls, role: "menuitem", title, onmousedown: keep, onclick: run2 }, label);
+    const item2 = (label2, title, run2, cls = "fx-item") => h("button", { type: "button", class: cls, role: "menuitem", title, onmousedown: keep, onclick: run2 }, label2);
     const fillMenu = (name) => {
       const back = MORE_GROUPS.includes(name) && group === "More functions";
       menu.replaceChildren(
-        back ? item(`← ${name}`, "Back to all groups", () => fillMenu("More functions"), "fx-item fx-back") : null,
-        ...name === "More functions" ? MORE_GROUPS.map((g) => item(`${g} ›`, `${BY_GROUP.get(g).length} functions`, () => fillMenu(g), "fx-item fx-sub")) : BY_GROUP.get(name).map(
-          (fn) => item(fn.name, syntaxText(fn), () => {
+        back ? item2(`← ${name}`, "Back to all groups", () => fillMenu("More functions"), "fx-item fx-back") : null,
+        ...name === "More functions" ? MORE_GROUPS.map((g) => item2(`${g} ›`, `${BY_GROUP.get(g).length} functions`, () => fillMenu(g), "fx-item fx-sub")) : BY_GROUP.get(name).map(
+          (fn) => item2(fn.name, syntaxText(fn), () => {
             closeFunctionMenu();
             insertFunction(fn.name, target);
           })
@@ -15889,7 +15926,10 @@
     on("calc-changed", (from) => {
       if (from !== "calc" && store.workspace === "calc") loadOverview().then(loadGrid);
     });
-    on("open-table", async (name) => {
+    on("open-table", async (what) => {
+      const name = typeof what === "object" && what ? what.name : what;
+      calc.back = typeof what === "object" && what ? what.back : null;
+      show($("btn-calc-back"), Boolean(calc.back));
       emit("show-workspace", "calc");
       await loadOverview();
       const t = store.overview.tables.find((x) => x.name.toLowerCase() === String(name).toLowerCase());
@@ -15904,6 +15944,17 @@
       renderNavigator();
       await loadGrid();
       if (t) selectCell(t.header_row, t.left_col, false);
+    });
+    $("btn-calc-back").addEventListener("click", () => {
+      const back = calc.back;
+      calc.back = null;
+      show($("btn-calc-back"), false);
+      emit("show-workspace", "document");
+      if (back) emit("go-to-block", back);
+    });
+    on("document-loaded", () => {
+      calc.back = null;
+      show($("btn-calc-back"), false);
     });
     const grid = $("calc-grid-container");
     grid.setAttribute("tabindex", "0");
@@ -16186,7 +16237,7 @@
   function moveOff(off, map) {
     return off.map(map).filter((j) => j !== null);
   }
-  function stepButton(label, title, run2, disabled = false) {
+  function stepButton(label2, title, run2, disabled = false) {
     return h(
       "button",
       {
@@ -16200,7 +16251,7 @@
           run2();
         }
       },
-      label
+      label2
     );
   }
   function renderSteps() {
@@ -16302,19 +16353,19 @@
     const off = p.off || [];
     setSteps(p.steps, off.includes(i2) ? off.filter((j) => j !== i2) : [...off, i2]);
   }
-  function option(value2, label, selected) {
-    return h("option", { value: value2, selected: Boolean(selected) }, label);
+  function option(value2, label2, selected) {
+    return h("option", { value: value2, selected: Boolean(selected) }, label2);
   }
-  function columnSelect(id, multiple = false, chosen = [], cols = data.rows ? data.rows.columns : [], label = "Column") {
+  function columnSelect(id, multiple = false, chosen = [], cols = data.rows ? data.rows.columns : [], label2 = "Column") {
     const pick = Array.isArray(chosen) ? chosen : [chosen];
     return h(
       "select",
-      { id, multiple, class: multiple ? "multi-select" : null, "aria-label": label },
+      { id, multiple, class: multiple ? "multi-select" : null, "aria-label": label2 },
       cols.map((c) => option(c, c, pick.includes(c)))
     );
   }
-  function choice(id, entries, chosen, label) {
-    return h("select", { id, "aria-label": label }, Object.entries(entries).map(([v, l]) => option(v, l, v === chosen)));
+  function choice(id, entries, chosen, label2) {
+    return h("select", { id, "aria-label": label2 }, Object.entries(entries).map(([v, l]) => option(v, l, v === chosen)));
   }
   function textBox(id, placeholder, v = "", type = "text") {
     const el = h("input", { id, type, placeholder, "aria-label": placeholder });
@@ -16684,7 +16735,7 @@
         "div",
         { class: "modal-footer" },
         h("button", { class: "btn-subtle", type: "button", onclick: close3 }, actions.length ? "Cancel" : "Close"),
-        actions.map(([label, run2]) => h("button", { class: "btn-primary", type: "button", onclick: () => run2(close3) }, label))
+        actions.map(([label2, run2]) => h("button", { class: "btn-primary", type: "button", onclick: () => run2(close3) }, label2))
       )
     );
     modal.onkeydown = (e) => {
@@ -16872,26 +16923,26 @@
       [list[i2], list[k]] = [list[k], list[i2]];
       draw();
     };
-    const remove = (key, i2) => {
+    const remove2 = (key, i2) => {
       pb[key].splice(i2, 1);
       draw();
     };
-    function chip(key, title, item, i2) {
+    function chip(key, title, item2, i2) {
       const n = pb[key].length;
-      const label = key === "values" ? summaryLabel(item) : item.column;
-      const parts = [h("span", { class: "pb-chip-name" }, label)];
+      const label2 = key === "values" ? summaryLabel(item2) : item2.column;
+      const parts = [h("span", { class: "pb-chip-name" }, label2)];
       if (key === "values") {
         parts.push(
           h(
             "select",
             {
-              "aria-label": `Summary for ${item.column}`,
+              "aria-label": `Summary for ${item2.column}`,
               onchange: (e) => {
-                item.fn = e.target.value;
+                item2.fn = e.target.value;
                 draw();
               }
             },
-            Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item.fn))
+            Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item2.fn))
           )
         );
       }
@@ -16899,35 +16950,35 @@
         h(
           "span",
           { class: "pb-chip-actions" },
-          stepButton("↑", `Move ${item.column} up in ${title}`, () => move2(key, i2, -1), i2 === 0),
-          stepButton("↓", `Move ${item.column} down in ${title}`, () => move2(key, i2, 1), i2 === n - 1),
-          stepButton("✕", `Remove ${item.column} from ${title}`, () => remove(key, i2))
+          stepButton("↑", `Move ${item2.column} up in ${title}`, () => move2(key, i2, -1), i2 === 0),
+          stepButton("↓", `Move ${item2.column} down in ${title}`, () => move2(key, i2, 1), i2 === n - 1),
+          stepButton("✕", `Remove ${item2.column} from ${title}`, () => remove2(key, i2))
         )
       );
       const row = h("div", { class: "pb-chip" }, h("div", { class: "pb-chip-head" }, parts));
       if (key === "filters") {
-        if (!item.values) row.append(h("div", { class: "muted" }, "Listing values…"));
+        if (!item2.values) row.append(h("div", { class: "muted" }, "Listing values…"));
         else {
           row.append(
             h(
               "div",
               { class: "value-list" },
-              item.values.map((v) => {
+              item2.values.map((v) => {
                 const k = JSON.stringify(v);
                 return h(
                   "label",
                   { class: "check-row" },
                   h("input", {
                     type: "checkbox",
-                    checked: item.ticked.has(k),
+                    checked: item2.ticked.has(k),
                     "aria-label": `Keep ${valueText(v)}`,
-                    onchange: (e) => e.target.checked ? item.ticked.add(k) : item.ticked.delete(k)
+                    onchange: (e) => e.target.checked ? item2.ticked.add(k) : item2.ticked.delete(k)
                   }),
                   " ",
                   valueText(v)
                 );
               }),
-              item.more ? h("div", { class: "muted" }, "Only the first 50 values are listed; the rest are left out.") : null
+              item2.more ? h("div", { class: "muted" }, "Only the first 50 values are listed; the rest are left out.") : null
             )
           );
         }
@@ -16952,7 +17003,7 @@
         )
       );
       for (const [key, title] of AREAS) {
-        fill(boxes[key], pb[key].length ? pb[key].map((item, i2) => chip(key, title, item, i2)) : h("div", { class: "muted" }, "None"));
+        fill(boxes[key], pb[key].length ? pb[key].map((item2, i2) => chip(key, title, item2, i2)) : h("div", { class: "muted" }, "None"));
       }
       show(totals.parentElement, !pb.cols.length && pb.rows.length > 0);
     }
@@ -16983,14 +17034,14 @@
       pb.values = saved.values.filter((v) => !v.column || has(v.column)).map((v) => ({ column: v.column || null, fn: v.function }));
       totals.value = saved.totals || "grand";
       for (const f of saved.filters.filter((x) => has(x.column))) {
-        const item = { column: f.column, values: null, ticked: /* @__PURE__ */ new Set(), more: false };
-        pb.filters.push(item);
+        const item2 = { column: f.column, values: null, ticked: /* @__PURE__ */ new Set(), more: false };
+        pb.filters.push(item2);
         const r = await call("data_distinct", { pipeline: pb.source, column: f.column });
         if (r.kind !== "values") continue;
-        item.values = r.values;
-        item.more = r.more;
+        item2.values = r.values;
+        item2.more = r.more;
         const keep = f.keep.length ? new Set(f.keep.map((v) => JSON.stringify(v))) : null;
-        item.ticked = new Set(r.values.map((v) => JSON.stringify(v)).filter((k) => !keep || keep.has(k)));
+        item2.ticked = new Set(r.values.map((v) => JSON.stringify(v)).filter((k) => !keep || keep.has(k)));
       }
       if (gone.length) toast(`The source no longer has ${[...new Set(gone)].join(", ")}, so ${gone.length === 1 ? "it was" : "they were"} left out.`);
     }
@@ -17309,6 +17360,8 @@
   var cc = {
     editId: null,
     // chart being edited
+    keep: false,
+    // made from the Charts panel: saved, not placed in the document
     kind: "bar",
     views: [],
     // Data views: { id, label, pivot }
@@ -17381,7 +17434,7 @@
     fill(
       $("cc-thumb-grid"),
       KINDS.map(
-        ([kind, label]) => h(
+        ([kind, label2]) => h(
           "button",
           {
             class: `chart-thumb${kind === cc.kind ? " active" : ""}`,
@@ -17395,7 +17448,7 @@
             }
           },
           glyph(kind),
-          h("span", null, label)
+          h("span", null, label2)
         )
       )
     );
@@ -17559,7 +17612,11 @@
     close2();
     if (cc.editId) {
       refreshChart(r.id);
+      emit("charts-changed", r.id);
       toast("Chart updated.");
+    } else if (cc.keep) {
+      emit("charts-changed", r.id);
+      toast("Chart saved. Use Insert into document to place it.");
     } else {
       emit("show-workspace", "document");
       editorCommands.chart(r.id, caption2);
@@ -17567,14 +17624,15 @@
   }
   async function open(opts = {}) {
     cc.editId = opts.edit || null;
+    cc.keep = Boolean(opts.keep);
     cc.spec = null;
     cc.kind = "bar";
     $("cc-heading").textContent = cc.editId ? "Edit chart" : "New chart";
-    $("cc-submit-btn").textContent = cc.editId ? "Update chart" : "Insert chart";
+    $("cc-submit-btn").textContent = cc.editId ? "Update chart" : cc.keep ? "Save chart" : "Insert chart";
     $("cc-title").value = "";
     $("cc-name").value = opts.name || "";
     $("cc-caption").value = "";
-    show($("cc-caption-row"), !cc.editId);
+    show($("cc-caption-row"), !cc.editId && !cc.keep);
     $("cc-labels").checked = false;
     $("cc-skip-totals").checked = true;
     show($("cc-totals-row"), false);
@@ -17623,6 +17681,244 @@
     $("cc-submit-btn").addEventListener("click", submit);
     $("cc-cancel").addEventListener("click", close2);
     $("cc-close").addEventListener("click", close2);
+  }
+
+  // src/chartspanel.js
+  var KIND_LABEL = new Map(KINDS);
+  var cp = {
+    charts: [],
+    selected: null,
+    urls: /* @__PURE__ */ new Map(),
+    // chart id → object URL (thumbnail and preview)
+    gotoIndex: 0,
+    // which placement Go to shows next
+    loading: 0
+  };
+  var label = (c) => c.name || c.title || c.id;
+  function current() {
+    return cp.charts.find((c) => c.id === cp.selected) || null;
+  }
+  async function svgFor(id) {
+    const r = await call("chart_svg", { id });
+    if (r.kind !== "chart") return null;
+    return svgUrl(r.svg);
+  }
+  async function loadCharts(select) {
+    const ticket = ++cp.loading;
+    const r = await call("chart_list");
+    if (ticket !== cp.loading) return;
+    if (r.kind !== "chart_list") {
+      toast(r.message || "The charts could not be listed.", "error");
+      return;
+    }
+    cp.charts = r.charts;
+    for (const url of cp.urls.values()) URL.revokeObjectURL(url);
+    cp.urls.clear();
+    await Promise.all(
+      cp.charts.map(async (c) => {
+        const url = await svgFor(c.id);
+        if (url) cp.urls.set(c.id, url);
+      })
+    );
+    if (ticket !== cp.loading) return;
+    if (select) cp.selected = select;
+    if (!current()) cp.selected = cp.charts.length ? cp.charts[0].id : null;
+    render();
+  }
+  function item(c) {
+    const url = cp.urls.get(c.id);
+    return h(
+      "button",
+      {
+        class: `chart-item${c.id === cp.selected ? " active" : ""}`,
+        type: "button",
+        dataset: { chart: c.id },
+        "aria-pressed": String(c.id === cp.selected),
+        onclick: () => {
+          cp.selected = c.id;
+          cp.gotoIndex = 0;
+          render();
+        },
+        ondblclick: () => emit("edit-chart", c.id)
+      },
+      url ? h("img", { class: "chart-item-thumb", src: url, alt: "" }) : h("span", { class: "chart-item-thumb" }),
+      h("span", { class: "chart-item-text" }, h("span", null, label(c)), h("span", { class: "muted" }, KIND_LABEL.get(c.kind) || c.kind))
+    );
+  }
+  function render() {
+    const placed = cp.charts.filter((c2) => c2.blocks.length);
+    const loose = cp.charts.filter((c2) => !c2.blocks.length);
+    $("charts-count").textContent = String(cp.charts.length);
+    fill(
+      $("charts-list"),
+      cp.charts.length ? null : h("div", { class: "panel-section muted" }, "No charts yet. Make one with + New chart, or from a table in Tables & Calc or a view in the Data Panel."),
+      placed.length ? [h("div", { class: "charts-group-label" }, "In the document"), placed.map(item)] : null,
+      loose.length ? [h("div", { class: "charts-group-label" }, "Not placed yet"), loose.map(item)] : null
+    );
+    const c = current();
+    for (const id of ["btn-chart-edit", "btn-chart-rename", "btn-chart-duplicate", "btn-chart-insert", "btn-chart-delete"]) $(id).disabled = !c;
+    $("btn-chart-goto").disabled = !c || !c.blocks.length;
+    $("charts-heading").textContent = c ? label(c) : "No chart selected";
+    const url = c && cp.urls.get(c.id);
+    fill(
+      $("charts-preview"),
+      c ? url ? h("img", { src: url, alt: `Chart ${label(c)}` }) : h("div", { class: "preview-warning" }, "This chart could not be drawn.") : null
+    );
+    if (!c) {
+      fill($("charts-details"), h("div", { class: "muted" }, "Pick a chart on the left."));
+      return;
+    }
+    const row = (k, v) => [h("dt", null, k), h("dd", null, v)];
+    const used = c.blocks.length ? `${c.blocks.length} place${c.blocks.length === 1 ? "" : "s"} in the document` : "Not in the document yet";
+    fill(
+      $("charts-details"),
+      h(
+        "dl",
+        null,
+        row("Name", c.name || "(none)"),
+        row("Title", c.title || "(none)"),
+        row("Type", KIND_LABEL.get(c.kind) || c.kind),
+        row("Data", c.source),
+        row("Updates", c.live ? "Follows its data" : "Fixed values"),
+        row("Used", used)
+      )
+    );
+  }
+  async function afterChange(r, select) {
+    if (r.kind === "error") {
+      toast(r.message, "error");
+      return false;
+    }
+    absorb(r);
+    if (r.document) setDocument(r.document, true);
+    emit("charts-changed");
+    emit("calc-changed", "charts");
+    await loadCharts(select);
+    return true;
+  }
+  function rename() {
+    const c = current();
+    if (!c) return;
+    promptText("Chart name", c.name || "", async (value2) => {
+      await afterChange(await callInOrder("chart_rename", { id: c.id, name: value2 }), c.id);
+    });
+  }
+  async function duplicate() {
+    const c = current();
+    if (!c) return;
+    const r = await callInOrder("chart_duplicate", { id: c.id });
+    if (r.kind !== "chart_saved") {
+      toast(r.message || "The chart was not copied.", "error");
+      return;
+    }
+    absorb(await call("state"));
+    emit("calc-changed", "charts");
+    await loadCharts(r.id);
+    toast("Copied. The copy is not in the document yet.");
+  }
+  function remove() {
+    const c = current();
+    if (!c) return;
+    const n = c.blocks.length;
+    const intro = n ? `"${label(c)}" is shown in the document ${n === 1 ? "once" : `${n} times`}. Deleting it also removes it from the document. Undo brings both back.` : `Delete "${label(c)}"? Undo brings it back.`;
+    dialog(
+      "Delete chart",
+      intro,
+      [],
+      n ? "Delete chart and remove from document" : "Delete chart",
+      async () => afterChange(await callInOrder("chart_delete", { id: c.id, remove_from_document: n > 0 })),
+      true
+    );
+  }
+  function insert() {
+    const c = current();
+    if (!c) return;
+    emit("show-workspace", "document");
+    editorCommands.chart(c.id, "");
+    toast(`Inserted "${label(c)}" where the cursor was.`);
+  }
+  function goTo2() {
+    const c = current();
+    if (!c || !c.blocks.length) return;
+    const block = c.blocks[cp.gotoIndex % c.blocks.length];
+    cp.gotoIndex += 1;
+    emit("show-workspace", "document");
+    emit("go-to-block", block);
+  }
+  function initChartsPanel() {
+    on("workspace", (name) => {
+      if (name === "charts") loadCharts();
+    });
+    on("charts-changed", (id) => {
+      if (store.workspace === "charts") loadCharts(typeof id === "string" ? id : void 0);
+    });
+    on("calc-changed", (from) => {
+      if (from !== "charts" && store.workspace === "charts") loadCharts();
+    });
+    on("document-loaded", () => {
+      cp.selected = null;
+      if (store.workspace === "charts") loadCharts();
+    });
+    $("btn-charts-new").addEventListener("click", () => emit("new-chart", { keep: true }));
+    $("btn-charts-new-pivot").addEventListener("click", () => {
+      emit("show-workspace", "data");
+      $("btn-pivot-builder").click();
+    });
+    $("btn-chart-edit").addEventListener("click", () => current() && emit("edit-chart", current().id));
+    $("btn-chart-rename").addEventListener("click", rename);
+    $("btn-chart-duplicate").addEventListener("click", duplicate);
+    $("btn-chart-delete").addEventListener("click", remove);
+    $("btn-chart-insert").addEventListener("click", insert);
+    $("btn-chart-goto").addEventListener("click", goTo2);
+  }
+
+  // src/doctables.js
+  function splitCells(text) {
+    const lines = text.replace(/\r\n?/g, "\n").split("\n");
+    while (lines.length && lines[lines.length - 1].trim() === "") lines.pop();
+    return lines.map((l) => l.split("	"));
+  }
+  async function newDocTable() {
+    const ov = await call("calc_overview");
+    if (ov.kind === "calc_overview") store.overview = ov;
+    const name = ov.kind === "calc_overview" ? ov.next_table_name : "Table1";
+    dialog(
+      "New table",
+      'The table is kept in Tables & Calc on the "Document tables" sheet, so formulas, charts and Data Pills can use it. Give a size, or paste cells copied from Excel.',
+      [
+        { id: "name", label: "Table name (you can rename it later)", value: name },
+        { id: "columns", label: "Columns", type: "number", value: 3, min: 1, max: 50 },
+        { id: "rows", label: "Rows", type: "number", value: 5, min: 1, max: 1e3 },
+        { id: "paste", label: "Or paste cells (optional)", type: "textarea", value: "", placeholder: "Copy cells in Excel and paste them here" },
+        { id: "header", label: "The first pasted row holds the column names", type: "checkbox", value: true }
+      ],
+      "Create table",
+      async (v) => {
+        const args = { name: v.name };
+        const cells = splitCells(v.paste || "");
+        if (cells.length) {
+          args.cells = cells;
+          args.header = v.header;
+        } else {
+          args.columns = v.columns;
+          args.rows = v.rows;
+        }
+        const r = await callInOrder("doc_new_table", args);
+        if (r.kind !== "doc_table") {
+          toast(r.message || "The table was not made.", "error");
+          return false;
+        }
+        absorb(r);
+        emit("show-workspace", "document");
+        editorCommands.table(r.table);
+        emit("calc-changed", "document");
+        toast(`Made table ${r.table}. Double-click it to edit it in Tables & Calc.`);
+        return true;
+      }
+    );
+  }
+  function initDocTables() {
+    on("new-doc-table", newDocTable);
   }
 
   // src/publish.js
@@ -17830,6 +18126,7 @@
             items: [
               { adopt: "ins-value", label: "Value", icon: "=", tip: "Insert a live value from Calc (type = in text)" },
               { adopt: "ins-table", label: "Table", icon: "▦", tip: "Insert a Calc table" },
+              { adopt: "ins-new-table", label: "New table", icon: "⊞", tip: "Make a new table here (kept in Tables & Calc)" },
               { adopt: "ins-chart", label: "Chart", icon: "▥", tip: "Insert a chart" }
             ]
           },
@@ -18009,12 +18306,12 @@
             items: [
               { label: "Insert function", icon: "fx", tip: "Find a function by name or group and see its syntax (Shift+F3)", run: calcCommands.insertFunction },
               { label: "AutoSum", icon: "Σ", tip: "Add up the numbers above or left of the cell", run: calcCommands.autoSum },
-              ...FUNCTION_MENUS.map(([label, icon]) => ({
-                label,
+              ...FUNCTION_MENUS.map(([label2, icon]) => ({
+                label: label2,
                 icon,
                 popup: true,
-                tip: `${label} functions`,
-                run: calcCommands.functionMenu(label)
+                tip: `${label2} functions`,
+                run: calcCommands.functionMenu(label2)
               }))
             ]
           },
@@ -18221,6 +18518,41 @@
         }
       ])
     ],
+    charts: [
+      {
+        id: "home",
+        label: "Home",
+        key: "H",
+        groups: [
+          {
+            name: "New",
+            pri: 3,
+            items: [
+              { label: "New chart", icon: "▥", tip: "Make a chart (it is not placed in the document until you insert it)", run: press("btn-charts-new") },
+              { label: "Pivot chart", icon: "⊞", tip: "Build a pivot table in the Data Panel and chart it", run: press("btn-charts-new-pivot") }
+            ]
+          },
+          {
+            name: "Chart",
+            pri: 2,
+            items: [
+              { label: "Edit", icon: "✎", tip: "Change the chart: data, type, title", run: press("btn-chart-edit") },
+              { label: "Rename", icon: "A", tip: "Rename the chart", run: press("btn-chart-rename") },
+              { label: "Duplicate", icon: "⧉", tip: "Copy the chart", run: press("btn-chart-duplicate") },
+              { label: "Delete", icon: "✕", tip: "Delete the chart (Undo brings it back)", run: press("btn-chart-delete") }
+            ]
+          },
+          {
+            name: "Document",
+            pri: 1,
+            items: [
+              { label: "Insert", icon: "↧", tip: "Insert the chart where the cursor is in the document", run: press("btn-chart-insert") },
+              { label: "Go to", icon: "→", tip: "Show the chart in the document (again for the next place)", run: press("btn-chart-goto") }
+            ]
+          }
+        ]
+      }
+    ],
     publish: [
       {
         id: "home",
@@ -18264,27 +18596,27 @@
   function find(target) {
     return target.startsWith("[") ? document.querySelector(target) : $(target);
   }
-  function buttonFace(icon, label) {
-    return [h("span", { class: "rb-icon", "aria-hidden": "true" }, icon), h("span", { class: "rb-label" }, label)];
+  function buttonFace(icon, label2) {
+    return [h("span", { class: "rb-icon", "aria-hidden": "true" }, icon), h("span", { class: "rb-label" }, label2)];
   }
-  function makeItem(item) {
+  function makeItem(item2) {
     let el;
-    if (item.adopt) {
-      el = find(item.adopt);
+    if (item2.adopt) {
+      el = find(item2.adopt);
       if (!el) return null;
       el.className = "rb";
-      el.replaceChildren(...buttonFace(item.icon, item.label));
+      el.replaceChildren(...buttonFace(item2.icon, item2.label));
     } else {
-      el = h("button", { class: "rb", type: "button", onclick: item.run }, buttonFace(item.icon, item.label));
-      if (item.mirror) mirrorDisabled(el, $(item.mirror));
+      el = h("button", { class: "rb", type: "button", onclick: item2.run }, buttonFace(item2.icon, item2.label));
+      if (item2.mirror) mirrorDisabled(el, $(item2.mirror));
     }
-    el.title = item.tip || item.label;
-    el.setAttribute("aria-label", item.label);
-    if (item.popup) {
+    el.title = item2.tip || item2.label;
+    el.setAttribute("aria-label", item2.label);
+    if (item2.popup) {
       el.setAttribute("aria-haspopup", "menu");
       el.setAttribute("aria-expanded", "false");
     }
-    el.dataset.label = item.label;
+    el.dataset.label = item2.label;
     el.addEventListener("mousedown", (e) => e.preventDefault());
     return el;
   }
@@ -18308,8 +18640,8 @@
         body.appendChild(line);
       }
     } else {
-      for (const item of group.items) {
-        const el2 = makeItem(item);
+      for (const item2 of group.items) {
+        const el2 = makeItem(item2);
         if (el2) body.appendChild(el2);
       }
     }
@@ -18566,7 +18898,8 @@
   }
 
   // src/main.js
-  var VIEWS = ["document", "calc", "data", "publish"];
+  var VIEWS = ["document", "calc", "data", "charts", "publish"];
+  var calcHistory = () => store.workspace === "calc" || store.workspace === "charts";
   function showWorkspace(name) {
     if (!VIEWS.includes(name)) return;
     store.workspace = name;
@@ -18580,6 +18913,9 @@
     if (name === "document") focusEditor();
   }
   on("show-workspace", showWorkspace);
+  on("go-to-block", (id) => {
+    if (!editorCommands.goToBlock(id)) toast("That part of the document is not there any more.");
+  });
   on("insert-table", (name) => {
     showWorkspace("document");
     editorCommands.table(name);
@@ -18592,7 +18928,7 @@
     const lock = $("btn-lock-badge");
     lock.classList.toggle("encrypted", s.protected);
     $("lock-label").textContent = s.protected ? s.keyfile ? "Protected + keyfile" : "Protected" : "Not protected";
-    const inCalc = store.workspace === "calc";
+    const inCalc = calcHistory();
     const undoLabel = inCalc ? s.calc_undo_label : s.undo_label;
     const redoLabel = inCalc ? s.calc_redo_label : s.redo_label;
     $("btn-undo").disabled = inCalc ? !undoLabel : !s.can_undo;
@@ -18864,6 +19200,10 @@
       e.preventDefault();
       if (k === "y" || e.shiftKey) redo();
       else undo();
+    } else if ((k === "z" || k === "y") && store.workspace === "charts" && !e.target.closest("input, textarea")) {
+      e.preventDefault();
+      if (k === "y" || e.shiftKey) calcRedo();
+      else calcUndo();
     }
   }
   async function start() {
@@ -18875,8 +19215,8 @@
     bind2("btn-open", openDocument);
     bind2("btn-save", () => save(false));
     bind2("btn-save-as", () => save(true));
-    bind2("btn-undo", () => store.workspace === "calc" ? calcUndo() : undo());
-    bind2("btn-redo", () => store.workspace === "calc" ? calcRedo() : redo());
+    bind2("btn-undo", () => calcHistory() ? calcUndo() : undo());
+    bind2("btn-redo", () => calcHistory() ? calcRedo() : redo());
     bind2("btn-refresh-data", refreshAll);
     bind2("btn-quick-export", () => {
       showWorkspace("publish");
@@ -18943,6 +19283,8 @@
     initCalc();
     initData();
     initCharts();
+    initChartsPanel();
+    initDocTables();
     initPublish();
     initRibbon();
     const info = await appInfo();

@@ -17,6 +17,7 @@ const HEX = /^#[0-9A-Fa-f]{6}$/;
 
 const calc = {
   sheet: null,
+  back: null, // document block to go back to (opened from a table block)
   // Rows and columns count from 1, as in the workbook.
   top: 1,
   left: 1,
@@ -697,13 +698,16 @@ export async function calcRedo() {
  * A small form. Fields are { id, label, type ('text' | 'number' |
  * 'checkbox'), value }. `done(values)` resolves true to close.
  */
-function dialog(title, intro, fields, okLabel, done, danger = false) {
+export function dialog(title, intro, fields, okLabel, done, danger = false) {
   const modal = $('modal-calc');
   const inputs = {};
   const rows = fields.map((f) => {
     let input;
     if (f.type === 'checkbox') {
       input = h('input', { id: `cd-${f.id}`, type: 'checkbox', checked: Boolean(f.value) });
+    } else if (f.type === 'textarea') {
+      input = h('textarea', { id: `cd-${f.id}`, rows: 5, spellcheck: 'false', placeholder: f.placeholder || '' });
+      input.value = f.value ?? '';
     } else {
       input = h('input', { id: `cd-${f.id}`, type: f.type || 'text', min: f.min, max: f.max });
       input.value = f.value ?? '';
@@ -718,12 +722,13 @@ function dialog(title, intro, fields, okLabel, done, danger = false) {
   const close = () => {
     show(modal, false);
     modal.onkeydown = null;
-    $('calc-grid-container').focus({ preventScroll: true });
+    if (store.workspace === 'calc') $('calc-grid-container').focus({ preventScroll: true });
   };
   const submit = async () => {
     const values = {};
     for (const [id, el] of Object.entries(inputs)) {
       if (el.type === 'checkbox') values[id] = el.checked;
+      else if (el.tagName === 'TEXTAREA') values[id] = el.value;
       else if (el.type === 'number') values[id] = Number(el.value);
       else values[id] = el.value.trim();
     }
@@ -1390,7 +1395,11 @@ export function initCalc() {
     // Calc's own edits have already redrawn the grid.
     if (from !== 'calc' && store.workspace === 'calc') loadOverview().then(loadGrid);
   });
-  on('open-table', async (name) => {
+  on('open-table', async (what) => {
+    // From a document table block: { name, back } (the block to go back to).
+    const name = typeof what === 'object' && what ? what.name : what;
+    calc.back = typeof what === 'object' && what ? what.back : null;
+    show($('btn-calc-back'), Boolean(calc.back));
     emit('show-workspace', 'calc');
     await loadOverview();
     const t = store.overview.tables.find((x) => x.name.toLowerCase() === String(name).toLowerCase());
@@ -1405,6 +1414,17 @@ export function initCalc() {
     renderNavigator();
     await loadGrid();
     if (t) selectCell(t.header_row, t.left_col, false);
+  });
+  $('btn-calc-back').addEventListener('click', () => {
+    const back = calc.back;
+    calc.back = null;
+    show($('btn-calc-back'), false);
+    emit('show-workspace', 'document');
+    if (back) emit('go-to-block', back);
+  });
+  on('document-loaded', () => {
+    calc.back = null;
+    show($('btn-calc-back'), false);
   });
   const grid = $('calc-grid-container');
   grid.setAttribute('tabindex', '0');

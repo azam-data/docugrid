@@ -6,7 +6,7 @@ import { $, h, fill, show, svgUrl, toast } from './dom.js';
 import { store, on, emit, absorb } from './store.js';
 import { editorCommands, refreshChart } from './editor.js';
 
-const KINDS = [
+export const KINDS = [
   ['bar', 'Bar'],
   ['horizontal_bar', 'Horizontal bar'],
   ['stacked_bar', 'Stacked bar'],
@@ -22,6 +22,7 @@ const POINT_WARNING = 5000;
 
 const cc = {
   editId: null, // chart being edited
+  keep: false, // made from the Charts panel: saved, not placed in the document
   kind: 'bar',
   views: [], // Data views: { id, label, pivot }
   columns: new Map(), // Data view id → column names
@@ -295,7 +296,11 @@ async function submit() {
   close();
   if (cc.editId) {
     refreshChart(r.id);
+    emit('charts-changed', r.id);
     toast('Chart updated.');
+  } else if (cc.keep) {
+    emit('charts-changed', r.id);
+    toast('Chart saved. Use Insert into document to place it.');
   } else {
     emit('show-workspace', 'document');
     editorCommands.chart(r.id, caption);
@@ -304,14 +309,15 @@ async function submit() {
 
 async function open(opts = {}) {
   cc.editId = opts.edit || null;
+  cc.keep = Boolean(opts.keep);
   cc.spec = null;
   cc.kind = 'bar';
   $('cc-heading').textContent = cc.editId ? 'Edit chart' : 'New chart';
-  $('cc-submit-btn').textContent = cc.editId ? 'Update chart' : 'Insert chart';
+  $('cc-submit-btn').textContent = cc.editId ? 'Update chart' : cc.keep ? 'Save chart' : 'Insert chart';
   $('cc-title').value = '';
   $('cc-name').value = opts.name || '';
   $('cc-caption').value = '';
-  show($('cc-caption-row'), !cc.editId);
+  show($('cc-caption-row'), !cc.editId && !cc.keep);
   $('cc-labels').checked = false;
   $('cc-skip-totals').checked = true;
   show($('cc-totals-row'), false);

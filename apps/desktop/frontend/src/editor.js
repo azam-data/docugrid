@@ -301,8 +301,9 @@ const nodeViews = {
       ),
     );
     layout.addEventListener('change', () => setAttr(getPos, { layout: layout.value }));
-    const open = h('button', { class: 'btn-subtle', type: 'button', onclick: () => emit('open-table', node.attrs.table) }, 'Open in Calc');
-    const body = h('div', { class: 'embed-body', dataset: { table: node.attrs.table } }, 'Loading table…');
+    const openInCalc = () => emit('open-table', { name: node.attrs.table, back: node.attrs.id });
+    const open = h('button', { class: 'btn-subtle', type: 'button', onclick: openInCalc, title: 'Edit this table in Tables & Calc (or double-click the table)' }, 'Open in Calc');
+    const body = h('div', { class: 'embed-body', dataset: { table: node.attrs.table }, title: 'Double-click to edit in Tables & Calc', ondblclick: openInCalc }, 'Loading table…');
     const dom = h(
       'div',
       { class: 'doc-block embed-frame', 'data-id': node.attrs.id },
@@ -577,6 +578,27 @@ export const editorCommands = {
   },
   link: () => editLink(),
   section: () => addSection(),
+  newTable: () => emit('new-doc-table'),
+  /** Selects a block by ID and scrolls to it; false if it is not there. */
+  goToBlock: (id) => {
+    let found = -1;
+    view.state.doc.descendants((node, pos) => {
+      if (found >= 0) return false;
+      if (node.attrs && node.attrs.id === id && node.type !== schema.nodes.section) {
+        found = pos;
+        return false;
+      }
+      return true;
+    });
+    if (found < 0) return false;
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, found)).scrollIntoView());
+    const dom = view.nodeDOM(found);
+    if (dom && dom.scrollIntoView) dom.scrollIntoView({ block: 'center' });
+    view.focus();
+    return true;
+  },
+  /** The block the cursor is in (where Back to document returns to). */
+  currentBlockId: () => blockIdAt(view.state),
 };
 
 function rectOf(c) {
@@ -1081,6 +1103,7 @@ export function initEditor() {
   $('fmt-outline').addEventListener('click', () => $('doc-outline').classList.toggle('hidden'));
   $('ins-table').addEventListener('click', (e) => openTablePicker(e.currentTarget));
   $('ins-chart').addEventListener('click', () => emit('new-chart'));
+  $('ins-new-table').addEventListener('click', () => emit('new-doc-table'));
 
   for (const btn of document.querySelectorAll('#bubble-menu [data-cmd]')) {
     btn.addEventListener('mousedown', (e) => e.preventDefault());
@@ -1126,14 +1149,22 @@ export function initEditor() {
 async function openTablePicker(anchor) {
   const ov = await call('calc_overview');
   if (ov.kind !== 'calc_overview') return;
-  if (!ov.tables.length) {
-    toast('There are no tables yet. Create one in Tables & Calc or send data from the Data Panel.');
-    return;
-  }
   const pop = $('popover-empty-line');
   const menu = $('popover-table-list');
   fill(
     menu,
+    h(
+      'button',
+      {
+        class: 'picker-item',
+        type: 'button',
+        onclick: () => {
+          show($('popover-tables'), false);
+          emit('new-doc-table');
+        },
+      },
+      '+ New table…',
+    ),
     ov.tables.map((t) =>
       h(
         'button',

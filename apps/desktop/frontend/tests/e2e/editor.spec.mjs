@@ -3,7 +3,7 @@ import { test, expect, coreDocument, blockTexts } from './fixtures.mjs';
 const firstLine = '#editor .doc-section .doc-block';
 
 test('the four workspaces open from the rail', async ({ page, app }) => {
-  for (const name of ['calc', 'data', 'publish', 'document']) await app.workspace(name);
+  for (const name of ['calc', 'data', 'charts', 'publish', 'document']) await app.workspace(name);
   await expect(page.locator('#app-version')).not.toBeEmpty();
 });
 

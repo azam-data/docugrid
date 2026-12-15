@@ -4,11 +4,11 @@ This file keeps the agreed plan for the work that is not built yet. Each part
 is one pull request, and each part starts only on the owner's go. Test notes
 for finished parts are in the `docs/phase-*.md` files.
 
-Last updated: 2026-12-14.
+Last updated: 2026-12-15.
 
 ## Order
 
-1. **Phase 4b, the rest** (4 parts)
+1. **Phase 4b, the rest** (4 parts; 4b-4c in review)
    - **4b-4c:** Charts panel (list, preview, inspector; New chart, New pivot
      chart, Duplicate, Rename, Delete, Insert into document, Go to) and
      New table from the document on a "Document tables" Calc sheet.

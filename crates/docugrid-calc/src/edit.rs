@@ -525,7 +525,12 @@ impl CalcWorkbook {
             .map(|(n, _, _)| format!("a named cell called {n} already exists"))
     }
 
-    fn check_free_name(&self, name: &str, skip: Option<&str>) -> Result<()> {
+    /// Checks that `name` is a valid table or cell name nothing else uses
+    /// (`skip` is the old name during a rename).
+    ///
+    /// # Errors
+    /// A bad or taken name.
+    pub fn check_free_name(&self, name: &str, skip: Option<&str>) -> Result<()> {
         check_new_name(name)?;
         match self.name_taken(name, skip) {
             Some(why) => Err(CalcError::Table(why)),
@@ -549,6 +554,33 @@ impl CalcWorkbook {
                 *f = next;
             }
         }
+    }
+
+    /// The lowest row on a sheet that holds a value or belongs to a table
+    /// (0 when the sheet is empty).
+    ///
+    /// # Errors
+    /// Unknown sheet.
+    pub fn last_used_row(&self, sheet: &str) -> Result<i32> {
+        let index = self.sheet_index(sheet)?;
+        let cells = self
+            .model
+            .workbook
+            .worksheet(index)
+            .map_err(engine)?
+            .sheet_data
+            .cells()
+            .filter(|(r, c, _)| !matches!(self.value(sheet, *r, *c), Ok(CalcValue::Empty)))
+            .map(|(r, _, _)| r)
+            .max()
+            .unwrap_or(0);
+        let tables = self
+            .tables()
+            .filter(|t| t.sheet == sheet)
+            .map(|t| t.header_row + t.rows.max(1) + i32::from(t.totals))
+            .max()
+            .unwrap_or(0);
+        Ok(cells.max(tables))
     }
 
     // ----- tables -------------------------------------------------------------

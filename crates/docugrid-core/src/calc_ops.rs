@@ -84,7 +84,7 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 }
 
 impl<H: Host> Session<H> {
-    fn calc_step(&self, label: &str) -> CalcStep {
+    pub(super) fn calc_step(&self, label: &str) -> CalcStep {
         CalcStep {
             label: label.to_owned(),
             calc: self.doc.calc.snapshot(),
@@ -111,6 +111,42 @@ impl<H: Host> Session<H> {
                 Err(e.to_string())
             }
         }
+    }
+
+    /// A change to the charts (and, with `commands`, the document blocks
+    /// that show them) as one Calc undo step; Calc's undo restores the
+    /// charts, and the document's undo follows the joint step.
+    pub(super) fn chart_change<T>(
+        &mut self,
+        label: &str,
+        commands: Vec<docugrid_ast::Command>,
+        f: impl FnOnce(&mut ChartSet) -> Result<T>,
+    ) -> Result<T> {
+        let mut step = self.calc_step(label);
+        let mut next = self.doc.charts.clone();
+        let out = f(&mut next)?;
+        // Same checks as opening a file.
+        let json = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
+        ChartSet::from_json(&json).map_err(|e| e.to_string())?;
+        if !commands.is_empty() {
+            let doc = self.doc.package.document_mut();
+            self.doc
+                .history
+                .apply(
+                    doc,
+                    Transaction {
+                        label: label.to_owned(),
+                        commands,
+                        coalesce: None,
+                    },
+                )
+                .map_err(|e| format!("the document could not follow: {e}"))?;
+            step.doc_link = Some((label.to_owned(), self.doc.history.undo_depth()));
+        }
+        self.doc.charts = next;
+        self.doc.calc_history.push(step);
+        self.doc.dirty = true;
+        Ok(out)
     }
 
     /// A rename in Calc plus every use in the document and charts, as one

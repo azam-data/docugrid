@@ -999,3 +999,176 @@ fn calc_header_and_cell_formats_reach_the_report_data() {
     let preview = call(&mut s, &json!({"cmd":"preview","max_pages":1}));
     assert_eq!(kind(&preview), "preview", "{preview}");
 }
+
+#[test]
+fn charts_panel_lists_renames_duplicates_and_deletes_with_undo() {
+    let mut s = session();
+    // A table made from the document, then a live chart on it.
+    let t = call(
+        &mut s,
+        &json!({"cmd":"doc_new_table","name":"Sales",
+                "cells":[["Branch","Amount"],["Dhaka","10"],["Sylhet","4"]],"header":true}),
+    );
+    assert_eq!(kind(&t), "doc_table", "{t}");
+    assert_eq!(t["table"], "Sales");
+    let spec = call(
+        &mut s,
+        &json!({"cmd":"chart_from_table","table":"Sales","kind":"bar","category_column":"Branch",
+                "series_columns":[{"column":"Amount"}]}),
+    );
+    assert_eq!(kind(&spec), "chart_spec", "{spec}");
+    let saved = call(
+        &mut s,
+        &json!({"cmd":"chart_save","spec":spec["spec"],
+                "binding":{"table":"Sales","category_column":"Branch","series_columns":["Amount"]}}),
+    );
+    let id = saved["id"].as_str().unwrap().to_owned();
+    let section = first_section(&mut s);
+    let block = "b000000000000000000000c01";
+    let r = insert(
+        &mut s,
+        &section,
+        1,
+        json!({"id": block, "content": {"type":"chart","chart": id}}),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+
+    let list = call(&mut s, &json!({"cmd":"chart_list"}));
+    assert_eq!(kind(&list), "chart_list", "{list}");
+    let c = &list["charts"][0];
+    assert_eq!(c["id"], id.as_str());
+    assert_eq!(c["source"], "Calc table Sales");
+    assert_eq!(c["live"], true);
+    assert_eq!(c["blocks"], json!([block]));
+
+    // Rename, then undo it through Calc's history.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"chart_rename","id":id,"name":"  Sales by branch "}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    let list = call(&mut s, &json!({"cmd":"chart_list"}));
+    assert_eq!(list["charts"][0]["name"], "Sales by branch");
+    call(&mut s, &json!({"cmd":"calc_undo"}));
+    let list = call(&mut s, &json!({"cmd":"chart_list"}));
+    assert!(list["charts"][0]["name"].is_null(), "{list}");
+    call(&mut s, &json!({"cmd":"calc_redo"}));
+
+    // Duplicate: a new, unplaced chart with the same live link.
+    let dup = call(&mut s, &json!({"cmd":"chart_duplicate","id":id}));
+    assert_eq!(kind(&dup), "chart_saved", "{dup}");
+    let copy = dup["id"].as_str().unwrap().to_owned();
+    assert_ne!(copy, id);
+    let list = call(&mut s, &json!({"cmd":"chart_list"}));
+    let c = list["charts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == copy.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(c["name"], "Sales by branch (copy)");
+    assert_eq!(c["live"], true);
+    assert_eq!(c["blocks"], json!([]));
+    let got = call(&mut s, &json!({"cmd":"chart_get","id":copy}));
+    assert_eq!(got["binding"]["table"], "Sales");
+
+    // An unplaced chart goes at once.
+    let r = call(&mut s, &json!({"cmd":"chart_delete","id":copy}));
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    assert!(r["document"].is_null());
+
+    // A placed chart needs remove_from_document; then its block goes in
+    // the same step, and one undo brings both back.
+    let r = call(&mut s, &json!({"cmd":"chart_delete","id":id}));
+    assert_eq!(kind(&r), "error", "{r}");
+    assert!(
+        r["message"]
+            .as_str()
+            .unwrap()
+            .contains("shown in the document")
+    );
+    let r = call(
+        &mut s,
+        &json!({"cmd":"chart_delete","id":id,"remove_from_document":true}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    assert!(!r["document"].to_string().contains(block));
+    assert_eq!(
+        call(&mut s, &json!({"cmd":"chart_list"}))["charts"],
+        json!([])
+    );
+    assert_eq!(
+        r["state"]["undo_label"],
+        format!("Delete chart Sales by branch")
+    );
+    // Undo from the document side follows the joint step.
+    let r = call(&mut s, &json!({"cmd":"undo"}));
+    assert!(r.to_string().contains(block), "{r}");
+    let list = call(&mut s, &json!({"cmd":"chart_list"}));
+    assert_eq!(list["charts"][0]["blocks"], json!([block]));
+    let svg = call(&mut s, &json!({"cmd":"chart_svg","id":id}));
+    assert_eq!(kind(&svg), "chart", "{svg}");
+
+    assert_eq!(
+        kind(&call(
+            &mut s,
+            &json!({"cmd":"chart_rename","id":"chart99","name":"x"})
+        )),
+        "error"
+    );
+}
+
+#[test]
+fn new_tables_from_the_document_stack_on_their_own_sheet() {
+    let mut s = session();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"doc_new_table","name":"Table1","columns":3,"rows":4}),
+    );
+    assert_eq!(kind(&r), "doc_table", "{r}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"doc_new_table","name":"Rates","cells":[["1.5","2"],["3"]]}),
+    );
+    assert_eq!(kind(&r), "doc_table", "{r}");
+    let ov = call(&mut s, &json!({"cmd":"calc_overview"}));
+    let tables = ov["tables"].as_array().unwrap();
+    let t1 = tables.iter().find(|t| t["name"] == "Table1").unwrap();
+    let t2 = tables.iter().find(|t| t["name"] == "Rates").unwrap();
+    assert_eq!(t1["sheet"], "Document tables");
+    assert_eq!(t2["sheet"], "Document tables");
+    assert_eq!(t1["header_row"], 1);
+    // Table1: header row 1 and 4 data rows (2-5); one empty row; Rates
+    // gets a Column1… header row above its pasted cells.
+    assert_eq!(t2["header_row"], 7);
+    assert_eq!(t2["rows"], 2);
+    assert_eq!(t2["columns"], json!(["Column1", "Column2"]));
+
+    // A taken or bad name changes nothing.
+    let before = call(&mut s, &json!({"cmd":"calc_overview"}));
+    for name in ["Rates", "1bad", ""] {
+        let r = call(
+            &mut s,
+            &json!({"cmd":"doc_new_table","name":name,"cells":[["9"]]}),
+        );
+        assert_eq!(kind(&r), "error", "{name}: {r}");
+    }
+    let r = call(
+        &mut s,
+        &json!({"cmd":"doc_new_table","name":"Big","columns":0,"rows":2}),
+    );
+    assert_eq!(kind(&r), "error", "{r}");
+    let after = call(&mut s, &json!({"cmd":"calc_overview"}));
+    assert_eq!(before["tables"], after["tables"]);
+    let cells = call(
+        &mut s,
+        &json!({"cmd":"calc_cells","sheet":"Document tables","top":9,"left":1,"rows":3,"cols":2}),
+    );
+    assert!(!cells.to_string().contains("\"9\""), "{cells}");
+
+    // One Calc undo takes a new table away again.
+    call(&mut s, &json!({"cmd":"calc_undo"}));
+    let ov = call(&mut s, &json!({"cmd":"calc_overview"}));
+    assert!(!ov["tables"].to_string().contains("Rates"));
+}
