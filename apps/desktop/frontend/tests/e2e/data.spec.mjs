@@ -277,3 +277,38 @@ test('pivot chart from the builder, chart names, and Edit pivot', async ({ page,
     await expect.poll(async () => (await chart()).spec.name).toBe('Dhaka sales');
   });
 });
+
+// Phase 4b-6a: a read-only SQL box over the Data panel's views.
+test('SQL query reads views and refuses what it cannot check', async ({ page, app }) => {
+  await app.workspace('data');
+  await pasteData(page, 'Sales', 'Branch,Amount\nDhaka,10\nDhaka,20\nSylhet,5\n');
+  await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
+  await page.click('#rtab-data-combine');
+  await page.locator('#rpane-data-combine .rb[data-label="SQL query"]').click();
+  await expect(page.locator('#dd-sql-tables')).toContainText('sales');
+  const runButton = page.locator('#modal-data-card .modal-footer button', { hasText: 'Run' });
+
+  await test.step('a read runs and shows its rows', async () => {
+    await page.fill('#dd-sql', 'select Branch, sum(Amount) as total from ');
+    await page.locator('#dd-sql-tables button', { hasText: 'sales' }).click();
+    await page.locator('#dd-sql').press('End');
+    await page.keyboard.type(' group by Branch order by total desc');
+    await page.locator('#dd-sql').press('Control+Enter');
+    await expect(page.locator('#dd-sql-status')).toContainText('2 rows');
+    await expect(page.locator('#dd-sql-result thead')).toContainText('total');
+    await expect(page.locator('#dd-sql-result tbody tr').first()).toContainText('Dhaka');
+    await expect(page.locator('#dd-sql-result tbody tr').first()).toContainText('30');
+  });
+
+  await test.step('changes and file reads are refused', async () => {
+    for (const bad of ['drop table sales', "select * from read_csv('x.csv')", "copy sales to 'out.csv'"]) {
+      await page.fill('#dd-sql', bad);
+      await runButton.click();
+      await expect(page.locator('#dd-sql-status')).toHaveClass(/sql-error/);
+      await expect(page.locator('#dd-sql-result')).toBeEmpty();
+    }
+  });
+
+  await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
+  await expect(page.locator('#modal-data')).toBeHidden();
+});

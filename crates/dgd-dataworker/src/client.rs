@@ -242,6 +242,18 @@ impl Worker {
     /// Sends a request and waits for its answer. A worker error becomes
     /// [`ClientError::Worker`]; a timeout kills the worker.
     pub fn request(&mut self, req: &Request) -> Result<Response, ClientError> {
+        let t = self.timeout;
+        self.request_within(req, t)
+    }
+
+    /// Like [`Worker::request`], with its own time limit. Data panel SQL
+    /// waits its own limit plus 5 seconds: the worker interrupts the query at
+    /// its limit, and if it still has not answered the worker is killed.
+    pub fn request_within(
+        &mut self,
+        req: &Request,
+        timeout: Duration,
+    ) -> Result<Response, ClientError> {
         let Some(stdin) = self.stdin.as_mut() else {
             return Err(ClientError::Crashed {
                 code: None,
@@ -251,14 +263,14 @@ impl Worker {
         if write_frame(stdin, req).is_err() {
             return Err(self.crashed());
         }
-        match self.rx.recv_timeout(self.timeout) {
+        match self.rx.recv_timeout(timeout) {
             Ok(Ok(Response::Error { message })) => Err(ClientError::Worker(message)),
             Ok(Ok(r)) => Ok(r),
             Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => Err(self.crashed()),
             Err(RecvTimeoutError::Timeout) => {
                 self.process.kill();
                 self.stdin = None;
-                Err(ClientError::Timeout(self.timeout))
+                Err(ClientError::Timeout(timeout))
             }
         }
     }

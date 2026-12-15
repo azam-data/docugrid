@@ -432,6 +432,17 @@ pub enum Request {
         pipeline: String,
         step: usize,
     },
+    /// The names Data views have in SQL (part 4b-6a).
+    DataSqlTables,
+    /// Check and run one read-only SQL statement over the Data views.
+    DataSqlRun {
+        sql: String,
+        #[serde(default = "default_sql_rows")]
+        limit: u32,
+        /// Time limit in seconds (5 to 300; 30 when absent).
+        #[serde(default)]
+        timeout_secs: Option<u32>,
+    },
     /// Summarise every column (filled, empty, distinct, lowest, highest)
     /// after the first `upto` steps.
     DataSummary {
@@ -483,6 +494,10 @@ fn default_preview_pages() -> u32 {
 
 fn default_preview_rows() -> u32 {
     50
+}
+
+fn default_sql_rows() -> u32 {
+    1000
 }
 
 /// Export presets.
@@ -675,6 +690,19 @@ pub enum Response {
         values: Vec<PipelineValue>,
         /// More than 50 values exist.
         more: bool,
+    },
+    /// The Data views SQL can read, by their SQL names.
+    SqlTables {
+        tables: Vec<SqlTableView>,
+        timeout_secs: u32,
+    },
+    /// A SQL result: the first rows, the full count and the time taken.
+    SqlResult {
+        columns: Vec<String>,
+        types: Vec<String>,
+        rows: Vec<Vec<Option<String>>>,
+        total: u64,
+        millis: u64,
     },
     /// Summarise columns.
     Summary {
@@ -892,6 +920,17 @@ pub struct ColumnSummary {
     pub distinct: u64,
     pub lowest: Option<String>,
     pub highest: Option<String>,
+}
+
+/// A Data view's name in SQL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SqlTableView {
+    /// The name to type in SQL.
+    pub name: String,
+    /// The pipeline it reads.
+    pub pipeline: String,
+    /// The name shown in the Data panel.
+    pub shown: String,
 }
 
 /// A page of rows.

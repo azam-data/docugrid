@@ -18,6 +18,7 @@ mod compile;
 mod error;
 mod names;
 mod source;
+pub mod sql;
 mod trust;
 
 pub use ast::{

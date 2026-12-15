@@ -10,7 +10,7 @@
 // order of priority (lowest first): large buttons → small buttons with
 // labels → icons only → the whole group folds into one drop-down button.
 import { h, $, show, placeNear } from './dom.js';
-import { on, store } from './store.js';
+import { on, emit, store } from './store.js';
 import { editorCommands } from './editor.js';
 import { calcCommands } from './calc.js';
 
@@ -507,6 +507,11 @@ const PANELS = {
             { label: 'Pivot', icon: '⤨', tip: 'Turn values into columns', run: addStep('pivot') },
             { label: 'Unpivot', icon: '⤧', tip: 'Turn columns into rows', run: addStep('unpivot') },
           ],
+        },
+        {
+          name: 'SQL',
+          pri: 1,
+          items: [{ label: 'SQL query', icon: '⌨', tip: 'Read your views with a SQL query', run: () => emit('sql-query') }],
         },
       ],
     },

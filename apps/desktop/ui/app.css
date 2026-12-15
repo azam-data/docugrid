@@ -995,3 +995,12 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .charts-details dd { margin: 0; overflow-wrap: anywhere; }
 #view-charts .data-toolbar { flex-wrap: wrap; row-gap: 6px; }
 @media (max-width: 1100px) { .charts-side { width: 200px; } }
+/* Data panel SQL box, part 4b-6a */
+.sql-box { display: flex; flex-direction: column; gap: 8px; }
+.sql-box textarea { width: 100%; min-height: 96px; }
+.sql-tables { display: flex; flex-wrap: wrap; gap: 4px; max-height: 64px; overflow: auto; }
+.sql-bar { display: flex; align-items: center; gap: 12px; }
+.sql-bar input { width: 72px; }
+.sql-bar p { margin: 0; flex: 1; }
+.sql-error { color: var(--crimson-text); margin: 0; flex: 1; }
+.sql-result { max-height: 36vh; }

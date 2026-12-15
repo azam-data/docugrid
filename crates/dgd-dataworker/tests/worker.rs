@@ -280,3 +280,47 @@ fn worker_dies_with_its_owner() {
         assert!(!alive, "worker {pid} still running");
     }
 }
+
+#[test]
+fn data_panel_sql_runs_in_the_worker_and_its_checks_hold() {
+    let mut w = start(&[]);
+    let r = w.request(&Request::ImportText {
+        source: Id::new("src1").unwrap(),
+        text: "Branch\tLoans\nGulshan\t10\nMotijheel\t20\n".into(),
+        delimiter: docugrid_pipeline::Delimiter::Auto,
+        header: None,
+    });
+    assert!(matches!(r, Ok(Response::Imported(_))), "{r:?}");
+    let q = queries(json!({
+        "version": 1,
+        "sources": [{"id": "src1", "display_name": "Loans", "kind": {"type": "clipboard"}}],
+        "pipelines": [{"id": "p1", "input": {"source": "src1"}}]
+    }));
+    let sql = |text: &str| Request::Sql {
+        queries: q.clone(),
+        sql: text.into(),
+        limit: 100,
+        timeout_secs: 30,
+    };
+    match w.request_within(
+        &sql("select sum(Loans) from loans"),
+        Duration::from_secs(35),
+    ) {
+        Ok(Response::SqlRows { rows, total, .. }) => {
+            assert_eq!(total, 1);
+            assert_eq!(rows.rows[0][0], dgd_dataworker::duck::Cell::Int(30));
+        }
+        other => panic!("{other:?}"),
+    }
+    // The parent's check is not trusted: the worker refuses on its own.
+    for text in [
+        "copy loans to 'x.csv'",
+        "select * from src_src1",
+        "pragma version",
+    ] {
+        match w.request(&sql(text)) {
+            Err(ClientError::Worker(m)) => assert!(!m.is_empty(), "{text}"),
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+}

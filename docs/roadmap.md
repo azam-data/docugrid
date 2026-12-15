@@ -8,7 +8,7 @@ Last updated: 2026-12-15.
 
 ## Order
 
-1. **Phase 4b, the rest** (3 parts; 4b-5a merged, 4b-5b in review)
+1. **Phase 4b, the rest** (4b-5a and 4b-5b merged; 4b-6a in review)
    - **4b-5a:** block outline (blocks in order, collapsible, move up and
      down, drag, duplicate, delete) and the bigger colour picker (60 theme
      shades, standard colours, recent colours kept for the session, any
@@ -18,7 +18,18 @@ Last updated: 2026-12-15.
      reading order kept for PDF/UA. The dividing line between columns
      moves to PV-1.
    - **4b-6:** SQL engine on Data panel tables, with the data worker
-     lockdown (network and file access) moved here from Phase 6.
+     lockdown (network and file access) moved here from Phase 6. Split in
+     three:
+     - **4b-6a:** read-only SQL (SELECT, WITH, VALUES, DESCRIBE,
+       SUMMARIZE) on views by their SQL names; checked twice before it
+       runs (DocuGrid's parser and allowlist, then DuckDB's own parser);
+       time limit; a basic SQL box.
+     - **4b-6b:** tables you make and change with SQL (CREATE, INSERT,
+       UPDATE, DELETE, ALTER, DROP), kept in the `.dgd`, saved read-only
+       SQL views, the change log, undo, and the Trust Banner for SQL in
+       others' files.
+     - **4b-6c:** the data worker's Windows AppContainer (no network, no
+       file access for the worker process).
    - **4b-7:** SQL editor.
 2. **Page view** (new phase, 3 parts)
    - **PV-1:** the editor shows real page sheets at each section's page size
