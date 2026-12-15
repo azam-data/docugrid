@@ -1,7 +1,7 @@
 //! Request handling inside the worker process.
 
 use crate::duck::DuckLib;
-use crate::engine::Engine;
+use crate::engine::{Engine, SqlRun};
 use crate::protocol::{Request, Response, SandboxReport};
 
 /// Worker state: nothing until `Hello`, then a locked engine.
@@ -101,16 +101,32 @@ fn handle_engine(engine: &mut Engine, req: Request) -> Response {
             Ok(Err((rows, limit))) => Response::TooManyRows { rows, limit },
             Err(e) => error(e),
         },
+        Request::ImportSnapshot { source, parquet } => {
+            match crate::protocol::from_hex(&parquet)
+                .ok_or_else(|| crate::engine::EngineError("bad SQL table bytes".into()))
+                .and_then(|b| engine.import_snapshot(&source, &b))
+            {
+                Ok(()) => Response::Done,
+                Err(e) => error(e),
+            }
+        }
         Request::Sql {
             queries,
             sql,
             limit,
             timeout_secs,
-        } => match engine.run_sql(&queries, &sql, limit, timeout_secs) {
-            Ok(o) => Response::SqlRows {
+            new_source,
+        } => match engine.run_sql(&queries, &sql, limit, timeout_secs, new_source.as_ref()) {
+            Ok(SqlRun::Rows(o)) => Response::SqlRows {
                 rows: o.rows,
                 total: o.total,
                 millis: o.millis,
+            },
+            Ok(SqlRun::Changed(c)) => Response::SqlChanged {
+                table: c.table,
+                rows: c.rows,
+                parquet: c.parquet.as_deref().map(crate::protocol::to_hex),
+                millis: c.millis,
             },
             Err(e) => error(e),
         },

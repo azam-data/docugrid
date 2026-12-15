@@ -434,7 +434,14 @@ pub enum Request {
     },
     /// The names Data views have in SQL (part 4b-6a).
     DataSqlTables,
-    /// Check and run one read-only SQL statement over the Data views.
+    /// Undo the last SQL change to a SQL table (part 4b-6b).
+    DataSqlUndo,
+    /// The SQL change log.
+    DataSqlLog,
+    /// Empty the SQL change log.
+    DataSqlClearLog,
+    /// Check and run one SQL statement: a read of the Data views, or a
+    /// change to a SQL table (part 4b-6b).
     DataSqlRun {
         sql: String,
         #[serde(default = "default_sql_rows")]
@@ -695,6 +702,20 @@ pub enum Response {
     SqlTables {
         tables: Vec<SqlTableView>,
         timeout_secs: u32,
+        /// Whether a SQL change can be undone.
+        can_undo: bool,
+        /// Entries in the change log.
+        log_entries: usize,
+    },
+    /// A SQL change to a SQL table, or its undo: what happened, and the
+    /// Data panel afterwards.
+    SqlChanged {
+        message: String,
+        data: DataView,
+    },
+    /// The SQL change log, newest first.
+    SqlLog {
+        entries: Vec<SqlLogEntry>,
     },
     /// A SQL result: the first rows, the full count and the time taken.
     SqlResult {
@@ -931,6 +952,20 @@ pub struct SqlTableView {
     pub pipeline: String,
     /// The name shown in the Data panel.
     pub shown: String,
+    /// Whether SQL can change it (a SQL table).
+    pub owned: bool,
+}
+
+/// One SQL change log entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SqlLogEntry {
+    pub at: String,
+    pub statement: String,
+    pub table: String,
+    pub rows: u64,
+    /// First 12 hex digits of the table's BLAKE3 before and after.
+    pub before: Option<String>,
+    pub after: Option<String>,
 }
 
 /// A page of rows.

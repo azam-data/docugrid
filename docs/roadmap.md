@@ -8,7 +8,7 @@ Last updated: 2026-12-15.
 
 ## Order
 
-1. **Phase 4b, the rest** (4b-5a and 4b-5b merged; 4b-6a in review)
+1. **Phase 4b, the rest** (4b-5a, 4b-5b and 4b-6a merged; 4b-6b-1 in review)
    - **4b-5a:** block outline (blocks in order, collapsible, move up and
      down, drag, duplicate, delete) and the bigger colour picker (60 theme
      shades, standard colours, recent colours kept for the session, any
@@ -24,10 +24,11 @@ Last updated: 2026-12-15.
        SUMMARIZE) on views by their SQL names; checked twice before it
        runs (DocuGrid's parser and allowlist, then DuckDB's own parser);
        time limit; a basic SQL box.
-     - **4b-6b:** tables you make and change with SQL (CREATE, INSERT,
-       UPDATE, DELETE, ALTER, DROP), kept in the `.dgd`, saved read-only
-       SQL views, the change log, undo, and the Trust Banner for SQL in
-       others' files.
+     - **4b-6b-1:** tables you make and change with SQL (CREATE, INSERT,
+       UPDATE, DELETE, ALTER, DROP), kept in the `.dgd`, the change log,
+       undo.
+     - **4b-6b-2:** saved read-only SQL views, a "saved here" mark, and the
+       Trust Banner for SQL in others' files (file format 1.1).
      - **4b-6c:** the data worker's Windows AppContainer (no network, no
        file access for the worker process).
    - **4b-7:** SQL editor.

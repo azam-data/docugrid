@@ -3,10 +3,11 @@
 //! Frames are a 4-byte little-endian length followed by that many bytes of
 //! JSON. Both sides parse with `deny_unknown_fields`. Pipelines travel as
 //! ASTs that the worker compiles itself. The one request that carries SQL
-//! text, [`Request::Sql`] (Data panel SQL, part 4b-6a), is checked again in
-//! the worker by both sqlparser-rs and DuckDB's own parser before anything
-//! runs, so a compromised parent still cannot hand DuckDB a statement
-//! outside the read-only allowlist.
+//! text, [`Request::Sql`] (Data panel SQL, parts 4b-6a and 4b-6b), is
+//! checked again in the worker by both sqlparser-rs and DuckDB's own parser
+//! before anything runs, so a compromised parent still cannot hand DuckDB a
+//! statement outside the allowlist: reads of Data views, and changes to the
+//! document's own SQL tables.
 
 use std::io::{Read, Write};
 
@@ -28,6 +29,9 @@ pub const PROTOCOL_VIOLATION: u8 = 4;
 pub const START_FAILED: u8 = 3;
 /// Most rows one preview page may return.
 pub const MAX_PREVIEW_ROWS: u32 = 1_000;
+/// Largest saved SQL table (Parquet bytes). Tables travel as hex text, so
+/// twice this must fit in a request frame.
+pub const MAX_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
 
 /// DuckDB settings the worker applies once, before locking its configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -114,7 +118,16 @@ pub enum Request {
         /// Row guardrail.
         max_rows: u64,
     },
-    /// Check and run one read-only Data panel statement.
+    /// Load a SQL table saved in the document (Parquet, as hex) as table
+    /// `src_<id>`.
+    ImportSnapshot {
+        /// Source ID.
+        source: Id,
+        /// The Parquet bytes as lower-case hex.
+        parquet: String,
+    },
+    /// Check and run one Data panel statement: a read, or a change to a SQL
+    /// table.
     Sql {
         /// The document's data queries (the Data views SQL may read).
         queries: DataQueries,
@@ -124,6 +137,9 @@ pub enum Request {
         limit: u32,
         /// Time limit in seconds (5..=300).
         timeout_secs: u32,
+        /// The source ID a new SQL table gets (`CREATE TABLE`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        new_source: Option<Id>,
     },
     /// Report what the sandbox looks like from inside.
     SelfTest,
@@ -202,6 +218,18 @@ pub enum Response {
         /// Time taken, in milliseconds.
         millis: u64,
     },
+    /// A Data panel SQL change to a SQL table.
+    SqlChanged {
+        /// The SQL table's source.
+        table: Id,
+        /// Rows changed (rows in the table, for `CREATE TABLE`).
+        rows: u64,
+        /// The table's new Parquet bytes as hex; `None` when they did not
+        /// change (rename) or the table is gone (drop).
+        parquet: Option<String>,
+        /// Time taken, in milliseconds.
+        millis: u64,
+    },
     /// Answer to Count.
     Count {
         /// Rows.
@@ -226,6 +254,37 @@ pub enum Response {
         /// User-presentable message.
         message: String,
     },
+}
+
+/// Lower-case hex of `bytes`.
+#[must_use]
+pub fn to_hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push(char::from(DIGITS[usize::from(b >> 4)]));
+        s.push(char::from(DIGITS[usize::from(b & 15)]));
+    }
+    s
+}
+
+/// Bytes from lower-case hex, or `None` if it is not that.
+#[must_use]
+pub fn from_hex(s: &str) -> Option<Vec<u8>> {
+    fn digit(c: u8) -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            _ => None,
+        }
+    }
+    let b = s.as_bytes();
+    if !b.len().is_multiple_of(2) {
+        return None;
+    }
+    b.chunks_exact(2)
+        .map(|p| Some(digit(p[0])? << 4 | digit(p[1])?))
+        .collect()
 }
 
 /// IPC failure.

@@ -1233,3 +1233,137 @@ fn data_panel_sql_reads_views_and_respects_the_trust_banner() {
     );
     assert_no_path(&r, dir.path());
 }
+
+#[test]
+fn sql_tables_are_changed_logged_undone_and_saved_in_the_file() {
+    if worker_exe().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = session();
+    call(
+        &mut s,
+        &json!({"cmd":"data_paste","name":"Branch loans","text":"Branch\tLoans\nDhaka\t120\nSylhet\t80\nKhulna\t40\n"}),
+    );
+    let sql = |s: &mut _, text: &str| call(s, &json!({"cmd":"data_sql_run","sql":text}));
+    let r = sql(
+        &mut s,
+        "create table Targets as select Branch, Loans * 2 as goal from branch_loans",
+    );
+    assert_eq!(kind(&r), "sql_changed", "{r}");
+    assert_eq!(r["message"], "Made the SQL table Targets with 3 rows.");
+    let src = r["data"]["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["kind"] == "snapshot")
+        .unwrap()
+        .clone();
+    assert_eq!(src["display_name"], "Targets");
+    assert_eq!(src["readable"], true);
+
+    let r = sql(
+        &mut s,
+        "update targets set goal = goal + 1 where Branch = 'Dhaka'",
+    );
+    assert_eq!(r["message"], "Changed 1 row in targets.", "{r}");
+    let r = sql(&mut s, "delete from targets where goal < 100");
+    assert_eq!(r["message"], "Deleted 1 row from targets.", "{r}");
+    let r = sql(&mut s, "insert into targets values ('Rajshahi', 70)");
+    assert_eq!(r["message"], "Added 1 row to targets.", "{r}");
+    // Pasted data stays read-only.
+    let r = sql(&mut s, "delete from branch_loans");
+    assert_eq!(kind(&r), "error");
+    assert!(
+        r["message"].as_str().unwrap().contains("isn't a SQL table"),
+        "{r}"
+    );
+
+    let tables = call(&mut s, &json!({"cmd":"data_sql_tables"}));
+    let t = tables["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "targets")
+        .unwrap();
+    assert_eq!(t["owned"], true);
+    assert_eq!(tables["can_undo"], true);
+    assert_eq!(tables["log_entries"], 4);
+
+    // Undo the insert.
+    let r = call(&mut s, &json!({"cmd":"data_sql_undo"}));
+    assert_eq!(r["message"], "Undone: Added 1 row to targets.", "{r}");
+    let read = sql(&mut s, "select Branch, goal from targets order by Branch");
+    assert_eq!(
+        read["rows"],
+        json!([["Dhaka", "241"], ["Sylhet", "160"]]),
+        "{read}"
+    );
+
+    let log = call(&mut s, &json!({"cmd":"data_sql_log"}));
+    assert_eq!(log["entries"][0]["statement"], "UNDO");
+    assert_eq!(log["entries"].as_array().unwrap().len(), 5);
+    assert_eq!(
+        log["entries"][4]["statement"],
+        "create table Targets as select Branch, Loans * 2 as goal from branch_loans"
+    );
+    assert_eq!(log["entries"][4]["before"], Value::Null);
+    assert_eq!(log["entries"][4]["after"].as_str().unwrap().len(), 12);
+
+    // Saved in the file: the table comes back without the pasted data.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("tables.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let mut t = session();
+    t.host_mut().open.push_back(file.clone());
+    call(&mut t, &json!({"cmd":"open_document"}));
+    let read = sql(&mut t, "select Branch, goal from targets order by Branch");
+    assert_eq!(
+        read["rows"],
+        json!([["Dhaka", "241"], ["Sylhet", "160"]]),
+        "{read}"
+    );
+    assert_eq!(
+        call(&mut t, &json!({"cmd":"data_sql_log"}))["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
+    // Nothing to undo in a newly opened file.
+    assert_eq!(
+        kind(&call(&mut t, &json!({"cmd":"data_sql_undo"}))),
+        "error"
+    );
+
+    // Rename, change a column, then drop; the file then holds no table.
+    let r = sql(&mut t, "alter table targets rename to Goals_2026");
+    assert_eq!(r["message"], "Renamed targets to Goals_2026.", "{r}");
+    let r = sql(&mut t, "alter table goals_2026 add column note varchar");
+    assert_eq!(kind(&r), "sql_changed", "{r}");
+    let r = sql(&mut t, "drop table goals_2026");
+    assert_eq!(r["message"], "Dropped the SQL table goals_2026.", "{r}");
+    let r = call(&mut t, &json!({"cmd":"data_sql_undo"}));
+    assert_eq!(kind(&r), "sql_changed", "{r}");
+    let read = sql(&mut t, "select count(*) from goals_2026");
+    assert_eq!(read["rows"], json!([["2"]]), "{read}");
+    let r = sql(&mut t, "drop table goals_2026");
+    assert_eq!(kind(&r), "sql_changed", "{r}");
+    t.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut t, &json!({"cmd":"save"}))), "saved");
+    let mut u = session();
+    u.host_mut().open.push_back(file);
+    call(&mut u, &json!({"cmd":"open_document"}));
+    let r = call(&mut u, &json!({"cmd":"data_sql_clear_log"}));
+    assert_eq!(r["entries"], json!([]), "{r}");
+    let tables = call(&mut u, &json!({"cmd":"data_sql_tables"}));
+    assert!(
+        !tables["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["owned"] == true),
+        "{tables}"
+    );
+}

@@ -1402,6 +1402,7 @@ dependencies = [
 name = "docugrid-core"
 version = "0.0.1"
 dependencies = [
+ "blake3",
  "dgd-dataworker",
  "dgd-vault",
  "docugrid-ast",

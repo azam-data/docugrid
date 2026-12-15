@@ -1004,3 +1004,6 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .sql-bar p { margin: 0; flex: 1; }
 .sql-error { color: var(--crimson-text); margin: 0; flex: 1; }
 .sql-result { max-height: 36vh; }
+.sql-tables .sql-owned { font-weight: 700; }
+.sql-bar button { flex: none; }
+#dd-sql-log-table td { white-space: pre-wrap; }

@@ -37,6 +37,8 @@ mod calc_ops;
 mod chart_ops;
 #[path = "data_ops.rs"]
 mod data_ops;
+#[path = "sql_ops.rs"]
+mod sql_ops;
 
 use crate::data::ResolvedData;
 use crate::host::{FileKind, Host};
@@ -117,6 +119,11 @@ struct OpenDoc {
     dirty: bool,
     /// Pasted text by source ID (session only).
     pasted: BTreeMap<String, String>,
+    /// SQL tables' Parquet bytes by source ID (saved as
+    /// `snapshots/<name>.parquet`).
+    snapshots: BTreeMap<Id, Vec<u8>>,
+    /// SQL changes that can be undone (session only).
+    sql_undo: Vec<sql_ops::SqlUndo>,
     /// Calc's own undo steps (session only).
     calc_history: calc_ops::CalcHistory,
 }
@@ -152,6 +159,8 @@ impl OpenDoc {
             master: None,
             dirty: false,
             pasted: BTreeMap::new(),
+            snapshots: BTreeMap::new(),
+            sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
         })
     }
@@ -189,6 +198,14 @@ impl OpenDoc {
                 assets.insert_verified(n.trim_start_matches("assets/"), bytes.to_vec());
             }
         }
+        let mut snapshots = BTreeMap::new();
+        for s in &queries.sources {
+            if let SourceKind::Snapshot { name } = &s.kind
+                && let Some(b) = package.part(&format!("snapshots/{name}.parquet"))
+            {
+                snapshots.insert(s.id.clone(), b.to_vec());
+            }
+        }
         let mut calc = calc;
         calc.evaluate();
         Ok(Self {
@@ -203,6 +220,8 @@ impl OpenDoc {
             master,
             dirty: false,
             pasted: BTreeMap::new(),
+            snapshots,
+            sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
             package,
         })
@@ -236,6 +255,7 @@ fn empty_queries() -> DataQueries {
         version: DATA_QUERIES_VERSION,
         sources: Vec::new(),
         pipelines: Vec::new(),
+        change_log: Vec::new(),
     }
 }
 
@@ -677,6 +697,7 @@ impl<H: Host> Session<H> {
                         .is_none_or(|v| !removed.iter().any(|r| r.as_str() == v))
                 });
                 self.doc.pasted.remove(id.as_str());
+                self.doc.snapshots.remove(&id);
                 reply(Response::Data(self.data_view()))
             }
             Request::DataAddView {
@@ -734,6 +755,9 @@ impl<H: Host> Session<H> {
             }
             Request::DataSummary { pipeline, upto } => reply(self.data_summary(&pipeline, upto)?),
             Request::DataSqlTables => reply(self.data_sql_tables()),
+            Request::DataSqlUndo => reply(self.data_sql_undo()?),
+            Request::DataSqlLog => reply(self.data_sql_log()),
+            Request::DataSqlClearLog => reply(self.data_sql_clear_log()?),
             Request::DataSqlRun {
                 sql,
                 limit,
@@ -988,6 +1012,30 @@ impl<H: Host> Session<H> {
             d.package
                 .set_part("data_queries.json", json)
                 .map_err(|e| e.to_string())?;
+        }
+        // SQL tables: one Parquet part each, and none left over.
+        let mut keep = std::collections::BTreeSet::new();
+        for s in &d.queries.sources {
+            if let SourceKind::Snapshot { name } = &s.kind
+                && let Some(b) = d.snapshots.get(&s.id)
+            {
+                let part = format!("snapshots/{name}.parquet");
+                if d.package.part(&part) != Some(b.as_slice()) {
+                    d.package
+                        .set_part(&part, b.clone())
+                        .map_err(|e| e.to_string())?;
+                }
+                keep.insert(part);
+            }
+        }
+        let stale: Vec<String> = d
+            .package
+            .part_names()
+            .filter(|n| n.starts_with("snapshots/") && !keep.contains(*n))
+            .map(str::to_owned)
+            .collect();
+        for n in stale {
+            d.package.remove_part(&n);
         }
         let xlsx = d.calc.to_xlsx().map_err(|e| e.to_string())?;
         d.package
@@ -1440,6 +1488,7 @@ impl<H: Host> Session<H> {
                     file_name: s.external_path().map(|p| p.file_name().to_owned()),
                     readable: match s.kind {
                         SourceKind::Clipboard => self.doc.pasted.contains_key(s.id.as_str()),
+                        SourceKind::Snapshot { .. } => self.doc.snapshots.contains_key(&s.id),
                         _ => self.doc.trust.is_allowed(&s.id),
                     },
                 })
@@ -1643,6 +1692,14 @@ impl<H: Host> Session<H> {
                                 text: text.clone(),
                                 delimiter: Delimiter::Auto,
                                 header: None,
+                            }))?;
+                        }
+                    }
+                    SourceKind::Snapshot { .. } => {
+                        if let Some(bytes) = self.doc.snapshots.get(&s.id) {
+                            expect_done(worker.request(&WorkerRequest::ImportSnapshot {
+                                source: s.id.clone(),
+                                parquet: dgd_dataworker::protocol::to_hex(bytes),
                             }))?;
                         }
                     }

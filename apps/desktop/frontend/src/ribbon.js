@@ -511,7 +511,7 @@ const PANELS = {
         {
           name: 'SQL',
           pri: 1,
-          items: [{ label: 'SQL query', icon: '⌨', tip: 'Read your views with a SQL query', run: () => emit('sql-query') }],
+          items: [{ label: 'SQL query', icon: '⌨', tip: 'Read views, or make and change your own SQL tables', run: () => emit('sql-query') }],
         },
       ],
     },
