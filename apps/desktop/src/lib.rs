@@ -10,6 +10,7 @@
 
 mod host;
 pub mod policy;
+mod viewkey;
 
 use std::sync::{Arc, Mutex};
 
@@ -112,8 +113,14 @@ pub fn run() {
                 .build()?;
             // Nothing else may create windows; make that explicit.
             debug_assert_eq!(app.webview_windows().len(), 1);
+            let view_key = app
+                .path()
+                .app_local_data_dir()
+                .ok()
+                .and_then(|dir| viewkey::load(&dir));
             let config = SessionConfig {
                 worker_exe: dgd_dataworker::client::default_worker_path().ok(),
+                view_key,
                 ..SessionConfig::default()
             };
             let session = Session::new(DesktopHost::new(window), config)?;

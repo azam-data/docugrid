@@ -39,7 +39,7 @@ function renderSources() {
     const name = pipelineLabel(p);
     const from = !s && data.view.pipelines.find((x) => x.id === p.input);
     const meta = s
-      ? `${s.kind === 'clipboard' ? 'Pasted (this session)' : s.kind === 'snapshot' ? 'SQL table (saved in this file)' : s.kind.toUpperCase()}${s.file_name ? ` · ${s.file_name}` : ''}${s.readable ? '' : ' · waiting to be allowed'}`
+      ? `${s.kind === 'clipboard' ? 'Pasted (this session)' : s.kind === 'snapshot' ? 'SQL table (saved in this file)' : s.kind === 'sql_view' ? 'SQL view (saved in this file)' : s.kind.toUpperCase()}${s.file_name ? ` · ${s.file_name}` : ''}${s.readable ? '' : ' · waiting to be allowed'}`
       : `View of ${from ? pipelineLabel(from) : 'another step list'}`;
     return h(
       'div',
@@ -1297,7 +1297,7 @@ async function sqlQuery() {
     box.selectionStart = box.selectionEnd = at + name.length;
   };
   const names = h('div', { id: 'dd-sql-tables', class: 'sql-tables' });
-  const undo = h('button', { id: 'dd-sql-undo', class: 'btn-subtle btn-xs', type: 'button', title: 'Undo the last change to a SQL table' }, 'Undo last change');
+  const undo = h('button', { id: 'dd-sql-undo', class: 'btn-subtle btn-xs', type: 'button', title: 'Undo the last change to a SQL table or view' }, 'Undo last change');
   const logBtn = h('button', { id: 'dd-sql-log', class: 'btn-subtle btn-xs', type: 'button', title: 'Show the change log saved in this file' }, 'Change log');
   const showTables = (list) => {
     t = list;
@@ -1307,9 +1307,9 @@ async function sqlQuery() {
         h(
           'button',
           {
-            class: `btn-subtle btn-xs mono${x.owned ? ' sql-owned' : ''}`,
+            class: `btn-subtle btn-xs mono${x.owned ? ' sql-owned' : ''}${x.view ? ' sql-view' : ''}`,
             type: 'button',
-            title: `${x.shown}${x.owned ? ' (SQL table: you can change it)' : ''}: click to insert`,
+            title: `${x.shown}${x.owned ? ' (SQL table: you can change it)' : x.view ? ' (saved SQL view: replace it with CREATE OR REPLACE VIEW)' : ''}: click to insert`,
             onclick: () => insert(x.name),
           },
           x.name,
@@ -1446,7 +1446,7 @@ async function sqlQuery() {
       h(
         'p',
         { class: 'muted' },
-        'Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables.',
+        'Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Save a query as a view that stays up to date with CREATE VIEW name AS SELECT ..., and remove it with DROP VIEW. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables, italic names are saved views.',
       ),
       names,
       box,

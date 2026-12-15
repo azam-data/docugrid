@@ -1,6 +1,7 @@
-//! Phase 4b part 6b-1: SQL tables. SQL in the Data panel may create tables
-//! kept inside the document, change their rows and columns, rename and drop
-//! them. Every change is logged, and the last five can be undone.
+//! Phase 4b part 6b: SQL tables and saved SQL views. SQL in the Data panel
+//! may create tables kept inside the document, change their rows and
+//! columns, rename and drop them (6b-1), and save read-only views that run
+//! live (6b-2). Every change is logged, and the last five can be undone.
 //!
 //! The checks run here first (layer 1); the worker repeats them, asks
 //! DuckDB's own parser, runs the statement on a working copy and hands back
@@ -8,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use docugrid_pipeline::sql::{ChangeKind, CheckedChange, owned_tables};
+use docugrid_pipeline::sql::{ChangeKind, CheckedChange, check_read, owned};
 use docugrid_pipeline::{
     ChangeEntry, DataQueries, Id, Input as PipelineInput, MAX_CHANGE_LOG, MAX_LOGGED_SQL_CHARS,
     Pipeline, Source, SourceKind,
@@ -33,6 +34,9 @@ pub(super) struct SqlUndo {
     before: Option<Vec<u8>>,
     /// What to say when it is undone.
     what: String,
+    /// Whether the saved SQL view was approved before the change, so undo
+    /// restores that approval and no more.
+    view_trusted: bool,
 }
 
 impl SqlUndo {
@@ -71,7 +75,7 @@ impl<H: Host> Session<H> {
         names: &BTreeMap<String, Id>,
         timeout: u32,
     ) -> Result<Response> {
-        let owned = owned_tables(&self.doc.queries);
+        let owned = owned(&self.doc.queries);
         for t in &change.reads {
             if let Some(p) = names.get(t) {
                 self.check_trust(p)?;
@@ -79,7 +83,22 @@ impl<H: Host> Session<H> {
         }
         // The table's view, for a table that exists.
         let view = names.get(&change.target).cloned();
-        if change.kind == ChangeKind::Drop
+        if matches!(
+            change.kind,
+            ChangeKind::Drop | ChangeKind::DropView | ChangeKind::Rename
+        ) && let Some(r) = self.views_reading(&change.target, names).first()
+        {
+            let what = if change.kind == ChangeKind::Rename {
+                "Change that view first, then rename it."
+            } else {
+                "Remove or change that view first."
+            };
+            return Err(format!(
+                "{} is read by the saved SQL view {r}. {what}",
+                change.shown
+            ));
+        }
+        if matches!(change.kind, ChangeKind::Drop | ChangeKind::DropView)
             && let Some(v) = &view
         {
             let readers: Vec<String> = self
@@ -99,6 +118,8 @@ impl<H: Host> Session<H> {
         }
         let new_source = if change.kind == ChangeKind::Create {
             Some(self.next_data_id("src")?)
+        } else if change.kind == ChangeKind::CreateView {
+            Some(self.next_data_id("sqlview")?)
         } else {
             None
         };
@@ -128,10 +149,15 @@ impl<H: Host> Session<H> {
             }
             other => return Err(worker_error(other)),
         };
+        let mine = if change.kind.is_view() {
+            &owned.views
+        } else {
+            &owned.tables
+        };
         let expected = new_source
             .clone()
-            .or_else(|| owned.get(&change.target).cloned());
-        if expected.as_ref() != Some(&source) {
+            .or_else(|| mine.get(&change.target).cloned());
+        if expected.as_ref() != Some(&source) || (change.kind.is_view() && parquet.is_some()) {
             self.stop_engine();
             return Err("the data engine changed a different table".into());
         }
@@ -150,16 +176,24 @@ impl<H: Host> Session<H> {
 
         let before_bytes = self.doc.snapshots.get(&source).cloned();
         let before_queries = self.doc.queries.clone();
+        let view_trusted = change.kind.is_view() && self.doc.trust.is_allowed(&source);
         let mut q = self.doc.queries.clone();
         let (table_name, message) = match change.kind {
-            ChangeKind::Create => {
+            ChangeKind::Create | ChangeKind::CreateView => {
                 let mut with = q.clone();
+                let kind = if change.kind == ChangeKind::Create {
+                    SourceKind::Snapshot {
+                        name: source.as_str().to_ascii_lowercase(),
+                    }
+                } else {
+                    SourceKind::SqlView {
+                        sql: view_query(change)?,
+                    }
+                };
                 with.sources.push(Source {
                     id: source.clone(),
                     display_name: change.shown.clone(),
-                    kind: SourceKind::Snapshot {
-                        name: source.as_str().to_ascii_lowercase(),
-                    },
+                    kind,
                 });
                 let pid = {
                     let tmp = std::mem::replace(&mut self.doc.queries, with.clone());
@@ -176,13 +210,34 @@ impl<H: Host> Session<H> {
                     pivot: None,
                 });
                 q = with;
-                (
-                    change.shown.clone(),
+                let message = if change.kind == ChangeKind::Create {
                     format!(
                         "Made the SQL table {} with {}.",
                         change.shown,
                         rows_text(rows)
-                    ),
+                    )
+                } else {
+                    format!("Saved the SQL view {}.", change.shown)
+                };
+                (change.shown.clone(), message)
+            }
+            ChangeKind::ReplaceView => {
+                let sql = view_query(change)?;
+                if let Some(s) = q.sources.iter_mut().find(|s| s.id == source) {
+                    s.kind = SourceKind::SqlView { sql };
+                }
+                (
+                    change.shown.clone(),
+                    format!("Changed the SQL view {}.", change.shown),
+                )
+            }
+            ChangeKind::DropView => {
+                q.sources.retain(|s| s.id != source);
+                q.pipelines
+                    .retain(|p| p.input != PipelineInput::Source(source.clone()));
+                (
+                    change.shown.clone(),
+                    format!("Removed the SQL view {}.", change.shown),
                 )
             }
             ChangeKind::Replace => (
@@ -254,6 +309,13 @@ impl<H: Host> Session<H> {
 
         let sources_before = self.sources_version;
         self.set_queries(q)?;
+        // A view the user just wrote runs without the Trust Banner.
+        if matches!(
+            change.kind,
+            ChangeKind::CreateView | ChangeKind::ReplaceView
+        ) {
+            self.doc.trust.approve(&source).map_err(|e| e.to_string())?;
+        }
         match (&bytes, change.kind) {
             (Some(b), _) => {
                 self.doc.snapshots.insert(source.clone(), b.clone());
@@ -276,6 +338,7 @@ impl<H: Host> Session<H> {
             source,
             before: before_bytes,
             what: message.clone(),
+            view_trusted,
         });
         while self.doc.sql_undo.len() > MAX_SQL_UNDO
             || self.doc.sql_undo.iter().map(SqlUndo::size).sum::<usize>() > MAX_SQL_UNDO_BYTES
@@ -314,6 +377,9 @@ impl<H: Host> Session<H> {
             q.change_log.drain(..extra);
         }
         self.set_queries(q)?;
+        if step.view_trusted {
+            let _ = self.doc.trust.approve(&step.source);
+        }
         match step.before {
             Some(b) => self.doc.snapshots.insert(step.source, b),
             None => self.doc.snapshots.remove(&step.source),
@@ -356,6 +422,32 @@ impl<H: Host> Session<H> {
         q.change_log.clear();
         self.set_queries(q)?;
         Ok(self.data_sql_log())
+    }
+}
+
+impl<H: Host> Session<H> {
+    /// The saved SQL views (shown names) whose SQL reads the Data view
+    /// `name`.
+    fn views_reading(&self, name: &str, names: &BTreeMap<String, Id>) -> Vec<String> {
+        self.doc
+            .queries
+            .sources
+            .iter()
+            .filter(|s| {
+                s.view_sql()
+                    .and_then(|sql| check_read(sql, names).ok())
+                    .is_some_and(|r| r.tables.contains(name))
+            })
+            .map(|s| s.display_name.clone())
+            .collect()
+    }
+}
+
+/// The query a `CREATE [OR REPLACE] VIEW` saves.
+fn view_query(change: &CheckedChange) -> Result<String> {
+    match change.probes.as_slice() {
+        [q] => Ok(q.clone()),
+        _ => Err("unexpected statement".into()),
     }
 }
 

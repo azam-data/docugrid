@@ -18,7 +18,7 @@ use super::{
 use crate::ipc::SqlTableView;
 use dgd_dataworker::client::ClientError;
 use docugrid_pipeline::sql::{
-    Checked, DEFAULT_SQL_TIMEOUT_SECS, SQL_TIMEOUT_RANGE, check_sql, owned_tables, sql_names,
+    Checked, DEFAULT_SQL_TIMEOUT_SECS, SQL_TIMEOUT_RANGE, check_sql, owned, sql_names,
 };
 
 /// Most columns Summarise columns covers.
@@ -173,7 +173,7 @@ impl<H: Host> Session<H> {
     /// The Data views SQL can read, by their SQL names.
     pub(super) fn data_sql_tables(&self) -> Response {
         let q = &self.doc.queries;
-        let owned = owned_tables(q);
+        let owned = owned(q);
         let tables = sql_names(q)
             .into_iter()
             .map(|(name, id)| {
@@ -190,7 +190,8 @@ impl<H: Host> Session<H> {
                     })
                     .unwrap_or_else(|| id.to_string());
                 SqlTableView {
-                    owned: owned.contains_key(&name),
+                    owned: owned.tables.contains_key(&name),
+                    view: owned.views.contains_key(&name),
                     name,
                     pipeline: id.to_string(),
                     shown,
@@ -216,7 +217,7 @@ impl<H: Host> Session<H> {
     ) -> Result<Response> {
         let names: std::collections::BTreeMap<String, Id> =
             sql_names(&self.doc.queries).into_iter().collect();
-        let owned = owned_tables(&self.doc.queries);
+        let owned = owned(&self.doc.queries);
         let timeout = timeout_secs
             .unwrap_or(DEFAULT_SQL_TIMEOUT_SECS)
             .clamp(SQL_TIMEOUT_RANGE.0, SQL_TIMEOUT_RANGE.1);

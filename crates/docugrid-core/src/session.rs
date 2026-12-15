@@ -68,6 +68,11 @@ pub struct SessionConfig {
     /// Suppress crash dumps and end the process on a panic (always on in
     /// the app; tests turn it off to see their own failures).
     pub crash_guard: bool,
+    /// The key for the "saved here" mark over a file's saved SQL views
+    /// (part 4b-6b-2): held for this Windows account by DPAPI, never in a
+    /// document. `None`: files carry no mark, and every saved view from a
+    /// file waits in the Trust Banner.
+    pub view_key: Option<[u8; 32]>,
 }
 
 impl Default for SessionConfig {
@@ -79,6 +84,7 @@ impl Default for SessionConfig {
             kdf: KdfParams::BLUEPRINT,
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
             crash_guard: true,
+            view_key: None,
         }
     }
 }
@@ -256,6 +262,7 @@ fn empty_queries() -> DataQueries {
         sources: Vec::new(),
         pipelines: Vec::new(),
         change_log: Vec::new(),
+        view_mark: None,
     }
 }
 
@@ -924,6 +931,7 @@ impl<H: Host> Session<H> {
         let opened = open(&bytes, Expect::Document, Credentials::None, &limits)
             .map_err(|e| e.to_string())?;
         self.doc = OpenDoc::from_package(opened.package, path, None)?;
+        self.trust_marked_views();
         self.locked = None;
         self.stop_engine();
         Ok(self.document_response())
@@ -960,6 +968,7 @@ impl<H: Host> Session<H> {
             return Err("no protected file is waiting to be opened".into());
         };
         self.doc = OpenDoc::from_package(opened.package, locked.path, opened.master)?;
+        self.trust_marked_views();
         self.stop_engine();
         Ok(self.document_response())
     }
@@ -990,8 +999,41 @@ impl<H: Host> Session<H> {
         })
     }
 
+    /// The "saved here" mark over the document's saved SQL views, made with
+    /// this account's key: a BLAKE3 keyed hash (a MAC) of
+    /// [`DataQueries::view_mark_message`]. `None` without a key or views.
+    fn view_mark(&self) -> Option<blake3::Hash> {
+        let key = self.config.view_key.as_ref()?;
+        let message = self.doc.queries.view_mark_message()?;
+        Some(blake3::keyed_hash(key, &message))
+    }
+
+    /// On open: a file whose mark checks out with this account's key was
+    /// saved here with every view approved, so its views run without the
+    /// Trust Banner. Any other file's views wait for the user.
+    fn trust_marked_views(&mut self) {
+        let Some(mark) = self.doc.queries.view_mark.as_deref() else {
+            return;
+        };
+        let Ok(found) = blake3::Hash::from_hex(mark) else {
+            return;
+        };
+        // blake3::Hash compares in constant time.
+        if self.view_mark() == Some(found) {
+            self.doc.trust.approve_views();
+        }
+    }
+
     /// Puts theme, charts, queries, workbook and assets into the package.
     fn write_parts(&mut self) -> Result<()> {
+        // The file is marked as saved here only when every view in it is
+        // approved; otherwise it carries no mark.
+        let mark = if self.doc.trust.views_all_approved() {
+            self.view_mark().map(|h| h.to_hex().to_string())
+        } else {
+            None
+        };
+        self.doc.queries.view_mark = mark;
         let d = &mut self.doc;
         let theme = d.theme.to_json().map_err(|e| e.to_string())?;
         d.package
@@ -1484,6 +1526,7 @@ impl<H: Host> Session<H> {
                         SourceKind::Clipboard => "clipboard",
                         SourceKind::CalcTable { .. } => "calc",
                         SourceKind::Snapshot { .. } => "snapshot",
+                        SourceKind::SqlView { .. } => "sql_view",
                     },
                     file_name: s.external_path().map(|p| p.file_name().to_owned()),
                     readable: match s.kind {
@@ -1741,17 +1784,23 @@ impl<H: Host> Session<H> {
             for i in inputs {
                 match i {
                     PipelineInput::Source(s) => {
+                        let src = self.doc.queries.sources.iter().find(|x| x.id == s);
                         if !self.doc.trust.is_allowed(&s) {
-                            let name = self
-                                .doc
-                                .queries
-                                .sources
-                                .iter()
-                                .find(|x| x.id == s)
-                                .map_or_else(|| s.to_string(), |x| x.display_name.clone());
+                            let name =
+                                src.map_or_else(|| s.to_string(), |x| x.display_name.clone());
                             return Err(format!(
                                 "{name} is not trusted yet; approve it in the Trust Banner"
                             ));
+                        }
+                        // A saved SQL view needs every Data view it reads.
+                        if let Some(sql) = src.and_then(|x| x.view_sql()) {
+                            let names: std::collections::BTreeMap<String, Id> =
+                                docugrid_pipeline::sql::sql_names(&self.doc.queries)
+                                    .into_iter()
+                                    .collect();
+                            let read =
+                                docugrid_pipeline::sql::check_read(sql, &names).map_err(|e| e.0)?;
+                            todo.extend(read.tables.iter().filter_map(|t| names.get(t).cloned()));
                         }
                     }
                     PipelineInput::Pipeline(p) => todo.push(p),
@@ -1881,9 +1930,16 @@ impl<H: Host> Session<H> {
     fn refresh_all(&mut self) -> Result<Response> {
         let pending = self.doc.trust.pending();
         if !pending.is_empty() {
-            let names: Vec<String> = pending.iter().map(|f| f.file_name.clone()).collect();
+            let names: Vec<String> = pending
+                .iter()
+                .map(|f| {
+                    f.file_name
+                        .clone()
+                        .unwrap_or_else(|| f.display_name.clone())
+                })
+                .collect();
             return Err(format!(
-                "Refresh is blocked until you review the linked files in the Trust Banner: {}",
+                "Refresh is blocked until you review the linked files and saved SQL views in the Trust Banner: {}",
                 names.join(", ")
             ));
         }
@@ -1975,6 +2031,7 @@ fn linked_views(list: &[docugrid_pipeline::LinkedFile]) -> Vec<LinkedFileView> {
             source: f.source.to_string(),
             display_name: f.display_name.clone(),
             file_name: f.file_name.clone(),
+            sql: f.sql.clone(),
             approved: f.approved,
         })
         .collect()

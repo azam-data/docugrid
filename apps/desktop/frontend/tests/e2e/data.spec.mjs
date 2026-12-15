@@ -362,3 +362,40 @@ test('SQL makes and changes its own tables, logs and undoes changes', async ({ p
   await expect(page.locator('#modal-data')).toBeHidden();
   await expect(page.locator('#data-source-list')).toContainText('SQL table (saved in this file)');
 });
+
+test('SQL saves views that stay up to date', async ({ page, app }) => {
+  await app.workspace('data');
+  await pasteData(page, 'Sales', 'Branch,Amount\nDhaka,10\nDhaka,20\nSylhet,5\n');
+  await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
+  await page.click('#rtab-data-combine');
+  await page.locator('#rpane-data-combine .rb[data-label="SQL query"]').click();
+  const status = page.locator('#dd-sql-status');
+  const run = async (sql) => {
+    await page.fill('#dd-sql', sql);
+    await page.locator('#dd-sql').press('Control+Enter');
+  };
+
+  await test.step('save a view over a SQL table', async () => {
+    await run('create table orders as select * from sales');
+    await expect(status).toContainText('Made the SQL table orders');
+    await run('create view Totals as select Branch, sum(Amount) as total from orders group by Branch');
+    await expect(status).toContainText('Saved the SQL view Totals.');
+    await expect(page.locator('#dd-sql-tables .sql-view', { hasText: 'totals' })).toBeVisible();
+  });
+
+  await test.step('the view shows new rows at once', async () => {
+    await run("insert into orders values ('Sylhet', 15)");
+    await run("select total from totals where Branch = 'Sylhet'");
+    await expect(page.locator('#dd-sql-result tbody')).toContainText('20');
+  });
+
+  await test.step('a view has no rows of its own to change', async () => {
+    await run('delete from totals');
+    await expect(status).toHaveClass(/sql-error/);
+    await expect(status).toContainText('CREATE OR REPLACE VIEW');
+  });
+
+  await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
+  await expect(page.locator('#modal-data')).toBeHidden();
+  await expect(page.locator('#data-source-list')).toContainText('SQL view (saved in this file)');
+});

@@ -386,6 +386,7 @@ impl Engine {
                 return Err(err(format!("source {s} is not loaded")));
             }
         }
+        self.check_views(queries, &c.views)?;
         let params = c
             .params
             .iter()

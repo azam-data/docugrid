@@ -5,6 +5,7 @@ import { store, on, emit, setState, absorb } from './store.js';
 import { initEditor, setDocument, undo, redo, focusEditor, reloadDocument, editorCommands } from './editor.js';
 import { initCalc, calcUndo, calcRedo } from './calc.js';
 import { initData } from './data.js';
+import { trustBannerText } from './trust.js';
 import { initCharts } from './charts.js';
 import { initChartsPanel } from './chartspanel.js';
 import { initDocTables } from './doctables.js';
@@ -64,12 +65,9 @@ function renderState(s) {
 
   const pending = s.trust_pending.filter((f) => !f.approved);
   show($('trust-banner'), pending.length > 0);
-  $('trust-banner-text').textContent =
-    pending.length === 1
-      ? `This report reads 1 file from your computer (${pending[0].file_name}). Nothing is read until you allow it.`
-      : `This report reads ${pending.length} files from your computer. Nothing is read until you allow them.`;
+  $('trust-banner-text').textContent = trustBannerText(pending);
   $('btn-refresh-data').disabled = pending.length > 0;
-  $('btn-refresh-data').title = pending.length ? 'Allow the linked files first (Trust Banner)' : 'Refresh every table fed by a linked file';
+  $('btn-refresh-data').title = pending.length ? 'Allow the linked files and SQL views first (Trust Banner)' : 'Refresh every table fed by a linked file';
 
   const broken = s.broken.length;
   $('broken-count').textContent = broken ? `${broken} to fix before export` : '';
@@ -178,6 +176,7 @@ async function refreshAll() {
 
 // ---------------------------------------------------------------- trust
 
+
 function openTrust() {
   const s = store.state;
   if (!s) return;
@@ -187,7 +186,14 @@ function openTrust() {
       h(
         'div',
         { class: 'layer-check-row' },
-        h('div', null, h('strong', null, f.display_name), h('div', { class: 'mono muted' }, f.file_name)),
+        h(
+          'div',
+          { class: 'trust-item' },
+          h('strong', null, f.display_name),
+          f.sql == null
+            ? h('div', { class: 'mono muted' }, f.file_name)
+            : h('div', null, h('div', { class: 'muted' }, 'Saved SQL view. It runs this query:'), h('pre', { class: 'trust-sql mono' }, f.sql)),
+        ),
         f.approved
           ? h('span', { class: 'muted' }, 'Allowed')
           : h(
@@ -213,7 +219,7 @@ async function approveAll() {
   absorb(await call('trust_approve_all'));
   closeModal('modal-trust');
   emit('data-changed');
-  toast('Linked files allowed for this session.');
+  toast('Allowed for this session.');
 }
 
 // ---------------------------------------------------------------- protection

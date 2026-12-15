@@ -25,6 +25,11 @@ dgd-dataworker = { path = "../../crates/dgd-dataworker" }
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
 open = "5.3"
+getrandom.workspace = true
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+] }
 
 [lints]
 workspace = true

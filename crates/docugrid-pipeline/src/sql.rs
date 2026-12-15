@@ -37,7 +37,8 @@ use crate::names::Id;
 mod change;
 
 pub use change::{
-    ChangeKind, Checked, CheckedChange, MAX_TABLE_COLUMNS, MAX_TABLE_NAME_CHARS, owned_tables,
+    ChangeKind, Checked, CheckedChange, MAX_TABLE_COLUMNS, MAX_TABLE_NAME_CHARS, Owned, owned,
+    owned_tables,
 };
 
 /// Most bytes of SQL in one run.
@@ -104,7 +105,10 @@ pub fn allowed_table_function(name: &str) -> bool {
 #[must_use]
 pub fn reserved_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    RESERVED_PREFIXES.iter().any(|p| lower.starts_with(p)) || RESERVED_NAMES.contains(&&*lower)
+    RESERVED_PREFIXES.iter().any(|p| lower.starts_with(p))
+        || RESERVED_NAMES.contains(&&*lower)
+        // `q0`, `q1`, ... are the CTE names compiled pipelines use.
+        || (lower.len() > 1 && lower.starts_with('q') && lower[1..].bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Why a statement was refused, in words for Human.
@@ -207,19 +211,19 @@ fn sql_base_name(shown: &str, id: &Id) -> String {
 /// (lower case) to anything; only its keys are used. Statements that change
 /// data are refused here; [`check_sql`] accepts those too.
 pub fn check_read<V>(sql: &str, views: &BTreeMap<String, V>) -> Result<CheckedRead, SqlError> {
-    match check_sql(sql, views, &BTreeMap::new())? {
+    match check_sql(sql, views, &Owned::default())? {
         Checked::Read(r) => Ok(r),
         Checked::Change(_) => refuse("This statement changes data; only reads can run here."),
     }
 }
 
 /// Checks one statement: a read, or a change to a SQL table. `views` maps
-/// each Data view name (lower case) to anything; `owned` maps the names of
-/// SQL tables (see [`owned_tables`]) to their source.
+/// each Data view name (lower case) to anything; `owned` names the SQL
+/// tables and saved SQL views (see [`owned`]) that SQL may change.
 pub fn check_sql<V>(
     sql: &str,
     views: &BTreeMap<String, V>,
-    owned: &BTreeMap<String, Id>,
+    owned: &Owned,
 ) -> Result<Checked, SqlError> {
     if sql.len() > MAX_SQL_BYTES {
         return refuse("This SQL is longer than 64 KB.");
@@ -337,7 +341,7 @@ fn statement_refusal(st: &Statement) -> String {
         .unwrap_or("This")
         .to_ascii_uppercase();
     format!(
-        "{word} isn't allowed in the Data panel. You can read with SELECT, WITH, VALUES, DESCRIBE and SUMMARIZE, and change SQL tables with CREATE TABLE, INSERT, UPDATE, DELETE, ALTER TABLE and DROP TABLE."
+        "{word} isn't allowed in the Data panel. You can read with SELECT, WITH, VALUES, DESCRIBE and SUMMARIZE, change SQL tables with CREATE TABLE, INSERT, UPDATE, DELETE, ALTER TABLE and DROP TABLE, and save views with CREATE VIEW and DROP VIEW."
     )
 }
 
@@ -702,21 +706,33 @@ mod tests {
         );
     }
 
-    fn owned() -> BTreeMap<String, Id> {
-        [("loans".to_owned(), Id::new("src2").expect("id"))]
-            .into_iter()
+    fn owned() -> Owned {
+        Owned {
+            tables: [("loans".to_owned(), Id::new("src2").expect("id"))]
+                .into_iter()
+                .collect(),
+            views: [("big".to_owned(), Id::new("src3").expect("id"))]
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    fn cviews() -> BTreeMap<String, ()> {
+        ["sales", "loans", "big"]
+            .iter()
+            .map(|s| ((*s).to_owned(), ()))
             .collect()
     }
 
     fn change(sql: &str) -> CheckedChange {
-        match check_sql(sql, &views(), &owned()) {
+        match check_sql(sql, &cviews(), &owned()) {
             Ok(Checked::Change(c)) => c,
             other => panic!("{sql}: {other:?}"),
         }
     }
 
     fn no_change(sql: &str) -> String {
-        match check_sql(sql, &views(), &owned()) {
+        match check_sql(sql, &cviews(), &owned()) {
             Err(e) => e.0,
             Ok(c) => panic!("{sql} passed: {c:?}"),
         }
@@ -775,6 +791,74 @@ mod tests {
     }
 
     #[test]
+    fn saved_views_are_created_replaced_and_dropped() {
+        let c = change(
+            "CREATE VIEW Top_Sales AS SELECT branch, sum(amount) AS total FROM sales GROUP BY branch",
+        );
+        assert_eq!(c.kind, ChangeKind::CreateView);
+        assert!(c.kind.is_view());
+        assert_eq!(
+            (c.target.as_str(), c.shown.as_str()),
+            ("top_sales", "Top_Sales")
+        );
+        assert_eq!(c.reads.iter().collect::<Vec<_>>(), ["sales"]);
+        assert_eq!(
+            c.probes,
+            ["SELECT branch, sum(amount) AS total FROM sales GROUP BY branch"]
+        );
+        let c = change("create or replace view big as select * from loans where amount > 10");
+        assert_eq!(c.kind, ChangeKind::ReplaceView);
+        assert_eq!(c.target, "big");
+        let c = change("CREATE OR REPLACE VIEW fresh AS SELECT 1 AS x");
+        assert_eq!(c.kind, ChangeKind::CreateView);
+        let c = change("DROP VIEW Big");
+        assert_eq!((c.kind, c.target.as_str()), (ChangeKind::DropView, "big"));
+        assert!(c.probes.is_empty());
+    }
+
+    #[test]
+    fn view_statements_outside_the_rules_are_refused() {
+        for (sql, hint) in [
+            ("CREATE VIEW big AS SELECT 1", "already"),
+            (
+                "CREATE OR REPLACE VIEW sales AS SELECT 1",
+                "isn't a saved SQL view",
+            ),
+            ("CREATE OR REPLACE VIEW loans AS SELECT 1", "SQL table"),
+            ("CREATE TEMP VIEW v AS SELECT 1", "can't check"),
+            ("CREATE VIEW v (a) AS SELECT 1", "can't check"),
+            ("CREATE MATERIALIZED VIEW v AS SELECT 1", "can't check"),
+            ("CREATE VIEW IF NOT EXISTS v AS SELECT 1", "can't check"),
+            ("CREATE VIEW q1 AS SELECT 1", "keeps for itself"),
+            ("CREATE VIEW v AS SELECT * FROM read_csv('x.csv')", ""),
+            ("CREATE VIEW v AS SELECT * FROM nowhere", ""),
+            ("DROP VIEW sales", "Sources list"),
+            ("DROP VIEW loans", "DROP TABLE"),
+            ("DROP VIEW nothing", "no saved SQL view"),
+            ("DROP VIEW IF EXISTS big", ""),
+            ("DROP VIEW big, loans", ""),
+            ("DROP TABLE big", ""),
+            ("INSERT INTO big VALUES (1)", "CREATE OR REPLACE VIEW"),
+            ("DELETE FROM big", "CREATE OR REPLACE VIEW"),
+            (
+                "CREATE OR REPLACE TABLE big AS SELECT 1",
+                "CREATE OR REPLACE VIEW",
+            ),
+        ] {
+            let e = no_change(sql);
+            assert!(e.contains(hint), "{sql}: {e}");
+        }
+    }
+
+    #[test]
+    fn compiled_cte_names_are_reserved() {
+        assert!(reserved_name("q0"));
+        assert!(reserved_name("q12"));
+        assert!(!reserved_name("q"));
+        assert!(!reserved_name("qa"));
+    }
+
+    #[test]
     fn changes_elsewhere_are_refused() {
         assert!(no_change("update sales set a = 1").contains("isn't a SQL table"));
         assert!(no_change("delete from sales").contains("CREATE TABLE sales_copy"));
@@ -796,7 +880,7 @@ mod tests {
             "create table x (a map(int, int))",
             "create table x as select * from read_csv('c:/x.csv')",
             "create table x as select current_setting('home_directory')",
-            "create view v as select * from loans",
+            "create view v as select * from read_csv('c:/x.csv')",
             "insert into loans values (1) returning *",
             "insert or replace into loans values (1)",
             "insert into loans values (1) on conflict do nothing",

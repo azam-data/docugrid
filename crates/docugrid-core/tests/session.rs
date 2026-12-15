@@ -47,6 +47,10 @@ fn worker_exe() -> Option<PathBuf> {
 }
 
 fn session() -> Session<FakeHost> {
+    session_with_key([7; 32])
+}
+
+fn session_with_key(key: [u8; 32]) -> Session<FakeHost> {
     let config = SessionConfig {
         worker_exe: worker_exe(),
         preview_timeout: Duration::from_secs(120),
@@ -58,6 +62,7 @@ fn session() -> Session<FakeHost> {
         },
         app_version: "test".into(),
         crash_guard: false,
+        view_key: Some(key),
     };
     Session::new(FakeHost::default(), config).unwrap()
 }
@@ -1366,4 +1371,114 @@ fn sql_tables_are_changed_logged_undone_and_saved_in_the_file() {
             .any(|t| t["owned"] == true),
         "{tables}"
     );
+}
+
+#[test]
+fn saved_sql_views_run_live_and_other_files_ask_first() {
+    if worker_exe().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = session();
+    call(
+        &mut s,
+        &json!({"cmd":"data_paste","name":"Branch loans","text":"Branch\tLoans\nDhaka\t120\nSylhet\t80\nKhulna\t40\n"}),
+    );
+    let sql = |s: &mut _, text: &str| call(s, &json!({"cmd":"data_sql_run","sql":text}));
+    let r = sql(
+        &mut s,
+        "create view Big as select Branch, Loans from branch_loans where Loans > 50",
+    );
+    assert_eq!(r["message"], "Saved the SQL view Big.", "{r}");
+    let src = r["data"]["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["kind"] == "sql_view")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (src["display_name"].clone(), src["readable"].clone()),
+        (json!("Big"), json!(true))
+    );
+    let r = sql(&mut s, "create view busy as select count(*) as n from big");
+    assert_eq!(kind(&r), "sql_changed", "{r}");
+    assert_eq!(sql(&mut s, "select * from busy")["rows"], json!([["2"]]));
+
+    // Live: a new row shows in the view at once.
+    let r = sql(&mut s, "create table more as select * from branch_loans");
+    assert_eq!(kind(&r), "sql_changed", "{r}");
+    let r = sql(
+        &mut s,
+        "create or replace view big as select Branch, Loans from more where Loans > 50",
+    );
+    assert_eq!(r["message"], "Changed the SQL view big.", "{r}");
+    sql(&mut s, "insert into more values ('Rajshahi', 90)");
+    assert_eq!(sql(&mut s, "select * from busy")["rows"], json!([["3"]]));
+
+    // A view others read can't go, nor can the table it reads.
+    for text in ["drop view big", "drop table more"] {
+        let r = sql(&mut s, text);
+        assert!(
+            r["message"]
+                .as_str()
+                .unwrap()
+                .contains("read by the saved SQL view"),
+            "{text}: {r}"
+        );
+    }
+    let tables = call(&mut s, &json!({"cmd":"data_sql_tables"}));
+    let big = tables["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "big")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (big["view"].clone(), big["owned"].clone()),
+        (json!(true), json!(false))
+    );
+
+    // Undo puts the old query back.
+    let r = sql(&mut s, "create or replace view busy as select 0 as n");
+    assert_eq!(kind(&r), "sql_changed", "{r}");
+    call(&mut s, &json!({"cmd":"data_sql_undo"}));
+    assert_eq!(sql(&mut s, "select * from busy")["rows"], json!([["3"]]));
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("views.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+
+    // Saved here: the views run at once.
+    let mut t = session();
+    t.host_mut().open.push_back(file.clone());
+    let opened = call(&mut t, &json!({"cmd":"open_document"}));
+    assert_eq!(opened["state"]["trust_pending"], json!([]), "{opened}");
+    assert_eq!(sql(&mut t, "select * from busy")["rows"], json!([["3"]]));
+
+    // Another account's key: every view waits, with its SQL shown.
+    let mut u = session_with_key([9; 32]);
+    u.host_mut().open.push_back(file);
+    let opened = call(&mut u, &json!({"cmd":"open_document"}));
+    let pending = opened["state"]["trust_pending"].as_array().unwrap().clone();
+    assert_eq!(pending.len(), 2, "{opened}");
+    assert!(pending.iter().all(|p| p["file_name"].is_null()));
+    assert!(
+        pending
+            .iter()
+            .any(|p| p["sql"] == "SELECT count(*) AS n FROM big"),
+        "{opened}"
+    );
+    let r = sql(&mut u, "select * from busy");
+    assert!(
+        r["message"].as_str().unwrap().contains("not trusted"),
+        "{r}"
+    );
+    let refresh = call(&mut u, &json!({"cmd":"refresh_all"}));
+    assert_eq!(kind(&refresh), "error");
+    let ok = call(&mut u, &json!({"cmd":"trust_approve_all"}));
+    assert_eq!(ok["trust_pending"], json!([]), "{ok}");
+    assert_eq!(sql(&mut u, "select * from busy")["rows"], json!([["3"]]));
 }

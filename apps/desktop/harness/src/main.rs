@@ -88,6 +88,8 @@ fn config() -> SessionConfig {
         },
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
         crash_guard: false,
+        // A fixed key, so files the tests save carry a "saved here" mark.
+        view_key: Some([7; 32]),
     }
 }
 

@@ -1424,12 +1424,14 @@ version = "0.0.1"
 dependencies = [
  "dgd-dataworker",
  "docugrid-core",
+ "getrandom 0.4.4",
  "open",
  "rfd",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
