@@ -136,8 +136,13 @@
           </div>
           <div class="panes-row">
             <aside id="doc-outline" class="side-panel outline-panel" aria-label="Outline">
-              <div class="panel-header"><span>Outline &amp; Master Pages</span></div>
-              <div id="section-list"></div>
+              <div class="panel-header">
+                <span>Outline</span>
+                <span id="outline-count" class="muted outline-count"></span>
+                <button id="btn-outline-fold" class="btn-subtle ol-head-btn" type="button" title="Fold every heading">Fold all</button>
+                <button id="btn-outline-unfold" class="btn-subtle ol-head-btn" type="button" title="Show every block">Show all</button>
+              </div>
+              <div id="section-list" role="tree" aria-label="Sections and blocks"></div>
               <div class="panel-section">
                 <span class="panel-label">This section</span>
                 <label class="field-label" for="section-title">Section name</label>
@@ -432,10 +437,7 @@
     <div id="popover-table-list"></div>
   </div>
 
-  <div id="popover-color" class="floating-popover hidden">
-    <div class="panel-label">Theme colours</div>
-    <div id="swatch-grid" class="swatch-grid"></div>
-  </div>
+  <div id="popover-color" class="floating-popover hidden" role="dialog" aria-label="Colour"></div>
 
   <div id="popover-value" class="floating-popover popover-wide hidden" role="dialog" aria-label="Insert a live value">
     <div class="panel-label">Live value from Calc</div>

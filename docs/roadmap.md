@@ -8,15 +8,14 @@ Last updated: 2026-12-15.
 
 ## Order
 
-1. **Phase 4b, the rest** (4 parts; 4b-4c in review)
-   - **4b-4c:** Charts panel (list, preview, inspector; New chart, New pivot
-     chart, Duplicate, Rename, Delete, Insert into document, Go to) and
-     New table from the document on a "Document tables" Calc sheet.
-   - **4b-5:** document outline (blocks in order, collapsible, move up and
-     down), 1 to 4 page columns per section, and the bigger colour picker:
-     base colours with tint and shade rows, greys, theme colours, recent
-     colours (kept in the file or app settings, not browser storage) and the
-     existing `#RRGGBB` box.
+1. **Phase 4b, the rest** (4 parts; 4b-5a in review)
+   - **4b-5a:** block outline (blocks in order, collapsible, move up and
+     down, drag, duplicate, delete) and the bigger colour picker (60 theme
+     shades, standard colours, recent colours kept for the session, any
+     `#RRGGBB` code).
+   - **4b-5b:** 1 to 4 page columns per section (gap and dividing line,
+     blocks that span all columns, column break), in the PDF and `.docx`
+     export, with reading order kept for PDF/UA.
    - **4b-6:** SQL engine on Data panel tables, with the data worker
      lockdown (network and file access) moved here from Phase 6.
    - **4b-7:** SQL editor.

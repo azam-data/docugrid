@@ -8,10 +8,12 @@ import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode } from 'p
 import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
 import { docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
+import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
 import { call, callInOrder } from './ipc.js';
 import { h, $, fill, show, svgUrl, base64Url, toast, placeNear, hideOnOutsideClick } from './dom.js';
-import { store, emit, on, absorb, setState, PALETTE } from './store.js';
+import { store, emit, on, absorb, setState } from './store.js';
+import { colorPanel } from './colorpicker.js';
 
 let view = null;
 let synced = []; // snapshot of what Rust holds
@@ -597,6 +599,12 @@ export const editorCommands = {
     view.focus();
     return true;
   },
+  /** Moves the block at the cursor (a heading with its content) up or down. */
+  moveBlock: (dir) => {
+    const id = blockIdAt(view.state) || currentBlock(view.state)?.node.attrs.id;
+    if (id) blockMoves.step(id, dir);
+    view.focus();
+  },
   /** The block the cursor is in (where Back to document returns to). */
   currentBlockId: () => blockIdAt(view.state),
 };
@@ -663,6 +671,17 @@ function plugins() {
       },
       'Mod-k': () => {
         editLink();
+        return true;
+      },
+      // Move the block (a heading with its content) up or down.
+      'Alt-Shift-ArrowUp': () => {
+        const id = blockIdAt(view.state) || currentBlock(view.state)?.node.attrs.id;
+        if (id) blockMoves.step(id, -1);
+        return true;
+      },
+      'Alt-Shift-ArrowDown': () => {
+        const id = blockIdAt(view.state) || currentBlock(view.state)?.node.attrs.id;
+        if (id) blockMoves.step(id, 1);
         return true;
       },
       'Mod-Enter': () => {
@@ -794,21 +813,34 @@ function updateEmptyLine(v) {
 
 // ---------------------------------------------------------------- popovers
 
+/** Colours of `kind` marks already in the report, most used first. */
+function usedColors(kind) {
+  const counts = new Map();
+  view.state.doc.descendants((n) => {
+    for (const m of n.marks || []) {
+      if (m.type.name === kind && m.attrs.value) counts.set(m.attrs.value.toUpperCase(), (counts.get(m.attrs.value.toUpperCase()) || 0) + 1);
+    }
+  });
+  return [...counts.entries()].sort((x, y) => y[1] - x[1]).map(([c]) => c);
+}
+
 function showColorPopover(anchor, kind) {
   const pop = $('popover-color');
+  const { from } = view.state.selection;
+  const mark = view.state.doc.resolve(from).marks().find((m) => m.type.name === kind);
   fill(
-    $('swatch-grid'),
-    PALETTE.map((c) => {
-      const b = h('button', { class: 'swatch', type: 'button', title: c, 'aria-label': c, onclick: () => pick(c) });
-      b.style.backgroundColor = c;
-      return b;
+    pop,
+    h('div', { class: 'panel-label' }, kind === 'highlight' ? 'Highlight colour' : 'Text colour'),
+    colorPanel({
+      current: mark ? mark.attrs.value : '',
+      used: usedColors(kind),
+      noneLabel: kind === 'highlight' ? 'No highlight' : 'Automatic',
+      pick: (c) => {
+        show(pop, false);
+        applyMark(kind, c && COLOR_RE.test(c) ? { value: c } : null);
+      },
     }),
-    h('button', { class: 'swatch swatch-none', type: 'button', title: 'None', onclick: () => pick(null) }, '✕'),
   );
-  function pick(c) {
-    show(pop, false);
-    applyMark(kind, c && COLOR_RE.test(c) ? { value: c } : null);
-  }
   placeNear(pop, anchor.getBoundingClientRect());
   hideOnOutsideClick(pop);
 }
@@ -996,35 +1028,208 @@ function openMath(rect, { inline, latex, pos }) {
   hideOnOutsideClick(pop);
 }
 
+// ---------------------------------------------------------------- moving blocks
+
+/** Heading level of each block (0 if not a heading), per section. */
+function sectionLevels(doc) {
+  const out = [];
+  doc.forEach((sec) => {
+    const levels = [];
+    sec.forEach((b) => levels.push(b.type === schema.nodes.heading ? b.attrs.level : 0));
+    out.push(levels);
+  });
+  return out;
+}
+
+/** Section index and block index of a block, or null. */
+function locateBlock(doc, id) {
+  let found = null;
+  doc.forEach((sec, _o, si) => {
+    if (found) return;
+    sec.forEach((b, _bo, i) => {
+      if (!found && b.attrs.id === id) found = { si, i };
+    });
+  });
+  return found;
+}
+
+/** Position of block `k` of section `si` (k may be the section's length). */
+function blockPos(doc, si, k) {
+  let pos = 0;
+  for (let s = 0; s < si; s += 1) pos += doc.child(s).nodeSize;
+  const sec = doc.child(si);
+  pos += 1;
+  for (let b = 0; b < k; b += 1) pos += sec.child(b).nodeSize;
+  return pos;
+}
+
+function selectAt(tr, pos) {
+  const node = tr.doc.nodeAt(pos);
+  if (node && node.isTextblock) tr.setSelection(TextSelection.create(tr.doc, pos + 1 + 0));
+  else if (node) tr.setSelection(NodeSelection.create(tr.doc, pos));
+  return tr;
+}
+
+/** Moves blocks [start, end) of a section to `index` of another (index counted without them). */
+function moveRun(from, to, label) {
+  const { doc } = view.state;
+  const a = blockPos(doc, from.section, from.start);
+  const b = blockPos(doc, from.section, from.end);
+  const content = doc.slice(a, b).content;
+  const tr = view.state.tr.delete(a, b);
+  const at = blockPos(tr.doc, to.section, to.index);
+  tr.insert(at, content);
+  selectAt(tr, at);
+  tr.setMeta('label', label);
+  view.dispatch(tr.scrollIntoView());
+  const dom = view.nodeDOM(at);
+  if (dom && dom.scrollIntoView) dom.scrollIntoView({ block: 'nearest' });
+}
+
+const moveLabel = (doc, from) => {
+  const node = doc.child(from.section).child(from.start);
+  return node.type === schema.nodes.heading && from.end - from.start > 1 ? 'Move heading and its content' : 'Move block';
+};
+
+export const blockMoves = {
+  /** One step up (-1) or down (+1); a heading takes its content along. */
+  step(id, dir) {
+    const { doc } = view.state;
+    const at = locateBlock(doc, id);
+    if (!at) return false;
+    const plan = planMove(sectionLevels(doc), at.si, at.i, dir);
+    if (plan.error) {
+      toast(plan.error);
+      return false;
+    }
+    moveRun(plan.from, plan.to, moveLabel(doc, plan.from));
+    return true;
+  },
+  /** Moves a block (with its heading run) before `beforeId`, or to the start of `sectionId`. */
+  moveTo(id, { beforeId = null, sectionId = null } = {}) {
+    const { doc } = view.state;
+    const at = locateBlock(doc, id);
+    if (!at) return false;
+    const levels = sectionLevels(doc);
+    const from = { section: at.si, start: at.i, end: runEnd(levels[at.si], at.i) };
+    let to;
+    if (beforeId) {
+      const t = locateBlock(doc, beforeId);
+      if (!t) return false;
+      if (t.si === at.si && t.i >= from.start && t.i < from.end) return false;
+      const index = t.si === at.si && t.i > from.start ? t.i - (from.end - from.start) : t.i;
+      to = { section: t.si, index };
+    } else {
+      let si = -1;
+      doc.forEach((sec, _o, k) => {
+        if (sec.attrs.id === sectionId) si = k;
+      });
+      if (si < 0) return false;
+      to = { section: si, index: 0 };
+    }
+    if (to.section !== from.section && from.start === 0 && from.end === levels[from.section].length) {
+      toast('A section keeps at least one block. Move the section, or add a block to it first.');
+      return false;
+    }
+    if (to.section === from.section && to.index === from.start) return false;
+    moveRun(from, to, moveLabel(doc, from));
+    return true;
+  },
+  duplicate(id) {
+    const { doc } = view.state;
+    const at = locateBlock(doc, id);
+    if (!at) return false;
+    const pos = blockPos(doc, at.si, at.i);
+    const node = doc.nodeAt(pos);
+    // The copy gets a new ID from the ID plugin.
+    const tr = view.state.tr.insert(pos + node.nodeSize, node.copy(node.content));
+    selectAt(tr, pos + node.nodeSize);
+    tr.setMeta('label', 'Duplicate block');
+    view.dispatch(tr.scrollIntoView());
+    return true;
+  },
+  remove(id) {
+    const { doc } = view.state;
+    const at = locateBlock(doc, id);
+    if (!at) return false;
+    const pos = blockPos(doc, at.si, at.i);
+    const node = doc.nodeAt(pos);
+    const tr = view.state.tr;
+    // A section keeps at least one block: its last one becomes an empty line.
+    if (doc.child(at.si).childCount === 1) tr.replaceWith(pos, pos + node.nodeSize, schema.nodes.paragraph.create());
+    else tr.delete(pos, pos + node.nodeSize);
+    tr.setMeta('label', 'Delete block');
+    view.dispatch(tr);
+    return true;
+  },
+  /** Puts the cursor in (or selects) a block and scrolls to it. */
+  select(id) {
+    const { doc } = view.state;
+    const at = locateBlock(doc, id);
+    if (!at) return false;
+    const pos = blockPos(doc, at.si, at.i);
+    view.dispatch(selectAt(view.state.tr, pos).scrollIntoView());
+    const dom = view.nodeDOM(pos);
+    if (dom && dom.scrollIntoView) dom.scrollIntoView({ block: 'center' });
+    view.focus();
+    return true;
+  },
+};
+
+/** The document as the outline shows it. */
+export function outlineData() {
+  if (!view) return [];
+  const masters = (store.state && store.state.master_pages) || [];
+  const out = [];
+  view.state.doc.forEach((sec, _o, index) => {
+    const master = masters.find(([k]) => k === sec.attrs.master_page);
+    const blocks = [];
+    sec.forEach((b) => blocks.push({ id: b.attrs.id, ...describeBlock(b) }));
+    out.push({ id: sec.attrs.id, title: sec.attrs.title || `Section ${index + 1}`, master: master ? master[1] : sec.attrs.master_page, blocks });
+  });
+  return out;
+}
+
+const captionOf = (a) => captionText(a.caption).trim();
+
+function describeBlock(b) {
+  const a = b.attrs;
+  switch (b.type.name) {
+    case 'heading':
+      return { kind: 'heading', level: a.level, label: shortText(b.textContent) || '(empty heading)' };
+    case 'paragraph':
+      return { kind: 'paragraph', level: 0, label: shortText(b.textContent) || '(empty line)' };
+    case 'list':
+      return { kind: 'list', level: 0, label: `List: ${shortText(b.textContent, 34) || 'empty'}` };
+    case 'table_ref':
+      return { kind: 'table', level: 0, label: `Table: ${a.table}` };
+    case 'chart_ref':
+      return { kind: 'chart', level: 0, label: `Chart: ${shortText(captionOf(a), 33) || chartName(a.chart)}` };
+    case 'equation':
+      return { kind: 'equation', level: 0, label: `Equation: ${shortText(a.latex, 30)}` };
+    case 'image':
+      return { kind: 'image', level: 0, label: `Image: ${shortText(a.alt, 33) || 'no alt text'}` };
+    case 'page_break':
+      return { kind: 'break', level: 0, label: 'Page break' };
+    default:
+      return { kind: 'other', level: 0, label: b.type.name };
+  }
+}
+
+function chartName(id) {
+  const c = store.chartNames && store.chartNames.get(id);
+  return c || id;
+}
+
 // ---------------------------------------------------------------- outline & sections
 
 function renderOutline() {
   if (!view) return;
-  const list = $('section-list');
   const masters = (store.state && store.state.master_pages) || [];
-  const items = [];
-  view.state.doc.forEach((sec, offset, index) => {
-    const label = masters.find(([k]) => k === sec.attrs.master_page);
-    items.push(
-      h(
-        'button',
-        {
-          class: 'section-card',
-          type: 'button',
-          dataset: { section: sec.attrs.id || '' },
-          onclick: () => {
-            view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(offset + 2))).scrollIntoView());
-            view.focus();
-          },
-        },
-        h('div', { class: 'section-card-title' }, sec.attrs.title || `Section ${index + 1}`),
-        h('div', { class: 'section-card-meta' }, label ? label[1] : sec.attrs.master_page),
-      ),
-    );
-  });
-  fill(list, items);
   const select = $('select-master-page');
   fill(select, masters.map(([k, l]) => h('option', { value: k }, l)));
+  // The tree itself is drawn by outline.js (debounced, only while shown).
+  emit('outline-changed');
   renderOutlineActive();
 }
 
@@ -1038,9 +1243,7 @@ function currentSection() {
 function renderOutlineActive() {
   const sec = currentSection();
   if (!sec) return;
-  for (const card of document.querySelectorAll('#section-list .section-card')) {
-    card.classList.toggle('active', card.dataset.section === sec.node.attrs.id);
-  }
+  emit('outline-active', { section: sec.node.attrs.id, block: blockIdAt(view.state) || currentBlock(view.state)?.node.attrs.id || null });
   $('select-master-page').value = sec.node.attrs.master_page;
   $('section-title').value = sec.node.attrs.title || '';
 }

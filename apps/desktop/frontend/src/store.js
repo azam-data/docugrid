@@ -42,8 +42,3 @@ function stripKind(resp) {
   const { kind, ...rest } = resp;
   return rest;
 }
-
-export const PALETTE = [
-  '#111827', '#4B5563', '#1D4ED8', '#0E7490', '#047857', '#B45309', '#B91C1C', '#7C3AED',
-  '#FFFFFF', '#FEF3C7', '#DCFCE7', '#DBEAFE', '#FCE7F3', '#E5E7EB', '#FDE68A', '#BFDBFE',
-];

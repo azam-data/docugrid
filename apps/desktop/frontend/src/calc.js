@@ -5,7 +5,8 @@
 // undo step. The grid keeps only what is on screen.
 import { call, callInOrder } from './ipc.js';
 import { $, h, fill, show, toast, columnLetter, placeNear } from './dom.js';
-import { store, on, emit, absorb, PALETTE } from './store.js';
+import { store, on, emit, absorb } from './store.js';
+import { colorPanel } from './colorpicker.js';
 import { promptText, setDocument } from './editor.js';
 import { attachFormulaHelp, hideFormulaHelp } from './fxhelp.js';
 import { BY_GROUP, FUNCTIONS, MAIN_GROUPS, MORE_GROUPS, syntaxText } from './functions.js';
@@ -866,10 +867,7 @@ async function deleteSheet(sheet = calc.sheet) {
   dialog(`Delete ${sheet}`, intro, [], 'Delete sheet', async () => Boolean(await change('calc_delete_sheet', { sheet })), true);
 }
 
-/**
- * Colour picker: the theme swatches and "None" apply at once; any other
- * colour comes from the system colour chooser. `apply(colour or null)`.
- */
+/** Colour picker (theme, standard, recent and any other colour). `apply(colour or null)`. */
 function colorDialog(title, current, noneLabel, apply) {
   const modal = $('modal-calc');
   const close = () => {
@@ -877,41 +875,27 @@ function colorDialog(title, current, noneLabel, apply) {
     modal.onkeydown = null;
     $('calc-grid-container').focus({ preventScroll: true });
   };
-  const pick = (c) => {
-    close();
-    apply(c && HEX.test(c) ? c.toUpperCase() : null);
-  };
-  const swatches = PALETTE.map((c) => {
-    const b = h('button', { class: 'swatch', type: 'button', title: c, 'aria-label': `Colour ${c}`, onclick: () => pick(c) });
-    b.style.backgroundColor = c;
-    if (current && c.toUpperCase() === current.toUpperCase()) b.classList.add('active');
-    return b;
+  const used = (store.overview?.sheets || []).map((s) => s.color).filter(Boolean);
+  const panel = colorPanel({
+    current,
+    used,
+    noneLabel,
+    pick: (c) => {
+      close();
+      apply(c && HEX.test(c) ? c.toUpperCase() : null);
+    },
   });
-  const custom = h('input', { id: 'cd-custom-colour', type: 'color', 'aria-label': 'Another colour' });
-  custom.value = current && HEX.test(current) ? current.toLowerCase() : '#fef3c7';
   fill(
     $('modal-calc-card'),
     h('div', { class: 'modal-header' }, h('strong', { id: 'modal-calc-title' }, title)),
-    h(
-      'div',
-      { class: 'modal-body' },
-      h('div', { class: 'panel-label' }, 'Theme colours'),
-      h('div', { class: 'swatch-grid', id: 'calc-swatches' }, swatches),
-      h('label', { class: 'field color-row' }, h('span', { class: 'panel-label' }, 'Another colour'), custom),
-    ),
-    h(
-      'div',
-      { class: 'modal-footer' },
-      h('button', { class: 'btn-subtle', type: 'button', onclick: close }, 'Cancel'),
-      h('button', { class: 'btn-subtle', type: 'button', onclick: () => pick(null) }, noneLabel),
-      h('button', { class: 'btn-primary', type: 'button', onclick: () => pick(custom.value) }, 'Use this colour'),
-    ),
+    h('div', { class: 'modal-body' }, panel),
+    h('div', { class: 'modal-footer' }, h('button', { class: 'btn-subtle', type: 'button', onclick: close }, 'Cancel')),
   );
   modal.onkeydown = (e) => {
     if (e.key === 'Escape') close();
   };
   show(modal, true);
-  swatches[0].focus();
+  (panel.querySelector('.swatch.active') || panel.querySelector('.swatch')).focus();
 }
 
 function sheetColor(sheet = calc.sheet) {

@@ -70,8 +70,8 @@
   function $(id) {
     return document.getElementById(id);
   }
-  function show(el, visible = true) {
-    el.classList.toggle("hidden", !visible);
+  function show(el, visible2 = true) {
+    el.classList.toggle("hidden", !visible2);
   }
   function svgUrl(svg) {
     return URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
@@ -168,24 +168,6 @@
     const { kind, ...rest } = resp;
     return rest;
   }
-  var PALETTE = [
-    "#111827",
-    "#4B5563",
-    "#1D4ED8",
-    "#0E7490",
-    "#047857",
-    "#B45309",
-    "#B91C1C",
-    "#7C3AED",
-    "#FFFFFF",
-    "#FEF3C7",
-    "#DCFCE7",
-    "#DBEAFE",
-    "#FCE7F3",
-    "#E5E7EB",
-    "#FDE68A",
-    "#BFDBFE"
-  ];
 
   // node_modules/orderedmap/dist/index.js
   function OrderedMap(content) {
@@ -9510,7 +9492,7 @@
   function selectClickedNode(view2, inside) {
     if (inside == -1)
       return false;
-    let sel = view2.state.selection, selectedNode, selectAt;
+    let sel = view2.state.selection, selectedNode, selectAt2;
     if (sel instanceof NodeSelection)
       selectedNode = sel.node;
     let $pos = view2.state.doc.resolve(inside);
@@ -9518,14 +9500,14 @@
       let node = i2 > $pos.depth ? $pos.nodeAfter : $pos.node(i2);
       if (NodeSelection.isSelectable(node)) {
         if (selectedNode && sel.$from.depth > 0 && i2 >= sel.$from.depth && $pos.before(sel.$from.depth + 1) == sel.$from.pos)
-          selectAt = $pos.before(sel.$from.depth);
+          selectAt2 = $pos.before(sel.$from.depth);
         else
-          selectAt = $pos.before(i2);
+          selectAt2 = $pos.before(i2);
         break;
       }
     }
-    if (selectAt != null) {
-      updateSelection(view2, NodeSelection.create(view2.state.doc, selectAt));
+    if (selectAt2 != null) {
+      updateSelection(view2, NodeSelection.create(view2.state.doc, selectAt2));
       return true;
     } else {
       return false;
@@ -13251,6 +13233,55 @@
     return [...refs];
   }
 
+  // src/outlinemodel.js
+  function runEnd(levels, i2) {
+    const level = levels[i2];
+    if (!level) return i2 + 1;
+    let j = i2 + 1;
+    while (j < levels.length && !(levels[j] && levels[j] <= level)) j += 1;
+    return j;
+  }
+  function unitsFor(levels, level) {
+    const units = [];
+    let i2 = 0;
+    while (i2 < levels.length) {
+      if (levels[i2] === level) {
+        const end = runEnd(levels, i2);
+        units.push([i2, end]);
+        i2 = end;
+      } else {
+        units.push([i2, i2 + 1]);
+        i2 += 1;
+      }
+    }
+    return units;
+  }
+  function planMove(sections, si, i2, dir) {
+    const levels = sections[si];
+    if (!levels || i2 < 0 || i2 >= levels.length) return { error: "There is no such block." };
+    const level = levels[i2];
+    const end = runEnd(levels, i2);
+    const from = { section: si, start: i2, end };
+    const units = level ? unitsFor(levels, level) : levels.map((_, k) => [k, k + 1]);
+    const at = units.findIndex(([s]) => s === i2);
+    if (dir < 0 && at > 0) return { from, to: { section: si, index: units[at - 1][0] } };
+    if (dir > 0 && at >= 0 && at < units.length - 1) {
+      const [ns, ne] = units[at + 1];
+      return { from, to: { section: si, index: i2 + (ne - ns) } };
+    }
+    const whole = i2 === 0 && end === levels.length;
+    const target = si + dir;
+    if (target < 0 || target >= sections.length) {
+      return { error: dir < 0 ? "This is already at the top of the report." : "This is already at the end of the report." };
+    }
+    if (whole) return { error: "A section keeps at least one block. Move the section, or add a block to it first." };
+    return { from, to: { section: target, index: dir < 0 ? sections[target].length : 0 } };
+  }
+  function shortText(text, max = 40) {
+    const t = (text || "").replace(/\s+/g, " ").trim();
+    return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+  }
+
   // src/paste.js
   var DROP = /* @__PURE__ */ new Set([
     "script",
@@ -13400,6 +13431,166 @@
       return Fragment.from(nodes);
     };
     return new Slice(fix(slice.content), slice.openStart, slice.openEnd);
+  }
+
+  // src/colors.js
+  var HEX_RE = /^#[0-9A-F]{6}$/;
+  function normalHex(value2) {
+    if (typeof value2 !== "string") return null;
+    let v = value2.trim().toUpperCase();
+    if (!v.startsWith("#")) v = `#${v}`;
+    if (/^#[0-9A-F]{3}$/.test(v)) v = `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`;
+    return HEX_RE.test(v) ? v : null;
+  }
+  function rgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [n >> 16 & 255, n >> 8 & 255, n & 255];
+  }
+  function toHex([r, g, b]) {
+    return `#${[r, g, b].map((x) => Math.round(Math.min(255, Math.max(0, x))).toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+  }
+  function tint(hex, amount) {
+    return toHex(rgb(hex).map((c) => c + (255 - c) * amount));
+  }
+  function shade(hex, amount) {
+    return toHex(rgb(hex).map((c) => c * (1 - amount)));
+  }
+  var THEME = [
+    ["#FFFFFF", "White"],
+    ["#000000", "Black"],
+    ["#334155", "Slate"],
+    ["#E7E5E4", "Stone"],
+    ["#1D4ED8", "Blue"],
+    ["#0E7490", "Teal"],
+    ["#047857", "Green"],
+    ["#B45309", "Amber"],
+    ["#B91C1C", "Red"],
+    ["#7C3AED", "Purple"]
+  ];
+  var STANDARD = [
+    ["#C00000", "Dark red"],
+    ["#FF0000", "Red"],
+    ["#FFC000", "Orange"],
+    ["#FFFF00", "Yellow"],
+    ["#92D050", "Light green"],
+    ["#00B050", "Green"],
+    ["#00B0F0", "Light blue"],
+    ["#0070C0", "Blue"],
+    ["#002060", "Dark blue"],
+    ["#7030A0", "Purple"]
+  ];
+  var STEPS = [
+    ["Lighter 80%", (c) => tint(c, 0.8)],
+    ["Lighter 60%", (c) => tint(c, 0.6)],
+    ["Lighter 40%", (c) => tint(c, 0.4)],
+    ["Darker 25%", (c) => shade(c, 0.25)],
+    ["Darker 50%", (c) => shade(c, 0.5)]
+  ];
+  var WHITE_STEPS = [0.05, 0.15, 0.25, 0.35, 0.5].map((a) => [`Darker ${Math.round(a * 100)}%`, (c) => shade(c, a)]);
+  var BLACK_STEPS = [0.5, 0.35, 0.25, 0.15, 0.05].map((a) => [`Lighter ${Math.round(a * 100)}%`, (c) => tint(c, a)]);
+  function themeGrid() {
+    const rows = [THEME.map(([hex, name]) => ({ hex, name }))];
+    for (let r = 0; r < 5; r += 1) {
+      rows.push(
+        THEME.map(([hex, name], col2) => {
+          const steps = col2 === 0 ? WHITE_STEPS : col2 === 1 ? BLACK_STEPS : STEPS;
+          const [label2, f] = steps[r];
+          return { hex: f(hex), name: `${name}, ${label2}` };
+        })
+      );
+    }
+    return rows;
+  }
+  var MAX_RECENT = 10;
+  function withRecent(list, hex) {
+    const c = normalHex(hex);
+    if (!c) return list;
+    return [c, ...list.filter((x) => x !== c)].slice(0, MAX_RECENT);
+  }
+
+  // src/colorpicker.js
+  var recent = [];
+  function rememberColor(hex) {
+    recent = withRecent(recent, hex);
+  }
+  function swatch(hex, name, current2, pick) {
+    const b = h("button", {
+      class: `swatch${current2 && current2 === hex ? " active" : ""}`,
+      type: "button",
+      title: `${name} (${hex})`,
+      "aria-label": `${name} ${hex}`,
+      dataset: { color: hex },
+      onclick: () => pick(hex)
+    });
+    b.style.backgroundColor = hex;
+    return b;
+  }
+  function colorPanel({ current: current2 = "", used = [], noneLabel = "", pick }) {
+    const cur = normalHex(current2);
+    const choose = (hex) => {
+      if (hex) rememberColor(hex);
+      pick(hex);
+    };
+    const grid = themeGrid();
+    const recents = [...recent];
+    for (const c of used) {
+      const n = normalHex(c);
+      if (n && !recents.includes(n) && recents.length < MAX_RECENT) recents.push(n);
+    }
+    const code2 = h("input", {
+      class: "cp-code",
+      type: "text",
+      maxlength: 7,
+      spellcheck: "false",
+      placeholder: "#RRGGBB",
+      "aria-label": "Colour code, #RRGGBB"
+    });
+    code2.value = cur || "";
+    const chooser = h("input", { class: "cp-chooser", type: "color", "aria-label": "Choose any colour" });
+    chooser.value = (cur || "#FEF3C7").toLowerCase();
+    chooser.addEventListener("input", () => {
+      code2.value = chooser.value.toUpperCase();
+    });
+    const useCode = () => {
+      const hex = normalHex(code2.value);
+      if (!hex) {
+        code2.classList.add("invalid");
+        code2.focus();
+        return;
+      }
+      choose(hex);
+    };
+    code2.addEventListener("input", () => {
+      code2.classList.remove("invalid");
+      const hex = normalHex(code2.value);
+      if (hex) chooser.value = hex.toLowerCase();
+    });
+    code2.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        useCode();
+      }
+    });
+    return h(
+      "div",
+      { class: "cp-panel" },
+      noneLabel ? h("button", { class: "btn-subtle cp-none", type: "button", onclick: () => pick(null) }, `✕ ${noneLabel}`) : null,
+      h("div", { class: "panel-label" }, "Theme colours"),
+      h(
+        "div",
+        { class: "cp-theme", role: "group", "aria-label": "Theme colours" },
+        grid.map((row, r) => h("div", { class: `cp-row${r === 0 ? " cp-row-base" : ""}` }, row.map((c) => swatch(c.hex, c.name, cur, choose))))
+      ),
+      h("div", { class: "panel-label" }, "Standard colours"),
+      h("div", { class: "cp-row", role: "group", "aria-label": "Standard colours" }, STANDARD.map(([hex, name]) => swatch(hex, name, cur, choose))),
+      recents.length ? [
+        h("div", { class: "panel-label" }, "Recent colours"),
+        h("div", { class: "cp-row cp-recent", role: "group", "aria-label": "Recent colours" }, recents.map((hex) => swatch(hex, "Recent", cur, choose)))
+      ] : null,
+      h("div", { class: "panel-label" }, "More colours"),
+      h("div", { class: "cp-more" }, chooser, code2, h("button", { class: "btn-primary", type: "button", onclick: useCode }, "Use"))
+    );
   }
 
   // src/editor.js
@@ -13934,6 +14125,12 @@
       view.focus();
       return true;
     },
+    /** Moves the block at the cursor (a heading with its content) up or down. */
+    moveBlock: (dir) => {
+      const id = blockIdAt(view.state) || currentBlock(view.state)?.node.attrs.id;
+      if (id) blockMoves.step(id, dir);
+      view.focus();
+    },
     /** The block the cursor is in (where Back to document returns to). */
     currentBlockId: () => blockIdAt(view.state)
   };
@@ -13993,6 +14190,17 @@
         },
         "Mod-k": () => {
           editLink();
+          return true;
+        },
+        // Move the block (a heading with its content) up or down.
+        "Alt-Shift-ArrowUp": () => {
+          const id = blockIdAt(view.state) || currentBlock(view.state)?.node.attrs.id;
+          if (id) blockMoves.step(id, -1);
+          return true;
+        },
+        "Alt-Shift-ArrowDown": () => {
+          const id = blockIdAt(view.state) || currentBlock(view.state)?.node.attrs.id;
+          if (id) blockMoves.step(id, 1);
           return true;
         },
         "Mod-Enter": () => {
@@ -14111,21 +14319,32 @@
     plus.style.left = `${paper.left - 34}px`;
     plus.style.top = `${c.top - 3}px`;
   }
+  function usedColors(kind) {
+    const counts = /* @__PURE__ */ new Map();
+    view.state.doc.descendants((n) => {
+      for (const m of n.marks || []) {
+        if (m.type.name === kind && m.attrs.value) counts.set(m.attrs.value.toUpperCase(), (counts.get(m.attrs.value.toUpperCase()) || 0) + 1);
+      }
+    });
+    return [...counts.entries()].sort((x, y) => y[1] - x[1]).map(([c]) => c);
+  }
   function showColorPopover(anchor, kind) {
     const pop = $("popover-color");
+    const { from } = view.state.selection;
+    const mark = view.state.doc.resolve(from).marks().find((m) => m.type.name === kind);
     fill(
-      $("swatch-grid"),
-      PALETTE.map((c) => {
-        const b = h("button", { class: "swatch", type: "button", title: c, "aria-label": c, onclick: () => pick(c) });
-        b.style.backgroundColor = c;
-        return b;
-      }),
-      h("button", { class: "swatch swatch-none", type: "button", title: "None", onclick: () => pick(null) }, "✕")
+      pop,
+      h("div", { class: "panel-label" }, kind === "highlight" ? "Highlight colour" : "Text colour"),
+      colorPanel({
+        current: mark ? mark.attrs.value : "",
+        used: usedColors(kind),
+        noneLabel: kind === "highlight" ? "No highlight" : "Automatic",
+        pick: (c) => {
+          show(pop, false);
+          applyMark(kind, c && COLOR_RE.test(c) ? { value: c } : null);
+        }
+      })
     );
-    function pick(c) {
-      show(pop, false);
-      applyMark(kind, c && COLOR_RE.test(c) ? { value: c } : null);
-    }
     placeNear(pop, anchor.getBoundingClientRect());
     hideOnOutsideClick(pop);
   }
@@ -14302,33 +14521,185 @@
     };
     hideOnOutsideClick(pop);
   }
+  function sectionLevels(doc3) {
+    const out = [];
+    doc3.forEach((sec) => {
+      const levels = [];
+      sec.forEach((b) => levels.push(b.type === schema.nodes.heading ? b.attrs.level : 0));
+      out.push(levels);
+    });
+    return out;
+  }
+  function locateBlock(doc3, id) {
+    let found2 = null;
+    doc3.forEach((sec, _o, si) => {
+      if (found2) return;
+      sec.forEach((b, _bo, i2) => {
+        if (!found2 && b.attrs.id === id) found2 = { si, i: i2 };
+      });
+    });
+    return found2;
+  }
+  function blockPos(doc3, si, k) {
+    let pos = 0;
+    for (let s = 0; s < si; s += 1) pos += doc3.child(s).nodeSize;
+    const sec = doc3.child(si);
+    pos += 1;
+    for (let b = 0; b < k; b += 1) pos += sec.child(b).nodeSize;
+    return pos;
+  }
+  function selectAt(tr, pos) {
+    const node = tr.doc.nodeAt(pos);
+    if (node && node.isTextblock) tr.setSelection(TextSelection.create(tr.doc, pos + 1 + 0));
+    else if (node) tr.setSelection(NodeSelection.create(tr.doc, pos));
+    return tr;
+  }
+  function moveRun(from, to, label2) {
+    const { doc: doc3 } = view.state;
+    const a = blockPos(doc3, from.section, from.start);
+    const b = blockPos(doc3, from.section, from.end);
+    const content = doc3.slice(a, b).content;
+    const tr = view.state.tr.delete(a, b);
+    const at = blockPos(tr.doc, to.section, to.index);
+    tr.insert(at, content);
+    selectAt(tr, at);
+    tr.setMeta("label", label2);
+    view.dispatch(tr.scrollIntoView());
+    const dom = view.nodeDOM(at);
+    if (dom && dom.scrollIntoView) dom.scrollIntoView({ block: "nearest" });
+  }
+  var moveLabel = (doc3, from) => {
+    const node = doc3.child(from.section).child(from.start);
+    return node.type === schema.nodes.heading && from.end - from.start > 1 ? "Move heading and its content" : "Move block";
+  };
+  var blockMoves = {
+    /** One step up (-1) or down (+1); a heading takes its content along. */
+    step(id, dir) {
+      const { doc: doc3 } = view.state;
+      const at = locateBlock(doc3, id);
+      if (!at) return false;
+      const plan = planMove(sectionLevels(doc3), at.si, at.i, dir);
+      if (plan.error) {
+        toast(plan.error);
+        return false;
+      }
+      moveRun(plan.from, plan.to, moveLabel(doc3, plan.from));
+      return true;
+    },
+    /** Moves a block (with its heading run) before `beforeId`, or to the start of `sectionId`. */
+    moveTo(id, { beforeId = null, sectionId = null } = {}) {
+      const { doc: doc3 } = view.state;
+      const at = locateBlock(doc3, id);
+      if (!at) return false;
+      const levels = sectionLevels(doc3);
+      const from = { section: at.si, start: at.i, end: runEnd(levels[at.si], at.i) };
+      let to;
+      if (beforeId) {
+        const t = locateBlock(doc3, beforeId);
+        if (!t) return false;
+        if (t.si === at.si && t.i >= from.start && t.i < from.end) return false;
+        const index = t.si === at.si && t.i > from.start ? t.i - (from.end - from.start) : t.i;
+        to = { section: t.si, index };
+      } else {
+        let si = -1;
+        doc3.forEach((sec, _o, k) => {
+          if (sec.attrs.id === sectionId) si = k;
+        });
+        if (si < 0) return false;
+        to = { section: si, index: 0 };
+      }
+      if (to.section !== from.section && from.start === 0 && from.end === levels[from.section].length) {
+        toast("A section keeps at least one block. Move the section, or add a block to it first.");
+        return false;
+      }
+      if (to.section === from.section && to.index === from.start) return false;
+      moveRun(from, to, moveLabel(doc3, from));
+      return true;
+    },
+    duplicate(id) {
+      const { doc: doc3 } = view.state;
+      const at = locateBlock(doc3, id);
+      if (!at) return false;
+      const pos = blockPos(doc3, at.si, at.i);
+      const node = doc3.nodeAt(pos);
+      const tr = view.state.tr.insert(pos + node.nodeSize, node.copy(node.content));
+      selectAt(tr, pos + node.nodeSize);
+      tr.setMeta("label", "Duplicate block");
+      view.dispatch(tr.scrollIntoView());
+      return true;
+    },
+    remove(id) {
+      const { doc: doc3 } = view.state;
+      const at = locateBlock(doc3, id);
+      if (!at) return false;
+      const pos = blockPos(doc3, at.si, at.i);
+      const node = doc3.nodeAt(pos);
+      const tr = view.state.tr;
+      if (doc3.child(at.si).childCount === 1) tr.replaceWith(pos, pos + node.nodeSize, schema.nodes.paragraph.create());
+      else tr.delete(pos, pos + node.nodeSize);
+      tr.setMeta("label", "Delete block");
+      view.dispatch(tr);
+      return true;
+    },
+    /** Puts the cursor in (or selects) a block and scrolls to it. */
+    select(id) {
+      const { doc: doc3 } = view.state;
+      const at = locateBlock(doc3, id);
+      if (!at) return false;
+      const pos = blockPos(doc3, at.si, at.i);
+      view.dispatch(selectAt(view.state.tr, pos).scrollIntoView());
+      const dom = view.nodeDOM(pos);
+      if (dom && dom.scrollIntoView) dom.scrollIntoView({ block: "center" });
+      view.focus();
+      return true;
+    }
+  };
+  function outlineData() {
+    if (!view) return [];
+    const masters = store.state && store.state.master_pages || [];
+    const out = [];
+    view.state.doc.forEach((sec, _o, index) => {
+      const master = masters.find(([k]) => k === sec.attrs.master_page);
+      const blocks = [];
+      sec.forEach((b) => blocks.push({ id: b.attrs.id, ...describeBlock(b) }));
+      out.push({ id: sec.attrs.id, title: sec.attrs.title || `Section ${index + 1}`, master: master ? master[1] : sec.attrs.master_page, blocks });
+    });
+    return out;
+  }
+  var captionOf = (a) => captionText(a.caption).trim();
+  function describeBlock(b) {
+    const a = b.attrs;
+    switch (b.type.name) {
+      case "heading":
+        return { kind: "heading", level: a.level, label: shortText(b.textContent) || "(empty heading)" };
+      case "paragraph":
+        return { kind: "paragraph", level: 0, label: shortText(b.textContent) || "(empty line)" };
+      case "list":
+        return { kind: "list", level: 0, label: `List: ${shortText(b.textContent, 34) || "empty"}` };
+      case "table_ref":
+        return { kind: "table", level: 0, label: `Table: ${a.table}` };
+      case "chart_ref":
+        return { kind: "chart", level: 0, label: `Chart: ${shortText(captionOf(a), 33) || chartName(a.chart)}` };
+      case "equation":
+        return { kind: "equation", level: 0, label: `Equation: ${shortText(a.latex, 30)}` };
+      case "image":
+        return { kind: "image", level: 0, label: `Image: ${shortText(a.alt, 33) || "no alt text"}` };
+      case "page_break":
+        return { kind: "break", level: 0, label: "Page break" };
+      default:
+        return { kind: "other", level: 0, label: b.type.name };
+    }
+  }
+  function chartName(id) {
+    const c = store.chartNames && store.chartNames.get(id);
+    return c || id;
+  }
   function renderOutline() {
     if (!view) return;
-    const list = $("section-list");
     const masters = store.state && store.state.master_pages || [];
-    const items = [];
-    view.state.doc.forEach((sec, offset, index) => {
-      const label2 = masters.find(([k]) => k === sec.attrs.master_page);
-      items.push(
-        h(
-          "button",
-          {
-            class: "section-card",
-            type: "button",
-            dataset: { section: sec.attrs.id || "" },
-            onclick: () => {
-              view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(offset + 2))).scrollIntoView());
-              view.focus();
-            }
-          },
-          h("div", { class: "section-card-title" }, sec.attrs.title || `Section ${index + 1}`),
-          h("div", { class: "section-card-meta" }, label2 ? label2[1] : sec.attrs.master_page)
-        )
-      );
-    });
-    fill(list, items);
     const select = $("select-master-page");
     fill(select, masters.map(([k, l]) => h("option", { value: k }, l)));
+    emit("outline-changed");
     renderOutlineActive();
   }
   function currentSection() {
@@ -14340,9 +14711,7 @@
   function renderOutlineActive() {
     const sec = currentSection();
     if (!sec) return;
-    for (const card of document.querySelectorAll("#section-list .section-card")) {
-      card.classList.toggle("active", card.dataset.section === sec.node.attrs.id);
-    }
+    emit("outline-active", { section: sec.node.attrs.id, block: blockIdAt(view.state) || currentBlock(view.state)?.node.attrs.id || null });
     $("select-master-page").value = sec.node.attrs.master_page;
     $("section-title").value = sec.node.attrs.title || "";
   }
@@ -14780,7 +15149,7 @@
   function renderNavigator() {
     const ov = store.overview;
     const sheetRow = (s) => {
-      const toggle = h(
+      const toggle2 = h(
         "button",
         {
           class: "btn-subtle btn-xs",
@@ -14794,7 +15163,7 @@
         s.hidden ? "Show" : "Hide"
       );
       const tables = ov.tables.filter((t) => t.sheet === s.name).map((t) => `${t.name} (${t.rows})`);
-      const item2 = navItem(s.name, tables.join(" · ") || "No tables", s.name === calc.sheet, () => selectSheet(s.name), toggle, s.color);
+      const item2 = navItem(s.name, tables.join(" · ") || "No tables", s.name === calc.sheet, () => selectSheet(s.name), toggle2, s.color);
       item2.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         sheetMenu(s.name, e.clientX, e.clientY);
@@ -15459,41 +15828,27 @@
       modal.onkeydown = null;
       $("calc-grid-container").focus({ preventScroll: true });
     };
-    const pick = (c) => {
-      close3();
-      apply2(c && HEX.test(c) ? c.toUpperCase() : null);
-    };
-    const swatches = PALETTE.map((c) => {
-      const b = h("button", { class: "swatch", type: "button", title: c, "aria-label": `Colour ${c}`, onclick: () => pick(c) });
-      b.style.backgroundColor = c;
-      if (current2 && c.toUpperCase() === current2.toUpperCase()) b.classList.add("active");
-      return b;
+    const used = (store.overview?.sheets || []).map((s) => s.color).filter(Boolean);
+    const panel = colorPanel({
+      current: current2,
+      used,
+      noneLabel,
+      pick: (c) => {
+        close3();
+        apply2(c && HEX.test(c) ? c.toUpperCase() : null);
+      }
     });
-    const custom = h("input", { id: "cd-custom-colour", type: "color", "aria-label": "Another colour" });
-    custom.value = current2 && HEX.test(current2) ? current2.toLowerCase() : "#fef3c7";
     fill(
       $("modal-calc-card"),
       h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
-      h(
-        "div",
-        { class: "modal-body" },
-        h("div", { class: "panel-label" }, "Theme colours"),
-        h("div", { class: "swatch-grid", id: "calc-swatches" }, swatches),
-        h("label", { class: "field color-row" }, h("span", { class: "panel-label" }, "Another colour"), custom)
-      ),
-      h(
-        "div",
-        { class: "modal-footer" },
-        h("button", { class: "btn-subtle", type: "button", onclick: close3 }, "Cancel"),
-        h("button", { class: "btn-subtle", type: "button", onclick: () => pick(null) }, noneLabel),
-        h("button", { class: "btn-primary", type: "button", onclick: () => pick(custom.value) }, "Use this colour")
-      )
+      h("div", { class: "modal-body" }, panel),
+      h("div", { class: "modal-footer" }, h("button", { class: "btn-subtle", type: "button", onclick: close3 }, "Cancel"))
     );
     modal.onkeydown = (e) => {
       if (e.key === "Escape") close3();
     };
     show(modal, true);
-    swatches[0].focus();
+    (panel.querySelector(".swatch.active") || panel.querySelector(".swatch")).focus();
   }
   function sheetColor(sheet = calc.sheet) {
     if (!sheet) return;
@@ -15758,7 +16113,7 @@
     const target = formulaInput();
     const menu = h("div", { id: "fx-menu", class: "fx-menu", role: "menu", "aria-label": `${group} functions` });
     const keep = (e) => e.preventDefault();
-    const onKey = (e) => {
+    const onKey2 = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -15797,11 +16152,11 @@
     placeNear(menu, button.getBoundingClientRect());
     button.setAttribute("aria-expanded", "true");
     document.addEventListener("mousedown", outside, true);
-    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("keydown", onKey2, true);
     fxMenuClose = () => {
       fxMenuClose = null;
       document.removeEventListener("mousedown", outside, true);
-      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("keydown", onKey2, true);
       button.setAttribute("aria-expanded", "false");
       menu.remove();
     };
@@ -17921,6 +18276,271 @@
     on("new-doc-table", newDocTable);
   }
 
+  // src/outline.js
+  var ICONS = { heading: "H", paragraph: "¶", list: "•", table: "▦", chart: "▥", equation: "∑", image: "▣", break: "⤓", other: "·" };
+  var ol = {
+    folded: /* @__PURE__ */ new Set(),
+    // section and heading IDs
+    active: { section: null, block: null },
+    timer: 0,
+    dragging: null,
+    chartsLoaded: false
+  };
+  store.chartNames = /* @__PURE__ */ new Map();
+  function visible() {
+    const panel = $("doc-outline");
+    return panel && !panel.classList.contains("hidden") && store.workspace === "document";
+  }
+  function schedule2(delay = 120) {
+    window.clearTimeout(ol.timer);
+    ol.timer = window.setTimeout(render2, delay);
+  }
+  async function loadChartNames() {
+    ol.chartsLoaded = true;
+    const r = await call("chart_list");
+    if (r.kind !== "chart_list") return;
+    store.chartNames = new Map(r.charts.map((c) => [c.id, c.name || c.title || c.id]));
+    schedule2(0);
+  }
+  function actionButton(label2, text, run2) {
+    return h(
+      "button",
+      {
+        class: "ol-act",
+        type: "button",
+        title: label2,
+        "aria-label": label2,
+        tabindex: "-1",
+        onclick: (e) => {
+          e.stopPropagation();
+          run2();
+        }
+      },
+      text
+    );
+  }
+  function dropTarget(el, target) {
+    el.addEventListener("dragover", (e) => {
+      if (!ol.dragging || ol.dragging === target.beforeId) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      el.classList.add("ol-drop");
+    });
+    el.addEventListener("dragleave", () => el.classList.remove("ol-drop"));
+    el.addEventListener("drop", (e) => {
+      e.preventDefault();
+      el.classList.remove("ol-drop");
+      const id = ol.dragging;
+      ol.dragging = null;
+      if (id) blockMoves.moveTo(id, target);
+    });
+  }
+  function blockRow(b, depth, hasChildren) {
+    const folded = ol.folded.has(b.id);
+    const row = h(
+      "div",
+      {
+        class: `ol-row ol-block ol-${b.kind}${b.id === ol.active.block ? " active" : ""}`,
+        role: "treeitem",
+        tabindex: b.id === ol.active.block ? "0" : "-1",
+        "aria-level": String(depth + 2),
+        "aria-selected": String(b.id === ol.active.block),
+        "aria-expanded": hasChildren ? String(!folded) : null,
+        draggable: "true",
+        dataset: { block: b.id },
+        title: "Click to go there. Drag to move. Alt+Shift+Up or Down moves it too.",
+        onclick: () => blockMoves.select(b.id),
+        ondragstart: (e) => {
+          ol.dragging = b.id;
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", "");
+        },
+        ondragend: () => {
+          ol.dragging = null;
+        }
+      },
+      hasChildren ? h(
+        "button",
+        {
+          class: "ol-fold",
+          type: "button",
+          tabindex: "-1",
+          "aria-label": folded ? "Show what is under this heading" : "Fold what is under this heading",
+          onclick: (e) => {
+            e.stopPropagation();
+            toggle(b.id);
+          }
+        },
+        folded ? "▸" : "▾"
+      ) : h("span", { class: "ol-fold-space" }),
+      h("span", { class: "ol-icon", "aria-hidden": "true" }, b.kind === "heading" ? `H${b.level}` : ICONS[b.kind] || "·"),
+      h("span", { class: "ol-label" }, b.label),
+      h(
+        "span",
+        { class: "ol-actions" },
+        actionButton("Move up", "↑", () => blockMoves.step(b.id, -1)),
+        actionButton("Move down", "↓", () => blockMoves.step(b.id, 1)),
+        actionButton("Duplicate", "⧉", () => blockMoves.duplicate(b.id)),
+        actionButton("Delete", "✕", () => blockMoves.remove(b.id))
+      )
+    );
+    row.style.paddingLeft = `${4 + depth * 12}px`;
+    dropTarget(row, { beforeId: b.id });
+    return row;
+  }
+  function sectionRow(s) {
+    const folded = ol.folded.has(s.id);
+    const row = h(
+      "div",
+      {
+        class: `ol-row ol-section section-card${s.id === ol.active.section ? " active" : ""}`,
+        role: "treeitem",
+        tabindex: "-1",
+        "aria-level": "1",
+        "aria-expanded": String(!folded),
+        dataset: { section: s.id },
+        title: "Drop a block here to move it to the start of this section",
+        onclick: () => s.blocks.length && blockMoves.select(s.blocks[0].id)
+      },
+      h(
+        "button",
+        {
+          class: "ol-fold",
+          type: "button",
+          tabindex: "-1",
+          "aria-label": folded ? "Show this section" : "Fold this section",
+          onclick: (e) => {
+            e.stopPropagation();
+            toggle(s.id);
+          }
+        },
+        folded ? "▸" : "▾"
+      ),
+      h("span", { class: "ol-section-text" }, h("span", { class: "section-card-title" }, s.title), h("span", { class: "section-card-meta" }, `${s.master} · ${s.blocks.length} block${s.blocks.length === 1 ? "" : "s"}`))
+    );
+    dropTarget(row, { sectionId: s.id });
+    return row;
+  }
+  function render2() {
+    if (!visible()) return;
+    const data2 = outlineData();
+    if (!ol.chartsLoaded && data2.some((s) => s.blocks.some((b) => b.kind === "chart"))) loadChartNames();
+    const rows = [];
+    for (const s of data2) {
+      rows.push(sectionRow(s));
+      if (ol.folded.has(s.id)) continue;
+      const stack = [];
+      for (let i2 = 0; i2 < s.blocks.length; i2 += 1) {
+        const b = s.blocks[i2];
+        if (b.kind === "heading") while (stack.length && stack[stack.length - 1].level >= b.level) stack.pop();
+        if (stack.some((x) => x.folded)) {
+          if (b.kind === "heading") stack.push({ level: b.level, folded: ol.folded.has(b.id) });
+          continue;
+        }
+        const depth = stack.length;
+        let hasChildren = false;
+        if (b.kind === "heading") {
+          const next = s.blocks[i2 + 1];
+          hasChildren = Boolean(next && !(next.kind === "heading" && next.level <= b.level));
+        }
+        rows.push(blockRow(b, depth, hasChildren));
+        if (b.kind === "heading") stack.push({ level: b.level, folded: ol.folded.has(b.id) });
+      }
+    }
+    fill($("section-list"), rows);
+    $("outline-count").textContent = `${data2.reduce((n, s) => n + s.blocks.length, 0)} blocks`;
+  }
+  function toggle(id) {
+    if (ol.folded.has(id)) ol.folded.delete(id);
+    else ol.folded.add(id);
+    schedule2(0);
+  }
+  function foldAll(fold) {
+    ol.folded.clear();
+    if (fold) {
+      for (const s of outlineData()) {
+        for (const b of s.blocks) if (b.kind === "heading") ol.folded.add(b.id);
+      }
+    }
+    schedule2(0);
+  }
+  function setActive({ section, block }) {
+    ol.active = { section, block };
+    const list = $("section-list");
+    if (!list) return;
+    for (const el of list.querySelectorAll(".ol-row.active")) {
+      el.classList.remove("active");
+      el.setAttribute("aria-selected", "false");
+      if (el.classList.contains("ol-block")) el.tabIndex = -1;
+    }
+    const sec = list.querySelector(`.ol-section[data-section="${CSS.escape(section || "")}"]`);
+    if (sec) sec.classList.add("active");
+    const row = block && list.querySelector(`.ol-block[data-block="${CSS.escape(block)}"]`);
+    if (row) {
+      row.classList.add("active");
+      row.setAttribute("aria-selected", "true");
+      row.tabIndex = 0;
+      row.scrollIntoView({ block: "nearest" });
+    }
+  }
+  function onKey(e) {
+    const row = e.target.closest && e.target.closest(".ol-row");
+    if (!row) return;
+    const rows = [...$("section-list").querySelectorAll(".ol-row")];
+    const i2 = rows.indexOf(row);
+    const id = row.dataset.block;
+    const focus = (el) => {
+      if (!el) return;
+      for (const r of rows) r.tabIndex = -1;
+      el.tabIndex = 0;
+      el.focus();
+    };
+    if (e.altKey && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && id) {
+      e.preventDefault();
+      if (blockMoves.step(id, e.key === "ArrowUp" ? -1 : 1)) {
+        window.setTimeout(() => focus($("section-list").querySelector(`.ol-block[data-block="${CSS.escape(id)}"]`)), 200);
+      }
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      focus(rows[i2 + 1]);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      focus(rows[i2 - 1]);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      row.click();
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const key = id || row.dataset.section;
+      if (row.getAttribute("aria-expanded") === null) return;
+      const folded = ol.folded.has(key);
+      if (e.key === "ArrowLeft" !== folded) {
+        e.preventDefault();
+        toggle(key);
+      }
+    } else if (e.key === "Delete" && id) {
+      e.preventDefault();
+      blockMoves.remove(id);
+    }
+  }
+  function initOutline() {
+    on("outline-changed", () => schedule2());
+    on("outline-active", setActive);
+    on("workspace", (name) => name === "document" && schedule2(0));
+    on("charts-changed", () => {
+      ol.chartsLoaded = false;
+      schedule2();
+    });
+    on("document-loaded", () => {
+      ol.folded.clear();
+      ol.chartsLoaded = false;
+      schedule2(0);
+    });
+    $("section-list").addEventListener("keydown", onKey);
+    $("btn-outline-fold").addEventListener("click", () => foldAll(true));
+    $("btn-outline-unfold").addEventListener("click", () => foldAll(false));
+    new MutationObserver(() => visible() && schedule2(0)).observe($("doc-outline"), { attributes: true, attributeFilter: ["class"] });
+  }
+
   // src/publish.js
   var urls = [];
   function renderProblems() {
@@ -18165,8 +18785,16 @@
             name: "Sections",
             pri: 2,
             items: [
-              { adopt: "fmt-outline", label: "Outline", icon: "☰", tip: "Show sections and master pages" },
+              { adopt: "fmt-outline", label: "Outline", icon: "☰", tip: "Show or hide the outline of sections and blocks" },
               { label: "New section", icon: "§", tip: "Add a section at the end", run: press("btn-add-section") }
+            ]
+          },
+          {
+            name: "Blocks",
+            pri: 1,
+            items: [
+              { label: "Move up", icon: "↑", tip: "Move this block up; a heading takes its content (Alt+Shift+Up)", run: () => editorCommands.moveBlock(-1), keepFocus: true },
+              { label: "Move down", icon: "↓", tip: "Move this block down; a heading takes its content (Alt+Shift+Down)", run: () => editorCommands.moveBlock(1), keepFocus: true }
             ]
           },
           {
@@ -18202,7 +18830,7 @@
           pri: 2,
           items: [
             { adopt: "btn-split-preview", label: "Page preview", icon: "◫", tip: "Show the real pages beside the editor (Ctrl+P)" },
-            { label: "Outline", icon: "☰", tip: "Show sections and master pages", run: press("fmt-outline") }
+            { label: "Outline", icon: "☰", tip: "Show or hide the outline of sections and blocks", run: press("fmt-outline") }
           ]
         }
       ])
@@ -19285,6 +19913,7 @@
     initCharts();
     initChartsPanel();
     initDocTables();
+    initOutline();
     initPublish();
     initRibbon();
     const info = await appInfo();
