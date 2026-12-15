@@ -40,7 +40,7 @@
 
     <div id="trust-banner" class="trust-banner hidden" role="alert">
       <div id="trust-banner-text">This report reads files from your computer. Nothing is read until you allow them.</div>
-      <button id="btn-trust-review" class="btn-trust" type="button">Review linked files</button>
+      <button id="btn-trust-review" class="btn-trust" type="button">Review</button>
     </div>
 
     <div class="app-body">
@@ -479,9 +479,9 @@
   <!-- Modals -->
   <div id="modal-trust" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="trust-title">
     <div class="modal-card">
-      <div class="modal-header"><strong id="trust-title">Linked files</strong><button id="trust-close" class="btn-subtle btn-xs" type="button" aria-label="Close">✕</button></div>
+      <div class="modal-header"><strong id="trust-title">Linked files and SQL views</strong><button id="trust-close" class="btn-subtle btn-xs" type="button" aria-label="Close">✕</button></div>
       <div class="modal-body">
-        <p>This report reads these files from your computer when its data is refreshed. Allow only files you expect. You are asked again each time the report is opened.</p>
+        <p>This report reads these files from your computer, and runs these saved SQL views, when its data is refreshed. A view can only read this report's own Data views, but check its query is what you expect. Allow only what you expect. You are asked again each time the report is opened, unless you saved it yourself on this computer with everything allowed.</p>
         <div id="trust-list"></div>
       </div>
       <div class="modal-footer">

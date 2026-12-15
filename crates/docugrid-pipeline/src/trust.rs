@@ -10,6 +10,11 @@
 //! Approvals are deliberately **not** stored in the document (a hostile file
 //! could pre-approve itself) and do not outlive the session. Changing a
 //! source's path drops its approval.
+//!
+//! Saved SQL views (part 4b-6b-2) go through the same gate: a view from a
+//! file runs only once the user approves its SQL, or once the host has
+//! checked the file's "saved here" mark ([`TrustGate::approve_views`]).
+//! Changing a view's SQL drops its approval.
 
 use std::collections::BTreeMap;
 
@@ -25,8 +30,11 @@ pub struct LinkedFile {
     pub source: Id,
     /// The source's display name.
     pub display_name: String,
-    /// File name only (the full path stays in Rust; the frontend never gets it).
-    pub file_name: String,
+    /// File name only (the full path stays in Rust; the frontend never gets
+    /// it). For a saved SQL view, `None`.
+    pub file_name: Option<String>,
+    /// For a saved SQL view, its SQL, shown in full before the user approves.
+    pub sql: Option<String>,
     /// Whether the user approved it this session.
     pub approved: bool,
 }
@@ -40,9 +48,39 @@ pub struct TrustGate {
 
 #[derive(Debug, Clone)]
 struct Entry {
-    path: ExternalPath,
     display_name: String,
-    approved_path: Option<ExternalPath>,
+    what: What,
+}
+
+#[derive(Debug, Clone)]
+enum What {
+    File {
+        path: ExternalPath,
+        approved_path: Option<ExternalPath>,
+    },
+    View {
+        sql: String,
+        approved_sql: Option<String>,
+    },
+}
+
+impl Entry {
+    fn approved(&self) -> bool {
+        match &self.what {
+            What::File { approved_path, .. } => approved_path.is_some(),
+            What::View { approved_sql, .. } => approved_sql.is_some(),
+        }
+    }
+
+    fn approve(&mut self) {
+        match &mut self.what {
+            What::File {
+                path,
+                approved_path,
+            } => *approved_path = Some(path.clone()),
+            What::View { sql, approved_sql } => *approved_sql = Some(sql.clone()),
+        }
+    }
 }
 
 impl TrustGate {
@@ -59,20 +97,39 @@ impl TrustGate {
     pub fn sync(&mut self, queries: &DataQueries) {
         let mut next = BTreeMap::new();
         for s in &queries.sources {
-            let Some(path) = s.external_path() else {
+            let old = self.entries.get(&s.id).map(|e| &e.what);
+            let what = if let Some(path) = s.external_path() {
+                let approved_path = match old {
+                    Some(What::File {
+                        approved_path: Some(p),
+                        ..
+                    }) if p == path => Some(p.clone()),
+                    _ => None,
+                };
+                What::File {
+                    path: path.clone(),
+                    approved_path,
+                }
+            } else if let Some(sql) = s.view_sql() {
+                let approved_sql = match old {
+                    Some(What::View {
+                        approved_sql: Some(a),
+                        ..
+                    }) if a == sql => Some(a.clone()),
+                    _ => None,
+                };
+                What::View {
+                    sql: sql.to_owned(),
+                    approved_sql,
+                }
+            } else {
                 continue;
             };
-            let approved_path = self
-                .entries
-                .get(&s.id)
-                .and_then(|e| e.approved_path.clone())
-                .filter(|p| p == path);
             next.insert(
                 s.id.clone(),
                 Entry {
-                    path: path.clone(),
                     display_name: s.display_name.clone(),
-                    approved_path,
+                    what,
                 },
             );
         }
@@ -87,8 +144,15 @@ impl TrustGate {
             .map(|(id, e)| LinkedFile {
                 source: id.clone(),
                 display_name: e.display_name.clone(),
-                file_name: e.path.file_name().to_owned(),
-                approved: e.approved_path.is_some(),
+                file_name: match &e.what {
+                    What::File { path, .. } => Some(path.file_name().to_owned()),
+                    What::View { .. } => None,
+                },
+                sql: match &e.what {
+                    What::File { .. } => None,
+                    What::View { sql, .. } => Some(sql.clone()),
+                },
+                approved: e.approved(),
             })
             .collect()
     }
@@ -109,24 +173,46 @@ impl TrustGate {
             .entries
             .get_mut(source)
             .ok_or_else(|| PipelineError::UnknownReference(source.to_string()))?;
-        e.approved_path = Some(e.path.clone());
+        e.approve();
         Ok(())
+    }
+
+    /// Approves every saved SQL view as its SQL stands now. The host calls
+    /// this only when the document's "saved here" mark checks out with this
+    /// Windows account's key, or for a view the user just made with SQL.
+    pub fn approve_views(&mut self) {
+        for e in self.entries.values_mut() {
+            if matches!(e.what, What::View { .. }) {
+                e.approve();
+            }
+        }
+    }
+
+    /// Whether every saved SQL view is approved (so the file may carry a
+    /// fresh "saved here" mark).
+    #[must_use]
+    pub fn views_all_approved(&self) -> bool {
+        self.entries
+            .values()
+            .all(|e| !matches!(e.what, What::View { .. }) || e.approved())
     }
 
     /// Withdraws approval.
     pub fn revoke(&mut self, source: &Id) {
         if let Some(e) = self.entries.get_mut(source) {
-            e.approved_path = None;
+            match &mut e.what {
+                What::File { approved_path, .. } => *approved_path = None,
+                What::View { approved_sql, .. } => *approved_sql = None,
+            }
         }
     }
 
-    /// Whether a source may be read: sources that are not linked files
-    /// (clipboard, snapshots) always may; linked files only once approved.
+    /// Whether a source may be read: sources that are not linked files or
+    /// saved SQL views (clipboard, snapshots) always may; the others only
+    /// once approved.
     #[must_use]
     pub fn is_allowed(&self, source: &Id) -> bool {
-        self.entries
-            .get(source)
-            .is_none_or(|e| e.approved_path.is_some())
+        self.entries.get(source).is_none_or(Entry::approved)
     }
 
     /// Errors unless every listed source may be read.
@@ -147,7 +233,10 @@ impl TrustGate {
     pub fn allowed_paths(&self) -> Vec<ExternalPath> {
         self.entries
             .values()
-            .filter_map(|e| e.approved_path.clone())
+            .filter_map(|e| match &e.what {
+                What::File { approved_path, .. } => approved_path.clone(),
+                What::View { .. } => None,
+            })
             .collect()
     }
 }

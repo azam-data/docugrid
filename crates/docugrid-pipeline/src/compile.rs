@@ -33,8 +33,12 @@ pub struct CompiledQuery {
     /// Parameter values, in order (`params[0]` is `$1`).
     pub params: Vec<Value>,
     /// Every source the query reads (each must be registered, and linked
-    /// files approved, before it runs).
+    /// files approved, before it runs). Saved SQL views are not in here:
+    /// their own sources are.
     pub sources: BTreeSet<Id>,
+    /// The saved SQL views the query runs, by source ID, with their SQL.
+    /// The worker asks DuckDB's own parser about each before it runs.
+    pub views: BTreeMap<Id, String>,
 }
 
 /// Compiles pipeline `target` of `queries`.
@@ -52,6 +56,9 @@ pub fn compile(
         done: BTreeMap::new(),
         visiting: BTreeSet::new(),
         total_steps: 0,
+        names: None,
+        views: BTreeMap::new(),
+        view_ctes: BTreeMap::new(),
     };
     let last = c.pipeline(target, 0)?;
     let mut sql = String::from("WITH ");
@@ -66,6 +73,7 @@ pub fn compile(
         sql,
         params: c.params,
         sources: c.sources,
+        views: c.views,
     })
 }
 
@@ -79,6 +87,11 @@ struct Compiler<'a> {
     done: BTreeMap<Id, String>,
     visiting: BTreeSet<Id>,
     total_steps: usize,
+    /// SQL name -> pipeline, worked out on the first saved SQL view.
+    names: Option<BTreeMap<String, Id>>,
+    views: BTreeMap<Id, String>,
+    /// Saved SQL view source -> its CTE.
+    view_ctes: BTreeMap<Id, String>,
 }
 
 impl Compiler<'_> {
@@ -124,14 +137,70 @@ impl Compiler<'_> {
     fn input(&mut self, input: &Input, depth: usize) -> Result<String, PipelineError> {
         match input {
             Input::Source(id) => {
-                if self.queries.source(id).is_none() {
+                let Some(src) = self.queries.source(id) else {
                     return Err(PipelineError::UnknownReference(id.to_string()));
+                };
+                if let Some(sql) = src.view_sql() {
+                    return self.view(id, &src.display_name, sql, depth);
                 }
                 self.sources.insert(id.clone());
                 Ok(quote_ident(&id.source_table()))
             }
             Input::Pipeline(id) => self.pipeline(id, depth + 1),
         }
+    }
+
+    /// A saved SQL view: checked again here (layer 1), then its query runs
+    /// in a CTE where each Data view it reads is named as in SQL.
+    fn view(
+        &mut self,
+        id: &Id,
+        shown: &str,
+        sql: &str,
+        depth: usize,
+    ) -> Result<String, PipelineError> {
+        if let Some(name) = self.view_ctes.get(id) {
+            return Ok(name.clone());
+        }
+        if depth > self.limits.max_pipeline_depth {
+            return Err(PipelineError::Limit("pipelines nested too deeply".into()));
+        }
+        if self.views.contains_key(id) {
+            return Err(PipelineError::Cycle(id.to_string()));
+        }
+        self.views.insert(id.clone(), sql.to_owned());
+        let names = self
+            .names
+            .get_or_insert_with(|| crate::sql::sql_names(self.queries).into_iter().collect())
+            .clone();
+        let bad = |e: &dyn std::fmt::Display| {
+            PipelineError::Value(format!("the SQL view {shown} can't run: {e}"))
+        };
+        let read = crate::sql::check_read(sql, &names).map_err(|e| bad(&e))?;
+        if read.kind != crate::sql::ReadKind::Select {
+            return Err(bad(&"a saved view must be a SELECT, WITH or VALUES query"));
+        }
+        let mut with = Vec::new();
+        for name in &read.tables {
+            let pid = names
+                .get(name)
+                .ok_or_else(|| bad(&format!("there's no Data view called {name}")))?;
+            let cte = self.pipeline(pid, depth + 1)?;
+            with.push(format!("{} AS (SELECT * FROM {cte})", quote_ident(name)));
+        }
+        let mut body = String::new();
+        if !with.is_empty() {
+            let _ = writeln!(body, "WITH {}", with.join(", "));
+        }
+        // New lines around the query keep a trailing comment off the `)`;
+        // a closing `;` (allowed after the one statement) can't stay inside.
+        let query = sql
+            .trim_end()
+            .trim_end_matches(|c: char| c == ';' || c.is_whitespace());
+        let _ = write!(body, "SELECT * FROM (\n{query}\n) AS v");
+        let name = self.push(body);
+        self.view_ctes.insert(id.clone(), name.clone());
+        Ok(name)
     }
 
     fn push(&mut self, body: String) -> String {
@@ -704,6 +773,7 @@ pub fn register_view_sql(source: &Source) -> Option<String> {
         SourceKind::Excel { .. }
         | SourceKind::Clipboard
         | SourceKind::CalcTable { .. }
-        | SourceKind::Snapshot { .. } => None,
+        | SourceKind::Snapshot { .. }
+        | SourceKind::SqlView { .. } => None,
     }
 }

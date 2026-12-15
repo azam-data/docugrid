@@ -782,12 +782,15 @@ pub struct DocState {
     pub locked_file: Option<String>,
 }
 
-/// A linked file for the Trust Banner.
+/// A linked file or a saved SQL view, for the Trust Banner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LinkedFileView {
     pub source: String,
     pub display_name: String,
-    pub file_name: String,
+    /// The file's name only; `None` for a saved SQL view.
+    pub file_name: Option<String>,
+    /// A saved SQL view's SQL, shown in full before it is approved.
+    pub sql: Option<String>,
     pub approved: bool,
 }
 
@@ -954,6 +957,8 @@ pub struct SqlTableView {
     pub shown: String,
     /// Whether SQL can change it (a SQL table).
     pub owned: bool,
+    /// Whether it is a saved SQL view (SQL can replace or drop it).
+    pub view: bool,
 }
 
 /// One SQL change log entry.

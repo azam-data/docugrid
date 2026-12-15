@@ -44,6 +44,16 @@
 //! it succeeds does DocuGrid copy the result out as Parquet (through the
 //! engine's exchange folder, the one folder DuckDB may write) and replace
 //! the table; on any failure the table is as it was.
+//!
+//! # Saved SQL views (part 4b-6b-2)
+//!
+//! `CREATE [OR REPLACE] VIEW` and `DROP VIEW` pass layer 1 the same way, and
+//! the view's query passes layer 2 as a probe. DuckDB never runs the
+//! statement: the worker only test-runs the query with `LIMIT 0` over the
+//! Data views it reads, and the document keeps the query as a source. Every
+//! later run compiles the view inline ([`docugrid_pipeline::compile`]), and
+//! [`Engine::check_views`] puts each view's query through layer 2 again
+//! before anything that reads it runs.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc;
@@ -123,7 +133,7 @@ impl Engine {
         }
         queries.validate(&self.limits)?;
         let names: BTreeMap<String, Id> = sql::sql_names(queries).into_iter().collect();
-        let owned = sql::owned_tables(queries);
+        let owned = sql::owned(queries);
 
         // Layer 1 again, in this process.
         let checked = match sql::check_sql(text, &names, &owned).map_err(|e| err(e.0))? {
@@ -172,12 +182,15 @@ impl Engine {
         &mut self,
         queries: &DataQueries,
         names: &BTreeMap<String, Id>,
-        owned: &BTreeMap<String, Id>,
+        owned: &sql::Owned,
         c: &CheckedChange,
         text: &str,
         timeout_secs: u32,
         new_source: Option<&Id>,
     ) -> Result<ChangeOutcome, EngineError> {
+        if c.kind.is_view() {
+            return self.run_view_change(queries, names, owned, c, text, new_source);
+        }
         // Which source the table is.
         let source = if c.kind == ChangeKind::Create {
             let id = new_source.ok_or_else(|| err("a new SQL table needs a source ID"))?;
@@ -190,6 +203,7 @@ impl Engine {
             id.clone()
         } else {
             owned
+                .tables
                 .get(&c.target)
                 .cloned()
                 .ok_or_else(|| err(format!("There's no SQL table called {}.", c.target)))?
@@ -343,6 +357,100 @@ impl Engine {
             parquet: Some(bytes),
             millis: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         })
+    }
+
+    /// Checks (layer 2) and test-runs a saved SQL view's query. Nothing is
+    /// kept in DuckDB: the document keeps the query.
+    fn run_view_change(
+        &mut self,
+        queries: &DataQueries,
+        names: &BTreeMap<String, Id>,
+        owned: &sql::Owned,
+        c: &CheckedChange,
+        text: &str,
+        new_source: Option<&Id>,
+    ) -> Result<ChangeOutcome, EngineError> {
+        let source = if c.kind == ChangeKind::CreateView {
+            let id = new_source.ok_or_else(|| err("a new SQL view needs a source ID"))?;
+            let taken = queries.sources.iter().any(|s| &s.id == id)
+                || queries.pipelines.iter().any(|p| &p.id == id)
+                || self.registered.contains_key(id);
+            if taken {
+                return Err(err("that source ID is already in use"));
+            }
+            id.clone()
+        } else {
+            owned
+                .views
+                .get(&c.target)
+                .cloned()
+                .ok_or_else(|| err(format!("There's no saved SQL view called {}.", c.target)))?
+        };
+        if self.conn.count_statements(text)? != 1 {
+            return Err(cant("DuckDB counts a different number of statements"));
+        }
+        if c.kind == ChangeKind::DropView {
+            return Ok(ChangeOutcome {
+                table: source,
+                rows: 0,
+                parquet: None,
+                millis: 0,
+            });
+        }
+        if c.reads.contains(&c.target) {
+            return Err(err(format!("The view {} can't read itself.", c.shown)));
+        }
+        let [query] = c.probes.as_slice() else {
+            return Err(err("unexpected statement"));
+        };
+        let walked = self.duckdb_check(names, query)?;
+        if walked != c.reads {
+            return Err(cant("the two checks found different tables"));
+        }
+        self.only_tables(query, &c.reads, None)?;
+
+        // Layer 3: prepare it over the Data views it reads, fetching nothing.
+        let started = Instant::now();
+        let mut made = Made {
+            engine: self,
+            objects: Vec::new(),
+        };
+        made.add_views(queries, names, &c.reads)?;
+        made.engine
+            .conn
+            .query_user_select(&format!("SELECT * FROM (\n{query}\n) AS v LIMIT 0"), 1)?;
+        drop(made);
+        Ok(ChangeOutcome {
+            table: source,
+            rows: 0,
+            parquet: None,
+            millis: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        })
+    }
+
+    /// Layer 2 for every saved SQL view a compiled query inlines: DuckDB's
+    /// parser must find the same Data views sqlparser found, and nothing
+    /// else.
+    pub(crate) fn check_views(
+        &self,
+        queries: &DataQueries,
+        views: &BTreeMap<Id, String>,
+    ) -> Result<(), EngineError> {
+        if views.is_empty() {
+            return Ok(());
+        }
+        let names: BTreeMap<String, Id> = sql::sql_names(queries).into_iter().collect();
+        for query in views.values() {
+            let read = sql::check_read(query, &names).map_err(|e| err(e.0))?;
+            let walked = self.duckdb_check(&names, query)?;
+            if walked != read.tables {
+                return Err(cant(
+                    "the two checks found different tables in a saved view",
+                ));
+            }
+            self.only_tables(query, &read.tables, None)?;
+        }
+        Ok(())
     }
 
     /// Layer 2 alone (statement count and the tree walk), for tests that

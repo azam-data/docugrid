@@ -32,6 +32,12 @@ pub struct DataQueries {
     /// 4b-6b). A record only: DocuGrid never runs these statements again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub change_log: Vec<ChangeEntry>,
+    /// The "saved here" mark over the saved SQL views (part 4b-6b-2): 64 hex
+    /// characters of HMAC-SHA-256 made with a key that only the Windows
+    /// account that saved the file holds. The host checks it on open; a
+    /// file without a valid mark shows its views in the Trust Banner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_mark: Option<String>,
 }
 
 /// Most entries the change log keeps (the oldest go first).
@@ -790,6 +796,25 @@ impl DataQueries {
         serde_json::to_vec_pretty(self).map_err(|e| PipelineError::Json(e.to_string()))
     }
 
+    /// The bytes the "saved here" mark covers: every saved SQL view's ID,
+    /// name and SQL in file order, each field ended by a NUL (which none of
+    /// them may hold). `None` when the document has no saved SQL views.
+    #[must_use]
+    pub fn view_mark_message(&self) -> Option<Vec<u8>> {
+        let mut out = b"docugrid-sql-views-v1\0".to_vec();
+        let mut any = false;
+        for s in &self.sources {
+            if let Some(sql) = s.view_sql() {
+                any = true;
+                for part in [s.id.as_str(), s.display_name.as_str(), sql] {
+                    out.extend_from_slice(part.as_bytes());
+                    out.push(0);
+                }
+            }
+        }
+        any.then_some(out)
+    }
+
     /// Checks limits, unique IDs, references and every step.
     pub fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
         if self.version != DATA_QUERIES_VERSION {
@@ -803,6 +828,13 @@ impl DataQueries {
         }
         if self.pipelines.len() > limits.max_pipelines {
             return Err(PipelineError::Limit("too many pipelines".into()));
+        }
+        if self
+            .view_mark
+            .as_ref()
+            .is_some_and(|m| m.len() != 64 || !m.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err(PipelineError::Value("invalid saved-here mark".into()));
         }
         if self.change_log.len() > MAX_CHANGE_LOG
             || self.change_log.iter().any(|e| {

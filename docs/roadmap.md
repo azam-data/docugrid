@@ -8,7 +8,7 @@ Last updated: 2026-12-15.
 
 ## Order
 
-1. **Phase 4b, the rest** (4b-5a, 4b-5b and 4b-6a merged; 4b-6b-1 in review)
+1. **Phase 4b, the rest** (4b-5a, 4b-5b, 4b-6a and 4b-6b-1 merged; 4b-6b-2 in review)
    - **4b-5a:** block outline (blocks in order, collapsible, move up and
      down, drag, duplicate, delete) and the bigger colour picker (60 theme
      shades, standard colours, recent colours kept for the session, any
@@ -28,7 +28,8 @@ Last updated: 2026-12-15.
        UPDATE, DELETE, ALTER, DROP), kept in the `.dgd`, the change log,
        undo.
      - **4b-6b-2:** saved read-only SQL views, a "saved here" mark, and the
-       Trust Banner for SQL in others' files (file format 1.1).
+       Trust Banner for SQL in others' files. Files that hold a view open
+       only in this build or later.
      - **4b-6c:** the data worker's Windows AppContainer (no network, no
        file access for the worker process).
    - **4b-7:** SQL editor.

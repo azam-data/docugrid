@@ -16561,7 +16561,7 @@
       const s = sourceOf(p);
       const name = pipelineLabel(p);
       const from = !s && data.view.pipelines.find((x) => x.id === p.input);
-      const meta = s ? `${s.kind === "clipboard" ? "Pasted (this session)" : s.kind === "snapshot" ? "SQL table (saved in this file)" : s.kind.toUpperCase()}${s.file_name ? ` · ${s.file_name}` : ""}${s.readable ? "" : " · waiting to be allowed"}` : `View of ${from ? pipelineLabel(from) : "another step list"}`;
+      const meta = s ? `${s.kind === "clipboard" ? "Pasted (this session)" : s.kind === "snapshot" ? "SQL table (saved in this file)" : s.kind === "sql_view" ? "SQL view (saved in this file)" : s.kind.toUpperCase()}${s.file_name ? ` · ${s.file_name}` : ""}${s.readable ? "" : " · waiting to be allowed"}` : `View of ${from ? pipelineLabel(from) : "another step list"}`;
       return h(
         "div",
         {
@@ -17714,7 +17714,7 @@
       box.selectionStart = box.selectionEnd = at + name.length;
     };
     const names = h("div", { id: "dd-sql-tables", class: "sql-tables" });
-    const undo2 = h("button", { id: "dd-sql-undo", class: "btn-subtle btn-xs", type: "button", title: "Undo the last change to a SQL table" }, "Undo last change");
+    const undo2 = h("button", { id: "dd-sql-undo", class: "btn-subtle btn-xs", type: "button", title: "Undo the last change to a SQL table or view" }, "Undo last change");
     const logBtn = h("button", { id: "dd-sql-log", class: "btn-subtle btn-xs", type: "button", title: "Show the change log saved in this file" }, "Change log");
     const showTables = (list) => {
       t = list;
@@ -17724,9 +17724,9 @@
           (x) => h(
             "button",
             {
-              class: `btn-subtle btn-xs mono${x.owned ? " sql-owned" : ""}`,
+              class: `btn-subtle btn-xs mono${x.owned ? " sql-owned" : ""}${x.view ? " sql-view" : ""}`,
               type: "button",
-              title: `${x.shown}${x.owned ? " (SQL table: you can change it)" : ""}: click to insert`,
+              title: `${x.shown}${x.owned ? " (SQL table: you can change it)" : x.view ? " (saved SQL view: replace it with CREATE OR REPLACE VIEW)" : ""}: click to insert`,
               onclick: () => insert2(x.name)
             },
             x.name
@@ -17863,7 +17863,7 @@
         h(
           "p",
           { class: "muted" },
-          "Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables."
+          "Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Save a query as a view that stays up to date with CREATE VIEW name AS SELECT ..., and remove it with DROP VIEW. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables, italic names are saved views."
         ),
         names,
         box,
@@ -18031,6 +18031,19 @@
     });
     $("btn-show-all-steps").addEventListener("click", () => previewAt(Infinity));
     on("sql-query", sqlQuery);
+  }
+
+  // src/trust.js
+  function trustBannerText(pending) {
+    const files = pending.filter((f) => f.sql == null);
+    const views = pending.filter((f) => f.sql != null);
+    const parts = [];
+    if (files.length === 1) parts.push(`reads 1 file from your computer (${files[0].file_name})`);
+    else if (files.length > 1) parts.push(`reads ${files.length} files from your computer`);
+    if (views.length === 1) parts.push("has 1 saved SQL view from another computer or person");
+    else if (views.length > 1) parts.push(`has ${views.length} saved SQL views from another computer or person`);
+    const what = files.length + views.length === 1 ? "it" : "them";
+    return `This report ${parts.join(" and ")}. Nothing is read or run until you allow ${what}.`;
   }
 
   // src/charts.js
@@ -19914,9 +19927,9 @@
     $("btn-redo").title = redoLabel ? `Redo ${redoLabel} (Ctrl+Y)` : "Nothing to redo";
     const pending = s.trust_pending.filter((f) => !f.approved);
     show($("trust-banner"), pending.length > 0);
-    $("trust-banner-text").textContent = pending.length === 1 ? `This report reads 1 file from your computer (${pending[0].file_name}). Nothing is read until you allow it.` : `This report reads ${pending.length} files from your computer. Nothing is read until you allow them.`;
+    $("trust-banner-text").textContent = trustBannerText(pending);
     $("btn-refresh-data").disabled = pending.length > 0;
-    $("btn-refresh-data").title = pending.length ? "Allow the linked files first (Trust Banner)" : "Refresh every table fed by a linked file";
+    $("btn-refresh-data").title = pending.length ? "Allow the linked files and SQL views first (Trust Banner)" : "Refresh every table fed by a linked file";
     const broken = s.broken.length;
     $("broken-count").textContent = broken ? `${broken} to fix before export` : "";
     show($("broken-count"), broken > 0);
@@ -20016,7 +20029,12 @@
         (f) => h(
           "div",
           { class: "layer-check-row" },
-          h("div", null, h("strong", null, f.display_name), h("div", { class: "mono muted" }, f.file_name)),
+          h(
+            "div",
+            { class: "trust-item" },
+            h("strong", null, f.display_name),
+            f.sql == null ? h("div", { class: "mono muted" }, f.file_name) : h("div", null, h("div", { class: "muted" }, "Saved SQL view. It runs this query:"), h("pre", { class: "trust-sql mono" }, f.sql))
+          ),
           f.approved ? h("span", { class: "muted" }, "Allowed") : h(
             "button",
             {
@@ -20039,7 +20057,7 @@
     absorb(await call("trust_approve_all"));
     closeModal("modal-trust");
     emit("data-changed");
-    toast("Linked files allowed for this session.");
+    toast("Allowed for this session.");
   }
   var strengthTimer = 0;
   async function checkStrength() {

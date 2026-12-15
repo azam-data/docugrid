@@ -498,7 +498,9 @@ fn changes_outside_sql_tables_never_reach_duckdb() {
         "create table x as select current_setting('allowed_directories')".to_owned(),
         "update targets set total = getvariable('x')".to_owned(),
         "insert into targets values (1, 2) returning *".to_owned(),
-        "create view v as select 1".to_owned(),
+        format!("create view v as select * from read_csv('{out_s}')"),
+        "create temp view v as select 1".to_owned(),
+        "drop view loans_2025".to_owned(),
         "create macro m() as 1".to_owned(),
         "insert into targets values (1, 2); drop table loans_2025".to_owned(),
         "with x as (delete from targets returning *) select * from x".to_owned(),
@@ -534,4 +536,92 @@ fn without_its_own_folder_the_engine_makes_no_sql_tables() {
     );
     assert!(r.unwrap_err().to_string().contains("own folder"));
     assert!(e.raw_for_tests("select * from main.x").is_err());
+}
+
+/// `queries()` plus saved SQL views (source `vN`, pipeline `pvN`).
+fn with_views(views: &[(&str, &str, &str)]) -> DataQueries {
+    let mut q = queries();
+    for (id, name, sql) in views {
+        q.sources.push(
+            serde_json::from_value(
+                json!({"id": id, "display_name": name, "kind": {"type": "sql_view", "sql": sql}}),
+            )
+            .unwrap(),
+        );
+        q.pipelines.push(
+            serde_json::from_value(
+                json!({"id": format!("p{id}"), "input": {"source": id}, "name": name}),
+            )
+            .unwrap(),
+        );
+    }
+    q.validate(&Limits::default()).unwrap();
+    q
+}
+
+#[test]
+fn saved_views_are_checked_test_run_and_read_live() {
+    let mut e = engine();
+    let q = queries();
+    let new = Id::new("v1").unwrap();
+    let made =
+        |e: &mut Engine, q: &DataQueries, sql: &str| match e.run_sql(q, sql, 10, 30, Some(&new)) {
+            Ok(SqlRun::Changed(c)) => Ok(c),
+            Ok(SqlRun::Rows(_)) => panic!("{sql} only read"),
+            Err(e) => Err(e.to_string()),
+        };
+    let c = made(
+        &mut e,
+        &q,
+        "CREATE VIEW Totals AS SELECT Branch, sum(Loans) AS total FROM loans_2025 GROUP BY ALL",
+    )
+    .unwrap();
+    assert_eq!((c.table.as_str(), c.parquet), ("v1", None));
+    // A view whose query fails to run is refused when it is saved.
+    let e2 = made(
+        &mut e,
+        &q,
+        "CREATE VIEW Bad AS SELECT nothing FROM loans_2025",
+    )
+    .unwrap_err();
+    assert!(e2.to_lowercase().contains("nothing"), "{e2}");
+
+    // Saved, it reads live, and other views and reads can use it.
+    let q = with_views(&[
+        (
+            "v1",
+            "Totals",
+            "SELECT Branch, sum(Loans) AS total FROM loans_2025 GROUP BY ALL",
+        ),
+        (
+            "v2",
+            "Busy",
+            "SELECT t.Branch, b.Manager FROM totals t JOIN branches b USING (Branch) WHERE total > 1000",
+        ),
+    ]);
+    assert_eq!(
+        all(&mut e, &q, "SELECT * FROM totals ORDER BY Branch"),
+        [["Gulshan", "1950.5"], ["Motijheel", "300"]]
+    );
+    assert_eq!(
+        all(&mut e, &q, "SELECT * FROM busy"),
+        [["Gulshan", "Rahim"]]
+    );
+    let rows = e.preview(&q, &Id::new("pv2").unwrap(), 0, 10).unwrap();
+    assert_eq!(rows.rows.len(), 1);
+
+    // Replace and drop name the view's own source.
+    let c = made(&mut e, &q, "CREATE OR REPLACE VIEW totals AS SELECT 1 AS x").unwrap();
+    assert_eq!(c.table.as_str(), "v1");
+    let c = made(&mut e, &q, "DROP VIEW busy").unwrap();
+    assert_eq!(c.table.as_str(), "v2");
+    let loops = made(
+        &mut e,
+        &q,
+        "CREATE OR REPLACE VIEW totals AS SELECT * FROM totals",
+    )
+    .unwrap_err();
+    assert!(loops.contains("can't read itself"), "{loops}");
+    let rows = made(&mut e, &q, "DELETE FROM totals").unwrap_err();
+    assert!(rows.contains("CREATE OR REPLACE VIEW"), "{rows}");
 }

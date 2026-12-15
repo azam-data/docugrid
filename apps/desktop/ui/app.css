@@ -1005,5 +1005,8 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .sql-error { color: var(--crimson-text); margin: 0; flex: 1; }
 .sql-result { max-height: 36vh; }
 .sql-tables .sql-owned { font-weight: 700; }
+.sql-tables .sql-view { font-style: italic; }
 .sql-bar button { flex: none; }
 #dd-sql-log-table td { white-space: pre-wrap; }
+.trust-item { min-width: 0; flex: 1; }
+.trust-sql { margin: 4px 0 0; padding: 6px 8px; max-height: 96px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 12px; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 4px; }

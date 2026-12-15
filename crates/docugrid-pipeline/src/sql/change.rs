@@ -1,4 +1,8 @@
-//! Statements that change SQL tables (part 4b-6b).
+//! Statements that change SQL tables and saved SQL views (part 4b-6b).
+//!
+//! A *saved SQL view* is a source holding one read-only query, whose Data
+//! view has no Applied Steps (part 4b-6b-2). SQL may create, replace or drop
+//! one; DuckDB runs none of these statements, it only checks the query.
 //!
 //! A *SQL table* is a table DocuGrid keeps inside the document (a snapshot
 //! source, saved as `snapshots/<id>.parquet`) whose Data view has no Applied
@@ -17,9 +21,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sqlparser::ast::{
     AlterColumnOperation, AlterTable, AlterTableOperation, AssignmentTarget, ColumnDef,
-    CreateTable, DataType, Delete, FromTable, Ident, Insert, ObjectName, ObjectType,
-    RenameTableNameKind, Statement, TableFactor, TableObject, TableWithJoins, Update,
-    UpdateTableFromKind,
+    CreateTable, CreateTableOptions, CreateView, DataType, Delete, FromTable, Ident, Insert,
+    ObjectName, ObjectType, RenameTableNameKind, Statement, TableFactor, TableObject,
+    TableWithJoins, Update, UpdateTableFromKind,
 };
 
 use super::{SqlError, refuse, reserved_name, single};
@@ -51,6 +55,12 @@ pub enum ChangeKind {
     Rename,
     /// `DROP TABLE name` (DocuGrid removes it; DuckDB runs nothing).
     Drop,
+    /// `CREATE VIEW name AS query`: a new saved SQL view.
+    CreateView,
+    /// `CREATE OR REPLACE VIEW name AS query` over a saved SQL view.
+    ReplaceView,
+    /// `DROP VIEW name`.
+    DropView,
 }
 
 impl ChangeKind {
@@ -64,8 +74,16 @@ impl ChangeKind {
             Self::Update => Some(3),
             Self::Delete => Some(5),
             Self::Alter => Some(9),
-            Self::Rename | Self::Drop => None,
+            Self::Rename | Self::Drop | Self::CreateView | Self::ReplaceView | Self::DropView => {
+                None
+            }
         }
+    }
+
+    /// Whether the statement makes, replaces or drops a saved SQL view.
+    #[must_use]
+    pub fn is_view(self) -> bool {
+        matches!(self, Self::CreateView | Self::ReplaceView | Self::DropView)
     }
 
     /// Whether the statement makes the table from nothing (its result lives
@@ -96,8 +114,28 @@ pub struct CheckedChange {
     /// The Data views it reads (lower case; may include the target).
     pub reads: BTreeSet<String>,
     /// `SELECT` statements holding every expression and table of the
-    /// statement, for DuckDB's parser to check before anything runs.
+    /// statement, for DuckDB's parser to check before anything runs. For a
+    /// saved SQL view, the one probe is the view's query as it is saved.
     pub probes: Vec<String>,
+}
+
+/// The document's own SQL tables and saved SQL views, by SQL name: the
+/// only things SQL may change.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Owned {
+    /// SQL tables: SQL name -> snapshot source.
+    pub tables: BTreeMap<String, Id>,
+    /// Saved SQL views: SQL name -> SQL view source.
+    pub views: BTreeMap<String, Id>,
+}
+
+/// The document's SQL tables and saved SQL views.
+#[must_use]
+pub fn owned(queries: &DataQueries) -> Owned {
+    Owned {
+        tables: owned_of(queries, |k| matches!(k, SourceKind::Snapshot { .. })),
+        views: owned_of(queries, |k| matches!(k, SourceKind::SqlView { .. })),
+    }
 }
 
 /// A statement that passed the check.
@@ -114,6 +152,10 @@ pub enum Checked {
 /// Steps, and is the first view on that source.
 #[must_use]
 pub fn owned_tables(queries: &DataQueries) -> BTreeMap<String, Id> {
+    owned_of(queries, |k| matches!(k, SourceKind::Snapshot { .. }))
+}
+
+fn owned_of(queries: &DataQueries, kind: fn(&SourceKind) -> bool) -> BTreeMap<String, Id> {
     let mut seen = BTreeSet::new();
     let mut out = BTreeMap::new();
     for (name, pid) in super::sql_names(queries) {
@@ -124,11 +166,8 @@ pub fn owned_tables(queries: &DataQueries) -> BTreeMap<String, Id> {
         if !seen.insert(s.clone()) {
             continue;
         }
-        let snapshot = queries
-            .sources
-            .iter()
-            .any(|x| &x.id == s && matches!(x.kind, SourceKind::Snapshot { .. }));
-        if snapshot && p.steps.is_empty() {
+        let fits = queries.sources.iter().any(|x| &x.id == s && kind(&x.kind));
+        if fits && p.steps.is_empty() {
             out.insert(name, s.clone());
         }
     }
@@ -148,12 +187,17 @@ fn bare(name: &ObjectName) -> Result<&Ident, SqlError> {
 fn existing<V>(
     name: &ObjectName,
     views: &BTreeMap<String, V>,
-    owned: &BTreeMap<String, Id>,
+    owned: &Owned,
 ) -> Result<String, SqlError> {
     let id = bare(name)?;
     let lower = id.value.to_ascii_lowercase();
-    if owned.contains_key(&lower) {
+    if owned.tables.contains_key(&lower) {
         Ok(lower)
+    } else if owned.views.contains_key(&lower) {
+        refuse(format!(
+            "{v} is a saved SQL view, so it has no rows of its own to change. Change its query with CREATE OR REPLACE VIEW {v} AS ..., or remove it with DROP VIEW {v}.",
+            v = id.value
+        ))
     } else if views.contains_key(&lower) {
         refuse(format!(
             "{v} isn't a SQL table, so SQL can't change it. Copy it into one first: CREATE TABLE {v}_copy AS SELECT * FROM {v}",
@@ -182,7 +226,7 @@ fn new_name<V>(id: &Ident, views: &BTreeMap<String, V>) -> Result<String, SqlErr
     }
     if views.contains_key(&lower) {
         return refuse(format!(
-            "There's already a table or view called {v}. Pick another name, or use CREATE OR REPLACE TABLE to replace a SQL table."
+            "There's already a table or view called {v}. Pick another name, or use CREATE OR REPLACE to replace your own SQL table or view."
         ));
     }
     Ok(v.clone())
@@ -278,7 +322,7 @@ fn list(items: &[TableWithJoins]) -> String {
 pub(super) fn check<V>(
     st: &Statement,
     views: &BTreeMap<String, V>,
-    owned: &BTreeMap<String, Id>,
+    owned: &Owned,
 ) -> Result<CheckedChange, SqlError> {
     let change = |kind, target: String| CheckedChange {
         kind,
@@ -309,12 +353,41 @@ pub(super) fn check<V>(
             };
             Ok(change(ChangeKind::Drop, existing(name, views, owned)?))
         }
-        Statement::Drop { .. } => {
-            refuse("Use DROP TABLE name, for one SQL table, with nothing else.")
+        Statement::Drop {
+            object_type: ObjectType::View,
+            if_exists: false,
+            names,
+            cascade: false,
+            restrict: false,
+            purge: false,
+            temporary: false,
+            table: None,
+        } => {
+            let [name] = names.as_slice() else {
+                return refuse("Drop one view at a time.");
+            };
+            let id = bare(name)?;
+            let lower = id.value.to_ascii_lowercase();
+            if owned.views.contains_key(&lower) {
+                Ok(change(ChangeKind::DropView, lower))
+            } else if owned.tables.contains_key(&lower) {
+                refuse(format!(
+                    "{} is a SQL table. Remove it with DROP TABLE {}.",
+                    id.value, id.value
+                ))
+            } else if views.contains_key(&lower) {
+                refuse(format!(
+                    "{} isn't a saved SQL view, so SQL can't drop it. Remove it in the Sources list.",
+                    id.value
+                ))
+            } else {
+                refuse(format!("There's no saved SQL view called {}.", id.value))
+            }
         }
-        Statement::CreateView(_) => refuse(
-            "Saved SQL views come in the next update. For now, make a SQL table with CREATE TABLE name AS SELECT ...",
-        ),
+        Statement::Drop { .. } => {
+            refuse("Use DROP TABLE name or DROP VIEW name, for one of your own, with nothing else.")
+        }
+        Statement::CreateView(v) => view(v, views, owned),
         _ => refuse(super::statement_refusal(st)),
     }
 }
@@ -322,7 +395,7 @@ pub(super) fn check<V>(
 fn create<V>(
     c: &CreateTable,
     views: &BTreeMap<String, V>,
-    owned: &BTreeMap<String, Id>,
+    owned: &Owned,
 ) -> Result<CheckedChange, SqlError> {
     if c.temporary || c.external || c.global.is_some() || c.transient || c.volatile {
         return refuse("SQL tables are kept in the document, so leave out TEMP and similar words.");
@@ -343,8 +416,13 @@ fn create<V>(
     }
     let id = bare(&c.name)?;
     let lower = id.value.to_ascii_lowercase();
-    let (kind, shown) = if c.or_replace && owned.contains_key(&lower) {
+    let (kind, shown) = if c.or_replace && owned.tables.contains_key(&lower) {
         (ChangeKind::Replace, id.value.clone())
+    } else if c.or_replace && owned.views.contains_key(&lower) {
+        return refuse(format!(
+            "{} is a saved SQL view. Replace it with CREATE OR REPLACE VIEW, or pick another name.",
+            id.value
+        ));
     } else if c.or_replace && views.contains_key(&lower) {
         return refuse(format!(
             "{} isn't a SQL table, so SQL can't replace it. Pick another name.",
@@ -387,10 +465,71 @@ fn create<V>(
     })
 }
 
+fn view<V>(
+    v: &CreateView,
+    views: &BTreeMap<String, V>,
+    owned: &Owned,
+) -> Result<CheckedChange, SqlError> {
+    if v.or_alter
+        || v.materialized
+        || v.secure
+        || v.temporary
+        || v.if_not_exists
+        || !v.columns.is_empty()
+        || v.to.is_some()
+        || v.params.is_some()
+        || v.comment.is_some()
+        || !v.cluster_by.is_empty()
+        || v.with_no_schema_binding
+        || v.copy_grants
+        || !matches!(v.options, CreateTableOptions::None)
+    {
+        return refuse(
+            "DocuGrid can't check this CREATE VIEW. Use CREATE VIEW name AS SELECT ..., with nothing else.",
+        );
+    }
+    let id = bare(&v.name)?;
+    let lower = id.value.to_ascii_lowercase();
+    let (kind, shown) = if v.or_replace && owned.views.contains_key(&lower) {
+        (ChangeKind::ReplaceView, id.value.clone())
+    } else if v.or_replace && owned.tables.contains_key(&lower) {
+        return refuse(format!(
+            "{} is a SQL table. Replace it with CREATE OR REPLACE TABLE, or pick another name.",
+            id.value
+        ));
+    } else if v.or_replace && views.contains_key(&lower) {
+        return refuse(format!(
+            "{} isn't a saved SQL view, so SQL can't replace it. Pick another name.",
+            id.value
+        ));
+    } else {
+        (ChangeKind::CreateView, new_name(id, views)?)
+    };
+    let query = v.query.to_string();
+    let head = if v.or_replace {
+        "CREATE OR REPLACE "
+    } else {
+        "CREATE "
+    };
+    if v.to_string() != format!("{head}VIEW {} AS {query}", v.name) {
+        return refuse(
+            "DocuGrid can't check this CREATE VIEW. Use CREATE VIEW name AS SELECT ..., with nothing else.",
+        );
+    }
+    Ok(CheckedChange {
+        kind,
+        target: lower,
+        shown,
+        new_name: None,
+        reads: BTreeSet::new(),
+        probes: vec![query],
+    })
+}
+
 fn insert<V>(
     i: &Insert,
     views: &BTreeMap<String, V>,
-    owned: &BTreeMap<String, Id>,
+    owned: &Owned,
 ) -> Result<CheckedChange, SqlError> {
     let TableObject::TableName(name) = &i.table else {
         return refuse("Insert into a SQL table by its name.");
@@ -437,7 +576,7 @@ fn insert<V>(
 fn update<V>(
     u: &Update,
     views: &BTreeMap<String, V>,
-    owned: &BTreeMap<String, Id>,
+    owned: &Owned,
 ) -> Result<CheckedChange, SqlError> {
     if u.on_cluster.is_some()
         || u.returning.is_some()
@@ -496,7 +635,7 @@ fn update<V>(
 fn delete<V>(
     d: &Delete,
     views: &BTreeMap<String, V>,
-    owned: &BTreeMap<String, Id>,
+    owned: &Owned,
 ) -> Result<CheckedChange, SqlError> {
     if !d.tables.is_empty()
         || d.on_cluster.is_some()
@@ -540,7 +679,7 @@ fn delete<V>(
 fn alter<V>(
     a: &AlterTable,
     views: &BTreeMap<String, V>,
-    owned: &BTreeMap<String, Id>,
+    owned: &Owned,
 ) -> Result<CheckedChange, SqlError> {
     if a.if_exists
         || a.only

@@ -108,6 +108,15 @@ pub enum SourceKind {
         /// Snapshot name inside the package.
         name: String,
     },
+    /// A saved SQL view (part 4b-6b-2): one read-only query over other Data
+    /// views, by their SQL names. It is checked again every time it runs,
+    /// and a file from someone else runs it only once Human allows it in
+    /// the Trust Banner.
+    SqlView {
+        /// The query (`SELECT`, `WITH` or `VALUES`), as DocuGrid's checker
+        /// printed it.
+        sql: String,
+    },
 }
 
 fn auto() -> Delimiter {
@@ -164,6 +173,25 @@ impl Source {
                     Err(PipelineError::Value("invalid snapshot name".into()))
                 }
             }
+            SourceKind::SqlView { sql } => {
+                if sql.trim().is_empty()
+                    || sql.len() > crate::sql::MAX_SQL_BYTES
+                    || sql.contains('\0')
+                {
+                    Err(PipelineError::Value("invalid SQL view".into()))
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+
+    /// The query of a saved SQL view.
+    #[must_use]
+    pub fn view_sql(&self) -> Option<&str> {
+        match &self.kind {
+            SourceKind::SqlView { sql } => Some(sql),
+            _ => None,
         }
     }
 
@@ -174,9 +202,10 @@ impl Source {
             SourceKind::Csv { path, .. }
             | SourceKind::Parquet { path }
             | SourceKind::Excel { path, .. } => Some(path),
-            SourceKind::Clipboard | SourceKind::CalcTable { .. } | SourceKind::Snapshot { .. } => {
-                None
-            }
+            SourceKind::Clipboard
+            | SourceKind::CalcTable { .. }
+            | SourceKind::Snapshot { .. }
+            | SourceKind::SqlView { .. } => None,
         }
     }
 }
