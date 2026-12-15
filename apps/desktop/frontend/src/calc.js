@@ -215,7 +215,12 @@ export async function loadGrid() {
     fill($('calc-grid-container'), h('div', { class: 'empty-state' }, 'No sheets yet.'));
     return;
   }
-  const r = await call('calc_cells', { sheet: calc.sheet, top: calc.top, left: calc.left, rows: calc.rows, cols: PAGE_COLS });
+  const want = { sheet: calc.sheet, top: calc.top, left: calc.left, rows: calc.rows, cols: PAGE_COLS };
+  const r = await call('calc_cells', want);
+  // A newer request (another sheet or place) may have started meanwhile,
+  // for example opening a table while the workspace is still loading:
+  // drop this older answer so it cannot draw over the newer one.
+  if (want.sheet !== calc.sheet || want.top !== calc.top || want.left !== calc.left) return;
   if (r.kind !== 'calc_cells') {
     if (r.kind === 'error') toast(r.message, 'error');
     return;

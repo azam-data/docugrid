@@ -15231,7 +15231,9 @@
       fill($("calc-grid-container"), h("div", { class: "empty-state" }, "No sheets yet."));
       return;
     }
-    const r = await call("calc_cells", { sheet: calc.sheet, top: calc.top, left: calc.left, rows: calc.rows, cols: PAGE_COLS });
+    const want = { sheet: calc.sheet, top: calc.top, left: calc.left, rows: calc.rows, cols: PAGE_COLS };
+    const r = await call("calc_cells", want);
+    if (want.sheet !== calc.sheet || want.top !== calc.top || want.left !== calc.left) return;
     if (r.kind !== "calc_cells") {
       if (r.kind === "error") toast(r.message, "error");
       return;
