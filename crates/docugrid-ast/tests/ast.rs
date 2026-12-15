@@ -12,6 +12,7 @@ fn para(id: &str, text: &str) -> Block {
         id: BlockId::new(id).unwrap(),
         dir: Direction::Auto,
         lang: None,
+        span: None,
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -27,6 +28,7 @@ fn sample() -> Document {
         id: BlockId::new("h1").unwrap(),
         dir: Direction::Auto,
         lang: Some(Lang::En),
+        span: None,
         content: BlockContent::Heading {
             level: 1,
             inlines: vec![Inline::text("Liquidity")],
@@ -36,6 +38,7 @@ fn sample() -> Document {
         id: BlockId::new("p-bn").unwrap(),
         dir: Direction::Ltr,
         lang: Some(Lang::Bn),
+        span: None,
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -66,6 +69,7 @@ fn sample() -> Document {
         id: BlockId::new("p-ar").unwrap(),
         dir: Direction::Rtl,
         lang: Some(Lang::Ar),
+        span: None,
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -82,6 +86,7 @@ fn sample() -> Document {
         id: BlockId::new("list").unwrap(),
         dir: Direction::Auto,
         lang: None,
+        span: None,
         content: BlockContent::List {
             ordered: true,
             items: vec![ListItem {
@@ -99,6 +104,7 @@ fn sample() -> Document {
         id: BlockId::new("eq").unwrap(),
         dir: Direction::Auto,
         lang: None,
+        span: None,
         content: BlockContent::Equation {
             latex: r"\text{CAR} = \frac{T1 + T2}{RWA}".into(),
         },
@@ -107,6 +113,7 @@ fn sample() -> Document {
         id: BlockId::new("pb").unwrap(),
         dir: Direction::Auto,
         lang: None,
+        span: None,
         content: BlockContent::PageBreak,
     });
     doc.comments.push(Comment {
@@ -538,6 +545,7 @@ fn to_command(doc: &Document, op: &Op, n: usize) -> Command {
                 id: SectionId::new(format!("s{n}")).unwrap(),
                 master_page: "Wide Landscape".into(),
                 title: Some(op.text.clone()),
+                columns: None,
                 blocks: vec![para(&format!("sb{n}"), "x")],
             },
         },
@@ -618,4 +626,62 @@ proptest! {
         // And it still serialises and re-parses identically.
         prop_assert_eq!(Document::from_json(&doc.to_json().unwrap()).unwrap(), doc);
     }
+}
+
+#[test]
+fn page_columns_are_checked_and_undo_restores_them() {
+    use docugrid_ast::SectionColumns;
+    let mut doc = sample();
+    let section = doc.sections[0].id.clone();
+    let set = |columns| Command::SetSectionColumns {
+        section: section.clone(),
+        columns,
+    };
+    let mut h = History::default();
+    for bad in [(1, 6), (5, 6), (2, 3), (2, 21)] {
+        let c = SectionColumns {
+            count: bad.0,
+            gap_mm: bad.1,
+        };
+        assert!(
+            h.apply(&mut doc, Transaction::single("cols", set(Some(c))))
+                .is_err(),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(doc.sections[0].columns, None);
+    let good = SectionColumns {
+        count: 3,
+        gap_mm: 8,
+    };
+    h.apply(&mut doc, Transaction::single("cols", set(Some(good))))
+        .unwrap();
+    assert_eq!(doc.sections[0].columns, Some(good));
+    // Saved and read back the same; a heading 1 spans, a paragraph flows.
+    let text = serde_json::to_string(&doc).unwrap();
+    assert!(text.contains(r#""columns":{"count":3,"gap_mm":8}"#));
+    let back: Document = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, doc);
+    assert!(doc.sections[0].blocks[0].spans_columns());
+    let mut flowing = doc.sections[0].blocks[0].clone();
+    flowing.span = Some(false);
+    assert!(!flowing.spans_columns());
+    // Changing the master page leaves the columns alone.
+    let master_page = doc.sections[0].master_page.clone();
+    h.apply(
+        &mut doc,
+        Transaction::single(
+            "master",
+            Command::UpdateSection {
+                section: section.clone(),
+                master_page,
+                title: Some("Body".into()),
+            },
+        ),
+    )
+    .unwrap();
+    assert_eq!(doc.sections[0].columns, Some(good));
+    h.undo(&mut doc).unwrap();
+    h.undo(&mut doc).unwrap();
+    assert_eq!(doc.sections[0].columns, None);
 }

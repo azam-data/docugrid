@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::AstError;
-use crate::model::{Block, BlockId, Comment, CommentId, Document, Section, SectionId};
+use crate::model::{
+    Block, BlockId, Comment, CommentId, Document, Section, SectionColumns, SectionId,
+};
 use crate::validate::{self, Limits, is_object_name};
 
 /// One edit. Serialisable so the UI (Phase 4) can send commands over typed
@@ -30,6 +32,12 @@ pub enum Command {
     MoveSection {
         section: SectionId,
         index: usize,
+    },
+    /// Sets a section's text columns; `None` is one column.
+    SetSectionColumns {
+        section: SectionId,
+        #[serde(default)]
+        columns: Option<SectionColumns>,
     },
     InsertBlock {
         section: SectionId,
@@ -139,6 +147,7 @@ impl Command {
                     id: section.clone(),
                     master_page: master_page.clone(),
                     title: title.clone(),
+                    columns: None,
                     blocks: Vec::new(),
                 };
                 validate::validate_section(&probe, "section")?;
@@ -159,6 +168,19 @@ impl Command {
                 let s = doc.sections.remove(si);
                 doc.sections.insert(index, s);
                 Ok(vec![Command::MoveSection { section, index: si }])
+            }
+            Command::SetSectionColumns { section, columns } => {
+                let si = doc
+                    .section_index(&section)
+                    .ok_or_else(|| AstError::UnknownSection(section.to_string()))?;
+                if let Some(c) = &columns {
+                    validate::check_columns("columns", c)?;
+                }
+                let old = std::mem::replace(&mut doc.sections[si].columns, columns);
+                Ok(vec![Command::SetSectionColumns {
+                    section,
+                    columns: old,
+                }])
             }
             Command::InsertBlock {
                 section,

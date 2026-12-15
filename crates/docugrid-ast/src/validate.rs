@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use crate::AstError;
 use crate::model::{
     Block, BlockContent, Comment, Document, Inline, ListItem, SCHEMA_VERSION, Section,
+    SectionColumns,
 };
 
 /// Size and count limits for one document.
@@ -245,7 +246,7 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
             }
             check_inlines(ctx, &format!("{at}.caption"), caption, false, &mut count)?;
         }
-        BlockContent::PageBreak => {}
+        BlockContent::PageBreak | BlockContent::ColumnBreak => {}
     }
     Ok(())
 }
@@ -259,6 +260,23 @@ fn check_section_fields(ctx: &mut Ctx<'_>, at: &str, s: &Section) -> Result<(), 
     }
     if let Some(t) = &s.title {
         check_short(ctx, &format!("{at}.title"), t, false)?;
+    }
+    if let Some(c) = &s.columns {
+        check_columns(&format!("{at}.columns"), c)?;
+    }
+    Ok(())
+}
+
+/// 2 to 4 columns, 4 to 20 mm apart.
+pub(crate) fn check_columns(at: &str, c: &SectionColumns) -> Result<(), AstError> {
+    if !(SectionColumns::MIN_COUNT..=SectionColumns::MAX_COUNT).contains(&c.count) {
+        return Err(invalid(format!("{at}.count"), "columns must be 2 to 4"));
+    }
+    if !(SectionColumns::MIN_GAP_MM..=SectionColumns::MAX_GAP_MM).contains(&c.gap_mm) {
+        return Err(invalid(
+            format!("{at}.gap_mm"),
+            "the gap between columns must be 4 to 20 mm",
+        ));
     }
     Ok(())
 }

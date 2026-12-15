@@ -171,6 +171,13 @@ struct Writer<'a> {
     current: Option<(Section, MasterPage)>,
     /// The section's page numbers still have to restart.
     restart_pending: bool,
+    /// The Word section being written: a section with columns becomes
+    /// several Word sections, one per run of columns or spanning blocks.
+    part_cols: u8,
+    part_gap_mm: f64,
+    /// The part starts on a new page (else it follows on, "continuous").
+    part_new_page: bool,
+    part_empty: bool,
 }
 
 impl<'a> Writer<'a> {
@@ -193,6 +200,10 @@ impl<'a> Writer<'a> {
             text_width_mm: 160.0,
             current: None,
             restart_pending: false,
+            part_cols: 1,
+            part_gap_mm: 6.0,
+            part_new_page: true,
+            part_empty: true,
         }
     }
 
@@ -254,6 +265,7 @@ impl<'a> Writer<'a> {
                 }
                 BlockContent::List { .. } => "list".into(),
                 BlockContent::PageBreak => "page".into(),
+                BlockContent::ColumnBreak => "column".into(),
             };
             self.targets.insert(
                 block.id.as_str().to_string(),
@@ -681,17 +693,24 @@ impl<'a> Writer<'a> {
                 self.input.theme.typography.body_size_pt,
             )
         {
-            let restart = std::mem::take(&mut self.restart_pending);
-            let before = self.sect_pr(&section, &mp, false, restart);
-            let saved = self.text_width_mm;
+            let _ = section;
+            let mut out = String::new();
+            self.end_part(&mut out, false);
+            let (saved_cols, saved_width) = (self.part_cols, self.text_width_mm);
+            self.part_cols = 1;
+            self.part_new_page = true;
             self.text_width_mm = mp.landscape_text_width_mm();
             let cap = self.caption(block, caption, "Table", true);
             let t = self.table_xml(&data, block.lang);
-            self.text_width_mm = saved;
-            let after = self.sect_pr(&section, &mp, true, false);
-            return format!(
-                "<w:p><w:pPr>{before}</w:pPr></w:p>{cap}{t}<w:p><w:pPr>{after}</w:pPr></w:p>"
-            );
+            out.push_str(&cap);
+            out.push_str(&t);
+            self.part_empty = false;
+            self.end_part(&mut out, true);
+            // Back to portrait: the next part starts a new page.
+            self.part_cols = saved_cols;
+            self.text_width_mm = saved_width;
+            self.part_new_page = true;
+            return out;
         }
         let cap = self.caption(block, caption, "Table", true);
         let t = self.table_xml(&data, block.lang);
@@ -847,6 +866,12 @@ impl<'a> Writer<'a> {
             BlockContent::PageBreak => {
                 out.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
             }
+            BlockContent::ColumnBreak => {
+                // In one column Word would treat it as a page break.
+                if self.part_cols > 1 {
+                    out.push_str("<w:p><w:r><w:br w:type=\"column\"/></w:r></w:p>");
+                }
+            }
         }
         Ok(())
     }
@@ -907,6 +932,37 @@ impl<'a> Writer<'a> {
         Some(self.rel(if footer { REL_FOOTER } else { REL_HEADER }, name, false))
     }
 
+    /// Sets the column count of the part being written, and the width
+    /// pictures and tables get in it.
+    fn set_part_cols(&mut self, cols: u8) {
+        self.part_cols = cols.max(1);
+        if let Some((_, mp)) = &self.current {
+            let n = f64::from(self.part_cols);
+            let gaps = if self.part_cols > 1 {
+                self.part_gap_mm * (n - 1.0)
+            } else {
+                0.0
+            };
+            self.text_width_mm = ((mp.text_width_mm() - gaps) / n).max(10.0);
+        }
+    }
+
+    /// Ends the Word section part being written, if it holds anything; the
+    /// next part follows on the same page.
+    fn end_part(&mut self, out: &mut String, turn: bool) {
+        let Some((section, mp)) = self.current.clone() else {
+            return;
+        };
+        if self.part_empty {
+            return;
+        }
+        let restart = std::mem::take(&mut self.restart_pending);
+        let sect = self.sect_pr(&section, &mp, turn, restart);
+        let _ = write!(out, "<w:p><w:pPr>{sect}</w:pPr></w:p>");
+        self.part_new_page = false;
+        self.part_empty = true;
+    }
+
     fn sect_pr(&mut self, section: &Section, mp: &MasterPage, turn: bool, restart: bool) -> String {
         let (w, h) = mp.paper.size_mm();
         let landscape = (mp.orientation == Orientation::Landscape) != turn;
@@ -922,15 +978,24 @@ impl<'a> Writer<'a> {
             mp.text_width_mm()
         };
         let mut s = String::from("<w:sectPr>");
-        if let Some(rel) = self.running(&mp.header.clone(), width_mm, section, false) {
-            let _ = write!(s, "<w:headerReference w:type=\"default\" r:id=\"{rel}\"/>");
+        // A part that follows on the same page keeps the headers and
+        // footers of the part before (Word's "same as previous").
+        if self.part_new_page {
+            if let Some(rel) = self.running(&mp.header.clone(), width_mm, section, false) {
+                let _ = write!(s, "<w:headerReference w:type=\"default\" r:id=\"{rel}\"/>");
+            }
+            if let Some(rel) = self.running(&mp.footer.clone(), width_mm, section, true) {
+                let _ = write!(s, "<w:footerReference w:type=\"default\" r:id=\"{rel}\"/>");
+            }
         }
-        if let Some(rel) = self.running(&mp.footer.clone(), width_mm, section, true) {
-            let _ = write!(s, "<w:footerReference w:type=\"default\" r:id=\"{rel}\"/>");
-        }
+        let start = if self.part_new_page {
+            "nextPage"
+        } else {
+            "continuous"
+        };
         let _ = write!(
             s,
-            "<w:type w:val=\"nextPage\"/><w:pgSz w:w=\"{}\" w:h=\"{}\"{orient}/><w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" w:header=\"{}\" w:footer=\"{}\" w:gutter=\"0\"/>",
+            "<w:type w:val=\"{start}\"/><w:pgSz w:w=\"{}\" w:h=\"{}\"{orient}/><w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" w:header=\"{}\" w:footer=\"{}\" w:gutter=\"0\"/>",
             twips(w),
             twips(h),
             twips(m.top),
@@ -954,8 +1019,13 @@ impl<'a> Writer<'a> {
         if let Some(f) = fmt {
             let _ = write!(s, "<w:pgNumType w:fmt=\"{f}\"{start}/>");
         }
-        if mp.columns > 1 {
-            let _ = write!(s, "<w:cols w:num=\"{}\" w:space=\"425\"/>", mp.columns);
+        if self.part_cols > 1 {
+            let _ = write!(
+                s,
+                "<w:cols w:num=\"{}\" w:space=\"{}\"/>",
+                self.part_cols,
+                twips(self.part_gap_mm)
+            );
         }
         s.push_str("</w:sectPr>");
         s
@@ -979,9 +1049,17 @@ impl<'a> Writer<'a> {
                     .insert(format!("master page {}", section.master_page));
                 continue;
             };
-            self.text_width_mm = mp.text_width_mm() / f64::from(mp.columns.max(1));
             self.current = Some((section.clone(), mp.clone()));
             self.restart_pending = mp.restart_numbering;
+            self.part_new_page = true;
+            self.part_empty = true;
+            self.part_gap_mm = section.columns.map_or(7.5, |c| f64::from(c.gap_mm));
+            let first = match (section.columns, section.blocks.first()) {
+                (Some(c), Some(b)) if !b.spans_columns() => c.count,
+                (Some(_), _) => 1,
+                (None, _) => mp.columns,
+            };
+            self.set_part_cols(first);
             if mp.watermark.is_some() {
                 self.warn("the diagonal watermark is left out of the Word copy");
             }
@@ -1008,6 +1086,14 @@ impl<'a> Writer<'a> {
                 );
             }
             for block in &section.blocks {
+                if let Some(c) = section.columns {
+                    let want = if block.spans_columns() { 1 } else { c.count };
+                    if want != self.part_cols {
+                        self.end_part(&mut body, false);
+                        self.set_part_cols(want);
+                    }
+                }
+                self.part_empty = false;
                 self.block(block, &mut body)?;
             }
             let restart = std::mem::take(&mut self.restart_pending);

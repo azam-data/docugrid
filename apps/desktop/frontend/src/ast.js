@@ -60,7 +60,7 @@ function itemsToNodes(items) {
 }
 
 export function blockToNode(b) {
-  const base = { id: b.id, dir: b.dir || 'auto', lang: b.lang || null };
+  const base = { id: b.id, dir: b.dir || 'auto', lang: b.lang || null, span: typeof b.span === 'boolean' ? b.span : null };
   const c = b.content;
   switch (c.type) {
     case 'paragraph':
@@ -79,6 +79,8 @@ export function blockToNode(b) {
       return schema.nodes.image.create({ ...base, asset: c.asset, alt: c.alt, crop: c.crop || null, caption: c.caption || [] });
     case 'page_break':
       return schema.nodes.page_break.create(base);
+    case 'column_break':
+      return schema.nodes.column_break.create(base);
     default:
       return schema.nodes.paragraph.create(base);
   }
@@ -88,7 +90,7 @@ export function docToNode(doc) {
   const sections = doc.sections.map((s) => {
     const blocks = s.blocks.map(blockToNode);
     if (!blocks.length) blocks.push(schema.nodes.paragraph.create({ id: null }));
-    return schema.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null }, blocks);
+    return schema.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null, columns: s.columns ?? null }, blocks);
   });
   return schema.nodes.doc.create(null, sections);
 }
@@ -179,6 +181,7 @@ export function nodeToBlock(node) {
   const block = { id: a.id };
   if (a.dir && a.dir !== 'auto') block.dir = a.dir;
   if (a.lang) block.lang = a.lang;
+  if (typeof a.span === 'boolean') block.span = a.span;
   switch (node.type.name) {
     case 'paragraph':
       block.content = { type: 'paragraph', style: a.style, align: a.align, inlines: nodesToInlines(node) };
@@ -208,6 +211,9 @@ export function nodeToBlock(node) {
     case 'page_break':
       block.content = { type: 'page_break' };
       break;
+    case 'column_break':
+      block.content = { type: 'column_break' };
+      break;
     default:
       block.content = { type: 'paragraph', inlines: [] };
   }
@@ -216,13 +222,15 @@ export function nodeToBlock(node) {
 
 // ---------- diff ----------
 
+const sameColumns = (a, b) => (a ?? null) === (b ?? null) || (!!a && !!b && a.count === b.count && a.gap_mm === b.gap_mm);
+
 /** What Rust holds: sections in order, each with its blocks' ids and JSON. */
 export function snapshot(pmDoc) {
   const sections = [];
   pmDoc.forEach((sec) => {
     const blocks = [];
     sec.forEach((b) => blocks.push({ id: b.attrs.id, node: b }));
-    sections.push({ id: sec.attrs.id, master_page: sec.attrs.master_page, title: sec.attrs.title, node: sec, blocks });
+    sections.push({ id: sec.attrs.id, master_page: sec.attrs.master_page, title: sec.attrs.title, columns: sec.attrs.columns, node: sec, blocks });
   });
   return sections;
 }
@@ -240,7 +248,7 @@ export function diff(before, after) {
   const newSectionIds = new Set(after.map((s) => s.id));
 
   // A simulation of Rust's document, kept in step with the commands.
-  const sim = before.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title, blocks: s.blocks.map((b) => b.id) }));
+  const sim = before.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, blocks: s.blocks.map((b) => b.id) }));
 
   // 1. Blocks that are gone.
   for (const s of sim) {
@@ -256,8 +264,10 @@ export function diff(before, after) {
   after.forEach((s, index) => {
     let at = sim.findIndex((x) => x.id === s.id);
     if (at === -1) {
-      cmds.push({ op: 'insert_section', index, section: { id: s.id, master_page: s.master_page, title: s.title ?? undefined, blocks: [] } });
-      sim.splice(index, 0, { id: s.id, master_page: s.master_page, title: s.title, blocks: [] });
+      const section = { id: s.id, master_page: s.master_page, title: s.title ?? undefined, blocks: [] };
+      if (s.columns) section.columns = s.columns;
+      cmds.push({ op: 'insert_section', index, section });
+      sim.splice(index, 0, { id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, blocks: [] });
       at = index;
     } else if (at !== index) {
       cmds.push({ op: 'move_section', section: s.id, index });
@@ -269,6 +279,10 @@ export function diff(before, after) {
       cmds.push({ op: 'update_section', section: s.id, master_page: s.master_page, title: s.title ?? null });
       cur.master_page = s.master_page;
       cur.title = s.title;
+    }
+    if (!sameColumns(cur.columns, s.columns)) {
+      cmds.push({ op: 'set_section_columns', section: s.id, columns: s.columns ?? null });
+      cur.columns = s.columns ?? null;
     }
   });
   // 4. Blocks: insert, move, replace.

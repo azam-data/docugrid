@@ -8,21 +8,23 @@ Last updated: 2026-12-15.
 
 ## Order
 
-1. **Phase 4b, the rest** (4 parts; 4b-5a in review)
+1. **Phase 4b, the rest** (3 parts; 4b-5a merged, 4b-5b in review)
    - **4b-5a:** block outline (blocks in order, collapsible, move up and
      down, drag, duplicate, delete) and the bigger colour picker (60 theme
      shades, standard colours, recent colours kept for the session, any
      `#RRGGBB` code).
-   - **4b-5b:** 1 to 4 page columns per section (gap and dividing line,
-     blocks that span all columns, column break), in the PDF and `.docx`
-     export, with reading order kept for PDF/UA.
+   - **4b-5b:** 1 to 4 page columns per section (gap, blocks that span
+     all columns, column break), in the PDF and `.docx` export, with
+     reading order kept for PDF/UA. The dividing line between columns
+     moves to PV-1.
    - **4b-6:** SQL engine on Data panel tables, with the data worker
      lockdown (network and file access) moved here from Phase 6.
    - **4b-7:** SQL editor.
 2. **Page view** (new phase, 3 parts)
    - **PV-1:** the editor shows real page sheets at each section's page size
      and margins, with the running header and footer, in the same fonts as
-     the PDF. Typing stays in today's editor; typing straight onto laid-out
+     the PDF, and an optional dividing line between page columns. Typing
+     stays in today's editor; typing straight onto laid-out
      pages (full WYSIWYG) is v2.
    - **PV-2:** page breaks in the editor match the PDF layout.
    - **PV-3:** fonts installed on the PC. The app lists installed font

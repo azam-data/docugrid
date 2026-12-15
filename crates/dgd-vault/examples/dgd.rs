@@ -61,6 +61,7 @@ fn para(
         id: BlockId::new(id)?,
         dir,
         lang: Some(lang),
+        span: None,
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),

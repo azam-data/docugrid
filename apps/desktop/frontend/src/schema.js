@@ -22,12 +22,15 @@ export function isSafeLink(href) {
   return false;
 }
 
-const blockAttrs = { id: { default: null }, dir: { default: 'auto' }, lang: { default: null } };
+// span: null = the default for the block's kind, true/false = set by the
+// writer. Only used when the section has page columns.
+const blockAttrs = { id: { default: null }, dir: { default: 'auto' }, lang: { default: null }, span: { default: null } };
 
 function domAttrs(node, extra) {
   const a = { 'data-id': node.attrs.id || '' };
   if (node.attrs.dir !== 'auto') a.dir = node.attrs.dir;
   if (node.attrs.lang) a.lang = node.attrs.lang;
+  if (node.attrs.span !== null) a['data-span'] = String(node.attrs.span);
   return { ...a, ...extra };
 }
 
@@ -79,14 +82,19 @@ export const schema = new Schema({
     doc: { content: 'section+' },
     section: {
       content: 'block+',
-      attrs: { id: { default: null }, master_page: { default: 'report-body' }, title: { default: null } },
+      // columns: null or { count: 2..4, gap_mm: 4..20 }.
+      attrs: { id: { default: null }, master_page: { default: 'report-body' }, title: { default: null }, columns: { default: null } },
       isolating: true,
       defining: true,
-      toDOM: (node) => [
-        'section',
-        { class: 'doc-section', 'data-section': node.attrs.id || '', 'data-master': node.attrs.master_page },
-        0,
-      ],
+      toDOM: (node) => {
+        const a = { class: 'doc-section', 'data-section': node.attrs.id || '', 'data-master': node.attrs.master_page };
+        if (node.attrs.columns) {
+          // The CSP allows no inline styles, so the look comes from app.css.
+          a['data-columns'] = String(node.attrs.columns.count);
+          a['data-col-gap'] = String(node.attrs.columns.gap_mm);
+        }
+        return ['section', a, 0];
+      },
       parseDOM: [{ tag: 'section.doc-section', getAttrs: () => ({}) }],
     },
     paragraph: {
@@ -149,6 +157,7 @@ export const schema = new Schema({
       (a) => typeof a.asset === 'string' && ASSET_RE.test(a.asset),
     ),
     page_break: atom('page_break', {}, 'page-break'),
+    column_break: atom('column_break', {}, 'column-break'),
     text: { group: 'inline' },
     data_pill: {
       group: 'inline',

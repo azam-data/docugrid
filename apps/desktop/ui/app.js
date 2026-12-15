@@ -12708,11 +12708,12 @@
     }
     return false;
   }
-  var blockAttrs = { id: { default: null }, dir: { default: "auto" }, lang: { default: null } };
+  var blockAttrs = { id: { default: null }, dir: { default: "auto" }, lang: { default: null }, span: { default: null } };
   function domAttrs(node, extra) {
     const a = { "data-id": node.attrs.id || "" };
     if (node.attrs.dir !== "auto") a.dir = node.attrs.dir;
     if (node.attrs.lang) a.lang = node.attrs.lang;
+    if (node.attrs.span !== null) a["data-span"] = String(node.attrs.span);
     return { ...a, ...extra };
   }
   function atom(name, extraAttrs, cls, check = () => true) {
@@ -12761,14 +12762,18 @@
       doc: { content: "section+" },
       section: {
         content: "block+",
-        attrs: { id: { default: null }, master_page: { default: "report-body" }, title: { default: null } },
+        // columns: null or { count: 2..4, gap_mm: 4..20 }.
+        attrs: { id: { default: null }, master_page: { default: "report-body" }, title: { default: null }, columns: { default: null } },
         isolating: true,
         defining: true,
-        toDOM: (node) => [
-          "section",
-          { class: "doc-section", "data-section": node.attrs.id || "", "data-master": node.attrs.master_page },
-          0
-        ],
+        toDOM: (node) => {
+          const a = { class: "doc-section", "data-section": node.attrs.id || "", "data-master": node.attrs.master_page };
+          if (node.attrs.columns) {
+            a["data-columns"] = String(node.attrs.columns.count);
+            a["data-col-gap"] = String(node.attrs.columns.gap_mm);
+          }
+          return ["section", a, 0];
+        },
         parseDOM: [{ tag: "section.doc-section", getAttrs: () => ({}) }]
       },
       paragraph: {
@@ -12831,6 +12836,7 @@
         (a) => typeof a.asset === "string" && ASSET_RE.test(a.asset)
       ),
       page_break: atom("page_break", {}, "page-break"),
+      column_break: atom("column_break", {}, "column-break"),
       text: { group: "inline" },
       data_pill: {
         group: "inline",
@@ -13006,7 +13012,7 @@
     });
   }
   function blockToNode(b) {
-    const base2 = { id: b.id, dir: b.dir || "auto", lang: b.lang || null };
+    const base2 = { id: b.id, dir: b.dir || "auto", lang: b.lang || null, span: typeof b.span === "boolean" ? b.span : null };
     const c = b.content;
     switch (c.type) {
       case "paragraph":
@@ -13025,6 +13031,8 @@
         return schema.nodes.image.create({ ...base2, asset: c.asset, alt: c.alt, crop: c.crop || null, caption: c.caption || [] });
       case "page_break":
         return schema.nodes.page_break.create(base2);
+      case "column_break":
+        return schema.nodes.column_break.create(base2);
       default:
         return schema.nodes.paragraph.create(base2);
     }
@@ -13033,7 +13041,7 @@
     const sections = doc3.sections.map((s) => {
       const blocks = s.blocks.map(blockToNode);
       if (!blocks.length) blocks.push(schema.nodes.paragraph.create({ id: null }));
-      return schema.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null }, blocks);
+      return schema.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null, columns: s.columns ?? null }, blocks);
     });
     return schema.nodes.doc.create(null, sections);
   }
@@ -13118,6 +13126,7 @@
     const block = { id: a.id };
     if (a.dir && a.dir !== "auto") block.dir = a.dir;
     if (a.lang) block.lang = a.lang;
+    if (typeof a.span === "boolean") block.span = a.span;
     switch (node.type.name) {
       case "paragraph":
         block.content = { type: "paragraph", style: a.style, align: a.align, inlines: nodesToInlines(node) };
@@ -13147,17 +13156,21 @@
       case "page_break":
         block.content = { type: "page_break" };
         break;
+      case "column_break":
+        block.content = { type: "column_break" };
+        break;
       default:
         block.content = { type: "paragraph", inlines: [] };
     }
     return block;
   }
+  var sameColumns = (a, b) => (a ?? null) === (b ?? null) || !!a && !!b && a.count === b.count && a.gap_mm === b.gap_mm;
   function snapshot(pmDoc) {
     const sections = [];
     pmDoc.forEach((sec) => {
       const blocks = [];
       sec.forEach((b) => blocks.push({ id: b.attrs.id, node: b }));
-      sections.push({ id: sec.attrs.id, master_page: sec.attrs.master_page, title: sec.attrs.title, node: sec, blocks });
+      sections.push({ id: sec.attrs.id, master_page: sec.attrs.master_page, title: sec.attrs.title, columns: sec.attrs.columns, node: sec, blocks });
     });
     return sections;
   }
@@ -13168,7 +13181,7 @@
     const newIds = /* @__PURE__ */ new Set();
     for (const s of after) for (const b of s.blocks) newIds.add(b.id);
     const newSectionIds = new Set(after.map((s) => s.id));
-    const sim = before.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title, blocks: s.blocks.map((b) => b.id) }));
+    const sim = before.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, blocks: s.blocks.map((b) => b.id) }));
     for (const s of sim) {
       for (const id of [...s.blocks]) {
         if (!newIds.has(id)) {
@@ -13180,8 +13193,10 @@
     after.forEach((s, index) => {
       let at = sim.findIndex((x) => x.id === s.id);
       if (at === -1) {
-        cmds.push({ op: "insert_section", index, section: { id: s.id, master_page: s.master_page, title: s.title ?? void 0, blocks: [] } });
-        sim.splice(index, 0, { id: s.id, master_page: s.master_page, title: s.title, blocks: [] });
+        const section = { id: s.id, master_page: s.master_page, title: s.title ?? void 0, blocks: [] };
+        if (s.columns) section.columns = s.columns;
+        cmds.push({ op: "insert_section", index, section });
+        sim.splice(index, 0, { id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, blocks: [] });
         at = index;
       } else if (at !== index) {
         cmds.push({ op: "move_section", section: s.id, index });
@@ -13193,6 +13208,10 @@
         cmds.push({ op: "update_section", section: s.id, master_page: s.master_page, title: s.title ?? null });
         cur.master_page = s.master_page;
         cur.title = s.title;
+      }
+      if (!sameColumns(cur.columns, s.columns)) {
+        cmds.push({ op: "set_section_columns", section: s.id, columns: s.columns ?? null });
+        cur.columns = s.columns ?? null;
       }
     });
     after.forEach((s) => {
@@ -13903,6 +13922,9 @@
     },
     page_break(node) {
       return { dom: h("div", { class: "doc-block page-break", "data-id": node.attrs.id }, h("span", null, "Page break")) };
+    },
+    column_break(node) {
+      return { dom: h("div", { class: "doc-block column-break", "data-id": node.attrs.id }, h("span", null, "Column break")) };
     }
   };
   async function renderTablePreview(name, body) {
@@ -13955,17 +13977,17 @@
   function applyStyle(value2) {
     const b = currentBlock(view.state);
     if (!b) return;
-    const { id, dir, lang } = b.node.attrs;
+    const { id, dir, lang, span } = b.node.attrs;
     const inline = b.node.type === schema.nodes.list ? null : b.node.content;
     if (!b.node.isTextblock && !inline) return;
     let type;
     let attrs;
     if (value2.startsWith("h")) {
       type = schema.nodes.heading;
-      attrs = { id, dir, lang, level: Number(value2.slice(1)) };
+      attrs = { id, dir, lang, span, level: Number(value2.slice(1)) };
     } else {
       type = schema.nodes.paragraph;
-      attrs = { id, dir, lang, style: value2, align: b.node.attrs.align || "start" };
+      attrs = { id, dir, lang, span, style: value2, align: b.node.attrs.align || "start" };
     }
     view.dispatch(view.state.tr.setNodeMarkup(b.pos, type, attrs));
     view.focus();
@@ -13974,7 +13996,7 @@
     const b = currentBlock(view.state);
     if (!b) return;
     const { state } = view;
-    const { id, dir, lang } = b.node.attrs;
+    const { id, dir, lang, span } = b.node.attrs;
     if (b.node.type === schema.nodes.list) {
       if (b.node.attrs.ordered !== ordered) {
         view.dispatch(state.tr.setNodeMarkup(b.pos, null, { ...b.node.attrs, ordered }));
@@ -13982,11 +14004,11 @@
       }
       const paras = [];
       b.node.forEach((li, _o, i2) => {
-        paras.push(schema.nodes.paragraph.create({ id: i2 === 0 ? id : null, dir, lang }, li.firstChild.content));
+        paras.push(schema.nodes.paragraph.create({ id: i2 === 0 ? id : null, dir, lang, span: i2 === 0 ? span : null }, li.firstChild.content));
       });
       view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));
     } else if (b.node.isTextblock) {
-      const list = schema.nodes.list.create({ id, dir, lang, ordered }, [
+      const list = schema.nodes.list.create({ id, dir, lang, span, ordered }, [
         schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, b.node.content)])
       ]);
       const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, list);
@@ -14085,6 +14107,36 @@
     },
     lang: (v) => setBlockAttrs({ lang: v || null }),
     pageBreak: () => insertBlockAfter(schema.nodes.page_break.create()),
+    columnBreak: () => {
+      const sec = currentSection();
+      if (!sec || !sec.node.attrs.columns) {
+        toast("Set page columns for this section first (Layout > Columns).");
+        return;
+      }
+      insertBlockAfter(schema.nodes.column_break.create());
+    },
+    /** Opens the page columns menu for the section the cursor is in. */
+    columnsMenu: (e) => openColumnsMenu(e && e.currentTarget),
+    /** 1 = no columns; 2 to 4 = that many columns with the gap in mm. */
+    setColumns: (count, gapMm) => setSectionColumns(count, gapMm),
+    /** Turns "Span columns" on or off for the block at the cursor. */
+    toggleSpan: () => {
+      const b = currentBlock(view.state);
+      const sec = currentSection();
+      if (!b || !sec) return;
+      if (!sec.node.attrs.columns) {
+        toast("This section has one column, so every block is already full width.");
+        return;
+      }
+      const kind = spanRule(b.node);
+      if (kind.fixed) {
+        toast(kind.why);
+        return;
+      }
+      const next = !spansColumns(b.node);
+      setBlockAttrs({ span: next === kind.byDefault ? null : next });
+      toast(next ? "This block now spans the columns" : "This block now flows in the columns");
+    },
     equation: () => {
       const rect = view.coordsAtPos(view.state.selection.from);
       openMath(rectOf(rect), { inline: false, latex: "" });
@@ -14154,7 +14206,7 @@
     const tr = state.tr.delete(start2, end);
     const pos = $s.before();
     const node = tr.doc.nodeAt(pos);
-    return tr.setNodeMarkup(pos, schema.nodes.heading, { id: node.attrs.id, dir: node.attrs.dir, lang: node.attrs.lang, level });
+    return tr.setNodeMarkup(pos, schema.nodes.heading, { id: node.attrs.id, dir: node.attrs.dir, lang: node.attrs.lang, span: node.attrs.span, level });
   }
   function listRule(state, start2, end, ordered) {
     const $s = state.doc.resolve(start2);
@@ -14162,7 +14214,7 @@
     const para = $s.parent;
     const pos = $s.before();
     const rest = para.content.cut(end - $s.start());
-    const list = schema.nodes.list.create({ id: para.attrs.id, dir: para.attrs.dir, lang: para.attrs.lang, ordered }, [
+    const list = schema.nodes.list.create({ id: para.attrs.id, dir: para.attrs.dir, lang: para.attrs.lang, span: para.attrs.span, ordered }, [
       schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, rest)])
     ]);
     const tr = state.tr.replaceWith(pos, pos + para.nodeSize, list);
@@ -14207,6 +14259,10 @@
           editorCommands.pageBreak();
           return true;
         },
+        "Shift-Mod-Enter": () => {
+          editorCommands.columnBreak();
+          return true;
+        },
         "Shift-Enter": chainCommands(exitCode, (state, dispatch) => {
           if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()).scrollIntoView());
           return true;
@@ -14215,6 +14271,7 @@
       }),
       keymap(baseKeymap),
       idPlugin,
+      columnsPlugin,
       new Plugin({
         view: () => ({
           update: (v, prev) => {
@@ -14654,6 +14711,39 @@
       return true;
     }
   };
+  function spanRule(node) {
+    const t = node.type.name;
+    const a = node.attrs;
+    if (t === "column_break") return { fixed: true, byDefault: false, why: "A column break always sits in a column." };
+    if (t === "page_break") return { fixed: true, byDefault: true, why: "A page break always spans the columns." };
+    if (t === "table_ref" && a.layout === "auto_landscape" || t === "chart_ref" && a.width === "auto_landscape") {
+      return { fixed: true, byDefault: true, why: "Landscape blocks get their own page, so they always span." };
+    }
+    const byDefault = t === "heading" && a.level <= 1 || t === "table_ref" || t === "chart_ref" && a.width !== "half";
+    return { fixed: false, byDefault };
+  }
+  function spansColumns(node) {
+    const r = spanRule(node);
+    if (r.fixed) return r.byDefault;
+    return typeof node.attrs.span === "boolean" ? node.attrs.span : r.byDefault;
+  }
+  var columnsPlugin = new Plugin({
+    key: new PluginKey("columns"),
+    props: {
+      decorations(state) {
+        const decos = [];
+        state.doc.forEach((sec, offset) => {
+          if (!sec.attrs.columns) return;
+          sec.forEach((b, o) => {
+            const from = offset + 1 + o;
+            const spans = spansColumns(b);
+            decos.push(Decoration.node(from, from + b.nodeSize, { class: spans ? "col-span" : "col-flow", "data-col": spans ? "span" : "flow" }));
+          });
+        });
+        return DecorationSet.create(state.doc, decos);
+      }
+    }
+  });
   function outlineData() {
     if (!view) return [];
     const masters = store.state && store.state.master_pages || [];
@@ -14686,6 +14776,8 @@
         return { kind: "image", level: 0, label: `Image: ${shortText(a.alt, 33) || "no alt text"}` };
       case "page_break":
         return { kind: "break", level: 0, label: "Page break" };
+      case "column_break":
+        return { kind: "break", level: 0, label: "Column break" };
       default:
         return { kind: "other", level: 0, label: b.type.name };
     }
@@ -14720,6 +14812,62 @@
     if (!sec) return;
     view.dispatch(view.state.tr.setNodeMarkup(sec.pos, null, { ...sec.node.attrs, ...attrs }));
     renderOutline();
+  }
+  var COL_GAP_DEFAULT = 6;
+  function setSectionColumns(count, gapMm) {
+    const n = Number(count);
+    if (n === 1) {
+      updateSection({ columns: null });
+      return;
+    }
+    if (!(n >= 2 && n <= 4)) return;
+    const gap = Math.round(Number(gapMm));
+    const gap_mm = gap >= 4 && gap <= 20 ? gap : COL_GAP_DEFAULT;
+    updateSection({ columns: { count: n, gap_mm } });
+  }
+  function openColumnsMenu(anchor) {
+    const sec = currentSection();
+    if (!sec) return;
+    const pop = $("popover-columns");
+    const cur = sec.node.attrs.columns;
+    const gap = h("input", {
+      id: "columns-gap",
+      type: "number",
+      min: "4",
+      max: "20",
+      step: "1",
+      value: String(cur ? cur.gap_mm : COL_GAP_DEFAULT),
+      "aria-label": "Gap between columns in millimetres"
+    });
+    const pick = (n) => h(
+      "button",
+      {
+        type: "button",
+        class: `columns-pick${(cur ? cur.count : 1) === n ? " picked" : ""}`,
+        "data-columns": String(n),
+        "aria-pressed": String((cur ? cur.count : 1) === n),
+        onclick: () => {
+          show(pop, false);
+          setSectionColumns(n, gap.value);
+          view.focus();
+        }
+      },
+      h("span", { class: "columns-icon", "aria-hidden": "true" }, Array.from({ length: n }, () => h("i"))),
+      n === 1 ? "One" : `${n} columns`
+    );
+    gap.addEventListener("change", () => {
+      const now = currentSection();
+      if (now && now.node.attrs.columns) setSectionColumns(now.node.attrs.columns.count, gap.value);
+    });
+    fill(
+      pop,
+      h("div", { class: "picker-title" }, "Page columns for this section"),
+      h("div", { class: "columns-row" }, [1, 2, 3, 4].map(pick)),
+      h("label", { class: "columns-gap" }, "Gap ", gap, " mm (4 to 20)"),
+      h("div", { class: "columns-note" }, "Heading 1, tables and full-width charts span the columns. Change one with Span columns.")
+    );
+    placeNear(pop, (anchor || $("editor")).getBoundingClientRect());
+    hideOnOutsideClick(pop);
   }
   function addSection() {
     const sec = currentSection();
@@ -18803,6 +18951,15 @@
             name: "Pages",
             pri: 1,
             items: [{ label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)", run: press("ins-break"), keepFocus: true }]
+          },
+          {
+            name: "Columns",
+            pri: 1,
+            items: [
+              { label: "Columns", icon: "▥", tip: "Set 1 to 4 page columns for this section, and the gap between them", run: (e) => editorCommands.columnsMenu(e) },
+              { label: "Span columns", icon: "⇔", tip: "Make this block run across all the columns, or flow in them", run: () => editorCommands.toggleSpan(), keepFocus: true },
+              { label: "Column break", icon: "⤳", tip: "Start the next column here (Ctrl+Shift+Enter)", run: () => editorCommands.columnBreak(), keepFocus: true }
+            ]
           }
         ]
       },

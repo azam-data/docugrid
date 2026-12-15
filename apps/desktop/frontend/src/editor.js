@@ -2,7 +2,7 @@
 // Rust document through AST commands, plus the three formatting layers:
 // A) the format strip, B) the selection bubble menu, C) the empty-line "+".
 import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
+import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
@@ -358,6 +358,9 @@ const nodeViews = {
   page_break(node) {
     return { dom: h('div', { class: 'doc-block page-break', 'data-id': node.attrs.id }, h('span', null, 'Page break')) };
   },
+  column_break(node) {
+    return { dom: h('div', { class: 'doc-block column-break', 'data-id': node.attrs.id }, h('span', null, 'Column break')) };
+  },
 };
 
 async function renderTablePreview(name, body) {
@@ -419,17 +422,17 @@ function setBlockAttrs(attrs) {
 function applyStyle(value) {
   const b = currentBlock(view.state);
   if (!b) return;
-  const { id, dir, lang } = b.node.attrs;
+  const { id, dir, lang, span } = b.node.attrs;
   const inline = b.node.type === schema.nodes.list ? null : b.node.content;
   if (!b.node.isTextblock && !inline) return;
   let type;
   let attrs;
   if (value.startsWith('h')) {
     type = schema.nodes.heading;
-    attrs = { id, dir, lang, level: Number(value.slice(1)) };
+    attrs = { id, dir, lang, span, level: Number(value.slice(1)) };
   } else {
     type = schema.nodes.paragraph;
-    attrs = { id, dir, lang, style: value, align: b.node.attrs.align || 'start' };
+    attrs = { id, dir, lang, span, style: value, align: b.node.attrs.align || 'start' };
   }
   view.dispatch(view.state.tr.setNodeMarkup(b.pos, type, attrs));
   view.focus();
@@ -439,7 +442,7 @@ function toggleList(ordered) {
   const b = currentBlock(view.state);
   if (!b) return;
   const { state } = view;
-  const { id, dir, lang } = b.node.attrs;
+  const { id, dir, lang, span } = b.node.attrs;
   if (b.node.type === schema.nodes.list) {
     // Turn the list back into paragraphs (first keeps the id).
     if (b.node.attrs.ordered !== ordered) {
@@ -448,11 +451,11 @@ function toggleList(ordered) {
     }
     const paras = [];
     b.node.forEach((li, _o, i) => {
-      paras.push(schema.nodes.paragraph.create({ id: i === 0 ? id : null, dir, lang }, li.firstChild.content));
+      paras.push(schema.nodes.paragraph.create({ id: i === 0 ? id : null, dir, lang, span: i === 0 ? span : null }, li.firstChild.content));
     });
     view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));
   } else if (b.node.isTextblock) {
-    const list = schema.nodes.list.create({ id, dir, lang, ordered }, [
+    const list = schema.nodes.list.create({ id, dir, lang, span, ordered }, [
       schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, b.node.content)]),
     ]);
     const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, list);
@@ -559,6 +562,37 @@ export const editorCommands = {
   },
   lang: (v) => setBlockAttrs({ lang: v || null }),
   pageBreak: () => insertBlockAfter(schema.nodes.page_break.create()),
+  columnBreak: () => {
+    const sec = currentSection();
+    if (!sec || !sec.node.attrs.columns) {
+      toast('Set page columns for this section first (Layout > Columns).');
+      return;
+    }
+    insertBlockAfter(schema.nodes.column_break.create());
+  },
+  /** Opens the page columns menu for the section the cursor is in. */
+  columnsMenu: (e) => openColumnsMenu(e && e.currentTarget),
+  /** 1 = no columns; 2 to 4 = that many columns with the gap in mm. */
+  setColumns: (count, gapMm) => setSectionColumns(count, gapMm),
+  /** Turns "Span columns" on or off for the block at the cursor. */
+  toggleSpan: () => {
+    const b = currentBlock(view.state);
+    const sec = currentSection();
+    if (!b || !sec) return;
+    if (!sec.node.attrs.columns) {
+      toast('This section has one column, so every block is already full width.');
+      return;
+    }
+    const kind = spanRule(b.node);
+    if (kind.fixed) {
+      toast(kind.why);
+      return;
+    }
+    const next = !spansColumns(b.node);
+    // Back to the default when the choice matches it, so the file stays small.
+    setBlockAttrs({ span: next === kind.byDefault ? null : next });
+    toast(next ? 'This block now spans the columns' : 'This block now flows in the columns');
+  },
   equation: () => {
     const rect = view.coordsAtPos(view.state.selection.from);
     openMath(rectOf(rect), { inline: false, latex: '' });
@@ -633,7 +667,7 @@ function headingRule(state, start, end, level) {
   const tr = state.tr.delete(start, end);
   const pos = $s.before();
   const node = tr.doc.nodeAt(pos);
-  return tr.setNodeMarkup(pos, schema.nodes.heading, { id: node.attrs.id, dir: node.attrs.dir, lang: node.attrs.lang, level });
+  return tr.setNodeMarkup(pos, schema.nodes.heading, { id: node.attrs.id, dir: node.attrs.dir, lang: node.attrs.lang, span: node.attrs.span, level });
 }
 
 function listRule(state, start, end, ordered) {
@@ -642,7 +676,7 @@ function listRule(state, start, end, ordered) {
   const para = $s.parent;
   const pos = $s.before();
   const rest = para.content.cut(end - $s.start());
-  const list = schema.nodes.list.create({ id: para.attrs.id, dir: para.attrs.dir, lang: para.attrs.lang, ordered }, [
+  const list = schema.nodes.list.create({ id: para.attrs.id, dir: para.attrs.dir, lang: para.attrs.lang, span: para.attrs.span, ordered }, [
     schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, rest)]),
   ]);
   const tr = state.tr.replaceWith(pos, pos + para.nodeSize, list);
@@ -688,6 +722,10 @@ function plugins() {
         editorCommands.pageBreak();
         return true;
       },
+      'Shift-Mod-Enter': () => {
+        editorCommands.columnBreak();
+        return true;
+      },
       'Shift-Enter': chainCommands(exitCode, (state, dispatch) => {
         if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()).scrollIntoView());
         return true;
@@ -696,6 +734,7 @@ function plugins() {
     }),
     keymap(baseKeymap),
     idPlugin,
+    columnsPlugin,
     new Plugin({
       view: () => ({
         update: (v, prev) => {
@@ -1177,6 +1216,47 @@ export const blockMoves = {
 };
 
 /** The document as the outline shows it. */
+// ---------------------------------------------------------------- page columns
+
+/** Same rule as Block::spans_columns in the AST. */
+function spanRule(node) {
+  const t = node.type.name;
+  const a = node.attrs;
+  if (t === 'column_break') return { fixed: true, byDefault: false, why: 'A column break always sits in a column.' };
+  if (t === 'page_break') return { fixed: true, byDefault: true, why: 'A page break always spans the columns.' };
+  if ((t === 'table_ref' && a.layout === 'auto_landscape') || (t === 'chart_ref' && a.width === 'auto_landscape')) {
+    return { fixed: true, byDefault: true, why: 'Landscape blocks get their own page, so they always span.' };
+  }
+  const byDefault = (t === 'heading' && a.level <= 1) || t === 'table_ref' || (t === 'chart_ref' && a.width !== 'half');
+  return { fixed: false, byDefault };
+}
+
+export function spansColumns(node) {
+  const r = spanRule(node);
+  if (r.fixed) return r.byDefault;
+  return typeof node.attrs.span === 'boolean' ? node.attrs.span : r.byDefault;
+}
+
+// Marks each block in a section with page columns as spanning or flowing,
+// so the editor lays it out like the PDF (CSS columns).
+const columnsPlugin = new Plugin({
+  key: new PluginKey('columns'),
+  props: {
+    decorations(state) {
+      const decos = [];
+      state.doc.forEach((sec, offset) => {
+        if (!sec.attrs.columns) return;
+        sec.forEach((b, o) => {
+          const from = offset + 1 + o;
+          const spans = spansColumns(b);
+          decos.push(Decoration.node(from, from + b.nodeSize, { class: spans ? 'col-span' : 'col-flow', 'data-col': spans ? 'span' : 'flow' }));
+        });
+      });
+      return DecorationSet.create(state.doc, decos);
+    },
+  },
+});
+
 export function outlineData() {
   if (!view) return [];
   const masters = (store.state && store.state.master_pages) || [];
@@ -1211,6 +1291,8 @@ function describeBlock(b) {
       return { kind: 'image', level: 0, label: `Image: ${shortText(a.alt, 33) || 'no alt text'}` };
     case 'page_break':
       return { kind: 'break', level: 0, label: 'Page break' };
+    case 'column_break':
+      return { kind: 'break', level: 0, label: 'Column break' };
     default:
       return { kind: 'other', level: 0, label: b.type.name };
   }
@@ -1253,6 +1335,66 @@ function updateSection(attrs) {
   if (!sec) return;
   view.dispatch(view.state.tr.setNodeMarkup(sec.pos, null, { ...sec.node.attrs, ...attrs }));
   renderOutline();
+}
+
+const COL_GAP_DEFAULT = 6;
+
+function setSectionColumns(count, gapMm) {
+  const n = Number(count);
+  if (n === 1) {
+    updateSection({ columns: null });
+    return;
+  }
+  if (!(n >= 2 && n <= 4)) return;
+  const gap = Math.round(Number(gapMm));
+  const gap_mm = gap >= 4 && gap <= 20 ? gap : COL_GAP_DEFAULT;
+  updateSection({ columns: { count: n, gap_mm } });
+}
+
+function openColumnsMenu(anchor) {
+  const sec = currentSection();
+  if (!sec) return;
+  const pop = $('popover-columns');
+  const cur = sec.node.attrs.columns;
+  const gap = h('input', {
+    id: 'columns-gap',
+    type: 'number',
+    min: '4',
+    max: '20',
+    step: '1',
+    value: String(cur ? cur.gap_mm : COL_GAP_DEFAULT),
+    'aria-label': 'Gap between columns in millimetres',
+  });
+  const pick = (n) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: `columns-pick${(cur ? cur.count : 1) === n ? ' picked' : ''}`,
+        'data-columns': String(n),
+        'aria-pressed': String((cur ? cur.count : 1) === n),
+        onclick: () => {
+          show(pop, false);
+          setSectionColumns(n, gap.value);
+          view.focus();
+        },
+      },
+      h('span', { class: 'columns-icon', 'aria-hidden': 'true' }, Array.from({ length: n }, () => h('i'))),
+      n === 1 ? 'One' : `${n} columns`,
+    );
+  gap.addEventListener('change', () => {
+    const now = currentSection();
+    if (now && now.node.attrs.columns) setSectionColumns(now.node.attrs.columns.count, gap.value);
+  });
+  fill(
+    pop,
+    h('div', { class: 'picker-title' }, 'Page columns for this section'),
+    h('div', { class: 'columns-row' }, [1, 2, 3, 4].map(pick)),
+    h('label', { class: 'columns-gap' }, 'Gap ', gap, ' mm (4 to 20)'),
+    h('div', { class: 'columns-note' }, 'Heading 1, tables and full-width charts span the columns. Change one with Span columns.'),
+  );
+  placeNear(pop, (anchor || $('editor')).getBoundingClientRect());
+  hideOnOutsideClick(pop);
 }
 
 function addSection() {

@@ -571,3 +571,107 @@ fn calc_cell_formats_reach_the_markup() {
     // Plain rows stay plain.
     assert!(m.contains(r##"[#"Deposits 3";]"##), "{m}");
 }
+
+/// Phase 4b part 5b: a section with columns keeps its reading order, and a
+/// block that spans the columns sits between two runs of columns.
+#[test]
+fn section_columns_keep_reading_order() {
+    let para = |id: &str, t: &str| json!({"id": id, "content": {"type": "paragraph", "inlines": [{"type": "text", "text": t}]}});
+    let mut blocks = vec![
+        json!({"id": "h1", "content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "Overview"}]}}),
+    ];
+    for n in 1..=8 {
+        blocks.push(para(
+            &format!("p{n}"),
+            &format!(
+                "Column paragraph {n}. Deposits grew while loans held steady through the quarter."
+            ),
+        ));
+    }
+    blocks.push(json!({"id": "cb", "content": {"type": "column_break"}}));
+    blocks.push(para("p9", "After the column break."));
+    blocks.push(json!({"id": "h2", "span": true, "content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "Wide note"}]}}));
+    blocks.push(para("p10", "Second run of columns."));
+    blocks.push(json!({"id": "ar", "lang": "ar", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "السيولة قوية"}]}}));
+    let document = doc(json!([{
+        "id": "s1", "master_page": "report-body", "title": "Body",
+        "columns": {"count": 2, "gap_mm": 8},
+        "blocks": blocks
+    }]));
+    let theme = Theme::default();
+    let (charts, store) = (ChartSet::default(), AssetStore::new());
+    let input = || Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Print,
+    };
+    let markup = compile(input()).expect("compiles").markup;
+    assert_eq!(
+        markup.matches("#columns(2, gutter: 8mm)").count(),
+        2,
+        "two runs"
+    );
+    assert!(markup.contains("#colbreak()"));
+    let h2 = markup.find("Wide note").unwrap();
+    let runs: Vec<_> = markup.match_indices("#columns(").map(|(i, _)| i).collect();
+    assert!(
+        runs[0] < h2 && h2 < runs[1],
+        "the spanning heading sits between the runs"
+    );
+
+    let out = render_document(input(), &options(Duration::from_secs(600))).expect("renders");
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let text: String = extract_tagged_text(&out.pdf)
+        .expect("read back")
+        .iter()
+        .map(|b| b.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let order = [
+        "Overview",
+        "Column paragraph 1.",
+        "Column paragraph 8.",
+        "After the column break.",
+        "Wide note",
+        "Second run of columns.",
+        "السيولة",
+    ];
+    let mut at = 0;
+    for needle in order {
+        let found = text[at..]
+            .find(needle)
+            .unwrap_or_else(|| panic!("{needle:?} out of order in {text}"));
+        at += found + needle.len();
+    }
+}
+
+#[test]
+fn column_break_without_columns_is_left_out() {
+    let document = doc(json!([{
+        "id": "s1", "master_page": "report-body", "title": "Body",
+        "blocks": [
+            {"id": "p1", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "One"}]}},
+            {"id": "cb", "content": {"type": "column_break"}},
+            {"id": "p2", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Two"}]}}
+        ]
+    }]));
+    let theme = Theme::default();
+    let (charts, store) = (ChartSet::default(), AssetStore::new());
+    let markup = compile(Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Print,
+    })
+    .expect("compiles")
+    .markup;
+    assert!(
+        !markup.contains("#colbreak()"),
+        "a one-column page would start a new page"
+    );
+}

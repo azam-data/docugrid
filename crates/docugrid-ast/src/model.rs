@@ -209,7 +209,30 @@ pub struct Section {
     pub master_page: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Text columns for this section (2 to 4); `None` is one column, or
+    /// whatever the master page sets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<SectionColumns>,
     pub blocks: Vec<Block>,
+}
+
+/// Text columns of a section. Blocks run down the first column, then the
+/// next; a block that spans the columns ends the run and sits full width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SectionColumns {
+    /// 2 to 4.
+    pub count: u8,
+    /// Space between columns, 4 to 20 mm.
+    pub gap_mm: u8,
+}
+
+impl SectionColumns {
+    pub const MIN_COUNT: u8 = 2;
+    pub const MAX_COUNT: u8 = 4;
+    pub const MIN_GAP_MM: u8 = 4;
+    pub const MAX_GAP_MM: u8 = 20;
+    pub const DEFAULT_GAP_MM: u8 = 6;
 }
 
 /// Text direction of a block (blueprint §5.2: per-block `Auto | LTR | RTL`).
@@ -240,7 +263,54 @@ pub struct Block {
     pub dir: Direction,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<Lang>,
+    /// In a section with columns: `Some(true)` spans all columns,
+    /// `Some(false)` stays in a column, `None` takes the default for its
+    /// kind (see [`Block::spans_columns`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<bool>,
     pub content: BlockContent,
+}
+
+impl Block {
+    /// Whether this block must span the columns whatever `span` says: a
+    /// page break, and anything that turns the page to landscape.
+    #[must_use]
+    pub fn must_span(&self) -> bool {
+        matches!(
+            self.content,
+            BlockContent::PageBreak
+                | BlockContent::Table {
+                    layout: TableLayout::AutoLandscape,
+                    ..
+                }
+                | BlockContent::Chart {
+                    width: ChartWidth::AutoLandscape,
+                    ..
+                }
+        )
+    }
+
+    /// Whether the block spans by default: Heading 1, tables, and
+    /// full-width charts.
+    #[must_use]
+    pub fn spans_by_default(&self) -> bool {
+        match &self.content {
+            BlockContent::Heading { level, .. } => *level <= 1,
+            BlockContent::Table { .. } => true,
+            BlockContent::Chart { width, .. } => *width != ChartWidth::Half,
+            _ => self.must_span(),
+        }
+    }
+
+    /// Whether, in a section with columns, this block sits full width
+    /// across the columns.
+    #[must_use]
+    pub fn spans_columns(&self) -> bool {
+        if matches!(self.content, BlockContent::ColumnBreak) {
+            return false;
+        }
+        self.must_span() || self.span.unwrap_or_else(|| self.spans_by_default())
+    }
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
@@ -348,6 +418,9 @@ pub enum BlockContent {
         caption: Vec<Inline>,
     },
     PageBreak,
+    /// Ends the current column; the next block starts at the top of the
+    /// next column (a page break when there is one column).
+    ColumnBreak,
 }
 
 /// A list item; nested items form sub-lists.
@@ -462,6 +535,7 @@ impl Document {
                 id: SectionId::generate()?,
                 master_page: "report-body".to_string(),
                 title: None,
+                columns: None,
                 blocks: Vec::new(),
             }],
             comments: Vec::new(),
@@ -561,7 +635,9 @@ impl Document {
                     BlockContent::Table { caption, .. }
                     | BlockContent::Chart { caption, .. }
                     | BlockContent::Image { caption, .. } => walk(caption, &mut check),
-                    BlockContent::Equation { .. } | BlockContent::PageBreak => {}
+                    BlockContent::Equation { .. }
+                    | BlockContent::PageBreak
+                    | BlockContent::ColumnBreak => {}
                 }
             }
         }

@@ -130,6 +130,7 @@ impl OpenDoc {
                 id: docugrid_ast::BlockId::generate().map_err(|e| e.to_string())?,
                 dir: docugrid_ast::Direction::Auto,
                 lang: None,
+                span: None,
                 content: BlockContent::Paragraph {
                     style: docugrid_ast::ParagraphStyle::Normal,
                     align: docugrid_ast::Align::Start,
@@ -2218,7 +2219,7 @@ fn block_pills(b: &Block) -> Vec<String> {
         BlockContent::Table { caption, .. }
         | BlockContent::Chart { caption, .. }
         | BlockContent::Image { caption, .. } => walk(caption, &mut out),
-        BlockContent::Equation { .. } | BlockContent::PageBreak => {}
+        BlockContent::Equation { .. } | BlockContent::PageBreak | BlockContent::ColumnBreak => {}
     }
     out
 }
