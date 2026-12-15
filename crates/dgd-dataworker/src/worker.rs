@@ -101,6 +101,19 @@ fn handle_engine(engine: &mut Engine, req: Request) -> Response {
             Ok(Err((rows, limit))) => Response::TooManyRows { rows, limit },
             Err(e) => error(e),
         },
+        Request::Sql {
+            queries,
+            sql,
+            limit,
+            timeout_secs,
+        } => match engine.run_sql(&queries, &sql, limit, timeout_secs) {
+            Ok(o) => Response::SqlRows {
+                rows: o.rows,
+                total: o.total,
+                millis: o.millis,
+            },
+            Err(e) => error(e),
+        },
         Request::SelfTest => {
             let mut r = SandboxReport {
                 platform: std::env::consts::OS.to_owned(),

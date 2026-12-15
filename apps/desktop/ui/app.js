@@ -17691,6 +17691,94 @@
     $("modal-data-card").classList.add("wide");
     await loadFields();
   }
+  var sqlText = "";
+  async function sqlQuery() {
+    const t = await call("data_sql_tables");
+    if (t.kind !== "sql_tables") {
+      toast(t.message || "SQL is not available right now.", "error");
+      return;
+    }
+    if (!t.tables.length) {
+      toast("Add a source first, then query it with SQL.");
+      return;
+    }
+    const box = h("textarea", { id: "dd-sql", rows: 6, spellcheck: "false", "aria-label": "SQL", placeholder: `select * from ${t.tables[0].name}` });
+    box.value = sqlText;
+    const limit = h("input", { id: "dd-sql-timeout", type: "number", min: 5, max: 300, value: String(t.timeout_secs), "aria-label": "Time limit in seconds" });
+    const status = h("p", { id: "dd-sql-status", class: "muted", role: "status" }, "Ctrl+Enter runs the query.");
+    const result = h("div", { id: "dd-sql-result", class: "summary-scroll sql-result" });
+    const insert2 = (name) => {
+      const at = box.selectionStart ?? box.value.length;
+      box.value = box.value.slice(0, at) + name + box.value.slice(box.selectionEnd ?? at);
+      box.focus();
+      box.selectionStart = box.selectionEnd = at + name.length;
+    };
+    const names = h(
+      "div",
+      { id: "dd-sql-tables", class: "sql-tables" },
+      t.tables.map(
+        (x) => h("button", { class: "btn-subtle btn-xs mono", type: "button", title: `${x.shown}: click to insert`, onclick: () => insert2(x.name) }, x.name)
+      )
+    );
+    let running = false;
+    const run2 = async () => {
+      if (running) return;
+      sqlText = box.value;
+      if (!sqlText.trim()) {
+        status.textContent = "Type a query first.";
+        return;
+      }
+      const secs = Math.min(300, Math.max(5, Math.round(Number(limit.value) || t.timeout_secs)));
+      running = true;
+      status.className = "muted";
+      status.textContent = "Running…";
+      const r = await call("data_sql_run", { sql: sqlText, timeout_secs: secs });
+      running = false;
+      if (r.kind !== "sql_result") {
+        status.className = "sql-error";
+        status.textContent = r.message || "The query could not run.";
+        fill(result);
+        return;
+      }
+      const n = r.total.toLocaleString();
+      const shown = r.rows.length < r.total ? `, first ${r.rows.length.toLocaleString()} shown` : "";
+      status.textContent = `${n} row${r.total === 1 ? "" : "s"}${shown} · ${r.millis.toLocaleString()} ms`;
+      fill(
+        result,
+        h(
+          "table",
+          { class: "excel-grid" },
+          h("thead", null, h("tr", null, r.columns.map((c, i2) => h("th", { title: r.types[i2] || "" }, c)))),
+          h(
+            "tbody",
+            null,
+            r.rows.map((row) => h("tr", null, row.map((v) => h("td", { class: v === null ? "muted" : null }, v === null ? "" : v))))
+          )
+        )
+      );
+    };
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        run2();
+      }
+    });
+    dataDialog(
+      "SQL query",
+      h(
+        "div",
+        { class: "sql-box" },
+        h("p", { class: "muted" }, "Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Click a name to insert it. Changing tables comes in the next update."),
+        names,
+        box,
+        h("div", { class: "sql-bar" }, h("label", null, caption("Time limit (seconds)"), limit), status),
+        result
+      ),
+      [["Run", () => run2()]]
+    );
+    $("modal-data-card").classList.add("wide");
+    box.focus();
+  }
   async function loadPreview() {
     const grid = $("duckdb-grid-container");
     const p = currentPipeline();
@@ -17846,6 +17934,7 @@
       pivotBuilder(id);
     });
     $("btn-show-all-steps").addEventListener("click", () => previewAt(Infinity));
+    on("sql-query", sqlQuery);
   }
 
   // src/charts.js
@@ -19291,6 +19380,11 @@
               { label: "Pivot", icon: "⤨", tip: "Turn values into columns", run: addStep("pivot") },
               { label: "Unpivot", icon: "⤧", tip: "Turn columns into rows", run: addStep("unpivot") }
             ]
+          },
+          {
+            name: "SQL",
+            pri: 1,
+            items: [{ label: "SQL query", icon: "⌨", tip: "Read your views with a SQL query", run: () => emit("sql-query") }]
           }
         ]
       },

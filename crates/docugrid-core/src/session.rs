@@ -733,6 +733,12 @@ impl<H: Host> Session<H> {
                 reply(self.data_join_summary(&pipeline, step)?)
             }
             Request::DataSummary { pipeline, upto } => reply(self.data_summary(&pipeline, upto)?),
+            Request::DataSqlTables => reply(self.data_sql_tables()),
+            Request::DataSqlRun {
+                sql,
+                limit,
+                timeout_secs,
+            } => reply(self.data_sql_run(&sql, limit, timeout_secs)?),
             Request::DataRenameSource { source, name } => {
                 reply(self.data_rename_source(&source, &name)?)
             }

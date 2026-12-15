@@ -15,6 +15,9 @@ use super::{
     Cell, ColumnSummary, Host, Response, Result, Session, WorkerRequest, WorkerResponse,
     worker_error,
 };
+use crate::ipc::SqlTableView;
+use dgd_dataworker::client::ClientError;
+use docugrid_pipeline::sql::{DEFAULT_SQL_TIMEOUT_SECS, SQL_TIMEOUT_RANGE, check_read, sql_names};
 
 /// Most columns Summarise columns covers.
 pub(super) const MAX_SUMMARY_COLUMNS: usize = 100;
@@ -163,6 +166,92 @@ impl<H: Host> Session<H> {
             ));
         }
         Ok(())
+    }
+
+    /// The Data views SQL can read, by their SQL names.
+    pub(super) fn data_sql_tables(&self) -> Response {
+        let q = &self.doc.queries;
+        let tables = sql_names(q)
+            .into_iter()
+            .map(|(name, id)| {
+                let p = q.pipelines.iter().find(|p| p.id == id);
+                let shown = p
+                    .and_then(|p| p.name.clone())
+                    .or_else(|| match p.map(|p| &p.input) {
+                        Some(PipelineInput::Source(s)) => q
+                            .sources
+                            .iter()
+                            .find(|x| &x.id == s)
+                            .map(|x| x.display_name.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| id.to_string());
+                SqlTableView {
+                    name,
+                    pipeline: id.to_string(),
+                    shown,
+                }
+            })
+            .collect();
+        Response::SqlTables {
+            tables,
+            timeout_secs: DEFAULT_SQL_TIMEOUT_SECS,
+        }
+    }
+
+    /// Checks one read-only statement here (layer 1), then has the worker
+    /// check it again with both parsers and run it under its time limit.
+    pub(super) fn data_sql_run(
+        &mut self,
+        sql: &str,
+        limit: u32,
+        timeout_secs: Option<u32>,
+    ) -> Result<Response> {
+        let names: std::collections::BTreeMap<String, Id> =
+            sql_names(&self.doc.queries).into_iter().collect();
+        let checked = check_read(sql, &names).map_err(|e| e.0)?;
+        for t in &checked.tables {
+            self.check_trust(&names[t])?;
+        }
+        let timeout = timeout_secs
+            .unwrap_or(DEFAULT_SQL_TIMEOUT_SECS)
+            .clamp(SQL_TIMEOUT_RANGE.0, SQL_TIMEOUT_RANGE.1);
+        let limit = limit.clamp(1, super::MAX_PREVIEW_ROWS);
+        let queries = self.doc.queries.clone();
+        let r = self.engine()?.request_within(
+            &WorkerRequest::Sql {
+                queries,
+                sql: sql.to_owned(),
+                limit,
+                timeout_secs: timeout,
+            },
+            std::time::Duration::from_secs(u64::from(timeout) + 5),
+        );
+        match r {
+            Ok(WorkerResponse::SqlRows {
+                rows,
+                total,
+                millis,
+            }) => Ok(Response::SqlResult {
+                columns: rows.columns,
+                types: rows.types,
+                rows: rows
+                    .rows
+                    .into_iter()
+                    .map(|r| r.into_iter().map(super::cell_text).collect())
+                    .collect(),
+                total,
+                millis,
+            }),
+            Err(ClientError::Timeout(_) | ClientError::Crashed { .. }) => {
+                // The worker was killed (or died): start a fresh one next time.
+                self.stop_engine();
+                Err(format!(
+                    "The query was still running 5 seconds after its {timeout}-second limit, so DocuGrid stopped the data engine. It starts again on the next run."
+                ))
+            }
+            other => Err(worker_error(other)),
+        }
     }
 
     /// Summarise columns: one Group step over the whole result, four

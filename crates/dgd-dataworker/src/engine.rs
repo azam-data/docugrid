@@ -26,6 +26,8 @@
 //! The alternative, streaming file bytes from the parent into DuckDB, would
 //! put the file parsers back in the trusted process and was rejected.
 
+mod sqlrun;
+
 use std::collections::BTreeMap;
 
 use docugrid_pipeline::{
@@ -35,6 +37,8 @@ use docugrid_pipeline::{
 use crate::duck::{Connection, Database, DuckError, DuckLib, Param, Rows};
 use crate::ingest::{self, Grid};
 use crate::protocol::{EngineSettings, ImportSummary, MAX_PREVIEW_ROWS, SandboxReport};
+
+pub use sqlrun::SqlOutcome;
 
 /// The row guardrail for materialising pipeline output into a Calc Table or
 /// the document (blueprint §4.2: "50,000-row guardrail").

@@ -259,6 +259,12 @@ api! {
     appender_end_row = "duckdb_appender_end_row": fn(Handle) -> State;
     appender_close = "duckdb_appender_close": fn(Handle) -> State;
     appender_destroy = "duckdb_appender_destroy": fn(*mut Handle) -> State;
+    interrupt = "duckdb_interrupt": fn(Handle);
+    get_table_names = "duckdb_get_table_names": fn(Handle, *const c_char, bool) -> Handle;
+    get_list_size = "duckdb_get_list_size": fn(Handle) -> u64;
+    get_list_child = "duckdb_get_list_child": fn(Handle, u64) -> Handle;
+    get_varchar = "duckdb_get_varchar": fn(Handle) -> *mut c_char;
+    destroy_value = "duckdb_destroy_value": fn(*mut Handle);
 }
 
 // ---------------------------------------------------------------------------
@@ -554,6 +560,32 @@ impl Drop for Connection {
     }
 }
 
+/// Stops the query running on one connection from another thread.
+pub struct Interrupter {
+    lib: DuckLib,
+    conn: Handle,
+}
+
+// SAFETY: `duckdb_interrupt` only sets an atomic flag on the connection's
+// client context and is documented as callable from any thread. The handle
+// stays valid because the engine joins the watchdog before the connection
+// can be dropped.
+unsafe impl Send for Interrupter {}
+
+impl fmt::Debug for Interrupter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Interrupter").finish_non_exhaustive()
+    }
+}
+
+impl Interrupter {
+    /// Asks DuckDB to stop the running query.
+    pub fn interrupt(&self) {
+        // SAFETY: see the Send impl.
+        unsafe { (self.lib.inner.api.interrupt)(self.conn) };
+    }
+}
+
 /// DuckDB statement kinds this crate distinguishes.
 pub const STATEMENT_SELECT: i32 = 1;
 
@@ -663,6 +695,80 @@ impl Connection {
         if self.count_statements(sql)? != 1 {
             return Err(DuckError::Db("exactly one statement is allowed".into()));
         }
+        self.prepared(sql, params, max_rows, |t| t == STATEMENT_SELECT)
+            .map(|(rows, _)| rows)
+    }
+
+    /// Runs one statement DocuGrid generated with bound values (a
+    /// `CREATE TEMP TABLE ... AS` over a compiled pipeline). Never user text.
+    pub fn execute_internal_with(&self, sql: &str, params: &[Param]) -> Result<(), DuckError> {
+        if self.count_statements(sql)? != 1 {
+            return Err(DuckError::Db("exactly one statement is allowed".into()));
+        }
+        self.prepared(sql, params, 0, |_| true).map(|_| ())
+    }
+
+    /// Runs Data panel SQL that both checks already passed: it must prepare
+    /// as one `SELECT` with no placeholders. Returns at most `max_rows` rows
+    /// and the full row count.
+    pub fn query_user_select(&self, sql: &str, max_rows: usize) -> Result<(Rows, u64), DuckError> {
+        if self.count_statements(sql)? != 1 {
+            return Err(DuckError::Db("exactly one statement is allowed".into()));
+        }
+        self.prepared(sql, &[], max_rows, |t| t == STATEMENT_SELECT)
+    }
+
+    /// The tables DuckDB's own parser finds in `sql` (qualified, as DuckDB
+    /// writes them), or `None` when it cannot tell.
+    pub fn table_names(&self, sql: &str) -> Result<Option<Vec<String>>, DuckError> {
+        let api = self.api();
+        let c = c_string(sql)?;
+        // SAFETY: valid connection; NUL-terminated SQL. The value is a
+        // VARCHAR list owned by us and destroyed below.
+        let mut v = unsafe { (api.get_table_names)(self.conn, c.as_ptr(), true) };
+        if v.is_null() {
+            return Ok(None);
+        }
+        let mut out = Vec::new();
+        // SAFETY: `v` is a live list value; indices are below its size; each
+        // child and string is freed as DuckDB documents.
+        unsafe {
+            let n = (api.get_list_size)(v);
+            for i in 0..n {
+                let mut child = (api.get_list_child)(v, i);
+                if child.is_null() {
+                    (api.destroy_value)(&mut v);
+                    return Ok(None);
+                }
+                let p = (api.get_varchar)(child);
+                out.push(cstr(p));
+                if !p.is_null() {
+                    (api.free)(p.cast());
+                }
+                (api.destroy_value)(&mut child);
+            }
+            (api.destroy_value)(&mut v);
+        }
+        Ok(Some(out))
+    }
+
+    /// A handle another thread can use to stop the query running on this
+    /// connection (the SQL time limit).
+    #[must_use]
+    pub fn interrupter(&self) -> Interrupter {
+        Interrupter {
+            lib: self.lib.clone(),
+            conn: self.conn,
+        }
+    }
+
+    fn prepared(
+        &self,
+        sql: &str,
+        params: &[Param],
+        max_rows: usize,
+        type_ok: impl Fn(i32) -> bool,
+    ) -> Result<(Rows, u64), DuckError> {
         let api = self.api();
         let c = c_string(sql)?;
         let mut stmt: Handle = std::ptr::null_mut();
@@ -681,7 +787,7 @@ impl Connection {
             return Err(DuckError::Db(unsafe { cstr((api.prepare_error)(guard.1)) }));
         }
         // SAFETY: statement prepared.
-        if unsafe { (api.prepared_statement_type)(guard.1) } != STATEMENT_SELECT {
+        if !type_ok(unsafe { (api.prepared_statement_type)(guard.1) }) {
             return Err(DuckError::Db("only SELECT statements may run".into()));
         }
         // SAFETY: statement prepared.
@@ -723,7 +829,9 @@ impl Connection {
                 cstr((api.result_error)(&mut g.raw))
             }));
         }
-        self.read(&mut g, max_rows)
+        // SAFETY: successful, live result.
+        let total = unsafe { (api.row_count)(&mut g.raw) };
+        Ok((self.read(&mut g, max_rows)?, total))
     }
 
     fn read(&self, g: &mut ResultGuard<'_>, max_rows: usize) -> Result<Rows, DuckError> {

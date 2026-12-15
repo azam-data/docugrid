@@ -1172,3 +1172,64 @@ fn new_tables_from_the_document_stack_on_their_own_sheet() {
     let ov = call(&mut s, &json!({"cmd":"calc_overview"}));
     assert!(!ov["tables"].to_string().contains("Rates"));
 }
+
+#[test]
+fn data_panel_sql_reads_views_and_respects_the_trust_banner() {
+    if worker_exe().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = session();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_paste","name":"Branch loans","text":"Branch\tLoans\nDhaka\t120\nSylhet\t80\n"}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+    let tables = call(&mut s, &json!({"cmd":"data_sql_tables"}));
+    assert_eq!(kind(&tables), "sql_tables", "{tables}");
+    assert_eq!(tables["tables"][0]["name"], "branch_loans");
+    assert_eq!(tables["tables"][0]["shown"], "Branch loans");
+    assert_eq!(tables["timeout_secs"], 30);
+
+    let out = call(
+        &mut s,
+        &json!({"cmd":"data_sql_run","sql":"select Branch, Loans * 2 as twice from branch_loans order by Loans"}),
+    );
+    assert_eq!(kind(&out), "sql_result", "{out}");
+    assert_eq!(out["columns"], json!(["Branch", "twice"]));
+    assert_eq!(out["rows"][0], json!(["Sylhet", "160"]));
+    assert_eq!(out["total"], 2);
+
+    for bad in [
+        "copy branch_loans to 'x.csv'",
+        "select * from read_csv('x.csv')",
+        "drop table branch_loans",
+        "select * from nothing_here",
+    ] {
+        let r = call(&mut s, &json!({"cmd":"data_sql_run","sql":bad}));
+        assert_eq!(kind(&r), "error", "{bad}: {r}");
+    }
+
+    // A linked file that is not approved yet can't be read through SQL.
+    let dir = tempfile::tempdir().unwrap();
+    let csv = dir.path().join("deposits.csv");
+    std::fs::write(&csv, "Branch,Deposits\nDhaka,120\n").unwrap();
+    s.host_mut().open.push_back(csv);
+    call(&mut s, &json!({"cmd":"data_add_file","format":"csv"}));
+    let file = dir.path().join("sql.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let mut t = session();
+    t.host_mut().open.push_back(file);
+    call(&mut t, &json!({"cmd":"open_document"}));
+    let r = call(
+        &mut t,
+        &json!({"cmd":"data_sql_run","sql":"select * from deposits"}),
+    );
+    assert_eq!(kind(&r), "error", "{r}");
+    assert!(
+        r["message"].as_str().unwrap().contains("Trust Banner"),
+        "{r}"
+    );
+    assert_no_path(&r, dir.path());
+}

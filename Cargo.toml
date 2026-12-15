@@ -54,6 +54,8 @@ typst-svg = "=0.15.1"
 # PDF read-back for the multilingual /ToUnicode exit test (also the Phase 5 post-pass crate)
 lopdf = { version = "0.48", default-features = false }
 thiserror = "2"
+# User SQL checking in the Data panel (Apache-2.0); DuckDB dialect, AST visitor
+sqlparser = { version = "0.64", default-features = false, features = ["std", "visitor"] }
 # App shell (blueprint: Tauri 2.12+; 2.13.0 is the newest 2.x release)
 tauri = { version = "2.13", default-features = false }
 tauri-build = { version = "2.8", default-features = false }

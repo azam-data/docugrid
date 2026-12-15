@@ -1,10 +1,12 @@
 //! The typed IPC between DocuGrid and its data worker.
 //!
 //! Frames are a 4-byte little-endian length followed by that many bytes of
-//! JSON. Both sides parse with `deny_unknown_fields`. There is intentionally
-//! **no request that carries SQL**: the worker receives pipeline ASTs and
-//! compiles them itself, so even a compromised parent cannot hand DuckDB a
-//! statement of its choosing.
+//! JSON. Both sides parse with `deny_unknown_fields`. Pipelines travel as
+//! ASTs that the worker compiles itself. The one request that carries SQL
+//! text, [`Request::Sql`] (Data panel SQL, part 4b-6a), is checked again in
+//! the worker by both sqlparser-rs and DuckDB's own parser before anything
+//! runs, so a compromised parent still cannot hand DuckDB a statement
+//! outside the read-only allowlist.
 
 use std::io::{Read, Write};
 
@@ -112,6 +114,17 @@ pub enum Request {
         /// Row guardrail.
         max_rows: u64,
     },
+    /// Check and run one read-only Data panel statement.
+    Sql {
+        /// The document's data queries (the Data views SQL may read).
+        queries: DataQueries,
+        /// The statement.
+        sql: String,
+        /// Rows to return (1..=1000).
+        limit: u32,
+        /// Time limit in seconds (5..=300).
+        timeout_secs: u32,
+    },
     /// Report what the sandbox looks like from inside.
     SelfTest,
     /// Try to allocate and touch this much memory (tests the Job Object cap).
@@ -180,6 +193,15 @@ pub enum Response {
     Imported(ImportSummary),
     /// Rows.
     Rows(Rows),
+    /// A Data panel SQL result.
+    SqlRows {
+        /// The first rows.
+        rows: Rows,
+        /// All rows the statement produced.
+        total: u64,
+        /// Time taken, in milliseconds.
+        millis: u64,
+    },
     /// Answer to Count.
     Count {
         /// Rows.
