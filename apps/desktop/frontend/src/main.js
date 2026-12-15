@@ -6,12 +6,17 @@ import { initEditor, setDocument, undo, redo, focusEditor, reloadDocument, edito
 import { initCalc, calcUndo, calcRedo } from './calc.js';
 import { initData } from './data.js';
 import { initCharts } from './charts.js';
+import { initChartsPanel } from './chartspanel.js';
+import { initDocTables } from './doctables.js';
 import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
 
 // ---------------------------------------------------------------- workspaces
 
-const VIEWS = ['document', 'calc', 'data', 'publish'];
+const VIEWS = ['document', 'calc', 'data', 'charts', 'publish'];
+// Calc and the Charts panel step through Calc's undo steps (charts follow
+// Calc tables, and their renames and deletes are undone there).
+const calcHistory = () => store.workspace === 'calc' || store.workspace === 'charts';
 
 export function showWorkspace(name) {
   if (!VIEWS.includes(name)) return;
@@ -27,6 +32,9 @@ export function showWorkspace(name) {
 }
 
 on('show-workspace', showWorkspace);
+on('go-to-block', (id) => {
+  if (!editorCommands.goToBlock(id)) toast('That part of the document is not there any more.');
+});
 on('insert-table', (name) => {
   showWorkspace('document');
   editorCommands.table(name);
@@ -45,7 +53,7 @@ function renderState(s) {
   $('lock-label').textContent = s.protected ? (s.keyfile ? 'Protected + keyfile' : 'Protected') : 'Not protected';
 
   // In Calc the buttons step through Calc's own changes.
-  const inCalc = store.workspace === 'calc';
+  const inCalc = calcHistory();
   const undoLabel = inCalc ? s.calc_undo_label : s.undo_label;
   const redoLabel = inCalc ? s.calc_redo_label : s.redo_label;
   $('btn-undo').disabled = inCalc ? !undoLabel : !s.can_undo;
@@ -361,6 +369,10 @@ function shortcuts(e) {
     e.preventDefault();
     if (k === 'y' || e.shiftKey) redo();
     else undo();
+  } else if ((k === 'z' || k === 'y') && store.workspace === 'charts' && !e.target.closest('input, textarea')) {
+    e.preventDefault();
+    if (k === 'y' || e.shiftKey) calcRedo();
+    else calcUndo();
   }
 }
 
@@ -375,8 +387,8 @@ async function start() {
   bind('btn-open', openDocument);
   bind('btn-save', () => save(false));
   bind('btn-save-as', () => save(true));
-  bind('btn-undo', () => (store.workspace === 'calc' ? calcUndo() : undo()));
-  bind('btn-redo', () => (store.workspace === 'calc' ? calcRedo() : redo()));
+  bind('btn-undo', () => (calcHistory() ? calcUndo() : undo()));
+  bind('btn-redo', () => (calcHistory() ? calcRedo() : redo()));
   bind('btn-refresh-data', refreshAll);
   bind('btn-quick-export', () => {
     showWorkspace('publish');
@@ -444,6 +456,8 @@ async function start() {
   initCalc();
   initData();
   initCharts();
+  initChartsPanel();
+  initDocTables();
   initPublish();
   initRibbon();
 

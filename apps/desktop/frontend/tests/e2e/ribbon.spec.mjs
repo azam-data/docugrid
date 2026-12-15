@@ -6,6 +6,7 @@ const PANELS = {
   document: ['home', 'insert', 'layout', 'review', 'view'],
   calc: ['home', 'formulas', 'view'],
   data: ['home', 'transform', 'combine', 'view'],
+  charts: ['home'],
   publish: ['home'],
 };
 

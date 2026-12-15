@@ -321,6 +321,40 @@ pub enum Request {
         #[serde(default)]
         binding: Option<ChartBinding>,
     },
+    /// Every chart in the file, for the Charts panel.
+    ChartList,
+    /// Give a chart a name (empty clears it).
+    ChartRename {
+        id: String,
+        name: String,
+    },
+    /// Copy a chart (spec and live link); answers with the new ID.
+    ChartDuplicate {
+        id: String,
+    },
+    /// Delete a chart. A chart placed in the document is deleted only with
+    /// `remove_from_document`, which removes its blocks in the same undo
+    /// step.
+    ChartDelete {
+        id: String,
+        #[serde(default)]
+        remove_from_document: bool,
+    },
+    /// Make a Calc table for the document on the "Document tables" sheet:
+    /// blank (`columns` x `rows`) or from pasted cells.
+    DocNewTable {
+        name: String,
+        #[serde(default)]
+        columns: i32,
+        #[serde(default)]
+        rows: i32,
+        /// Pasted cells, tab-separated text already split by the UI.
+        #[serde(default)]
+        cells: Option<Vec<Vec<String>>>,
+        /// The first pasted row holds the column names.
+        #[serde(default)]
+        header: bool,
+    },
     /// Sources, pipelines and Trust Gate state.
     DataState,
     /// Pick a file and link it as a source (with a pipeline for it).
@@ -617,6 +651,14 @@ pub enum Response {
         #[serde(skip_serializing_if = "Option::is_none")]
         binding: Option<ChartBinding>,
     },
+    ChartList {
+        charts: Vec<ChartEntry>,
+    },
+    /// A Calc table made for the document.
+    DocTable {
+        table: String,
+        state: DocState,
+    },
     Data(DataView),
     Rows(RowsView),
     /// Send to Calc refused by the row guardrail.
@@ -717,6 +759,24 @@ pub struct SheetView {
     pub hidden: bool,
     /// Tab colour `#RRGGBB`.
     pub color: Option<String>,
+}
+
+/// One chart in the Charts panel.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ChartEntry {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub kind: ChartKind,
+    /// Where the data comes from, in words ("Calc table Loans", "Data view
+    /// Q1 by branch", "Fixed values").
+    pub source: String,
+    /// Follows its Calc table or Data view.
+    pub live: bool,
+    /// Document blocks that show it, in document order.
+    pub blocks: Vec<String>,
 }
 
 /// A blank table's size.

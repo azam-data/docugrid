@@ -110,6 +110,7 @@ const PANELS = {
           items: [
             { adopt: 'ins-value', label: 'Value', icon: '=', tip: 'Insert a live value from Calc (type = in text)' },
             { adopt: 'ins-table', label: 'Table', icon: '▦', tip: 'Insert a Calc table' },
+            { adopt: 'ins-new-table', label: 'New table', icon: '⊞', tip: 'Make a new table here (kept in Tables & Calc)' },
             { adopt: 'ins-chart', label: 'Chart', icon: '▥', tip: 'Insert a chart' },
           ],
         },
@@ -504,6 +505,41 @@ const PANELS = {
     ]),
   ],
 
+  charts: [
+    {
+      id: 'home',
+      label: 'Home',
+      key: 'H',
+      groups: [
+        {
+          name: 'New',
+          pri: 3,
+          items: [
+            { label: 'New chart', icon: '▥', tip: 'Make a chart (it is not placed in the document until you insert it)', run: press('btn-charts-new') },
+            { label: 'Pivot chart', icon: '⊞', tip: 'Build a pivot table in the Data Panel and chart it', run: press('btn-charts-new-pivot') },
+          ],
+        },
+        {
+          name: 'Chart',
+          pri: 2,
+          items: [
+            { label: 'Edit', icon: '✎', tip: 'Change the chart: data, type, title', run: press('btn-chart-edit') },
+            { label: 'Rename', icon: 'A', tip: 'Rename the chart', run: press('btn-chart-rename') },
+            { label: 'Duplicate', icon: '⧉', tip: 'Copy the chart', run: press('btn-chart-duplicate') },
+            { label: 'Delete', icon: '✕', tip: 'Delete the chart (Undo brings it back)', run: press('btn-chart-delete') },
+          ],
+        },
+        {
+          name: 'Document',
+          pri: 1,
+          items: [
+            { label: 'Insert', icon: '↧', tip: 'Insert the chart where the cursor is in the document', run: press('btn-chart-insert') },
+            { label: 'Go to', icon: '→', tip: 'Show the chart in the document (again for the next place)', run: press('btn-chart-goto') },
+          ],
+        },
+      ],
+    },
+  ],
   publish: [
     {
       id: 'home',
