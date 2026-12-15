@@ -301,6 +301,7 @@ fn data_panel_sql_runs_in_the_worker_and_its_checks_hold() {
         sql: text.into(),
         limit: 100,
         timeout_secs: 30,
+        new_source: None,
     };
     match w.request_within(
         &sql("select sum(Loans) from loans"),
@@ -323,4 +324,40 @@ fn data_panel_sql_runs_in_the_worker_and_its_checks_hold() {
             other => panic!("{text}: {other:?}"),
         }
     }
+    // A SQL table made in the sandboxed worker comes back as Parquet (through
+    // the worker's own folder) and loads again.
+    let new = Id::new("src5").unwrap();
+    let made = match w.request(&Request::Sql {
+        queries: q.clone(),
+        sql: "create table kept as select * from loans".into(),
+        limit: 10,
+        timeout_secs: 30,
+        new_source: Some(new.clone()),
+    }) {
+        Ok(Response::SqlChanged {
+            table,
+            rows,
+            parquet: Some(p),
+            ..
+        }) => {
+            assert_eq!((table, rows), (new, 2));
+            dgd_dataworker::protocol::from_hex(&p).unwrap()
+        }
+        other => panic!("{other:?}"),
+    };
+    assert!(made.starts_with(b"PAR1"));
+    match w.request(&Request::ImportSnapshot {
+        source: Id::new("src6").unwrap(),
+        parquet: dgd_dataworker::protocol::to_hex(&made),
+    }) {
+        Ok(Response::Done) => {}
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        w.request(&Request::ImportSnapshot {
+            source: Id::new("src7").unwrap(),
+            parquet: "not hex".into(),
+        }),
+        Err(ClientError::Worker(_))
+    ));
 }

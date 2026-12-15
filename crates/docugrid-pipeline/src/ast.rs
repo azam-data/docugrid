@@ -28,6 +28,35 @@ pub struct DataQueries {
     /// Saved pipelines (Applied Steps stacks).
     #[serde(default)]
     pub pipelines: Vec<Pipeline>,
+    /// What SQL changed in this document's SQL tables, oldest first (part
+    /// 4b-6b). A record only: DocuGrid never runs these statements again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub change_log: Vec<ChangeEntry>,
+}
+
+/// Most entries the change log keeps (the oldest go first).
+pub const MAX_CHANGE_LOG: usize = 500;
+/// Longest statement the change log keeps, in characters.
+pub const MAX_LOGGED_SQL_CHARS: usize = 4_000;
+
+/// One SQL change to a SQL table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeEntry {
+    /// When it ran (`YYYY-MM-DDTHH:MM:SSZ`).
+    pub at: String,
+    /// The statement as typed (cut to [`MAX_LOGGED_SQL_CHARS`]), or `UNDO`.
+    pub statement: String,
+    /// The SQL table's name.
+    pub table: String,
+    /// Rows it changed (rows in the table, for CREATE).
+    pub rows: u64,
+    /// BLAKE3 of the table's saved bytes before, if it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    /// BLAKE3 of the table's saved bytes after, unless it was dropped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
 }
 
 /// One Applied Steps stack.
@@ -774,6 +803,20 @@ impl DataQueries {
         }
         if self.pipelines.len() > limits.max_pipelines {
             return Err(PipelineError::Limit("too many pipelines".into()));
+        }
+        if self.change_log.len() > MAX_CHANGE_LOG
+            || self.change_log.iter().any(|e| {
+                e.statement.chars().count() > MAX_LOGGED_SQL_CHARS + 1
+                    || e.at.len() > 40
+                    || e.table.chars().count() > 200
+                    || [&e.before, &e.after]
+                        .iter()
+                        .any(|h| h.as_ref().is_some_and(|h| h.len() != 64))
+            })
+        {
+            return Err(PipelineError::Limit(
+                "the SQL change log is too long".into(),
+            ));
         }
         let mut ids = std::collections::BTreeSet::new();
         for s in &self.sources {

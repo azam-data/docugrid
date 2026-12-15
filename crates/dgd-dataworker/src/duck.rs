@@ -718,6 +718,20 @@ impl Connection {
         self.prepared(sql, &[], max_rows, |t| t == STATEMENT_SELECT)
     }
 
+    /// Runs a Data panel change to a SQL table that both checks already
+    /// passed: it must prepare as one statement of type `expected` with no
+    /// placeholders. Returns the rows DuckDB reports changed (0 for DDL).
+    pub fn execute_user_change(&self, sql: &str, expected: i32) -> Result<u64, DuckError> {
+        if self.count_statements(sql)? != 1 {
+            return Err(DuckError::Db("exactly one statement is allowed".into()));
+        }
+        let (rows, _) = self.prepared(sql, &[], 1, |t| t == expected)?;
+        Ok(match rows.rows.first().and_then(|r| r.first()) {
+            Some(Cell::Int(n)) if expected != 7 && expected != 9 => u64::try_from(*n).unwrap_or(0),
+            _ => 0,
+        })
+    }
+
     /// The tables DuckDB's own parser finds in `sql` (qualified, as DuckDB
     /// writes them), or `None` when it cannot tell.
     pub fn table_names(&self, sql: &str) -> Result<Option<Vec<String>>, DuckError> {
@@ -788,7 +802,9 @@ impl Connection {
         }
         // SAFETY: statement prepared.
         if !type_ok(unsafe { (api.prepared_statement_type)(guard.1) }) {
-            return Err(DuckError::Db("only SELECT statements may run".into()));
+            return Err(DuckError::Db(
+                "DuckDB reads this as a different kind of statement".into(),
+            ));
         }
         // SAFETY: statement prepared.
         let n = unsafe { (api.nparams)(guard.1) };

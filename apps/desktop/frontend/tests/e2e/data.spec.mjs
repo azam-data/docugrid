@@ -312,3 +312,53 @@ test('SQL query reads views and refuses what it cannot check', async ({ page, ap
   await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
   await expect(page.locator('#modal-data')).toBeHidden();
 });
+
+// Phase 4b-6b-1: SQL tables you make and change, with a change log and undo.
+test('SQL makes and changes its own tables, logs and undoes changes', async ({ page, app }) => {
+  await app.workspace('data');
+  await pasteData(page, 'Sales', 'Branch,Amount\nDhaka,10\nDhaka,20\nSylhet,5\n');
+  await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
+  await page.click('#rtab-data-combine');
+  await page.locator('#rpane-data-combine .rb[data-label="SQL query"]').click();
+  const status = page.locator('#dd-sql-status');
+  const run = async (sql) => {
+    await page.fill('#dd-sql', sql);
+    await page.locator('#dd-sql').press('Control+Enter');
+  };
+  await expect(page.locator('#dd-sql-undo')).toBeDisabled();
+
+  await test.step('create a SQL table from a view', async () => {
+    await run('create table totals as select Branch, sum(Amount) as total from sales group by Branch');
+    await expect(status).toContainText('Made the SQL table totals with 2 rows.');
+    await expect(page.locator('#dd-sql-tables .sql-owned', { hasText: 'totals' })).toBeVisible();
+    await expect(page.locator('#dd-sql-undo')).toBeEnabled();
+  });
+
+  await test.step('change it, read it back, undo', async () => {
+    await run("insert into totals values ('Khulna', 7)");
+    await expect(status).toContainText('Added 1 row to totals.');
+    await run('select count(*) as n from totals');
+    await expect(page.locator('#dd-sql-result tbody')).toContainText('3');
+    await page.click('#dd-sql-undo');
+    await expect(status).toContainText('Undone: Added 1 row to totals.');
+    await run('select count(*) as n from totals');
+    await expect(page.locator('#dd-sql-result tbody')).toContainText('2');
+  });
+
+  await test.step('pasted data stays read-only', async () => {
+    await run('delete from sales');
+    await expect(status).toHaveClass(/sql-error/);
+  });
+
+  await test.step('the change log lists the changes', async () => {
+    await page.click('#dd-sql-log');
+    await expect(page.locator('#dd-sql-log-table tbody tr')).toHaveCount(3);
+    await expect(page.locator('#dd-sql-log-table tbody tr').first()).toContainText('UNDO');
+    await page.click('#dd-sql-clear-log');
+    await expect(status).toContainText('No changes yet.');
+  });
+
+  await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
+  await expect(page.locator('#modal-data')).toBeHidden();
+  await expect(page.locator('#data-source-list')).toContainText('SQL table (saved in this file)');
+});

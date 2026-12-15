@@ -20,6 +20,11 @@
 //! 5. read every setting back and check that `SET enable_external_access =
 //!    true` is refused. If any check fails the worker exits.
 //!
+//! If the engine has a spill folder, step 2 also sets `allowed_directories`
+//! to its `exchange` subfolder: the one place DocuGrid's own statements
+//! move SQL tables in and out as Parquet (part 4b-6b). User SQL never reaches
+//! it: no statement that reads or writes files passes the SQL checks.
+//!
 //! When the user approves another linked file, the app starts a **new**
 //! worker with the longer list and drops the old one (the worker holds no
 //! state the app cannot rebuild: views and pasted tables are re-registered).
@@ -29,6 +34,7 @@
 mod sqlrun;
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use docugrid_pipeline::{
     DataQueries, ExternalPath, Id, Limits, Source, SourceKind, Value, compile, register_view_sql,
@@ -38,7 +44,7 @@ use crate::duck::{Connection, Database, DuckError, DuckLib, Param, Rows};
 use crate::ingest::{self, Grid};
 use crate::protocol::{EngineSettings, ImportSummary, MAX_PREVIEW_ROWS, SandboxReport};
 
-pub use sqlrun::SqlOutcome;
+pub use sqlrun::{ChangeOutcome, SqlOutcome, SqlRun};
 
 /// The row guardrail for materialising pipeline output into a Calc Table or
 /// the document (blueprint §4.2: "50,000-row guardrail").
@@ -129,6 +135,8 @@ pub struct Engine {
     settings: EngineSettings,
     registered: BTreeMap<Id, Source>,
     limits: Limits,
+    /// Folder for moving SQL tables in and out as Parquet.
+    exchange: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -148,6 +156,20 @@ impl Engine {
         if !settings.allowed_paths.is_empty() {
             conn.execute_internal(&allowed_paths_sql(&settings.allowed_paths))?;
         }
+        let exchange = match &settings.temp_directory {
+            Some(t) => {
+                let dir = PathBuf::from(t).join("exchange");
+                std::fs::create_dir_all(&dir)
+                    .map_err(|e| err(format!("cannot make the exchange folder: {e}")))?;
+                let text = format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR);
+                if text.contains(['\0', '\'']) {
+                    return Err(err("bad exchange folder"));
+                }
+                conn.execute_internal(&format!("SET allowed_directories = ['{text}']"))?;
+                Some(dir)
+            }
+            None => None,
+        };
         conn.execute_internal("SET enable_external_access = false")?;
         conn.execute_internal("SET lock_configuration = true")?;
         let engine = Self {
@@ -157,6 +179,7 @@ impl Engine {
             settings,
             registered: BTreeMap::new(),
             limits: Limits::default(),
+            exchange,
         };
         engine.verify_locked()?;
         Ok(engine)
@@ -305,6 +328,50 @@ impl Engine {
         let summary = self.load_grid(&source.id, &grid)?;
         self.registered.insert(source.id.clone(), source.clone());
         Ok(summary)
+    }
+
+    /// The path for one Parquet file in the exchange folder.
+    fn exchange_file(&self, id: &Id) -> Result<(PathBuf, String), EngineError> {
+        let dir = self
+            .exchange
+            .as_ref()
+            .ok_or_else(|| err("SQL tables need the data engine's own folder"))?;
+        let path = dir.join(format!("{id}.parquet"));
+        let text = path.display().to_string();
+        if text.contains(['\0', '\'']) {
+            return Err(err("bad exchange folder"));
+        }
+        Ok((path, text))
+    }
+
+    /// Loads a SQL table saved in the document (Parquet bytes) as table
+    /// `src_<id>`. The file only exists while DuckDB reads it.
+    pub fn import_snapshot(&mut self, id: &Id, parquet: &[u8]) -> Result<(), EngineError> {
+        if parquet.len() > crate::protocol::MAX_SNAPSHOT_BYTES {
+            return Err(err("this SQL table is larger than 16 MB"));
+        }
+        if self.registered.len() >= self.limits.max_sources {
+            return Err(err("too many sources"));
+        }
+        let (path, text) = self.exchange_file(id)?;
+        std::fs::write(&path, parquet).map_err(|e| err(format!("cannot load a SQL table: {e}")))?;
+        let table = docugrid_pipeline::quote_ident(&id.source_table());
+        let r = self.conn.execute_internal(&format!(
+            "CREATE OR REPLACE TABLE {table} AS SELECT * FROM read_parquet('{text}')"
+        ));
+        let _ = std::fs::remove_file(&path);
+        r?;
+        self.registered.insert(
+            id.clone(),
+            Source {
+                id: id.clone(),
+                display_name: "SQL table".into(),
+                kind: SourceKind::Snapshot {
+                    name: id.as_str().to_ascii_lowercase(),
+                },
+            },
+        );
+        Ok(())
     }
 
     fn compiled(

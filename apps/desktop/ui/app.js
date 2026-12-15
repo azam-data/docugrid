@@ -16561,7 +16561,7 @@
       const s = sourceOf(p);
       const name = pipelineLabel(p);
       const from = !s && data.view.pipelines.find((x) => x.id === p.input);
-      const meta = s ? `${s.kind === "clipboard" ? "Pasted (this session)" : s.kind.toUpperCase()}${s.file_name ? ` · ${s.file_name}` : ""}${s.readable ? "" : " · waiting to be allowed"}` : `View of ${from ? pipelineLabel(from) : "another step list"}`;
+      const meta = s ? `${s.kind === "clipboard" ? "Pasted (this session)" : s.kind === "snapshot" ? "SQL table (saved in this file)" : s.kind.toUpperCase()}${s.file_name ? ` · ${s.file_name}` : ""}${s.readable ? "" : " · waiting to be allowed"}` : `View of ${from ? pipelineLabel(from) : "another step list"}`;
       return h(
         "div",
         {
@@ -17693,7 +17693,7 @@
   }
   var sqlText = "";
   async function sqlQuery() {
-    const t = await call("data_sql_tables");
+    let t = await call("data_sql_tables");
     if (t.kind !== "sql_tables") {
       toast(t.message || "SQL is not available right now.", "error");
       return;
@@ -17713,13 +17713,101 @@
       box.focus();
       box.selectionStart = box.selectionEnd = at + name.length;
     };
-    const names = h(
-      "div",
-      { id: "dd-sql-tables", class: "sql-tables" },
-      t.tables.map(
-        (x) => h("button", { class: "btn-subtle btn-xs mono", type: "button", title: `${x.shown}: click to insert`, onclick: () => insert2(x.name) }, x.name)
-      )
-    );
+    const names = h("div", { id: "dd-sql-tables", class: "sql-tables" });
+    const undo2 = h("button", { id: "dd-sql-undo", class: "btn-subtle btn-xs", type: "button", title: "Undo the last change to a SQL table" }, "Undo last change");
+    const logBtn = h("button", { id: "dd-sql-log", class: "btn-subtle btn-xs", type: "button", title: "Show the change log saved in this file" }, "Change log");
+    const showTables = (list) => {
+      t = list;
+      fill(
+        names,
+        t.tables.map(
+          (x) => h(
+            "button",
+            {
+              class: `btn-subtle btn-xs mono${x.owned ? " sql-owned" : ""}`,
+              type: "button",
+              title: `${x.shown}${x.owned ? " (SQL table: you can change it)" : ""}: click to insert`,
+              onclick: () => insert2(x.name)
+            },
+            x.name
+          )
+        )
+      );
+      undo2.disabled = !t.can_undo;
+      logBtn.textContent = t.log_entries ? `Change log (${t.log_entries})` : "Change log";
+    };
+    showTables(t);
+    const refresh = async () => {
+      const list = await call("data_sql_tables");
+      if (list.kind === "sql_tables") showTables(list);
+    };
+    const changed = async (r) => {
+      status.className = "muted";
+      status.textContent = r.message;
+      fill(result);
+      await refresh();
+      await loadData();
+    };
+    undo2.onclick = async () => {
+      const r = await call("data_sql_undo");
+      if (r.kind === "sql_changed") await changed(r);
+      else {
+        status.className = "sql-error";
+        status.textContent = r.message || "Nothing to undo.";
+      }
+    };
+    const showLog = async () => {
+      const r = await call("data_sql_log");
+      if (r.kind !== "sql_log") {
+        status.className = "sql-error";
+        status.textContent = r.message || "The change log could not be read.";
+        return;
+      }
+      status.className = "muted";
+      status.textContent = r.entries.length ? `${r.entries.length} change${r.entries.length === 1 ? "" : "s"} saved in this file, newest first.` : "No changes yet.";
+      if (!r.entries.length) {
+        fill(result);
+        return;
+      }
+      fill(
+        result,
+        h(
+          "table",
+          { id: "dd-sql-log-table", class: "excel-grid" },
+          h("thead", null, h("tr", null, ["When", "Table", "Rows", "Statement"].map((c) => h("th", null, c)))),
+          h(
+            "tbody",
+            null,
+            r.entries.map(
+              (e) => h(
+                "tr",
+                null,
+                h("td", null, e.at),
+                h("td", { class: "mono" }, e.table),
+                h("td", null, e.rows === null || e.rows === void 0 ? "" : String(e.rows)),
+                h("td", { class: "mono", title: `Before ${e.before || "none"} · after ${e.after || "none"}` }, e.statement)
+              )
+            )
+          )
+        ),
+        h(
+          "button",
+          {
+            id: "dd-sql-clear-log",
+            class: "btn-subtle btn-xs",
+            type: "button",
+            onclick: async () => {
+              const c = await call("data_sql_clear_log");
+              if (c.kind === "error") toast(c.message, "error");
+              await refresh();
+              await showLog();
+            }
+          },
+          "Clear log"
+        )
+      );
+    };
+    logBtn.onclick = showLog;
     let running = false;
     const run2 = async () => {
       if (running) return;
@@ -17734,6 +17822,10 @@
       status.textContent = "Running…";
       const r = await call("data_sql_run", { sql: sqlText, timeout_secs: secs });
       running = false;
+      if (r.kind === "sql_changed") {
+        await changed(r);
+        return;
+      }
       if (r.kind !== "sql_result") {
         status.className = "sql-error";
         status.textContent = r.message || "The query could not run.";
@@ -17768,10 +17860,14 @@
       h(
         "div",
         { class: "sql-box" },
-        h("p", { class: "muted" }, "Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Click a name to insert it. Changing tables comes in the next update."),
+        h(
+          "p",
+          { class: "muted" },
+          "Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables."
+        ),
         names,
         box,
-        h("div", { class: "sql-bar" }, h("label", null, caption("Time limit (seconds)"), limit), status),
+        h("div", { class: "sql-bar" }, h("label", null, caption("Time limit (seconds)"), limit), status, undo2, logBtn),
         result
       ),
       [["Run", () => run2()]]
@@ -19384,7 +19480,7 @@
           {
             name: "SQL",
             pri: 1,
-            items: [{ label: "SQL query", icon: "⌨", tip: "Read your views with a SQL query", run: () => emit("sql-query") }]
+            items: [{ label: "SQL query", icon: "⌨", tip: "Read views, or make and change your own SQL tables", run: () => emit("sql-query") }]
           }
         ]
       },

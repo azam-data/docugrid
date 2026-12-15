@@ -34,6 +34,12 @@ use sqlparser::tokenizer::Token;
 use crate::ast::{DataQueries, Input};
 use crate::names::Id;
 
+mod change;
+
+pub use change::{
+    ChangeKind, Checked, CheckedChange, MAX_TABLE_COLUMNS, MAX_TABLE_NAME_CHARS, owned_tables,
+};
+
 /// Most bytes of SQL in one run.
 pub const MAX_SQL_BYTES: usize = 64 * 1024;
 /// Deepest nesting the parser accepts.
@@ -198,8 +204,23 @@ fn sql_base_name(shown: &str, id: &Id) -> String {
 }
 
 /// Checks one read-only statement. `views` maps each allowed Data view name
-/// (lower case) to anything; only its keys are used.
+/// (lower case) to anything; only its keys are used. Statements that change
+/// data are refused here; [`check_sql`] accepts those too.
 pub fn check_read<V>(sql: &str, views: &BTreeMap<String, V>) -> Result<CheckedRead, SqlError> {
+    match check_sql(sql, views, &BTreeMap::new())? {
+        Checked::Read(r) => Ok(r),
+        Checked::Change(_) => refuse("This statement changes data; only reads can run here."),
+    }
+}
+
+/// Checks one statement: a read, or a change to a SQL table. `views` maps
+/// each Data view name (lower case) to anything; `owned` maps the names of
+/// SQL tables (see [`owned_tables`]) to their source.
+pub fn check_sql<V>(
+    sql: &str,
+    views: &BTreeMap<String, V>,
+    owned: &BTreeMap<String, Id>,
+) -> Result<Checked, SqlError> {
     if sql.len() > MAX_SQL_BYTES {
         return refuse("This SQL is longer than 64 KB.");
     }
@@ -236,7 +257,12 @@ pub fn check_read<V>(sql: &str, views: &BTreeMap<String, V>) -> Result<CheckedRe
                 table_name: name,
             }
         };
-        (ReadKind::Summarize, st)
+        // Nothing may follow apart from semicolons.
+        while parser.consume_token(&Token::SemiColon) {}
+        if parser.peek_token().token != Token::EOF {
+            return refuse("Run one statement at a time.");
+        }
+        (Some(ReadKind::Summarize), st)
     } else {
         let mut sts = parser.parse_statements().map_err(cant_check)?;
         if sts.len() != 1 {
@@ -248,23 +274,16 @@ pub fn check_read<V>(sql: &str, views: &BTreeMap<String, V>) -> Result<CheckedRe
         }
         let st = sts.remove(0);
         let kind = match &st {
-            Statement::Query(_) => ReadKind::Select,
+            Statement::Query(_) => Some(ReadKind::Select),
             Statement::ExplainTable {
                 describe_alias: DescribeAlias::Describe | DescribeAlias::Desc,
                 hive_format: None,
                 ..
-            } => ReadKind::Describe,
-            other => return refuse(statement_refusal(other)),
+            } => Some(ReadKind::Describe),
+            _ => None,
         };
         (kind, st)
     };
-    if summarize {
-        // Nothing may follow apart from semicolons.
-        while parser.consume_token(&Token::SemiColon) {}
-        if parser.peek_token().token != Token::EOF {
-            return refuse("Run one statement at a time.");
-        }
-    }
 
     let mut w = Walker {
         views: views.keys().cloned().collect(),
@@ -281,15 +300,26 @@ pub fn check_read<V>(sql: &str, views: &BTreeMap<String, V>) -> Result<CheckedRe
             return refuse(format!("{c} can't be used as a WITH name."));
         }
     }
+    let change = match kind {
+        Some(_) => None,
+        None => Some(change::check(&statement, views, owned)?),
+    };
     if let Statement::ExplainTable { table_name, .. } = &statement {
         w.table(table_name)?;
     }
     if let ControlFlow::Break(e) = statement.visit(&mut w) {
         return Err(e);
     }
-    Ok(CheckedRead {
-        kind,
-        tables: w.tables,
+    Ok(match (kind, change) {
+        (Some(kind), _) => Checked::Read(CheckedRead {
+            kind,
+            tables: w.tables,
+        }),
+        (None, Some(mut c)) => {
+            c.reads = w.tables;
+            Checked::Change(c)
+        }
+        (None, None) => return refuse(statement_refusal(&statement)),
     })
 }
 
@@ -306,25 +336,9 @@ fn statement_refusal(st: &Statement) -> String {
         .next()
         .unwrap_or("This")
         .to_ascii_uppercase();
-    let changes = matches!(
-        st,
-        Statement::Insert(_)
-            | Statement::Update(_)
-            | Statement::Delete(_)
-            | Statement::CreateTable(_)
-            | Statement::CreateView(_)
-            | Statement::AlterTable(_)
-            | Statement::Drop { .. }
-    );
-    if changes {
-        format!(
-            "{word} isn't available yet: this version only reads data. Creating and changing tables comes in the next update."
-        )
-    } else {
-        format!(
-            "{word} isn't allowed in the Data panel. You can use SELECT, WITH, VALUES, DESCRIBE and SUMMARIZE."
-        )
-    }
+    format!(
+        "{word} isn't allowed in the Data panel. You can read with SELECT, WITH, VALUES, DESCRIBE and SUMMARIZE, and change SQL tables with CREATE TABLE, INSERT, UPDATE, DELETE, ALTER TABLE and DROP TABLE."
+    )
 }
 
 struct CteCollector<'a>(&'a mut BTreeSet<String>);
@@ -481,7 +495,7 @@ impl Visitor for Walker {
             && s.into.is_some()
         {
             return ControlFlow::Break(SqlError(
-                "SELECT INTO isn't available yet: this version only reads data.".into(),
+                "SELECT INTO isn't allowed. Use CREATE TABLE name AS SELECT ... instead.".into(),
             ));
         }
         if matches!(
@@ -489,7 +503,7 @@ impl Visitor for Walker {
             SetExpr::Insert(_) | SetExpr::Update(_) | SetExpr::Delete(_) | SetExpr::Merge(_)
         ) {
             return ControlFlow::Break(SqlError(
-                "Changing data isn't available yet: this version only reads data.".into(),
+                "A change can't sit inside another statement. Run it on its own.".into(),
             ));
         }
         ControlFlow::Continue(())
@@ -686,5 +700,155 @@ mod tests {
                 "pivot_of_sales"
             ]
         );
+    }
+
+    fn owned() -> BTreeMap<String, Id> {
+        [("loans".to_owned(), Id::new("src2").expect("id"))]
+            .into_iter()
+            .collect()
+    }
+
+    fn change(sql: &str) -> CheckedChange {
+        match check_sql(sql, &views(), &owned()) {
+            Ok(Checked::Change(c)) => c,
+            other => panic!("{sql}: {other:?}"),
+        }
+    }
+
+    fn no_change(sql: &str) -> String {
+        match check_sql(sql, &views(), &owned()) {
+            Err(e) => e.0,
+            Ok(c) => panic!("{sql} passed: {c:?}"),
+        }
+    }
+
+    #[test]
+    fn changes_to_sql_tables_pass() {
+        let c = change("CREATE TABLE Big_Loans AS SELECT * FROM loans WHERE amount > 10");
+        assert_eq!(c.kind, ChangeKind::Create);
+        assert_eq!(
+            (c.target.as_str(), c.shown.as_str()),
+            ("big_loans", "Big_Loans")
+        );
+        assert_eq!(c.reads.iter().collect::<Vec<_>>(), ["loans"]);
+        assert_eq!(c.probes, ["SELECT * FROM loans WHERE amount > 10"]);
+        let c = change("create table targets (branch varchar, goal decimal(12,2), due date)");
+        assert_eq!(c.kind, ChangeKind::Create);
+        assert!(c.probes.is_empty());
+        assert_eq!(
+            change("create or replace table loans as select * from sales").kind,
+            ChangeKind::Replace
+        );
+        let c = change("insert into loans (id, amount) values (1, 20), (2, upper('x'))");
+        assert_eq!(c.kind, ChangeKind::Insert);
+        assert_eq!(c.target, "loans");
+        assert_eq!(
+            change("INSERT INTO loans BY NAME SELECT * FROM sales")
+                .reads
+                .len(),
+            1
+        );
+        let c = change("update loans as l set amount = s.a * 2 from sales s where l.id = s.id");
+        assert_eq!(c.kind, ChangeKind::Update);
+        assert_eq!(
+            c.probes,
+            ["SELECT s.a * 2, (l.id = s.id) FROM loans AS l, sales s WHERE l.id = s.id"]
+        );
+        assert_eq!(c.reads.len(), 2);
+        let c = change("delete from loans where amount < 0");
+        assert_eq!(c.kind, ChangeKind::Delete);
+        assert_eq!(c.probes, ["SELECT 1 FROM loans WHERE amount < 0"]);
+        change("delete from loans using sales where loans.id = sales.id");
+        for sql in [
+            "alter table loans add column note varchar",
+            "alter table loans drop column note",
+            "alter table loans rename column amount to principal",
+            "alter table loans alter column amount type double",
+            "alter table loans alter amount set data type bigint",
+        ] {
+            assert_eq!(change(sql).kind, ChangeKind::Alter, "{sql}");
+        }
+        let c = change("alter table loans rename to Loans_2026");
+        assert_eq!(c.kind, ChangeKind::Rename);
+        assert_eq!(c.new_name.as_deref(), Some("Loans_2026"));
+        assert_eq!(change("DROP TABLE loans").kind, ChangeKind::Drop);
+    }
+
+    #[test]
+    fn changes_elsewhere_are_refused() {
+        assert!(no_change("update sales set a = 1").contains("isn't a SQL table"));
+        assert!(no_change("delete from sales").contains("CREATE TABLE sales_copy"));
+        assert!(no_change("insert into nowhere values (1)").contains("no SQL table"));
+        assert!(no_change("create table sales as select 1").contains("already"));
+        for sql in [
+            "create table src_x as select 1",
+            "create table t_1 as select 1",
+            "create table \"a b\" as select 1",
+            "create table x.y as select 1",
+            "create temp table x as select 1",
+            "create table if not exists x as select 1",
+            "create table x (a int primary key)",
+            "create table x (a int default 1)",
+            "create table x (a int not null)",
+            "create table x (a int, unique (a))",
+            "create table x (a int[])",
+            "create table x (a struct(b int))",
+            "create table x (a map(int, int))",
+            "create table x as select * from read_csv('c:/x.csv')",
+            "create table x as select current_setting('home_directory')",
+            "create view v as select * from loans",
+            "insert into loans values (1) returning *",
+            "insert or replace into loans values (1)",
+            "insert into loans values (1) on conflict do nothing",
+            "insert into loans select * from 'x.csv'",
+            "insert into main.loans values (1)",
+            "update loans set amount = 1 returning *",
+            "update loans set amount = getvariable('x')",
+            "update loans, sales set amount = 1",
+            "delete from loans returning *",
+            "delete from loans where id in (select id from duckdb_settings())",
+            "alter table loans add column a int, add column b int",
+            "alter table loans add primary key (id)",
+            "alter table loans alter column amount set default 1",
+            "alter table loans alter column amount set not null",
+            "alter table loans rename to sales",
+            "alter table loans rename to src_x",
+            "alter table sales rename to s2",
+            "drop table sales",
+            "drop table loans, sales",
+            "drop table if exists loans",
+            "drop table loans cascade",
+            "drop view loans",
+            "drop schema main",
+            "truncate loans",
+            "merge into loans using sales on true when matched then delete",
+            "with x as (delete from loans returning *) select * from x",
+            "insert into loans values (1); drop table loans",
+        ] {
+            no_change(sql);
+        }
+    }
+
+    #[test]
+    fn owned_tables_are_snapshot_views_without_steps() {
+        let q: DataQueries = serde_json::from_value(serde_json::json!({
+            "version": crate::DATA_QUERIES_VERSION,
+            "sources": [
+                {"id": "src1", "display_name": "Sales", "kind": {"type": "clipboard"}},
+                {"id": "src2", "display_name": "Targets", "kind": {"type": "snapshot", "name": "src2"}},
+                {"id": "src3", "display_name": "Old", "kind": {"type": "snapshot", "name": "src3"}}
+            ],
+            "pipelines": [
+                {"id": "p1", "input": {"source": "src1"}},
+                {"id": "p2", "input": {"source": "src2"}},
+                {"id": "p3", "input": {"source": "src3"},
+                 "steps": [{"op": "distinct"}]},
+                {"id": "p4", "input": {"source": "src2"}, "name": "Targets again"}
+            ]
+        }))
+        .expect("fixture parses");
+        let owned = owned_tables(&q);
+        assert_eq!(owned.keys().collect::<Vec<_>>(), ["targets"]);
+        assert_eq!(owned["targets"].as_str(), "src2");
     }
 }

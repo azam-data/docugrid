@@ -17,7 +17,9 @@ use super::{
 };
 use crate::ipc::SqlTableView;
 use dgd_dataworker::client::ClientError;
-use docugrid_pipeline::sql::{DEFAULT_SQL_TIMEOUT_SECS, SQL_TIMEOUT_RANGE, check_read, sql_names};
+use docugrid_pipeline::sql::{
+    Checked, DEFAULT_SQL_TIMEOUT_SECS, SQL_TIMEOUT_RANGE, check_sql, owned_tables, sql_names,
+};
 
 /// Most columns Summarise columns covers.
 pub(super) const MAX_SUMMARY_COLUMNS: usize = 100;
@@ -171,6 +173,7 @@ impl<H: Host> Session<H> {
     /// The Data views SQL can read, by their SQL names.
     pub(super) fn data_sql_tables(&self) -> Response {
         let q = &self.doc.queries;
+        let owned = owned_tables(q);
         let tables = sql_names(q)
             .into_iter()
             .map(|(name, id)| {
@@ -187,6 +190,7 @@ impl<H: Host> Session<H> {
                     })
                     .unwrap_or_else(|| id.to_string());
                 SqlTableView {
+                    owned: owned.contains_key(&name),
                     name,
                     pipeline: id.to_string(),
                     shown,
@@ -196,11 +200,14 @@ impl<H: Host> Session<H> {
         Response::SqlTables {
             tables,
             timeout_secs: DEFAULT_SQL_TIMEOUT_SECS,
+            can_undo: !self.doc.sql_undo.is_empty(),
+            log_entries: q.change_log.len(),
         }
     }
 
-    /// Checks one read-only statement here (layer 1), then has the worker
-    /// check it again with both parsers and run it under its time limit.
+    /// Checks one statement here (layer 1), then has the worker check it
+    /// again with both parsers and run it under its time limit. Changes to
+    /// SQL tables go on to [`Self::data_sql_change`].
     pub(super) fn data_sql_run(
         &mut self,
         sql: &str,
@@ -209,13 +216,17 @@ impl<H: Host> Session<H> {
     ) -> Result<Response> {
         let names: std::collections::BTreeMap<String, Id> =
             sql_names(&self.doc.queries).into_iter().collect();
-        let checked = check_read(sql, &names).map_err(|e| e.0)?;
-        for t in &checked.tables {
-            self.check_trust(&names[t])?;
-        }
+        let owned = owned_tables(&self.doc.queries);
         let timeout = timeout_secs
             .unwrap_or(DEFAULT_SQL_TIMEOUT_SECS)
             .clamp(SQL_TIMEOUT_RANGE.0, SQL_TIMEOUT_RANGE.1);
+        let checked = match check_sql(sql, &names, &owned).map_err(|e| e.0)? {
+            Checked::Read(r) => r,
+            Checked::Change(c) => return self.data_sql_change(sql, &c, &names, timeout),
+        };
+        for t in &checked.tables {
+            self.check_trust(&names[t])?;
+        }
         let limit = limit.clamp(1, super::MAX_PREVIEW_ROWS);
         let queries = self.doc.queries.clone();
         let r = self.engine()?.request_within(
@@ -224,6 +235,7 @@ impl<H: Host> Session<H> {
                 sql: sql.to_owned(),
                 limit,
                 timeout_secs: timeout,
+                new_source: None,
             },
             std::time::Duration::from_secs(u64::from(timeout) + 5),
         );
