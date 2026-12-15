@@ -20,7 +20,7 @@ test('a section gets page columns, blocks span or flow, and a column break moves
   // Two columns with a 10 mm gap.
   const pane = await layoutTab(page);
   await page.locator('#editor .doc-block', { hasText: 'Deposits grew.' }).click();
-  await pane.locator('[data-label="Columns"]').click();
+  await pane.locator('.rb[data-label="Columns"]').click();
   await expect(page.locator('#popover-columns')).toBeVisible();
   await page.fill('#columns-gap', '10');
   await page.locator('#popover-columns [data-columns="2"]').click();
@@ -36,17 +36,17 @@ test('a section gets page columns, blocks span or flow, and a column break moves
 
   // Span columns on the heading: it flows now, and the file says so.
   await heading.click();
-  await pane.locator('[data-label="Span columns"]').click();
+  await pane.locator('.rb[data-label="Span columns"]').click();
   await expect(heading).toHaveAttribute('data-col', 'flow');
   await expect.poll(async () => (await coreDocument(app)).sections[0].blocks[0].span).toBe(false);
-  await pane.locator('[data-label="Span columns"]').click();
+  await pane.locator('.rb[data-label="Span columns"]').click();
   await expect(heading).toHaveAttribute('data-col', 'span');
   await expect.poll(async () => (await coreDocument(app)).sections[0].blocks[0].span).toBeUndefined();
 
   // A column break after the first paragraph puts the second in column 2.
   await deposits.click();
   await page.keyboard.press('End');
-  await pane.locator('[data-label="Column break"]').click();
+  await pane.locator('.rb[data-label="Column break"]').click();
   await expect.poll(async () => (await coreDocument(app)).sections[0].blocks.map((b) => b.content.type)).toContain('column_break');
   await expect(page.locator('#editor .column-break')).toHaveCount(1);
   await expect
@@ -59,7 +59,7 @@ test('a section gets page columns, blocks span or flow, and a column break moves
   await expect(page.locator('#section-list .ol-block', { hasText: 'Column break' })).toHaveCount(1);
 
   // One column again: no columns in the file, every block full width.
-  await pane.locator('[data-label="Columns"]').click();
+  await pane.locator('.rb[data-label="Columns"]').click();
   await page.locator('#popover-columns [data-columns="1"]').click();
   await expect.poll(async () => (await coreDocument(app)).sections[0].columns).toBeUndefined();
   await expect(page.locator('#editor .doc-section')).not.toHaveAttribute('data-columns', /./);
