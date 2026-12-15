@@ -56,6 +56,7 @@ fn package() -> Package {
         id: BlockId::new("p1").unwrap(),
         dir: Direction::Auto,
         lang: Some(Lang::Bn),
+        span: None,
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -68,6 +69,7 @@ fn package() -> Package {
         id: BlockId::new("img").unwrap(),
         dir: Direction::Auto,
         lang: None,
+        span: None,
         content: BlockContent::Image {
             asset,
             alt: "logo".into(),

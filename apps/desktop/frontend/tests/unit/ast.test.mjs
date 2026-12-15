@@ -27,7 +27,7 @@ function apply(model, cmds) {
       case 'insert_section':
         check(c.index, secs.length, 'insert_section');
         if (secs.some((s) => s.id === c.section.id)) throw new Error('duplicate section');
-        secs.splice(c.index, 0, { id: c.section.id, master_page: c.section.master_page, title: c.section.title ?? null, blocks: c.section.blocks.map((b) => b.id) });
+        secs.splice(c.index, 0, { id: c.section.id, master_page: c.section.master_page, title: c.section.title ?? null, columns: c.section.columns ?? null, blocks: c.section.blocks.map((b) => b.id) });
         break;
       case 'remove_section': {
         if (secs.length === 1) throw new Error('last section');
@@ -39,6 +39,14 @@ function apply(model, cmds) {
         secs.splice(secs.indexOf(s), 1);
         check(c.index, secs.length, 'move_section');
         secs.splice(c.index, 0, s);
+        break;
+      }
+      case 'set_section_columns': {
+        const s = sec(c.section);
+        if (c.columns !== null && !(c.columns.count >= 2 && c.columns.count <= 4 && c.columns.gap_mm >= 4 && c.columns.gap_mm <= 20)) {
+          throw new Error('bad columns');
+        }
+        s.columns = c.columns;
         break;
       }
       case 'update_section': {
@@ -77,7 +85,7 @@ function apply(model, cmds) {
   return secs;
 }
 
-const modelOf = (snap) => snap.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title ?? null, blocks: s.blocks.map((b) => b.id) }));
+const modelOf = (snap) => snap.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title ?? null, columns: s.columns ?? null, blocks: s.blocks.map((b) => b.id) }));
 
 const para = (id, text) => ({ id, content: { type: 'paragraph', style: 'body', align: 'start', inlines: text ? [{ type: 'text', text }] : [] } });
 const astDoc = (sections) => ({
@@ -172,4 +180,41 @@ test('list and atom blocks survive a round trip', () => {
     assert.deepEqual(nodeToBlock(node), b);
   }
   assert.ok(schema.nodes.section);
+});
+
+test('page columns: span and column breaks survive a round trip', () => {
+  const blocks = [
+    { id: 'h1', span: false, content: { type: 'heading', level: 1, inlines: [{ type: 'text', text: 'Flows' }] } },
+    { id: 'p1', span: true, content: { type: 'paragraph', style: 'normal', align: 'start', inlines: [{ type: 'text', text: 'Wide' }] } },
+    { id: 'cb', content: { type: 'column_break' } },
+    { id: 'p2', content: { type: 'paragraph', style: 'normal', align: 'start', inlines: [] } },
+  ];
+  for (const b of blocks) assert.deepEqual(nodeToBlock(blockToNode(b)), b);
+  const d = docToNode({ schema_version: 1, title: 'T', comments: [], sections: [{ id: 's1', master_page: 'portrait', columns: { count: 3, gap_mm: 8 }, blocks }] });
+  assert.deepEqual(d.firstChild.attrs.columns, { count: 3, gap_mm: 8 });
+});
+
+test('changing page columns gives one set_section_columns', () => {
+  const before = pm([['s1', [['b1', 'a']]]]);
+  const withCols = (doc, columns) => {
+    const sec = doc.firstChild;
+    return schema.nodes.doc.create(null, [schema.nodes.section.create({ ...sec.attrs, columns }, sec.content)]);
+  };
+  const two = withCols(before, { count: 2, gap_mm: 6 });
+  let cmds = roundTrip(before, two);
+  assert.deepEqual(cmds, [{ op: 'set_section_columns', section: 's1', columns: { count: 2, gap_mm: 6 } }]);
+  assert.deepEqual(diff(snap(two), snap(withCols(before, { count: 2, gap_mm: 6 }))), [], 'same columns, no command');
+  cmds = roundTrip(two, withCols(before, { count: 2, gap_mm: 10 }));
+  assert.deepEqual(cmds.map((c) => c.op), ['set_section_columns']);
+  cmds = roundTrip(two, before);
+  assert.deepEqual(cmds, [{ op: 'set_section_columns', section: 's1', columns: null }]);
+});
+
+test('a new section with columns is inserted with them', () => {
+  const before = pm([['s1', [['b1', 'a']]]]);
+  const extra = schema.nodes.section.create({ id: 's2', master_page: 'portrait', columns: { count: 4, gap_mm: 5 } }, [blockToNode(para('b2', 'x'))]);
+  const after = schema.nodes.doc.create(null, [before.firstChild, extra]);
+  const cmds = roundTrip(before, after);
+  assert.deepEqual(cmds.find((c) => c.op === 'insert_section').section.columns, { count: 4, gap_mm: 5 });
+  assert.ok(!cmds.some((c) => c.op === 'set_section_columns'));
 });

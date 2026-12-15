@@ -192,7 +192,7 @@ pub fn collect_references(document: &Document) -> Vec<String> {
                 | BlockContent::Chart { caption, .. }
                 | BlockContent::Image { caption, .. } => inlines(caption, &mut out),
                 BlockContent::Equation { latex: l } => latex(l, &mut out),
-                BlockContent::PageBreak => {}
+                BlockContent::PageBreak | BlockContent::ColumnBreak => {}
             }
         }
     }

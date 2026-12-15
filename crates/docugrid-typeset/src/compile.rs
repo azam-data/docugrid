@@ -179,6 +179,9 @@ struct Ctx<'a> {
     /// Block ids that need a location label (link targets).
     labelled: BTreeSet<String>,
     uses_math: bool,
+    /// Whether the section being written has columns (a column break
+    /// on a one-column page would start a new page, so it is left out).
+    col_breaks: bool,
     chart_files: BTreeMap<String, String>,
     figures: Vec<(Layer, String)>,
 }
@@ -206,6 +209,7 @@ pub fn compile(input: Input<'_>) -> Result<Compiled, CompileError> {
         targets: BTreeMap::new(),
         labelled: BTreeSet::new(),
         uses_math: false,
+        col_breaks: false,
         chart_files: BTreeMap::new(),
         figures: Vec::new(),
     };
@@ -310,6 +314,7 @@ impl Ctx<'_> {
                         }
                     }
                     BlockContent::PageBreak => Target::Text("page".into()),
+                    BlockContent::ColumnBreak => Target::Text("column".into()),
                 };
                 self.targets.insert(id, target);
             }
@@ -444,7 +449,11 @@ impl Ctx<'_> {
             num(m.bottom),
             num(m.left),
             num(m.right),
-            mp.columns,
+            if section.columns.is_some() {
+                1
+            } else {
+                mp.columns
+            },
             mp.numbering.typst().map_or_else(|| "none".to_string(), lit),
         );
         let header = if mp.header.start.is_empty()
@@ -509,6 +518,54 @@ impl Ctx<'_> {
             };
         }
         let blocks = &section.blocks;
+        self.col_breaks = section.columns.is_some_and(|c| c.count > 1) || mp.columns > 1;
+        match section.columns {
+            Some(cols) if cols.count > 1 => {
+                // Runs of blocks flow through the columns; a block that
+                // spans the columns ends the run and sits full width. The
+                // source order is kept, so the reading order is too.
+                let mut i = 0;
+                while i < blocks.len() {
+                    if blocks[i].spans_columns() {
+                        self.blocks(&blocks[i..=i], &mp, out)?;
+                        i += 1;
+                        continue;
+                    }
+                    let mut j = i;
+                    while j < blocks.len() && !blocks[j].spans_columns() {
+                        j += 1;
+                    }
+                    let mut inner = String::new();
+                    self.blocks(&blocks[i..j], &mp, &mut inner)?;
+                    // Arabic runs fill their columns right to left.
+                    let rtl = blocks[i..j].iter().all(|b| {
+                        b.dir == Direction::Rtl
+                            || (b.dir == Direction::Auto && b.lang == Some(Lang::Ar))
+                    });
+                    let _ = writeln!(
+                        out,
+                        "#block(width: 100%)[\n{}#columns({}, gutter: {}mm)[\n{inner}]\n]\n",
+                        if rtl { "#set text(dir: rtl)\n" } else { "" },
+                        cols.count,
+                        cols.gap_mm
+                    );
+                    i = j;
+                }
+            }
+            _ => self.blocks(blocks, &mp, out)?,
+        }
+        // Each section starts on a new page.
+        out.push_str("#pagebreak(weak: true)\n\n");
+        Ok(())
+    }
+
+    /// Blocks in order; consecutive half-width charts sit side by side.
+    fn blocks(
+        &mut self,
+        blocks: &[Block],
+        mp: &MasterPage,
+        out: &mut String,
+    ) -> Result<(), CompileError> {
         let mut i = 0;
         while i < blocks.len() {
             // Consecutive half-width charts sit side by side.
@@ -533,7 +590,7 @@ impl Ctx<'_> {
                 }
                 let mut cells = Vec::new();
                 for b in &blocks[i..j] {
-                    cells.push(format!("[{}]", self.chart_figure(b, &mp, "100%")?));
+                    cells.push(format!("[{}]", self.chart_figure(b, mp, "100%")?));
                 }
                 let _ = writeln!(
                     out,
@@ -543,11 +600,9 @@ impl Ctx<'_> {
                 i = j;
                 continue;
             }
-            self.block(&blocks[i], &mp, out)?;
+            self.block(&blocks[i], mp, out)?;
             i += 1;
         }
-        // Each section starts on a new page.
-        out.push_str("#pagebreak(weak: true)\n\n");
         Ok(())
     }
 
@@ -582,6 +637,12 @@ impl Ctx<'_> {
         mp: &MasterPage,
         out: &mut String,
     ) -> Result<(), CompileError> {
+        if matches!(block.content, BlockContent::ColumnBreak) {
+            if self.col_breaks {
+                out.push_str("#colbreak()\n\n");
+            }
+            return Ok(());
+        }
         let id = &block.id;
         let typo = self.input.theme.typography.clone();
         let body = match &block.content {
@@ -612,6 +673,7 @@ impl Ctx<'_> {
             }
             BlockContent::List { ordered, items } => self.list(*ordered, items, &block.id)?,
             BlockContent::PageBreak => "#pagebreak()".to_string(),
+            BlockContent::ColumnBreak => String::new(),
             BlockContent::Equation { latex } => {
                 let math = self.math(latex, &block.id)?;
                 format!(

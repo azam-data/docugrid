@@ -166,6 +166,15 @@ const PANELS = {
           pri: 1,
           items: [{ label: 'Page break', icon: '⤓', tip: 'Page break (Ctrl+Enter)', run: press('ins-break'), keepFocus: true }],
         },
+        {
+          name: 'Columns',
+          pri: 1,
+          items: [
+            { label: 'Columns', icon: '▥', tip: 'Set 1 to 4 page columns for this section, and the gap between them', run: (e) => editorCommands.columnsMenu(e) },
+            { label: 'Span columns', icon: '⇔', tip: 'Make this block run across all the columns, or flow in them', run: () => editorCommands.toggleSpan(), keepFocus: true },
+            { label: 'Column break', icon: '⤳', tip: 'Start the next column here (Ctrl+Shift+Enter)', run: () => editorCommands.columnBreak(), keepFocus: true },
+          ],
+        },
       ],
     },
     {

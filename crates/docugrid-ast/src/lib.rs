@@ -28,6 +28,6 @@ pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
 pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Color, Comment, CommentId, Crop,
     Direction, Document, Inline, Lang, Link, ListItem, Marks, ParagraphStyle, SCHEMA_VERSION,
-    Section, SectionId, TableLayout,
+    Section, SectionColumns, SectionId, TableLayout,
 };
 pub use validate::Limits;

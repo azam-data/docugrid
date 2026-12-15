@@ -147,3 +147,48 @@ fn text_is_escaped() {
         "a&lt;b &amp; &quot;c&quot;"
     );
 }
+
+/// Phase 4b part 5b: a section with columns becomes Word sections with
+/// `w:cols`, joined by continuous breaks around a spanning block.
+#[test]
+fn section_columns_become_word_columns() {
+    let v = serde_json::json!({"schema_version": 1, "title": "Cols", "comments": [], "sections": [{
+    "id": "s1", "master_page": "report-body", "columns": {"count": 3, "gap_mm": 10},
+    "blocks": [
+        {"id": "a", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "In columns"}]}},
+        {"id": "b", "content": {"type": "column_break"}},
+        {"id": "c", "content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "Wide"}]}},
+        {"id": "d", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Columns again"}]}}
+    ]}]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&v).unwrap()).unwrap();
+    let theme = Theme::default();
+    let (store, charts) = (
+        docugrid_media::AssetStore::new(),
+        docugrid_charts::ChartSet::default(),
+    );
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+    })
+    .expect("exports");
+    let files = unzip(&out.bytes);
+    let xml = String::from_utf8(files["word/document.xml"].clone()).unwrap();
+    assert_eq!(
+        xml.matches("<w:cols w:num=\"3\" w:space=\"567\"/>").count(),
+        2,
+        "{xml}"
+    );
+    assert_eq!(xml.matches("w:val=\"continuous\"").count(), 2);
+    assert_eq!(xml.matches("w:val=\"nextPage\"").count(), 1);
+    assert!(xml.contains("<w:br w:type=\"column\"/>"));
+    let (a, c, d) = (
+        xml.find("In columns").unwrap(),
+        xml.find("Wide").unwrap(),
+        xml.find("Columns again").unwrap(),
+    );
+    assert!(a < c && c < d);
+}
