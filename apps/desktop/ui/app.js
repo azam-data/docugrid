@@ -17272,7 +17272,14 @@
       timer = setTimeout(() => wantColumns(box.value), 400);
     });
     box.addEventListener("scroll", sync);
-    box.addEventListener("blur", () => setTimeout(close3, 150));
+    let blurTimer = null;
+    box.addEventListener("blur", () => {
+      clearTimeout(blurTimer);
+      blurTimer = setTimeout(() => {
+        if (document.activeElement !== box) close3();
+      }, 150);
+    });
+    box.addEventListener("focus", () => clearTimeout(blurTimer));
     box.addEventListener("keydown", (e) => {
       const open2 = list.items.length > 0;
       if (e.key === " " && e.ctrlKey) {
