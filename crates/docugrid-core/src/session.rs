@@ -7,6 +7,7 @@ use std::time::Duration;
 use dgd_dataworker::client::{Worker, WorkerOptions};
 use dgd_dataworker::duck::{Cell, Rows};
 use dgd_dataworker::protocol::{Request as WorkerRequest, Response as WorkerResponse};
+use dgd_dataworker::sandbox::Isolation;
 use dgd_vault::crypto::{
     CrashDumpGuard, KdfParams, Keyfile, MasterKey, Passphrase, generate_passphrase,
     memory_lock_supported,
@@ -835,6 +836,14 @@ impl<H: Host> Session<H> {
                         .as_ref()
                         .map_or(memory_lock_supported(), MasterKey::is_memory_locked),
                     data_worker_sandboxed: self.engine.as_ref().map(|e| e.worker.sandboxed()),
+                    data_worker_isolation: self.engine.as_ref().map(|e| {
+                        match e.worker.isolation() {
+                            Isolation::AppContainer => "app_container",
+                            Isolation::LowIntegrity => "low_integrity",
+                            Isolation::None => "none",
+                        }
+                        .to_owned()
+                    }),
                     trust_pending: self.doc.trust.pending().len(),
                 }))
             }

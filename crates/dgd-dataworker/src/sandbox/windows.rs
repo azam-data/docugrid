@@ -2,12 +2,26 @@
 //!
 //! [`spawn`] does, in order:
 //!
-//! 1. **Token.** `CreateRestrictedToken(DISABLE_MAX_PRIVILEGE)` on the
-//!    user's own token (every privilege but `SeChangeNotify` removed), then
-//!    sets its mandatory label to **Low** (`S-1-16-4096`). A Low process can
-//!    read the user's files (DuckDB still needs `allowed_paths` to read any)
-//!    but cannot write to anything labelled Medium: Documents, Desktop, the
-//!    registry under HKCU, other processes.
+//! 1. **AppContainer** (part 4b-6c). The worker gets its own AppContainer,
+//!    `DocuGrid.DataWorker`, with **no capabilities**: no network (not the
+//!    internet, not the local network, not even this PC), and no access to
+//!    the user's files, registry or other apps. Windows gives it only what
+//!    is granted to it: full access to its own spill folder (for its SID
+//!    only), and read and run access to the worker program, `duckdb.dll`
+//!    and their folder (for "ALL APPLICATION PACKAGES", which an install
+//!    under Program Files already has; DocuGrid adds it elsewhere where it
+//!    may). The container start also needs `USERPROFILE` and
+//!    `LOCALAPPDATA` in its environment. An AppContainer token is Low
+//!    integrity and keeps almost no privileges. Approved linked files reach
+//!    the worker as private copies in its spill folder (see
+//!    [`crate::client`]).
+//!
+//!    **Fallback.** If Windows refuses any AppContainer step, the worker
+//!    starts in the Phase 2 sandbox instead: `CreateRestrictedToken(
+//!    DISABLE_MAX_PRIVILEGE)` on the user's own token, its mandatory label set
+//!    to **Low** (`S-1-16-4096`). That blocks writes to the user's files but
+//!    not reads or the network; [`Process::isolation`] and
+//!    [`Process::fallback_reason`] say which sandbox is in force.
 //! 2. **Handles.** Three anonymous pipes are made inheritable and passed
 //!    with `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, so the worker inherits those
 //!    three handles and nothing else.
@@ -26,9 +40,9 @@
 //!    (`SystemRoot`, `TEMP`/`TMP` = its Low-labelled spill folder), is put in
 //!    the job, and only then resumed, so no worker code runs outside the job.
 //!
-//! What it does not block: network access (a Job Object cannot, and
-//! `duckdb.dll` imports Winsock); reading files the user can read. DuckDB's
-//! own lockdown covers both for DuckDB; see `docs/phase-2.md`.
+//! Windows keeps the AppContainer profile (a registry key and an empty
+//! folder under `%LOCALAPPDATA%\Packages`) between runs; the uninstaller
+//! removes it (Phase 6).
 #![allow(unsafe_code)]
 
 use std::ffi::{OsStr, c_void};
@@ -42,14 +56,27 @@ use windows_sys::Win32::Foundation::{
     SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW, SDDL_REVISION_1,
-    SE_FILE_OBJECT, SetNamedSecurityInfoW,
+    ACCESS_MODE, ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+    EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS,
+    SDDL_REVISION_1, SE_FILE_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID,
+    TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+};
+use windows_sys::Win32::Security::Isolation::{
+    CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows_sys::Win32::Security::{
-    ACL, CreateRestrictedToken, DISABLE_MAX_PRIVILEGE, GetLengthSid, GetSecurityDescriptorSacl,
-    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, LABEL_SECURITY_INFORMATION,
-    PSECURITY_DESCRIPTOR, PSID, SID_AND_ATTRIBUTES, SetTokenInformation, TOKEN_ADJUST_DEFAULT,
-    TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenIntegrityLevel,
+    ACCESS_ALLOWED_ACE, ACE_FLAGS, ACL, CreateRestrictedToken, DACL_SECURITY_INFORMATION,
+    DISABLE_MAX_PRIVILEGE, EqualSid, FreeSid, GetAce, GetLengthSid, GetSecurityDescriptorControl,
+    GetSecurityDescriptorSacl, GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation,
+    INHERIT_ONLY_ACE, InitializeSecurityDescriptor, LABEL_SECURITY_INFORMATION, NO_INHERITANCE,
+    PSECURITY_DESCRIPTOR, PSID, SE_DACL_AUTO_INHERITED, SE_DACL_PROTECTED, SECURITY_CAPABILITIES,
+    SECURITY_DESCRIPTOR, SID_AND_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT, SetFileSecurityW,
+    SetSecurityDescriptorControl, SetSecurityDescriptorDacl, SetTokenInformation,
+    TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL,
+    TOKEN_QUERY, TokenIntegrityLevel, TokenIsAppContainer,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_ALL_ACCESS, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
@@ -62,18 +89,20 @@ use windows_sys::Win32::System::JobObjects::{
     QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::SystemServices::{
-    JOB_OBJECT_UILIMIT_ALL, JOB_OBJECT_UILIMIT_IME, SE_GROUP_INTEGRITY,
+    ACCESS_ALLOWED_ACE_TYPE, JOB_OBJECT_UILIMIT_ALL, JOB_OBJECT_UILIMIT_IME, SE_GROUP_INTEGRITY,
+    SECURITY_DESCRIPTOR_REVISION,
 };
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW,
-    DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
+    CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
     GetExitCodeProcess, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
     OpenProcessToken, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
-    PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
-    UpdateProcThreadAttribute, WaitForSingleObject,
+    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, PROCESS_INFORMATION, ResumeThread,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute,
+    WaitForSingleObject,
 };
 
-use super::{Limits, Spawned};
+use super::{Isolation, Limits, Spawned};
 
 // PROCESS_CREATION_MITIGATION_POLICY_*_ALWAYS_ON (winbase.h); not exported
 // by windows-sys.
@@ -100,6 +129,12 @@ pub const MITIGATION_POLICY: u64 = MIT_HEAP_TERMINATE
 
 /// Low mandatory level SID.
 const LOW_INTEGRITY_SID: &str = "S-1-16-4096";
+
+/// The worker's AppContainer name.
+pub const APP_CONTAINER_NAME: &str = "DocuGrid.DataWorker";
+
+/// `HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)`.
+const HR_ALREADY_EXISTS: i32 = 0x8007_00B7_u32 as i32;
 
 fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
@@ -136,6 +171,8 @@ pub struct Process {
     process: Owned,
     job: Owned,
     pid: u32,
+    isolation: Isolation,
+    fallback: Option<String>,
 }
 
 impl Process {
@@ -149,6 +186,18 @@ impl Process {
     #[must_use]
     pub fn sandboxed(&self) -> bool {
         true
+    }
+
+    /// Which sandbox the process runs in.
+    #[must_use]
+    pub fn isolation(&self) -> Isolation {
+        self.isolation
+    }
+
+    /// Why the AppContainer was not used, if the worker fell back.
+    #[must_use]
+    pub fn fallback_reason(&self) -> Option<&str> {
+        self.fallback.as_deref()
     }
 
     /// Waits up to `timeout`; `Some(exit code)` once it has exited.
@@ -439,11 +488,20 @@ fn command_line(exe: &Path, args: &[&OsStr]) -> Vec<u16> {
     out
 }
 
-/// `SystemRoot`, `TEMP`, `TMP` only (sorted, double-NUL terminated).
-fn environment_block(workdir: &Path) -> Vec<u16> {
+/// `SystemRoot`, `TEMP`, `TMP` only (sorted, double-NUL terminated). An
+/// AppContainer start also needs `USERPROFILE` and `LOCALAPPDATA`: Windows
+/// reads them to set up the container's own folders, and refuses the start
+/// without them.
+fn environment_block(workdir: &Path, container: bool) -> Vec<u16> {
     let mut vars: Vec<(String, std::ffi::OsString)> = Vec::new();
-    if let Some(sr) = std::env::var_os("SystemRoot") {
-        vars.push(("SystemRoot".into(), sr));
+    let mut names = vec!["SystemRoot"];
+    if container {
+        names.extend(["USERPROFILE", "LOCALAPPDATA", "APPDATA"]);
+    }
+    for name in names {
+        if let Some(v) = std::env::var_os(name) {
+            vars.push((name.into(), v));
+        }
     }
     vars.push(("TEMP".into(), workdir.as_os_str().to_owned()));
     vars.push(("TMP".into(), workdir.as_os_str().to_owned()));
@@ -459,12 +517,302 @@ fn environment_block(workdir: &Path) -> Vec<u16> {
     out
 }
 
-/// Starts `exe` in the sandbox.
+/// The worker's AppContainer SID (freed on drop).
+struct ContainerSid(PSID);
+
+impl Drop for ContainerSid {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: returned by CreateAppContainerProfile or
+            // DeriveAppContainerSidFromAppContainerName, both freed with
+            // FreeSid.
+            unsafe { FreeSid(self.0) };
+        }
+    }
+}
+
+/// Creates the worker's AppContainer profile, or finds it if it exists.
+fn container_sid() -> std::io::Result<ContainerSid> {
+    let name = wide(OsStr::new(APP_CONTAINER_NAME));
+    let display = wide(OsStr::new("DocuGrid data worker"));
+    let description = wide(OsStr::new(
+        "Runs DocuGrid's data engine with no network and no access to your files",
+    ));
+    let mut sid: PSID = std::ptr::null_mut();
+    // SAFETY: NUL-terminated strings; no capabilities; out-pointer.
+    let hr = unsafe {
+        CreateAppContainerProfile(
+            name.as_ptr(),
+            display.as_ptr(),
+            description.as_ptr(),
+            std::ptr::null(),
+            0,
+            &mut sid,
+        )
+    };
+    if hr >= 0 {
+        return Ok(ContainerSid(sid));
+    }
+    if hr != HR_ALREADY_EXISTS {
+        return Err(std::io::Error::other(format!(
+            "CreateAppContainerProfile: 0x{:08X}",
+            hr as u32
+        )));
+    }
+    // SAFETY: NUL-terminated name; out-pointer.
+    let hr = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) };
+    if hr < 0 {
+        return Err(std::io::Error::other(format!(
+            "DeriveAppContainerSidFromAppContainerName: 0x{:08X}",
+            hr as u32
+        )));
+    }
+    Ok(ContainerSid(sid))
+}
+
+/// Adds an allow entry for `sid` to `path`'s access list, keeping every
+/// entry already there. Nothing is written when an entry with that access
+/// is already there, so a second start changes no file.
+///
+/// The list is written with `SetFileSecurityW`, which, unlike
+/// `SetNamedSecurityInfoW`, does not walk and rewrite everything inside a
+/// folder: that walk is slow in a big folder and, while it runs, other
+/// programs may briefly be refused the files in it.
+fn grant(path: &Path, sid: PSID, access: u32, inheritance: ACE_FLAGS) -> std::io::Result<()> {
+    change(path, sid, access, inheritance, GRANT_ACCESS)
+}
+
+/// Takes every entry for `sid` off `path`'s access list (the folder only,
+/// not what is inside it). Nothing is written when there is none.
+fn revoke(path: &Path, sid: PSID) -> std::io::Result<()> {
+    change(path, sid, 0, NO_INHERITANCE, REVOKE_ACCESS)
+}
+
+fn change(
+    path: &Path,
+    sid: PSID,
+    access: u32,
+    inheritance: ACE_FLAGS,
+    mode: ACCESS_MODE,
+) -> std::io::Result<()> {
+    // One grant at a time in this process: two workers starting together
+    // would otherwise read and write the same list at once.
+    static GRANTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one_at_a_time = GRANTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+    let name = wide(path.as_os_str());
+    let mut old: *mut ACL = std::ptr::null_mut();
+    let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: NUL-terminated path; out-pointers; `sd` freed with LocalFree.
+    let status = unsafe {
+        GetNamedSecurityInfoW(
+            name.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut old,
+            std::ptr::null_mut(),
+            &mut sd,
+        )
+    };
+    if status != 0 {
+        return Err(std::io::Error::from_raw_os_error(status as i32));
+    }
+    let present = has_entry(old, sid, access, inheritance);
+    let result = if present == (mode == GRANT_ACCESS) {
+        Ok(())
+    } else {
+        write_entry(&name, sd, old, sid, access, inheritance, mode)
+    };
+    // SAFETY: allocated by GetNamedSecurityInfoW.
+    unsafe { LocalFree(sd) };
+    result
+}
+
+/// Whether `acl` already allows `sid` at least `access`, inherited by
+/// children as `inheritance` asks.
+fn has_entry(acl: *const ACL, sid: PSID, access: u32, inheritance: ACE_FLAGS) -> bool {
+    if acl.is_null() {
+        return false;
+    }
+    // SAFETY: `acl` is a valid ACL from GetNamedSecurityInfoW.
+    let count = u32::from(unsafe { (*acl).AceCount });
+    (0..count).any(|i| {
+        let mut ace: *mut c_void = std::ptr::null_mut();
+        // SAFETY: index below AceCount; out-pointer into the ACL.
+        if unsafe { GetAce(acl, i, &mut ace) } == 0 || ace.is_null() {
+            return false;
+        }
+        let ace = ace.cast::<ACCESS_ALLOWED_ACE>();
+        // SAFETY: every ACE starts with an ACE_HEADER; the type is checked
+        // before the allow-entry fields are read.
+        let header = unsafe { (*ace).Header };
+        if u32::from(header.AceType) != ACCESS_ALLOWED_ACE_TYPE {
+            return false;
+        }
+        let flags = ACE_FLAGS::from(header.AceFlags);
+        // SAFETY: an allow entry; its SID starts at SidStart.
+        let (mask, ace_sid) = unsafe { ((*ace).Mask, std::ptr::addr_of_mut!((*ace).SidStart)) };
+        mask & access == access
+            && flags & inheritance == inheritance
+            && flags & INHERIT_ONLY_ACE == 0
+            // SAFETY: both are valid SIDs.
+            && unsafe { EqualSid(ace_sid.cast(), sid) } != 0
+    })
+}
+
+/// Writes `old` with `sid`'s entry granted or revoked to the file or folder
+/// `name`.
+fn write_entry(
+    name: &[u16],
+    sd: PSECURITY_DESCRIPTOR,
+    old: *mut ACL,
+    sid: PSID,
+    access: u32,
+    inheritance: ACE_FLAGS,
+    mode: ACCESS_MODE,
+) -> std::io::Result<()> {
+    let entry = EXPLICIT_ACCESS_W {
+        grfAccessPermissions: access,
+        grfAccessMode: mode,
+        grfInheritance: inheritance,
+        Trustee: TRUSTEE_W {
+            pMultipleTrustee: std::ptr::null_mut(),
+            MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
+            TrusteeForm: TRUSTEE_IS_SID,
+            TrusteeType: TRUSTEE_IS_UNKNOWN,
+            ptstrName: sid.cast(),
+        },
+    };
+    let mut new: *mut ACL = std::ptr::null_mut();
+    // SAFETY: one entry; `old` points into `sd`, alive for this call.
+    let status = unsafe { SetEntriesInAclW(1, &entry, old, &mut new) };
+    if status != 0 {
+        return Err(std::io::Error::from_raw_os_error(status as i32));
+    }
+    let mut control: u16 = 0;
+    let mut revision: u32 = 0;
+    // SAFETY: `sd` is valid; out-pointers.
+    unsafe { GetSecurityDescriptorControl(sd, &mut control, &mut revision) };
+    // SAFETY: a zeroed SECURITY_DESCRIPTOR is the input
+    // InitializeSecurityDescriptor expects.
+    let mut fresh: SECURITY_DESCRIPTOR = unsafe { std::mem::zeroed() };
+    let fresh_ptr: PSECURITY_DESCRIPTOR = std::ptr::addr_of_mut!(fresh).cast();
+    let keep = SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED;
+    // SAFETY: `fresh` lives to the end of this function; `new` is a valid
+    // ACL freed below, after SetFileSecurityW has copied it.
+    let ok = unsafe {
+        InitializeSecurityDescriptor(fresh_ptr, SECURITY_DESCRIPTOR_REVISION) != 0
+            && SetSecurityDescriptorDacl(fresh_ptr, 1, new, 0) != 0
+            && SetSecurityDescriptorControl(fresh_ptr, keep, control & keep) != 0
+            && SetFileSecurityW(name.as_ptr(), DACL_SECURITY_INFORMATION, fresh_ptr) != 0
+    };
+    let result = if ok {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    };
+    // SAFETY: allocated by SetEntriesInAclW.
+    unsafe { LocalFree(new.cast()) };
+    result
+}
+
+/// "ALL APPLICATION PACKAGES": every AppContainer.
+const ALL_APP_PACKAGES_SID: &str = "S-1-15-2-1";
+
+/// Gives the AppContainer what it needs.
+///
+/// - Its spill folder: full access for this AppContainer only (required).
+/// - The worker, `duckdb.dll` and their folder: read and run access for
+///   "ALL APPLICATION PACKAGES", the entry Program Files already has (best
+///   effort: under Program Files only an administrator may add entries,
+///   and none is needed there). These are program files, not your data.
+///   An entry naming this AppContainer's own SID would also lock out the
+///   Low-integrity fallback, which Windows then refuses those files.
+fn grant_container(sid: &ContainerSid, exe: &Path, workdir: &Path) -> std::io::Result<()> {
+    grant(
+        workdir,
+        sid.0,
+        FILE_ALL_ACCESS,
+        SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+    )
+    .map_err(|e| std::io::Error::new(e.kind(), format!("spill folder access: {e}")))?;
+    let text = wide(OsStr::new(ALL_APP_PACKAGES_SID));
+    let mut all: PSID = std::ptr::null_mut();
+    // SAFETY: NUL-terminated string; out-pointer; freed with LocalFree.
+    if unsafe { ConvertStringSidToSidW(text.as_ptr(), &mut all) } == 0 {
+        return Ok(());
+    }
+    let read_run = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+    if let Some(dir) = exe.parent() {
+        let _ = grant(dir, all, read_run, NO_INHERITANCE);
+        let _ = grant(
+            &dir.join(crate::duck::LIBRARY_FILE_NAME),
+            all,
+            read_run,
+            NO_INHERITANCE,
+        );
+    }
+    let _ = grant(exe, all, read_run, NO_INHERITANCE);
+    // SAFETY: allocated by ConvertStringSidToSidW.
+    unsafe { LocalFree(all) };
+    Ok(())
+}
+
+/// What the worker's token is.
+enum Identity<'a> {
+    /// An AppContainer (CreateProcessW with security capabilities).
+    Container(&'a ContainerSid),
+    /// The Phase 2 restricted, Low-integrity token.
+    Token(&'a Owned),
+}
+
+/// Starts `exe` in the sandbox: in its AppContainer if Windows allows it
+/// (and `limits.app_container` is on), else in the Phase 2 sandbox.
 pub fn spawn(
     exe: &Path,
     args: &[&OsStr],
     limits: &Limits,
     workdir: &Path,
+) -> std::io::Result<Spawned> {
+    let reason = if limits.app_container {
+        let attempt = container_sid().and_then(|sid| {
+            grant_container(&sid, exe, workdir)?;
+            start(exe, args, limits, workdir, &Identity::Container(&sid))
+        });
+        match attempt {
+            Ok(mut s) => {
+                s.process.isolation = Isolation::AppContainer;
+                return Ok(s);
+            }
+            Err(e) => {
+                // The container's own entry on the spill folder would lock
+                // the Low-integrity fallback out of it.
+                if let Ok(sid) = container_sid() {
+                    let _ = revoke(workdir, sid.0);
+                }
+                format!("Windows refused the AppContainer ({e})")
+            }
+        }
+    } else {
+        "the AppContainer was switched off".to_owned()
+    };
+    let token = low_integrity_token()?;
+    let mut s = start(exe, args, limits, workdir, &Identity::Token(&token))?;
+    s.process.isolation = Isolation::LowIntegrity;
+    s.process.fallback = Some(reason);
+    Ok(s)
+}
+
+fn start(
+    exe: &Path,
+    args: &[&OsStr],
+    limits: &Limits,
+    workdir: &Path,
+    identity: &Identity<'_>,
 ) -> std::io::Result<Spawned> {
     let (child_in, stdin) = std::io::pipe()?;
     let (stdout, child_out) = std::io::pipe()?;
@@ -482,16 +830,19 @@ pub fn spawn(
     }
 
     let job = create_job(limits)?;
-    let token = low_integrity_token()?;
 
-    // Attribute list: handle list + mitigation policy.
+    // Attribute list: handle list + mitigation policy (+ AppContainer).
+    let count = match identity {
+        Identity::Container(_) => 3,
+        Identity::Token(_) => 2,
+    };
     let mut size = 0usize;
     // SAFETY: size query with a NULL list (returns FALSE by design).
-    unsafe { InitializeProcThreadAttributeList(std::ptr::null_mut(), 2, 0, &mut size) };
+    unsafe { InitializeProcThreadAttributeList(std::ptr::null_mut(), count, 0, &mut size) };
     let mut buf = vec![0u64; size.div_ceil(8)];
     let list: LPPROC_THREAD_ATTRIBUTE_LIST = buf.as_mut_ptr().cast();
     // SAFETY: buffer of at least `size` bytes, 8-byte aligned.
-    if unsafe { InitializeProcThreadAttributeList(list, 2, 0, &mut size) } == 0 {
+    if unsafe { InitializeProcThreadAttributeList(list, count, 0, &mut size) } == 0 {
         return Err(last_error("InitializeProcThreadAttributeList"));
     }
     struct ListGuard(LPPROC_THREAD_ATTRIBUTE_LIST);
@@ -503,7 +854,17 @@ pub fn spawn(
     }
     let _guard = ListGuard(list);
     let policy: u64 = MITIGATION_POLICY;
-    // SAFETY: `handles` and `policy` outlive CreateProcessAsUserW below.
+    let caps = SECURITY_CAPABILITIES {
+        AppContainerSid: match identity {
+            Identity::Container(sid) => sid.0,
+            Identity::Token(_) => std::ptr::null_mut(),
+        },
+        Capabilities: std::ptr::null_mut(),
+        CapabilityCount: 0,
+        Reserved: 0,
+    };
+    // SAFETY: `handles`, `policy` and `caps` (and the SID it points at)
+    // outlive the CreateProcess call below.
     unsafe {
         if UpdateProcThreadAttribute(
             list,
@@ -529,6 +890,19 @@ pub fn spawn(
         {
             return Err(last_error("UpdateProcThreadAttribute(mitigations)"));
         }
+        if matches!(identity, Identity::Container(_))
+            && UpdateProcThreadAttribute(
+                list,
+                0,
+                PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES as usize,
+                (&raw const caps).cast::<c_void>(),
+                size_of::<SECURITY_CAPABILITIES>(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            ) == 0
+        {
+            return Err(last_error("UpdateProcThreadAttribute(AppContainer)"));
+        }
     }
 
     let mut si = STARTUPINFOEXW::default();
@@ -541,31 +915,46 @@ pub fn spawn(
 
     let app = wide(exe.as_os_str());
     let mut cmd = command_line(exe, args);
-    let env = environment_block(workdir);
+    let env = environment_block(workdir, matches!(identity, Identity::Container(_)));
     let cwd = wide(workdir.as_os_str());
+    let flags = CREATE_SUSPENDED
+        | EXTENDED_STARTUPINFO_PRESENT
+        | CREATE_NO_WINDOW
+        | CREATE_UNICODE_ENVIRONMENT;
     let mut pi = PROCESS_INFORMATION::default();
     // SAFETY: all pointers are to live, NUL-terminated buffers owned above;
     // `cmd` is mutable as the API requires.
     let ok = unsafe {
-        CreateProcessAsUserW(
-            token.0,
-            app.as_ptr(),
-            cmd.as_mut_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            1,
-            CREATE_SUSPENDED
-                | EXTENDED_STARTUPINFO_PRESENT
-                | CREATE_NO_WINDOW
-                | CREATE_UNICODE_ENVIRONMENT,
-            env.as_ptr().cast(),
-            cwd.as_ptr(),
-            &si.StartupInfo,
-            &mut pi,
-        )
+        match identity {
+            Identity::Container(_) => CreateProcessW(
+                app.as_ptr(),
+                cmd.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+                flags,
+                env.as_ptr().cast(),
+                cwd.as_ptr(),
+                &si.StartupInfo,
+                &mut pi,
+            ),
+            Identity::Token(token) => CreateProcessAsUserW(
+                token.0,
+                app.as_ptr(),
+                cmd.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+                flags,
+                env.as_ptr().cast(),
+                cwd.as_ptr(),
+                &si.StartupInfo,
+                &mut pi,
+            ),
+        }
     };
     if ok == 0 {
-        return Err(last_error("CreateProcessAsUserW"));
+        return Err(last_error("CreateProcess"));
     }
     let process = Owned(pi.hProcess);
     let thread = Owned(pi.hThread);
@@ -594,6 +983,8 @@ pub fn spawn(
             process,
             job,
             pid: pi.dwProcessId,
+            isolation: Isolation::LowIntegrity,
+            fallback: None,
         },
     })
 }
@@ -659,6 +1050,30 @@ pub fn integrity_level() -> Option<String> {
         }
         .to_owned(),
     )
+}
+
+/// Whether this process runs in an AppContainer.
+#[must_use]
+pub fn app_container() -> Option<bool> {
+    let mut tok: HANDLE = std::ptr::null_mut();
+    // SAFETY: pseudo-handle; out-pointer.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok) } == 0 {
+        return None;
+    }
+    let tok = Owned(tok);
+    let mut value = 0u32;
+    let mut len = 0u32;
+    // SAFETY: valid token; a u32 buffer of the declared size.
+    let ok = unsafe {
+        GetTokenInformation(
+            tok.0,
+            TokenIsAppContainer,
+            (&raw mut value).cast(),
+            size_of::<u32>() as u32,
+            &mut len,
+        )
+    };
+    (ok != 0).then_some(value != 0)
 }
 
 /// Whether this process is in a Job Object.

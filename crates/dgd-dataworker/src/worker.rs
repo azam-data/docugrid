@@ -50,6 +50,12 @@ impl Worker {
             Request::AllocateProbe { mebibytes } => Response::Allocation {
                 allocated: allocate_and_touch(mebibytes),
             },
+            Request::NetworkProbe { port } => Response::Probe {
+                blocked: network_blocked(port),
+            },
+            Request::ReadProbe { path } => Response::Probe {
+                blocked: read_blocked(&path),
+            },
             other => {
                 let Some(engine) = self.engine.as_mut() else {
                     return error("the worker has not been started");
@@ -137,14 +143,17 @@ fn handle_engine(engine: &mut Engine, req: Request) -> Response {
                 in_job: crate::sandbox::in_job(),
                 child_process_blocked: crate::sandbox::child_process_blocked(),
                 documents_write_blocked: crate::sandbox::documents_write_blocked(),
+                app_container: crate::sandbox::app_container(),
                 ..SandboxReport::default()
             };
             engine.report(&mut r);
             Response::SelfTest(r)
         }
-        Request::Hello { .. } | Request::Shutdown | Request::AllocateProbe { .. } => {
-            error("unexpected request")
-        }
+        Request::Hello { .. }
+        | Request::Shutdown
+        | Request::AllocateProbe { .. }
+        | Request::NetworkProbe { .. }
+        | Request::ReadProbe { .. } => error("unexpected request"),
     }
 }
 
@@ -160,4 +169,20 @@ fn allocate_and_touch(mebibytes: u32) -> bool {
     v.resize(mib * 1024 * 1024, 1);
     let sum: u64 = v.iter().step_by(4096).map(|&b| u64::from(b)).sum();
     std::hint::black_box(sum) > 0
+}
+
+/// Tries a TCP connection to `127.0.0.1:port`; `true` if it was refused by
+/// the system (an AppContainer without network capabilities cannot connect,
+/// not even to this PC).
+fn network_blocked(port: u16) -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(3)).is_err()
+}
+
+/// Tries to open `path` for reading; `true` if refused. Nothing is read.
+fn read_blocked(path: &str) -> bool {
+    if path.is_empty() || path.len() > 1024 || path.contains('\0') {
+        return true;
+    }
+    std::fs::File::open(path).is_err()
 }

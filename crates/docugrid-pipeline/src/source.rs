@@ -195,6 +195,23 @@ impl Source {
         }
     }
 
+    /// The same source reading `path` instead of its own linked file (the
+    /// data worker's private copy). Sources without a file are unchanged.
+    #[must_use]
+    pub fn with_external_path(&self, path: ExternalPath) -> Self {
+        let mut s = self.clone();
+        match &mut s.kind {
+            SourceKind::Csv { path: p, .. }
+            | SourceKind::Parquet { path: p }
+            | SourceKind::Excel { path: p, .. } => *p = path,
+            SourceKind::Clipboard
+            | SourceKind::CalcTable { .. }
+            | SourceKind::Snapshot { .. }
+            | SourceKind::SqlView { .. } => {}
+        }
+        s
+    }
+
     /// The linked file, if this source reads one from disk.
     #[must_use]
     pub fn external_path(&self) -> Option<&ExternalPath> {

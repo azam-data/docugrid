@@ -7,8 +7,11 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use docugrid_pipeline::ExternalPath;
+
 use crate::protocol::{
-    EngineSettings, FrameError, MAX_RESPONSE_BYTES, Request, Response, read_frame, write_frame,
+    EngineSettings, FrameError, InputCopy, MAX_RESPONSE_BYTES, Request, Response, read_frame,
+    write_frame,
 };
 use crate::sandbox::{self, Limits, Process};
 
@@ -88,6 +91,72 @@ pub struct Worker {
     timeout: Duration,
     duckdb_version: String,
     duckdb_sha256: String,
+    inputs: Vec<LocalCopy>,
+}
+
+/// One approved file, its private copy, and the size and time it had when
+/// it was last copied.
+#[derive(Debug)]
+struct LocalCopy {
+    wire: InputCopy,
+    stamp: Option<(u64, std::time::SystemTime)>,
+}
+
+fn stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
+
+/// Copies `from` over `to` through a temporary name, so the worker never
+/// sees a half-written copy.
+fn copy_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tmp = to.as_os_str().to_owned();
+    tmp.push(".new");
+    let tmp = PathBuf::from(tmp);
+    std::fs::copy(from, &tmp)?;
+    std::fs::rename(&tmp, to).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// The copy's file name: a number and the original's last extension (DuckDB
+/// reads `.gz` by its name), never the original name.
+fn copy_name(n: usize, original: &ExternalPath) -> String {
+    let ext: String = original
+        .file_name()
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .filter(|e| !e.is_empty() && e.len() <= 8 && e.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .unwrap_or_else(|| "dat".into());
+    format!("{n:03}.{ext}")
+}
+
+/// Copies every approved file that exists into `spill/inputs`. A file that
+/// is missing, or whose copy path is not a valid path, keeps its own path
+/// (and the worker reports it as unreadable when it is used).
+fn make_copies(spill: &Path, approved: &[ExternalPath]) -> std::io::Result<Vec<LocalCopy>> {
+    let dir = spill.join("inputs");
+    std::fs::create_dir_all(&dir)?;
+    let mut out = Vec::new();
+    for (n, path) in approved.iter().enumerate() {
+        let original = Path::new(path.as_str());
+        let Some(st) = stamp(original) else { continue };
+        let target = dir.join(copy_name(n, path));
+        let Some(copy) = target.to_str().and_then(|t| ExternalPath::new(t).ok()) else {
+            continue;
+        };
+        copy_over(original, &target).map_err(|e| {
+            std::io::Error::new(e.kind(), format!("cannot read {}: {e}", path.file_name()))
+        })?;
+        out.push(LocalCopy {
+            wire: InputCopy {
+                path: path.clone(),
+                copy,
+            },
+            stamp: Some(st),
+        });
+    }
+    Ok(out)
 }
 
 const STDERR_KEEP: usize = 64 * 1024;
@@ -148,7 +217,11 @@ impl Worker {
             timeout: opts.timeout,
             duckdb_version: String::new(),
             duckdb_sha256: String::new(),
+            inputs: Vec::new(),
         };
+        w.inputs = make_copies(&w.spill, &opts.settings.allowed_paths)
+            .map_err(|e| ClientError::Start(e.to_string()))?;
+        opts.settings.inputs = w.inputs.iter().map(|c| c.wire.clone()).collect();
         match w.request(&Request::Hello {
             settings: opts.settings,
         })? {
@@ -186,6 +259,50 @@ impl Worker {
     #[must_use]
     pub fn sandboxed(&self) -> bool {
         self.process.sandboxed()
+    }
+
+    /// How the worker is isolated (see [`sandbox::Isolation`]).
+    #[must_use]
+    pub fn isolation(&self) -> sandbox::Isolation {
+        self.process.isolation()
+    }
+
+    /// Why the worker is not in an AppContainer, if it fell back.
+    #[must_use]
+    pub fn fallback_reason(&self) -> Option<&str> {
+        self.process.fallback_reason()
+    }
+
+    /// Refreshes the private copy of every approved file that changed since
+    /// it was copied; a file that is gone loses its copy too, so reads fail
+    /// as they would on the file itself.
+    fn sync_inputs(&mut self) -> Result<(), ClientError> {
+        for c in &mut self.inputs {
+            let original = Path::new(c.wire.path.as_str());
+            let now = stamp(original);
+            if now == c.stamp {
+                continue;
+            }
+            let copy = Path::new(c.wire.copy.as_str());
+            match now {
+                None => {
+                    let _ = std::fs::remove_file(copy);
+                }
+                Some(_) => copy_over(original, copy).map_err(|e| {
+                    ClientError::Worker(format!("cannot read {}: {e}", c.wire.path.file_name()))
+                })?,
+            }
+            c.stamp = now;
+        }
+        Ok(())
+    }
+
+    /// Worker messages name the private copies; show the user's own paths.
+    fn user_paths(&self, mut message: String) -> String {
+        for c in &self.inputs {
+            message = message.replace(c.wire.copy.as_str(), c.wire.path.as_str());
+        }
+        message
     }
 
     /// The worker's spill folder.
@@ -254,17 +371,23 @@ impl Worker {
         req: &Request,
         timeout: Duration,
     ) -> Result<Response, ClientError> {
-        let Some(stdin) = self.stdin.as_mut() else {
+        if self.stdin.is_none() {
             return Err(ClientError::Crashed {
                 code: None,
                 detail: ": already stopped".into(),
             });
+        }
+        self.sync_inputs()?;
+        let Some(stdin) = self.stdin.as_mut() else {
+            return Err(self.crashed());
         };
         if write_frame(stdin, req).is_err() {
             return Err(self.crashed());
         }
         match self.rx.recv_timeout(timeout) {
-            Ok(Ok(Response::Error { message })) => Err(ClientError::Worker(message)),
+            Ok(Ok(Response::Error { message })) => {
+                Err(ClientError::Worker(self.user_paths(message)))
+            }
             Ok(Ok(r)) => Ok(r),
             Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => Err(self.crashed()),
             Err(RecvTimeoutError::Timeout) => {

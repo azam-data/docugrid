@@ -991,5 +991,9 @@ pub struct SecurityView {
     pub crash_dumps_blocked: bool,
     pub memory_locked: bool,
     pub data_worker_sandboxed: Option<bool>,
+    /// Which sandbox the data worker runs in: `app_container`,
+    /// `low_integrity` (Windows fallback) or `none` (development build);
+    /// `None` until the worker starts.
+    pub data_worker_isolation: Option<String>,
     pub trust_pending: usize,
 }
