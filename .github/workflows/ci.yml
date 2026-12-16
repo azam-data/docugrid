@@ -53,8 +53,23 @@ jobs:
         shell: pwsh
         run: ./scripts/fetch-dictionaries.ps1
 
+      - name: Turn on Windows Firewall (it enforces the AppContainer's network block, as on a normal PC)
+        shell: pwsh
+        run: |
+          Get-Service mpssvc, bfe | Format-Table Name, Status, StartType
+          Set-NetFirewallProfile -All -Enabled True
+          Get-NetFirewallProfile | Format-Table Name, Enabled
+
       - name: Tests (incl. Phase 2 sandbox gate, Phase 3 render/spellcheck, Phase 4 app core and Phase 5 layers/Word tests)
         run: cargo test --workspace --locked
+
+      - name: Access lists of the worker files (only when a step failed)
+        if: failure()
+        shell: pwsh
+        run: |
+          icacls target\debug
+          icacls target\debug\duckdb.dll
+          icacls target\debug\docugrid-dataworker.exe
 
   windows-release:
     name: Windows release build & gate checks
@@ -102,6 +117,13 @@ jobs:
           & target/release/examples/dgd.exe crash-test
           if ($LASTEXITCODE -ne 4474692) { throw "unexpected exit code $LASTEXITCODE" }
           exit 0
+
+      - name: Turn on Windows Firewall (it enforces the AppContainer's network block, as on a normal PC)
+        shell: pwsh
+        run: |
+          Get-Service mpssvc, bfe | Format-Table Name, Status, StartType
+          Set-NetFirewallProfile -All -Enabled True
+          Get-NetFirewallProfile | Format-Table Name, Enabled
 
       - name: Phase 2 gate (sandboxed worker, 512 MB cap, 500k-row Parquet)
         run: target/release/examples/datacheck.exe

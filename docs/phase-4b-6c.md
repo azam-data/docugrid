@@ -59,6 +59,9 @@ This part closes both gaps at the operating-system level.
 - Linked files take disk space twice while the worker runs (the copy is in
   `%LOCALAPPDATA%`). A very large file also takes a moment to copy when the
   Data panel starts or the file changes.
+- Windows Firewall enforces the AppContainer's network block. If the
+  firewall is switched off, the worker can reach the network again (DuckDB's
+  own lockdown still stops DuckDB itself); `datacheck` says so.
 - Excel files are read once, when the worker starts (as before).
 - Windows keeps the AppContainer profile (a registry entry and an empty
   folder under `%LOCALAPPDATA%\Packages`). The uninstaller will remove it

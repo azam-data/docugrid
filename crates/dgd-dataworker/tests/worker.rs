@@ -98,7 +98,7 @@ fn app_container_closes_the_network_and_the_users_files() {
     assert_eq!(
         probe(&mut w, &Request::NetworkProbe { port }),
         windows,
-        "connect to 127.0.0.1"
+        "connect to 127.0.0.1 (Windows Firewall enforces the AppContainer's network block)"
     );
     assert_eq!(
         probe(

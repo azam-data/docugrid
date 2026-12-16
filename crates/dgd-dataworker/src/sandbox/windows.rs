@@ -64,12 +64,15 @@ use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows_sys::Win32::Security::{
-    ACE_FLAGS, ACL, CreateRestrictedToken, DACL_SECURITY_INFORMATION, DISABLE_MAX_PRIVILEGE,
-    FreeSid, GetLengthSid, GetSecurityDescriptorSacl, GetSidSubAuthority, GetSidSubAuthorityCount,
-    GetTokenInformation, LABEL_SECURITY_INFORMATION, NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID,
-    SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-    SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE,
-    TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenIntegrityLevel, TokenIsAppContainer,
+    ACCESS_ALLOWED_ACE, ACE_FLAGS, ACL, CreateRestrictedToken, DACL_SECURITY_INFORMATION,
+    DISABLE_MAX_PRIVILEGE, EqualSid, FreeSid, GetAce, GetLengthSid, GetSecurityDescriptorControl,
+    GetSecurityDescriptorSacl, GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation,
+    INHERIT_ONLY_ACE, InitializeSecurityDescriptor, LABEL_SECURITY_INFORMATION, NO_INHERITANCE,
+    PSECURITY_DESCRIPTOR, PSID, SE_DACL_AUTO_INHERITED, SE_DACL_PROTECTED, SECURITY_CAPABILITIES,
+    SECURITY_DESCRIPTOR, SID_AND_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT, SetFileSecurityW,
+    SetSecurityDescriptorControl, SetSecurityDescriptorDacl, SetTokenInformation,
+    TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL,
+    TOKEN_QUERY, TokenIntegrityLevel, TokenIsAppContainer,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ALL_ACCESS, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ,
@@ -85,7 +88,8 @@ use windows_sys::Win32::System::JobObjects::{
     QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::SystemServices::{
-    JOB_OBJECT_UILIMIT_ALL, JOB_OBJECT_UILIMIT_IME, SE_GROUP_INTEGRITY,
+    ACCESS_ALLOWED_ACE_TYPE, JOB_OBJECT_UILIMIT_ALL, JOB_OBJECT_UILIMIT_IME, SE_GROUP_INTEGRITY,
+    SECURITY_DESCRIPTOR_REVISION,
 };
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW,
@@ -556,9 +560,22 @@ fn container_sid() -> std::io::Result<ContainerSid> {
     Ok(ContainerSid(sid))
 }
 
-/// Adds an allow entry for `sid` to `path`'s access list (keeping every
-/// entry already there).
+/// Adds an allow entry for `sid` to `path`'s access list, keeping every
+/// entry already there. Nothing is written when an entry with that access
+/// is already there, so a second start changes no file.
+///
+/// The list is written with `SetFileSecurityW`, which, unlike
+/// `SetNamedSecurityInfoW`, does not walk and rewrite everything inside a
+/// folder: that walk is slow in a big folder and, while it runs, other
+/// programs may briefly be refused the files in it.
 fn grant(path: &Path, sid: PSID, access: u32, inheritance: ACE_FLAGS) -> std::io::Result<()> {
+    // One grant at a time in this process: two workers starting together
+    // would otherwise read and write the same list at once.
+    static GRANTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one_at_a_time = GRANTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+
     let name = wide(path.as_os_str());
     let mut old: *mut ACL = std::ptr::null_mut();
     let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
@@ -578,6 +595,57 @@ fn grant(path: &Path, sid: PSID, access: u32, inheritance: ACE_FLAGS) -> std::io
     if status != 0 {
         return Err(std::io::Error::from_raw_os_error(status as i32));
     }
+    let result = if has_entry(old, sid, access, inheritance) {
+        Ok(())
+    } else {
+        write_entry(&name, sd, old, sid, access, inheritance)
+    };
+    // SAFETY: allocated by GetNamedSecurityInfoW.
+    unsafe { LocalFree(sd) };
+    result
+}
+
+/// Whether `acl` already allows `sid` at least `access`, inherited by
+/// children as `inheritance` asks.
+fn has_entry(acl: *const ACL, sid: PSID, access: u32, inheritance: ACE_FLAGS) -> bool {
+    if acl.is_null() {
+        return false;
+    }
+    // SAFETY: `acl` is a valid ACL from GetNamedSecurityInfoW.
+    let count = u32::from(unsafe { (*acl).AceCount });
+    (0..count).any(|i| {
+        let mut ace: *mut c_void = std::ptr::null_mut();
+        // SAFETY: index below AceCount; out-pointer into the ACL.
+        if unsafe { GetAce(acl, i, &mut ace) } == 0 || ace.is_null() {
+            return false;
+        }
+        let ace = ace.cast::<ACCESS_ALLOWED_ACE>();
+        // SAFETY: every ACE starts with an ACE_HEADER; the type is checked
+        // before the allow-entry fields are read.
+        let header = unsafe { (*ace).Header };
+        if u32::from(header.AceType) != ACCESS_ALLOWED_ACE_TYPE {
+            return false;
+        }
+        let flags = ACE_FLAGS::from(header.AceFlags);
+        // SAFETY: an allow entry; its SID starts at SidStart.
+        let (mask, ace_sid) = unsafe { ((*ace).Mask, std::ptr::addr_of_mut!((*ace).SidStart)) };
+        mask & access == access
+            && flags & inheritance == inheritance
+            && flags & INHERIT_ONLY_ACE == 0
+            // SAFETY: both are valid SIDs.
+            && unsafe { EqualSid(ace_sid.cast(), sid) } != 0
+    })
+}
+
+/// Writes `old` plus an allow entry for `sid` to the file or folder `name`.
+fn write_entry(
+    name: &[u16],
+    sd: PSECURITY_DESCRIPTOR,
+    old: *mut ACL,
+    sid: PSID,
+    access: u32,
+    inheritance: ACE_FLAGS,
+) -> std::io::Result<()> {
     let entry = EXPLICIT_ACCESS_W {
         grfAccessPermissions: access,
         grfAccessMode: GRANT_ACCESS,
@@ -591,33 +659,35 @@ fn grant(path: &Path, sid: PSID, access: u32, inheritance: ACE_FLAGS) -> std::io
         },
     };
     let mut new: *mut ACL = std::ptr::null_mut();
-    // SAFETY: one entry; `old` points into `sd`, alive until freed below.
+    // SAFETY: one entry; `old` points into `sd`, alive for this call.
     let status = unsafe { SetEntriesInAclW(1, &entry, old, &mut new) };
-    let result = if status == 0 {
-        // SAFETY: NUL-terminated path; `new` is a valid ACL.
-        let status = unsafe {
-            SetNamedSecurityInfoW(
-                name.as_ptr(),
-                SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                new,
-                std::ptr::null(),
-            )
-        };
-        // SAFETY: allocated by SetEntriesInAclW.
-        unsafe { LocalFree(new.cast()) };
-        if status == 0 {
-            Ok(())
-        } else {
-            Err(std::io::Error::from_raw_os_error(status as i32))
-        }
-    } else {
-        Err(std::io::Error::from_raw_os_error(status as i32))
+    if status != 0 {
+        return Err(std::io::Error::from_raw_os_error(status as i32));
+    }
+    let mut control: u16 = 0;
+    let mut revision: u32 = 0;
+    // SAFETY: `sd` is valid; out-pointers.
+    unsafe { GetSecurityDescriptorControl(sd, &mut control, &mut revision) };
+    // SAFETY: a zeroed SECURITY_DESCRIPTOR is the input
+    // InitializeSecurityDescriptor expects.
+    let mut fresh: SECURITY_DESCRIPTOR = unsafe { std::mem::zeroed() };
+    let fresh_ptr: PSECURITY_DESCRIPTOR = std::ptr::addr_of_mut!(fresh).cast();
+    let keep = SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED;
+    // SAFETY: `fresh` lives to the end of this function; `new` is a valid
+    // ACL freed below, after SetFileSecurityW has copied it.
+    let ok = unsafe {
+        InitializeSecurityDescriptor(fresh_ptr, SECURITY_DESCRIPTOR_REVISION) != 0
+            && SetSecurityDescriptorDacl(fresh_ptr, 1, new, 0) != 0
+            && SetSecurityDescriptorControl(fresh_ptr, keep, control & keep) != 0
+            && SetFileSecurityW(name.as_ptr(), DACL_SECURITY_INFORMATION, fresh_ptr) != 0
     };
-    // SAFETY: allocated by GetNamedSecurityInfoW.
-    unsafe { LocalFree(sd) };
+    let result = if ok {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    };
+    // SAFETY: allocated by SetEntriesInAclW.
+    unsafe { LocalFree(new.cast()) };
     result
 }
 

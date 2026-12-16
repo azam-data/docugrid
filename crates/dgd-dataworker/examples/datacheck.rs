@@ -153,10 +153,15 @@ fn run(r: &mut Report) -> Result<(), String> {
     let blocked = |w: &mut Worker, req: &Request| {
         matches!(w.request(req), Ok(Response::Probe { blocked: true }))
     };
+    let net = blocked(&mut w, &Request::NetworkProbe { port });
     r.check(
-        blocked(&mut w, &Request::NetworkProbe { port }),
+        net,
         "cannot connect to the network (127.0.0.1)",
-        format!("port {port}"),
+        if net {
+            format!("port {port}")
+        } else {
+            format!("port {port}; Windows Firewall enforces this block, is it switched on?")
+        },
     );
     drop(listener);
     let private = std::env::temp_dir().join(format!("docugrid-private-{}.txt", std::process::id()));
