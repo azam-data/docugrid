@@ -1,21 +1,25 @@
 //! The Advanced Editor's text form of Applied Steps (part 4b-7b).
 //!
-//! Every step is one line in a SQL-like form, for example
+//! Every step ends with `;` and may run over several lines, for example
 //!
 //! ```text
-//! FILTER Amount > 100 AND Branch IN ('Dhaka', 'Khulna')
-//! ADD COLUMN Tax = Amount * 0.15
-//! GROUP BY Branch: SUM(Amount) AS Total, COUNT(*) AS Rows
-//! -- SORT BY Total DESC
+//! FILTER Amount > 100 AND Branch IN ('Dhaka', 'Khulna');
+//! ADD COLUMN Tax = Amount * 0.15;
+//! GROUP BY Branch:
+//!     SUM(Amount) AS Total,
+//!     COUNT(*) AS Rows;
+//! -- SORT BY Total DESC;
 //! ```
 //!
-//! A line that starts with `--` is a step that is switched off. Blank lines
-//! are ignored. [`steps_to_text`] writes the lines and [`steps_from_text`]
-//! reads them back. Reading never produces SQL: each line becomes one typed
-//! [`Step`], the same AST the step forms make, and is checked with the same
-//! rules and limits. Only the functions in [`Function`] can be called; any
-//! other SQL (sub-queries, `LIKE`, casts, other functions) is refused with
-//! the line number, and nothing is changed.
+//! A step whose lines all start with `--` is switched off; `--` later in a
+//! line starts a note. Blank lines are ignored, and the last step may leave
+//! out its `;`. [`steps_to_text`] writes the steps tidily (a long step over
+//! several lines) and [`steps_from_text`] reads them back. Reading never
+//! produces SQL: each step becomes one typed [`Step`], the same AST the
+//! step forms make, and is checked with the same rules and limits. Only the
+//! functions in [`Function`] can be called; any other SQL (sub-queries,
+//! `LIKE`, casts, other functions) is refused with the line number, and
+//! nothing is changed.
 
 use std::fmt::Write as _;
 
@@ -152,28 +156,59 @@ fn reads_as_column(s: &str) -> bool {
 // Writing
 // ---------------------------------------------------------------------------
 
-/// Writes steps as text, one line each. `names` are the views' SQL names
-/// (see [`crate::sql::sql_names`]), used for Join and Append. Fails only for
-/// a text value with a line break, which one line cannot hold.
+/// Longest step kept on one line when written; a longer one puts each
+/// clause after the first on its own line.
+const ONE_LINE: usize = 80;
+
+/// Writes steps as text, each ending in `;`, tidily laid out: a short step
+/// on one line, a long one over several. A switched-off step has `--` in
+/// front of each of its lines. `names` are the views' SQL names (see
+/// [`crate::sql::sql_names`]), used for Join and Append. Fails only for a
+/// text value with a line break, which a line cannot hold.
 pub fn steps_to_text(
     steps: &[Step],
     off: &[usize],
     names: &[(String, Id)],
 ) -> Result<String, LineError> {
     let mut out = String::new();
+    let w = Writer { names };
     for (i, step) in steps.iter().enumerate() {
-        let w = Writer { names };
-        let line = w.step(step).map_err(|message| LineError {
-            line: i + 1,
+        let clauses = w.clauses(step).map_err(|message| LineError {
+            line: out.lines().count() + 1,
             message,
         })?;
-        if off.contains(&i) {
-            out.push_str("-- ");
+        let one = clauses.join(" ");
+        let lines = if one.len() <= ONE_LINE || clauses.len() == 1 {
+            vec![one]
+        } else {
+            let mut v = vec![clauses[0].clone()];
+            v.extend(clauses[1..].iter().map(|c| format!("    {c}")));
+            v
+        };
+        let last = lines.len() - 1;
+        for (k, line) in lines.into_iter().enumerate() {
+            if off.contains(&i) {
+                out.push_str("-- ");
+            }
+            out.push_str(&line);
+            if k == last {
+                out.push(';');
+            }
+            out.push('\n');
         }
-        out.push_str(&line);
-        out.push('\n');
     }
     Ok(out)
+}
+
+/// Reads the text and writes it back tidily laid out (the editor's Tidy
+/// button). Text that cannot be read is refused as by [`steps_from_text`].
+pub fn tidy_steps_text(
+    text: &str,
+    names: &[(String, Id)],
+    limits: &Limits,
+) -> Result<String, LineError> {
+    let read = steps_from_text(text, names, limits)?;
+    steps_to_text(&read.steps, &read.off, names)
 }
 
 struct Writer<'a> {
@@ -498,21 +533,33 @@ impl Writer<'_> {
         })
     }
 
-    fn step(&self, s: &Step) -> W {
+    /// The step as clauses: joined with spaces they make the one-line form;
+    /// a long step puts each clause after the first on its own line.
+    fn clauses(&self, s: &Step) -> Result<Vec<String>, String> {
         Ok(match s {
-            Step::Filter { condition } => format!("FILTER {}", self.condition(condition)?),
-            Step::Select { columns } => format!("SELECT {}", names(columns)),
-            Step::Drop { columns } => format!("DROP {}", names(columns)),
-            Step::Rename { renames } => format!(
-                "RENAME {}",
-                renames
-                    .iter()
-                    .map(|r| format!("{} AS {}", name(&r.from), name(&r.to)))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            Step::CalculatedColumn { name: n, expr } => {
-                format!("ADD COLUMN {} = {}", name(n), self.expr(expr)?)
+            Step::Filter { condition } => {
+                let parts = self.top_parts(condition)?;
+                let mut out = vec![format!("FILTER {}", parts[0])];
+                out.extend(parts.into_iter().skip(1));
+                out
+            }
+            Step::CalculatedColumn {
+                name: n,
+                expr: Expr::Case { when, otherwise },
+            } => {
+                let mut out = vec![format!("ADD COLUMN {} =", name(n)), "CASE".to_owned()];
+                for b in when {
+                    out.push(format!(
+                        "WHEN {} THEN {}",
+                        self.condition(&b.condition)?,
+                        self.expr(&b.then)?
+                    ));
+                }
+                if let Some(o) = otherwise {
+                    out.push(format!("ELSE {}", self.expr(o)?));
+                }
+                out.push("END".to_owned());
+                out
             }
             Step::Group {
                 by,
@@ -520,27 +567,26 @@ impl Writer<'_> {
                 totals,
             } => {
                 let head = if by.is_empty() {
-                    "GROUP".to_owned()
+                    "GROUP:".to_owned()
                 } else {
-                    format!("GROUP BY {}", names(by))
+                    format!("GROUP BY {}:", names(by))
                 };
-                let aggs = aggregates
-                    .iter()
-                    .map(|a| {
-                        format!(
-                            "{} AS {}",
-                            aggregate(a.function, a.column.as_ref()),
-                            name(&a.name)
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let tail = match totals {
-                    GroupTotals::None => "",
-                    GroupTotals::Grand => " WITH GRAND TOTAL",
-                    GroupTotals::Subtotals => " WITH SUBTOTALS",
-                };
-                format!("{head}: {aggs}{tail}")
+                let mut out = vec![head];
+                let n = aggregates.len();
+                for (i, a) in aggregates.iter().enumerate() {
+                    out.push(format!(
+                        "{} AS {}{}",
+                        aggregate(a.function, a.column.as_ref()),
+                        name(&a.name),
+                        if i + 1 < n { "," } else { "" }
+                    ));
+                }
+                match totals {
+                    GroupTotals::None => {}
+                    GroupTotals::Grand => out.push("WITH GRAND TOTAL".into()),
+                    GroupTotals::Subtotals => out.push("WITH SUBTOTALS".into()),
+                }
+                out
             }
             Step::Join {
                 right,
@@ -555,12 +601,15 @@ impl Writer<'_> {
                     JoinKind::Full => "FULL",
                     JoinKind::Asof => "ASOF",
                 };
-                let keys = on
-                    .iter()
-                    .map(|k| format!("{} = {}", name(&k.left), name(&k.right)))
-                    .collect::<Vec<_>>()
-                    .join(" AND ");
-                let mut s = format!("JOIN {kind} {} ON {keys}", self.input(right));
+                let mut out = vec![format!("JOIN {kind} {}", self.input(right))];
+                for (i, k) in on.iter().enumerate() {
+                    out.push(format!(
+                        "{} {} = {}",
+                        if i == 0 { "ON" } else { "AND" },
+                        name(&k.left),
+                        name(&k.right)
+                    ));
+                }
                 if !columns.is_empty() {
                     let cols = columns
                         .iter()
@@ -573,9 +622,9 @@ impl Writer<'_> {
                         })
                         .collect::<Vec<_>>()
                         .join(", ");
-                    let _ = write!(s, " TAKE {cols}");
+                    out.push(format!("TAKE {cols}"));
                 }
-                s
+                out
             }
             Step::Pivot {
                 rows,
@@ -589,24 +638,98 @@ impl Writer<'_> {
                     .iter()
                     .map(|v| Ok(format!("{} AS {}", value(&v.value)?, name(&v.alias))))
                     .collect::<Result<Vec<_>, String>>()?;
-                let mut s = format!(
-                    "PIVOT {} VALUES ({}) USING {}",
-                    name(pivot_column),
-                    vs.join(", "),
-                    aggregate(*function, column.as_ref())
-                );
+                let mut using = format!("USING {}", aggregate(*function, column.as_ref()));
                 for m in measures {
                     let _ = write!(
-                        s,
+                        using,
                         ", {} AS ({})",
                         aggregate(m.function, m.column.as_ref()),
                         names(&m.names)
                     );
                 }
+                let mut out = vec![
+                    format!("PIVOT {}", name(pivot_column)),
+                    format!("VALUES ({})", vs.join(", ")),
+                    using,
+                ];
                 if !rows.is_empty() {
-                    let _ = write!(s, " ROWS {}", names(rows));
+                    out.push(format!("ROWS {}", names(rows)));
                 }
-                s
+                out
+            }
+            Step::Window {
+                name: n,
+                function,
+                column,
+                partition_by,
+                order_by,
+            } => {
+                let mut over = Vec::new();
+                if !partition_by.is_empty() {
+                    over.push(format!("PARTITION BY {}", names(partition_by)));
+                }
+                if !order_by.is_empty() {
+                    over.push(format!("ORDER BY {}", sort_keys(order_by)));
+                }
+                vec![
+                    format!(
+                        "ADD COLUMN {} = {}({})",
+                        name(n),
+                        window_name(*function),
+                        column.as_ref().map(name).unwrap_or_default()
+                    ),
+                    format!("OVER ({})", over.join(" ")),
+                ]
+            }
+            other => vec![self.simple(other)?],
+        })
+    }
+
+    /// A Filter's condition split at its top-level AND or OR, the joining
+    /// word starting each part after the first.
+    fn top_parts(&self, c: &Condition) -> Result<Vec<String>, String> {
+        match c {
+            Condition::All { conditions } | Condition::Any { conditions }
+                if conditions.len() > 1 =>
+            {
+                let joiner = if matches!(c, Condition::All { .. }) {
+                    "AND"
+                } else {
+                    "OR"
+                };
+                conditions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, x)| {
+                        let s = self.condition(x)?;
+                        let s = match x {
+                            Condition::All { .. } | Condition::Any { .. } => format!("({s})"),
+                            _ => s,
+                        };
+                        Ok(if i == 0 { s } else { format!("{joiner} {s}") })
+                    })
+                    .collect()
+            }
+            _ => Ok(vec![self.condition(c)?]),
+        }
+    }
+
+    /// The steps that are always one clause.
+    fn simple(&self, s: &Step) -> W {
+        Ok(match s {
+            Step::Filter { condition } => format!("FILTER {}", self.condition(condition)?),
+            Step::Select { columns } => format!("SELECT {}", names(columns)),
+            Step::Drop { columns } => format!("DROP {}", names(columns)),
+            Step::Rename { renames } => format!(
+                "RENAME {}",
+                renames
+                    .iter()
+                    .map(|r| format!("{} AS {}", name(&r.from), name(&r.to)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Step::CalculatedColumn { name: n, expr } => {
+                format!("ADD COLUMN {} = {}", name(n), self.expr(expr)?)
             }
             Step::Distinct => "DISTINCT".into(),
             Step::Sort { by } => format!("SORT BY {}", sort_keys(by)),
@@ -648,27 +771,8 @@ impl Writer<'_> {
                 value(replace)?,
                 names(columns)
             ),
-            Step::Window {
-                name: n,
-                function,
-                column,
-                partition_by,
-                order_by,
-            } => {
-                let mut over = Vec::new();
-                if !partition_by.is_empty() {
-                    over.push(format!("PARTITION BY {}", names(partition_by)));
-                }
-                if !order_by.is_empty() {
-                    over.push(format!("ORDER BY {}", sort_keys(order_by)));
-                }
-                format!(
-                    "ADD COLUMN {} = {}({}) OVER ({})",
-                    name(n),
-                    window_name(*function),
-                    column.as_ref().map(name).unwrap_or_default(),
-                    over.join(" ")
-                )
+            Step::Group { .. } | Step::Join { .. } | Step::Pivot { .. } | Step::Window { .. } => {
+                self.clauses(s)?.join(" ")
             }
         })
     }
@@ -678,64 +782,199 @@ impl Writer<'_> {
 // Reading
 // ---------------------------------------------------------------------------
 
-/// Reads the text back into steps. Every line is checked with the step
-/// rules and `limits`; the first line that fails is reported and nothing
-/// else is returned.
+/// One line's share of a step: its line number, its text and whether the
+/// line starts with `--` (switched off).
+struct Piece {
+    line: usize,
+    text: String,
+    off: bool,
+}
+
+/// Words that start a step, used to spot a missing `;`.
+const STEP_STARTS: &[&str] = &[
+    "FILTER", "SELECT", "DROP", "RENAME", "ADD", "GROUP", "JOIN", "PIVOT", "DISTINCT", "SORT",
+    "LIMIT", "APPEND", "UNPIVOT", "CHANGE", "FILL", "SPLIT", "REPLACE",
+];
+
+/// Splits the text into steps at each `;` outside quotes. A `--` at the
+/// start of a line marks the line as switched off; a `--` later in a line
+/// starts a note that is skipped.
+fn split_steps(text: &str) -> Result<Vec<Vec<Piece>>, LineError> {
+    let mut steps = Vec::new();
+    let mut cur: Vec<Piece> = Vec::new();
+    for (i, raw) in text.lines().enumerate() {
+        if i >= MAX_TEXT_LINES {
+            return Err(LineError {
+                line: 0,
+                message: format!("The text has more than {MAX_TEXT_LINES} lines."),
+            });
+        }
+        let line = i + 1;
+        let start = raw.trim_start();
+        let (off, body) = match start.strip_prefix("--") {
+            Some(rest) => (true, rest),
+            None => (false, start),
+        };
+        let mut piece = String::new();
+        let mut quote: Option<char> = None;
+        let mut chars = body.chars().peekable();
+        while let Some(c) = chars.next() {
+            if let Some(q) = quote {
+                piece.push(c);
+                if c == q {
+                    if chars.peek() == Some(&q) {
+                        piece.push(q);
+                        chars.next();
+                    } else {
+                        quote = None;
+                    }
+                }
+                continue;
+            }
+            match c {
+                '\'' | '"' => {
+                    quote = Some(c);
+                    piece.push(c);
+                }
+                '-' if chars.peek() == Some(&'-') => break,
+                ';' => {
+                    if !piece.trim().is_empty() {
+                        cur.push(Piece {
+                            line,
+                            text: std::mem::take(&mut piece),
+                            off,
+                        });
+                    }
+                    piece.clear();
+                    if !cur.is_empty() {
+                        steps.push(std::mem::take(&mut cur));
+                    }
+                }
+                _ => piece.push(c),
+            }
+        }
+        if quote.is_some() {
+            return Err(LineError {
+                line,
+                message:
+                    "a quote is not closed on this line (a text or name cannot run over two lines)"
+                        .into(),
+            });
+        }
+        if !piece.trim().is_empty() {
+            cur.push(Piece {
+                line,
+                text: piece,
+                off,
+            });
+        }
+    }
+    if !cur.is_empty() {
+        steps.push(cur);
+    }
+    Ok(steps)
+}
+
+/// The line a parser message points at ("... at Line: 2, Column: 5"), with
+/// the place taken out of the message.
+fn place(message: &str) -> (Option<usize>, String) {
+    match message.find(" at Line: ") {
+        Some(i) => {
+            let rest = &message[i + 10..];
+            let n = rest.split(',').next().and_then(|n| n.trim().parse().ok());
+            (n, message[..i].to_owned())
+        }
+        None => (None, message.to_owned()),
+    }
+}
+
+/// Reads the text back into steps. Steps end at `;` (the last one may
+/// leave it out) and may run over several lines. Every step is checked
+/// with the step rules and `limits`; the first that fails is reported with
+/// its line and nothing else is returned.
 pub fn steps_from_text(
     text: &str,
     names: &[(String, Id)],
     limits: &Limits,
 ) -> Result<StepsText, LineError> {
-    let whole = |message: String| LineError { line: 0, message };
     if text.len() > MAX_TEXT_BYTES {
-        return Err(whole(format!(
-            "The text is longer than {} KB.",
-            MAX_TEXT_BYTES / 1024
-        )));
+        return Err(LineError {
+            line: 0,
+            message: format!("The text is longer than {} KB.", MAX_TEXT_BYTES / 1024),
+        });
     }
     let mut steps = Vec::new();
     let mut off = Vec::new();
-    for (i, raw) in text.lines().enumerate() {
-        if i >= MAX_TEXT_LINES {
-            return Err(whole(format!(
-                "The text has more than {MAX_TEXT_LINES} lines."
-            )));
-        }
-        let line = raw.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let at = |message: String| LineError {
-            line: i + 1,
-            message,
-        };
-        let (is_off, body) = match line.strip_prefix("--") {
-            Some(rest) => (true, rest.trim()),
-            None => (false, line),
-        };
-        if body.is_empty() {
+    for pieces in split_steps(text)? {
+        let first = pieces[0].line;
+        let at = |line: usize, message: String| LineError { line, message };
+        let is_off = pieces[0].off;
+        if let Some(p) = pieces.iter().find(|p| p.off != is_off) {
             return Err(at(
-                "\"--\" switches a step off, so a step must follow it.".into()
+                p.line,
+                "a step is switched off only when every one of its lines starts with --; \
+                 end the step before this line with ; or match its other lines"
+                    .into(),
             ));
         }
-        let step = Reader::new(body, names)
-            .and_then(|mut r| r.step())
-            .map_err(at)?;
-        step.validate(limits).map_err(|e| {
-            at(match e {
-                crate::PipelineError::Step { reason, .. } => reason,
-                other => other.to_string(),
+        let body = pieces
+            .iter()
+            .map(|p| p.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let read = Reader::new(&body, names).and_then(|mut r| {
+            r.step().map_err(|m| {
+                // Where the reader stopped, if the message does not say.
+                let l = r.p.peek_token().span.start.line;
+                if m.contains(" at Line: ") || l == 0 {
+                    m
+                } else {
+                    format!("{m} at Line: {l}, Column: 1")
+                }
             })
+        });
+        let step = match read {
+            Ok(s) => s,
+            Err(m) => {
+                // A new step on a later line most likely lacks the ; before it.
+                if let Some(p) = pieces.iter().skip(1).find(|p| {
+                    let w = p.text.trim_start();
+                    let w: String = w
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphabetic() || *c == '_')
+                        .collect();
+                    STEP_STARTS.contains(&w.to_ascii_uppercase().as_str())
+                }) {
+                    return Err(at(
+                        p.line,
+                        "a new step starts here, so end the step before it with ;".into(),
+                    ));
+                }
+                let (n, message) = place(&m);
+                let line = n
+                    .and_then(|n| pieces.get(n.saturating_sub(1)))
+                    .map_or_else(|| pieces[pieces.len() - 1].line, |p| p.line);
+                return Err(at(line, message));
+            }
+        };
+        step.validate(limits).map_err(|e| {
+            at(
+                first,
+                match e {
+                    crate::PipelineError::Step { reason, .. } => reason,
+                    other => other.to_string(),
+                },
+            )
         })?;
         if is_off {
             off.push(steps.len());
         }
         steps.push(step);
         if steps.len() > limits.max_steps {
-            return Err(at(format!(
-                "a view has at most {} steps.",
-                limits.max_steps
-            )));
+            return Err(at(
+                first,
+                format!("a view has at most {} steps.", limits.max_steps),
+            ));
         }
     }
     Ok(StepsText { steps, off })
@@ -749,16 +988,11 @@ struct Reader<'a> {
 }
 
 fn clean(e: impl std::fmt::Display) -> String {
+    // steps_from_text turns the place into the text's own line number.
     let s = e.to_string();
-    let s = s
-        .strip_prefix("sql parser error: ")
+    s.strip_prefix("sql parser error: ")
         .unwrap_or(&s)
-        .to_owned();
-    // Each line is read on its own, so "Line: 1" says nothing.
-    match s.find(" at Line: 1, Column: ") {
-        Some(i) => format!("{} (at character {})", &s[..i], &s[i + 21..]),
-        None => s,
-    }
+        .to_owned()
 }
 
 fn col(s: &str) -> R<ColumnName> {
@@ -825,7 +1059,7 @@ impl<'a> Reader<'a> {
 
     fn found(&self) -> String {
         match self.peek() {
-            Token::EOF => "the end of the line".into(),
+            Token::EOF => "the end of the step".into(),
             t => format!("\"{t}\""),
         }
     }
@@ -834,7 +1068,7 @@ impl<'a> Reader<'a> {
         match self.peek() {
             Token::EOF => Ok(()),
             _ => Err(format!(
-                "this step ends before {}; remove what follows or start a new line",
+                "this step ends before {}; remove what follows or end the step with ; before it",
                 self.found()
             )),
         }
@@ -845,7 +1079,7 @@ impl<'a> Reader<'a> {
             Token::Word(w) if w.quote_style.is_none() || w.quote_style == Some('"') => {
                 col(&w.value)
             }
-            Token::EOF => Err("a column name is missing at the end of the line".into()),
+            Token::EOF => Err("a column name is missing at the end of the step".into()),
             t => Err(format!(
                 "expected a column name, found \"{t}\" (put names with spaces or other letters in double quotes)"
             )),
@@ -1687,37 +1921,37 @@ mod tests {
     #[test]
     fn every_kind_of_step_round_trips() {
         let text = "\
-FILTER Amount > 100 AND (Branch IN ('Dhaka', 'Khulna') OR Branch IS NULL)
-FILTER NOT (CONTAINS(Name, 'ltd')) AND STARTS_WITH(Code, 'A', MATCH_CASE)
-FILTER \"Due date\" >= DATE '2024-01-31' AND Paid IS NOT NULL AND ENDS_WITH(Code, 'x') AND MATCHES(Code, '^[A-Z]+$')
-SELECT Branch, Amount, \"Due date\", Code, Name, Paid
-DROP Paid
-RENAME Branch AS \"শাখা\", Amount AS Taka
-ADD COLUMN Tax = Taka * 0.15 + (Taka - 2) / -3
-ADD COLUMN Band = CASE WHEN Taka > 1000 THEN 'big' WHEN Taka > 10 THEN 'mid' ELSE 'small' END
-ADD COLUMN Up = UPPER(TRIM(Name))
-ADD COLUMN R = ROUND(CEIL(Taka) + FLOOR(-Taka) + ABS(-(5)), 2)
-ADD COLUMN Y = YEAR(\"Due date\") + MONTH_END(\"Due date\")
-ADD COLUMN Running = RUNNING_TOTAL(Taka) OVER (PARTITION BY \"শাখা\" ORDER BY \"Due date\" DESC, Code)
-ADD COLUMN N = ROW_NUMBER() OVER (ORDER BY Code)
--- SORT BY Taka DESC, Code
-JOIN LEFT branches ON \"শাখা\" = Code AND Code = Code2 TAKE Region, Manager AS Boss
-JOIN INNER SOURCE src_one ON Code = Code
-APPEND rates
-APPEND VIEW p_other
-GROUP BY \"শাখা\", Region: SUM(Taka) AS Total, COUNT(*) AS Rows, COUNT(DISTINCT Code) AS Codes, AVG(Taka) AS Mean WITH SUBTOTALS
-GROUP: MEDIAN(Total) AS Mid, COUNT(Total) AS N WITH GRAND TOTAL
-PIVOT Month VALUES ('Jan' AS Jan, 2 AS Feb, DATE '2024-03-01' AS Mar) USING SUM(Taka), MAX(Taka) AS (JanMax, FebMax, MarMax) ROWS Region
-PIVOT Month VALUES ('Jan' AS Jan) USING COUNT(*)
-DISTINCT
-LIMIT 50
-UNPIVOT Jan, Feb INTO Month, Amount
-CHANGE TYPE Jan, Feb TO WHOLE NUMBER
-CHANGE TYPE Ok TO TRUE OR FALSE
-FILL DOWN Region
-SPLIT Code AT '-' INTO Part1, Part2
-REPLACE NULL WITH 0 IN Jan, Feb
-REPLACE 'it''s' WITH 1.5 IN Code
+FILTER Amount > 100 AND (Branch IN ('Dhaka', 'Khulna') OR Branch IS NULL);
+FILTER NOT (CONTAINS(Name, 'ltd')) AND STARTS_WITH(Code, 'A', MATCH_CASE);
+FILTER \"Due date\" >= DATE '2024-01-31' AND Paid IS NOT NULL AND ENDS_WITH(Code, 'x') AND MATCHES(Code, '^[A-Z]+$');
+SELECT Branch, Amount, \"Due date\", Code, Name, Paid;
+DROP Paid;
+RENAME Branch AS \"শাখা\", Amount AS Taka;
+ADD COLUMN Tax = Taka * 0.15 + (Taka - 2) / -3;
+ADD COLUMN Band = CASE WHEN Taka > 1000 THEN 'big' WHEN Taka > 10 THEN 'mid' ELSE 'small' END;
+ADD COLUMN Up = UPPER(TRIM(Name));
+ADD COLUMN R = ROUND(CEIL(Taka) + FLOOR(-Taka) + ABS(-(5)), 2);
+ADD COLUMN Y = YEAR(\"Due date\") + MONTH_END(\"Due date\");
+ADD COLUMN Running = RUNNING_TOTAL(Taka) OVER (PARTITION BY \"শাখা\" ORDER BY \"Due date\" DESC, Code);
+ADD COLUMN N = ROW_NUMBER() OVER (ORDER BY Code);
+-- SORT BY Taka DESC, Code;
+JOIN LEFT branches ON \"শাখা\" = Code AND Code = Code2 TAKE Region, Manager AS Boss;
+JOIN INNER SOURCE src_one ON Code = Code;
+APPEND rates;
+APPEND VIEW p_other;
+GROUP BY \"শাখা\", Region: SUM(Taka) AS Total, COUNT(*) AS Rows, COUNT(DISTINCT Code) AS Codes, AVG(Taka) AS Mean WITH SUBTOTALS;
+GROUP: MEDIAN(Total) AS Mid, COUNT(Total) AS N WITH GRAND TOTAL;
+PIVOT Month VALUES ('Jan' AS Jan, 2 AS Feb, DATE '2024-03-01' AS Mar) USING SUM(Taka), MAX(Taka) AS (JanMax, FebMax, MarMax) ROWS Region;
+PIVOT Month VALUES ('Jan' AS Jan) USING COUNT(*);
+DISTINCT;
+LIMIT 50;
+UNPIVOT Jan, Feb INTO Month, Amount;
+CHANGE TYPE Jan, Feb TO WHOLE NUMBER;
+CHANGE TYPE Ok TO TRUE OR FALSE;
+FILL DOWN Region;
+SPLIT Code AT '-' INTO Part1, Part2;
+REPLACE NULL WITH 0 IN Jan, Feb;
+REPLACE 'it''s' WITH 1.5 IN Code;
 ";
         let got = round_trip(text);
         assert_eq!(got.steps.len(), 31);
@@ -1743,7 +1977,7 @@ REPLACE 'it''s' WITH 1.5 IN Code
         let t = steps_to_text(&steps, &[], &names()).expect("write");
         assert_eq!(
             t,
-            "SELECT Amount, \"Due date\", \"Year\", \"filter\", \"say \"\"hi\"\"\", \"2024\"\n"
+            "SELECT Amount, \"Due date\", \"Year\", \"filter\", \"say \"\"hi\"\"\", \"2024\";\n"
         );
         assert_eq!(read(&t).expect("read").steps, steps);
     }
@@ -1807,7 +2041,7 @@ REPLACE 'it''s' WITH 1.5 IN Code
         let t = steps_to_text(&steps, &[], &names()).expect("write");
         assert_eq!(
             t,
-            "FILTER (x IS NULL AND y IS NULL) AND (z IS NULL OR w IS NULL) AND NOT (v IS NULL)\n"
+            "FILTER (x IS NULL AND y IS NULL)\n    AND (z IS NULL OR w IS NULL)\n    AND NOT (v IS NULL);\n"
         );
         assert_eq!(read(&t).expect("read").steps, steps);
     }
@@ -1815,7 +2049,7 @@ REPLACE 'it''s' WITH 1.5 IN Code
     #[test]
     fn bad_lines_say_which_line_and_change_nothing() {
         let cases = [
-            ("FILTER a > 1\nSELEC a", 2, "does not start a step"),
+            ("FILTER a > 1;\nSELEC a", 2, "does not start a step"),
             ("\n\nFILTER a LIKE '%x%'", 3, "CONTAINS"),
             (
                 "ADD COLUMN x = read_csv('/etc/passwd')",
@@ -1828,13 +2062,16 @@ REPLACE 'it''s' WITH 1.5 IN Code
                 1,
                 "not something a step can calculate",
             ),
-            ("FILTER a > 1; DROP b", 1, "ends before"),
+            ("FILTER a > 1 DROP b", 1, "ends before"),
             ("SELECT a, a", 1, "appears twice"),
             ("LIMIT 0", 1, "whole number"),
             ("LIMIT 99999999999", 1, ""),
             ("JOIN LEFT nothing ON a = b", 1, "no Data view called"),
             ("JOIN SIDEWAYS branches ON a = b", 1, "INNER, LEFT"),
-            ("--", 1, "a step must follow"),
+            ("-- FILTER a > 1\nDROP b;", 2, "every one of its lines"),
+            ("FILTER a > 1\nDROP b", 2, "end the step before it with ;"),
+            ("FILTER a > 1\n  AND b <\n  AND c = 2;", 3, ""),
+            ("FILTER a = 'open", 1, "not closed"),
             ("FILTER a", 1, "not a condition"),
             ("ADD COLUMN x = a > 1", 1, "CASE WHEN"),
             (
@@ -1861,7 +2098,7 @@ REPLACE 'it''s' WITH 1.5 IN Code
             max_steps: 2,
             ..Limits::default()
         };
-        let err = steps_from_text("DISTINCT\nDISTINCT\nDISTINCT", &names(), &limits)
+        let err = steps_from_text("DISTINCT;\nDISTINCT;\nDISTINCT", &names(), &limits)
             .expect_err("too many");
         assert_eq!(err.line, 3);
         let deep = format!("ADD COLUMN x = {}1{}", "(".repeat(200), ")".repeat(200));
@@ -1890,5 +2127,49 @@ REPLACE 'it''s' WITH 1.5 IN Code
                 off: Vec::new()
             }
         );
+    }
+
+    #[test]
+    fn steps_may_run_over_lines() {
+        let text = "\
+-- a note after two dashes is skipped
+FILTER Amount > 100   -- big ones
+    AND Name = 'semi;colon';
+GROUP BY Branch:
+    SUM(Amount) AS Total,
+    COUNT(*) AS Rows
+    WITH GRAND TOTAL;
+-- SORT BY Total
+--     DESC;
+LIMIT 5; DISTINCT
+";
+        let err = read(text).expect_err("a note line is read as a switched-off step");
+        assert_eq!(err.line, 2);
+        let got = read(&text.replacen("-- a note after two dashes is skipped\n", "", 1))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(got.steps.len(), 5);
+        assert_eq!(got.off, vec![2]);
+        assert!(matches!(
+            &got.steps[0],
+            Step::Filter { condition: Condition::All { conditions } } if conditions.len() == 2
+        ));
+        assert!(matches!(&got.steps[4], Step::Distinct));
+    }
+
+    #[test]
+    fn long_steps_are_written_over_lines() {
+        let text = "GROUP BY Branch: SUM(Amount) AS Total, COUNT(*) AS Rows, AVG(Amount) AS Mean WITH GRAND TOTAL; \
+                    JOIN LEFT branches ON Branch = Code AND Region = Area TAKE Region, Manager AS Boss, Phone; \
+                    LIMIT 5";
+        let tidy = tidy_steps_text(text, &names(), &Limits::default()).expect("tidy");
+        assert_eq!(
+            tidy,
+            "GROUP BY Branch:\n    SUM(Amount) AS \"Total\",\n    COUNT(*) AS \"Rows\",\n    AVG(Amount) AS Mean\n    WITH GRAND TOTAL;\n\
+             JOIN LEFT branches\n    ON Branch = Code\n    AND Region = Area\n    TAKE Region, Manager AS Boss, Phone;\n\
+             LIMIT 5;\n"
+        );
+        let off = steps_to_text(&read(text).expect("read").steps, &[0], &names()).expect("write");
+        assert!(off.lines().take(5).all(|l| l.starts_with("-- ")), "{off}");
+        assert_eq!(read(&off).expect("read").off, vec![0]);
     }
 }

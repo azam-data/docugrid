@@ -1313,6 +1313,7 @@ async function sqlQuery() {
     }
   };
   const editor = sqlEditor(box, ctx, wantColumns);
+  editor.el.classList.add('sql-main');
   const setText = (text) => {
     box.value = text;
     editor.close();
@@ -1518,20 +1519,33 @@ async function sqlQuery() {
       run();
     }
   });
+  const sqlHelp = h(
+    'p',
+    { id: 'dd-sql-help', class: 'muted sql-help', hidden: true },
+    'Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Save a query as a view that stays up to date with CREATE VIEW name AS SELECT ..., and remove it with DROP VIEW. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables, italic names are saved views.',
+  );
+  const helpBtn = h(
+    'button',
+    { id: 'dd-sql-help-btn', class: 'btn-subtle btn-xs', type: 'button', title: 'How to use the SQL editor', 'aria-expanded': 'false', 'aria-controls': 'dd-sql-help' },
+    '?',
+  );
+  helpBtn.onclick = () => {
+    const show = sqlHelp.hidden;
+    sqlHelp.hidden = !show;
+    helpBtn.setAttribute('aria-expanded', show ? 'true' : 'false');
+    // The help takes the room from the results while it shows.
+    result.classList.toggle('sql-result-short', show);
+  };
   dataDialog(
     'SQL query',
     h(
       'div',
       { class: 'sql-box' },
-      h(
-        'p',
-        { class: 'muted' },
-        'Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Save a query as a view that stays up to date with CREATE VIEW name AS SELECT ..., and remove it with DROP VIEW. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables, italic names are saved views.',
-      ),
+      sqlHelp,
       names,
       editor.el,
       editor.strip,
-      h('div', { class: 'sql-bar' }, h('label', null, caption('Time limit (seconds)'), limit), status, tidyBtn, historyBtn, undo, logBtn),
+      h('div', { class: 'sql-bar' }, h('label', null, caption('Time limit (seconds)'), limit), status, tidyBtn, historyBtn, undo, logBtn, helpBtn),
       result,
     ),
     [['Run', () => run()]],
@@ -1558,18 +1572,22 @@ const STEP_FUNCTIONS = [
   'RUNNING_TOTAL', 'RANK', 'ROW_NUMBER', 'PERCENT_OF_TOTAL', 'PREVIOUS', 'NEXT',
 ];
 const STEP_EXAMPLES = [
-  "FILTER Amount > 100 AND Branch IN ('Dhaka', 'Khulna')",
-  "FILTER CONTAINS(Name, 'ltd') OR Code IS NULL",
-  'SELECT Branch, Amount   ·   DROP Notes   ·   RENAME Amt AS Amount',
-  "ADD COLUMN Tax = Amount * 0.15   ·   ADD COLUMN Size = CASE WHEN Amount > 1000 THEN 'big' ELSE 'small' END",
-  'ADD COLUMN Running = RUNNING_TOTAL(Amount) OVER (PARTITION BY Branch ORDER BY Date)',
-  'GROUP BY Branch: SUM(Amount) AS Total, COUNT(*) AS Rows WITH GRAND TOTAL',
-  'JOIN LEFT branches ON Branch = Code TAKE Region, Manager AS Boss   ·   APPEND other_view',
-  "PIVOT Month VALUES ('Jan' AS Jan, 'Feb' AS Feb) USING SUM(Amount) ROWS Branch",
-  'UNPIVOT Jan, Feb INTO Month, Amount   ·   SORT BY Total DESC   ·   LIMIT 100   ·   DISTINCT',
-  "CHANGE TYPE Amount TO NUMBER   ·   FILL DOWN Branch   ·   SPLIT Code AT '-' INTO Part1, Part2",
-  "REPLACE NULL WITH 0 IN Jan, Feb   ·   -- SORT BY Amount (a line starting with -- is switched off)",
-];
+  "FILTER Amount > 100 AND Branch IN ('Dhaka', 'Khulna');",
+  "FILTER CONTAINS(Name, 'ltd') OR Code IS NULL;",
+  'SELECT Branch, Amount;   DROP Notes;   RENAME Amt AS Amount;',
+  "ADD COLUMN Tax = Amount * 0.15;   ADD COLUMN Size = CASE WHEN Amount > 1000 THEN 'big' ELSE 'small' END;",
+  'ADD COLUMN Running = RUNNING_TOTAL(Amount) OVER (PARTITION BY Branch ORDER BY Date);',
+  'GROUP BY Branch:',
+  '    SUM(Amount) AS Total,',
+  '    COUNT(*) AS Rows',
+  '    WITH GRAND TOTAL;',
+  'JOIN LEFT branches ON Branch = Code TAKE Region, Manager AS Boss;   APPEND other_view;',
+  "PIVOT Month VALUES ('Jan' AS Jan, 'Feb' AS Feb) USING SUM(Amount) ROWS Branch;",
+  'UNPIVOT Jan, Feb INTO Month, Amount;   SORT BY Total DESC;   LIMIT 100;   DISTINCT;',
+  "CHANGE TYPE Amount TO NUMBER;   FILL DOWN Branch;   SPLIT Code AT '-' INTO Part1, Part2;",
+  'REPLACE NULL WITH 0 IN Jan, Feb;',
+  '-- SORT BY Amount;   (a step whose lines all start with -- is switched off)',
+]
 
 /**
  * Power Query's Advanced Editor: the view's Applied Steps as text, one step
@@ -1592,7 +1610,7 @@ async function advancedEditor() {
   const cols = new Set(data.rows && data.pipeline === p.id ? data.rows.columns : []);
   const first = await call('data_preview', { pipeline: p.id, offset: 0, limit: 1, upto: 0 });
   if (first.kind === 'rows') first.columns.forEach((c) => cols.add(c));
-  const box = h('textarea', { id: 'dd-steps-text', rows: 12, spellcheck: 'false', 'aria-label': 'Applied Steps, one per line' });
+  const box = h('textarea', { id: 'dd-steps-text', rows: 12, spellcheck: 'false', 'aria-label': 'Applied Steps, each ending with a semicolon' });
   box.value = r.text;
   const ctx = () => ({
     tables: r.views.map((name) => ({ name, kind: 'view' })),
@@ -1603,7 +1621,28 @@ async function advancedEditor() {
   });
   const editor = sqlEditor(box, ctx);
   editor.el.classList.add('steps-editor');
-  const status = h('p', { id: 'dd-steps-status', class: 'muted', role: 'status' }, 'One step per line. Ctrl+Enter saves. Nothing changes until you save.');
+  const status = h('p', { id: 'dd-steps-status', class: 'muted', role: 'status' }, 'End each step with ;. Ctrl+Enter saves. Nothing changes until you save.');
+  const showLineError = (message) => {
+    status.className = 'sql-error';
+    status.textContent = message;
+    const m = /^Line (\d+):/.exec(message);
+    if (m) editor.showError(`Line: ${m[1]}, Column: 1`);
+  };
+  const tidyBtn = h('button', { id: 'dd-steps-tidy', class: 'btn-subtle btn-xs', type: 'button', title: 'Lay the steps out tidily: a long step over several lines' }, 'Tidy up');
+  tidyBtn.onclick = async () => {
+    editor.close();
+    editor.clearError();
+    const out = await call('data_tidy_steps_text', { pipeline: p.id, text: box.value });
+    if (out.kind !== 'steps_text') {
+      showLineError(`${out.message || 'The steps could not be tidied.'} Nothing was changed.`);
+      return;
+    }
+    box.setRangeText(out.text, 0, box.value.length, 'end');
+    editor.refresh();
+    box.focus();
+    status.className = 'muted';
+    status.textContent = 'Tidied. Nothing is saved until you press Save.';
+  };
   let saving = false;
   const save = async (close) => {
     if (saving) return;
@@ -1613,10 +1652,7 @@ async function advancedEditor() {
     const out = await callInOrder('data_set_steps_text', { pipeline: p.id, text: box.value });
     saving = false;
     if (out.kind === 'error') {
-      status.className = 'sql-error';
-      status.textContent = `${out.message || 'The steps could not be saved.'} Nothing was changed.`;
-      const m = /^Line (\d+):/.exec(out.message || '');
-      if (m) editor.showError(`Line: ${m[1]}, Column: 1`);
+      showLineError(`${out.message || 'The steps could not be saved.'} Nothing was changed.`);
       return;
     }
     data.view = out;
@@ -1655,13 +1691,13 @@ async function advancedEditor() {
     h(
       'div',
       { class: 'sql-box' },
-      h('p', { class: 'muted' }, `The Applied Steps of ${inputName({ pipeline: p.id })}, one per line. A line that starts with -- is a step switched off.`),
+      h('p', { class: 'muted' }, `The Applied Steps of ${inputName({ pipeline: p.id })}. Each step ends with ; and may run over several lines. A step whose lines all start with -- is switched off.`),
       p.pivot
         ? h('p', { id: 'dd-steps-pivot', class: 'muted' }, 'This view was made with the pivot table builder. If you change its steps here, Edit pivot can no longer open it.')
         : null,
       editor.el,
       editor.strip,
-      h('div', { class: 'sql-bar' }, status),
+      h('div', { class: 'sql-bar' }, status, tidyBtn),
       views,
       help,
     ),

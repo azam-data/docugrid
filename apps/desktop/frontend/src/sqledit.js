@@ -1,6 +1,7 @@
 // The SQL editor (part 4b-7): a plain textarea with coloured text drawn
-// behind it, a suggestion strip under it, and keys for completion. The text
-// stays in the textarea, so typing, undo and paste work as usual.
+// behind it, line numbers beside it, a suggestion strip under it, and keys
+// for completion. The text stays in the textarea, so typing, undo and paste
+// work as usual. Lines do not wrap, so each number stands for one line.
 import { h, fill } from './dom.js';
 import { classify, errorPosition, offsetOf, suggest } from './sqltext.js';
 
@@ -17,8 +18,10 @@ export function sqlEditor(box, ctx, wantColumns = () => {}) {
   box.setAttribute('autocomplete', 'off');
   box.setAttribute('aria-autocomplete', 'list');
   box.setAttribute('aria-controls', 'dd-sql-complete');
+  box.setAttribute('wrap', 'off');
   const paint = h('pre', { class: 'sql-hl', 'aria-hidden': 'true' });
-  const el = h('div', { class: 'sql-editor' }, paint, box);
+  const gutter = h('pre', { class: 'sql-gutter', 'aria-hidden': 'true' });
+  const el = h('div', { class: 'sql-editor' }, gutter, paint, box);
   const strip = h('div', { id: 'dd-sql-complete', class: 'sql-complete', role: 'listbox', 'aria-label': 'Suggestions' });
   const hint = 'Suggestions show here as you type. Tab picks one; Ctrl+Space asks for them.';
   let errorAt = null;
@@ -39,8 +42,20 @@ export function sqlEditor(box, ctx, wantColumns = () => {}) {
     });
     // A trailing new line needs something after it to take up its line.
     fill(paint, parts, box.value.endsWith('\n') || !box.value ? ' ' : null);
+    const lines = box.value.split('\n').length;
+    const errLine = errorAt === null ? 0 : box.value.slice(0, errorAt).split('\n').length;
+    const numbers = [];
+    for (let n = 1; n <= lines; n += 1) {
+      numbers.push(n === errLine ? h('span', { class: 'sq-err-line' }, String(n)) : String(n), '\n');
+    }
+    fill(gutter, numbers);
+    sync();
+  };
+
+  const sync = () => {
     paint.scrollTop = box.scrollTop;
     paint.scrollLeft = box.scrollLeft;
+    gutter.scrollTop = box.scrollTop;
   };
 
   const close = () => {
@@ -122,10 +137,7 @@ export function sqlEditor(box, ctx, wantColumns = () => {}) {
     clearTimeout(timer);
     timer = setTimeout(() => wantColumns(box.value), 400);
   });
-  box.addEventListener('scroll', () => {
-    paint.scrollTop = box.scrollTop;
-    paint.scrollLeft = box.scrollLeft;
-  });
+  box.addEventListener('scroll', sync);
   box.addEventListener('blur', () => setTimeout(close, 150));
   box.addEventListener('keydown', (e) => {
     const open = list.items.length > 0;

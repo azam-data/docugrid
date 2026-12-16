@@ -1196,8 +1196,7 @@ fn advanced_editor_writes_and_reads_applied_steps() {
     );
     assert_eq!(kind(&r), "data", "{r}");
 
-    let text =
-        "FILTER Loans > 50\n\nADD COLUMN Twice = Loans * 2\n-- SORT BY Loans\nAPPEND more_loans\n";
+    let text = "FILTER Loans > 50;\n\nADD COLUMN Twice =\n    Loans * 2;\n-- SORT BY Loans;\nAPPEND more_loans\n";
     let r = call(
         &mut s,
         &json!({"cmd":"data_set_steps_text","pipeline":pipeline,"text":text}),
@@ -1218,15 +1217,16 @@ fn advanced_editor_writes_and_reads_applied_steps() {
     assert_eq!(kind(&back), "steps_text", "{back}");
     assert_eq!(
         back["text"],
-        "FILTER Loans > 50\nADD COLUMN Twice = Loans * 2\n-- SORT BY Loans\nAPPEND more_loans\n"
+        "FILTER Loans > 50;\nADD COLUMN Twice = Loans * 2;\n-- SORT BY Loans;\nAPPEND more_loans;\n"
     );
     assert_eq!(back["views"], json!(["more_loans"]), "{back}");
 
     // A bad line says where it is, and nothing changes.
     for bad in [
-        "FILTER Loans > 50\nADD COLUMN x = read_csv('C:/secret.csv')",
-        "FILTER Loans > 50\nFILTER Loans IN (SELECT 1)",
-        "SELECT Loans\nJOIN LEFT nowhere ON Branch = Branch",
+        "FILTER Loans > 50;\nADD COLUMN x = read_csv('C:/secret.csv')",
+        "FILTER Loans > 50;\nFILTER Loans IN (SELECT 1)",
+        "SELECT Loans;\nJOIN LEFT nowhere ON Branch = Branch",
+        "FILTER Loans > 50\nSORT BY Loans",
     ] {
         let r = call(
             &mut s,
@@ -1235,6 +1235,18 @@ fn advanced_editor_writes_and_reads_applied_steps() {
         assert_eq!(kind(&r), "error", "{r}");
         assert!(r["message"].as_str().unwrap().starts_with("Line 2:"), "{r}");
     }
+    // Tidy lays the text out without saving it.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_tidy_steps_text","pipeline":pipeline,"text":"filter  Loans>50 ; limit 2"}),
+    );
+    assert_eq!(kind(&r), "steps_text", "{r}");
+    assert_eq!(r["text"], "FILTER Loans > 50;\nLIMIT 2;\n");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_tidy_steps_text","pipeline":pipeline,"text":"LIMIT 2;\nFILTER x LIKE 'a'"}),
+    );
+    assert!(r["message"].as_str().unwrap().starts_with("Line 2:"), "{r}");
     // A view that does not exist as a source is refused by the file check.
     let r = call(
         &mut s,

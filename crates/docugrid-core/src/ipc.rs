@@ -401,14 +401,21 @@ pub enum Request {
         #[serde(default)]
         off: Vec<usize>,
     },
-    /// A pipeline's Applied Steps as text, one line each, for the Advanced
-    /// Editor (part 4b-7b).
+    /// A pipeline's Applied Steps as text, each step ending in `;`, for the
+    /// Advanced Editor (part 4b-7b).
     DataStepsText {
         pipeline: String,
     },
     /// Replace a pipeline's Applied Steps with steps read from text. A line
     /// that cannot be read is refused with its number, and nothing changes.
     DataSetStepsText {
+        pipeline: String,
+        text: String,
+    },
+    /// The Advanced Editor's Tidy button: reads the text and writes it back
+    /// laid out tidily. Nothing is saved; text that cannot be read is refused
+    /// with its line number.
+    DataTidyStepsText {
         pipeline: String,
         text: String,
     },

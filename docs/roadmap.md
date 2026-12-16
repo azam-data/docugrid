@@ -8,7 +8,7 @@ Last updated: 2026-12-16.
 
 ## Order
 
-1. **Phase 4b, the rest** (4b-5a to 4b-7a merged; 4b-7b in review)
+1. **Phase 4b, the rest** (4b-5a to 4b-7a merged; 4b-7b in review; 4b-7c and 4b-7d added on 2026-12-16)
    - **4b-5a:** block outline (blocks in order, collapsible, move up and
      down, drag, duplicate, delete) and the bigger colour picker (60 theme
      shades, standard colours, recent colours kept for the session, any
@@ -39,12 +39,25 @@ Last updated: 2026-12-16.
        keywords, allowed functions), run the selected part, the place of a
        syntax error marked, Tidy up, and a history of statements run.
      - **4b-7b:** the Advanced Editor: all of a Data view's Applied Steps
-       as one block of text, one step per line in a SQL-like form (for
-       example `FILTER Amount > 100`, `ADD COLUMN Tax = Amount * 0.15`,
-       `GROUP BY Branch: SUM(Amount) AS Total`). Saving reads the text back
-       into steps in Rust, with conditions and formulas checked by the same
-       SQL rules; a line that can't be read is refused with its line
-       number and nothing changes.
+       as one block of text in a SQL-like form, each step ending in `;`
+       and free to run over several lines (for example
+       `FILTER Amount > 100;`, `ADD COLUMN Tax = Amount * 0.15;`,
+       `GROUP BY Branch: SUM(Amount) AS Total;`), with a Tidy up button.
+       Saving reads the text back into steps in Rust, with conditions and
+       formulas checked by the same SQL rules; a step that can't be read is
+       refused with its line number and nothing changes. Both editors show
+       line numbers, and the SQL editor's help sits behind a "?" button.
+     - **4b-7c:** a pop-out button on the SQL editor and the Advanced
+       Editor that opens it in a window of its own, to maximise on another
+       monitor; and a column picker when a file is opened in the Data
+       panel: for each column a tick box to include it, Rename, a type
+       list with the detected type chosen, and a few sample values, with
+       Include All and Exclude All. May be split in two.
+     - **4b-7d:** a relationships model like Power BI's: set a link
+       between two Data panel tables once (which columns match, one to many
+       or one to one), and pivots and charts use it by themselves, without
+       a join step each time. Today two tables are joined in Applied Steps
+       (Combine > Merge) or in the SQL editor.
 2. **Page view** (new phase, 3 parts)
    - **PV-1:** the editor shows real page sheets at each section's page size
      and margins, with the running header and footer, in the same fonts as

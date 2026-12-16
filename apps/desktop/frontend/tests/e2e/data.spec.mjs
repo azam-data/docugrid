@@ -414,10 +414,22 @@ test('SQL editor colours, suggests, tidies and remembers', async ({ page, app })
   const status = page.locator('#dd-sql-status');
   const strip = page.locator('#dd-sql-complete');
 
-  await test.step('the dialog fits a 1280 x 720 screen', async () => {
+  await test.step('the dialog fits a 1280 x 720 screen, with the help shown by "?"', async () => {
+    const help = page.locator('#dd-sql-help');
+    await expect(help).toBeHidden();
+    await page.click('#dd-sql-help-btn');
+    await expect(help).toBeVisible();
+    await expect(help).toContainText('CREATE VIEW');
     const card = await page.locator('#modal-data-card').boundingBox();
     expect(card.y).toBeGreaterThanOrEqual(0);
     expect(card.y + card.height).toBeLessThanOrEqual(720);
+    await page.click('#dd-sql-help-btn');
+    await expect(help).toBeHidden();
+  });
+
+  await test.step('lines are numbered', async () => {
+    await sql.fill('select *\nfrom sales\nlimit 1');
+    await expect(page.locator('.sql-gutter')).toHaveText(/^\s*1\s+2\s+3\s*$/);
   });
 
   await test.step('keywords and view names are coloured', async () => {
@@ -528,17 +540,29 @@ test('Advanced Editor edits Applied Steps as text', async ({ page, app }) => {
   });
 
   await test.step('a line it cannot read is marked and nothing changes', async () => {
-    await text.fill("FILTER Amount > 5\nADD COLUMN x = read_csv('C:/data.csv')");
+    await text.fill("FILTER Amount > 5;\nADD COLUMN x = read_csv('C:/data.csv')");
     await page.locator('#modal-data-card .modal-footer button', { hasText: 'Save' }).click();
     await expect(status).toHaveClass(/sql-error/);
     await expect(status).toContainText('Line 2');
     await expect(status).toContainText('Nothing was changed');
     await expect(page.locator('.sql-hl .sq-err')).toHaveCount(1);
+    await expect(page.locator('.sql-gutter .sq-err-line')).toHaveText('2');
     await expect(page.locator('#applied-steps-list .step-card')).toHaveCount(1);
   });
 
+  await test.step('a step may run over lines, and Tidy up lays them out', async () => {
+    await text.fill('filter Amount>5\n  and Branch = \'Dhaka\' ; limit 9');
+    await expect(page.locator('.sql-gutter')).toHaveText(/^\s*1\s+2\s*$/);
+    await page.click('#dd-steps-tidy');
+    await expect(text).toHaveValue("FILTER Amount > 5 AND Branch = 'Dhaka';\nLIMIT 9;\n");
+    await text.fill('FILTER Amount > 5\nLIMIT 9');
+    await page.click('#dd-steps-tidy');
+    await expect(status).toContainText('Line 2');
+    await expect(status).toContainText(';');
+  });
+
   await test.step('saving turns the lines into steps, with -- for a switched-off step', async () => {
-    await text.fill('FILTER Amount > 5\nADD COLUMN Twice = Amount * 2\n-- SORT BY Amount DESC\nAPPEND more');
+    await text.fill('FILTER Amount > 5;\nADD COLUMN Twice =\n  Amount * 2;\n-- SORT BY Amount DESC;\nAPPEND more');
     await text.press('Control+Enter');
     await expect(page.locator('#modal-data')).toBeHidden();
     await expect(page.locator('#applied-steps-list .step-card')).toHaveCount(5);
@@ -548,7 +572,7 @@ test('Advanced Editor edits Applied Steps as text', async ({ page, app }) => {
 
   await test.step('opening it again shows the same text', async () => {
     await page.click('#btn-advanced-editor');
-    await expect(text).toHaveValue('FILTER Amount > 5\nADD COLUMN Twice = Amount * 2\n-- SORT BY Amount DESC\nAPPEND more\n');
+    await expect(text).toHaveValue('FILTER Amount > 5;\nADD COLUMN Twice = Amount * 2;\n-- SORT BY Amount DESC;\nAPPEND more;\n');
     await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
     await expect(page.locator('#modal-data')).toBeHidden();
   });

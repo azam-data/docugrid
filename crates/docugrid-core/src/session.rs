@@ -751,6 +751,24 @@ impl<H: Host> Session<H> {
                 .map_err(|e| e.to_string())?;
                 reply(self.data_set_steps(&pipeline, read.steps, read.off)?)
             }
+            Request::DataTidyStepsText { pipeline, text } => {
+                let id = Id::new(&pipeline).map_err(|e| e.to_string())?;
+                let names = docugrid_pipeline::sql::sql_names(&self.doc.queries);
+                let text = docugrid_pipeline::steptext::tidy_steps_text(
+                    &text,
+                    &names,
+                    &PipelineLimits::default(),
+                )
+                .map_err(|e| e.to_string())?;
+                reply(Response::StepsText {
+                    text,
+                    views: names
+                        .into_iter()
+                        .filter(|(_, v)| *v != id)
+                        .map(|(n, _)| n)
+                        .collect(),
+                })
+            }
             Request::DataPreview {
                 pipeline,
                 offset,
