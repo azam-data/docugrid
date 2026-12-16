@@ -89,7 +89,7 @@ test('history keeps the newest first without repeats', () => {
   assert.equal(remember(Array.from({ length: 40 }, (_, i) => `q${i}`), 'new').length, 30);
 });
 
-test('the Advanced Editor colours its own words and offers the view columns', () => {
+test('the Steps Editor colours its own words and offers the view columns', () => {
   const words = new Set(['filter', 'add', 'column']);
   const parts = classify('FILTER Amount > 1', new Set(), new Set(), words);
   assert.equal(parts.find((t) => t.text === 'FILTER').cls, 'kw');

@@ -8,7 +8,7 @@ Last updated: 2026-12-16.
 
 ## Order
 
-1. **Phase 4b, the rest** (4b-5a to 4b-7a merged; 4b-7b in review; 4b-7c and 4b-7d added on 2026-12-16)
+1. **Phase 4b, the rest** (4b-5a to 4b-7b merged; 4b-7c in review; 4b-7d next)
    - **4b-5a:** block outline (blocks in order, collapsible, move up and
      down, drag, duplicate, delete) and the bigger colour picker (60 theme
      shades, standard colours, recent colours kept for the session, any
@@ -33,12 +33,12 @@ Last updated: 2026-12-16.
      - **4b-6c:** the data worker's Windows AppContainer (no network, no
        file access for the worker process); linked files reach it as
        private copies; the shield popover says which sandbox is on.
-   - **4b-7:** SQL editor, plus an Advanced Editor like Power Query's.
-     Split in two:
+   - **4b-7:** SQL editor, plus a Steps Editor like Power Query's
+     Advanced Editor (first called the Advanced Editor). Split in four:
      - **4b-7a:** the SQL editor: colours, suggestions (views, columns,
        keywords, allowed functions), run the selected part, the place of a
        syntax error marked, Tidy up, and a history of statements run.
-     - **4b-7b:** the Advanced Editor: all of a Data view's Applied Steps
+     - **4b-7b:** the Steps Editor: all of a Data view's Applied Steps
        as one block of text in a SQL-like form, each step ending in `;`
        and free to run over several lines (for example
        `FILTER Amount > 100;`, `ADD COLUMN Tax = Amount * 0.15;`,
@@ -47,12 +47,14 @@ Last updated: 2026-12-16.
        formulas checked by the same SQL rules; a step that can't be read is
        refused with its line number and nothing changes. Both editors show
        line numbers, and the SQL editor's help sits behind a "?" button.
-     - **4b-7c:** a pop-out button on the SQL editor and the Advanced
-       Editor that opens it in a window of its own, to maximise on another
-       monitor; and a column picker when a file is opened in the Data
-       panel: for each column a tick box to include it, Rename, a type
-       list with the detected type chosen, and a few sample values, with
-       Include All and Exclude All. May be split in two.
+     - **4b-7c:** one pull request: a pop-out button on the SQL Editor
+       and the Steps Editor that opens it in a window of its own,
+       maximised on another monitor; a column picker when a file is
+       added in the Data panel (a tick box to include each column,
+       Rename, a type list with the detected type chosen, a few sample
+       values, Include All and Exclude All); the Advanced Editor renamed
+       the Steps Editor; both editors on a new Editors tab of the Data
+       ribbon; and the panel order Document, Calc, Charts, Data, Publish.
      - **4b-7d:** a relationships model like Power BI's: set a link
        between two Data panel tables once (which columns match, one to many
        or one to one), and pivots and charts use it by themselves, without

@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "description": "The only window. It may call DocuGrid's own allow-listed commands (app_info and the typed ipc command; files are picked in native dialogs on the Rust side) and nothing else: no filesystem, shell, HTTP, clipboard or dialog plugins.",
-  "windows": ["main"],
+  "description": "The main window and the two pop-out editor windows (SQL Editor, Steps Editor; the shell lets those send only their data requests). They may call DocuGrid's own allow-listed commands (app_info and the typed ipc command; files are picked in native dialogs on the Rust side) and nothing else: no filesystem, shell, HTTP, clipboard or dialog plugins.",
+  "windows": ["main", "editor-sql", "editor-steps"],
   "permissions": ["allow-app-info", "allow-ipc"]
 }

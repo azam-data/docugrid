@@ -791,6 +791,9 @@ impl<H: Host> Session<H> {
                 names: docugrid_pipeline::sql::completion_functions(),
             }),
             Request::DataSqlUndo => reply(self.data_sql_undo()?),
+            Request::OpenEditorWindow { .. } => {
+                Err("An editor opens in a window of its own only in the DocuGrid desktop app.")?
+            }
             Request::DataSqlLog => reply(self.data_sql_log()),
             Request::DataSqlClearLog => reply(self.data_sql_clear_log()?),
             Request::DataSqlRun {
