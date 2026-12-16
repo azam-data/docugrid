@@ -70,15 +70,15 @@ This part closes both gaps at the operating-system level.
 ## Windows gate checklist (on your PC)
 
 Download the `docugrid-phase4b6c-windows-unsigned` artifact from the pull
-request's CI run, unzip it, and start `docugrid.exe` (keep
-`docugrid-dataworker.exe`, `duckdb.dll` and `dictionaries/` next to it).
+request's CI run and unzip it. Open PowerShell in the `target\release`
+folder.
 
-1. **The gate tool:** in the unzipped folder, open a terminal and run
-   `target\release\examples\datacheck.exe`. Every line says `[PASS]`, including "runs in its AppContainer",
+1. **The gate tool:** run `.\examples\datacheck.exe`. Every line says
+   `[PASS]`, including "runs in its AppContainer",
    "cannot connect to the network (127.0.0.1)" and "cannot read your files".
    If "runs in its AppContainer" fails, copy the text in brackets after it:
    it is the reason Windows gave.
-2. **Shield popover:** open a report, open the Data panel and link a CSV
+2. **Shield popover:** start `docugrid.exe` from the same folder, open a report, open the Data panel and link a CSV
    (approve it in the Trust Banner). Click the shield on the toolbar: it
    says "Data worker sandboxed: no network, no access to your files".
 3. **Linked files still work:** the CSV's Data view shows its rows. Make a
