@@ -4,11 +4,11 @@ This file keeps the agreed plan for the work that is not built yet. Each part
 is one pull request, and each part starts only on the owner's go. Test notes
 for finished parts are in the `docs/phase-*.md` files.
 
-Last updated: 2026-12-15.
+Last updated: 2026-12-16.
 
 ## Order
 
-1. **Phase 4b, the rest** (4b-5a, 4b-5b, 4b-6a, 4b-6b-1 and 4b-6b-2 merged; 4b-6c in review)
+1. **Phase 4b, the rest** (4b-5a to 4b-6c merged; 4b-7a in review)
    - **4b-5a:** block outline (blocks in order, collapsible, move up and
      down, drag, duplicate, delete) and the bigger colour picker (60 theme
      shades, standard colours, recent colours kept for the session, any
@@ -33,10 +33,18 @@ Last updated: 2026-12-15.
      - **4b-6c:** the data worker's Windows AppContainer (no network, no
        file access for the worker process); linked files reach it as
        private copies; the shield popover says which sandbox is on.
-   - **4b-7:** SQL editor, plus an Advanced Editor like Power Query's: all
-     of a Data view's Applied Steps shown as one block of text you can edit
-     and save back to the steps, checked first with the same SQL rules.
-     Split in two if it is too big for one day.
+   - **4b-7:** SQL editor, plus an Advanced Editor like Power Query's.
+     Split in two:
+     - **4b-7a:** the SQL editor: colours, suggestions (views, columns,
+       keywords, allowed functions), run the selected part, the place of a
+       syntax error marked, Tidy up, and a history of statements run.
+     - **4b-7b:** the Advanced Editor: all of a Data view's Applied Steps
+       as one block of text, one step per line in a SQL-like form (for
+       example `FILTER Amount > 100`, `ADD COLUMN Tax = Amount * 0.15`,
+       `GROUP BY Branch: SUM(Amount) AS Total`). Saving reads the text back
+       into steps in Rust, with conditions and formulas checked by the same
+       SQL rules; a line that can't be read is refused with its line
+       number and nothing changes.
 2. **Page view** (new phase, 3 parts)
    - **PV-1:** the editor shows real page sheets at each section's page size
      and margins, with the running header and footer, in the same fonts as

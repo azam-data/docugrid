@@ -95,11 +95,27 @@ fn app_container_closes_the_network_and_the_users_files() {
 
     let mut w = start(&[]);
     let windows = cfg!(windows);
-    assert_eq!(
-        probe(&mut w, &Request::NetworkProbe { port }),
-        windows,
-        "connect to 127.0.0.1 (Windows Firewall enforces the AppContainer's network block)"
-    );
+    if windows {
+        // Say plainly when the worker fell back to Low integrity, which has
+        // no network block, rather than failing on the network probe below.
+        assert_eq!(
+            w.isolation(),
+            Isolation::AppContainer,
+            "fell back: {:?}",
+            w.fallback_reason()
+        );
+    }
+    let first = probe(&mut w, &Request::NetworkProbe { port });
+    if first != windows {
+        // Tell a block that comes late (Windows Firewall still adding the
+        // AppContainer's filters) from one that never comes. Both fail.
+        std::thread::sleep(Duration::from_secs(3));
+        let later = probe(&mut w, &Request::NetworkProbe { port });
+        panic!(
+            "connect to 127.0.0.1 was not blocked (Windows Firewall enforces the \
+             AppContainer's network block); 3 s later blocked = {later}"
+        );
+    }
     assert_eq!(
         probe(
             &mut w,
@@ -118,6 +134,24 @@ fn app_container_closes_the_network_and_the_users_files() {
         }
     ));
     assert_eq!(w.shutdown(), Some(0));
+}
+
+#[cfg(windows)]
+#[test]
+fn workers_started_together_all_get_the_app_container() {
+    // Windows can refuse a profile set up by two workers at once; each
+    // worker must still end up in the AppContainer, not fall back.
+    let workers: Vec<_> = (0..6).map(|_| std::thread::spawn(|| start(&[]))).collect();
+    for t in workers {
+        let w = t.join().unwrap();
+        assert_eq!(
+            w.isolation(),
+            Isolation::AppContainer,
+            "fell back: {:?}",
+            w.fallback_reason()
+        );
+        assert_eq!(w.shutdown(), Some(0));
+    }
 }
 
 #[cfg(windows)]

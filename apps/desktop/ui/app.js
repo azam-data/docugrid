@@ -16524,6 +16524,523 @@
     show(grid, true);
   }
 
+  // src/sqltext.js
+  var KEYWORDS = [
+    "all",
+    "alter",
+    "and",
+    "anti",
+    "any",
+    "as",
+    "asc",
+    "asof",
+    "between",
+    "by",
+    "case",
+    "cast",
+    "column",
+    "create",
+    "cross",
+    "cube",
+    "delete",
+    "desc",
+    "describe",
+    "distinct",
+    "drop",
+    "else",
+    "end",
+    "except",
+    "exclude",
+    "exists",
+    "false",
+    "filter",
+    "first",
+    "following",
+    "for",
+    "from",
+    "full",
+    "group",
+    "grouping",
+    "having",
+    "if",
+    "ilike",
+    "in",
+    "inner",
+    "insert",
+    "intersect",
+    "interval",
+    "into",
+    "is",
+    "join",
+    "last",
+    "lateral",
+    "left",
+    "like",
+    "limit",
+    "natural",
+    "not",
+    "null",
+    "nulls",
+    "offset",
+    "on",
+    "or",
+    "order",
+    "outer",
+    "over",
+    "partition",
+    "positional",
+    "preceding",
+    "qualify",
+    "range",
+    "recursive",
+    "rename",
+    "replace",
+    "right",
+    "rollup",
+    "row",
+    "rows",
+    "select",
+    "semi",
+    "set",
+    "similar",
+    "summarize",
+    "table",
+    "then",
+    "to",
+    "true",
+    "try_cast",
+    "unbounded",
+    "union",
+    "unpivot",
+    "pivot",
+    "update",
+    "using",
+    "values",
+    "view",
+    "when",
+    "where",
+    "window",
+    "with",
+    "within",
+    "add",
+    "current",
+    "type",
+    "bigint",
+    "boolean",
+    "date",
+    "decimal",
+    "double",
+    "float",
+    "integer",
+    "smallint",
+    "text",
+    "time",
+    "timestamp",
+    "varchar",
+    "hugeint"
+  ];
+  var KEYWORD_SET = new Set(KEYWORDS);
+  var FUNCTION_WORDS = /* @__PURE__ */ new Set(["left", "right", "replace", "if", "range", "date", "time", "timestamp", "first", "last", "grouping", "any", "filter"]);
+  var CLAUSES = [
+    ["union", "all"],
+    ["group", "by"],
+    ["order", "by"],
+    ["partition", "by"],
+    ["left", "join"],
+    ["right", "join"],
+    ["full", "join"],
+    ["inner", "join"],
+    ["cross", "join"],
+    ["anti", "join"],
+    ["semi", "join"],
+    ["insert", "into"],
+    ["select"],
+    ["from"],
+    ["where"],
+    ["having"],
+    ["qualify"],
+    ["limit"],
+    ["offset"],
+    ["join"],
+    ["union"],
+    ["except"],
+    ["intersect"],
+    ["values"],
+    ["set"],
+    ["with"],
+    ["window"]
+  ];
+  function tokenize(text) {
+    const out = [];
+    let i2 = 0;
+    const n = text.length;
+    const push = (kind, end, open2 = false) => {
+      out.push({ kind, text: text.slice(i2, end), start: i2, open: open2 });
+      i2 = end;
+    };
+    while (i2 < n) {
+      const c = text[i2];
+      const next = text[i2 + 1];
+      if (/\s/.test(c)) {
+        let j = i2 + 1;
+        while (j < n && /\s/.test(text[j])) j += 1;
+        push("ws", j);
+      } else if (c === "-" && next === "-") {
+        const j = text.indexOf("\n", i2);
+        push("comment", j < 0 ? n : j, j < 0);
+      } else if (c === "/" && next === "*") {
+        const j = text.indexOf("*/", i2 + 2);
+        push("comment", j < 0 ? n : j + 2, j < 0);
+      } else if (c === "'" || c === '"') {
+        let j = i2 + 1;
+        let open2 = true;
+        while (j < n) {
+          if (text[j] === c) {
+            if (text[j + 1] === c) {
+              j += 2;
+              continue;
+            }
+            j += 1;
+            open2 = false;
+            break;
+          }
+          j += 1;
+        }
+        push(c === "'" ? "str" : "ident", j, open2);
+      } else if (/[0-9]/.test(c) || c === "." && /[0-9]/.test(next || "")) {
+        let j = i2 + 1;
+        while (j < n && /[0-9._eE]/.test(text[j])) {
+          if ((text[j] === "e" || text[j] === "E") && (text[j + 1] === "-" || text[j + 1] === "+")) j += 1;
+          j += 1;
+        }
+        push("num", j);
+      } else if (/[A-Za-z_\u0080-￿]/.test(c)) {
+        let j = i2 + 1;
+        while (j < n && /[A-Za-z0-9_$\u0080-￿]/.test(text[j])) j += 1;
+        push("word", j);
+      } else if ((c === "$" || c === "?") && /[0-9A-Za-z_]/.test(next || "")) {
+        let j = i2 + 1;
+        while (j < n && /[0-9A-Za-z_]/.test(text[j])) j += 1;
+        push("param", j);
+      } else {
+        push("op", i2 + 1);
+      }
+    }
+    return out;
+  }
+  function nextSolid(tokens, k) {
+    for (let j = k; j < tokens.length; j += 1) {
+      if (tokens[j].kind !== "ws" && tokens[j].kind !== "comment") return tokens[j];
+    }
+    return null;
+  }
+  function classify(text, names = /* @__PURE__ */ new Set(), functions = /* @__PURE__ */ new Set()) {
+    const tokens = tokenize(text);
+    return tokens.map((t, k) => {
+      if (t.kind !== "word") return { ...t, cls: t.kind === "ws" ? "" : t.kind };
+      const low = t.text.toLowerCase();
+      const after = nextSolid(tokens, k + 1);
+      const call2 = after && after.text === "(";
+      if (call2 && functions.has(low)) return { ...t, cls: "fn" };
+      if (KEYWORD_SET.has(low)) return { ...t, cls: "kw" };
+      if (names.has(low)) return { ...t, cls: "table" };
+      if (call2) return { ...t, cls: "fn" };
+      return { ...t, cls: "" };
+    });
+  }
+  function wordAt(text, pos) {
+    let start2 = pos;
+    while (start2 > 0 && /[A-Za-z0-9_]/.test(text[start2 - 1])) start2 -= 1;
+    return { start: start2, prefix: text.slice(start2, pos) };
+  }
+  function insideLiteral(text, pos) {
+    for (const t of tokenize(text)) {
+      const end = t.start + t.text.length;
+      if (t.start >= pos) return false;
+      if (end < pos) continue;
+      if (t.kind !== "comment" && t.kind !== "str" && t.kind !== "ident") return false;
+      return end > pos || t.open;
+    }
+    return false;
+  }
+  function keywordBefore(text, pos) {
+    const tokens = tokenize(text.slice(0, pos)).filter((t) => t.kind !== "ws" && t.kind !== "comment");
+    for (let k = tokens.length - 1; k >= 0; k -= 1) {
+      const low = tokens[k].text.toLowerCase();
+      if (tokens[k].kind === "word" && KEYWORD_SET.has(low)) return low;
+      if (tokens[k].text === "," || tokens[k].kind === "word" || tokens[k].text === ".") continue;
+      return null;
+    }
+    return null;
+  }
+  function tablesIn(text, names) {
+    const seen = [];
+    for (const t of tokenize(text)) {
+      const low = t.text.toLowerCase();
+      if (t.kind === "word" && names.has(low) && !seen.includes(low)) seen.push(low);
+    }
+    return seen;
+  }
+  function suggest(text, pos, ctx, max = 12, force = false) {
+    if (insideLiteral(text, pos)) return { start: pos, items: [] };
+    const { start: start2, prefix } = wordAt(text, pos);
+    const low = prefix.toLowerCase();
+    const tableNames = new Set(ctx.tables.map((t) => t.name.toLowerCase()));
+    const items = [];
+    const add = (label2, kind) => {
+      if (items.some((x) => x.label.toLowerCase() === label2.toLowerCase())) return;
+      if (!label2.toLowerCase().startsWith(low) || low && label2.toLowerCase() === low) return;
+      items.push({ label: label2, kind });
+    };
+    if (text[start2 - 1] === ".") {
+      const { prefix: owner } = wordAt(text, start2 - 1);
+      const cols = ctx.columns.get(owner.toLowerCase());
+      if (cols) for (const c of cols) add(c, "column");
+      return { start: start2, items: items.slice(0, max) };
+    }
+    if (!prefix && !force) return { start: start2, items: [] };
+    const kw = keywordBefore(text, start2);
+    const tableFirst = ["from", "join", "into", "update", "table", "describe", "summarize", "view"].includes(kw);
+    const tables = () => ctx.tables.forEach((t) => add(t.name, t.kind || "table"));
+    const columns = () => {
+      for (const t of tablesIn(text, tableNames)) for (const c of ctx.columns.get(t) || []) add(c, "column");
+    };
+    if (tableFirst) {
+      tables();
+      columns();
+    } else {
+      columns();
+      tables();
+    }
+    if (prefix) {
+      for (const k of KEYWORDS) add(k.toUpperCase(), "keyword");
+      for (const f of ctx.functions) add(f, "function");
+    }
+    return { start: start2, items: items.slice(0, max) };
+  }
+  function formatSql(text) {
+    const tokens = tokenize(text.trim());
+    const words = tokens.map((t) => t.kind === "word" ? t.text.toLowerCase() : null);
+    let out = "";
+    let depth = 0;
+    const solid = [];
+    tokens.forEach((t, k) => {
+      if (t.kind !== "ws" && t.kind !== "comment") solid.push(k);
+    });
+    const clauseAt = (k) => {
+      if (tokens[k].kind !== "word") return 0;
+      const pos = solid.indexOf(k);
+      for (const c of CLAUSES) {
+        if (c.every((w, j) => pos + j < solid.length && words[solid[pos + j]] === w)) return c.length;
+      }
+      return 0;
+    };
+    let skip = 0;
+    for (let k = 0; k < tokens.length; k += 1) {
+      const t = tokens[k];
+      if (t.kind === "ws") {
+        if (t.text.includes("\n") && out && !out.endsWith("\n") && tokens[k - 1]?.kind === "comment") out += "\n";
+        else if (out && !out.endsWith(" ") && !out.endsWith("\n") && !out.endsWith("(")) out += " ";
+        continue;
+      }
+      if (t.text === "(") depth += 1;
+      if (t.text === ")") {
+        depth = Math.max(0, depth - 1);
+        out = out.replace(/ $/, "");
+      }
+      if ((t.text === "," || t.text === ";" || t.text === ".") && out.endsWith(" ")) out = out.slice(0, -1);
+      const n = skip ? 0 : clauseAt(k);
+      if (n && out.trim()) {
+        out = out.replace(/[ \t]+$/, "");
+        out = `${out.endsWith("\n") ? out : `${out}
+`}${"  ".repeat(depth)}`;
+      }
+      if (n) skip = n;
+      if (skip) skip -= 1;
+      if (t.kind === "word" && KEYWORD_SET.has(t.text.toLowerCase())) {
+        const after = nextSolid(tokens, k + 1);
+        out += after && after.text === "(" && FUNCTION_WORDS.has(t.text.toLowerCase()) ? t.text : t.text.toUpperCase();
+      } else {
+        out += t.text;
+      }
+    }
+    return out.replace(/[ \t]+\n/g, "\n").trim();
+  }
+  function errorPosition(message) {
+    if (!message) return null;
+    let m = /Line:\s*(\d+),\s*Column:\s*(\d+)/i.exec(message);
+    if (m) return { line: Number(m[1]), col: Number(m[2]) };
+    m = /\bLINE\s+(\d+):/.exec(message);
+    if (m) return { line: Number(m[1]), col: 1 };
+    return null;
+  }
+  function offsetOf(text, { line, col: col2 }) {
+    const lines = text.split("\n");
+    const l = Math.min(Math.max(1, line), lines.length);
+    let at = 0;
+    for (let k = 0; k < l - 1; k += 1) at += lines[k].length + 1;
+    return at + Math.min(Math.max(1, col2), lines[l - 1].length + 1) - 1;
+  }
+  function remember(history, sql, max = 30) {
+    const s = sql.trim();
+    if (!s) return history;
+    return [s, ...history.filter((x) => x !== s)].slice(0, max);
+  }
+
+  // src/sqledit.js
+  function sqlEditor(box, ctx, wantColumns = () => {
+  }) {
+    box.classList.add("sql-input");
+    box.setAttribute("autocomplete", "off");
+    box.setAttribute("aria-autocomplete", "list");
+    box.setAttribute("aria-controls", "dd-sql-complete");
+    const paint = h("pre", { class: "sql-hl", "aria-hidden": "true" });
+    const el = h("div", { class: "sql-editor" }, paint, box);
+    const strip = h("div", { id: "dd-sql-complete", class: "sql-complete", role: "listbox", "aria-label": "Suggestions" });
+    const hint = "Suggestions show here as you type. Tab picks one; Ctrl+Space asks for them.";
+    let errorAt = null;
+    let list = { start: 0, items: [] };
+    let chosen = 0;
+    let moved = false;
+    const draw = () => {
+      const c = ctx();
+      const names = new Set(c.tables.map((t) => t.name.toLowerCase()));
+      const fns = new Set(c.functions.map((f) => f.toLowerCase()));
+      const parts = classify(box.value, names, fns).map((t) => {
+        const end = t.start + t.text.length;
+        const bad = errorAt !== null && t.kind !== "ws" && t.start <= errorAt && errorAt < Math.max(end, t.start + 1);
+        const cls = [t.cls ? `sq-${t.cls}` : "", bad ? "sq-err" : ""].filter(Boolean).join(" ");
+        return cls ? h("span", { class: cls }, t.text) : t.text;
+      });
+      fill(paint, parts, box.value.endsWith("\n") || !box.value ? " " : null);
+      paint.scrollTop = box.scrollTop;
+      paint.scrollLeft = box.scrollLeft;
+    };
+    const close3 = () => {
+      list = { start: 0, items: [] };
+      moved = false;
+      box.removeAttribute("aria-activedescendant");
+      fill(strip, h("span", { class: "muted" }, hint));
+    };
+    const accept = (k = chosen) => {
+      const item2 = list.items[k];
+      if (!item2) return;
+      const pos = box.selectionStart;
+      const word = /^[A-Za-z_][A-Za-z0-9_]*$/.test(item2.label) ? item2.label : `"${item2.label.replaceAll('"', '""')}"`;
+      const tail = item2.kind === "function" ? "(" : "";
+      box.setRangeText(word + tail, list.start, pos, "end");
+      close3();
+      draw();
+      box.focus();
+      wantColumns(box.value);
+    };
+    const show2 = (force = false) => {
+      if (box.selectionStart !== box.selectionEnd) {
+        close3();
+        return;
+      }
+      list = suggest(box.value, box.selectionStart, ctx(), 12, force);
+      chosen = 0;
+      moved = false;
+      if (!list.items.length) {
+        close3();
+        if (force) fill(strip, h("span", { class: "muted" }, "No suggestions here."));
+        return;
+      }
+      fill(
+        strip,
+        list.items.map(
+          (item2, k) => h(
+            "button",
+            {
+              id: `dd-sql-opt-${k}`,
+              type: "button",
+              role: "option",
+              tabindex: "-1",
+              class: `sql-opt sq-${item2.kind}${k === chosen ? " on" : ""}`,
+              "aria-selected": k === chosen ? "true" : "false",
+              title: item2.kind,
+              // Keep the caret in the editor while a suggestion is clicked.
+              onmousedown: (e) => e.preventDefault(),
+              onclick: () => accept(k)
+            },
+            item2.label
+          )
+        )
+      );
+      box.setAttribute("aria-activedescendant", "dd-sql-opt-0");
+    };
+    const choose = (k) => {
+      const n = list.items.length;
+      chosen = (k + n) % n;
+      moved = true;
+      [...strip.children].forEach((b, j) => {
+        b.classList.toggle("on", j === chosen);
+        b.setAttribute("aria-selected", j === chosen ? "true" : "false");
+      });
+      strip.children[chosen]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      box.setAttribute("aria-activedescendant", `dd-sql-opt-${chosen}`);
+    };
+    let timer = null;
+    box.addEventListener("input", (e) => {
+      errorAt = null;
+      draw();
+      if (e.inputType === "insertText" || e.inputType === "insertCompositionText") show2();
+      else close3();
+      clearTimeout(timer);
+      timer = setTimeout(() => wantColumns(box.value), 400);
+    });
+    box.addEventListener("scroll", () => {
+      paint.scrollTop = box.scrollTop;
+      paint.scrollLeft = box.scrollLeft;
+    });
+    box.addEventListener("blur", () => setTimeout(close3, 150));
+    box.addEventListener("keydown", (e) => {
+      const open2 = list.items.length > 0;
+      if (e.key === " " && e.ctrlKey) {
+        e.preventDefault();
+        show2(true);
+      } else if (open2 && e.key === "Tab" && !e.shiftKey) {
+        e.preventDefault();
+        accept();
+      } else if (open2 && e.key === "Enter" && moved && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        accept();
+      } else if (open2 && (e.key === "ArrowDown" || e.key === "ArrowUp") && !e.ctrlKey) {
+        e.preventDefault();
+        choose(chosen + (e.key === "ArrowDown" ? 1 : -1));
+      } else if (open2 && e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close3();
+      } else if (open2 && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End")) {
+        close3();
+      }
+    });
+    close3();
+    draw();
+    return {
+      el,
+      strip,
+      refresh: draw,
+      close: close3,
+      /** Marks where an error message points, if it says, and puts the caret there. */
+      showError(message, base2 = 0) {
+        const at = errorPosition(message);
+        if (!at) return false;
+        errorAt = base2 + offsetOf(box.value.slice(base2), at);
+        draw();
+        box.focus();
+        box.setSelectionRange(errorAt, errorAt);
+        return true;
+      },
+      clearError() {
+        errorAt = null;
+        draw();
+      }
+    };
+  }
+
   // src/data.js
   var data = {
     view: null,
@@ -17692,6 +18209,8 @@
     await loadFields();
   }
   var sqlText = "";
+  var sqlHistory = [];
+  var sqlFunctions = null;
   async function sqlQuery() {
     let t = await call("data_sql_tables");
     if (t.kind !== "sql_tables") {
@@ -17702,16 +18221,41 @@
       toast("Add a source first, then query it with SQL.");
       return;
     }
+    if (!sqlFunctions) {
+      const f = await call("data_sql_functions");
+      sqlFunctions = f.kind === "sql_functions" ? f.names : [];
+    }
     const box = h("textarea", { id: "dd-sql", rows: 6, spellcheck: "false", "aria-label": "SQL", placeholder: `select * from ${t.tables[0].name}` });
     box.value = sqlText;
+    let columns = /* @__PURE__ */ new Map();
+    const ctx = () => ({ tables: t.tables.map((x) => ({ name: x.name, kind: x.view ? "view" : "table" })), columns, functions: sqlFunctions });
+    const wantColumns = async (text) => {
+      const known = new Set(t.tables.map((x) => x.name.toLowerCase()));
+      for (const name of tablesIn(text, known)) {
+        if (columns.has(name)) continue;
+        const cache = columns;
+        cache.set(name, []);
+        const d = await call("data_sql_run", { sql: `describe ${name}`, timeout_secs: 10 });
+        if (d.kind === "sql_result") cache.set(name, d.rows.map((r) => r[0]).filter(Boolean));
+      }
+    };
+    const editor = sqlEditor(box, ctx, wantColumns);
+    const setText = (text) => {
+      box.value = text;
+      editor.close();
+      editor.refresh();
+      box.focus();
+    };
     const limit = h("input", { id: "dd-sql-timeout", type: "number", min: 5, max: 300, value: String(t.timeout_secs), "aria-label": "Time limit in seconds" });
-    const status = h("p", { id: "dd-sql-status", class: "muted", role: "status" }, "Ctrl+Enter runs the query.");
+    const status = h("p", { id: "dd-sql-status", class: "muted", role: "status" }, "Ctrl+Enter runs the query, or just the selected part.");
     const result = h("div", { id: "dd-sql-result", class: "summary-scroll sql-result" });
     const insert2 = (name) => {
       const at = box.selectionStart ?? box.value.length;
-      box.value = box.value.slice(0, at) + name + box.value.slice(box.selectionEnd ?? at);
+      box.setRangeText(name, at, box.selectionEnd ?? at, "end");
+      editor.close();
+      editor.refresh();
       box.focus();
-      box.selectionStart = box.selectionEnd = at + name.length;
+      wantColumns(box.value);
     };
     const names = h("div", { id: "dd-sql-tables", class: "sql-tables" });
     const undo2 = h("button", { id: "dd-sql-undo", class: "btn-subtle btn-xs", type: "button", title: "Undo the last change to a SQL table or view" }, "Undo last change");
@@ -17740,6 +18284,8 @@
     const refresh = async () => {
       const list = await call("data_sql_tables");
       if (list.kind === "sql_tables") showTables(list);
+      columns = /* @__PURE__ */ new Map();
+      editor.refresh();
     };
     const changed = async (r) => {
       status.className = "muted";
@@ -17808,20 +18354,62 @@
       );
     };
     logBtn.onclick = showLog;
+    const historyBtn = h("button", { id: "dd-sql-history", class: "btn-subtle btn-xs", type: "button", title: "Statements you ran while the app is open" }, "History");
+    const tidyBtn = h("button", { id: "dd-sql-format", class: "btn-subtle btn-xs", type: "button", title: "Put each clause on its own line and keywords in capitals" }, "Tidy up");
+    const showHistoryCount = () => {
+      historyBtn.textContent = sqlHistory.length ? `History (${sqlHistory.length})` : "History";
+    };
+    showHistoryCount();
+    historyBtn.onclick = () => {
+      status.className = "muted";
+      if (!sqlHistory.length) {
+        status.textContent = "Nothing run yet. Statements you run stay here until you close the app.";
+        fill(result);
+        return;
+      }
+      status.textContent = "Click a statement to put it back in the editor.";
+      fill(
+        result,
+        h(
+          "div",
+          { id: "dd-sql-history-list" },
+          sqlHistory.map((q) => h("button", { class: "btn-subtle btn-xs", type: "button", title: "Put this back in the editor", onclick: () => setText(q) }, q))
+        )
+      );
+    };
+    tidyBtn.onclick = () => {
+      const a = box.selectionStart;
+      const b = box.selectionEnd;
+      if (a !== b) {
+        box.setRangeText(formatSql(box.value.slice(a, b)), a, b, "select");
+        editor.refresh();
+        box.focus();
+      } else {
+        setText(formatSql(box.value));
+      }
+    };
     let running = false;
     const run2 = async () => {
       if (running) return;
       sqlText = box.value;
-      if (!sqlText.trim()) {
+      const a = box.selectionStart;
+      const b = box.selectionEnd;
+      const part = a !== b && box.value.slice(a, b).trim() ? box.value.slice(a, b) : null;
+      const sql = part ?? sqlText;
+      if (!sql.trim()) {
         status.textContent = "Type a query first.";
         return;
       }
       const secs = Math.min(300, Math.max(5, Math.round(Number(limit.value) || t.timeout_secs)));
       running = true;
+      editor.close();
+      editor.clearError();
       status.className = "muted";
-      status.textContent = "Running…";
-      const r = await call("data_sql_run", { sql: sqlText, timeout_secs: secs });
+      status.textContent = part ? "Running the selected part…" : "Running…";
+      const r = await call("data_sql_run", { sql, timeout_secs: secs });
       running = false;
+      sqlHistory = remember(sqlHistory, sql);
+      showHistoryCount();
       if (r.kind === "sql_changed") {
         await changed(r);
         return;
@@ -17829,12 +18417,13 @@
       if (r.kind !== "sql_result") {
         status.className = "sql-error";
         status.textContent = r.message || "The query could not run.";
+        editor.showError(r.message, part ? a : 0);
         fill(result);
         return;
       }
       const n = r.total.toLocaleString();
       const shown = r.rows.length < r.total ? `, first ${r.rows.length.toLocaleString()} shown` : "";
-      status.textContent = `${n} row${r.total === 1 ? "" : "s"}${shown} · ${r.millis.toLocaleString()} ms`;
+      status.textContent = `${n} row${r.total === 1 ? "" : "s"}${shown} · ${r.millis.toLocaleString()} ms${part ? " · selected part only" : ""}`;
       fill(
         result,
         h(
@@ -17866,8 +18455,9 @@
           "Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Save a query as a view that stays up to date with CREATE VIEW name AS SELECT ..., and remove it with DROP VIEW. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables, italic names are saved views."
         ),
         names,
-        box,
-        h("div", { class: "sql-bar" }, h("label", null, caption("Time limit (seconds)"), limit), status, undo2, logBtn),
+        editor.el,
+        editor.strip,
+        h("div", { class: "sql-bar" }, h("label", null, caption("Time limit (seconds)"), limit), status, tidyBtn, historyBtn, undo2, logBtn),
         result
       ),
       [["Run", () => run2()]]

@@ -1195,6 +1195,11 @@ fn data_panel_sql_reads_views_and_respects_the_trust_banner() {
     assert_eq!(tables["tables"][0]["name"], "branch_loans");
     assert_eq!(tables["tables"][0]["shown"], "Branch loans");
     assert_eq!(tables["timeout_secs"], 30);
+    let funcs = call(&mut s, &json!({"cmd":"data_sql_functions"}));
+    assert_eq!(kind(&funcs), "sql_functions", "{funcs}");
+    let names = funcs["names"].as_array().expect("names");
+    assert!(names.iter().any(|n| n == "sum"), "{funcs}");
+    assert!(!names.iter().any(|n| n == "read_csv"), "{funcs}");
 
     let out = call(
         &mut s,

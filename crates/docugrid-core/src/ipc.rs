@@ -434,6 +434,9 @@ pub enum Request {
     },
     /// The names Data views have in SQL (part 4b-6a).
     DataSqlTables,
+    /// The function names SQL may call, for the SQL editor's completion
+    /// list (part 4b-7).
+    DataSqlFunctions,
     /// Undo the last SQL change to a SQL table (part 4b-6b).
     DataSqlUndo,
     /// The SQL change log.
@@ -706,6 +709,10 @@ pub enum Response {
         can_undo: bool,
         /// Entries in the change log.
         log_entries: usize,
+    },
+    /// The function names SQL may call, sorted.
+    SqlFunctions {
+        names: Vec<String>,
     },
     /// A SQL change to a SQL table, or its undo: what happened, and the
     /// Data panel afterwards.

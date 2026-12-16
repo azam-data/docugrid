@@ -95,6 +95,27 @@ pub fn function_allowlist() -> impl Iterator<Item = &'static str> {
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
 }
 
+/// Function names for the SQL editor's completion list: the allowlist,
+/// the special forms and the table functions, sorted, without
+/// operators (part 4b-7). Every name here passes [`allowed_function`] or
+/// [`allowed_table_function`].
+#[must_use]
+pub fn completion_functions() -> Vec<String> {
+    let word = |n: &str| {
+        let mut c = n.chars();
+        c.next()
+            .is_some_and(|f| f.is_ascii_alphabetic() || f == '_')
+            && c.all(|x| x.is_ascii_alphanumeric() || x == '_')
+    };
+    let set: BTreeSet<String> = function_allowlist()
+        .chain(SPECIAL_FORMS)
+        .chain(TABLE_FUNCTIONS)
+        .filter(|n| word(n))
+        .map(str::to_owned)
+        .collect();
+    set.into_iter().collect()
+}
+
 /// Whether `name` is one of the table functions SQL may use in `FROM`.
 #[must_use]
 pub fn allowed_table_function(name: &str) -> bool {
@@ -534,6 +555,33 @@ fn table_function_refusal(f: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn syntax_errors_say_where_they_are() {
+        // The SQL editor marks the place from "Line: n, Column: m".
+        let e = check_read("select *\nfro sales", &views()).expect_err("bad syntax");
+        assert!(e.to_string().contains("Line: 2, Column:"), "{e}");
+    }
+
+    #[test]
+    fn completion_lists_only_callable_function_names() {
+        let names = completion_functions();
+        assert!(names.len() > 300, "{}", names.len());
+        for n in &names {
+            assert!(allowed_function(n) || allowed_table_function(n), "{n}");
+            assert!(
+                n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+                "{n}"
+            );
+        }
+        for want in ["sum", "coalesce", "range", "strftime"] {
+            assert!(names.iter().any(|n| n == want), "{want} missing");
+        }
+        for banned in ["read_csv", "read_parquet", "getenv", "current_setting"] {
+            assert!(!names.iter().any(|n| n == banned), "{banned} listed");
+        }
+        assert!(names.windows(2).all(|w| w[0] < w[1]));
+    }
 
     fn views() -> BTreeMap<String, ()> {
         ["sales", "loans"]

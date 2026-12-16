@@ -532,7 +532,34 @@ impl Drop for ContainerSid {
 }
 
 /// Creates the worker's AppContainer profile, or finds it if it exists.
+///
+/// Windows can answer `E_UNEXPECTED` when two workers set the profile up
+/// at the same moment (seen on CI with tests starting workers in
+/// parallel). So calls in this process take turns, and a failed call is
+/// tried again a few times, after a short wait, before the worker falls
+/// back to Low integrity: another process may be creating the profile.
 fn container_sid() -> std::io::Result<ContainerSid> {
+    static PROFILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = PROFILE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut last = None;
+    for attempt in 0..PROFILE_ATTEMPTS {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(50 * u64::from(attempt)));
+        }
+        match create_or_find_profile() {
+            Ok(sid) => return Ok(sid),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::other("no AppContainer profile")))
+}
+
+/// Tries to set the profile up this many times before giving up.
+const PROFILE_ATTEMPTS: u32 = 5;
+
+fn create_or_find_profile() -> std::io::Result<ContainerSid> {
     let name = wide(OsStr::new(APP_CONTAINER_NAME));
     let display = wide(OsStr::new("DocuGrid data worker"));
     let description = wide(OsStr::new(

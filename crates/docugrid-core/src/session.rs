@@ -763,6 +763,9 @@ impl<H: Host> Session<H> {
             }
             Request::DataSummary { pipeline, upto } => reply(self.data_summary(&pipeline, upto)?),
             Request::DataSqlTables => reply(self.data_sql_tables()),
+            Request::DataSqlFunctions => reply(Response::SqlFunctions {
+                names: docugrid_pipeline::sql::completion_functions(),
+            }),
             Request::DataSqlUndo => reply(self.data_sql_undo()?),
             Request::DataSqlLog => reply(self.data_sql_log()),
             Request::DataSqlClearLog => reply(self.data_sql_clear_log()?),
