@@ -191,4 +191,36 @@ fn section_columns_become_word_columns() {
         xml.find("Columns again").unwrap(),
     );
     assert!(a < c && c < d);
+    assert!(!xml.contains("w:sep"));
+}
+
+/// Page view part 1: the line between columns becomes Word's `w:sep`.
+#[test]
+fn column_line_becomes_word_separator() {
+    let v = serde_json::json!({"schema_version": 1, "title": "Cols", "comments": [], "sections": [{
+    "id": "s1", "master_page": "report-body", "columns": {"count": 2, "gap_mm": 10, "line": true},
+    "blocks": [
+        {"id": "a", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "In columns"}]}}
+    ]}]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&v).unwrap()).unwrap();
+    let theme = Theme::default();
+    let (store, charts) = (
+        docugrid_media::AssetStore::new(),
+        docugrid_charts::ChartSet::default(),
+    );
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+    })
+    .expect("exports");
+    let files = unzip(&out.bytes);
+    let xml = String::from_utf8(files["word/document.xml"].clone()).unwrap();
+    assert!(
+        xml.contains("<w:cols w:num=\"2\" w:space=\"567\" w:sep=\"1\"/>"),
+        "{xml}"
+    );
 }

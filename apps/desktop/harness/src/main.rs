@@ -205,6 +205,24 @@ fn serve(mut stream: TcpStream, ui: &Path, session: &Shared) -> std::io::Result<
             let bytes = std::fs::read(ui.join(name))?;
             respond(&mut stream, "200 OK", kind, &bytes)
         }
+        ("GET", font) if font.starts_with("/fonts/") => {
+            // The editor's local fonts; plain file names only.
+            let name = &font["/fonts/".len()..];
+            let plain = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+                && !name.contains("..");
+            let bytes = if plain && name.ends_with(".ttf") {
+                std::fs::read(ui.join("fonts").join(name)).ok()
+            } else {
+                None
+            };
+            match bytes {
+                Some(bytes) => respond(&mut stream, "200 OK", "font/ttf", &bytes),
+                None => respond(&mut stream, "404 Not Found", "text/plain", b"not found"),
+            }
+        }
         ("GET", "/app_info") => {
             let body = json!({ "name": "DocuGrid", "version": env!("CARGO_PKG_VERSION"), "build_phase": "Phase 4: Desktop UI" });
             respond(

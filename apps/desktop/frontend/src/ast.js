@@ -222,7 +222,8 @@ export function nodeToBlock(node) {
 
 // ---------- diff ----------
 
-const sameColumns = (a, b) => (a ?? null) === (b ?? null) || (!!a && !!b && a.count === b.count && a.gap_mm === b.gap_mm);
+const sameColumns = (a, b) =>
+  (a ?? null) === (b ?? null) || (!!a && !!b && a.count === b.count && a.gap_mm === b.gap_mm && !!a.line === !!b.line);
 
 /** What Rust holds: sections in order, each with its blocks' ids and JSON. */
 export function snapshot(pmDoc) {

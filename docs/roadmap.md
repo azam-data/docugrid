@@ -8,7 +8,7 @@ Last updated: 2026-12-16.
 
 ## Order
 
-1. **Phase 4b, the rest** (4b-5a to 4b-7c merged; 4b-7d in review)
+1. **Phase 4b, the rest** (4b-5a to 4b-7d merged)
    - **4b-5a:** block outline (blocks in order, collapsible, move up and
      down, drag, duplicate, delete) and the bigger colour picker (60 theme
      shades, standard colours, recent colours kept for the session, any
@@ -55,13 +55,13 @@ Last updated: 2026-12-16.
        values, Include All and Exclude All); the Advanced Editor renamed
        the Steps Editor; both editors on a new Editors tab of the Data
        ribbon; and the panel order Document, Calc, Charts, Data, Publish.
-     - **4b-7d (in review):** a relationships model like Power BI's: set a link
+     - **4b-7d:** a relationships model like Power BI's: set a link
        between two Data panel tables once (which columns match, one to many
        or one to one), and pivots and charts use it by themselves, without
        a join step each time. Today two tables are joined in Applied Steps
        (Combine > Merge) or in the SQL editor.
-2. **Page view** (new phase, 3 parts)
-   - **PV-1:** the editor shows real page sheets at each section's page size
+2. **Page view** (new phase, 3 parts; PV-1 in review)
+   - **PV-1 (in review):** the editor shows real page sheets at each section's page size
      and margins, with the running header and footer, in the same fonts as
      the PDF, and an optional dividing line between page columns. Typing
      stays in today's editor; typing straight onto laid-out

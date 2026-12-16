@@ -12771,6 +12771,7 @@
           if (node.attrs.columns) {
             a["data-columns"] = String(node.attrs.columns.count);
             a["data-col-gap"] = String(node.attrs.columns.gap_mm);
+            if (node.attrs.columns.line) a["data-col-line"] = "1";
           }
           return ["section", a, 0];
         },
@@ -13164,7 +13165,7 @@
     }
     return block;
   }
-  var sameColumns = (a, b) => (a ?? null) === (b ?? null) || !!a && !!b && a.count === b.count && a.gap_mm === b.gap_mm;
+  var sameColumns = (a, b) => (a ?? null) === (b ?? null) || !!a && !!b && a.count === b.count && a.gap_mm === b.gap_mm && !!a.line === !!b.line;
   function snapshot(pmDoc) {
     const sections = [];
     pmDoc.forEach((sec) => {
@@ -13612,6 +13613,225 @@
     );
   }
 
+  // src/pagelook.js
+  var NUMBER_SAMPLE = {
+    none: "1",
+    arabic: "1",
+    lower_roman: "i",
+    upper_roman: "I",
+    bangla: "১",
+    arabic_indic: "١"
+  };
+  function numberSample(numbering) {
+    return NUMBER_SAMPLE[numbering] || "1";
+  }
+  function runningPieces(parts, ctx) {
+    const out = [];
+    for (const p of parts || []) {
+      switch (p.type) {
+        case "text":
+          out.push({ kind: "text", text: p.text || "" });
+          break;
+        case "document_title":
+          out.push({ kind: "text", text: ctx.title || "" });
+          break;
+        case "section_title":
+          out.push({ kind: "text", text: ctx.sectionTitle || "" });
+          break;
+        case "page_number":
+          out.push({ kind: "field", text: numberSample(ctx.numbering), tip: "Page number: the PDF fills it in when it lays out the pages" });
+          break;
+        case "page_count":
+          out.push({ kind: "field", text: "N", tip: "Number of pages: the PDF fills it in when it lays out the pages" });
+          break;
+        default:
+          break;
+      }
+    }
+    return out;
+  }
+  function runningEmpty(r) {
+    return !r || ["start", "center", "end"].every((k) => !(r[k] && r[k].length));
+  }
+  var mm = (v) => `${Math.round(v * 100) / 100}mm`;
+  function sheetGeometry(look) {
+    const m = look.margins;
+    return {
+      width: mm(look.width_mm),
+      minHeight: mm(look.height_mm),
+      padding: `${mm(m.top)} ${mm(m.right)} ${mm(m.bottom)} ${mm(m.left)}`,
+      header: { left: mm(m.left), right: mm(m.right), height: mm(m.top * 0.7) },
+      footer: { left: mm(m.left), right: mm(m.right), height: mm(m.bottom * 0.7) },
+      watermarkTop: mm(look.height_mm / 2)
+    };
+  }
+  var CAP_HEIGHT_EM = 0.714;
+  function typeVars(t) {
+    if (!t) return {};
+    const pt = (v) => `${Math.round(v * 100) / 100}pt`;
+    return {
+      "--dg-body-size": pt(t.body_size_pt),
+      "--dg-h1-size": pt(t.heading_size_pt[0]),
+      "--dg-h2-size": pt(t.heading_size_pt[1]),
+      "--dg-h3-size": pt(t.heading_size_pt[2]),
+      "--dg-line-height": String(Math.round((CAP_HEIGHT_EM + t.leading_em) * 1e3) / 1e3),
+      "--dg-text-color": t.text_color,
+      "--dg-heading-color": t.heading_color,
+      "--dg-link-color": t.link_color,
+      "--dg-callout-fill": t.callout_fill
+    };
+  }
+  function sheetTag(look, label2, columns) {
+    const name = look && look.label || label2 || "Master Page";
+    const n = columns ? columns.count : look && look.columns > 1 ? look.columns : 1;
+    return n > 1 ? `${name} · ${n} columns` : name;
+  }
+
+  // src/sheets.js
+  var sheets = /* @__PURE__ */ new Set();
+  function lookFor(master) {
+    const looks = store.state && store.state.page_looks || {};
+    return looks[master] || null;
+  }
+  function masterLabel(master) {
+    const m = (store.state && store.state.master_pages || []).find(([k]) => k === master);
+    return m ? m[1] : master;
+  }
+  function slot(parts, ctx, cls) {
+    return h(
+      "span",
+      { class: `sheet-slot ${cls}` },
+      runningPieces(parts, ctx).map(
+        (p) => p.kind === "field" ? h("span", { class: "sheet-field", title: p.tip }, p.text) : h("span", null, `${p.text} `)
+      )
+    );
+  }
+  function running(el, r, ctx) {
+    if (runningEmpty(r)) {
+      el.classList.add("hidden");
+      fill(el);
+      return;
+    }
+    el.classList.remove("hidden");
+    fill(el, slot(r.start, ctx, "slot-start"), slot(r.center, ctx, "slot-center"), slot(r.end, ctx, "slot-end"));
+  }
+  var GENERATED = {
+    table_of_contents: ["contents_title", "Contents"],
+    list_of_tables: ["tables_title", "List of Tables"],
+    list_of_figures: ["figures_title", "List of Figures"]
+  };
+  function paint(s) {
+    const { node, dom, header, footer, tag, top, mark } = s;
+    const a = node.attrs;
+    dom.dataset.section = a.id || "";
+    dom.dataset.master = a.master_page;
+    if (a.columns) {
+      dom.dataset.columns = String(a.columns.count);
+      dom.dataset.colGap = String(a.columns.gap_mm);
+      if (a.columns.line) dom.dataset.colLine = "1";
+      else delete dom.dataset.colLine;
+    } else {
+      delete dom.dataset.columns;
+      delete dom.dataset.colGap;
+      delete dom.dataset.colLine;
+    }
+    const look = lookFor(a.master_page);
+    tag.textContent = sheetTag(look, masterLabel(a.master_page), a.columns);
+    if (!look) {
+      dom.classList.add("sheet-unknown");
+      for (const k of ["width", "minHeight", "padding"]) dom.style[k] = "";
+      running(header, null);
+      running(footer, null);
+      fill(top);
+      mark.classList.add("hidden");
+      return;
+    }
+    dom.classList.remove("sheet-unknown");
+    const g = sheetGeometry(look);
+    dom.style.width = g.width;
+    dom.style.minHeight = g.minHeight;
+    dom.style.padding = g.padding;
+    for (const [el, at] of [
+      [header, g.header],
+      [footer, g.footer]
+    ]) {
+      el.style.left = at.left;
+      el.style.right = at.right;
+      el.style.height = at.height;
+    }
+    if (!a.columns && look.columns > 1) dom.dataset.masterColumns = String(look.columns);
+    else delete dom.dataset.masterColumns;
+    const ctx = { title: store.state && store.state.title || "", sectionTitle: a.title, numbering: look.numbering };
+    running(header, look.header, ctx);
+    running(footer, look.footer, ctx);
+    const t = store.state && store.state.type_look;
+    fill(
+      top,
+      look.show_document_title ? h("div", { class: "sheet-doc-title" }, ctx.title) : null,
+      (look.generated || []).map((g2) => {
+        const [key, fallback] = GENERATED[g2] || [null, g2];
+        return h(
+          "div",
+          { class: "sheet-generated", title: "Made from the document when the PDF is laid out" },
+          h("div", { class: "sheet-generated-title" }, t && key && t[key] || fallback),
+          h("div", { class: "sheet-generated-note" }, "Filled in when the PDF is laid out")
+        );
+      })
+    );
+    top.classList.toggle("hidden", !look.show_document_title && !(look.generated || []).length);
+    const w = look.watermark;
+    if (w && w.text) {
+      mark.classList.remove("hidden");
+      mark.textContent = w.text;
+      mark.style.top = g.watermarkTop;
+      if (/^#[0-9A-Fa-f]{6}$/.test(w.color)) mark.style.color = w.color;
+      mark.style.opacity = String(Math.min(100, Math.max(0, w.opacity_percent)) / 100);
+    } else {
+      mark.classList.add("hidden");
+    }
+  }
+  function sectionView(node) {
+    const drawn = (cls) => h("div", { class: cls, contenteditable: "false", "aria-hidden": "true" });
+    const tag = drawn("sheet-tag");
+    const header = drawn("sheet-header");
+    const footer = drawn("sheet-footer");
+    const top = drawn("sheet-top");
+    const mark = drawn("sheet-watermark hidden");
+    const body = h("div", { class: "sheet-body" });
+    const dom = h("section", { class: "doc-section sheet" }, tag, mark, header, top, body, footer);
+    const s = { node, dom, header, footer, tag, top, mark };
+    sheets.add(s);
+    paint(s);
+    return {
+      dom,
+      contentDOM: body,
+      update(next) {
+        if (next.type !== node.type) return false;
+        s.node = next;
+        paint(s);
+        return true;
+      },
+      ignoreMutation(m) {
+        if (m.type === "selection") return false;
+        return !body.contains(m.target);
+      },
+      destroy() {
+        sheets.delete(s);
+      }
+    };
+  }
+  function repaintSheets() {
+    for (const s of sheets) paint(s);
+    applyTypeLook();
+  }
+  function applyTypeLook() {
+    const el = document.getElementById("editor");
+    if (!el) return;
+    const t = store.state && store.state.type_look;
+    for (const [k, v] of Object.entries(typeVars(t))) el.style.setProperty(k, v);
+    el.classList.toggle("numbered-headings", !!(t && t.number_headings));
+  }
+
   // src/editor.js
   var view = null;
   var synced = [];
@@ -13810,6 +14030,7 @@
     }
   }
   var nodeViews = {
+    section: (node) => sectionView(node),
     data_pill(node) {
       const el = h("span", { class: "data-pill", title: node.attrs.reference, "data-ref": node.attrs.reference });
       const p = { ref: node.attrs.reference, el };
@@ -14814,7 +15035,7 @@
     renderOutline();
   }
   var COL_GAP_DEFAULT = 6;
-  function setSectionColumns(count, gapMm) {
+  function setSectionColumns(count, gapMm, line = false) {
     const n = Number(count);
     if (n === 1) {
       updateSection({ columns: null });
@@ -14823,7 +15044,7 @@
     if (!(n >= 2 && n <= 4)) return;
     const gap = Math.round(Number(gapMm));
     const gap_mm = gap >= 4 && gap <= 20 ? gap : COL_GAP_DEFAULT;
-    updateSection({ columns: { count: n, gap_mm } });
+    updateSection({ columns: line ? { count: n, gap_mm, line: true } : { count: n, gap_mm } });
   }
   function openColumnsMenu(anchor) {
     const sec = currentSection();
@@ -14848,22 +15069,26 @@
         "aria-pressed": String((cur ? cur.count : 1) === n),
         onclick: () => {
           show(pop, false);
-          setSectionColumns(n, gap.value);
+          setSectionColumns(n, gap.value, line.checked);
           view.focus();
         }
       },
       h("span", { class: "columns-icon", "aria-hidden": "true" }, Array.from({ length: n }, () => h("i"))),
       n === 1 ? "One" : `${n} columns`
     );
-    gap.addEventListener("change", () => {
+    const line = h("input", { id: "columns-line", type: "checkbox", checked: !!(cur && cur.line) });
+    const keep = () => {
       const now = currentSection();
-      if (now && now.node.attrs.columns) setSectionColumns(now.node.attrs.columns.count, gap.value);
-    });
+      if (now && now.node.attrs.columns) setSectionColumns(now.node.attrs.columns.count, gap.value, line.checked);
+    };
+    gap.addEventListener("change", keep);
+    line.addEventListener("change", keep);
     fill(
       pop,
       h("div", { class: "picker-title" }, "Page columns for this section"),
       h("div", { class: "columns-row" }, [1, 2, 3, 4].map(pick)),
       h("label", { class: "columns-gap" }, "Gap ", gap, " mm (4 to 20)"),
+      h("label", { class: "check-row columns-line" }, line, "Line between columns"),
       h("div", { class: "columns-note" }, "Heading 1, tables and full-width charts span the columns. Change one with Span columns.")
     );
     placeNear(pop, (anchor || $("editor")).getBoundingClientRect());
@@ -14879,7 +15104,10 @@
     renderOutline();
     view.focus();
   }
-  on("state", () => renderOutline());
+  on("state", () => {
+    renderOutline();
+    repaintSheets();
+  });
   function initEditor() {
     const strip = [
       ["fmt-bold", "bold"],
@@ -15102,11 +15330,11 @@
     tip.names = [];
   }
   function syntaxLine(fn, index) {
-    const slot = argumentSlot(fn, index);
+    const slot2 = argumentSlot(fn, index);
     const parts = [h("span", { class: "fx-name" }, fn.name), "("];
     fn.args.forEach((arg, i2) => {
       if (i2) parts.push(", ");
-      parts.push(i2 === slot ? h("b", { class: "fx-arg-now" }, arg) : h("span", null, arg));
+      parts.push(i2 === slot2 ? h("b", { class: "fx-arg-now" }, arg) : h("span", null, arg));
     });
     parts.push(")");
     return h("div", { class: "fx-syntax", "aria-label": `${fn.name} syntax` }, parts);
@@ -16934,9 +17162,9 @@
     box.setAttribute("aria-autocomplete", "list");
     box.setAttribute("aria-controls", "dd-sql-complete");
     box.setAttribute("wrap", "off");
-    const paint = h("pre", { class: "sql-hl", "aria-hidden": "true" });
+    const paint2 = h("pre", { class: "sql-hl", "aria-hidden": "true" });
     const gutter = h("pre", { class: "sql-gutter", "aria-hidden": "true" });
-    const el = h("div", { class: "sql-editor" }, gutter, paint, box);
+    const el = h("div", { class: "sql-editor" }, gutter, paint2, box);
     const strip = h("div", { id: "dd-sql-complete", class: "sql-complete", role: "listbox", "aria-label": "Suggestions" });
     const hint = "Suggestions show here as you type. Tab picks one; Ctrl+Space asks for them.";
     let errorAt = null;
@@ -16954,7 +17182,7 @@
         const cls = [t.cls ? `sq-${t.cls}` : "", bad ? "sq-err" : ""].filter(Boolean).join(" ");
         return cls ? h("span", { class: cls }, t.text) : t.text;
       });
-      fill(paint, parts, box.value.endsWith("\n") || !box.value ? " " : null);
+      fill(paint2, parts, box.value.endsWith("\n") || !box.value ? " " : null);
       const lines = box.value.split("\n").length;
       const errLine = errorAt === null ? 0 : box.value.slice(0, errorAt).split("\n").length;
       const numbers = [];
@@ -16965,8 +17193,8 @@
       sync();
     };
     const sync = () => {
-      paint.scrollTop = box.scrollTop;
-      paint.scrollLeft = box.scrollLeft;
+      paint2.scrollTop = box.scrollTop;
+      paint2.scrollLeft = box.scrollLeft;
       gutter.scrollTop = box.scrollTop;
     };
     const close3 = () => {
@@ -18703,9 +18931,9 @@
         setText(formatSql(box.value));
       }
     };
-    let running = false;
+    let running2 = false;
     const run2 = async () => {
-      if (running) return;
+      if (running2) return;
       sqlText = box.value;
       const a = box.selectionStart;
       const b = box.selectionEnd;
@@ -18716,13 +18944,13 @@
         return;
       }
       const secs = Math.min(300, Math.max(5, Math.round(Number(limit.value) || t.timeout_secs)));
-      running = true;
+      running2 = true;
       editor.close();
       editor.clearError();
       status.className = "muted";
       status.textContent = part ? "Running the selected part…" : "Running…";
       const r = await call("data_sql_run", { sql, timeout_secs: secs });
-      running = false;
+      running2 = false;
       sqlHistory = remember(sqlHistory, sql);
       showHistoryCount();
       if (r.kind === "sql_changed") {

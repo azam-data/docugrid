@@ -11,7 +11,11 @@ use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
 use docugrid_pipeline::Value as PipelineValue;
 use docugrid_pipeline::{Cardinality, PivotLayout};
+use docugrid_typeset::theme::{
+    Generated, Margins, MasterPage, Numbering, Orientation, Running, Typography, Watermark,
+};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Largest request accepted, in bytes (a large clipboard paste fits).
 pub const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
@@ -839,7 +843,7 @@ impl Response {
 }
 
 /// Document chrome state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DocState {
     pub title: String,
     /// File name only; `None` until first saved.
@@ -861,8 +865,89 @@ pub struct DocState {
     pub broken: Vec<String>,
     /// Master Pages from the theme, as key and label.
     pub master_pages: Vec<(String, String)>,
+    /// How each Master Page's sheet looks in the editor (page view), by key.
+    pub page_looks: BTreeMap<String, PageLook>,
+    /// The theme's text sizes and colours, so the editor's sheets use the
+    /// PDF's type.
+    pub type_look: TypeLook,
     /// A protected file is waiting for its passphrase.
     pub locked_file: Option<String>,
+}
+
+/// One Master Page as the editor draws it: paper size after turning for
+/// landscape, margins, running header and footer, page number style,
+/// watermark, and what the PDF prints at the top of the section.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PageLook {
+    pub label: String,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub margins: Margins,
+    pub header: Running,
+    pub footer: Running,
+    pub numbering: Numbering,
+    /// Page columns set by the Master Page itself (1 or 2).
+    pub columns: u8,
+    pub watermark: Option<Watermark>,
+    pub show_document_title: bool,
+    pub generated: Vec<Generated>,
+}
+
+impl From<&MasterPage> for PageLook {
+    fn from(mp: &MasterPage) -> Self {
+        let (w, h) = mp.paper.size_mm();
+        let (width_mm, height_mm) = match mp.orientation {
+            Orientation::Portrait => (w, h),
+            Orientation::Landscape => (h, w),
+        };
+        Self {
+            label: mp.label.clone(),
+            width_mm,
+            height_mm,
+            margins: mp.margins,
+            header: mp.header.clone(),
+            footer: mp.footer.clone(),
+            numbering: mp.numbering,
+            columns: mp.columns,
+            watermark: mp.watermark.clone(),
+            show_document_title: mp.show_document_title,
+            generated: mp.generated.clone(),
+        }
+    }
+}
+
+/// The theme's type, for the editor's sheets.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TypeLook {
+    pub body_size_pt: f64,
+    pub heading_size_pt: [f64; 3],
+    pub text_color: String,
+    pub heading_color: String,
+    pub link_color: String,
+    pub callout_fill: String,
+    pub leading_em: f64,
+    pub number_headings: bool,
+    pub contents_title: String,
+    pub tables_title: String,
+    pub figures_title: String,
+}
+
+impl From<&Typography> for TypeLook {
+    fn from(t: &Typography) -> Self {
+        Self {
+            body_size_pt: t.body_size_pt,
+            heading_size_pt: t.heading_size_pt,
+            text_color: t.text_color.clone(),
+            heading_color: t.heading_color.clone(),
+            link_color: t.link_color.clone(),
+            callout_fill: t.callout_fill.clone(),
+            leading_em: t.leading_em,
+            number_headings: t.number_headings,
+            contents_title: t.contents_title.clone(),
+            tables_title: t.tables_title.clone(),
+            figures_title: t.figures_title.clone(),
+        }
+    }
 }
 
 /// A linked file or a saved SQL view, for the Trust Banner.

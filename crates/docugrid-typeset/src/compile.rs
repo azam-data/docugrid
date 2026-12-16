@@ -71,6 +71,36 @@ pub struct Compiled {
 /// The line the preview replaces with rules that hide layers.
 pub(crate) const PREVIEW_LAYERS_MARKER: &str = "// docugrid: preview layers\n";
 
+/// Colour of the line between page columns.
+pub const COLUMN_RULE_COLOR: &str = "#B8BEC6";
+
+/// Draws the line between page columns (page view part 1). Typst's
+/// `columns` has no rule of its own, so every run of columns is marked at
+/// its start and end (`<dg-col-start>`, `<dg-col-end>`, value = section),
+/// and the page background draws a line down each gap between the marks
+/// that fall on (or span) that page. `xs` are the gap centres from the page
+/// edge, `ytop` the top margin and `yfoot` the bottom of the text area.
+const COLUMN_RULES_FN: &str = concat!(
+    "#let dg-col-rules(sec, xs, ytop, yfoot) = context {\n",
+    "  let pg = here().page()\n",
+    "  let starts = query(<dg-col-start>).filter(m => m.value == sec)\n",
+    "  let ends = query(<dg-col-end>).filter(m => m.value == sec)\n",
+    "  for (s, e) in starts.zip(ends) {\n",
+    "    let a = s.location().position()\n",
+    "    let b = e.location().position()\n",
+    "    if a.page <= pg and pg <= b.page {\n",
+    "      let y0 = if a.page == pg { a.y } else { ytop }\n",
+    "      let y1 = if b.page == pg { b.y } else { yfoot }\n",
+    "      if y1 > y0 {\n",
+    "        for x in xs {\n",
+    "          place(top + left, dx: x, dy: y0, line(length: y1 - y0, angle: 90deg, stroke: 0.5pt + rgb(\"#B8BEC6\")))\n",
+    "        }\n",
+    "      }\n",
+    "    }\n",
+    "  }\n",
+    "}\n",
+);
+
 /// Everything the compiler reads.
 #[derive(Clone, Copy)]
 pub struct Input<'a> {
@@ -140,6 +170,29 @@ fn lang_code(lang: Lang) -> &'static str {
 fn num(v: f64) -> String {
     let v = if v.is_finite() { v } else { 0.0 };
     format!("{v:.2}")
+}
+
+/// Page width and height in millimetres, after turning for landscape.
+pub(crate) fn page_size_mm(mp: &MasterPage) -> (f64, f64) {
+    let (w, h) = mp.paper.size_mm();
+    match mp.orientation {
+        Orientation::Portrait => (w, h),
+        Orientation::Landscape => (h, w),
+    }
+}
+
+/// Distance from the page's left edge to the middle of each gap between
+/// `count` columns `gap_mm` apart, in millimetres.
+pub(crate) fn column_gap_centres_mm(mp: &MasterPage, count: u8, gap_mm: f64) -> Vec<f64> {
+    let n = f64::from(count.max(1));
+    let width = mp.text_width_mm();
+    let col = ((width - gap_mm * (n - 1.0)) / n).max(0.0);
+    (1..count)
+        .map(|i| {
+            let i = f64::from(i);
+            mp.margins.left + i * col + (i - 1.0) * gap_mm + gap_mm / 2.0
+        })
+        .collect()
 }
 
 /// Plain text of inlines (for alt text and unnumbered cross-references).
@@ -394,6 +447,13 @@ impl Ctx<'_> {
         let _ = writeln!(p, "#show link: set text(fill: {})", rgb(&typo.link_color));
         p.push_str("#set table(stroke: 0.5pt + rgb(\"#C9CED6\"), inset: 5pt)\n");
         p.push_str("#show table.cell.where(y: 0): set text(weight: \"bold\")\n");
+        if doc
+            .sections
+            .iter()
+            .any(|s| s.columns.is_some_and(|c| c.line && c.count > 1))
+        {
+            p.push_str(COLUMN_RULES_FN);
+        }
         p.push_str(PREVIEW_LAYERS_MARKER);
         p.push('\n');
         self.out = p;
@@ -478,14 +538,33 @@ impl Ctx<'_> {
                 self.running(&mp.footer, &mp, section)
             )
         };
-        let background = match &mp.watermark {
-            None => "none".to_string(),
-            Some(w) => format!(
+        let watermark = mp.watermark.as_ref().map(|w| {
+            format!(
                 "pdf.artifact(kind: \"watermark\", place(center + horizon, rotate(-35deg, text(size: 64pt, weight: \"bold\", fill: {}.transparentize({}%))[{}])))",
                 rgb(&w.color),
                 100u8.saturating_sub(w.opacity_percent.min(100)),
                 text(&w.text)
-            ),
+            )
+        });
+        let rules = section.columns.filter(|c| c.line && c.count > 1).map(|c| {
+            let (_, height) = page_size_mm(&mp);
+            let xs = column_gap_centres_mm(&mp, c.count, f64::from(c.gap_mm))
+                .iter()
+                .map(|x| format!("{}mm", num(*x)))
+                .collect::<Vec<_>>();
+            format!(
+                "pdf.artifact(kind: \"other\", dg-col-rules({}, ({},), {}mm, {}mm))",
+                lit(section.id.as_str()),
+                xs.join(", "),
+                num(m.top),
+                num(height - m.bottom)
+            )
+        });
+        let background = match (watermark, rules) {
+            (None, None) => "none".to_string(),
+            (Some(w), None) => w,
+            (None, Some(r)) => r,
+            (Some(w), Some(r)) => format!("[#{w}#{r}]"),
         };
         let _ = writeln!(
             out,
@@ -542,9 +621,20 @@ impl Ctx<'_> {
                         b.dir == Direction::Rtl
                             || (b.dir == Direction::Auto && b.lang == Some(Lang::Ar))
                     });
+                    // Marks for the line between the columns (see
+                    // COLUMN_RULES_FN): where this run starts and ends.
+                    let (mark_start, mark_end) = if cols.line {
+                        let id = lit(section.id.as_str());
+                        (
+                            format!("#metadata({id}) <dg-col-start>\n"),
+                            format!("#metadata({id}) <dg-col-end>\n"),
+                        )
+                    } else {
+                        (String::new(), String::new())
+                    };
                     let _ = writeln!(
                         out,
-                        "#block(width: 100%)[\n{}#columns({}, gutter: {}mm)[\n{inner}]\n]\n",
+                        "#block(width: 100%)[\n{}{mark_start}#columns({}, gutter: {}mm)[\n{inner}]\n{mark_end}]\n",
                         if rtl { "#set text(dir: rtl)\n" } else { "" },
                         cols.count,
                         cols.gap_mm

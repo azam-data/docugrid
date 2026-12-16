@@ -642,6 +642,7 @@ fn page_columns_are_checked_and_undo_restores_them() {
         let c = SectionColumns {
             count: bad.0,
             gap_mm: bad.1,
+            line: false,
         };
         assert!(
             h.apply(&mut doc, Transaction::single("cols", set(Some(c))))
@@ -653,6 +654,7 @@ fn page_columns_are_checked_and_undo_restores_them() {
     let good = SectionColumns {
         count: 3,
         gap_mm: 8,
+        line: false,
     };
     h.apply(&mut doc, Transaction::single("cols", set(Some(good))))
         .unwrap();
@@ -662,6 +664,16 @@ fn page_columns_are_checked_and_undo_restores_them() {
     assert!(text.contains(r#""columns":{"count":3,"gap_mm":8}"#));
     let back: Document = serde_json::from_str(&text).unwrap();
     assert_eq!(back, doc);
+    // The line between columns (page view part 1) is saved only when on.
+    let lined = SectionColumns { line: true, ..good };
+    h.apply(&mut doc, Transaction::single("cols", set(Some(lined))))
+        .unwrap();
+    let text = serde_json::to_string(&doc).unwrap();
+    assert!(text.contains(r#""columns":{"count":3,"gap_mm":8,"line":true}"#));
+    let back: Document = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, doc);
+    h.undo(&mut doc).unwrap();
+    assert_eq!(doc.sections[0].columns, Some(good));
     assert!(doc.sections[0].blocks[0].spans_columns());
     let mut flowing = doc.sections[0].blocks[0].clone();
     flowing.span = Some(false);

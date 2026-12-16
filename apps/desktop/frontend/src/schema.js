@@ -92,6 +92,7 @@ export const schema = new Schema({
           // The CSP allows no inline styles, so the look comes from app.css.
           a['data-columns'] = String(node.attrs.columns.count);
           a['data-col-gap'] = String(node.attrs.columns.gap_mm);
+          if (node.attrs.columns.line) a['data-col-line'] = '1';
         }
         return ['section', a, 0];
       },
