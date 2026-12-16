@@ -634,7 +634,9 @@ test('the SQL Editor and the Steps Editor pop out into pages of their own', asyn
     await expect(p.locator('#dd-steps-text')).toBeVisible();
     await page.locator('#data-source-list .table-nav-item', { hasText: 'Sales' }).click();
     await page.evaluate(() => globalThis.__dgRefresh());
-    await expect(page.locator('#applied-steps-list .step-card')).toHaveCount(1);
+    // The list starts with the source's own card, then the saved step.
+    await expect(page.locator('#applied-steps-list .step-card')).toHaveCount(2);
+    await expect(page.locator('#duckdb-row-header')).toContainText('1 row');
     expect(errors).toEqual([]);
     await p.close();
   });
@@ -661,6 +663,7 @@ test('the column picker shapes a file before it is added', async ({ page, app })
   await test.step('Cancel adds nothing', async () => {
     await app.pick('open', file);
     await page.click('[data-add-source="csv"]');
+    await expect(page.locator('#modal-data')).toBeVisible();
     await expect(page.locator('#dd-pick-list .pick-row')).toHaveCount(4);
     await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
     await expect(page.locator('.toast').last()).toContainText('The file was not added.');
@@ -669,7 +672,9 @@ test('the column picker shapes a file before it is added', async ({ page, app })
 
   await test.step('types, values, Include All and Exclude All', async () => {
     await app.pick('open', file);
+    await expect(page.locator('#modal-data')).toBeHidden();
     await page.click('[data-add-source="csv"]');
+    await expect(page.locator('#modal-data')).toBeVisible();
     await expect(page.locator('#modal-data-title')).toContainText('branches');
     await expect(row('Id').locator('.pick-type')).toHaveValue('whole');
     await expect(row('Amount').locator('.pick-type')).toHaveValue('number');
@@ -692,7 +697,7 @@ test('the column picker shapes a file before it is added', async ({ page, app })
     await row('Amount').locator('.pick-type').selectOption('whole');
     await addFile();
     await expect(page.locator('#modal-data')).toBeHidden();
-    await expect(page.locator('#applied-steps-list .step-card')).toHaveCount(3);
+    await expect(page.locator('#applied-steps-list .step-card')).toHaveCount(4);
     await expect(page.locator('#duckdb-grid-container thead')).toContainText('Code');
     await expect(page.locator('#duckdb-grid-container thead')).not.toContainText('Junk');
     await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
