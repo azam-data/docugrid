@@ -535,6 +535,10 @@ test('Steps Editor edits Applied Steps as text', async ({ page, app }) => {
   await test.step('step words are coloured and columns suggested', async () => {
     await text.pressSequentially('FILTER Am');
     await expect(page.locator('#dd-sql-complete .sql-opt').first()).toHaveText('Amount');
+    // The help was just clicked, so the editor lost focus a moment ago; that
+    // late close must not shut the suggestions opened after it came back.
+    await page.waitForTimeout(300);
+    await expect(page.locator('#dd-sql-complete .sql-opt').first()).toHaveText('Amount');
     await text.press('Tab');
     await expect(text).toHaveValue('FILTER Amount');
     await expect(page.locator('.sql-hl .sq-kw').first()).toHaveText('FILTER');

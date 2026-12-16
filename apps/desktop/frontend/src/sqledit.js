@@ -138,7 +138,17 @@ export function sqlEditor(box, ctx, wantColumns = () => {}) {
     timer = setTimeout(() => wantColumns(box.value), 400);
   });
   box.addEventListener('scroll', sync);
-  box.addEventListener('blur', () => setTimeout(close, 150));
+  // Close the suggestions a moment after the editor loses focus (so a click
+  // on one still lands), unless the editor has its focus back by then: a
+  // late close would shut suggestions opened after the user came back.
+  let blurTimer = null;
+  box.addEventListener('blur', () => {
+    clearTimeout(blurTimer);
+    blurTimer = setTimeout(() => {
+      if (document.activeElement !== box) close();
+    }, 150);
+  });
+  box.addEventListener('focus', () => clearTimeout(blurTimer));
   box.addEventListener('keydown', (e) => {
     const open = list.items.length > 0;
     if (e.key === ' ' && e.ctrlKey) {
