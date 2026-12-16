@@ -8,9 +8,9 @@
 use docugrid_ast::{Command, Document};
 use docugrid_calc::{CellLook, CellRange, FormatChange, NamedRange};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
-use docugrid_pipeline::PivotLayout;
 use docugrid_pipeline::Step as PipelineStep;
 use docugrid_pipeline::Value as PipelineValue;
+use docugrid_pipeline::{Cardinality, PivotLayout};
 use serde::{Deserialize, Serialize};
 
 /// Largest request accepted, in bytes (a large clipboard paste fits).
@@ -464,6 +464,28 @@ pub enum Request {
         #[serde(default)]
         steps: Vec<PipelineStep>,
     },
+    /// Link two tables (part 4b-7d): `many_column` of `many` matches
+    /// `one_column` of `one`, whose values should each appear once.
+    DataAddRelationship {
+        many: String,
+        many_column: String,
+        one: String,
+        one_column: String,
+        #[serde(default)]
+        kind: Cardinality,
+    },
+    /// Remove a link (refused while a table reads columns through it).
+    DataRemoveRelationship {
+        relationship: String,
+    },
+    /// How well two columns match, before they are linked: rows of `many`,
+    /// how many find a match, and how many values of `one` repeat.
+    DataCheckRelationship {
+        many: String,
+        many_column: String,
+        one: String,
+        one_column: String,
+    },
     /// How many rows a Join step matches: the join is step `step`.
     DataJoinSummary {
         pipeline: String,
@@ -780,6 +802,17 @@ pub enum Response {
         rows: u64,
         columns: Vec<ColumnSummary>,
     },
+    /// How well two columns match (part 4b-7d).
+    RelationshipCheck {
+        /// Rows of the "many" table.
+        many_rows: u64,
+        /// Of them, rows whose key is found in the "one" table.
+        matched_rows: u64,
+        /// Different keys in the "one" table.
+        one_keys: u64,
+        /// Keys that appear more than once in the "one" table.
+        repeated_keys: u64,
+    },
     /// A Join step's match count.
     JoinSummary {
         left_rows: u64,
@@ -949,6 +982,23 @@ pub struct DataView {
     pub sources: Vec<SourceView>,
     pub pipelines: Vec<PipelineView>,
     pub trust_pending: Vec<LinkedFileView>,
+    /// Links between tables (part 4b-7d).
+    pub relationships: Vec<RelationshipView>,
+}
+
+/// A link between two Data panel tables.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RelationshipView {
+    pub id: String,
+    /// The table whose key may repeat (its pipeline ID).
+    pub many: String,
+    pub many_column: String,
+    /// The table whose key should appear once.
+    pub one: String,
+    pub one_column: String,
+    pub kind: Cardinality,
+    /// Tables (by name) with a Related columns step on this link.
+    pub used_by: Vec<String>,
 }
 
 /// A data source.

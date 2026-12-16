@@ -499,6 +499,14 @@ const PANELS = {
           ],
         },
         {
+          name: 'Model',
+          pri: 3,
+          items: [
+            { label: 'Relationships', icon: '⇄', tip: 'Link two tables once, so pivots and charts read both', run: () => emit('relationships') },
+            { label: 'Related', icon: '⇢', tip: 'Bring in columns from a linked table', run: addStep('related') },
+          ],
+        },
+        {
           name: 'Pivot',
           pri: 2,
           items: [

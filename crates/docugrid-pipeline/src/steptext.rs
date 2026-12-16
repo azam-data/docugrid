@@ -76,7 +76,7 @@ impl std::fmt::Display for LineError {
 const STEP_WORDS: &[&str] = &[
     "FILTER", "SELECT", "DROP", "RENAME", "ADD", "COLUMN", "GROUP", "JOIN", "PIVOT", "DISTINCT",
     "SORT", "LIMIT", "APPEND", "UNPIVOT", "CHANGE", "TYPE", "FILL", "DOWN", "SPLIT", "REPLACE",
-    "TAKE", "USING", "ROWS", "INTO", "AT", "WITH", "SOURCE", "VIEW", "VALUES",
+    "TAKE", "USING", "ROWS", "INTO", "AT", "WITH", "SOURCE", "VIEW", "VALUES", "RELATED",
 ];
 
 /// SQL words with a meaning in this form; column names that match one are
@@ -718,6 +718,24 @@ impl Writer<'_> {
     fn simple(&self, s: &Step) -> W {
         Ok(match s {
             Step::Filter { condition } => format!("FILTER {}", self.condition(condition)?),
+            Step::Related {
+                relationship,
+                reverse,
+                columns,
+            } => format!(
+                "RELATED {}{} TAKE {}",
+                relationship.as_str(),
+                if *reverse { " REVERSE" } else { "" },
+                columns
+                    .iter()
+                    .map(|c| if c.column == c.alias {
+                        name(&c.column)
+                    } else {
+                        format!("{} AS {}", name(&c.column), name(&c.alias))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             Step::Select { columns } => format!("SELECT {}", names(columns)),
             Step::Drop { columns } => format!("DROP {}", names(columns)),
             Step::Rename { renames } => format!(
@@ -793,7 +811,7 @@ struct Piece {
 /// Words that start a step, used to spot a missing `;`.
 const STEP_STARTS: &[&str] = &[
     "FILTER", "SELECT", "DROP", "RENAME", "ADD", "GROUP", "JOIN", "PIVOT", "DISTINCT", "SORT",
-    "LIMIT", "APPEND", "UNPIVOT", "CHANGE", "FILL", "SPLIT", "REPLACE",
+    "LIMIT", "APPEND", "UNPIVOT", "CHANGE", "FILL", "SPLIT", "REPLACE", "RELATED",
 ];
 
 /// Splits the text into steps at each `;` outside quotes. A `--` at the
@@ -1376,6 +1394,35 @@ impl<'a> Reader<'a> {
                 _ => Err("LIMIT needs a whole number of rows, 1 or more".into()),
             };
         }
+        if self.word("RELATED") {
+            let link = self.column()?;
+            let relationship = Id::new(link.as_str()).map_err(|_| {
+                format!(
+                    "after RELATED, give the link's name, such as link1; found {:?}",
+                    link.as_str()
+                )
+            })?;
+            let reverse = self.word("REVERSE");
+            self.expect_word("TAKE")?;
+            let mut columns = Vec::new();
+            loop {
+                let column = self.column()?;
+                let alias = if self.word("AS") {
+                    self.column()?
+                } else {
+                    column.clone()
+                };
+                columns.push(JoinColumn { column, alias });
+                if !self.token(&Token::Comma) {
+                    break;
+                }
+            }
+            return Ok(Step::Related {
+                relationship,
+                reverse,
+                columns,
+            });
+        }
         if self.word("APPEND") {
             return Ok(Step::Append {
                 right: self.input()?,
@@ -1952,9 +1999,11 @@ FILL DOWN Region;
 SPLIT Code AT '-' INTO Part1, Part2;
 REPLACE NULL WITH 0 IN Jan, Feb;
 REPLACE 'it''s' WITH 1.5 IN Code;
+RELATED link1 TAKE Region, Manager AS Boss;
+RELATED link2 REVERSE TAKE \"Related\";
 ";
         let got = round_trip(text);
-        assert_eq!(got.steps.len(), 31);
+        assert_eq!(got.steps.len(), 33);
         assert_eq!(got.off, vec![13]);
         assert!(matches!(
             got.steps[13],

@@ -331,6 +331,40 @@ impl Compiler<'_> {
                     keys.join(" AND ")
                 )
             }
+            Step::Related {
+                relationship,
+                reverse,
+                columns,
+            } => {
+                let r = self
+                    .queries
+                    .relationship(relationship)
+                    .ok_or_else(|| PipelineError::UnknownReference(relationship.to_string()))?;
+                let (here, there, key) = if *reverse {
+                    (&r.one_column, &r.many, &r.many_column)
+                } else {
+                    (&r.many_column, &r.one, &r.one_column)
+                };
+                let there = self.input(&Input::Pipeline(there.clone()), depth)?;
+                // One row per key on the other side, so rows never repeat
+                // even if a key the link expects once appears twice.
+                let mut inner = format!("SELECT {} AS k", key.quoted());
+                let mut sel = String::from("l.*");
+                for (i, c) in columns.iter().enumerate() {
+                    let _ = write!(inner, ", any_value({}) AS c{i}", c.column.quoted());
+                    let _ = write!(sel, ", r.c{i} AS {}", c.alias.quoted());
+                }
+                let _ = write!(
+                    inner,
+                    " FROM {there} WHERE {} IS NOT NULL GROUP BY {}",
+                    key.quoted(),
+                    key.quoted()
+                );
+                format!(
+                    "SELECT {sel} FROM {prev} AS l LEFT JOIN ({inner}) AS r ON l.{} = r.k",
+                    here.quoted()
+                )
+            }
             Step::Pivot {
                 rows,
                 pivot_column,

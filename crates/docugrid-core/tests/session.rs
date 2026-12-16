@@ -1580,3 +1580,108 @@ fn saved_sql_views_run_live_and_other_files_ask_first() {
     assert_eq!(ok["trust_pending"], json!([]), "{ok}");
     assert_eq!(sql(&mut u, "select * from busy")["rows"], json!([["3"]]));
 }
+
+/// Part 4b-7d: link two tables once, then read the other table's columns
+/// without a Merge step; links go with their tables.
+#[test]
+fn relationships_link_tables_and_feed_views() {
+    let mut s = session();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_paste","name":"Sales","text":"Cust\tAmount\nc1\t10\nc2\t20\nc1\t5\nc9\t1\n"}),
+    );
+    let sales = r["pipelines"][0]["id"].as_str().unwrap().to_owned();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_paste","name":"Customers","text":"Id\tRegion\nc1\tNorth\nc2\tSouth\nc2\tSouth\n"}),
+    );
+    let custs_source = r["sources"][1]["id"].as_str().unwrap().to_owned();
+    let custs = r["pipelines"][1]["id"].as_str().unwrap().to_owned();
+    assert_eq!(r["relationships"], json!([]), "{r}");
+
+    // The check before linking: 3 of 4 sales match, and one key repeats.
+    let c = call(
+        &mut s,
+        &json!({"cmd":"data_check_relationship","many":sales,"many_column":"Cust","one":custs,"one_column":"Id"}),
+    );
+    assert_eq!(kind(&c), "relationship_check", "{c}");
+    assert_eq!(c["many_rows"], 4, "{c}");
+    assert_eq!(c["matched_rows"], 3, "{c}");
+    assert_eq!(c["one_keys"], 2, "{c}");
+    assert_eq!(c["repeated_keys"], 1, "{c}");
+
+    // Link them; the same columns cannot be linked twice, either way round.
+    let link = json!({"cmd":"data_add_relationship","many":sales,"many_column":"Cust","one":custs,"one_column":"Id"});
+    let r = call(&mut s, &link);
+    assert_eq!(kind(&r), "data", "{r}");
+    assert_eq!(r["relationships"][0]["id"], "link1", "{r}");
+    assert_eq!(r["relationships"][0]["kind"], "one_to_many", "{r}");
+    let again = call(&mut s, &link);
+    assert_eq!(kind(&again), "error", "{again}");
+    let back = call(
+        &mut s,
+        &json!({"cmd":"data_add_relationship","many":custs,"many_column":"id","one":sales,"one_column":"cust"}),
+    );
+    assert_eq!(kind(&back), "error", "{back}");
+    let selfish = call(
+        &mut s,
+        &json!({"cmd":"data_add_relationship","many":sales,"many_column":"Cust","one":sales,"one_column":"Amount"}),
+    );
+    assert_eq!(kind(&selfish), "error", "{selfish}");
+
+    // A view on Sales reads Region through the link: no row repeats.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_add_view","input":sales,"name":"By region","steps":[
+            {"op":"related","relationship":"link1","columns":[{"column":"Region","as":"Region"}]},
+            {"op":"group","by":["Region"],"aggregates":[{"name":"Total","function":"sum","column":"Amount"}]},
+            {"op":"sort","by":[{"column":"Region"}]}
+        ]}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+    let view = r["pipelines"][2]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        r["relationships"][0]["used_by"],
+        json!(["By region"]),
+        "{r}"
+    );
+    let p = call(
+        &mut s,
+        &json!({"cmd":"data_preview","pipeline":view,"offset":0,"limit":10}),
+    );
+    assert_eq!(p["columns"], json!(["Region", "Total"]), "{p}");
+    assert_eq!(p["rows"][0], json!(["North", "15"]), "{p}");
+    assert_eq!(p["rows"][1], json!(["South", "20"]), "{p}");
+
+    // The Steps Editor shows the step as text.
+    let t = call(&mut s, &json!({"cmd":"data_steps_text","pipeline":view}));
+    assert!(
+        t["text"]
+            .as_str()
+            .unwrap()
+            .contains("RELATED link1 TAKE Region"),
+        "{t}"
+    );
+
+    // While the view reads through it, the link and its table stay.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_remove_relationship","relationship":"link1"}),
+    );
+    assert_eq!(kind(&r), "error", "{r}");
+    assert!(r["message"].as_str().unwrap().contains("By region"), "{r}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_remove_source","source":custs_source}),
+    );
+    assert_eq!(kind(&r), "error", "{r}");
+
+    // Without the view, removing Customers takes the link with it.
+    call(&mut s, &json!({"cmd":"data_remove_source","source":view}));
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_remove_source","source":custs_source}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+    assert_eq!(r["relationships"], json!([]), "{r}");
+}

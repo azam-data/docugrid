@@ -45,8 +45,8 @@ use crate::data::ResolvedData;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
     ColumnSummary, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
-    MAX_REQUEST_BYTES, PdfLayer, PipelineView, Preset, Request, Response, RowsView,
-    SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView, SourceView, TableView,
+    MAX_REQUEST_BYTES, PdfLayer, PipelineView, Preset, RelationshipView, Request, Response,
+    RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView, SourceView, TableView,
 };
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 
@@ -264,7 +264,62 @@ fn empty_queries() -> DataQueries {
         pipelines: Vec::new(),
         change_log: Vec::new(),
         view_mark: None,
+        relationships: Vec::new(),
     }
+}
+
+/// A Data panel table's name as shown: a view's own name, or its source's.
+pub(crate) fn table_label(q: &DataQueries, id: &Id) -> String {
+    let Some(p) = q.pipeline(id) else {
+        return id.to_string();
+    };
+    if let Some(n) = &p.name {
+        return n.clone();
+    }
+    match &p.input {
+        PipelineInput::Source(s) => q
+            .source(s)
+            .map_or_else(|| id.to_string(), |s| s.display_name.clone()),
+        PipelineInput::Pipeline(_) => id.to_string(),
+    }
+}
+
+/// The tables (by name) with a Related columns step on link `id`.
+pub(crate) fn views_using_link(q: &DataQueries, id: &Id) -> Vec<String> {
+    q.pipelines
+        .iter()
+        .filter(|p| {
+            p.steps.iter().any(|s| {
+                matches!(s, docugrid_pipeline::Step::Related { relationship, .. } if relationship == id)
+            })
+        })
+        .map(|p| table_label(q, &p.id))
+        .collect()
+}
+
+/// Drops the links of tables that are gone. A link that a remaining table
+/// still reads through is not dropped silently: the change is refused.
+fn drop_dangling_links(old: &DataQueries, q: &mut DataQueries) -> Result<()> {
+    let gone: Vec<docugrid_pipeline::Relationship> = q
+        .relationships
+        .iter()
+        .filter(|r| q.pipeline(&r.many).is_none() || q.pipeline(&r.one).is_none())
+        .cloned()
+        .collect();
+    for r in &gone {
+        let users = views_using_link(q, &r.id);
+        if let Some(user) = users.first() {
+            return Err(format!(
+                "{user} reads columns through the link between {} and {}. Remove that view or its Related columns step first.",
+                table_label(old, &r.many),
+                table_label(old, &r.one)
+            ));
+        }
+    }
+    q.relationships.retain(|r| {
+        q.pipelines.iter().any(|p| p.id == r.many) && q.pipelines.iter().any(|p| p.id == r.one)
+    });
+    Ok(())
 }
 
 /// A protected file waiting for its passphrase.
@@ -782,6 +837,22 @@ impl<H: Host> Session<H> {
                 upto,
                 steps,
             } => reply(self.data_distinct(&pipeline, &column, upto, steps)?),
+            Request::DataAddRelationship {
+                many,
+                many_column,
+                one,
+                one_column,
+                kind,
+            } => reply(self.data_add_relationship(&many, &many_column, &one, &one_column, kind)?),
+            Request::DataRemoveRelationship { relationship } => {
+                reply(self.data_remove_relationship(&relationship)?)
+            }
+            Request::DataCheckRelationship {
+                many,
+                many_column,
+                one,
+                one_column,
+            } => reply(self.data_check_relationship(&many, &many_column, &one, &one_column)?),
             Request::DataJoinSummary { pipeline, step } => {
                 reply(self.data_join_summary(&pipeline, step)?)
             }
@@ -1591,6 +1662,19 @@ impl<H: Host> Session<H> {
                 })
                 .collect(),
             trust_pending: linked_views(&self.doc.trust.pending()),
+            relationships: q
+                .relationships
+                .iter()
+                .map(|r| RelationshipView {
+                    id: r.id.to_string(),
+                    many: r.many.to_string(),
+                    many_column: r.many_column.as_str().to_owned(),
+                    one: r.one.to_string(),
+                    one_column: r.one_column.as_str().to_owned(),
+                    kind: r.kind,
+                    used_by: views_using_link(q, &r.id),
+                })
+                .collect(),
         }
     }
 
@@ -1622,7 +1706,8 @@ impl<H: Host> Session<H> {
         Ok(Response::Data(self.data_view()))
     }
 
-    fn set_queries(&mut self, q: DataQueries) -> Result<()> {
+    fn set_queries(&mut self, mut q: DataQueries) -> Result<()> {
+        drop_dangling_links(&self.doc.queries, &mut q)?;
         q.validate(&PipelineLimits::default())
             .map_err(|e| e.to_string())?;
         let sources_changed = q.sources != self.doc.queries.sources;

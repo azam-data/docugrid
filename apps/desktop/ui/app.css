@@ -926,6 +926,16 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .pb-totals { display: flex; align-items: center; gap: 8px; }
 .pb-totals select { width: auto; }
 .data-toolbar { flex-wrap: wrap; row-gap: 4px; }
+.pb-group { font-size: 11px; font-weight: 600; color: var(--text-secondary); padding: 6px 0 2px; border-bottom: 1px solid var(--border); }
+
+/* Relationships (part 4b-7d). */
+.rel-dialog { display: flex; flex-direction: column; gap: 8px; }
+.rel-dialog p { margin: 0; }
+.rel-list { display: flex; flex-direction: column; gap: 2px; max-height: 26vh; overflow: auto; }
+.rel-row { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.rel-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rel-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
+.rel-form label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 
 /* Pivot builder: one letter and one colour per area (part 4a). */
 .pb-field-actions { gap: 3px; }

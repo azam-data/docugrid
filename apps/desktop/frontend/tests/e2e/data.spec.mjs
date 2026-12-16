@@ -703,3 +703,89 @@ test('the column picker shapes a file before it is added', async ({ page, app })
     await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
   });
 });
+
+// Phase 4b-7d: relationships, like Power BI's model view. Two tables are
+// linked once; pivots and the Related columns step then read the other
+// table's columns with no Merge step.
+test('relationships link two tables once, for pivots and the Related step', async ({ page, app }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await app.workspace('data');
+  await pasteData(page, 'Customers', 'Id,Region\nc1,North\nc2,South\n');
+  await pasteData(page, 'Sales', 'Cust,Amount\nc1,10\nc2,20\nc1,5\nc9,1\n');
+  const footer = (text) => page.locator('#modal-data-card .modal-footer button', { hasText: text });
+  const field = (label) => page.locator(`#pb-fields button[aria-label="${label}"]`);
+  const openLinks = async () => {
+    await page.click('#rtab-data-combine');
+    await page.click('#rpane-data-combine .rb[data-label="Relationships"]');
+    await expect(page.locator('#modal-data')).toBeVisible();
+    await expect(page.locator('#modal-data-title')).toHaveText('Relationships');
+  };
+
+  await test.step('link Sales to Customers after checking the match', async () => {
+    await openLinks();
+    await expect(page.locator('#dd-rel-list')).toContainText('No links yet');
+    await page.selectOption('#dd-rel-many', { label: 'Sales' });
+    await page.selectOption('#dd-rel-one', { label: 'Customers' });
+    await expect(page.locator('#dd-rel-one-col option[value="Id"]')).toHaveCount(1);
+    await expect(page.locator('#dd-rel-many-col option[value="Cust"]')).toHaveCount(1);
+    await page.selectOption('#dd-rel-many-col', 'Cust');
+    await page.selectOption('#dd-rel-one-col', 'Id');
+    await page.click('#dd-rel-check');
+    await expect(page.locator('#dd-rel-status')).toHaveText(
+      '3 of 4 rows of Sales find a match in Customers. Each value of Id appears once in Customers.',
+    );
+    await footer('Add link').click();
+    await expect(page.locator('#dd-rel-list .rel-row')).toHaveCount(1);
+    await expect(page.locator('#dd-rel-list')).toContainText('Sales.Cust → Customers.Id');
+    await expect(page.locator('#dd-rel-list')).toContainText('One to many');
+    // The dialog fits a 720p screen.
+    const box = await page.locator('#modal-data-card').boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual(720);
+    await footer('Cancel').click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+  });
+  const state = await app.ipc({ cmd: 'data_state' });
+  expect(state.relationships).toHaveLength(1);
+  expect(state.relationships[0].many_column).toBe('Cust');
+
+  await test.step('a pivot on Sales lists the Customers fields, with no Merge step', async () => {
+    await page.locator('#data-source-list .table-nav-item', { hasText: 'Sales' }).click();
+    await page.click('#btn-pivot-builder');
+    await expect(page.locator('#modal-data')).toBeVisible();
+    await expect(page.locator('#pb-fields .pb-group')).toHaveText('From Customers (linked)');
+    await field('Add Region to Rows').click();
+    await field('Add Amount to Values').click();
+    await page.fill('#pb-name', 'Sales by region');
+    await footer('Create pivot table').click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+    const grid = page.locator('#duckdb-grid-container');
+    await expect(grid.locator('tbody tr', { hasText: 'North' })).toContainText('15');
+    await expect(grid.locator('tbody tr', { hasText: 'South' })).toContainText('20');
+    await expect(page.locator('#applied-steps-list')).toContainText('Related columns');
+    await expect(page.locator('#applied-steps-list')).not.toContainText('Merge');
+    // Edit pivot opens it again with the linked field in Rows.
+    await page.click('#btn-edit-pivot');
+    await expect(page.locator('#pb-rows')).toContainText('Region');
+    await footer('Cancel').click();
+  });
+
+  await test.step('the Related columns step brings a linked column into a table', async () => {
+    await page.locator('#data-source-list .table-nav-item', { hasText: 'Sales' }).filter({ hasNotText: 'by region' }).click();
+    await expect(page.locator('#duckdb-grid-container')).toContainText('c9');
+    await page.selectOption('#step-add', 'related');
+    await expect(page.locator('#sf-rel-cols option')).toHaveText(['Region']);
+    await page.click('#step-form-add');
+    await expect(page.locator('#applied-steps-list')).toContainText('Related columns');
+    await expect(page.locator('#applied-steps-list')).toContainText('Region from Customers');
+    await expect(page.locator('#duckdb-grid-container')).toContainText('South');
+  });
+
+  await test.step('a link in use stays until the steps that read it go', async () => {
+    await openLinks();
+    await expect(page.locator('#dd-rel-list')).toContainText('Sales by region');
+    await page.locator('#dd-rel-list button[aria-label^="Remove the link"]').click();
+    await expect(page.locator('.toast').last()).toContainText('reads columns through the link between Sales and Customers');
+    await expect(page.locator('#dd-rel-list .rel-row')).toHaveCount(1);
+    await footer('Cancel').click();
+  });
+});

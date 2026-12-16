@@ -23,11 +23,12 @@ pub mod steptext;
 mod trust;
 
 pub use ast::{
-    Aggregate, AggregateColumn, BinaryOp, CaseBranch, ChangeEntry, CompareOp, Condition,
-    DATA_QUERIES_VERSION, DataQueries, DateValue, Expr, Function, GroupTotals, Input, JoinColumn,
-    JoinKey, JoinKind, Limits, MAX_CHANGE_LOG, MAX_LIMIT_ROWS, MAX_LOGGED_SQL_CHARS,
-    MAX_PIPELINE_NAME_CHARS, Pipeline, PivotFilter, PivotLayout, PivotMeasure, PivotSummary,
-    PivotValue, Rename, SortKey, Step, TextOp, Value, ValueType, WindowFunction, is_iso_date,
+    Aggregate, AggregateColumn, BinaryOp, Cardinality, CaseBranch, ChangeEntry, CompareOp,
+    Condition, DATA_QUERIES_VERSION, DataQueries, DateValue, Expr, Function, GroupTotals, Input,
+    JoinColumn, JoinKey, JoinKind, Limits, MAX_CHANGE_LOG, MAX_LIMIT_ROWS, MAX_LOGGED_SQL_CHARS,
+    MAX_PIPELINE_NAME_CHARS, MAX_RELATIONSHIPS, Pipeline, PivotFilter, PivotLayout, PivotMeasure,
+    PivotSummary, PivotValue, Relationship, Rename, SortKey, Step, TextOp, Value, ValueType,
+    WindowFunction, is_iso_date,
 };
 pub use compile::{CompiledQuery, compile, register_view_sql};
 pub use error::PipelineError;

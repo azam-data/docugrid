@@ -6,6 +6,7 @@ import { promptText } from './editor.js';
 import { detectedType, sampleValues, pickedSteps } from './pickcols.js';
 import { sqlEditor } from './sqledit.js';
 import { formatSql, remember, tablesIn } from './sqltext.js';
+import { checkText, relatedNames, relatedSteps, suggestPair, usableLinks } from './relations.js';
 
 const data = {
   view: null, // DataView
@@ -204,6 +205,11 @@ function stepText(s) {
     }
     case 'join':
       return ['Merge', `${JOIN_KINDS[s.how] || s.how} · ${inputName(s.right)} on ${s.on.map((k) => (k.left === k.right ? k.left : `${k.left} = ${k.right}`)).join(', ')}`];
+    case 'related': {
+      const r = data.view && (data.view.relationships || []).find((x) => x.id === s.relationship);
+      const from = r ? ` from ${inputName({ pipeline: s.reverse ? r.many : r.one })}` : ' (the link is gone)';
+      return ['Related columns', `${s.columns.map((c) => c.as).join(', ')}${from}`];
+    }
     case 'append':
       return ['Append', inputName(s.right)];
     case 'pivot':
@@ -652,6 +658,44 @@ const STEP_FORMS = {
       return { op: 'join', right: { pipeline: $('sf-right').value }, how: $('sf-how').value, on, columns };
     },
   },
+  related: {
+    label: 'Columns from a linked table',
+    fields: (s) => {
+      const here = data.rows ? data.rows.columns : [];
+      const links = usableLinks(data.view, data.pipeline, here);
+      const chosen = s ? links.find((l) => l.link === s.relationship && Boolean(l.reverse) === Boolean(s.reverse)) : links[0];
+      const linkSel = h(
+        'select',
+        { id: 'sf-link', 'aria-label': 'Linked table' },
+        links.map((l, i) => option(String(i), `${inputName({ pipeline: l.other })} (${l.here} = ${l.otherColumn})`, l === chosen)),
+      );
+      const cols = h('div', { id: 'sf-rel' });
+      const load = async () => {
+        const l = links[Number(linkSel.value)];
+        data.joinColumns = l ? (await columnsOf(l.other)).filter((c) => c.toLowerCase() !== l.otherColumn.toLowerCase()) : [];
+        const picked = s && l === chosen ? s.columns.map((c) => c.column) : [];
+        fill(cols, caption('Columns to bring in (leave none ticked for all)'), columnSelect('sf-rel-cols', true, picked, data.joinColumns, 'Columns to bring in'));
+      };
+      linkSel.addEventListener('change', load);
+      load();
+      return [caption('Linked table (Combine > Relationships)'), linkSel, cols];
+    },
+    build: (s) => {
+      const here = data.rows ? data.rows.columns : [];
+      const l = usableLinks(data.view, data.pipeline, here)[Number($('sf-link').value)];
+      let picked = $('sf-rel-cols') ? chosenCols('sf-rel-cols') : [];
+      if (!picked.length) picked = data.joinColumns || [];
+      // Names this step already gave stay as they were.
+      const old = s && s.relationship === l.link ? new Map(s.columns.map((c) => [c.column, c.as])) : new Map();
+      const taken = new Set(here.filter((c) => ![...old.values()].includes(c)).map((c) => c.toLowerCase()));
+      const fresh = relatedNames(inputName({ pipeline: l.other }), picked.filter((c) => !old.has(c)), taken);
+      let k = 0;
+      const columns = picked.map((c) => ({ column: c, as: old.has(c) ? old.get(c) : fresh[k++] }));
+      const step = { op: 'related', relationship: l.link, columns };
+      if (l.reverse) step.reverse = true;
+      return step;
+    },
+  },
   append: {
     label: 'Append another source',
     fields: (s) => [caption('Rows from (columns match by name)'), pipelineSelect('sf-right', s ? s.right.pipeline || s.right.source : '')],
@@ -732,6 +776,10 @@ async function openStepForm(kind, index) {
   if (!form || !p) return;
   if ((kind === 'join' || kind === 'append') && !otherPipelines().length) {
     toast('Add another source first, then merge or append it here.');
+    return;
+  }
+  if (kind === 'related' && !usableLinks(data.view, p.id, data.rows ? data.rows.columns : []).length) {
+    toast('This table has no link yet. Link it to another table with Combine > Relationships first.');
     return;
   }
   const editing = Number.isInteger(index) ? p.steps[index] : null;
@@ -982,7 +1030,9 @@ async function pivotBuilder(edit = null) {
     return;
   }
   const start = editing ? editing.input : data.pipeline || choices[0].id;
-  const pb = { source: choices.some((p) => p.id === start) ? start : choices[0].id, fields: [], types: [], filters: [], rows: [], cols: [], values: [] };
+  const pb = { source: choices.some((p) => p.id === start) ? start : choices[0].id, fields: [], types: [], related: new Map(), filters: [], rows: [], cols: [], values: [] };
+  // Fields of linked tables (part 4b-7d) come in through Related columns steps.
+  const linkSteps = (columns) => relatedSteps(columns, pb.related);
   // The saved layout, applied once the source's fields are known.
   let layout = editing ? editing.pivot : null;
   const sourceSel = h(
@@ -1010,7 +1060,7 @@ async function pivotBuilder(edit = null) {
       const f = { column, values: null, ticked: new Set(), more: false };
       pb.filters.push(f);
       draw();
-      const r = await call('data_distinct', { pipeline: pb.source, column });
+      const r = await call('data_distinct', { pipeline: pb.source, column, steps: linkSteps([column]) });
       if (r.kind !== 'values') {
         toast(r.message || 'Could not list the values.', 'error');
         return;
@@ -1098,10 +1148,14 @@ async function pivotBuilder(edit = null) {
     fill(
       fieldList,
       pb.fields.length ? null : h('div', { class: 'muted' }, 'This source has no columns.'),
-      pb.fields.map((c, i) =>
+      pb.fields.map((c, i) => [
+        // A heading before the first field of each linked table.
+        pb.related.has(c) && (i === 0 || !pb.related.has(pb.fields[i - 1]) || pb.related.get(pb.fields[i - 1]).link !== pb.related.get(c).link)
+          ? h('div', { class: 'pb-group' }, `From ${pb.related.get(c).table} (linked)`)
+          : null,
         h(
           'div',
-          { class: 'pb-field' },
+          { class: 'pb-field', 'data-field': c },
           h('span', { class: 'pb-field-name', title: pb.types[i] }, c),
           h(
             'span',
@@ -1109,7 +1163,7 @@ async function pivotBuilder(edit = null) {
             AREAS.map(([key, title, letter]) => areaButton(key, title, letter, c, () => add(key, c))),
           ),
         ),
-      ),
+      ]),
     );
     for (const [key, title] of AREAS) {
       fill(boxes[key], pb[key].length ? pb[key].map((item, i) => chip(key, title, item, i)) : h('div', { class: 'muted' }, 'None'));
@@ -1120,15 +1174,29 @@ async function pivotBuilder(edit = null) {
   async function loadFields() {
     const p = p0();
     if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : 'data'}`;
-    Object.assign(pb, { fields: [], types: [], filters: [], rows: [], cols: [], values: [] });
+    Object.assign(pb, { fields: [], types: [], related: new Map(), filters: [], rows: [], cols: [], values: [] });
     draw();
     const r = await call('data_preview', { pipeline: pb.source, offset: 0, limit: 1 });
     if (r.kind !== 'rows') {
       fill(fieldList, h('div', { class: 'preview-warning' }, r.message || 'This source could not be read.'));
       return;
     }
-    pb.fields = r.columns;
-    pb.types = r.types;
+    pb.fields = r.columns.slice();
+    pb.types = r.types.slice();
+    const taken = new Set(pb.fields.map((c) => c.toLowerCase()));
+    for (const l of usableLinks(data.view, pb.source, r.columns)) {
+      const o = await call('data_preview', { pipeline: l.other, offset: 0, limit: 1 });
+      if (o.kind !== 'rows') continue;
+      const table = inputName({ pipeline: l.other });
+      // The other table's key is the same as the column here: left out.
+      const keep = o.columns.map((c, i) => [c, i]).filter(([c]) => c.toLowerCase() !== l.otherColumn.toLowerCase());
+      const names = relatedNames(table, keep.map(([c]) => c), taken);
+      keep.forEach(([c, i], k) => {
+        pb.fields.push(names[k]);
+        pb.types.push(o.types[i]);
+        pb.related.set(names[k], { link: l.link, reverse: l.reverse, column: c, table });
+      });
+    }
     if (layout) {
       const saved = layout;
       layout = null;
@@ -1148,7 +1216,7 @@ async function pivotBuilder(edit = null) {
     for (const f of saved.filters.filter((x) => has(x.column))) {
       const item = { column: f.column, values: null, ticked: new Set(), more: false };
       pb.filters.push(item);
-      const r = await call('data_distinct', { pipeline: pb.source, column: f.column });
+      const r = await call('data_distinct', { pipeline: pb.source, column: f.column, steps: linkSteps([f.column]) });
       if (r.kind !== 'values') continue;
       item.values = r.values;
       item.more = r.more;
@@ -1194,7 +1262,8 @@ async function pivotBuilder(edit = null) {
       toast('Put at least one field in Rows, Columns or Values.', 'error');
       return;
     }
-    const steps = [];
+    // Linked tables' fields first, so every later step can read them.
+    const steps = linkSteps([...rows, ...cols, ...pb.filters.map((f) => f.column), ...pb.values.map((v) => v.column).filter(Boolean)]);
     for (const f of pb.filters) {
       if (!f.values) {
         toast(`The values of ${f.column} are still loading.`, 'error');
@@ -1304,6 +1373,126 @@ async function pivotBuilder(edit = null) {
   );
   $('modal-data-card').classList.add('wide');
   await loadFields();
+}
+
+// ---------------------------------------------------------------- Relationships
+
+const CARDINALITY = { one_to_many: 'One to many', one_to_one: 'One to one' };
+
+/**
+ * Relationships (part 4b-7d), like Power BI's model view: link a column of
+ * one table to a column of another once, and pivot tables, pivot charts
+ * and the Related columns step read the other table's columns by
+ * themselves, without a Merge step each time.
+ */
+async function relationshipsDialog() {
+  if (!data.view) await loadData();
+  if (!data.view || data.view.pipelines.length < 2) {
+    toast('Add two tables to the Data panel first, then link them here.');
+    return;
+  }
+  const v = data.view;
+  const name = (id) => inputName({ pipeline: id });
+  const links = v.relationships || [];
+  const list = h(
+    'div',
+    { id: 'dd-rel-list', class: 'rel-list' },
+    links.length
+      ? links.map((r) =>
+          h(
+            'div',
+            { class: 'rel-row', 'data-link': r.id },
+            h(
+              'span',
+              { class: 'rel-text' },
+              h('strong', null, `${name(r.many)}.${r.many_column}`),
+              ' → ',
+              h('strong', null, `${name(r.one)}.${r.one_column}`),
+              h('span', { class: 'muted' }, ` · ${CARDINALITY[r.kind] || r.kind}${r.used_by.length ? ` · used by ${r.used_by.join(', ')}` : ''}`),
+            ),
+            stepButton('✕', `Remove the link between ${name(r.many)} and ${name(r.one)}`, async () => {
+              const out = await callInOrder('data_remove_relationship', { relationship: r.id });
+              if (out.kind !== 'data') {
+                toast(out.message || 'The link was not removed.', 'error');
+                return;
+              }
+              data.view = out;
+              toast(`Removed the link between ${name(r.many)} and ${name(r.one)}.`);
+              relationshipsDialog();
+            }),
+          ),
+        )
+      : h('div', { class: 'muted' }, 'No links yet. Pick two tables and the columns that match below.'),
+  );
+
+  const tables = v.pipelines;
+  const tableSel = (id, chosen, label) =>
+    h('select', { id, 'aria-label': label }, tables.map((p) => option(p.id, name(p.id), p.id === chosen)));
+  const manySel = tableSel('dd-rel-many', data.pipeline || tables[0].id, 'Table with repeating values');
+  const firstOther = tables.find((p) => p.id !== manySel.value);
+  const oneSel = tableSel('dd-rel-one', firstOther ? firstOther.id : tables[0].id, 'Lookup table');
+  const manyCol = h('select', { id: 'dd-rel-many-col', 'aria-label': 'Matching column of the first table' });
+  const oneCol = h('select', { id: 'dd-rel-one-col', 'aria-label': 'Matching column of the lookup table' });
+  const kind = choice('dd-rel-kind', CARDINALITY, 'one_to_many', 'How rows match');
+  const status = h('div', { id: 'dd-rel-status', class: 'muted', role: 'status' }, '');
+  const cols = {};
+  const loadCols = async (first = false) => {
+    for (const p of [manySel.value, oneSel.value]) if (!cols[p]) cols[p] = await columnsOf(p);
+    const [a, b] = suggestPair(cols[manySel.value], cols[oneSel.value]);
+    fill(manyCol, cols[manySel.value].map((c) => option(c, c, c === a)));
+    fill(oneCol, cols[oneSel.value].map((c) => option(c, c, c === b)));
+    status.textContent = first ? '' : 'Press Check match to see how well the columns match.';
+  };
+  manySel.addEventListener('change', () => loadCols());
+  oneSel.addEventListener('change', () => loadCols());
+  const pair = () => ({ many: manySel.value, many_column: manyCol.value, one: oneSel.value, one_column: oneCol.value });
+  const check = async () => {
+    const want = pair();
+    if (want.many === want.one) {
+      status.textContent = 'Pick two different tables to link.';
+      return;
+    }
+    status.textContent = 'Checking…';
+    const r = await call('data_check_relationship', want);
+    status.textContent = r.kind === 'relationship_check' ? checkText(r, name(want.many), name(want.one), want.one_column) : r.message || 'The columns could not be checked.';
+  };
+  const add = async () => {
+    const want = pair();
+    if (!want.many_column || !want.one_column) {
+      toast('Pick the matching column of each table.', 'error');
+      return;
+    }
+    const r = await callInOrder('data_add_relationship', { ...want, kind: kind.value });
+    if (r.kind !== 'data') {
+      toast(r.message || 'The link was not saved.', 'error');
+      return;
+    }
+    data.view = r;
+    toast(`Linked ${name(want.many)} and ${name(want.one)}. Pivot tables on ${name(want.many)} now list the columns of ${name(want.one)}.`);
+    relationshipsDialog();
+  };
+  const body = h(
+    'div',
+    { class: 'rel-dialog' },
+    h('p', { class: 'muted' }, 'Link two tables once. Pivot tables, pivot charts and the Related columns step then read the other table’s columns without a Merge step.'),
+    caption('Links'),
+    list,
+    caption('New link'),
+    h(
+      'div',
+      { class: 'rel-form' },
+      h('label', null, caption('Table with repeating values (many)'), manySel),
+      h('label', null, caption('Its matching column'), manyCol),
+      h('label', null, caption('Lookup table (one)'), oneSel),
+      h('label', null, caption('Its matching column'), oneCol),
+      h('label', null, caption('How rows match'), kind),
+      h('button', { id: 'dd-rel-check', class: 'btn-subtle', type: 'button', onclick: check }, 'Check match'),
+    ),
+    status,
+  );
+  dataDialog('Relationships', body, [['Add link', add]]);
+  $('modal-data-card').classList.add('wide');
+  await loadCols(true);
 }
 
 // ---------------------------------------------------------------- SQL
@@ -1604,7 +1793,7 @@ const STEP_WORDS = [
   'on', 'take', 'pivot', 'values', 'using', 'rows', 'distinct', 'sort', 'desc', 'asc', 'limit', 'append', 'source', 'view',
   'unpivot', 'into', 'change', 'type', 'to', 'number', 'whole', 'text', 'date', 'true', 'or', 'false', 'fill', 'down',
   'split', 'at', 'replace', 'with', 'in', 'and', 'not', 'is', 'null', 'as', 'case', 'when', 'then', 'else', 'end', 'over',
-  'partition', 'order', 'grand', 'total', 'subtotals', 'match_case',
+  'partition', 'order', 'grand', 'total', 'subtotals', 'match_case', 'related', 'reverse',
 ];
 /** Functions a step line may call (the same list the step forms use). */
 const STEP_FUNCTIONS = [
@@ -2099,5 +2288,6 @@ export function initData() {
   });
   $('btn-show-all-steps').addEventListener('click', () => previewAt(Infinity));
   on('sql-query', sqlQuery);
+  on('relationships', relationshipsDialog);
   $('btn-steps-editor').addEventListener('click', stepsEditor);
 }
