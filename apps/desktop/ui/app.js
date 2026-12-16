@@ -16734,7 +16734,7 @@
     }
     return null;
   }
-  function classify(text, names = /* @__PURE__ */ new Set(), functions = /* @__PURE__ */ new Set()) {
+  function classify(text, names = /* @__PURE__ */ new Set(), functions = /* @__PURE__ */ new Set(), keywords = KEYWORD_SET) {
     const tokens = tokenize(text);
     return tokens.map((t, k) => {
       if (t.kind !== "word") return { ...t, cls: t.kind === "ws" ? "" : t.kind };
@@ -16742,7 +16742,7 @@
       const after = nextSolid(tokens, k + 1);
       const call2 = after && after.text === "(";
       if (call2 && functions.has(low)) return { ...t, cls: "fn" };
-      if (KEYWORD_SET.has(low)) return { ...t, cls: "kw" };
+      if (keywords.has(low)) return { ...t, cls: "kw" };
       if (names.has(low)) return { ...t, cls: "table" };
       if (call2) return { ...t, cls: "fn" };
       return { ...t, cls: "" };
@@ -16803,6 +16803,7 @@
     const tableFirst = ["from", "join", "into", "update", "table", "describe", "summarize", "view"].includes(kw);
     const tables = () => ctx.tables.forEach((t) => add(t.name, t.kind || "table"));
     const columns = () => {
+      for (const c of ctx.always || []) add(c, "column");
       for (const t of tablesIn(text, tableNames)) for (const c of ctx.columns.get(t) || []) add(c, "column");
     };
     if (tableFirst) {
@@ -16813,7 +16814,7 @@
       tables();
     }
     if (prefix) {
-      for (const k of KEYWORDS) add(k.toUpperCase(), "keyword");
+      for (const k of ctx.keywords || KEYWORDS) add(k.toUpperCase(), "keyword");
       for (const f of ctx.functions) add(f, "function");
     }
     return { start: start2, items: items.slice(0, max) };
@@ -16894,8 +16895,10 @@
     box.setAttribute("autocomplete", "off");
     box.setAttribute("aria-autocomplete", "list");
     box.setAttribute("aria-controls", "dd-sql-complete");
+    box.setAttribute("wrap", "off");
     const paint = h("pre", { class: "sql-hl", "aria-hidden": "true" });
-    const el = h("div", { class: "sql-editor" }, paint, box);
+    const gutter = h("pre", { class: "sql-gutter", "aria-hidden": "true" });
+    const el = h("div", { class: "sql-editor" }, gutter, paint, box);
     const strip = h("div", { id: "dd-sql-complete", class: "sql-complete", role: "listbox", "aria-label": "Suggestions" });
     const hint = "Suggestions show here as you type. Tab picks one; Ctrl+Space asks for them.";
     let errorAt = null;
@@ -16906,15 +16909,27 @@
       const c = ctx();
       const names = new Set(c.tables.map((t) => t.name.toLowerCase()));
       const fns = new Set(c.functions.map((f) => f.toLowerCase()));
-      const parts = classify(box.value, names, fns).map((t) => {
+      const kws = c.keywords ? new Set(c.keywords.map((k) => k.toLowerCase())) : void 0;
+      const parts = classify(box.value, names, fns, kws).map((t) => {
         const end = t.start + t.text.length;
         const bad = errorAt !== null && t.kind !== "ws" && t.start <= errorAt && errorAt < Math.max(end, t.start + 1);
         const cls = [t.cls ? `sq-${t.cls}` : "", bad ? "sq-err" : ""].filter(Boolean).join(" ");
         return cls ? h("span", { class: cls }, t.text) : t.text;
       });
       fill(paint, parts, box.value.endsWith("\n") || !box.value ? " " : null);
+      const lines = box.value.split("\n").length;
+      const errLine = errorAt === null ? 0 : box.value.slice(0, errorAt).split("\n").length;
+      const numbers = [];
+      for (let n = 1; n <= lines; n += 1) {
+        numbers.push(n === errLine ? h("span", { class: "sq-err-line" }, String(n)) : String(n), "\n");
+      }
+      fill(gutter, numbers);
+      sync();
+    };
+    const sync = () => {
       paint.scrollTop = box.scrollTop;
       paint.scrollLeft = box.scrollLeft;
+      gutter.scrollTop = box.scrollTop;
     };
     const close3 = () => {
       list = { start: 0, items: [] };
@@ -16990,10 +17005,7 @@
       clearTimeout(timer);
       timer = setTimeout(() => wantColumns(box.value), 400);
     });
-    box.addEventListener("scroll", () => {
-      paint.scrollTop = box.scrollTop;
-      paint.scrollLeft = box.scrollLeft;
-    });
+    box.addEventListener("scroll", sync);
     box.addEventListener("blur", () => setTimeout(close3, 150));
     box.addEventListener("keydown", (e) => {
       const open2 = list.items.length > 0;
@@ -18240,6 +18252,7 @@
       }
     };
     const editor = sqlEditor(box, ctx, wantColumns);
+    editor.el.classList.add("sql-main");
     const setText = (text) => {
       box.value = text;
       editor.close();
@@ -18444,23 +18457,263 @@
         run2();
       }
     });
+    const sqlHelp = h(
+      "p",
+      { id: "dd-sql-help", class: "muted sql-help", hidden: true },
+      "Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Save a query as a view that stays up to date with CREATE VIEW name AS SELECT ..., and remove it with DROP VIEW. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables, italic names are saved views."
+    );
+    const helpBtn = h(
+      "button",
+      { id: "dd-sql-help-btn", class: "btn-subtle btn-xs", type: "button", title: "How to use the SQL editor", "aria-expanded": "false", "aria-controls": "dd-sql-help" },
+      "?"
+    );
+    helpBtn.onclick = () => {
+      const show2 = sqlHelp.hidden;
+      sqlHelp.hidden = !show2;
+      helpBtn.setAttribute("aria-expanded", show2 ? "true" : "false");
+      result.classList.toggle("sql-result-short", show2);
+    };
     dataDialog(
       "SQL query",
       h(
         "div",
         { class: "sql-box" },
-        h(
-          "p",
-          { class: "muted" },
-          "Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Save a query as a view that stays up to date with CREATE VIEW name AS SELECT ..., and remove it with DROP VIEW. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables, italic names are saved views."
-        ),
+        sqlHelp,
         names,
         editor.el,
         editor.strip,
-        h("div", { class: "sql-bar" }, h("label", null, caption("Time limit (seconds)"), limit), status, tidyBtn, historyBtn, undo2, logBtn),
+        h("div", { class: "sql-bar" }, h("label", null, caption("Time limit (seconds)"), limit), status, tidyBtn, historyBtn, undo2, logBtn, helpBtn),
         result
       ),
       [["Run", () => run2()]]
+    );
+    $("modal-data-card").classList.add("wide");
+    box.focus();
+  }
+  var STEP_WORDS = [
+    "filter",
+    "select",
+    "drop",
+    "rename",
+    "add",
+    "column",
+    "group",
+    "by",
+    "join",
+    "inner",
+    "left",
+    "right",
+    "full",
+    "asof",
+    "on",
+    "take",
+    "pivot",
+    "values",
+    "using",
+    "rows",
+    "distinct",
+    "sort",
+    "desc",
+    "asc",
+    "limit",
+    "append",
+    "source",
+    "view",
+    "unpivot",
+    "into",
+    "change",
+    "type",
+    "to",
+    "number",
+    "whole",
+    "text",
+    "date",
+    "true",
+    "or",
+    "false",
+    "fill",
+    "down",
+    "split",
+    "at",
+    "replace",
+    "with",
+    "in",
+    "and",
+    "not",
+    "is",
+    "null",
+    "as",
+    "case",
+    "when",
+    "then",
+    "else",
+    "end",
+    "over",
+    "partition",
+    "order",
+    "grand",
+    "total",
+    "subtotals",
+    "match_case"
+  ];
+  var STEP_FUNCTIONS = [
+    "ABS",
+    "ROUND",
+    "FLOOR",
+    "CEIL",
+    "UPPER",
+    "LOWER",
+    "TRIM",
+    "LENGTH",
+    "CONCAT",
+    "COALESCE",
+    "YEAR",
+    "MONTH",
+    "DAY",
+    "TO_NUMBER",
+    "TO_TEXT",
+    "TO_DATE",
+    "QUARTER",
+    "MONTH_END",
+    "MONTH_NAME",
+    "WEEKDAY_NAME",
+    "EXTRACT_PATTERN",
+    "CONTAINS",
+    "STARTS_WITH",
+    "ENDS_WITH",
+    "MATCHES",
+    "COUNT",
+    "SUM",
+    "AVG",
+    "MIN",
+    "MAX",
+    "MEDIAN",
+    "RUNNING_TOTAL",
+    "RANK",
+    "ROW_NUMBER",
+    "PERCENT_OF_TOTAL",
+    "PREVIOUS",
+    "NEXT"
+  ];
+  var STEP_EXAMPLES = [
+    "FILTER Amount > 100 AND Branch IN ('Dhaka', 'Khulna');",
+    "FILTER CONTAINS(Name, 'ltd') OR Code IS NULL;",
+    "SELECT Branch, Amount;   DROP Notes;   RENAME Amt AS Amount;",
+    "ADD COLUMN Tax = Amount * 0.15;   ADD COLUMN Size = CASE WHEN Amount > 1000 THEN 'big' ELSE 'small' END;",
+    "ADD COLUMN Running = RUNNING_TOTAL(Amount) OVER (PARTITION BY Branch ORDER BY Date);",
+    "GROUP BY Branch:",
+    "    SUM(Amount) AS Total,",
+    "    COUNT(*) AS Rows",
+    "    WITH GRAND TOTAL;",
+    "JOIN LEFT branches ON Branch = Code TAKE Region, Manager AS Boss;   APPEND other_view;",
+    "PIVOT Month VALUES ('Jan' AS Jan, 'Feb' AS Feb) USING SUM(Amount) ROWS Branch;",
+    "UNPIVOT Jan, Feb INTO Month, Amount;   SORT BY Total DESC;   LIMIT 100;   DISTINCT;",
+    "CHANGE TYPE Amount TO NUMBER;   FILL DOWN Branch;   SPLIT Code AT '-' INTO Part1, Part2;",
+    "REPLACE NULL WITH 0 IN Jan, Feb;",
+    "-- SORT BY Amount;   (a step whose lines all start with -- is switched off)"
+  ];
+  async function advancedEditor() {
+    const p = currentPipeline();
+    if (!p) {
+      toast("Pick a source first; its Applied Steps open here as text.");
+      return;
+    }
+    const r = await call("data_steps_text", { pipeline: p.id });
+    if (r.kind !== "steps_text") {
+      toast(r.message || "The steps could not be shown as text.", "error");
+      return;
+    }
+    const cols = new Set(data.rows && data.pipeline === p.id ? data.rows.columns : []);
+    const first = await call("data_preview", { pipeline: p.id, offset: 0, limit: 1, upto: 0 });
+    if (first.kind === "rows") first.columns.forEach((c) => cols.add(c));
+    const box = h("textarea", { id: "dd-steps-text", rows: 12, spellcheck: "false", "aria-label": "Applied Steps, each ending with a semicolon" });
+    box.value = r.text;
+    const ctx = () => ({
+      tables: r.views.map((name) => ({ name, kind: "view" })),
+      columns: /* @__PURE__ */ new Map(),
+      functions: STEP_FUNCTIONS,
+      keywords: STEP_WORDS,
+      always: [...cols]
+    });
+    const editor = sqlEditor(box, ctx);
+    editor.el.classList.add("steps-editor");
+    const status = h("p", { id: "dd-steps-status", class: "muted", role: "status" }, "End each step with ;. Ctrl+Enter saves. Nothing changes until you save.");
+    const showLineError = (message) => {
+      status.className = "sql-error";
+      status.textContent = message;
+      const m = /^Line (\d+):/.exec(message);
+      if (m) editor.showError(`Line: ${m[1]}, Column: 1`);
+    };
+    const tidyBtn = h("button", { id: "dd-steps-tidy", class: "btn-subtle btn-xs", type: "button", title: "Lay the steps out tidily: a long step over several lines" }, "Tidy up");
+    tidyBtn.onclick = async () => {
+      editor.close();
+      editor.clearError();
+      const out = await call("data_tidy_steps_text", { pipeline: p.id, text: box.value });
+      if (out.kind !== "steps_text") {
+        showLineError(`${out.message || "The steps could not be tidied."} Nothing was changed.`);
+        return;
+      }
+      box.setRangeText(out.text, 0, box.value.length, "end");
+      editor.refresh();
+      box.focus();
+      status.className = "muted";
+      status.textContent = "Tidied. Nothing is saved until you press Save.";
+    };
+    let saving = false;
+    const save2 = async (close3) => {
+      if (saving) return;
+      saving = true;
+      editor.close();
+      editor.clearError();
+      const out = await callInOrder("data_set_steps_text", { pipeline: p.id, text: box.value });
+      saving = false;
+      if (out.kind === "error") {
+        showLineError(`${out.message || "The steps could not be saved."} Nothing was changed.`);
+        return;
+      }
+      data.view = out;
+      data.offset = 0;
+      data.upto = null;
+      renderSources();
+      renderSteps();
+      loadPreview();
+      if (close3) close3();
+      const n = (currentPipeline()?.steps || []).length;
+      toast(`Applied Steps saved: ${n} step${n === 1 ? "" : "s"}.`);
+    };
+    let closeDialog = null;
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        save2(closeDialog);
+      }
+    });
+    const help = h(
+      "details",
+      { id: "dd-steps-help", class: "steps-help" },
+      h("summary", null, "How to write steps"),
+      h(
+        "p",
+        { class: "muted" },
+        'Put column names with spaces or other letters in double quotes, like "Due date", and text in single quotes. Join and Append name other views by the names below. Only the functions the step forms offer can be used.'
+      ),
+      h("pre", { class: "mono steps-examples" }, STEP_EXAMPLES.join("\n"))
+    );
+    const views = r.views.length ? h("p", { id: "dd-steps-views", class: "muted" }, "Other views: ", h("span", { class: "mono" }, r.views.join(", "))) : null;
+    closeDialog = dataDialog(
+      "Advanced Editor",
+      h(
+        "div",
+        { class: "sql-box" },
+        h("p", { class: "muted" }, `The Applied Steps of ${inputName({ pipeline: p.id })}. Each step ends with ; and may run over several lines. A step whose lines all start with -- is switched off.`),
+        p.pivot ? h("p", { id: "dd-steps-pivot", class: "muted" }, "This view was made with the pivot table builder. If you change its steps here, Edit pivot can no longer open it.") : null,
+        editor.el,
+        editor.strip,
+        h("div", { class: "sql-bar" }, status, tidyBtn),
+        views,
+        help
+      ),
+      [["Save", (close3) => save2(close3)]]
     );
     $("modal-data-card").classList.add("wide");
     box.focus();
@@ -18621,6 +18874,7 @@
     });
     $("btn-show-all-steps").addEventListener("click", () => previewAt(Infinity));
     on("sql-query", sqlQuery);
+    $("btn-advanced-editor").addEventListener("click", advancedEditor);
   }
 
   // src/trust.js
@@ -20083,7 +20337,10 @@
           {
             name: "SQL",
             pri: 1,
-            items: [{ label: "SQL query", icon: "⌨", tip: "Read views, or make and change your own SQL tables", run: () => emit("sql-query") }]
+            items: [
+              { label: "SQL query", icon: "⌨", tip: "Read views, or make and change your own SQL tables", run: () => emit("sql-query") },
+              { label: "Advanced", icon: "☰", tip: "Advanced Editor: see and change all Applied Steps as text", run: press("btn-advanced-editor") }
+            ]
           }
         ]
       },

@@ -1179,6 +1179,95 @@ fn new_tables_from_the_document_stack_on_their_own_sheet() {
 }
 
 #[test]
+fn advanced_editor_writes_and_reads_applied_steps() {
+    if worker_exe().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = session();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_paste","name":"Branch loans","text":"Branch\tLoans\nDhaka\t120\nSylhet\t80\nKhulna\t40\n"}),
+    );
+    let pipeline = r["pipelines"][0]["id"].as_str().unwrap().to_owned();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_paste","name":"More loans","text":"Branch\tLoans\nBarishal\t500\n"}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+
+    let text = "FILTER Loans > 50;\n\nADD COLUMN Twice =\n    Loans * 2;\n-- SORT BY Loans;\nAPPEND more_loans\n";
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_set_steps_text","pipeline":pipeline,"text":text}),
+    );
+    assert_eq!(kind(&r), "data", "{r}");
+    assert_eq!(r["pipelines"][0]["off"], json!([2]), "{r}");
+    assert_eq!(
+        r["pipelines"][0]["steps"][1]["op"], "calculated_column",
+        "{r}"
+    );
+    let rows = call(&mut s, &json!({"cmd":"data_preview","pipeline":pipeline}));
+    assert_eq!(rows["total"], 3, "{rows}");
+
+    let back = call(
+        &mut s,
+        &json!({"cmd":"data_steps_text","pipeline":pipeline}),
+    );
+    assert_eq!(kind(&back), "steps_text", "{back}");
+    assert_eq!(
+        back["text"],
+        "FILTER Loans > 50;\nADD COLUMN Twice = Loans * 2;\n-- SORT BY Loans;\nAPPEND more_loans;\n"
+    );
+    assert_eq!(back["views"], json!(["more_loans"]), "{back}");
+
+    // A bad line says where it is, and nothing changes.
+    for bad in [
+        "FILTER Loans > 50;\nADD COLUMN x = read_csv('C:/secret.csv')",
+        "FILTER Loans > 50;\nFILTER Loans IN (SELECT 1)",
+        "SELECT Loans;\nJOIN LEFT nowhere ON Branch = Branch",
+        "FILTER Loans > 50\nSORT BY Loans",
+    ] {
+        let r = call(
+            &mut s,
+            &json!({"cmd":"data_set_steps_text","pipeline":pipeline,"text":bad}),
+        );
+        assert_eq!(kind(&r), "error", "{r}");
+        assert!(r["message"].as_str().unwrap().starts_with("Line 2:"), "{r}");
+    }
+    // Tidy lays the text out without saving it.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_tidy_steps_text","pipeline":pipeline,"text":"filter  Loans>50 ; limit 2"}),
+    );
+    assert_eq!(kind(&r), "steps_text", "{r}");
+    assert_eq!(r["text"], "FILTER Loans > 50;\nLIMIT 2;\n");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_tidy_steps_text","pipeline":pipeline,"text":"LIMIT 2;\nFILTER x LIKE 'a'"}),
+    );
+    assert!(r["message"].as_str().unwrap().starts_with("Line 2:"), "{r}");
+    // A view that does not exist as a source is refused by the file check.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_set_steps_text","pipeline":pipeline,"text":"APPEND SOURCE nothing_here"}),
+    );
+    assert_eq!(kind(&r), "error", "{r}");
+    let again = call(
+        &mut s,
+        &json!({"cmd":"data_steps_text","pipeline":pipeline}),
+    );
+    assert_eq!(again["text"], back["text"]);
+
+    // An empty text removes every step.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"data_set_steps_text","pipeline":pipeline,"text":"  \n"}),
+    );
+    assert_eq!(r["pipelines"][0]["steps"], json!([]), "{r}");
+}
+
+#[test]
 fn data_panel_sql_reads_views_and_respects_the_trust_banner() {
     if worker_exe().is_none() {
         eprintln!("data worker not built; skipping");
