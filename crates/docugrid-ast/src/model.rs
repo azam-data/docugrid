@@ -225,6 +225,9 @@ pub struct SectionColumns {
     pub count: u8,
     /// Space between columns, 4 to 20 mm.
     pub gap_mm: u8,
+    /// A thin line down the middle of each gap (page view part 1).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub line: bool,
 }
 
 impl SectionColumns {

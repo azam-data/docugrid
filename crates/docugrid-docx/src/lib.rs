@@ -175,6 +175,8 @@ struct Writer<'a> {
     /// several Word sections, one per run of columns or spanning blocks.
     part_cols: u8,
     part_gap_mm: f64,
+    /// Draw a line between the columns (`w:sep`).
+    part_line: bool,
     /// The part starts on a new page (else it follows on, "continuous").
     part_new_page: bool,
     part_empty: bool,
@@ -202,6 +204,7 @@ impl<'a> Writer<'a> {
             restart_pending: false,
             part_cols: 1,
             part_gap_mm: 6.0,
+            part_line: false,
             part_new_page: true,
             part_empty: true,
         }
@@ -1022,9 +1025,10 @@ impl<'a> Writer<'a> {
         if self.part_cols > 1 {
             let _ = write!(
                 s,
-                "<w:cols w:num=\"{}\" w:space=\"{}\"/>",
+                "<w:cols w:num=\"{}\" w:space=\"{}\"{}/>",
                 self.part_cols,
-                twips(self.part_gap_mm)
+                twips(self.part_gap_mm),
+                if self.part_line { " w:sep=\"1\"" } else { "" }
             );
         }
         s.push_str("</w:sectPr>");
@@ -1054,6 +1058,7 @@ impl<'a> Writer<'a> {
             self.part_new_page = true;
             self.part_empty = true;
             self.part_gap_mm = section.columns.map_or(7.5, |c| f64::from(c.gap_mm));
+            self.part_line = section.columns.is_some_and(|c| c.line);
             let first = match (section.columns, section.blocks.first()) {
                 (Some(c), Some(b)) if !b.spans_columns() => c.count,
                 (Some(_), _) => 1,

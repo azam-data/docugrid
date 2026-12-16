@@ -259,6 +259,54 @@ mod tests {
         ("app.js", include_str!("../ui/app.js")),
     ];
 
+    /// The PDF's fonts, copied for the editor's page sheets (page view).
+    const UI_FONTS: [(&str, &[u8], &[u8]); 6] = [
+        (
+            "NotoSans-Regular.ttf",
+            include_bytes!("../ui/fonts/NotoSans-Regular.ttf"),
+            include_bytes!("../../../crates/docugrid-typeset/fonts/NotoSans-Regular.ttf"),
+        ),
+        (
+            "NotoSans-Bold.ttf",
+            include_bytes!("../ui/fonts/NotoSans-Bold.ttf"),
+            include_bytes!("../../../crates/docugrid-typeset/fonts/NotoSans-Bold.ttf"),
+        ),
+        (
+            "NotoSansBengali-Regular.ttf",
+            include_bytes!("../ui/fonts/NotoSansBengali-Regular.ttf"),
+            include_bytes!("../../../crates/docugrid-typeset/fonts/NotoSansBengali-Regular.ttf"),
+        ),
+        (
+            "NotoSansBengali-Bold.ttf",
+            include_bytes!("../ui/fonts/NotoSansBengali-Bold.ttf"),
+            include_bytes!("../../../crates/docugrid-typeset/fonts/NotoSansBengali-Bold.ttf"),
+        ),
+        (
+            "NotoNaskhArabic-Regular.ttf",
+            include_bytes!("../ui/fonts/NotoNaskhArabic-Regular.ttf"),
+            include_bytes!("../../../crates/docugrid-typeset/fonts/NotoNaskhArabic-Regular.ttf"),
+        ),
+        (
+            "NotoNaskhArabic-Bold.ttf",
+            include_bytes!("../ui/fonts/NotoNaskhArabic-Bold.ttf"),
+            include_bytes!("../../../crates/docugrid-typeset/fonts/NotoNaskhArabic-Bold.ttf"),
+        ),
+    ];
+
+    #[test]
+    fn editor_fonts_are_the_pdf_fonts() {
+        // The editor's sheets must use the very files Typst embeds, or the
+        // page view would not match the PDF.
+        let css = UI_FILES[1].1;
+        for (name, ui, typeset) in UI_FONTS {
+            assert!(ui == typeset, "ui/fonts/{name} differs from the PDF's copy");
+            assert!(
+                css.contains(&format!("url(\"fonts/{name}\")")),
+                "app.css does not load {name}"
+            );
+        }
+    }
+
     fn config() -> serde_json::Value {
         serde_json::from_str(CONFIG).expect("tauri.conf.json is valid JSON")
     }
@@ -325,8 +373,15 @@ mod tests {
     #[test]
     fn frontend_has_no_remote_or_inline_code() {
         // The hand-written page and style sheet: nothing remote, nothing inline.
+        // The one `url(` allowed is the style sheet's own fonts, next to it.
         for (name, text) in &UI_FILES[..2] {
-            let lower = text.to_ascii_lowercase();
+            let mut lower = text.to_ascii_lowercase();
+            for font in UI_FONTS {
+                lower = lower.replace(
+                    &format!("url(\"fonts/{}\")", font.0.to_ascii_lowercase()),
+                    "",
+                );
+            }
             for banned in [
                 "http://",
                 "https://",

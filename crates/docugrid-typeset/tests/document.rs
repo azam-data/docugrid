@@ -675,3 +675,75 @@ fn column_break_without_columns_is_left_out() {
         "a one-column page would start a new page"
     );
 }
+
+/// Page view part 1: the line between page columns is drawn down each gap,
+/// on every page a run of columns covers, and nowhere when it is off. It
+/// changes nothing else: same pages, same reading order, still PDF/A + UA.
+#[test]
+fn column_line_is_drawn_on_every_page_of_the_run() {
+    let make = |line: bool| {
+        let mut blocks = vec![
+            json!({"id": "h1", "content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "Overview"}]}}),
+        ];
+        for n in 1..=70 {
+            blocks.push(json!({"id": format!("p{n}"), "content": {"type": "paragraph", "inlines": [{"type": "text", "text": format!("Column paragraph {n}. Deposits grew while loans held steady through the quarter, and the bank kept its liquidity well above the floor.")}]}}));
+        }
+        blocks.push(json!({"id": "h2", "span": true, "content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "Wide note"}]}}));
+        blocks.push(json!({"id": "last", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Second run of columns."}]}}));
+        doc(json!([{
+            "id": "s1", "master_page": "report-body", "title": "Body",
+            "columns": {"count": 3, "gap_mm": 8, "line": line},
+            "blocks": blocks
+        }]))
+    };
+    let theme = Theme::default();
+    let (charts, store) = (ChartSet::default(), AssetStore::new());
+    let (lined, plain) = (make(true), make(false));
+    let input = |d| Input {
+        document: d,
+        theme: &theme,
+        data: &NoData,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Print,
+    };
+    let markup = compile(input(&lined)).expect("compiles").markup;
+    assert_eq!(markup.matches(") <dg-col-start>").count(), 2, "two runs");
+    assert_eq!(markup.matches(") <dg-col-end>").count(), 2);
+    assert!(
+        !compile(input(&plain))
+            .unwrap()
+            .markup
+            .contains("dg-col-rules")
+    );
+
+    let colour = docugrid_typeset::compile::COLUMN_RULE_COLOR.to_ascii_lowercase();
+    let with = render_preview(input(&lined), Duration::from_secs(600), 20).expect("preview");
+    let without = render_preview(input(&plain), Duration::from_secs(600), 20).expect("preview");
+    assert!(with.page_count >= 2, "the run must cross a page");
+    assert_eq!(with.page_count, without.page_count, "same pages");
+    for (i, page) in with.pages.iter().enumerate() {
+        // Three columns: two gaps, so at least two lines on each page (the
+        // last page also holds the short second run: two more).
+        let lines = page.to_ascii_lowercase().matches(&colour).count();
+        assert!(lines >= 2, "page {} has {lines} column lines", i + 1);
+    }
+    for page in &without.pages {
+        assert!(!page.to_ascii_lowercase().contains(&colour));
+    }
+
+    let out = render_document(input(&lined), &options(Duration::from_secs(600))).expect("renders");
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let text: String = extract_tagged_text(&out.pdf)
+        .expect("read back")
+        .iter()
+        .map(|b| b.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (a, b, c) = (
+        text.find("Column paragraph 70.").unwrap(),
+        text.find("Wide note").unwrap(),
+        text.find("Second run of columns.").unwrap(),
+    );
+    assert!(a < b && b < c, "{text}");
+}

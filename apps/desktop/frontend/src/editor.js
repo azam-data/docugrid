@@ -14,6 +14,7 @@ import { call, callInOrder } from './ipc.js';
 import { h, $, fill, show, svgUrl, base64Url, toast, placeNear, hideOnOutsideClick } from './dom.js';
 import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
+import { sectionView, repaintSheets } from './sheets.js';
 
 let view = null;
 let synced = []; // snapshot of what Rust holds
@@ -247,6 +248,7 @@ function refreshAllCharts() {
 }
 
 const nodeViews = {
+  section: (node) => sectionView(node),
   data_pill(node) {
     const el = h('span', { class: 'data-pill', title: node.attrs.reference, 'data-ref': node.attrs.reference });
     const p = { ref: node.attrs.reference, el };
@@ -1339,7 +1341,7 @@ function updateSection(attrs) {
 
 const COL_GAP_DEFAULT = 6;
 
-function setSectionColumns(count, gapMm) {
+function setSectionColumns(count, gapMm, line = false) {
   const n = Number(count);
   if (n === 1) {
     updateSection({ columns: null });
@@ -1348,7 +1350,7 @@ function setSectionColumns(count, gapMm) {
   if (!(n >= 2 && n <= 4)) return;
   const gap = Math.round(Number(gapMm));
   const gap_mm = gap >= 4 && gap <= 20 ? gap : COL_GAP_DEFAULT;
-  updateSection({ columns: { count: n, gap_mm } });
+  updateSection({ columns: line ? { count: n, gap_mm, line: true } : { count: n, gap_mm } });
 }
 
 function openColumnsMenu(anchor) {
@@ -1375,22 +1377,26 @@ function openColumnsMenu(anchor) {
         'aria-pressed': String((cur ? cur.count : 1) === n),
         onclick: () => {
           show(pop, false);
-          setSectionColumns(n, gap.value);
+          setSectionColumns(n, gap.value, line.checked);
           view.focus();
         },
       },
       h('span', { class: 'columns-icon', 'aria-hidden': 'true' }, Array.from({ length: n }, () => h('i'))),
       n === 1 ? 'One' : `${n} columns`,
     );
-  gap.addEventListener('change', () => {
+  const line = h('input', { id: 'columns-line', type: 'checkbox', checked: !!(cur && cur.line) });
+  const keep = () => {
     const now = currentSection();
-    if (now && now.node.attrs.columns) setSectionColumns(now.node.attrs.columns.count, gap.value);
-  });
+    if (now && now.node.attrs.columns) setSectionColumns(now.node.attrs.columns.count, gap.value, line.checked);
+  };
+  gap.addEventListener('change', keep);
+  line.addEventListener('change', keep);
   fill(
     pop,
     h('div', { class: 'picker-title' }, 'Page columns for this section'),
     h('div', { class: 'columns-row' }, [1, 2, 3, 4].map(pick)),
     h('label', { class: 'columns-gap' }, 'Gap ', gap, ' mm (4 to 20)'),
+    h('label', { class: 'check-row columns-line' }, line, 'Line between columns'),
     h('div', { class: 'columns-note' }, 'Heading 1, tables and full-width charts span the columns. Change one with Span columns.'),
   );
   placeNear(pop, (anchor || $('editor')).getBoundingClientRect());
@@ -1408,7 +1414,10 @@ function addSection() {
   view.focus();
 }
 
-on('state', () => renderOutline());
+on('state', () => {
+  renderOutline();
+  repaintSheets();
+});
 
 // ---------------------------------------------------------------- wiring
 

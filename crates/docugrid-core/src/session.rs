@@ -45,8 +45,9 @@ use crate::data::ResolvedData;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
     ColumnSummary, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
-    MAX_REQUEST_BYTES, PdfLayer, PipelineView, Preset, RelationshipView, Request, Response,
-    RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView, SourceView, TableView,
+    MAX_REQUEST_BYTES, PageLook, PdfLayer, PipelineView, Preset, RelationshipView, Request,
+    Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView, SourceView,
+    TableView, TypeLook,
 };
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 
@@ -976,6 +977,13 @@ impl<H: Host> Session<H> {
                 .iter()
                 .map(|(k, m)| (k.clone(), m.label.clone()))
                 .collect(),
+            page_looks: doc
+                .theme
+                .master_pages
+                .iter()
+                .map(|(k, m)| (k.clone(), PageLook::from(m)))
+                .collect(),
+            type_look: TypeLook::from(&doc.theme.typography),
             locked_file: self.locked.as_ref().map(|l| file_name(&l.path)),
         }
     }
