@@ -6,9 +6,9 @@ use std::collections::BTreeSet;
 
 use docugrid_calc::CalcValue;
 use docugrid_pipeline::{
-    Aggregate, AggregateColumn, ColumnName, Condition, DataQueries, Expr, Id,
-    Input as PipelineInput, JoinColumn, Pipeline, PivotLayout, SortKey, SourceKind, Step,
-    Value as PipelineValue,
+    Aggregate, AggregateColumn, Cardinality, ColumnName, CompareOp, Condition, DataQueries, Expr,
+    Id, Input as PipelineInput, JoinColumn, Pipeline, PivotLayout, Relationship, SortKey,
+    SourceKind, Step, Value as PipelineValue,
 };
 
 use super::{
@@ -532,6 +532,204 @@ impl<H: Host> Session<H> {
         Ok(Response::JoinSummary {
             left_rows,
             matched_rows,
+        })
+    }
+
+    /// Links two tables (part 4b-7d).
+    pub(super) fn data_add_relationship(
+        &mut self,
+        many: &str,
+        many_column: &str,
+        one: &str,
+        one_column: &str,
+        kind: Cardinality,
+    ) -> Result<Response> {
+        let many = Id::new(many).map_err(|e| e.to_string())?;
+        let one = Id::new(one).map_err(|e| e.to_string())?;
+        let many_column = ColumnName::new(many_column).map_err(|e| e.to_string())?;
+        let one_column = ColumnName::new(one_column).map_err(|e| e.to_string())?;
+        let q0 = &self.doc.queries;
+        if q0.pipeline(&many).is_none() || q0.pipeline(&one).is_none() {
+            return Err("there is no such table".into());
+        }
+        if many == one {
+            return Err("Pick two different tables to link.".into());
+        }
+        let same = |a: &Id, ac: &ColumnName, b: &Id, bc: &ColumnName| {
+            a == b && ac.as_str().eq_ignore_ascii_case(bc.as_str())
+        };
+        if q0.relationships.iter().any(|r| {
+            (same(&r.many, &r.many_column, &many, &many_column)
+                && same(&r.one, &r.one_column, &one, &one_column))
+                || (same(&r.many, &r.many_column, &one, &one_column)
+                    && same(&r.one, &r.one_column, &many, &many_column))
+        }) {
+            return Err("These two columns are already linked.".into());
+        }
+        if q0.relationships.len() >= docugrid_pipeline::MAX_RELATIONSHIPS {
+            return Err(format!(
+                "A document can keep {} links; remove one first.",
+                docugrid_pipeline::MAX_RELATIONSHIPS
+            ));
+        }
+        let taken = |s: &str| q0.relationships.iter().any(|r| r.id.as_str() == s);
+        let id = (1..1000)
+            .map(|n| format!("link{n}"))
+            .find(|s| !taken(s))
+            .ok_or("too many links")?;
+        let mut q = q0.clone();
+        q.relationships.push(Relationship {
+            id: Id::new(&id).map_err(|e| e.to_string())?,
+            many,
+            many_column,
+            one,
+            one_column,
+            kind,
+        });
+        self.set_queries(q)?;
+        Ok(Response::Data(self.data_view()))
+    }
+
+    /// Removes a link no table reads through.
+    pub(super) fn data_remove_relationship(&mut self, relationship: &str) -> Result<Response> {
+        let id = Id::new(relationship).map_err(|e| e.to_string())?;
+        let q0 = &self.doc.queries;
+        let r = q0.relationship(&id).ok_or("there is no such link")?;
+        let users = crate::session::views_using_link(q0, &id);
+        if let Some(user) = users.first() {
+            return Err(format!(
+                "{user} reads columns through the link between {} and {}. Remove its Related columns step first.",
+                crate::session::table_label(q0, &r.many),
+                crate::session::table_label(q0, &r.one)
+            ));
+        }
+        let mut q = q0.clone();
+        q.relationships.retain(|r| r.id != id);
+        self.set_queries(q)?;
+        Ok(Response::Data(self.data_view()))
+    }
+
+    /// How well two columns match, before they are linked.
+    pub(super) fn data_check_relationship(
+        &mut self,
+        many: &str,
+        many_column: &str,
+        one: &str,
+        one_column: &str,
+    ) -> Result<Response> {
+        let many = Id::new(many).map_err(|e| e.to_string())?;
+        let one = Id::new(one).map_err(|e| e.to_string())?;
+        let many_column = ColumnName::new(many_column).map_err(|e| e.to_string())?;
+        let one_column = ColumnName::new(one_column).map_err(|e| e.to_string())?;
+        if many == one {
+            return Err("Pick two different tables to link.".into());
+        }
+        self.check_trust(&many)?;
+        self.check_trust(&one)?;
+        let many_rows = self.count_rows(self.queries_upto(&many, None)?, &many)?;
+
+        // Rows of `many` whose key is found: a Related step on a link made
+        // only for this check brings the key in, and empty ones are dropped.
+        let mut q = self.doc.queries.clone();
+        let taken = |s: &str| q.relationships.iter().any(|r| r.id.as_str() == s);
+        let check = (1..1000)
+            .map(|n| format!("check{n}"))
+            .find(|s| !taken(s))
+            .ok_or("too many links")?;
+        let check = Id::new(&check).map_err(|e| e.to_string())?;
+        let low = |c: &ColumnName| c.as_str().to_lowercase();
+        if q.relationships.iter().any(|r| {
+            (r.many == many
+                && low(&r.many_column) == low(&many_column)
+                && r.one == one
+                && low(&r.one_column) == low(&one_column))
+                || (r.one == many
+                    && low(&r.one_column) == low(&many_column)
+                    && r.many == one
+                    && low(&r.many_column) == low(&one_column))
+        }) {
+            return Err("These two columns are already linked.".into());
+        }
+        q.relationships.push(Relationship {
+            id: check.clone(),
+            many: many.clone(),
+            many_column,
+            one: one.clone(),
+            one_column: one_column.clone(),
+            kind: Cardinality::OneToMany,
+        });
+        let marker = ColumnName::new(MATCH_COLUMN).map_err(|e| e.to_string())?;
+        let p = q
+            .pipelines
+            .iter_mut()
+            .find(|p| p.id == many)
+            .ok_or("there is no such table")?;
+        p.steps.push(Step::Related {
+            relationship: check,
+            reverse: false,
+            columns: vec![JoinColumn {
+                column: one_column.clone(),
+                alias: marker.clone(),
+            }],
+        });
+        p.steps.push(Step::Filter {
+            condition: Condition::IsNull {
+                expr: Expr::Column { name: marker },
+                null: false,
+            },
+        });
+        let matched_rows = self.count_rows(q, &many)?;
+
+        // Keys of `one`, and the keys that appear more than once.
+        let count = ColumnName::new(MATCH_COLUMN).map_err(|e| e.to_string())?;
+        let key_steps = |repeated: bool| {
+            let mut steps = vec![
+                Step::Filter {
+                    condition: Condition::IsNull {
+                        expr: Expr::Column {
+                            name: one_column.clone(),
+                        },
+                        null: false,
+                    },
+                },
+                Step::Group {
+                    by: vec![one_column.clone()],
+                    aggregates: vec![AggregateColumn {
+                        name: count.clone(),
+                        function: Aggregate::Count,
+                        column: None,
+                    }],
+                    totals: docugrid_pipeline::GroupTotals::None,
+                },
+            ];
+            if repeated {
+                steps.push(Step::Filter {
+                    condition: Condition::Compare {
+                        left: Expr::Column {
+                            name: count.clone(),
+                        },
+                        op: CompareOp::Gt,
+                        right: Expr::Literal {
+                            value: PipelineValue::Int(1),
+                        },
+                    },
+                });
+            }
+            steps
+        };
+        let mut keys = [0u64; 2];
+        for (i, repeated) in [false, true].into_iter().enumerate() {
+            let mut q = self.queries_upto(&one, None)?;
+            if let Some(p) = q.pipelines.iter_mut().find(|p| p.id == one) {
+                p.steps.extend(key_steps(repeated));
+            }
+            keys[i] = self.count_rows(q, &one)?;
+        }
+        Ok(Response::RelationshipCheck {
+            many_rows,
+            matched_rows,
+            one_keys: keys[0],
+            repeated_keys: keys[1],
         })
     }
 

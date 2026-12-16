@@ -38,6 +38,47 @@ pub struct DataQueries {
     /// file without a valid mark shows its views in the Trust Banner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view_mark: Option<String>,
+    /// Links between Data panel tables (part 4b-7d): set once, then a
+    /// Related columns step, a pivot or a chart reads the other table's
+    /// columns without a Merge step of its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub relationships: Vec<Relationship>,
+}
+
+/// Most relationships one document keeps.
+pub const MAX_RELATIONSHIPS: usize = 64;
+
+/// A link between two Data panel tables, like a relationship in Power BI's
+/// model view: a column of the "many" table matches a column of the "one"
+/// table, whose values should each appear once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Relationship {
+    /// Relationship ID (its own namespace; `link1`, `link2`, ...).
+    pub id: Id,
+    /// The table whose key may repeat (sales rows, say).
+    pub many: Id,
+    /// Its matching column.
+    pub many_column: ColumnName,
+    /// The table whose key should appear once (customers, say).
+    pub one: Id,
+    /// Its matching column.
+    pub one_column: ColumnName,
+    /// One to many, or one to one.
+    #[serde(default)]
+    pub kind: Cardinality,
+}
+
+/// How rows of two linked tables match.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cardinality {
+    /// Each row of the "one" table matches any number of "many" rows.
+    #[default]
+    OneToMany,
+    /// Each row matches at most one row on the other side, so columns can
+    /// be read either way.
+    OneToOne,
 }
 
 /// Most entries the change log keeps (the oldest go first).
@@ -629,6 +670,19 @@ pub enum Step {
         #[serde(default)]
         columns: Vec<JoinColumn>,
     },
+    /// Bring in columns of the table a relationship links to (part 4b-7d):
+    /// a left join on the relationship's columns, worked out when it runs,
+    /// so changing the relationship changes every step that uses it. Each
+    /// key of the other table brings one row at most, so rows never repeat.
+    Related {
+        /// The relationship.
+        relationship: Id,
+        /// Read the "many" table from the "one" side (one-to-one links only).
+        #[serde(default, skip_serializing_if = "is_false")]
+        reverse: bool,
+        /// The other table's columns to bring in (at least one).
+        columns: Vec<JoinColumn>,
+    },
     /// Turn the values of one column into columns.
     Pivot {
         /// Columns that stay as row labels.
@@ -723,6 +777,10 @@ pub enum Step {
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 fn is_no_totals(t: &GroupTotals) -> bool {
     *t == GroupTotals::None
 }
@@ -875,11 +933,79 @@ impl DataQueries {
                 }
             }
         }
+        self.validate_relationships()?;
         // Compiling each pipeline catches cycles and the depth/total limits.
         for p in &self.pipelines {
             crate::compile::compile(self, &p.id, limits)?;
         }
         Ok(())
+    }
+
+    /// Checks the relationships and the Related columns steps that use them.
+    fn validate_relationships(&self) -> Result<(), PipelineError> {
+        if self.relationships.len() > MAX_RELATIONSHIPS {
+            return Err(PipelineError::Limit("too many relationships".into()));
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        let mut pairs = std::collections::BTreeSet::new();
+        for r in &self.relationships {
+            if !ids.insert(r.id.clone()) {
+                return Err(PipelineError::Duplicate(r.id.to_string()));
+            }
+            for t in [&r.many, &r.one] {
+                if self.pipeline(t).is_none() {
+                    return Err(PipelineError::UnknownReference(t.to_string()));
+                }
+            }
+            if r.many == r.one {
+                return Err(PipelineError::Value(format!(
+                    "relationship {}: a table cannot be linked to itself",
+                    r.id
+                )));
+            }
+            // One link per pair of columns, whichever way round.
+            let a = (r.many.clone(), r.many_column.as_str().to_lowercase());
+            let b = (r.one.clone(), r.one_column.as_str().to_lowercase());
+            let key = if a <= b { (a, b) } else { (b, a) };
+            if !pairs.insert(key) {
+                return Err(PipelineError::Value(format!(
+                    "relationship {}: these columns are already linked",
+                    r.id
+                )));
+            }
+        }
+        for p in &self.pipelines {
+            for (i, step) in p.steps.iter().enumerate() {
+                let Step::Related {
+                    relationship,
+                    reverse,
+                    ..
+                } = step
+                else {
+                    continue;
+                };
+                let fail = |reason: String| PipelineError::Step {
+                    pipeline: p.id.to_string(),
+                    step: i,
+                    reason,
+                };
+                let r = self
+                    .relationship(relationship)
+                    .ok_or_else(|| fail(format!("there is no relationship {relationship}")))?;
+                if *reverse && r.kind != Cardinality::OneToOne {
+                    return Err(fail(
+                        "only a one-to-one relationship can be read from its \"one\" side".into(),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Finds a relationship by ID.
+    #[must_use]
+    pub fn relationship(&self, id: &Id) -> Option<&Relationship> {
+        self.relationships.iter().find(|r| &r.id == id)
     }
 
     /// Finds a source by ID.
@@ -1016,6 +1142,10 @@ impl Step {
                     by.iter().chain(aggregates.iter().map(|a| &a.name)),
                     "output columns",
                 )
+            }
+            Step::Related { columns, .. } => {
+                check_list(columns, "related columns", 1, limits)?;
+                check_unique(columns.iter().map(|c| &c.alias), "related column names")
             }
             Step::Join { on, columns, .. } => {
                 check_list(on, "join keys", 1, limits)?;

@@ -485,3 +485,75 @@ fn part_3_steps_run_against_duckdb() {
     let rows = e.preview(&q, &id("p"), 0, 100).unwrap();
     assert_eq!(rows.rows.len(), 4);
 }
+
+/// Part 4b-7d: a Related columns step reads the linked table through the
+/// relationship, keeps every row once, and follows a changed link.
+#[test]
+fn related_columns_follow_the_relationship() {
+    let mut e = engine(&[]);
+    e.import_text(
+        &id("sales"),
+        "Cust\tAmount\nc1\t10\nc2\t20\nc1\t5\nc9\t1\n\t2\n",
+        Delimiter::Auto,
+        None,
+    )
+    .unwrap();
+    // c2 appears twice: the step still brings one row per sale.
+    e.import_text(
+        &id("custs"),
+        "Id\tRegion\tCode\nc1\tNorth\tc2\nc2\tSouth\tc1\nc2\tSouth\tc1\n",
+        Delimiter::Auto,
+        None,
+    )
+    .unwrap();
+    let q = |column: &str, steps: serde_json::Value| {
+        queries(json!({
+            "version": 1,
+            "sources": [
+                {"id": "sales", "display_name": "Sales", "kind": {"type": "clipboard"}},
+                {"id": "custs", "display_name": "Customers", "kind": {"type": "clipboard"}}
+            ],
+            "pipelines": [
+                {"id": "s", "input": {"source": "sales"}},
+                {"id": "c", "input": {"source": "custs"}},
+                {"id": "v", "input": {"pipeline": "s"}, "name": "By region", "steps": steps}
+            ],
+            "relationships": [
+                {"id": "link1", "many": "s", "many_column": "Cust", "one": "c", "one_column": column}
+            ]
+        }))
+    };
+    let steps = json!([
+        {"op": "related", "relationship": "link1", "columns": [{"column": "Region", "as": "Region"}]},
+        {"op": "group", "by": ["Region"], "aggregates": [{"name": "Total", "function": "sum", "column": "Amount"}]},
+        {"op": "sort", "by": [{"column": "Region"}]}
+    ]);
+    let text = |c: &Cell| match c {
+        Cell::Null(()) => String::new(),
+        Cell::Int(i) => i.to_string(),
+        Cell::Number(n) => n.to_string(),
+        Cell::Text(t) => t.clone(),
+        Cell::Bool(b) => b.to_string(),
+    };
+    let run = |e: &mut Engine, q: &DataQueries| -> Vec<Vec<String>> {
+        let rows = e.preview(q, &id("v"), 0, 100).unwrap();
+        rows.rows
+            .iter()
+            .map(|r| r.iter().map(text).collect())
+            .collect()
+    };
+    let rows = run(&mut e, &q("Id", steps.clone()));
+    assert_eq!(
+        rows,
+        [
+            vec!["North".to_owned(), "15".to_owned()],
+            vec!["South".to_owned(), "20".to_owned()],
+            vec![String::new(), "3".to_owned()],
+        ],
+        "{rows:?}"
+    );
+    // The same view follows the link when it is changed to another column.
+    let rows = run(&mut e, &q("Code", steps));
+    assert_eq!(rows[0], ["North", "20"], "{rows:?}");
+    assert_eq!(rows[1], ["South", "15"], "{rows:?}");
+}
