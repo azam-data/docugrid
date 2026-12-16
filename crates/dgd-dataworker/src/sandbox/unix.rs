@@ -27,6 +27,18 @@ impl Process {
         false
     }
 
+    /// How the process is isolated (not at all, here).
+    #[must_use]
+    pub fn isolation(&self) -> super::Isolation {
+        super::Isolation::None
+    }
+
+    /// Why the AppContainer was not used (it does not exist here).
+    #[must_use]
+    pub fn fallback_reason(&self) -> Option<&str> {
+        None
+    }
+
     /// Waits up to `timeout`; `Some(exit code)` once it has exited.
     pub fn wait_timeout(&mut self, timeout: Duration) -> std::io::Result<Option<i32>> {
         let end = Instant::now() + timeout;
@@ -122,5 +134,11 @@ pub fn child_process_blocked() -> Option<bool> {
 /// Documents-folder write probe (Windows only).
 #[must_use]
 pub fn documents_write_blocked() -> Option<bool> {
+    None
+}
+
+/// AppContainer membership (Windows only).
+#[must_use]
+pub fn app_container() -> Option<bool> {
     None
 }

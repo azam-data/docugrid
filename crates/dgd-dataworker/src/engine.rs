@@ -25,6 +25,15 @@
 //! move SQL tables in and out as Parquet (part 4b-6b). User SQL never reaches
 //! it: no statement that reads or writes files passes the SQL checks.
 //!
+//! # Private copies (part 4b-6c)
+//!
+//! On Windows the worker runs in an AppContainer that cannot open the
+//! user's files at all. The app copies each approved file into the spill
+//! folder's `inputs` subfolder before the worker starts
+//! ([`EngineSettings::inputs`]) and refreshes a copy when its file changes.
+//! The engine then pins `allowed_paths` to the copies and reads them in
+//! place of the originals; the Trust Gate still checks the original path.
+//!
 //! When the user approves another linked file, the app starts a **new**
 //! worker with the longer list and drops the old one (the worker holds no
 //! state the app cannot rebuild: views and pasted tables are re-registered).
@@ -89,6 +98,24 @@ pub fn check_settings(s: &EngineSettings) -> Result<(), EngineError> {
     if s.allowed_paths.len() > 256 {
         return Err(err("at most 256 linked files"));
     }
+    if !s.inputs.is_empty() {
+        let Some(t) = &s.temp_directory else {
+            return Err(err("file copies need the spill folder"));
+        };
+        let inputs = format!(
+            "{}{sep}inputs{sep}",
+            t.trim_end_matches(['\\', '/']),
+            sep = std::path::MAIN_SEPARATOR
+        );
+        for i in &s.inputs {
+            if !s.allowed_paths.contains(&i.path) {
+                return Err(err("a file copy names a file that was not approved"));
+            }
+            if !i.copy.as_str().starts_with(&inputs) {
+                return Err(err("file copies must be in the spill folder"));
+            }
+        }
+    }
     if let Some(t) = &s.temp_directory
         && (t.is_empty() || t.contains(['\0', '\'']) || t.len() > 1024)
     {
@@ -118,12 +145,22 @@ fn startup_config(s: &EngineSettings) -> Vec<(String, String)> {
 
 /// The SQL that pins `allowed_paths` (paths were validated by
 /// [`ExternalPath`]; quotes are doubled anyway).
-fn allowed_paths_sql(paths: &[ExternalPath]) -> String {
-    let items: Vec<String> = paths
+fn allowed_paths_sql(s: &EngineSettings) -> String {
+    let items: Vec<String> = s
+        .allowed_paths
         .iter()
-        .map(|p| format!("'{}'", p.as_str().replace('\'', "''")))
+        .map(|p| format!("'{}'", local_path(s, p).as_str().replace('\'', "''")))
         .collect();
     format!("SET allowed_paths = [{}]", items.join(", "))
+}
+
+/// The path DuckDB and the Excel reader open for an approved file: its
+/// private copy if the app made one, else the file itself.
+fn local_path<'a>(s: &'a EngineSettings, p: &'a ExternalPath) -> &'a ExternalPath {
+    s.inputs
+        .iter()
+        .find(|i| &i.path == p)
+        .map_or(p, |i| &i.copy)
 }
 
 /// An open, locked engine.
@@ -154,7 +191,7 @@ impl Engine {
         let db = lib.open_in_memory(&startup_config(&settings))?;
         let conn = db.connect()?;
         if !settings.allowed_paths.is_empty() {
-            conn.execute_internal(&allowed_paths_sql(&settings.allowed_paths))?;
+            conn.execute_internal(&allowed_paths_sql(&settings))?;
         }
         let exchange = match &settings.temp_directory {
             Some(t) => {
@@ -249,7 +286,11 @@ impl Engine {
                     p.file_name()
                 )));
             }
-            if let Some(sql) = register_view_sql(s) {
+            let local = match s.external_path() {
+                Some(p) => s.with_external_path(local_path(&self.settings, p).clone()),
+                None => s.clone(),
+            };
+            if let Some(sql) = register_view_sql(&local) {
                 self.conn.execute_internal(&sql)?;
                 self.registered.insert(s.id.clone(), s.clone());
             }
@@ -321,7 +362,7 @@ impl Engine {
             )));
         }
         let grid = ingest::read_excel(
-            std::path::Path::new(path.as_str()),
+            std::path::Path::new(local_path(&self.settings, path).as_str()),
             sheet.as_deref(),
             *header,
         )?;

@@ -272,6 +272,20 @@ async function applyProtect() {
   toast('Protection is on from the next save. Keep the passphrase somewhere safe: it cannot be recovered.');
 }
 
+// The data worker's sandbox, in words (part 4b-6c).
+function workerLine(isolation) {
+  switch (isolation) {
+    case 'app_container':
+      return '✓ Data worker sandboxed: no network, no access to your files';
+    case 'low_integrity':
+      return '! Data worker sandboxed, but Windows refused the stronger lockdown: it cannot change your files, but can read them';
+    case 'none':
+      return '✕ Data worker not sandboxed (development build)';
+    default:
+      return '– Data worker not started yet';
+  }
+}
+
 async function openSecurity(anchor) {
   const r = await call('security');
   if (r.kind !== 'security') return;
@@ -281,7 +295,7 @@ async function openSecurity(anchor) {
     h('div', null, `${yes(r.protected)} File protection${r.keyfile ? ' with keyfile' : ''}`),
     h('div', null, `${yes(r.crash_dumps_blocked)} Crash dumps blocked`),
     h('div', null, `${yes(r.memory_locked)} Keys locked in memory`),
-    h('div', null, `${r.data_worker_sandboxed === null ? '–' : yes(r.data_worker_sandboxed)} Data worker sandboxed`),
+    h('div', null, workerLine(r.data_worker_isolation)),
     h('div', null, `${yes(r.trust_pending === 0)} Linked files ${r.trust_pending ? `waiting: ${r.trust_pending}` : 'allowed or none'}`),
   );
   show($('security-unprotect'), r.protected);

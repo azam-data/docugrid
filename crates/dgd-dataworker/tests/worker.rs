@@ -3,7 +3,9 @@
 //! On Windows these tests are the Phase 2 exit gate: the worker reports Low
 //! integrity and Job membership, cannot start programs or write to
 //! Documents, cannot allocate past 512 MB, and still aggregates a
-//! 500,000-row Parquet file under that cap.
+//! 500,000-row Parquet file under that cap. Since part 4b-6c it also runs in
+//! an AppContainer: it cannot connect anywhere, not even to this PC, and
+//! cannot open the user's files; it reads private copies of approved ones.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::io::Write;
@@ -15,7 +17,7 @@ use dgd_dataworker::fixtures::{fixture_lib, write_loans_parquet};
 use dgd_dataworker::protocol::{
     EngineSettings, PROTOCOL_VIOLATION, Request, Response, START_FAILED, read_frame, write_frame,
 };
-use dgd_dataworker::sandbox::{self, DEFAULT_MEMORY_BYTES, Limits};
+use dgd_dataworker::sandbox::{self, DEFAULT_MEMORY_BYTES, Isolation, Limits};
 use docugrid_pipeline::{DataQueries, ExternalPath, Id, Limits as QueryLimits};
 use serde_json::json;
 
@@ -58,10 +60,130 @@ fn worker_starts_locked_and_sandboxed() {
     assert_eq!(r.extension_autoload, "install=false load=false");
     assert!(r.unlock_refused);
     if cfg!(windows) {
+        assert_eq!(
+            w.isolation(),
+            Isolation::AppContainer,
+            "{:?}",
+            w.fallback_reason()
+        );
+        assert_eq!(r.app_container, Some(true));
         assert_eq!(r.integrity_level.as_deref(), Some("low"));
         assert_eq!(r.in_job, Some(true));
         assert_eq!(r.child_process_blocked, Some(true));
         assert_ne!(r.documents_write_blocked, Some(false));
+    } else {
+        assert_eq!(w.isolation(), Isolation::None);
+    }
+    assert_eq!(w.shutdown(), Some(0));
+}
+
+fn probe(w: &mut Worker, req: &Request) -> bool {
+    match w.request(req).unwrap() {
+        Response::Probe { blocked } => blocked,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn app_container_closes_the_network_and_the_users_files() {
+    // A listener on this PC, and a file only the user may read.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let dir = tempfile::tempdir().unwrap();
+    let private = dir.path().join("private.txt");
+    std::fs::write(&private, "not for the worker").unwrap();
+
+    let mut w = start(&[]);
+    let windows = cfg!(windows);
+    assert_eq!(
+        probe(&mut w, &Request::NetworkProbe { port }),
+        windows,
+        "connect to 127.0.0.1"
+    );
+    assert_eq!(
+        probe(
+            &mut w,
+            &Request::ReadProbe {
+                path: private.to_str().unwrap().to_owned()
+            }
+        ),
+        windows,
+        "read a file in the user's temp folder"
+    );
+    // The worker can still read its own program files.
+    assert!(!probe(
+        &mut w,
+        &Request::ReadProbe {
+            path: worker_exe().to_str().unwrap().to_owned()
+        }
+    ));
+    assert_eq!(w.shutdown(), Some(0));
+}
+
+#[cfg(windows)]
+#[test]
+fn without_the_app_container_the_phase_2_sandbox_still_holds() {
+    let mut opts = WorkerOptions::new(worker_exe());
+    opts.limits = Limits {
+        app_container: false,
+        ..Limits::default()
+    };
+    let mut w = Worker::start(opts).unwrap();
+    assert_eq!(w.isolation(), Isolation::LowIntegrity);
+    assert!(w.fallback_reason().is_some());
+    let Response::SelfTest(r) = w.request(&Request::SelfTest).unwrap() else {
+        panic!("expected a self-test report");
+    };
+    assert_eq!(r.app_container, Some(false));
+    assert_eq!(r.integrity_level.as_deref(), Some("low"));
+    assert_eq!(r.in_job, Some(true));
+    assert_eq!(r.child_process_blocked, Some(true));
+    assert_eq!(w.shutdown(), Some(0));
+}
+
+#[test]
+fn linked_files_are_read_through_fresh_private_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let csv = dir.path().join("rates.csv");
+    std::fs::write(&csv, "rate\n1\n2\n").unwrap();
+    let mut w = start(&[&csv]);
+    let q = queries(json!({
+        "version": 1,
+        "sources": [{"id": "rates", "display_name": "rates.csv",
+                     "kind": {"type": "csv", "path": csv.to_str().unwrap()}}],
+        "pipelines": [{"id": "all", "input": {"source": "rates"}}]
+    }));
+    w.request(&Request::RegisterSources {
+        sources: q.sources.clone(),
+    })
+    .unwrap();
+    let count = |w: &mut Worker| {
+        w.request(&Request::Count {
+            queries: q.clone(),
+            pipeline: Id::new("all").unwrap(),
+        })
+    };
+    assert!(matches!(count(&mut w), Ok(Response::Count { rows: 2 })));
+    // The copy lives in the worker's own folder, not next to the file.
+    let copies: Vec<_> = std::fs::read_dir(w.spill_dir().join("inputs"))
+        .unwrap()
+        .collect();
+    assert_eq!(copies.len(), 1);
+
+    // A changed file reaches the worker on its next request (the time
+    // stamp can be coarse, so the size changes too).
+    std::thread::sleep(Duration::from_millis(50));
+    std::fs::write(&csv, "rate\n1\n2\n3\n").unwrap();
+    assert!(matches!(count(&mut w), Ok(Response::Count { rows: 3 })));
+
+    // A deleted file fails, and the message names the user's file, never
+    // the private copy.
+    std::fs::remove_file(&csv).unwrap();
+    match count(&mut w) {
+        Err(ClientError::Worker(m)) => {
+            assert!(!m.contains("inputs"), "{m}");
+        }
+        other => panic!("{other:?}"),
     }
     assert_eq!(w.shutdown(), Some(0));
 }

@@ -104,6 +104,17 @@ fn run(r: &mut Report) -> Result<(), String> {
     match w.request(&Request::SelfTest).map_err(|e| e.to_string())? {
         Response::SelfTest(s) => {
             r.check(
+                s.app_container == Some(true),
+                "runs in its AppContainer",
+                format!(
+                    "{:?}{}",
+                    s.app_container,
+                    w.fallback_reason()
+                        .map(|why| format!(" ({why})"))
+                        .unwrap_or_default()
+                ),
+            );
+            r.check(
                 s.integrity_level.as_deref() == Some("low"),
                 "low integrity level",
                 format!("{:?}", s.integrity_level),
@@ -136,6 +147,31 @@ fn run(r: &mut Report) -> Result<(), String> {
         }
         other => return Err(format!("unexpected answer {other:?}")),
     }
+    // No network, not even to this PC; none of the user's files.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let blocked = |w: &mut Worker, req: &Request| {
+        matches!(w.request(req), Ok(Response::Probe { blocked: true }))
+    };
+    r.check(
+        blocked(&mut w, &Request::NetworkProbe { port }),
+        "cannot connect to the network (127.0.0.1)",
+        format!("port {port}"),
+    );
+    drop(listener);
+    let private = std::env::temp_dir().join(format!("docugrid-private-{}.txt", std::process::id()));
+    std::fs::write(&private, "private").map_err(|e| e.to_string())?;
+    r.check(
+        blocked(
+            &mut w,
+            &Request::ReadProbe {
+                path: private.to_string_lossy().into_owned(),
+            },
+        ),
+        "cannot read your files",
+        private.display(),
+    );
+    let _ = std::fs::remove_file(&private);
 
     // 2. The 512 MB Job Object cap.
     #[cfg(windows)]

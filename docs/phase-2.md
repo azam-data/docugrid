@@ -107,6 +107,9 @@ compiler).
 
 ## What Phase 2 cannot guarantee
 
+- *(Closed in part 4b-6c: the worker now runs in an AppContainer with no
+  network and no access to your files; see `phase-4b-6c.md`. The two
+  notes below describe the Phase 2 sandbox, which is still the fallback.)*
 - **The worker can still use the network.** Low integrity and the Job Object
   do not block sockets. DuckDB's own network access (httpfs, ATTACH of URLs)
   is off and locked, so this only matters if DuckDB itself were exploited.

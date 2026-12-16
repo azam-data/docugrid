@@ -47,6 +47,23 @@ pub struct EngineSettings {
     pub max_temp_mib: u32,
     /// Linked files the user approved through the Trust Gate this session.
     pub allowed_paths: Vec<ExternalPath>,
+    /// Private copies of approved files inside the spill folder, made by
+    /// the app before the worker starts (part 4b-6c). On Windows the worker
+    /// runs in an AppContainer that cannot open the user's own files, so it
+    /// reads these copies instead; the app refreshes a copy when its file
+    /// changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<InputCopy>,
+}
+
+/// One approved file and the worker's private copy of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputCopy {
+    /// The file the user approved (as the document names it).
+    pub path: ExternalPath,
+    /// The copy in the spill folder's `inputs` subfolder.
+    pub copy: ExternalPath,
 }
 
 impl Default for EngineSettings {
@@ -57,6 +74,7 @@ impl Default for EngineSettings {
             temp_directory: None,
             max_temp_mib: 8 * 1024,
             allowed_paths: Vec::new(),
+            inputs: Vec::new(),
         }
     }
 }
@@ -148,6 +166,18 @@ pub enum Request {
         /// MiB (1..=4096).
         mebibytes: u32,
     },
+    /// Try to connect to `127.0.0.1:port` (tests that the network is
+    /// closed). Answers [`Response::Probe`].
+    NetworkProbe {
+        /// A port the parent is listening on.
+        port: u16,
+    },
+    /// Try to open a file for reading (tests that the user's files are
+    /// closed). Answers [`Response::Probe`]; never returns any content.
+    ReadProbe {
+        /// Absolute path.
+        path: String,
+    },
     /// Exit cleanly.
     Shutdown,
 }
@@ -180,6 +210,9 @@ pub struct SandboxReport {
     pub child_process_blocked: Option<bool>,
     /// Whether writing into the user's Documents folder was refused.
     pub documents_write_blocked: Option<bool>,
+    /// Whether the process runs in a Windows AppContainer (part 4b-6c).
+    #[serde(default)]
+    pub app_container: Option<bool>,
     /// DuckDB `enable_external_access` (must be `false`).
     pub external_access: String,
     /// DuckDB `lock_configuration` (must be `true`).
@@ -248,6 +281,11 @@ pub enum Response {
     Allocation {
         /// Whether the memory could be allocated and touched.
         allocated: bool,
+    },
+    /// Answer to NetworkProbe and ReadProbe.
+    Probe {
+        /// Whether the operating system refused.
+        blocked: bool,
     },
     /// The request failed.
     Error {
