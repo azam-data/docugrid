@@ -399,3 +399,98 @@ test('SQL saves views that stay up to date', async ({ page, app }) => {
   await expect(page.locator('#modal-data')).toBeHidden();
   await expect(page.locator('#data-source-list')).toContainText('SQL view (saved in this file)');
 });
+
+// Phase 4b-7: the SQL editor colours the text, suggests names, tidies up,
+// marks where an error is, runs a selected part and keeps a history.
+test('SQL editor colours, suggests, tidies and remembers', async ({ page, app }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await app.workspace('data');
+  await pasteData(page, 'Sales', 'Branch,Amount\nDhaka,10\nDhaka,20\nSylhet,5\n');
+  await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
+  await page.click('#rtab-data-combine');
+  await page.locator('#rpane-data-combine .rb[data-label="SQL query"]').click();
+  await expect(page.locator('#dd-sql-tables')).toContainText('sales');
+  const sql = page.locator('#dd-sql');
+  const status = page.locator('#dd-sql-status');
+  const strip = page.locator('#dd-sql-complete');
+
+  await test.step('the dialog fits a 1280 x 720 screen', async () => {
+    const card = await page.locator('#modal-data-card').boundingBox();
+    expect(card.y).toBeGreaterThanOrEqual(0);
+    expect(card.y + card.height).toBeLessThanOrEqual(720);
+  });
+
+  await test.step('keywords and view names are coloured', async () => {
+    await sql.fill('select Branch from sales');
+    await expect(page.locator('.sql-hl .sq-kw').first()).toHaveText('select');
+    await expect(page.locator('.sql-hl .sq-table')).toHaveText('sales');
+  });
+
+  await test.step('view names and columns are suggested', async () => {
+    await sql.fill('');
+    await sql.pressSequentially('select * from sa');
+    await expect(strip.locator('.sql-opt').first()).toHaveText('sales');
+    await sql.press('Tab');
+    await expect(sql).toHaveValue('select * from sales');
+    await sql.fill('select  from sales');
+    await sql.evaluate((el) => el.setSelectionRange(7, 7));
+    await sql.pressSequentially('Am');
+    // Columns are looked up in the background; Ctrl+Space asks again.
+    await expect
+      .poll(async () => {
+        await sql.press('Control+Space');
+        return strip.textContent();
+      })
+      .toContain('Amount');
+    await sql.press('Tab');
+    await expect(sql).toHaveValue('select Amount from sales');
+  });
+
+  await test.step('Escape closes the suggestions, not the dialog', async () => {
+    await sql.fill('');
+    await sql.pressSequentially('select * from s');
+    await expect(strip.locator('.sql-opt').first()).toBeVisible();
+    await sql.press('Escape');
+    await expect(strip.locator('.sql-opt')).toHaveCount(0);
+    await expect(page.locator('#modal-data')).toBeVisible();
+  });
+
+  await test.step('a mistake is marked where it is', async () => {
+    await sql.fill('select *\nfro sales');
+    await sql.press('Control+Enter');
+    await expect(status).toHaveClass(/sql-error/);
+    await expect(page.locator('.sql-hl .sq-err')).toHaveCount(1);
+  });
+
+  await test.step('Tidy up puts clauses on their own lines', async () => {
+    await sql.fill('select branch, sum(amount) as t from sales group by branch');
+    await page.click('#dd-sql-format');
+    await expect(sql).toHaveValue('SELECT branch, sum(amount) AS t\nFROM sales\nGROUP BY branch');
+    await sql.press('Control+Enter');
+    await expect(status).toContainText('2 rows');
+  });
+
+  await test.step('only the selected part runs', async () => {
+    await sql.fill('select 1 as a;\nselect 2 as b');
+    await sql.evaluate((el) => el.setSelectionRange(15, el.value.length));
+    await sql.press('Control+Enter');
+    await expect(status).toContainText('selected part only');
+    await expect(page.locator('#dd-sql-result thead')).toContainText('b');
+  });
+
+  await test.step('History puts an earlier statement back', async () => {
+    await expect(page.locator('#dd-sql-history')).toHaveText('History (3)');
+    await page.click('#dd-sql-history');
+    const items = page.locator('#dd-sql-history-list button');
+    await expect(items).toHaveCount(3);
+    await expect(items.first()).toHaveText('select 2 as b');
+    const card = await page.locator('#modal-data-card').boundingBox();
+    expect(card.y).toBeGreaterThanOrEqual(0);
+    expect(card.y + card.height).toBeLessThanOrEqual(720);
+    await items.nth(2).click();
+    await expect(sql).toHaveValue('select *\nfro sales');
+  });
+
+  await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
+  await expect(page.locator('#modal-data')).toBeHidden();
+});

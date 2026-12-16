@@ -3,6 +3,8 @@ import { call, callInOrder } from './ipc.js';
 import { $, h, fill, show, toast } from './dom.js';
 import { store, on, emit, absorb } from './store.js';
 import { promptText } from './editor.js';
+import { sqlEditor } from './sqledit.js';
+import { formatSql, remember, tablesIn } from './sqltext.js';
 
 const data = {
   view: null, // DataView
@@ -1267,8 +1269,12 @@ async function pivotBuilder(edit = null) {
 
 // ---------------------------------------------------------------- SQL
 
-/** The last text typed in the SQL box, kept while the document is open. */
+/** The last text typed in the SQL box, kept while the app is open. */
 let sqlText = '';
+/** Statements run from the SQL box, newest first, kept while the app is open. */
+let sqlHistory = [];
+/** Function names for completion, asked for once. */
+let sqlFunctions = null;
 
 /**
  * A read-only SQL box. Views are read by their SQL names; the text is
@@ -1285,16 +1291,44 @@ async function sqlQuery() {
     toast('Add a source first, then query it with SQL.');
     return;
   }
+  if (!sqlFunctions) {
+    const f = await call('data_sql_functions');
+    sqlFunctions = f.kind === 'sql_functions' ? f.names : [];
+  }
   const box = h('textarea', { id: 'dd-sql', rows: 6, spellcheck: 'false', 'aria-label': 'SQL', placeholder: `select * from ${t.tables[0].name}` });
   box.value = sqlText;
+  // Columns of the views named in the text, looked up with DESCRIBE (checked
+  // like any other statement) and kept until the dialog closes or SQL
+  // changes a table.
+  let columns = new Map();
+  const ctx = () => ({ tables: t.tables.map((x) => ({ name: x.name, kind: x.view ? 'view' : 'table' })), columns, functions: sqlFunctions });
+  const wantColumns = async (text) => {
+    const known = new Set(t.tables.map((x) => x.name.toLowerCase()));
+    for (const name of tablesIn(text, known)) {
+      if (columns.has(name)) continue;
+      const cache = columns;
+      cache.set(name, []);
+      const d = await call('data_sql_run', { sql: `describe ${name}`, timeout_secs: 10 });
+      if (d.kind === 'sql_result') cache.set(name, d.rows.map((r) => r[0]).filter(Boolean));
+    }
+  };
+  const editor = sqlEditor(box, ctx, wantColumns);
+  const setText = (text) => {
+    box.value = text;
+    editor.close();
+    editor.refresh();
+    box.focus();
+  };
   const limit = h('input', { id: 'dd-sql-timeout', type: 'number', min: 5, max: 300, value: String(t.timeout_secs), 'aria-label': 'Time limit in seconds' });
-  const status = h('p', { id: 'dd-sql-status', class: 'muted', role: 'status' }, 'Ctrl+Enter runs the query.');
+  const status = h('p', { id: 'dd-sql-status', class: 'muted', role: 'status' }, 'Ctrl+Enter runs the query, or just the selected part.');
   const result = h('div', { id: 'dd-sql-result', class: 'summary-scroll sql-result' });
   const insert = (name) => {
     const at = box.selectionStart ?? box.value.length;
-    box.value = box.value.slice(0, at) + name + box.value.slice(box.selectionEnd ?? at);
+    box.setRangeText(name, at, box.selectionEnd ?? at, 'end');
+    editor.close();
+    editor.refresh();
     box.focus();
-    box.selectionStart = box.selectionEnd = at + name.length;
+    wantColumns(box.value);
   };
   const names = h('div', { id: 'dd-sql-tables', class: 'sql-tables' });
   const undo = h('button', { id: 'dd-sql-undo', class: 'btn-subtle btn-xs', type: 'button', title: 'Undo the last change to a SQL table or view' }, 'Undo last change');
@@ -1323,6 +1357,8 @@ async function sqlQuery() {
   const refresh = async () => {
     const list = await call('data_sql_tables');
     if (list.kind === 'sql_tables') showTables(list);
+    columns = new Map();
+    editor.refresh();
   };
   const changed = async (r) => {
     status.className = 'muted';
@@ -1391,20 +1427,63 @@ async function sqlQuery() {
     );
   };
   logBtn.onclick = showLog;
+  const historyBtn = h('button', { id: 'dd-sql-history', class: 'btn-subtle btn-xs', type: 'button', title: 'Statements you ran while the app is open' }, 'History');
+  const tidyBtn = h('button', { id: 'dd-sql-format', class: 'btn-subtle btn-xs', type: 'button', title: 'Put each clause on its own line and keywords in capitals' }, 'Tidy up');
+  const showHistoryCount = () => {
+    historyBtn.textContent = sqlHistory.length ? `History (${sqlHistory.length})` : 'History';
+  };
+  showHistoryCount();
+  historyBtn.onclick = () => {
+    status.className = 'muted';
+    if (!sqlHistory.length) {
+      status.textContent = 'Nothing run yet. Statements you run stay here until you close the app.';
+      fill(result);
+      return;
+    }
+    status.textContent = 'Click a statement to put it back in the editor.';
+    fill(
+      result,
+      h(
+        'div',
+        { id: 'dd-sql-history-list' },
+        sqlHistory.map((q) => h('button', { class: 'btn-subtle btn-xs', type: 'button', title: 'Put this back in the editor', onclick: () => setText(q) }, q)),
+      ),
+    );
+  };
+  tidyBtn.onclick = () => {
+    const a = box.selectionStart;
+    const b = box.selectionEnd;
+    if (a !== b) {
+      box.setRangeText(formatSql(box.value.slice(a, b)), a, b, 'select');
+      editor.refresh();
+      box.focus();
+    } else {
+      setText(formatSql(box.value));
+    }
+  };
   let running = false;
   const run = async () => {
     if (running) return;
     sqlText = box.value;
-    if (!sqlText.trim()) {
+    // With part of the text selected, only that part runs.
+    const a = box.selectionStart;
+    const b = box.selectionEnd;
+    const part = a !== b && box.value.slice(a, b).trim() ? box.value.slice(a, b) : null;
+    const sql = part ?? sqlText;
+    if (!sql.trim()) {
       status.textContent = 'Type a query first.';
       return;
     }
     const secs = Math.min(300, Math.max(5, Math.round(Number(limit.value) || t.timeout_secs)));
     running = true;
+    editor.close();
+    editor.clearError();
     status.className = 'muted';
-    status.textContent = 'Running…';
-    const r = await call('data_sql_run', { sql: sqlText, timeout_secs: secs });
+    status.textContent = part ? 'Running the selected part…' : 'Running…';
+    const r = await call('data_sql_run', { sql, timeout_secs: secs });
     running = false;
+    sqlHistory = remember(sqlHistory, sql);
+    showHistoryCount();
     if (r.kind === 'sql_changed') {
       await changed(r);
       return;
@@ -1412,12 +1491,13 @@ async function sqlQuery() {
     if (r.kind !== 'sql_result') {
       status.className = 'sql-error';
       status.textContent = r.message || 'The query could not run.';
+      editor.showError(r.message, part ? a : 0);
       fill(result);
       return;
     }
     const n = r.total.toLocaleString();
     const shown = r.rows.length < r.total ? `, first ${r.rows.length.toLocaleString()} shown` : '';
-    status.textContent = `${n} row${r.total === 1 ? '' : 's'}${shown} · ${r.millis.toLocaleString()} ms`;
+    status.textContent = `${n} row${r.total === 1 ? '' : 's'}${shown} · ${r.millis.toLocaleString()} ms${part ? ' · selected part only' : ''}`;
     fill(
       result,
       h(
@@ -1449,8 +1529,9 @@ async function sqlQuery() {
         'Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Save a query as a view that stays up to date with CREATE VIEW name AS SELECT ..., and remove it with DROP VIEW. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables, italic names are saved views.',
       ),
       names,
-      box,
-      h('div', { class: 'sql-bar' }, h('label', null, caption('Time limit (seconds)'), limit), status, undo, logBtn),
+      editor.el,
+      editor.strip,
+      h('div', { class: 'sql-bar' }, h('label', null, caption('Time limit (seconds)'), limit), status, tidyBtn, historyBtn, undo, logBtn),
       result,
     ),
     [['Run', () => run()]],

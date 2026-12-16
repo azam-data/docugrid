@@ -37,6 +37,8 @@
   --crimson-bg: #FEF2F2;
   --crimson-border: #FCA5A5;
   --crimson-text: #991B1B;
+  --sql-fn: #6D28D9;
+  --sql-num: #B45309;
 
   /* Paper Sheet: ALWAYS Pure White in Both Light & Dark Chrome */
   --paper-bg: #FFFFFF;
@@ -80,6 +82,8 @@
   --crimson-bg: rgba(239, 68, 68, 0.15);
   --crimson-border: rgba(239, 68, 68, 0.45);
   --crimson-text: #FCA5A5;
+  --sql-fn: #C4B5FD;
+  --sql-num: #FCD34D;
 
   --paper-shadow: 0 4px 18px rgba(0, 0, 0, 0.45), 0 0 1px rgba(255, 255, 255, 0.1);
 }
@@ -998,12 +1002,47 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 /* Data panel SQL box, part 4b-6a */
 .sql-box { display: flex; flex-direction: column; gap: 8px; }
 .sql-box textarea { width: 100%; min-height: 96px; }
-.sql-tables { display: flex; flex-wrap: wrap; gap: 4px; max-height: 64px; overflow: auto; }
+.sql-tables { display: flex; flex-wrap: wrap; gap: 4px; max-height: 48px; overflow: auto; }
 .sql-bar { display: flex; align-items: center; gap: 12px; }
 .sql-bar input { width: 72px; }
 .sql-bar p { margin: 0; flex: 1; }
 .sql-error { color: var(--crimson-text); margin: 0; flex: 1; }
-.sql-result { max-height: 36vh; }
+.sql-result { max-height: 30vh; }
+/* The SQL editor (part 4b-7): coloured text drawn behind a see-through textarea.
+   Both layers must share every size, so the caret lands on the right letter. */
+.sql-editor { position: relative; height: 150px; }
+.sql-editor .sql-hl, .sql-box .sql-editor textarea.sql-input {
+  position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; min-height: 0; box-sizing: border-box;
+  padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  font-family: var(--font-mono); font-size: 12px; line-height: 18px; letter-spacing: 0; tab-size: 4;
+  white-space: pre-wrap; overflow-wrap: break-word; word-break: normal;
+  overflow: auto; scrollbar-gutter: stable;
+}
+.sql-editor .sql-hl { overflow: hidden; color: var(--text-primary); background: var(--bg-surface); pointer-events: none; }
+.sql-box .sql-editor textarea.sql-input { resize: none; color: transparent; background: transparent; caret-color: var(--text-primary); }
+.sql-box .sql-editor textarea.sql-input::placeholder { color: var(--text-muted); }
+.sql-box .sql-editor textarea.sql-input::selection { color: transparent; background: var(--accent-border); }
+.sql-box .sql-editor textarea.sql-input:focus { outline: 2px solid var(--accent-border); outline-offset: 0; }
+.sq-kw { color: var(--accent); }
+.sq-fn { color: var(--sql-fn); }
+.sq-table { color: var(--emerald-text); }
+.sq-str { color: var(--emerald-text); }
+.sq-ident { color: var(--emerald-text); }
+.sq-num { color: var(--sql-num); }
+.sq-comment { color: var(--text-muted); }
+.sq-param { color: var(--sql-fn); }
+.sq-err { text-decoration: underline wavy var(--crimson-text); text-decoration-skip-ink: none; background: var(--crimson-bg); }
+/* Same letter widths in both layers: no bold or italic in the coloured text. */
+.sql-complete { display: flex; gap: 4px; height: 24px; align-items: center; overflow: hidden; font-size: 11.5px; white-space: nowrap; }
+.sql-complete .muted { font-size: 11.5px; }
+.sql-opt { flex: none; font-family: var(--font-mono); font-size: 11.5px; padding: 1px 7px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-panel); color: var(--text-primary); cursor: pointer; }
+.sql-opt.on { border-color: var(--accent); background: var(--accent-soft); }
+.sql-opt.sq-keyword { color: var(--accent); }
+.sql-opt.sq-function { color: var(--sql-fn); }
+.sql-opt.sq-table, .sql-opt.sq-view { color: var(--emerald-text); }
+.sql-opt.sq-view { font-style: italic; }
+#dd-sql-history-list { display: flex; flex-direction: column; gap: 4px; }
+#dd-sql-history-list button { text-align: left; white-space: pre-wrap; word-break: break-word; font-family: var(--font-mono); font-size: 11.5px; max-height: 54px; overflow: hidden; }
 .sql-tables .sql-owned { font-weight: 700; }
 .sql-tables .sql-view { font-style: italic; }
 .sql-bar button { flex: none; }
