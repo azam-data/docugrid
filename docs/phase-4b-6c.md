@@ -16,11 +16,12 @@ This part closes both gaps at the operating-system level.
   container. An AppContainer is also Low integrity and keeps almost no
   Windows privileges.
 - **What the worker may still touch:** its own spill folder under
-  `%LOCALAPPDATA%\DocuGrid\dataworker\` (full access), and read-and-run
-  access to `docugrid-dataworker.exe`, `duckdb.dll` and their folder.
-  DocuGrid adds those three entries before each start where it may; in an
-  install under Program Files, every AppContainer may already read program
-  files, so nothing needs adding there.
+  `%LOCALAPPDATA%\DocuGrid\dataworker\` (full access, for this container
+  only), and read-and-run access to `docugrid-dataworker.exe`, `duckdb.dll`
+  and their folder. That last entry is for "ALL APPLICATION PACKAGES", the
+  same one Program Files has, so in an install there nothing needs adding;
+  elsewhere DocuGrid adds it before each start where it may. These are
+  program files, not your data.
 - **Your linked files reach it as private copies.** When the worker starts,
   DocuGrid copies each file you approved in the Trust Banner into the
   worker's spill folder (`inputs\000.csv`, `001.parquet`, …) and the worker

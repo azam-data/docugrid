@@ -6,11 +6,12 @@
 //!    `DocuGrid.DataWorker`, with **no capabilities**: no network (not the
 //!    internet, not the local network, not even this PC), and no access to
 //!    the user's files, registry or other apps. Windows gives it only what
-//!    is granted to its AppContainer SID: full access to its own spill
-//!    folder, and read and run access to the worker program, `duckdb.dll`
-//!    and their folder (DocuGrid adds those three grants before each start
-//!    where it may; an install under Program Files already allows every
-//!    AppContainer to read program files). An AppContainer token is Low
+//!    is granted to it: full access to its own spill folder (for its SID
+//!    only), and read and run access to the worker program, `duckdb.dll`
+//!    and their folder (for "ALL APPLICATION PACKAGES", which an install
+//!    under Program Files already has; DocuGrid adds it elsewhere where it
+//!    may). The container start also needs `USERPROFILE` and
+//!    `LOCALAPPDATA` in its environment. An AppContainer token is Low
 //!    integrity and keeps almost no privileges. Approved linked files reach
 //!    the worker as private copies in its spill folder (see
 //!    [`crate::client`]).
@@ -55,10 +56,10 @@ use windows_sys::Win32::Foundation::{
     SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
-    EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, SDDL_REVISION_1,
-    SE_FILE_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN,
-    TRUSTEE_W,
+    ACCESS_MODE, ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+    EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS,
+    SDDL_REVISION_1, SE_FILE_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID,
+    TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
@@ -487,11 +488,20 @@ fn command_line(exe: &Path, args: &[&OsStr]) -> Vec<u16> {
     out
 }
 
-/// `SystemRoot`, `TEMP`, `TMP` only (sorted, double-NUL terminated).
-fn environment_block(workdir: &Path) -> Vec<u16> {
+/// `SystemRoot`, `TEMP`, `TMP` only (sorted, double-NUL terminated). An
+/// AppContainer start also needs `USERPROFILE` and `LOCALAPPDATA`: Windows
+/// reads them to set up the container's own folders, and refuses the start
+/// without them.
+fn environment_block(workdir: &Path, container: bool) -> Vec<u16> {
     let mut vars: Vec<(String, std::ffi::OsString)> = Vec::new();
-    if let Some(sr) = std::env::var_os("SystemRoot") {
-        vars.push(("SystemRoot".into(), sr));
+    let mut names = vec!["SystemRoot"];
+    if container {
+        names.extend(["USERPROFILE", "LOCALAPPDATA", "APPDATA"]);
+    }
+    for name in names {
+        if let Some(v) = std::env::var_os(name) {
+            vars.push((name.into(), v));
+        }
     }
     vars.push(("TEMP".into(), workdir.as_os_str().to_owned()));
     vars.push(("TMP".into(), workdir.as_os_str().to_owned()));
@@ -569,6 +579,22 @@ fn container_sid() -> std::io::Result<ContainerSid> {
 /// folder: that walk is slow in a big folder and, while it runs, other
 /// programs may briefly be refused the files in it.
 fn grant(path: &Path, sid: PSID, access: u32, inheritance: ACE_FLAGS) -> std::io::Result<()> {
+    change(path, sid, access, inheritance, GRANT_ACCESS)
+}
+
+/// Takes every entry for `sid` off `path`'s access list (the folder only,
+/// not what is inside it). Nothing is written when there is none.
+fn revoke(path: &Path, sid: PSID) -> std::io::Result<()> {
+    change(path, sid, 0, NO_INHERITANCE, REVOKE_ACCESS)
+}
+
+fn change(
+    path: &Path,
+    sid: PSID,
+    access: u32,
+    inheritance: ACE_FLAGS,
+    mode: ACCESS_MODE,
+) -> std::io::Result<()> {
     // One grant at a time in this process: two workers starting together
     // would otherwise read and write the same list at once.
     static GRANTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -595,10 +621,11 @@ fn grant(path: &Path, sid: PSID, access: u32, inheritance: ACE_FLAGS) -> std::io
     if status != 0 {
         return Err(std::io::Error::from_raw_os_error(status as i32));
     }
-    let result = if has_entry(old, sid, access, inheritance) {
+    let present = has_entry(old, sid, access, inheritance);
+    let result = if present == (mode == GRANT_ACCESS) {
         Ok(())
     } else {
-        write_entry(&name, sd, old, sid, access, inheritance)
+        write_entry(&name, sd, old, sid, access, inheritance, mode)
     };
     // SAFETY: allocated by GetNamedSecurityInfoW.
     unsafe { LocalFree(sd) };
@@ -637,7 +664,8 @@ fn has_entry(acl: *const ACL, sid: PSID, access: u32, inheritance: ACE_FLAGS) ->
     })
 }
 
-/// Writes `old` plus an allow entry for `sid` to the file or folder `name`.
+/// Writes `old` with `sid`'s entry granted or revoked to the file or folder
+/// `name`.
 fn write_entry(
     name: &[u16],
     sd: PSECURITY_DESCRIPTOR,
@@ -645,10 +673,11 @@ fn write_entry(
     sid: PSID,
     access: u32,
     inheritance: ACE_FLAGS,
+    mode: ACCESS_MODE,
 ) -> std::io::Result<()> {
     let entry = EXPLICIT_ACCESS_W {
         grfAccessPermissions: access,
-        grfAccessMode: GRANT_ACCESS,
+        grfAccessMode: mode,
         grfInheritance: inheritance,
         Trustee: TRUSTEE_W {
             pMultipleTrustee: std::ptr::null_mut(),
@@ -691,10 +720,18 @@ fn write_entry(
     result
 }
 
-/// Gives the AppContainer what it needs: its spill folder (required), and
-/// read-and-run access to the worker, `duckdb.dll` and their folder (best
-/// effort: under Program Files only an administrator may add entries, and
-/// every AppContainer may already read there).
+/// "ALL APPLICATION PACKAGES": every AppContainer.
+const ALL_APP_PACKAGES_SID: &str = "S-1-15-2-1";
+
+/// Gives the AppContainer what it needs.
+///
+/// - Its spill folder: full access for this AppContainer only (required).
+/// - The worker, `duckdb.dll` and their folder: read and run access for
+///   "ALL APPLICATION PACKAGES", the entry Program Files already has (best
+///   effort: under Program Files only an administrator may add entries,
+///   and none is needed there). These are program files, not your data.
+///   An entry naming this AppContainer's own SID would also lock out the
+///   Low-integrity fallback, which Windows then refuses those files.
 fn grant_container(sid: &ContainerSid, exe: &Path, workdir: &Path) -> std::io::Result<()> {
     grant(
         workdir,
@@ -703,17 +740,25 @@ fn grant_container(sid: &ContainerSid, exe: &Path, workdir: &Path) -> std::io::R
         SUB_CONTAINERS_AND_OBJECTS_INHERIT,
     )
     .map_err(|e| std::io::Error::new(e.kind(), format!("spill folder access: {e}")))?;
+    let text = wide(OsStr::new(ALL_APP_PACKAGES_SID));
+    let mut all: PSID = std::ptr::null_mut();
+    // SAFETY: NUL-terminated string; out-pointer; freed with LocalFree.
+    if unsafe { ConvertStringSidToSidW(text.as_ptr(), &mut all) } == 0 {
+        return Ok(());
+    }
     let read_run = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
     if let Some(dir) = exe.parent() {
-        let _ = grant(dir, sid.0, read_run, NO_INHERITANCE);
+        let _ = grant(dir, all, read_run, NO_INHERITANCE);
         let _ = grant(
             &dir.join(crate::duck::LIBRARY_FILE_NAME),
-            sid.0,
+            all,
             read_run,
             NO_INHERITANCE,
         );
     }
-    let _ = grant(exe, sid.0, read_run, NO_INHERITANCE);
+    let _ = grant(exe, all, read_run, NO_INHERITANCE);
+    // SAFETY: allocated by ConvertStringSidToSidW.
+    unsafe { LocalFree(all) };
     Ok(())
 }
 
@@ -743,7 +788,14 @@ pub fn spawn(
                 s.process.isolation = Isolation::AppContainer;
                 return Ok(s);
             }
-            Err(e) => format!("Windows refused the AppContainer ({e})"),
+            Err(e) => {
+                // The container's own entry on the spill folder would lock
+                // the Low-integrity fallback out of it.
+                if let Ok(sid) = container_sid() {
+                    let _ = revoke(workdir, sid.0);
+                }
+                format!("Windows refused the AppContainer ({e})")
+            }
         }
     } else {
         "the AppContainer was switched off".to_owned()
@@ -863,7 +915,7 @@ fn start(
 
     let app = wide(exe.as_os_str());
     let mut cmd = command_line(exe, args);
-    let env = environment_block(workdir);
+    let env = environment_block(workdir, matches!(identity, Identity::Container(_)));
     let cwd = wide(workdir.as_os_str());
     let flags = CREATE_SUSPENDED
         | EXTENDED_STARTUPINFO_PRESENT
