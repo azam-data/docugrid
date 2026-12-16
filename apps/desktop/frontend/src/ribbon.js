@@ -508,12 +508,19 @@ const PANELS = {
             { label: 'Unpivot', icon: '⤧', tip: 'Turn columns into rows', run: addStep('unpivot') },
           ],
         },
+      ],
+    },
+    {
+      id: 'editors',
+      label: 'Editors',
+      key: 'E',
+      groups: [
         {
-          name: 'SQL',
+          name: 'Editors',
           pri: 1,
           items: [
-            { label: 'SQL query', icon: '⌨', tip: 'Read views, or make and change your own SQL tables', run: () => emit('sql-query') },
-            { label: 'Advanced', icon: '☰', tip: 'Advanced Editor: see and change all Applied Steps as text', run: press('btn-advanced-editor') },
+            { label: 'SQL Editor', icon: '⌨', tip: 'Read views, or make and change your own SQL tables', run: () => emit('sql-query') },
+            { label: 'Steps Editor', icon: '☰', tip: 'See and change all Applied Steps of the view as text', run: press('btn-steps-editor') },
           ],
         },
       ],

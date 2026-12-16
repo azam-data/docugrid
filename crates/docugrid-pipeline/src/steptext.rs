@@ -1,4 +1,4 @@
-//! The Advanced Editor's text form of Applied Steps (part 4b-7b).
+//! The Steps Editor's text form of Applied Steps (part 4b-7b).
 //!
 //! Every step ends with `;` and may run over several lines, for example
 //!
@@ -38,9 +38,9 @@ use crate::ast::{
 };
 use crate::names::{ColumnName, Id};
 
-/// Most lines the Advanced Editor reads.
+/// Most lines the Steps Editor reads.
 pub const MAX_TEXT_LINES: usize = 2_000;
-/// Longest text the Advanced Editor reads, in bytes.
+/// Longest text the Steps Editor reads, in bytes.
 pub const MAX_TEXT_BYTES: usize = 256 * 1024;
 
 /// Steps read back from the text.
@@ -270,7 +270,7 @@ fn value(v: &Value) -> W {
 fn text(t: &str) -> W {
     if t.contains(['\n', '\r']) {
         return Err(format!(
-            "the text {:?} has a line break, which the Advanced Editor cannot show; change it in the step's own form",
+            "the text {:?} has a line break, which the Steps Editor cannot show; change it in the step's own form",
             t.chars().take(40).collect::<String>()
         ));
     }

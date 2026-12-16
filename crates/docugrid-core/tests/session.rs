@@ -120,6 +120,10 @@ fn unknown_commands_and_fields_are_refused() {
     );
     let info = call(&mut s, &json!({"cmd":"app_info"}));
     assert_eq!(info["build_phase"], 4);
+    // Only the desktop shell opens editor windows; the core refuses it.
+    let r = call(&mut s, &json!({"cmd":"open_editor_window","editor":"sql"}));
+    assert_eq!(kind(&r), "error");
+    assert!(r["message"].as_str().unwrap().contains("desktop app"));
 }
 
 #[test]

@@ -22,6 +22,16 @@ pub const MAX_PREVIEW_ROWS: u32 = 200;
 /// The "Send to Calc Table" row guardrail (blueprint: 50,000 rows).
 pub const SEND_TO_CALC_MAX_ROWS: u64 = docugrid_calc::MAX_CALC_ROWS as u64;
 
+/// The editors that can open in a window of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditorWindow {
+    /// The Data panel's SQL editor.
+    Sql,
+    /// The Steps Editor (Applied Steps as text).
+    Steps,
+}
+
 /// UI → Rust.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
@@ -402,7 +412,7 @@ pub enum Request {
         off: Vec<usize>,
     },
     /// A pipeline's Applied Steps as text, each step ending in `;`, for the
-    /// Advanced Editor (part 4b-7b).
+    /// Steps Editor (part 4b-7b).
     DataStepsText {
         pipeline: String,
     },
@@ -412,7 +422,16 @@ pub enum Request {
         pipeline: String,
         text: String,
     },
-    /// The Advanced Editor's Tidy button: reads the text and writes it back
+    /// Open the SQL editor or the Steps Editor in a window of its own (part
+    /// 4b-7c). Only the desktop shell can do this: it builds the window with
+    /// the same guards as the main one. The app core refuses it.
+    OpenEditorWindow {
+        editor: EditorWindow,
+        /// The view whose steps the Steps Editor shows.
+        #[serde(default)]
+        pipeline: Option<String>,
+    },
+    /// The Steps Editor's Tidy button: reads the text and writes it back
     /// laid out tidily. Nothing is saved; text that cannot be read is refused
     /// with its line number.
     DataTidyStepsText {
@@ -732,7 +751,7 @@ pub enum Response {
     SqlFunctions {
         names: Vec<String>,
     },
-    /// A pipeline's Applied Steps as text (Advanced Editor).
+    /// A pipeline's Applied Steps as text (Steps Editor).
     StepsText {
         text: String,
         /// The views' names that Join and Append lines use.

@@ -16524,6 +16524,44 @@
     show(grid, true);
   }
 
+  // src/pickcols.js
+  function detectedType(type) {
+    const t = String(type || "").toUpperCase();
+    if (t === "BOOLEAN") return "true_false";
+    if (/^U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)$/.test(t)) return "whole";
+    if (/^(DOUBLE|FLOAT|REAL|DECIMAL)/.test(t)) return "number";
+    if (t === "DATE") return "date";
+    if (t === "VARCHAR" || t === "TEXT") return "text";
+    return null;
+  }
+  function sampleValues(rows, i2, n = 3, random = Math.random) {
+    const seen = /* @__PURE__ */ new Set();
+    for (const row of rows) {
+      const v = row[i2];
+      if (v !== null && v !== void 0 && v !== "") seen.add(v);
+    }
+    const all = [...seen];
+    for (let k = all.length - 1; k > 0; k--) {
+      const j = Math.floor(random() * (k + 1));
+      [all[k], all[j]] = [all[j], all[k]];
+    }
+    return all.slice(0, n);
+  }
+  function pickedSteps(cols) {
+    const steps = [];
+    const dropped = cols.filter((c) => !c.keep).map((c) => c.name);
+    if (dropped.length) steps.push({ op: "drop", columns: dropped });
+    const kept = cols.filter((c) => c.keep);
+    const byType = /* @__PURE__ */ new Map();
+    for (const c of kept) {
+      if (c.type && c.type !== c.detected) byType.set(c.type, [...byType.get(c.type) || [], c.name]);
+    }
+    for (const [to, columns] of byType) steps.push({ op: "change_type", columns, to });
+    const renames = kept.filter((c) => c.rename && c.rename !== c.name).map((c) => ({ from: c.name, to: c.rename }));
+    if (renames.length) steps.push({ op: "rename", renames });
+    return steps;
+  }
+
   // src/sqltext.js
   var KEYWORDS = [
     "all",
@@ -17068,6 +17106,7 @@
     // the other side's columns while a Merge form is open
   };
   var LIMIT = 50;
+  var page2 = null;
   async function loadData() {
     const r = await call("data_state");
     if (r.kind !== "data") return;
@@ -17754,9 +17793,9 @@
       if (await setSteps(steps, p.off || [])) show($("step-form"), false);
     };
   }
-  function dataDialog(title, body, actions = []) {
+  function dataDialog(title, body, actions = [], onCancel = null) {
     const modal = $("modal-data");
-    const close3 = () => {
+    const close3 = page2 ? void 0 : () => {
       show(modal, false);
       modal.onkeydown = null;
     };
@@ -17768,15 +17807,37 @@
       h(
         "div",
         { class: "modal-footer" },
-        h("button", { class: "btn-subtle", type: "button", onclick: close3 }, actions.length ? "Cancel" : "Close"),
+        page2 ? null : h("button", { class: "btn-subtle", type: "button", onclick: () => cancel() }, actions.length ? "Cancel" : "Close"),
         actions.map(([label2, run2]) => h("button", { class: "btn-primary", type: "button", onclick: () => run2(close3) }, label2))
       )
     );
-    modal.onkeydown = (e) => {
-      if (e.key === "Escape") close3();
+    const cancel = () => {
+      close3();
+      if (onCancel) onCancel();
+    };
+    modal.onkeydown = page2 ? null : (e) => {
+      if (e.key === "Escape") cancel();
     };
     show(modal, true);
     return close3;
+  }
+  function popOutButton(editor, args, ready = () => true) {
+    const btn = h(
+      "button",
+      { id: `dd-${editor}-popout`, class: "btn-subtle btn-xs", type: "button", title: "Open this editor in a window of its own, maximised on your other monitor if you have one" },
+      "⧉ Pop out"
+    );
+    let close3 = null;
+    btn.onclick = async () => {
+      if (!ready()) return;
+      const r = await call("open_editor_window", { editor, ...args });
+      if (r.kind === "error") {
+        toast(r.message || "The editor could not open in its own window.", "error");
+        return;
+      }
+      if (close3) close3();
+    };
+    return { btn: page2 ? null : btn, closeWith: (fn) => close3 = fn };
   }
   async function useCalcTable() {
     const ov = await call("calc_overview");
@@ -18473,19 +18534,22 @@
       helpBtn.setAttribute("aria-expanded", show2 ? "true" : "false");
       result.classList.toggle("sql-result-short", show2);
     };
-    dataDialog(
-      "SQL query",
-      h(
-        "div",
-        { class: "sql-box" },
-        sqlHelp,
-        names,
-        editor.el,
-        editor.strip,
-        h("div", { class: "sql-bar" }, h("label", null, caption("Time limit (seconds)"), limit), status, tidyBtn, historyBtn, undo2, logBtn, helpBtn),
-        result
-      ),
-      [["Run", () => run2()]]
+    const popOut = popOutButton("sql", {});
+    popOut.closeWith(
+      dataDialog(
+        "SQL Editor",
+        h(
+          "div",
+          { class: "sql-box" },
+          sqlHelp,
+          names,
+          editor.el,
+          editor.strip,
+          h("div", { class: "sql-bar" }, h("label", null, caption("Time limit (seconds)"), limit), status, tidyBtn, historyBtn, undo2, logBtn, helpBtn, popOut.btn),
+          result
+        ),
+        [["Run", () => run2()]]
+      )
     );
     $("modal-data-card").classList.add("wide");
     box.focus();
@@ -18612,7 +18676,7 @@
     "REPLACE NULL WITH 0 IN Jan, Feb;",
     "-- SORT BY Amount;   (a step whose lines all start with -- is switched off)"
   ];
-  async function advancedEditor() {
+  async function stepsEditor() {
     const p = currentPipeline();
     if (!p) {
       toast("Pick a source first; its Applied Steps open here as text.");
@@ -18660,6 +18724,7 @@
       status.textContent = "Tidied. Nothing is saved until you press Save.";
     };
     let saving = false;
+    let saved = box.value;
     const save2 = async (close3) => {
       if (saving) return;
       saving = true;
@@ -18674,9 +18739,12 @@
       data.view = out;
       data.offset = 0;
       data.upto = null;
-      renderSources();
-      renderSteps();
-      loadPreview();
+      if (!page2) {
+        renderSources();
+        renderSteps();
+        loadPreview();
+      }
+      saved = box.value;
       if (close3) close3();
       const n = (currentPipeline()?.steps || []).length;
       toast(`Applied Steps saved: ${n} step${n === 1 ? "" : "s"}.`);
@@ -18700,8 +18768,14 @@
       h("pre", { class: "mono steps-examples" }, STEP_EXAMPLES.join("\n"))
     );
     const views = r.views.length ? h("p", { id: "dd-steps-views", class: "muted" }, "Other views: ", h("span", { class: "mono" }, r.views.join(", "))) : null;
+    const popOut = popOutButton("steps", { pipeline: p.id }, () => {
+      if (box.value === saved) return true;
+      status.className = "sql-error";
+      status.textContent = "Save your changes first, then pop the editor out.";
+      return false;
+    });
     closeDialog = dataDialog(
-      "Advanced Editor",
+      page2 ? `Steps Editor · ${inputName({ pipeline: p.id })}` : "Steps Editor",
       h(
         "div",
         { class: "sql-box" },
@@ -18709,14 +18783,34 @@
         p.pivot ? h("p", { id: "dd-steps-pivot", class: "muted" }, "This view was made with the pivot table builder. If you change its steps here, Edit pivot can no longer open it.") : null,
         editor.el,
         editor.strip,
-        h("div", { class: "sql-bar" }, status, tidyBtn),
+        h("div", { class: "sql-bar" }, status, tidyBtn, popOut.btn),
         views,
         help
       ),
       [["Save", (close3) => save2(close3)]]
     );
+    popOut.closeWith(closeDialog);
     $("modal-data-card").classList.add("wide");
     box.focus();
+  }
+  async function startEditorPage(kind, pipeline) {
+    page2 = { kind };
+    if (kind === "sql") {
+      await sqlQuery();
+    } else {
+      globalThis.__dgOpenSteps = (id) => openStepsPage(id);
+      await openStepsPage(pipeline);
+    }
+    if ($("modal-data").classList.contains("hidden")) {
+      dataDialog(kind === "sql" ? "SQL Editor" : "Steps Editor", h("p", { class: "muted" }, "Add a source in the Data panel first, then pop the editor out again."));
+    }
+  }
+  async function openStepsPage(id) {
+    const r = await call("data_state");
+    if (r.kind !== "data") return;
+    data.view = r;
+    data.pipeline = id;
+    if (currentPipeline()) await stepsEditor();
   }
   async function loadPreview() {
     const grid = $("duckdb-grid-container");
@@ -18771,15 +18865,148 @@
   async function addFile(format2) {
     const r = await callInOrder("data_add_file", { format: format2 });
     if (r.kind === "error") toast(r.message, "error");
-    else if (r.kind === "data") {
-      data.view = r;
-      data.pipeline = r.pipelines.length ? r.pipelines[r.pipelines.length - 1].id : null;
-      data.offset = 0;
+    if (r.kind !== "data") return;
+    data.view = r;
+    const added = r.pipelines[r.pipelines.length - 1];
+    absorb(await call("state"));
+    if (added && !await pickColumns(added)) {
+      const out = await callInOrder("data_remove_source", { source: added.input });
+      if (out.kind === "data") data.view = out;
       absorb(await call("state"));
-      renderSources();
-      renderSteps();
-      loadPreview();
+      toast("The file was not added.");
+    } else if (added) {
+      data.pipeline = added.id;
     }
+    data.offset = 0;
+    data.upto = null;
+    renderSources();
+    renderSteps();
+    loadPreview();
+  }
+  var PICK_ROWS = 200;
+  async function pickColumns(added) {
+    const rows = await call("data_preview", { pipeline: added.id, offset: 0, limit: PICK_ROWS, upto: 0 });
+    if (rows.kind !== "rows" || !rows.columns.length) return true;
+    const cols = rows.columns.map((name2, i2) => ({
+      name: name2,
+      raw: rows.types[i2] || "",
+      detected: detectedType(rows.types[i2]),
+      type: detectedType(rows.types[i2]),
+      keep: true,
+      rename: "",
+      samples: sampleValues(rows.rows, i2)
+    }));
+    const status = h("p", { id: "dd-pick-status", class: "muted", role: "status" });
+    const count = () => {
+      const n = cols.filter((c) => c.keep).length;
+      status.className = "muted";
+      status.textContent = `${n} of ${cols.length} column${cols.length === 1 ? "" : "s"} kept.`;
+    };
+    const boxes = [];
+    const list = h(
+      "div",
+      { id: "dd-pick-list", class: "pick-list", role: "list" },
+      cols.map((c, i2) => {
+        const keep = h("input", { type: "checkbox", class: "pick-keep", "aria-label": `Keep ${c.name}` });
+        keep.checked = true;
+        keep.onchange = () => {
+          c.keep = keep.checked;
+          row.classList.toggle("left-out", !c.keep);
+          count();
+        };
+        boxes.push(keep);
+        const rename2 = h("input", { type: "text", class: "pick-rename", hidden: true, maxlength: 128, "aria-label": `New name for ${c.name}`, placeholder: c.name });
+        rename2.oninput = () => c.rename = rename2.value.trim();
+        const renameBtn = h("button", { class: "btn-subtle btn-xs pick-rename-btn", type: "button", title: `Rename ${c.name}` }, "Rename");
+        renameBtn.onclick = () => {
+          rename2.hidden = !rename2.hidden;
+          if (rename2.hidden) {
+            rename2.value = "";
+            c.rename = "";
+          } else {
+            rename2.value = c.name;
+            rename2.focus();
+            rename2.select();
+          }
+        };
+        const choices = Object.entries(TYPES).map(([value2, label2]) => option(value2, label2, value2 === c.type));
+        if (!c.detected) choices.unshift(option("", `As read (${c.raw.toLowerCase() || "unknown"})`, true));
+        const type = h("select", { class: "pick-type", "aria-label": `Type of ${c.name}` }, choices);
+        type.onchange = () => c.type = type.value || null;
+        const samples = h("span", { class: "pick-samples mono", title: c.samples.join(", ") }, c.samples.length ? c.samples.join(" · ") : "(empty)");
+        const row = h(
+          "div",
+          { class: "pick-row", role: "listitem", dataset: { column: String(i2) } },
+          h("label", { class: "pick-name" }, keep, h("span", { class: "mono" }, c.name)),
+          renameBtn,
+          rename2,
+          type,
+          samples
+        );
+        return row;
+      })
+    );
+    const all = (on2) => {
+      for (const [i2, b] of boxes.entries()) {
+        b.checked = on2;
+        cols[i2].keep = on2;
+        b.closest(".pick-row").classList.toggle("left-out", !on2);
+      }
+      count();
+    };
+    const bar = h(
+      "div",
+      { class: "pick-bar" },
+      h("button", { id: "dd-pick-all", class: "btn-subtle btn-xs", type: "button", onclick: () => all(true) }, "Include All"),
+      h("button", { id: "dd-pick-none", class: "btn-subtle btn-xs", type: "button", onclick: () => all(false) }, "Exclude All"),
+      status
+    );
+    count();
+    const name = inputName({ pipeline: added.id });
+    return new Promise((resolve) => {
+      let busy = false;
+      dataDialog(
+        `Columns of ${name}`,
+        h(
+          "div",
+          { class: "pick-box" },
+          h("p", { class: "muted" }, `Choose the columns to bring in. Each type is the one DocuGrid read from the file; the values are a few picked at random from its first ${PICK_ROWS} rows. Your choices become the first Applied Steps, so you can change them later.`),
+          bar,
+          list
+        ),
+        [
+          [
+            "Add file",
+            async (close3) => {
+              if (busy) return;
+              if (!cols.some((c) => c.keep)) {
+                status.className = "sql-error";
+                status.textContent = "Keep at least one column, or press Cancel.";
+                return;
+              }
+              const steps = pickedSteps(cols);
+              if (steps.length) {
+                busy = true;
+                const out = await callInOrder("data_set_steps", { pipeline: added.id, steps, off: [] });
+                busy = false;
+                if (out.kind === "error") {
+                  status.className = "sql-error";
+                  status.textContent = `${out.message} Nothing was added yet.`;
+                  return;
+                }
+                data.view = out;
+                absorb(await call("state"));
+              }
+              close3();
+              resolve(true);
+            }
+          ]
+        ],
+        () => resolve(false)
+      );
+      $("modal-data-card").classList.add("wide");
+      list.querySelector("input").focus();
+    });
   }
   async function pasteData() {
     const name = $("paste-name").value.trim() || "Pasted table";
@@ -18874,7 +19101,7 @@
     });
     $("btn-show-all-steps").addEventListener("click", () => previewAt(Infinity));
     on("sql-query", sqlQuery);
-    $("btn-advanced-editor").addEventListener("click", advancedEditor);
+    $("btn-steps-editor").addEventListener("click", stepsEditor);
   }
 
   // src/trust.js
@@ -20333,13 +20560,20 @@
               { label: "Pivot", icon: "⤨", tip: "Turn values into columns", run: addStep("pivot") },
               { label: "Unpivot", icon: "⤧", tip: "Turn columns into rows", run: addStep("unpivot") }
             ]
-          },
+          }
+        ]
+      },
+      {
+        id: "editors",
+        label: "Editors",
+        key: "E",
+        groups: [
           {
-            name: "SQL",
+            name: "Editors",
             pri: 1,
             items: [
-              { label: "SQL query", icon: "⌨", tip: "Read views, or make and change your own SQL tables", run: () => emit("sql-query") },
-              { label: "Advanced", icon: "☰", tip: "Advanced Editor: see and change all Applied Steps as text", run: press("btn-advanced-editor") }
+              { label: "SQL Editor", icon: "⌨", tip: "Read views, or make and change your own SQL tables", run: () => emit("sql-query") },
+              { label: "Steps Editor", icon: "☰", tip: "See and change all Applied Steps of the view as text", run: press("btn-steps-editor") }
             ]
           }
         ]
@@ -20735,7 +20969,7 @@
   }
 
   // src/main.js
-  var VIEWS = ["document", "calc", "data", "charts", "publish"];
+  var VIEWS = ["document", "calc", "charts", "data", "publish"];
   var calcHistory = () => store.workspace === "calc" || store.workspace === "charts";
   function showWorkspace(name) {
     if (!VIEWS.includes(name)) return;
@@ -21155,6 +21389,19 @@
       fit();
     }
     handleDocumentAnswer(await call("document"));
+    globalThis.__dgRefresh = async () => {
+      absorb(await call("state"));
+      emit("data-changed");
+    };
   }
-  start();
+  async function startEditorWindow(editor) {
+    window.addEventListener("dragover", (e) => e.preventDefault());
+    window.addEventListener("drop", (e) => e.preventDefault());
+    document.body.classList.add("editor-window");
+    document.title = editor.kind === "steps" ? "Steps Editor · DocuGrid" : "SQL Editor · DocuGrid";
+    await startEditorPage(editor.kind === "steps" ? "steps" : "sql", editor.pipeline);
+  }
+  var editorWindow = globalThis.__DG_EDITOR__;
+  if (editorWindow) startEditorWindow(editorWindow);
+  else start();
 })();

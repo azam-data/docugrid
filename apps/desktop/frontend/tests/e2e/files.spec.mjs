@@ -19,6 +19,7 @@ test('the Trust Banner holds linked files back until allowed', async ({ page, ap
   await app.workspace('data');
   await app.pick('open', csv);
   await page.click('[data-add-source="csv"]');
+  await page.locator('#modal-data-card .modal-footer button', { hasText: 'Add file' }).click();
   await expect(page.locator('#duckdb-grid-container')).toContainText('Khulna');
 
   const report = path.join(app.scratch, 'linked.dgd');

@@ -4,7 +4,7 @@ import { $, h, fill, show, svgUrl, toast, placeNear, hideOnOutsideClick } from '
 import { store, on, emit, setState, absorb } from './store.js';
 import { initEditor, setDocument, undo, redo, focusEditor, reloadDocument, editorCommands } from './editor.js';
 import { initCalc, calcUndo, calcRedo } from './calc.js';
-import { initData } from './data.js';
+import { initData, startEditorPage } from './data.js';
 import { trustBannerText } from './trust.js';
 import { initCharts } from './charts.js';
 import { initChartsPanel } from './chartspanel.js';
@@ -15,7 +15,7 @@ import { initRibbon, fit as fitRibbon } from './ribbon.js';
 
 // ---------------------------------------------------------------- workspaces
 
-const VIEWS = ['document', 'calc', 'data', 'charts', 'publish'];
+const VIEWS = ['document', 'calc', 'charts', 'data', 'publish'];
 // Calc and the Charts panel step through Calc's undo steps (charts follow
 // Calc tables, and their renames and deletes are undone there).
 const calcHistory = () => store.workspace === 'calc' || store.workspace === 'charts';
@@ -496,6 +496,26 @@ async function start() {
     fitRibbon();
   }
   handleDocumentAnswer(await call('document'));
+  // A pop-out editor window changed data: reload the Data panel and title.
+  globalThis.__dgRefresh = async () => {
+    absorb(await call('state'));
+    emit('data-changed');
+  };
 }
 
-start();
+/**
+ * A pop-out editor window (part 4b-7c): the same page, showing only the SQL
+ * Editor or the Steps Editor. The desktop shell lets it send only the data
+ * requests its editor needs.
+ */
+async function startEditorWindow(editor) {
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
+  document.body.classList.add('editor-window');
+  document.title = editor.kind === 'steps' ? 'Steps Editor · DocuGrid' : 'SQL Editor · DocuGrid';
+  await startEditorPage(editor.kind === 'steps' ? 'steps' : 'sql', editor.pipeline);
+}
+
+const editorWindow = globalThis.__DG_EDITOR__;
+if (editorWindow) startEditorWindow(editorWindow);
+else start();

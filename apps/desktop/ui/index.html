@@ -52,11 +52,11 @@
           <button id="rail-calc" class="rail-btn" type="button" data-tooltip="Tables &amp; Calc" aria-label="Tables and Calc" aria-pressed="false">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
           </button>
-          <button id="rail-data" class="rail-btn" type="button" data-tooltip="Data Panel" aria-label="Data Panel" aria-pressed="false">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-          </button>
           <button id="rail-charts" class="rail-btn" type="button" data-tooltip="Charts" aria-label="Charts" aria-pressed="false">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><line x1="4" y1="20" x2="20" y2="20"/><rect x="6" y="11" width="3" height="7"/><rect x="11" y="6" width="3" height="12"/><rect x="16" y="13" width="3" height="5"/></svg>
+          </button>
+          <button id="rail-data" class="rail-btn" type="button" data-tooltip="Data Panel" aria-label="Data Panel" aria-pressed="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
           </button>
           <button id="rail-publish" class="rail-btn" type="button" data-tooltip="Publish" aria-label="Publish" aria-pressed="false">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
@@ -204,7 +204,38 @@
           </div>
         </section>
 
-        <!-- 3. Data Panel -->
+        <!-- 3. Charts -->
+        <section id="view-charts" class="workspace-view" aria-label="Charts">
+          <div class="panes-row">
+            <aside class="side-panel charts-side">
+              <div class="panel-header"><span>Charts</span><span id="charts-count" class="muted tabular"></span></div>
+              <div class="panel-section source-buttons">
+                <button id="btn-charts-new" class="btn-subtle" type="button">+ New chart</button>
+                <button id="btn-charts-new-pivot" class="btn-subtle" type="button">+ Pivot chart</button>
+              </div>
+              <div id="charts-list" class="charts-list"></div>
+            </aside>
+            <div class="calc-main">
+              <div class="data-toolbar">
+                <strong id="charts-heading" class="charts-heading">No chart selected</strong>
+                <span class="spacer"></span>
+                <button id="btn-chart-edit" class="btn-subtle" type="button">Edit chart</button>
+                <button id="btn-chart-rename" class="btn-subtle" type="button">Rename</button>
+                <button id="btn-chart-duplicate" class="btn-subtle" type="button">Duplicate</button>
+                <button id="btn-chart-goto" class="btn-subtle" type="button">Go to in document</button>
+                <button id="btn-chart-insert" class="btn-primary" type="button">Insert into document</button>
+                <button id="btn-chart-delete" class="btn-danger" type="button">Delete</button>
+              </div>
+              <div id="charts-preview" class="charts-preview"></div>
+            </div>
+            <aside class="side-panel right charts-side">
+              <div class="panel-header"><span>Details</span></div>
+              <div id="charts-details" class="panel-section charts-details"></div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- 3b. Data Panel -->
         <section id="view-data" class="workspace-view" aria-label="Data Panel">
           <div class="data-status">
             <span>● Sandboxed data worker · linked files are read only after you allow them</span>
@@ -261,7 +292,7 @@
                   <option value="pivot">Pivot (values to columns)</option>
                   <option value="unpivot">Unpivot (columns to rows)</option>
                 </select>
-                <button id="btn-advanced-editor" class="btn-subtle btn-xs steps-advanced" type="button" title="See and change all Applied Steps as text, one step per line">Advanced Editor</button>
+                <button id="btn-steps-editor" class="btn-subtle btn-xs steps-advanced" type="button" title="See and change all Applied Steps as text">Steps Editor</button>
                 <div id="step-form" class="step-form hidden">
                   <div id="step-form-title" class="panel-label"></div>
                   <div id="step-form-fields" class="step-form-fields"></div>
@@ -271,37 +302,6 @@
                   </div>
                 </div>
               </div>
-            </aside>
-          </div>
-        </section>
-
-        <!-- 3b. Charts -->
-        <section id="view-charts" class="workspace-view" aria-label="Charts">
-          <div class="panes-row">
-            <aside class="side-panel charts-side">
-              <div class="panel-header"><span>Charts</span><span id="charts-count" class="muted tabular"></span></div>
-              <div class="panel-section source-buttons">
-                <button id="btn-charts-new" class="btn-subtle" type="button">+ New chart</button>
-                <button id="btn-charts-new-pivot" class="btn-subtle" type="button">+ Pivot chart</button>
-              </div>
-              <div id="charts-list" class="charts-list"></div>
-            </aside>
-            <div class="calc-main">
-              <div class="data-toolbar">
-                <strong id="charts-heading" class="charts-heading">No chart selected</strong>
-                <span class="spacer"></span>
-                <button id="btn-chart-edit" class="btn-subtle" type="button">Edit chart</button>
-                <button id="btn-chart-rename" class="btn-subtle" type="button">Rename</button>
-                <button id="btn-chart-duplicate" class="btn-subtle" type="button">Duplicate</button>
-                <button id="btn-chart-goto" class="btn-subtle" type="button">Go to in document</button>
-                <button id="btn-chart-insert" class="btn-primary" type="button">Insert into document</button>
-                <button id="btn-chart-delete" class="btn-danger" type="button">Delete</button>
-              </div>
-              <div id="charts-preview" class="charts-preview"></div>
-            </div>
-            <aside class="side-panel right charts-side">
-              <div class="panel-header"><span>Details</span></div>
-              <div id="charts-details" class="panel-section charts-details"></div>
             </aside>
           </div>
         </section>

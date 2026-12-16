@@ -7,18 +7,22 @@
 //! Rust through exactly two commands: `app_info` and `ipc`, a typed JSON
 //! request/response contract (`docugrid_core::ipc`) whose answers never carry
 //! a folder path.
+//!
+//! Besides the main window, the SQL editor and the Steps Editor can each open
+//! in a window of their own (`editorwin`), built here with the same guards.
 
+mod editorwin;
 mod host;
 pub mod policy;
 mod viewkey;
 
 use std::sync::{Arc, Mutex};
 
-use docugrid_core::ipc::Response;
+use docugrid_core::ipc::{EditorWindow, Request, Response};
 use docugrid_core::{Session, SessionConfig, Step};
 use serde::Serialize;
 use tauri::webview::{NewWindowResponse, PermissionResponse};
-use tauri::{Manager, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use host::DesktopHost;
 
@@ -48,22 +52,127 @@ struct Core(Arc<Mutex<Session<DesktopHost>>>);
 /// `docugrid_core::ipc::Request`; the answer is one `Response`. Long jobs
 /// (preview, export) run after the session is released, so the UI stays
 /// responsive to other requests.
+///
+/// A pop-out editor window may send only its editor's data requests. When
+/// one changes data, the main window is told to reload its Data panel.
 #[tauri::command]
-async fn ipc(core: tauri::State<'_, Core>, request: String) -> Result<String, String> {
-    let session = Arc::clone(&core.0);
-    let response = tauri::async_runtime::spawn_blocking(move || {
-        let step = match session.lock() {
-            Ok(mut s) => s.handle_json(&request),
-            Err(_) => return Response::error("DocuGrid stopped after an internal error"),
-        };
-        match step {
-            Step::Reply(r) => r,
-            Step::Later(job) => job(),
+async fn ipc(
+    app: AppHandle,
+    window: WebviewWindow,
+    core: tauri::State<'_, Core>,
+    request: String,
+) -> Result<String, String> {
+    let label = window.label().to_owned();
+    let cmd = editorwin::command_of(&request).unwrap_or_default();
+    let response = if !editorwin::allowed(&label, &cmd) {
+        Response::error("An editor window can't do that.")
+    } else if cmd == "open_editor_window" {
+        match serde_json::from_str::<Request>(&request) {
+            Ok(Request::OpenEditorWindow { editor, pipeline }) => {
+                match open_editor(&app, editor, pipeline.as_deref()) {
+                    Ok(()) => Response::Ok,
+                    Err(message) => Response::error(message),
+                }
+            }
+            _ => Response::error("That request is not one DocuGrid knows."),
         }
-    })
-    .await
-    .unwrap_or_else(|_| Response::error("the request did not finish"));
+    } else {
+        let session = Arc::clone(&core.0);
+        tauri::async_runtime::spawn_blocking(move || {
+            let step = match session.lock() {
+                Ok(mut s) => s.handle_json(&request),
+                Err(_) => return Response::error("DocuGrid stopped after an internal error"),
+            };
+            match step {
+                Step::Reply(r) => r,
+                Step::Later(job) => job(),
+            }
+        })
+        .await
+        .unwrap_or_else(|_| Response::error("the request did not finish"))
+    };
+    let failed = matches!(response, Response::Error { .. });
+    if editorwin::is_editor(&label)
+        && editorwin::changes_data(&cmd)
+        && !failed
+        && let Some(main) = app.get_webview_window("main")
+    {
+        let _ = main.eval(editorwin::REFRESH_MAIN);
+    }
+    if label == "main" && matches!(response, Response::Document { .. }) {
+        // Another document is open: its data is not what the editors show.
+        close_editors(&app);
+    }
     serde_json::to_string(&response).map_err(|e| e.to_string())
+}
+
+/// Closes every pop-out editor window.
+fn close_editors<R: Runtime>(app: &AppHandle<R>) {
+    for (label, window) in app.webview_windows() {
+        if editorwin::is_editor(&label) {
+            let _ = window.destroy();
+        }
+    }
+}
+
+/// Opens (or brings forward) an editor in a window of its own. With a second
+/// monitor the window opens there, maximised; otherwise it opens centred.
+fn open_editor<R: Runtime>(
+    app: &AppHandle<R>,
+    editor: EditorWindow,
+    pipeline: Option<&str>,
+) -> Result<(), String> {
+    let label = editorwin::label(editor);
+    let script =
+        editorwin::init_script(editor, pipeline).ok_or("Pick a view in the Data panel first.")?;
+    if let Some(open) = app.get_webview_window(label) {
+        if let (EditorWindow::Steps, Some(p)) = (editor, pipeline) {
+            // `p` passed `plain_id` inside `init_script` above.
+            let _ = open.eval(format!(
+                "globalThis.__dgOpenSteps && globalThis.__dgOpenSteps(\"{p}\");"
+            ));
+        }
+        let _ = open.unminimize();
+        let _ = open.set_focus();
+        return Ok(());
+    }
+    let main = app.get_webview_window("main");
+    let here = main
+        .as_ref()
+        .and_then(|w| w.current_monitor().ok().flatten());
+    let other = here.and_then(|h| {
+        app.available_monitors()
+            .ok()?
+            .into_iter()
+            .find(|m| m.position() != h.position())
+    });
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title(editorwin::title(editor))
+        .initialization_script(&script)
+        .min_inner_size(640.0, 420.0)
+        .visible(false)
+        .devtools(false)
+        .on_navigation(|url| policy::is_app_url(url.scheme(), url.host_str(), url.port()))
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_download(|_, _| false)
+        .on_permission_request(|_, _| PermissionResponse::Deny)
+        .incognito(true);
+    let builder = if other.is_some() {
+        builder
+    } else {
+        builder.inner_size(1100.0, 680.0).center()
+    };
+    let window = builder
+        .build()
+        .map_err(|_| "DocuGrid could not open the editor window.")?;
+    if let Some(m) = other {
+        let at = m.position();
+        let _ = window.set_position(tauri::PhysicalPosition::new(at.x + 40, at.y + 40));
+        let _ = window.maximize();
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+    Ok(())
 }
 
 /// Removes `WEBVIEW2_*` variables (they can add browser arguments such as a
@@ -92,6 +201,12 @@ pub fn run() {
     strip_webview_overrides();
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![app_info, ipc])
+        .on_window_event(|window, event| {
+            // The editor windows belong to the main one: they close with it.
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                close_editors(window.app_handle());
+            }
+        })
         .setup(|app| {
             let config = app
                 .config()
@@ -111,7 +226,8 @@ pub fn run() {
                 // profile folder.
                 .incognito(true)
                 .build()?;
-            // Nothing else may create windows; make that explicit.
+            // Only `open_editor` creates other windows, later; make that
+            // explicit.
             debug_assert_eq!(app.webview_windows().len(), 1);
             let view_key = app
                 .path()

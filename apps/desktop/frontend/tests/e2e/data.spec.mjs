@@ -80,6 +80,7 @@ test('Send to Calc stops above 50,000 rows', async ({ page, app }) => {
   await app.workspace('data');
   await app.pick('open', file);
   await page.click('[data-add-source="csv"]');
+  await page.locator('#modal-data-card .modal-footer button', { hasText: 'Add file' }).click();
   await expect(page.locator('#duckdb-row-header')).toContainText('50,001 rows');
   await sendToCalc(page, 'Loans');
   await expect(page.locator('#modal-row-guard')).toBeVisible();
@@ -283,8 +284,8 @@ test('SQL query reads views and refuses what it cannot check', async ({ page, ap
   await app.workspace('data');
   await pasteData(page, 'Sales', 'Branch,Amount\nDhaka,10\nDhaka,20\nSylhet,5\n');
   await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
-  await page.click('#rtab-data-combine');
-  await page.locator('#rpane-data-combine .rb[data-label="SQL query"]').click();
+  await page.click('#rtab-data-editors');
+  await page.locator('#rpane-data-editors .rb[data-label="SQL Editor"]').click();
   await expect(page.locator('#dd-sql-tables')).toContainText('sales');
   const runButton = page.locator('#modal-data-card .modal-footer button', { hasText: 'Run' });
 
@@ -318,8 +319,8 @@ test('SQL makes and changes its own tables, logs and undoes changes', async ({ p
   await app.workspace('data');
   await pasteData(page, 'Sales', 'Branch,Amount\nDhaka,10\nDhaka,20\nSylhet,5\n');
   await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
-  await page.click('#rtab-data-combine');
-  await page.locator('#rpane-data-combine .rb[data-label="SQL query"]').click();
+  await page.click('#rtab-data-editors');
+  await page.locator('#rpane-data-editors .rb[data-label="SQL Editor"]').click();
   const status = page.locator('#dd-sql-status');
   const run = async (sql) => {
     await page.fill('#dd-sql', sql);
@@ -367,8 +368,8 @@ test('SQL saves views that stay up to date', async ({ page, app }) => {
   await app.workspace('data');
   await pasteData(page, 'Sales', 'Branch,Amount\nDhaka,10\nDhaka,20\nSylhet,5\n');
   await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
-  await page.click('#rtab-data-combine');
-  await page.locator('#rpane-data-combine .rb[data-label="SQL query"]').click();
+  await page.click('#rtab-data-editors');
+  await page.locator('#rpane-data-editors .rb[data-label="SQL Editor"]').click();
   const status = page.locator('#dd-sql-status');
   const run = async (sql) => {
     await page.fill('#dd-sql', sql);
@@ -407,8 +408,8 @@ test('SQL editor colours, suggests, tidies and remembers', async ({ page, app })
   await app.workspace('data');
   await pasteData(page, 'Sales', 'Branch,Amount\nDhaka,10\nDhaka,20\nSylhet,5\n');
   await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
-  await page.click('#rtab-data-combine');
-  await page.locator('#rpane-data-combine .rb[data-label="SQL query"]').click();
+  await page.click('#rtab-data-editors');
+  await page.locator('#rpane-data-editors .rb[data-label="SQL Editor"]').click();
   await expect(page.locator('#dd-sql-tables')).toContainText('sales');
   const sql = page.locator('#dd-sql');
   const status = page.locator('#dd-sql-status');
@@ -507,17 +508,17 @@ test('SQL editor colours, suggests, tidies and remembers', async ({ page, app })
   await expect(page.locator('#modal-data')).toBeHidden();
 });
 
-// Phase 4b-7b: the Advanced Editor shows every Applied Step as text, saves
+// Phase 4b-7b: the Steps Editor shows every Applied Step as text, saves
 // the text back into steps, and refuses a line it cannot read.
-test('Advanced Editor edits Applied Steps as text', async ({ page, app }) => {
+test('Steps Editor edits Applied Steps as text', async ({ page, app }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await app.workspace('data');
   await pasteData(page, 'More', 'Branch,Amount\nBarishal,100\n');
   await pasteData(page, 'Sales', 'Branch,Amount\nDhaka,10\nDhaka,20\nSylhet,5\n');
   await page.locator('#data-source-list .table-nav-item', { hasText: 'Sales' }).click();
   await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
-  await page.click('#rtab-data-combine');
-  await page.locator('#rpane-data-combine .rb[data-label="Advanced"]').click();
+  await page.click('#rtab-data-editors');
+  await page.locator('#rpane-data-editors .rb[data-label="Steps Editor"]').click();
   const text = page.locator('#dd-steps-text');
   const status = page.locator('#dd-steps-status');
   await expect(text).toHaveValue('');
@@ -571,9 +572,129 @@ test('Advanced Editor edits Applied Steps as text', async ({ page, app }) => {
   });
 
   await test.step('opening it again shows the same text', async () => {
-    await page.click('#btn-advanced-editor');
+    await page.click('#btn-steps-editor');
     await expect(text).toHaveValue('FILTER Amount > 5;\nADD COLUMN Twice = Amount * 2;\n-- SORT BY Amount DESC;\nAPPEND more;\n');
     await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
     await expect(page.locator('#modal-data')).toBeHidden();
+  });
+});
+
+// Phase 4b-7c: each editor can open in a window of its own. The harness has
+// no desktop windows, so this checks the page such a window loads, and that
+// the main window reloads when the shell tells it data changed.
+test('the SQL Editor and the Steps Editor pop out into pages of their own', async ({ page, app, context }) => {
+  await app.workspace('data');
+  await pasteData(page, 'Sales', 'Branch,Amount\nDhaka,10\nDhaka,20\nSylhet,5\n');
+  await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
+
+  await test.step('outside the desktop app, Pop out says it cannot', async () => {
+    await page.click('#rtab-data-editors');
+    await page.locator('#rpane-data-editors .rb[data-label="SQL Editor"]').click();
+    await page.click('#dd-sql-popout');
+    await expect(page.locator('.toast').last()).toContainText('only in the DocuGrid desktop app');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
+  });
+
+  const editorPage = async (kind, pipeline) => {
+    const p = await context.newPage();
+    const errors = [];
+    p.on('pageerror', (e) => errors.push(String(e)));
+    await p.addInitScript(([k, id]) => {
+      globalThis.__DG_EDITOR__ = Object.freeze({ kind: k, pipeline: id });
+    }, [kind, pipeline]);
+    await p.goto(`${app.origin}/`);
+    return { p, errors };
+  };
+
+  await test.step('the SQL Editor page shows the editor alone', async () => {
+    const { p, errors } = await editorPage('sql', null);
+    await expect(p.locator('#dd-sql')).toBeVisible();
+    await expect(p.locator('.app-shell')).toBeHidden();
+    await expect(p.locator('#dd-sql-popout')).toHaveCount(0);
+    await expect(p.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' })).toHaveCount(0);
+    await p.fill('#dd-sql', 'create table totals as select Branch, sum(Amount) as total from sales group by Branch');
+    await p.locator('#dd-sql').press('Control+Enter');
+    await expect(p.locator('#dd-sql-status')).toContainText('Made the SQL table totals with 2 rows.');
+    await page.evaluate(() => globalThis.__dgRefresh());
+    await expect(page.locator('#data-source-list')).toContainText('totals');
+    expect(errors).toEqual([]);
+    await p.close();
+  });
+
+  await test.step('the Steps Editor page saves steps of the view it was opened for', async () => {
+    const state = await app.ipc({ cmd: 'data_state' });
+    const source = state.sources.find((x) => x.display_name === 'Sales');
+    const sales = state.pipelines.find((x) => x.input === source.id);
+    const { p, errors } = await editorPage('steps', sales.id);
+    await expect(p.locator('#modal-data-title')).toContainText('Steps Editor');
+    await expect(p.locator('#dd-steps-popout')).toHaveCount(0);
+    await p.fill('#dd-steps-text', 'LIMIT 1;');
+    await p.locator('#dd-steps-text').press('Control+Enter');
+    await expect(p.locator('.toast').last()).toContainText('Applied Steps saved: 1 step.');
+    await expect(p.locator('#dd-steps-text')).toBeVisible();
+    await page.locator('#data-source-list .table-nav-item', { hasText: 'Sales' }).click();
+    await page.evaluate(() => globalThis.__dgRefresh());
+    await expect(page.locator('#applied-steps-list .step-card')).toHaveCount(1);
+    expect(errors).toEqual([]);
+    await p.close();
+  });
+
+  await test.step('in the main window, Pop out refuses unsaved step changes', async () => {
+    await page.click('#btn-steps-editor');
+    await page.fill('#dd-steps-text', 'LIMIT 2;');
+    await page.click('#dd-steps-popout');
+    await expect(page.locator('#dd-steps-status')).toContainText('Save your changes first');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
+  });
+});
+
+// Phase 4b-7c: a file's columns are shown before it is added: keep or leave
+// out each one, rename it, change its type, with a few values to go by.
+test('the column picker shapes a file before it is added', async ({ page, app }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const file = path.join(app.scratch, 'branches.csv');
+  writeFileSync(file, 'Id,Junk,Amount,Branch\n1,x,10.5,Dhaka\n2,y,20,Sylhet\n3,z,5,Khulna\n');
+  await app.workspace('data');
+  const row = (name) => page.locator('#dd-pick-list .pick-row', { has: page.locator(`[aria-label="Keep ${name}"]`) });
+  const addFile = () => page.locator('#modal-data-card .modal-footer button', { hasText: 'Add file' }).click();
+
+  await test.step('Cancel adds nothing', async () => {
+    await app.pick('open', file);
+    await page.click('[data-add-source="csv"]');
+    await expect(page.locator('#dd-pick-list .pick-row')).toHaveCount(4);
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
+    await expect(page.locator('.toast').last()).toContainText('The file was not added.');
+    await expect(page.locator('#data-source-list')).not.toContainText('branches');
+  });
+
+  await test.step('types, values, Include All and Exclude All', async () => {
+    await app.pick('open', file);
+    await page.click('[data-add-source="csv"]');
+    await expect(page.locator('#modal-data-title')).toContainText('branches');
+    await expect(row('Id').locator('.pick-type')).toHaveValue('whole');
+    await expect(row('Amount').locator('.pick-type')).toHaveValue('number');
+    await expect(row('Branch').locator('.pick-type')).toHaveValue('text');
+    await expect(row('Branch').locator('.pick-samples')).toContainText(/Dhaka|Sylhet|Khulna/);
+    const card = await page.locator('#modal-data-card').boundingBox();
+    expect(card.y + card.height).toBeLessThanOrEqual(720);
+    await page.click('#dd-pick-none');
+    await expect(page.locator('#dd-pick-status')).toContainText('0 of 4 columns kept.');
+    await addFile();
+    await expect(page.locator('#dd-pick-status')).toContainText('Keep at least one column');
+    await page.click('#dd-pick-all');
+    await expect(page.locator('#dd-pick-status')).toContainText('4 of 4 columns kept.');
+  });
+
+  await test.step('the choices become the first Applied Steps', async () => {
+    await row('Junk').locator('.pick-keep').uncheck();
+    await row('Id').locator('.pick-rename-btn').click();
+    await row('Id').locator('.pick-rename').fill('Code');
+    await row('Amount').locator('.pick-type').selectOption('whole');
+    await addFile();
+    await expect(page.locator('#modal-data')).toBeHidden();
+    await expect(page.locator('#applied-steps-list .step-card')).toHaveCount(3);
+    await expect(page.locator('#duckdb-grid-container thead')).toContainText('Code');
+    await expect(page.locator('#duckdb-grid-container thead')).not.toContainText('Junk');
+    await expect(page.locator('#duckdb-row-header')).toContainText('3 rows');
   });
 });
