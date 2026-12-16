@@ -33,7 +33,10 @@ Last updated: 2026-12-15.
      - **4b-6c:** the data worker's Windows AppContainer (no network, no
        file access for the worker process); linked files reach it as
        private copies; the shield popover says which sandbox is on.
-   - **4b-7:** SQL editor.
+   - **4b-7:** SQL editor, plus an Advanced Editor like Power Query's: all
+     of a Data view's Applied Steps shown as one block of text you can edit
+     and save back to the steps, checked first with the same SQL rules.
+     Split in two if it is too big for one day.
 2. **Page view** (new phase, 3 parts)
    - **PV-1:** the editor shows real page sheets at each section's page size
      and margins, with the running header and footer, in the same fonts as
