@@ -60,6 +60,34 @@ jobs:
           Set-NetFirewallProfile -All -Enabled True
           Get-NetFirewallProfile | Format-Table Name, Enabled
 
+      - name: "Diagnostic: worker file access before the sandbox tests"
+        shell: pwsh
+        run: |
+          cargo build -q -p dgd-dataworker --tests --locked
+          icacls target\debug\duckdb.dll
+          (Get-Acl target\debug\duckdb.dll).Sddl
+          (Get-Acl target\debug).Sddl
+
+      - name: "Diagnostic: the Phase 2 sandbox alone, before any AppContainer start"
+        continue-on-error: true
+        run: cargo test -p dgd-dataworker --locked --test worker -- --exact without_the_app_container_the_phase_2_sandbox_still_holds
+
+      - name: "Diagnostic: one AppContainer start alone"
+        continue-on-error: true
+        run: cargo test -p dgd-dataworker --locked --test worker -- --exact worker_starts_locked_and_sandboxed
+
+      - name: "Diagnostic: worker file access after one AppContainer start"
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          icacls target\debug\duckdb.dll
+          (Get-Acl target\debug\duckdb.dll).Sddl
+          (Get-Acl target\debug).Sddl
+
+      - name: "Diagnostic: the Phase 2 sandbox alone, after an AppContainer start"
+        continue-on-error: true
+        run: cargo test -p dgd-dataworker --locked --test worker -- --exact without_the_app_container_the_phase_2_sandbox_still_holds
+
       - name: Tests (incl. Phase 2 sandbox gate, Phase 3 render/spellcheck, Phase 4 app core and Phase 5 layers/Word tests)
         run: cargo test --workspace --locked
 
