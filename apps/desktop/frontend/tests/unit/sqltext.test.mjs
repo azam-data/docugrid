@@ -88,3 +88,16 @@ test('history keeps the newest first without repeats', () => {
   assert.deepEqual(h, ['select 1', 'select 2']);
   assert.equal(remember(Array.from({ length: 40 }, (_, i) => `q${i}`), 'new').length, 30);
 });
+
+test('the Advanced Editor colours its own words and offers the view columns', () => {
+  const words = new Set(['filter', 'add', 'column']);
+  const parts = classify('FILTER Amount > 1', new Set(), new Set(), words);
+  assert.equal(parts.find((t) => t.text === 'FILTER').cls, 'kw');
+  // SQL words that are not step words stay plain there.
+  assert.equal(classify('where', new Set(), new Set(), words)[0].cls, '');
+  const ctx = { tables: [{ name: 'branches', kind: 'view' }], columns: new Map(), functions: ['SUM'], keywords: ['filter', 'fill'], always: ['Amount', 'Fiscal year'] };
+  const got = suggest('FILTER Am', 9, ctx).items.map((x) => x.label);
+  assert.deepEqual(got, ['Amount']);
+  const fi = suggest('Fi', 2, ctx).items.map((x) => x.label);
+  assert.deepEqual(fi, ['Fiscal year', 'FILTER', 'FILL']);
+});

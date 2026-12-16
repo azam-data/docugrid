@@ -1,0 +1,1894 @@
+//! The Advanced Editor's text form of Applied Steps (part 4b-7b).
+//!
+//! Every step is one line in a SQL-like form, for example
+//!
+//! ```text
+//! FILTER Amount > 100 AND Branch IN ('Dhaka', 'Khulna')
+//! ADD COLUMN Tax = Amount * 0.15
+//! GROUP BY Branch: SUM(Amount) AS Total, COUNT(*) AS Rows
+//! -- SORT BY Total DESC
+//! ```
+//!
+//! A line that starts with `--` is a step that is switched off. Blank lines
+//! are ignored. [`steps_to_text`] writes the lines and [`steps_from_text`]
+//! reads them back. Reading never produces SQL: each line becomes one typed
+//! [`Step`], the same AST the step forms make, and is checked with the same
+//! rules and limits. Only the functions in [`Function`] can be called; any
+//! other SQL (sub-queries, `LIKE`, casts, other functions) is refused with
+//! the line number, and nothing is changed.
+
+use std::fmt::Write as _;
+
+use sqlparser::ast::{
+    self as sql, BinaryOperator, CeilFloorKind, DataType, DateTimeField, FunctionArg,
+    FunctionArgExpr, FunctionArguments, ObjectNamePart, OrderBySort, UnaryOperator, WindowType,
+};
+use sqlparser::dialect::DuckDbDialect;
+use sqlparser::parser::Parser;
+use sqlparser::tokenizer::Token;
+
+use crate::ast::{
+    Aggregate, AggregateColumn, BinaryOp, CaseBranch, CompareOp, Condition, DateValue, Expr,
+    Function, GroupTotals, Input, JoinColumn, JoinKey, JoinKind, Limits, PivotMeasure, PivotValue,
+    Rename, SortKey, Step, TextOp, Value, ValueType, WindowFunction, is_iso_date,
+};
+use crate::names::{ColumnName, Id};
+
+/// Most lines the Advanced Editor reads.
+pub const MAX_TEXT_LINES: usize = 2_000;
+/// Longest text the Advanced Editor reads, in bytes.
+pub const MAX_TEXT_BYTES: usize = 256 * 1024;
+
+/// Steps read back from the text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StepsText {
+    /// The steps, in order.
+    pub steps: Vec<Step>,
+    /// Positions of the steps that are switched off.
+    pub off: Vec<usize>,
+}
+
+/// A line that could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineError {
+    /// Line number, from 1 (0 when the problem is the whole text).
+    pub line: usize,
+    /// What is wrong, in plain words.
+    pub message: String,
+}
+
+impl std::fmt::Display for LineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.line == 0 {
+            f.write_str(&self.message)
+        } else {
+            write!(f, "Line {}: {}", self.line, self.message)
+        }
+    }
+}
+
+/// Words that start a step, and other words of this form; column names that
+/// match one are written in quotes.
+const STEP_WORDS: &[&str] = &[
+    "FILTER", "SELECT", "DROP", "RENAME", "ADD", "COLUMN", "GROUP", "JOIN", "PIVOT", "DISTINCT",
+    "SORT", "LIMIT", "APPEND", "UNPIVOT", "CHANGE", "TYPE", "FILL", "DOWN", "SPLIT", "REPLACE",
+    "TAKE", "USING", "ROWS", "INTO", "AT", "WITH", "SOURCE", "VIEW", "VALUES",
+];
+
+/// SQL words with a meaning in this form; column names that match one are
+/// written in quotes.
+const SQL_WORDS: &[&str] = &[
+    "AND",
+    "OR",
+    "NOT",
+    "AS",
+    "ASC",
+    "DESC",
+    "IN",
+    "IS",
+    "NULL",
+    "TRUE",
+    "FALSE",
+    "ON",
+    "BY",
+    "TO",
+    "CASE",
+    "WHEN",
+    "THEN",
+    "ELSE",
+    "END",
+    "DATE",
+    "OVER",
+    "PARTITION",
+    "ORDER",
+    "FROM",
+    "WHERE",
+    "INTERVAL",
+    "LIKE",
+    "ILIKE",
+    "BETWEEN",
+    "COLLATE",
+    "MATCH_CASE",
+    "COUNT",
+    "SUM",
+    "AVG",
+    "AVERAGE",
+    "MIN",
+    "MAX",
+    "MEDIAN",
+    "CONTAINS",
+    "STARTS_WITH",
+    "ENDS_WITH",
+    "MATCHES",
+    "GRAND",
+    "TOTAL",
+    "SUBTOTALS",
+    "WHOLE",
+    "NUMBER",
+    "TEXT",
+    "INNER",
+    "LEFT",
+    "RIGHT",
+    "FULL",
+    "ASOF",
+    "CAST",
+    "EXISTS",
+    "ANY",
+    "ALL",
+    "SOME",
+];
+
+/// Whether `s`, written bare, reads back as a column name.
+fn reads_as_column(s: &str) -> bool {
+    static DIALECT: DuckDbDialect = DuckDbDialect {};
+    let Ok(mut p) = Parser::new(&DIALECT).try_with_sql(s) else {
+        return false;
+    };
+    matches!(p.parse_expr(), Ok(sql::Expr::Identifier(i)) if i.value == s && i.quote_style.is_none())
+        && p.peek_token().token == Token::EOF
+}
+
+// ---------------------------------------------------------------------------
+// Writing
+// ---------------------------------------------------------------------------
+
+/// Writes steps as text, one line each. `names` are the views' SQL names
+/// (see [`crate::sql::sql_names`]), used for Join and Append. Fails only for
+/// a text value with a line break, which one line cannot hold.
+pub fn steps_to_text(
+    steps: &[Step],
+    off: &[usize],
+    names: &[(String, Id)],
+) -> Result<String, LineError> {
+    let mut out = String::new();
+    for (i, step) in steps.iter().enumerate() {
+        let w = Writer { names };
+        let line = w.step(step).map_err(|message| LineError {
+            line: i + 1,
+            message,
+        })?;
+        if off.contains(&i) {
+            out.push_str("-- ");
+        }
+        out.push_str(&line);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+struct Writer<'a> {
+    names: &'a [(String, Id)],
+}
+
+type W = Result<String, String>;
+
+fn name(n: &ColumnName) -> String {
+    ident(n.as_str())
+}
+
+fn ident(s: &str) -> String {
+    let plain = s
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let upper = s.to_ascii_uppercase();
+    let reserved = !plain
+        || STEP_WORDS.contains(&upper.as_str())
+        || SQL_WORDS.contains(&upper.as_str())
+        || function_by_name(&upper).is_some()
+        || window_by_name(&upper).is_some()
+        || !reads_as_column(s);
+    if !reserved {
+        s.to_owned()
+    } else {
+        crate::names::quote_ident(s)
+    }
+}
+
+fn names(list: &[ColumnName]) -> String {
+    list.iter().map(name).collect::<Vec<_>>().join(", ")
+}
+
+fn value(v: &Value) -> W {
+    Ok(match v {
+        Value::Null(()) => "NULL".into(),
+        Value::Bool(true) => "TRUE".into(),
+        Value::Bool(false) => "FALSE".into(),
+        Value::Int(i) => i.to_string(),
+        Value::Float(f) => {
+            if !f.is_finite() {
+                return Err("a number is not finite".into());
+            }
+            let s = format!("{f:?}");
+            if s.contains(['.', 'e', 'E']) {
+                s
+            } else {
+                format!("{s}.0")
+            }
+        }
+        Value::Text(t) => text(t)?,
+        Value::Date(d) => format!("DATE {}", text(&d.date)?),
+    })
+}
+
+fn text(t: &str) -> W {
+    if t.contains(['\n', '\r']) {
+        return Err(format!(
+            "the text {:?} has a line break, which the Advanced Editor cannot show; change it in the step's own form",
+            t.chars().take(40).collect::<String>()
+        ));
+    }
+    Ok(format!("'{}'", t.replace('\'', "''")))
+}
+
+fn function_name(f: Function) -> &'static str {
+    match f {
+        Function::Abs => "ABS",
+        Function::Round => "ROUND",
+        Function::Floor => "FLOOR",
+        Function::Ceil => "CEIL",
+        Function::Upper => "UPPER",
+        Function::Lower => "LOWER",
+        Function::Trim => "TRIM",
+        Function::Length => "LENGTH",
+        Function::Concat => "CONCAT",
+        Function::Coalesce => "COALESCE",
+        Function::Year => "YEAR",
+        Function::Month => "MONTH",
+        Function::Day => "DAY",
+        Function::ToNumber => "TO_NUMBER",
+        Function::ToText => "TO_TEXT",
+        Function::ToDate => "TO_DATE",
+        Function::Quarter => "QUARTER",
+        Function::MonthEnd => "MONTH_END",
+        Function::MonthName => "MONTH_NAME",
+        Function::WeekdayName => "WEEKDAY_NAME",
+        Function::ExtractPattern => "EXTRACT_PATTERN",
+    }
+}
+
+const ALL_FUNCTIONS: &[Function] = &[
+    Function::Abs,
+    Function::Round,
+    Function::Floor,
+    Function::Ceil,
+    Function::Upper,
+    Function::Lower,
+    Function::Trim,
+    Function::Length,
+    Function::Concat,
+    Function::Coalesce,
+    Function::Year,
+    Function::Month,
+    Function::Day,
+    Function::ToNumber,
+    Function::ToText,
+    Function::ToDate,
+    Function::Quarter,
+    Function::MonthEnd,
+    Function::MonthName,
+    Function::WeekdayName,
+    Function::ExtractPattern,
+];
+
+fn function_by_name(upper: &str) -> Option<Function> {
+    ALL_FUNCTIONS
+        .iter()
+        .copied()
+        .find(|f| function_name(*f) == upper)
+}
+
+fn window_name(f: WindowFunction) -> &'static str {
+    match f {
+        WindowFunction::RunningTotal => "RUNNING_TOTAL",
+        WindowFunction::Rank => "RANK",
+        WindowFunction::RowNumber => "ROW_NUMBER",
+        WindowFunction::PercentOfTotal => "PERCENT_OF_TOTAL",
+        WindowFunction::Previous => "PREVIOUS",
+        WindowFunction::Next => "NEXT",
+    }
+}
+
+fn window_by_name(upper: &str) -> Option<WindowFunction> {
+    [
+        WindowFunction::RunningTotal,
+        WindowFunction::Rank,
+        WindowFunction::RowNumber,
+        WindowFunction::PercentOfTotal,
+        WindowFunction::Previous,
+        WindowFunction::Next,
+    ]
+    .into_iter()
+    .find(|f| window_name(*f) == upper)
+}
+
+fn aggregate(f: Aggregate, column: Option<&ColumnName>) -> String {
+    match (f, column) {
+        (Aggregate::Count, None) => "COUNT(*)".into(),
+        (Aggregate::CountDistinct, Some(c)) => format!("COUNT(DISTINCT {})", name(c)),
+        (f, c) => {
+            let word = match f {
+                Aggregate::Count => "COUNT",
+                // A Count distinct with no column cannot pass the checks;
+                // it is written so the check names it.
+                Aggregate::CountDistinct => "COUNT_DISTINCT",
+                Aggregate::Sum => "SUM",
+                Aggregate::Average => "AVG",
+                Aggregate::Min => "MIN",
+                Aggregate::Max => "MAX",
+                Aggregate::Median => "MEDIAN",
+            };
+            format!("{word}({})", c.map(name).unwrap_or_default())
+        }
+    }
+}
+
+fn sort_keys(keys: &[SortKey]) -> String {
+    keys.iter()
+        .map(|k| {
+            if k.descending {
+                format!("{} DESC", name(&k.column))
+            } else {
+                name(&k.column)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn prec(e: &Expr) -> u8 {
+    match e {
+        Expr::Binary {
+            op: BinaryOp::Add | BinaryOp::Sub,
+            ..
+        } => 1,
+        Expr::Binary { .. } => 2,
+        _ => 3,
+    }
+}
+
+impl Writer<'_> {
+    fn input(&self, input: &Input) -> String {
+        match input {
+            Input::Source(id) => format!("SOURCE {}", id.as_str()),
+            Input::Pipeline(id) => match self.names.iter().find(|(_, i)| i == id) {
+                Some((n, _)) => ident(n),
+                None => format!("VIEW {}", id.as_str()),
+            },
+        }
+    }
+
+    fn expr(&self, e: &Expr) -> W {
+        Ok(match e {
+            Expr::Column { name: n } => name(n),
+            Expr::Literal { value: v } => value(v)?,
+            Expr::Binary { op, left, right } => {
+                let p = prec(e);
+                let l = self.expr(left)?;
+                let r = self.expr(right)?;
+                let l = if prec(left) < p { format!("({l})") } else { l };
+                let r = if prec(right) <= p {
+                    format!("({r})")
+                } else {
+                    r
+                };
+                let o = match op {
+                    BinaryOp::Add => "+",
+                    BinaryOp::Sub => "-",
+                    BinaryOp::Mul => "*",
+                    BinaryOp::Div => "/",
+                };
+                format!("{l} {o} {r}")
+            }
+            Expr::Negate { expr } => {
+                let inner = self.expr(expr)?;
+                match **expr {
+                    Expr::Binary { .. } | Expr::Literal { .. } | Expr::Negate { .. } => {
+                        format!("-({inner})")
+                    }
+                    _ => format!("-{inner}"),
+                }
+            }
+            Expr::Call { function, args } => {
+                let args = args
+                    .iter()
+                    .map(|a| self.expr(a))
+                    .collect::<Result<Vec<_>, _>>()?;
+                format!("{}({})", function_name(*function), args.join(", "))
+            }
+            Expr::Case { when, otherwise } => {
+                let mut s = "CASE".to_owned();
+                for b in when {
+                    let _ = write!(
+                        s,
+                        " WHEN {} THEN {}",
+                        self.condition(&b.condition)?,
+                        self.expr(&b.then)?
+                    );
+                }
+                if let Some(o) = otherwise {
+                    let _ = write!(s, " ELSE {}", self.expr(o)?);
+                }
+                s.push_str(" END");
+                s
+            }
+        })
+    }
+
+    fn condition(&self, c: &Condition) -> W {
+        Ok(match c {
+            Condition::All { conditions } | Condition::Any { conditions } => {
+                let joiner = if matches!(c, Condition::All { .. }) {
+                    " AND "
+                } else {
+                    " OR "
+                };
+                if conditions.is_empty() {
+                    return Err("a group of conditions is empty".into());
+                }
+                let parts = conditions
+                    .iter()
+                    .map(|x| {
+                        let s = self.condition(x)?;
+                        Ok(match x {
+                            Condition::All { .. } | Condition::Any { .. } => format!("({s})"),
+                            _ => s,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                parts.join(joiner)
+            }
+            Condition::Not { condition } => format!("NOT ({})", self.condition(condition)?),
+            Condition::Compare { left, op, right } => {
+                let o = match op {
+                    CompareOp::Eq => "=",
+                    CompareOp::Ne => "<>",
+                    CompareOp::Lt => "<",
+                    CompareOp::Le => "<=",
+                    CompareOp::Gt => ">",
+                    CompareOp::Ge => ">=",
+                };
+                format!("{} {o} {}", self.expr(left)?, self.expr(right)?)
+            }
+            Condition::IsNull { expr, null } => format!(
+                "{} IS {}NULL",
+                self.expr(expr)?,
+                if *null { "" } else { "NOT " }
+            ),
+            Condition::In { expr, values } => {
+                let vs = values.iter().map(value).collect::<Result<Vec<_>, _>>()?;
+                format!("{} IN ({})", self.expr(expr)?, vs.join(", "))
+            }
+            Condition::Text {
+                expr,
+                op,
+                text: t,
+                case_sensitive,
+            } => {
+                let f = match op {
+                    TextOp::Contains => "CONTAINS",
+                    TextOp::StartsWith => "STARTS_WITH",
+                    TextOp::EndsWith => "ENDS_WITH",
+                    TextOp::MatchesPattern => "MATCHES",
+                };
+                let case = if *case_sensitive { ", MATCH_CASE" } else { "" };
+                format!("{f}({}, {}{case})", self.expr(expr)?, text(t)?)
+            }
+        })
+    }
+
+    fn step(&self, s: &Step) -> W {
+        Ok(match s {
+            Step::Filter { condition } => format!("FILTER {}", self.condition(condition)?),
+            Step::Select { columns } => format!("SELECT {}", names(columns)),
+            Step::Drop { columns } => format!("DROP {}", names(columns)),
+            Step::Rename { renames } => format!(
+                "RENAME {}",
+                renames
+                    .iter()
+                    .map(|r| format!("{} AS {}", name(&r.from), name(&r.to)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Step::CalculatedColumn { name: n, expr } => {
+                format!("ADD COLUMN {} = {}", name(n), self.expr(expr)?)
+            }
+            Step::Group {
+                by,
+                aggregates,
+                totals,
+            } => {
+                let head = if by.is_empty() {
+                    "GROUP".to_owned()
+                } else {
+                    format!("GROUP BY {}", names(by))
+                };
+                let aggs = aggregates
+                    .iter()
+                    .map(|a| {
+                        format!(
+                            "{} AS {}",
+                            aggregate(a.function, a.column.as_ref()),
+                            name(&a.name)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let tail = match totals {
+                    GroupTotals::None => "",
+                    GroupTotals::Grand => " WITH GRAND TOTAL",
+                    GroupTotals::Subtotals => " WITH SUBTOTALS",
+                };
+                format!("{head}: {aggs}{tail}")
+            }
+            Step::Join {
+                right,
+                how,
+                on,
+                columns,
+            } => {
+                let kind = match how {
+                    JoinKind::Inner => "INNER",
+                    JoinKind::Left => "LEFT",
+                    JoinKind::Right => "RIGHT",
+                    JoinKind::Full => "FULL",
+                    JoinKind::Asof => "ASOF",
+                };
+                let keys = on
+                    .iter()
+                    .map(|k| format!("{} = {}", name(&k.left), name(&k.right)))
+                    .collect::<Vec<_>>()
+                    .join(" AND ");
+                let mut s = format!("JOIN {kind} {} ON {keys}", self.input(right));
+                if !columns.is_empty() {
+                    let cols = columns
+                        .iter()
+                        .map(|c| {
+                            if c.column == c.alias {
+                                name(&c.column)
+                            } else {
+                                format!("{} AS {}", name(&c.column), name(&c.alias))
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let _ = write!(s, " TAKE {cols}");
+                }
+                s
+            }
+            Step::Pivot {
+                rows,
+                pivot_column,
+                values,
+                function,
+                column,
+                measures,
+            } => {
+                let vs = values
+                    .iter()
+                    .map(|v| Ok(format!("{} AS {}", value(&v.value)?, name(&v.alias))))
+                    .collect::<Result<Vec<_>, String>>()?;
+                let mut s = format!(
+                    "PIVOT {} VALUES ({}) USING {}",
+                    name(pivot_column),
+                    vs.join(", "),
+                    aggregate(*function, column.as_ref())
+                );
+                for m in measures {
+                    let _ = write!(
+                        s,
+                        ", {} AS ({})",
+                        aggregate(m.function, m.column.as_ref()),
+                        names(&m.names)
+                    );
+                }
+                if !rows.is_empty() {
+                    let _ = write!(s, " ROWS {}", names(rows));
+                }
+                s
+            }
+            Step::Distinct => "DISTINCT".into(),
+            Step::Sort { by } => format!("SORT BY {}", sort_keys(by)),
+            Step::Limit { count } => format!("LIMIT {count}"),
+            Step::Append { right } => format!("APPEND {}", self.input(right)),
+            Step::Unpivot {
+                columns,
+                name: n,
+                value: v,
+            } => format!("UNPIVOT {} INTO {}, {}", names(columns), name(n), name(v)),
+            Step::ChangeType { columns, to } => {
+                let t = match to {
+                    ValueType::Number => "NUMBER",
+                    ValueType::Whole => "WHOLE NUMBER",
+                    ValueType::Text => "TEXT",
+                    ValueType::Date => "DATE",
+                    ValueType::TrueFalse => "TRUE OR FALSE",
+                };
+                format!("CHANGE TYPE {} TO {t}", names(columns))
+            }
+            Step::FillDown { columns } => format!("FILL DOWN {}", names(columns)),
+            Step::SplitColumn {
+                column,
+                separator,
+                into,
+            } => format!(
+                "SPLIT {} AT {} INTO {}",
+                name(column),
+                text(separator)?,
+                names(into)
+            ),
+            Step::ReplaceValues {
+                columns,
+                find,
+                replace,
+            } => format!(
+                "REPLACE {} WITH {} IN {}",
+                value(find)?,
+                value(replace)?,
+                names(columns)
+            ),
+            Step::Window {
+                name: n,
+                function,
+                column,
+                partition_by,
+                order_by,
+            } => {
+                let mut over = Vec::new();
+                if !partition_by.is_empty() {
+                    over.push(format!("PARTITION BY {}", names(partition_by)));
+                }
+                if !order_by.is_empty() {
+                    over.push(format!("ORDER BY {}", sort_keys(order_by)));
+                }
+                format!(
+                    "ADD COLUMN {} = {}({}) OVER ({})",
+                    name(n),
+                    window_name(*function),
+                    column.as_ref().map(name).unwrap_or_default(),
+                    over.join(" ")
+                )
+            }
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Reading
+// ---------------------------------------------------------------------------
+
+/// Reads the text back into steps. Every line is checked with the step
+/// rules and `limits`; the first line that fails is reported and nothing
+/// else is returned.
+pub fn steps_from_text(
+    text: &str,
+    names: &[(String, Id)],
+    limits: &Limits,
+) -> Result<StepsText, LineError> {
+    let whole = |message: String| LineError { line: 0, message };
+    if text.len() > MAX_TEXT_BYTES {
+        return Err(whole(format!(
+            "The text is longer than {} KB.",
+            MAX_TEXT_BYTES / 1024
+        )));
+    }
+    let mut steps = Vec::new();
+    let mut off = Vec::new();
+    for (i, raw) in text.lines().enumerate() {
+        if i >= MAX_TEXT_LINES {
+            return Err(whole(format!(
+                "The text has more than {MAX_TEXT_LINES} lines."
+            )));
+        }
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let at = |message: String| LineError {
+            line: i + 1,
+            message,
+        };
+        let (is_off, body) = match line.strip_prefix("--") {
+            Some(rest) => (true, rest.trim()),
+            None => (false, line),
+        };
+        if body.is_empty() {
+            return Err(at(
+                "\"--\" switches a step off, so a step must follow it.".into()
+            ));
+        }
+        let step = Reader::new(body, names)
+            .and_then(|mut r| r.step())
+            .map_err(at)?;
+        step.validate(limits).map_err(|e| {
+            at(match e {
+                crate::PipelineError::Step { reason, .. } => reason,
+                other => other.to_string(),
+            })
+        })?;
+        if is_off {
+            off.push(steps.len());
+        }
+        steps.push(step);
+        if steps.len() > limits.max_steps {
+            return Err(at(format!(
+                "a view has at most {} steps.",
+                limits.max_steps
+            )));
+        }
+    }
+    Ok(StepsText { steps, off })
+}
+
+type R<T> = Result<T, String>;
+
+struct Reader<'a> {
+    p: Parser<'a>,
+    names: &'a [(String, Id)],
+}
+
+fn clean(e: impl std::fmt::Display) -> String {
+    let s = e.to_string();
+    let s = s
+        .strip_prefix("sql parser error: ")
+        .unwrap_or(&s)
+        .to_owned();
+    // Each line is read on its own, so "Line: 1" says nothing.
+    match s.find(" at Line: 1, Column: ") {
+        Some(i) => format!("{} (at character {})", &s[..i], &s[i + 21..]),
+        None => s,
+    }
+}
+
+fn col(s: &str) -> R<ColumnName> {
+    ColumnName::new(s).map_err(|e| e.to_string())
+}
+
+impl<'a> Reader<'a> {
+    fn new(line: &'a str, names: &'a [(String, Id)]) -> R<Self> {
+        static DIALECT: DuckDbDialect = DuckDbDialect {};
+        let p = Parser::new(&DIALECT)
+            .with_recursion_limit(64)
+            .try_with_sql(line)
+            .map_err(clean)?;
+        Ok(Self { p, names })
+    }
+
+    fn peek(&self) -> Token {
+        self.p.peek_token().token
+    }
+
+    /// Takes the next token if it is the bare word `w`.
+    fn word(&mut self, w: &str) -> bool {
+        match self.peek() {
+            Token::Word(x) if x.quote_style.is_none() && x.value.eq_ignore_ascii_case(w) => {
+                self.p.next_token();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn words(&mut self, ws: &[&str]) -> bool {
+        for (n, w) in ws.iter().enumerate() {
+            match self.p.peek_nth_token(n).token {
+                Token::Word(x) if x.quote_style.is_none() && x.value.eq_ignore_ascii_case(w) => {}
+                _ => return false,
+            }
+        }
+        for _ in ws {
+            self.p.next_token();
+        }
+        true
+    }
+
+    fn expect_word(&mut self, w: &str) -> R<()> {
+        if self.word(w) {
+            Ok(())
+        } else {
+            Err(format!("expected {w}, found {}", self.found()))
+        }
+    }
+
+    fn token(&mut self, t: &Token) -> bool {
+        self.p.consume_token(t)
+    }
+
+    fn expect(&mut self, t: &Token) -> R<()> {
+        if self.token(t) {
+            Ok(())
+        } else {
+            Err(format!("expected {t}, found {}", self.found()))
+        }
+    }
+
+    fn found(&self) -> String {
+        match self.peek() {
+            Token::EOF => "the end of the line".into(),
+            t => format!("\"{t}\""),
+        }
+    }
+
+    fn end(&mut self) -> R<()> {
+        match self.peek() {
+            Token::EOF => Ok(()),
+            _ => Err(format!(
+                "this step ends before {}; remove what follows or start a new line",
+                self.found()
+            )),
+        }
+    }
+
+    fn column(&mut self) -> R<ColumnName> {
+        match self.p.next_token().token {
+            Token::Word(w) if w.quote_style.is_none() || w.quote_style == Some('"') => {
+                col(&w.value)
+            }
+            Token::EOF => Err("a column name is missing at the end of the line".into()),
+            t => Err(format!(
+                "expected a column name, found \"{t}\" (put names with spaces or other letters in double quotes)"
+            )),
+        }
+    }
+
+    fn columns(&mut self) -> R<Vec<ColumnName>> {
+        let mut out = vec![self.column()?];
+        while self.token(&Token::Comma) {
+            out.push(self.column()?);
+        }
+        Ok(out)
+    }
+
+    fn sort_keys(&mut self) -> R<Vec<SortKey>> {
+        let mut out = Vec::new();
+        loop {
+            let column = self.column()?;
+            let descending = if self.word("DESC") {
+                true
+            } else {
+                self.word("ASC");
+                false
+            };
+            out.push(SortKey { column, descending });
+            if !self.token(&Token::Comma) {
+                return Ok(out);
+            }
+        }
+    }
+
+    fn literal(&mut self) -> R<Value> {
+        let e = self.p.parse_prefix().map_err(clean)?;
+        literal_value(&e).ok_or_else(|| {
+            "expected a value: a number, 'text', DATE '2024-12-31', TRUE, FALSE or NULL".into()
+        })
+    }
+
+    fn text(&mut self) -> R<String> {
+        match self.literal()? {
+            Value::Text(t) => Ok(t),
+            _ => Err("expected text in single quotes".into()),
+        }
+    }
+
+    fn input(&mut self) -> R<Input> {
+        let id = |s: &str| Id::new(s).map_err(|e| e.to_string());
+        if self.word("SOURCE") {
+            let c = self.column()?;
+            return Ok(Input::Source(id(c.as_str())?));
+        }
+        if self.word("VIEW") {
+            let c = self.column()?;
+            return Ok(Input::Pipeline(id(c.as_str())?));
+        }
+        let c = self.column()?;
+        self.names
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(c.as_str()))
+            .map(|(_, i)| Input::Pipeline(i.clone()))
+            .ok_or_else(|| {
+                format!(
+                    "there is no Data view called {:?}; use the names the SQL editor lists",
+                    c.as_str()
+                )
+            })
+    }
+
+    fn aggregate(&mut self) -> R<(Aggregate, Option<ColumnName>)> {
+        let fname = match self.p.next_token().token {
+            Token::Word(w) if w.quote_style.is_none() => w.value.to_ascii_uppercase(),
+            t => {
+                return Err(format!(
+                    "expected a summary such as SUM(Amount) or COUNT(*), found \"{t}\""
+                ));
+            }
+        };
+        self.expect(&Token::LParen)?;
+        let out = match fname.as_str() {
+            "COUNT" => {
+                if self.token(&Token::Mul) {
+                    (Aggregate::Count, None)
+                } else if self.word("DISTINCT") {
+                    (Aggregate::CountDistinct, Some(self.column()?))
+                } else {
+                    (Aggregate::Count, Some(self.column()?))
+                }
+            }
+            "SUM" | "AVG" | "AVERAGE" | "MIN" | "MAX" | "MEDIAN" => {
+                let f = match fname.as_str() {
+                    "SUM" => Aggregate::Sum,
+                    "AVG" | "AVERAGE" => Aggregate::Average,
+                    "MIN" => Aggregate::Min,
+                    "MAX" => Aggregate::Max,
+                    _ => Aggregate::Median,
+                };
+                (f, Some(self.column()?))
+            }
+            other => {
+                return Err(format!(
+                    "{other} is not a summary here; use COUNT, SUM, AVG, MIN, MAX or MEDIAN"
+                ));
+            }
+        };
+        self.expect(&Token::RParen)?;
+        Ok(out)
+    }
+
+    fn step(&mut self) -> R<Step> {
+        let step = self.step_inner()?;
+        self.end()?;
+        Ok(step)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn step_inner(&mut self) -> R<Step> {
+        if self.word("FILTER") {
+            let e = self.p.parse_expr().map_err(clean)?;
+            return Ok(Step::Filter {
+                condition: condition(&e)?,
+            });
+        }
+        if self.word("SELECT") {
+            return Ok(Step::Select {
+                columns: self.columns()?,
+            });
+        }
+        if self.word("DROP") {
+            return Ok(Step::Drop {
+                columns: self.columns()?,
+            });
+        }
+        if self.word("RENAME") {
+            let mut renames = Vec::new();
+            loop {
+                let from = self.column()?;
+                self.expect_word("AS")?;
+                let to = self.column()?;
+                renames.push(Rename { from, to });
+                if !self.token(&Token::Comma) {
+                    break;
+                }
+            }
+            return Ok(Step::Rename { renames });
+        }
+        if self.words(&["ADD", "COLUMN"]) {
+            let n = self.column()?;
+            self.expect(&Token::Eq)?;
+            let e = self.p.parse_expr().map_err(clean)?;
+            return add_column(n, &e);
+        }
+        if self.word("GROUP") {
+            let by = if self.word("BY") {
+                self.columns()?
+            } else {
+                Vec::new()
+            };
+            self.expect(&Token::Colon)?;
+            let mut aggregates = Vec::new();
+            loop {
+                let (function, column) = self.aggregate()?;
+                self.expect_word("AS")?;
+                let name = self.column()?;
+                aggregates.push(AggregateColumn {
+                    name,
+                    function,
+                    column,
+                });
+                if !self.token(&Token::Comma) {
+                    break;
+                }
+            }
+            let totals = if self.words(&["WITH", "GRAND", "TOTAL"]) {
+                GroupTotals::Grand
+            } else if self.words(&["WITH", "SUBTOTALS"]) {
+                GroupTotals::Subtotals
+            } else {
+                GroupTotals::None
+            };
+            return Ok(Step::Group {
+                by,
+                aggregates,
+                totals,
+            });
+        }
+        if self.word("JOIN") {
+            let how = if self.word("INNER") {
+                JoinKind::Inner
+            } else if self.word("LEFT") {
+                JoinKind::Left
+            } else if self.word("RIGHT") {
+                JoinKind::Right
+            } else if self.word("FULL") {
+                JoinKind::Full
+            } else if self.word("ASOF") {
+                JoinKind::Asof
+            } else {
+                return Err(format!(
+                    "after JOIN, say INNER, LEFT, RIGHT, FULL or ASOF; found {}",
+                    self.found()
+                ));
+            };
+            let right = self.input()?;
+            self.expect_word("ON")?;
+            let mut on = Vec::new();
+            loop {
+                let left = self.column()?;
+                self.expect(&Token::Eq)?;
+                let r = self.column()?;
+                on.push(JoinKey { left, right: r });
+                if !self.word("AND") {
+                    break;
+                }
+            }
+            let mut columns = Vec::new();
+            if self.word("TAKE") {
+                loop {
+                    let column = self.column()?;
+                    let alias = if self.word("AS") {
+                        self.column()?
+                    } else {
+                        column.clone()
+                    };
+                    columns.push(JoinColumn { column, alias });
+                    if !self.token(&Token::Comma) {
+                        break;
+                    }
+                }
+            }
+            return Ok(Step::Join {
+                right,
+                how,
+                on,
+                columns,
+            });
+        }
+        if self.word("PIVOT") {
+            let pivot_column = self.column()?;
+            self.expect_word("VALUES")?;
+            self.expect(&Token::LParen)?;
+            let mut values = Vec::new();
+            loop {
+                let value = self.literal()?;
+                self.expect_word("AS")?;
+                let alias = self.column()?;
+                values.push(PivotValue { value, alias });
+                if !self.token(&Token::Comma) {
+                    break;
+                }
+            }
+            self.expect(&Token::RParen)?;
+            self.expect_word("USING")?;
+            let (function, column) = self.aggregate()?;
+            let mut measures = Vec::new();
+            while self.token(&Token::Comma) {
+                let (function, column) = self.aggregate()?;
+                self.expect_word("AS")?;
+                self.expect(&Token::LParen)?;
+                let names = self.columns()?;
+                self.expect(&Token::RParen)?;
+                measures.push(PivotMeasure {
+                    function,
+                    column,
+                    names,
+                });
+            }
+            let rows = if self.word("ROWS") {
+                self.columns()?
+            } else {
+                Vec::new()
+            };
+            return Ok(Step::Pivot {
+                rows,
+                pivot_column,
+                values,
+                function,
+                column,
+                measures,
+            });
+        }
+        if self.word("DISTINCT") {
+            return Ok(Step::Distinct);
+        }
+        if self.words(&["SORT", "BY"]) {
+            return Ok(Step::Sort {
+                by: self.sort_keys()?,
+            });
+        }
+        if self.word("LIMIT") {
+            return match self.literal()? {
+                Value::Int(n) if n > 0 => Ok(Step::Limit {
+                    count: n.unsigned_abs(),
+                }),
+                _ => Err("LIMIT needs a whole number of rows, 1 or more".into()),
+            };
+        }
+        if self.word("APPEND") {
+            return Ok(Step::Append {
+                right: self.input()?,
+            });
+        }
+        if self.word("UNPIVOT") {
+            let columns = self.columns()?;
+            self.expect_word("INTO")?;
+            let name = self.column()?;
+            self.expect(&Token::Comma)?;
+            let value = self.column()?;
+            return Ok(Step::Unpivot {
+                columns,
+                name,
+                value,
+            });
+        }
+        if self.words(&["CHANGE", "TYPE"]) {
+            let columns = self.columns()?;
+            self.expect_word("TO")?;
+            let to = if self.word("NUMBER") {
+                ValueType::Number
+            } else if self.words(&["WHOLE", "NUMBER"]) {
+                ValueType::Whole
+            } else if self.word("TEXT") {
+                ValueType::Text
+            } else if self.word("DATE") {
+                ValueType::Date
+            } else if self.words(&["TRUE", "OR", "FALSE"]) {
+                ValueType::TrueFalse
+            } else {
+                return Err(format!(
+                    "after TO, say NUMBER, WHOLE NUMBER, TEXT, DATE or TRUE OR FALSE; found {}",
+                    self.found()
+                ));
+            };
+            return Ok(Step::ChangeType { columns, to });
+        }
+        if self.words(&["FILL", "DOWN"]) {
+            return Ok(Step::FillDown {
+                columns: self.columns()?,
+            });
+        }
+        if self.word("SPLIT") {
+            let column = self.column()?;
+            self.expect_word("AT")?;
+            let separator = self.text()?;
+            self.expect_word("INTO")?;
+            let into = self.columns()?;
+            return Ok(Step::SplitColumn {
+                column,
+                separator,
+                into,
+            });
+        }
+        if self.word("REPLACE") {
+            let find = self.literal()?;
+            self.expect_word("WITH")?;
+            let replace = self.literal()?;
+            self.expect_word("IN")?;
+            let columns = self.columns()?;
+            return Ok(Step::ReplaceValues {
+                columns,
+                find,
+                replace,
+            });
+        }
+        Err(format!(
+            "{} does not start a step. Steps start with FILTER, SELECT, DROP, RENAME, ADD COLUMN, GROUP, JOIN, PIVOT, DISTINCT, SORT BY, LIMIT, APPEND, UNPIVOT, CHANGE TYPE, FILL DOWN, SPLIT or REPLACE",
+            match self.peek() {
+                Token::Word(w) => format!("\"{}\"", w.value),
+                _ => self.found(),
+            }
+        ))
+    }
+}
+
+fn add_column(n: ColumnName, e: &sql::Expr) -> R<Step> {
+    if let sql::Expr::Function(f) = e
+        && let Some(over) = &f.over
+    {
+        let fname = function_word(&f.name)?;
+        let function = window_by_name(&fname).ok_or_else(|| {
+            format!(
+                "{fname} cannot be used with OVER; use RUNNING_TOTAL, RANK, ROW_NUMBER, PERCENT_OF_TOTAL, PREVIOUS or NEXT"
+            )
+        })?;
+        let args = plain_args(f)?;
+        let column = match args.as_slice() {
+            [] => None,
+            [a] => Some(column_of(a)?),
+            _ => return Err(format!("{fname} takes one column")),
+        };
+        let WindowType::WindowSpec(spec) = over else {
+            return Err("write the window in brackets, as OVER (PARTITION BY … ORDER BY …)".into());
+        };
+        if spec.window_name.is_some() || spec.window_frame.is_some() {
+            return Err("OVER takes only PARTITION BY and ORDER BY".into());
+        }
+        let partition_by = spec
+            .partition_by
+            .iter()
+            .map(column_of)
+            .collect::<R<Vec<_>>>()?;
+        let order_by = spec
+            .order_by
+            .iter()
+            .map(|o| {
+                if o.options.nulls_first.is_some() || o.with_fill.is_some() {
+                    return Err("ORDER BY takes column names with ASC or DESC".to_owned());
+                }
+                let descending = match &o.options.sort {
+                    None | Some(OrderBySort::Asc) => false,
+                    Some(OrderBySort::Desc) => true,
+                    Some(OrderBySort::Using(_)) => {
+                        return Err("ORDER BY takes column names with ASC or DESC".to_owned());
+                    }
+                };
+                Ok(SortKey {
+                    column: column_of(&o.expr)?,
+                    descending,
+                })
+            })
+            .collect::<R<Vec<_>>>()?;
+        return Ok(Step::Window {
+            name: n,
+            function,
+            column,
+            partition_by,
+            order_by,
+        });
+    }
+    Ok(Step::CalculatedColumn {
+        name: n,
+        expr: expr(e)?,
+    })
+}
+
+fn column_of(e: &sql::Expr) -> R<ColumnName> {
+    match e {
+        sql::Expr::Identifier(i) => col(&i.value),
+        _ => Err(format!("expected a column name, found {e}")),
+    }
+}
+
+fn function_word(n: &sql::ObjectName) -> R<String> {
+    match n.0.as_slice() {
+        [ObjectNamePart::Identifier(i)] if i.quote_style.is_none() => {
+            Ok(i.value.to_ascii_uppercase())
+        }
+        _ => Err(format!("{n} is not a function this editor knows")),
+    }
+}
+
+fn plain_args(f: &sql::Function) -> R<Vec<&sql::Expr>> {
+    let name = &f.name;
+    if f.filter.is_some()
+        || f.null_treatment.is_some()
+        || !f.within_group.is_empty()
+        || !matches!(f.parameters, FunctionArguments::None)
+        || f.uses_odbc_syntax
+    {
+        return Err(format!("{name}: only plain arguments are allowed"));
+    }
+    match &f.args {
+        FunctionArguments::None => Ok(Vec::new()),
+        FunctionArguments::Subquery(_) => Err(format!("{name}: sub-queries are not allowed")),
+        FunctionArguments::List(l) => {
+            if l.duplicate_treatment.is_some() || !l.clauses.is_empty() {
+                return Err(format!("{name}: only plain arguments are allowed"));
+            }
+            l.args
+                .iter()
+                .map(|a| match a {
+                    FunctionArg::Unnamed(FunctionArgExpr::Expr(e)) => Ok(e),
+                    _ => Err(format!("{name}: only plain arguments are allowed")),
+                })
+                .collect()
+        }
+    }
+}
+
+fn number(s: &str, negative: bool) -> Option<Value> {
+    let s = s.replace('_', "");
+    let signed = if negative { format!("-{s}") } else { s };
+    if signed.contains(['.', 'e', 'E']) {
+        signed
+            .parse::<f64>()
+            .ok()
+            .filter(|f| f.is_finite())
+            .map(Value::Float)
+    } else {
+        signed.parse::<i64>().ok().map(Value::Int).or_else(|| {
+            signed
+                .parse::<f64>()
+                .ok()
+                .filter(|f| f.is_finite())
+                .map(Value::Float)
+        })
+    }
+}
+
+/// A literal value, or `None` when `e` is not one.
+fn literal_value(e: &sql::Expr) -> Option<Value> {
+    match e {
+        sql::Expr::Value(v) => match &v.value {
+            sql::Value::Null => Some(Value::Null(())),
+            sql::Value::Boolean(b) => Some(Value::Bool(*b)),
+            sql::Value::Number(n, false) => number(n, false),
+            sql::Value::SingleQuotedString(s) => Some(Value::Text(s.clone())),
+            _ => None,
+        },
+        sql::Expr::UnaryOp {
+            op: UnaryOperator::Minus,
+            expr,
+        } => match &**expr {
+            sql::Expr::Value(v) => match &v.value {
+                sql::Value::Number(n, false) => number(n, true),
+                _ => None,
+            },
+            _ => None,
+        },
+        sql::Expr::TypedString(t) if t.data_type == DataType::Date && !t.uses_odbc_syntax => {
+            match &t.value.value {
+                sql::Value::SingleQuotedString(s) if is_iso_date(s) => {
+                    Some(Value::Date(DateValue { date: s.clone() }))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn expr(e: &sql::Expr) -> R<Expr> {
+    if let Some(v) = literal_value(e) {
+        return Ok(Expr::Literal { value: v });
+    }
+    Ok(match e {
+        sql::Expr::Identifier(i) => Expr::Column {
+            name: col(&i.value)?,
+        },
+        sql::Expr::Nested(inner) => expr(inner)?,
+        sql::Expr::BinaryOp { left, op, right } => {
+            let op = match op {
+                BinaryOperator::Plus => BinaryOp::Add,
+                BinaryOperator::Minus => BinaryOp::Sub,
+                BinaryOperator::Multiply => BinaryOp::Mul,
+                BinaryOperator::Divide => BinaryOp::Div,
+                BinaryOperator::StringConcat => {
+                    return Err("use CONCAT(a, b) to join text".into());
+                }
+                other => {
+                    return Err(format!(
+                        "\"{other}\" gives true or false; a column's formula needs CASE WHEN … THEN … END for that"
+                    ));
+                }
+            };
+            Expr::Binary {
+                op,
+                left: Box::new(expr(left)?),
+                right: Box::new(expr(right)?),
+            }
+        }
+        sql::Expr::UnaryOp {
+            op: UnaryOperator::Minus,
+            expr: inner,
+        } => Expr::Negate {
+            expr: Box::new(expr(inner)?),
+        },
+        sql::Expr::UnaryOp {
+            op: UnaryOperator::Plus,
+            expr: inner,
+        } => expr(inner)?,
+        sql::Expr::Ceil { expr: x, field } | sql::Expr::Floor { expr: x, field } => {
+            if !matches!(
+                field,
+                CeilFloorKind::DateTimeField(DateTimeField::NoDateTime)
+            ) {
+                return Err("CEIL and FLOOR take one number".into());
+            }
+            Expr::Call {
+                function: if matches!(e, sql::Expr::Ceil { .. }) {
+                    Function::Ceil
+                } else {
+                    Function::Floor
+                },
+                args: vec![expr(x)?],
+            }
+        }
+        sql::Expr::Trim {
+            expr: x,
+            trim_where: None,
+            trim_what: None,
+            trim_characters: None,
+        } => Expr::Call {
+            function: Function::Trim,
+            args: vec![expr(x)?],
+        },
+        sql::Expr::Function(f) => {
+            if f.over.is_some() {
+                return Err(
+                    "OVER is allowed only as a whole new column: ADD COLUMN Name = RANK() OVER (…)"
+                        .into(),
+                );
+            }
+            let fname = function_word(&f.name)?;
+            let function = function_by_name(&fname).ok_or_else(|| {
+                if matches!(
+                    fname.as_str(),
+                    "CONTAINS" | "STARTS_WITH" | "ENDS_WITH" | "MATCHES"
+                ) {
+                    format!("{fname} gives true or false; use it in FILTER or in CASE WHEN")
+                } else {
+                    format!(
+                        "{fname} is not one of the functions steps can use: {}",
+                        ALL_FUNCTIONS
+                            .iter()
+                            .map(|f| function_name(*f))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                }
+            })?;
+            let args = plain_args(f)?
+                .into_iter()
+                .map(expr)
+                .collect::<R<Vec<_>>>()?;
+            Expr::Call { function, args }
+        }
+        sql::Expr::Case {
+            operand,
+            conditions,
+            else_result,
+            ..
+        } => {
+            if operand.is_some() {
+                return Err(
+                    "write CASE WHEN condition THEN value …, not CASE column WHEN …".into(),
+                );
+            }
+            Expr::Case {
+                when: conditions
+                    .iter()
+                    .map(|w| {
+                        Ok(CaseBranch {
+                            condition: condition(&w.condition)?,
+                            then: expr(&w.result)?,
+                        })
+                    })
+                    .collect::<R<Vec<_>>>()?,
+                otherwise: match else_result {
+                    Some(x) => Some(Box::new(expr(x)?)),
+                    None => None,
+                },
+            }
+        }
+        sql::Expr::CompoundIdentifier(_) => {
+            return Err(format!(
+                "{e}: name one column; put a name with a dot in double quotes"
+            ));
+        }
+        sql::Expr::Value(_) | sql::Expr::TypedString(_) => {
+            return Err(format!(
+                "{e} is not a value steps can use: write numbers, 'text', DATE '2024-12-31', TRUE, FALSE or NULL"
+            ));
+        }
+        _ => {
+            return Err(format!("{e} is not something a step can calculate"));
+        }
+    })
+}
+
+fn flatten(e: &sql::Expr, op: &BinaryOperator, out: &mut Vec<Condition>) -> R<()> {
+    match e {
+        sql::Expr::BinaryOp { left, op: o, right } if o == op => {
+            flatten(left, op, out)?;
+            flatten(right, op, out)
+        }
+        _ => {
+            out.push(condition(e)?);
+            Ok(())
+        }
+    }
+}
+
+fn condition(e: &sql::Expr) -> R<Condition> {
+    Ok(match e {
+        sql::Expr::Nested(inner) => condition(inner)?,
+        sql::Expr::BinaryOp {
+            op: op @ (BinaryOperator::And | BinaryOperator::Or),
+            ..
+        } => {
+            let mut conditions = Vec::new();
+            flatten(e, op, &mut conditions)?;
+            if *op == BinaryOperator::And {
+                Condition::All { conditions }
+            } else {
+                Condition::Any { conditions }
+            }
+        }
+        sql::Expr::UnaryOp {
+            op: UnaryOperator::Not,
+            expr: inner,
+        } => Condition::Not {
+            condition: Box::new(condition(inner)?),
+        },
+        sql::Expr::BinaryOp { left, op, right } => {
+            let op = match op {
+                BinaryOperator::Eq => CompareOp::Eq,
+                BinaryOperator::NotEq => CompareOp::Ne,
+                BinaryOperator::Lt => CompareOp::Lt,
+                BinaryOperator::LtEq => CompareOp::Le,
+                BinaryOperator::Gt => CompareOp::Gt,
+                BinaryOperator::GtEq => CompareOp::Ge,
+                other => {
+                    return Err(format!(
+                        "\"{other}\" does not compare; use =, <>, <, <=, > or >="
+                    ));
+                }
+            };
+            Condition::Compare {
+                left: expr(left)?,
+                op,
+                right: expr(right)?,
+            }
+        }
+        sql::Expr::IsNull(x) => Condition::IsNull {
+            expr: expr(x)?,
+            null: true,
+        },
+        sql::Expr::IsNotNull(x) => Condition::IsNull {
+            expr: expr(x)?,
+            null: false,
+        },
+        sql::Expr::In {
+            expr: x,
+            target,
+            negated,
+            global: false,
+        } => {
+            let sql::InTarget::List(list) = target else {
+                return Err("IN lists only values, as in Branch IN ('Dhaka', 'Khulna')".into());
+            };
+            let values = list
+                .iter()
+                .map(|v| {
+                    literal_value(v)
+                        .ok_or_else(|| format!("IN lists only values; {v} is not a value"))
+                })
+                .collect::<R<Vec<_>>>()?;
+            let c = Condition::In {
+                expr: expr(x)?,
+                values,
+            };
+            if *negated {
+                Condition::Not {
+                    condition: Box::new(c),
+                }
+            } else {
+                c
+            }
+        }
+        sql::Expr::Function(f) if f.over.is_none() => {
+            let fname = function_word(&f.name)?;
+            let op = match fname.as_str() {
+                "CONTAINS" => TextOp::Contains,
+                "STARTS_WITH" => TextOp::StartsWith,
+                "ENDS_WITH" => TextOp::EndsWith,
+                "MATCHES" => TextOp::MatchesPattern,
+                _ => {
+                    return Err(format!(
+                        "{fname}(…) is not a condition; compare it, as in {fname}(…) > 0"
+                    ));
+                }
+            };
+            let args = plain_args(f)?;
+            let (target, needle, case_sensitive) = match args.as_slice() {
+                [a, b] => (a, b, false),
+                [a, b, sql::Expr::Identifier(c)]
+                    if c.quote_style.is_none() && c.value.eq_ignore_ascii_case("MATCH_CASE") =>
+                {
+                    (a, b, true)
+                }
+                _ => {
+                    return Err(format!(
+                        "write {fname}(column, 'text'), adding , MATCH_CASE for exact upper and lower case"
+                    ));
+                }
+            };
+            let Some(Value::Text(text)) = literal_value(needle) else {
+                return Err(format!("{fname} looks for 'text' in single quotes"));
+            };
+            Condition::Text {
+                expr: expr(target)?,
+                op,
+                text,
+                case_sensitive,
+            }
+        }
+        sql::Expr::Like { .. } | sql::Expr::ILike { .. } => {
+            return Err(
+                "LIKE is not used here; use CONTAINS(col, 'x'), STARTS_WITH, ENDS_WITH or MATCHES"
+                    .into(),
+            );
+        }
+        sql::Expr::Between { .. } => {
+            return Err("write BETWEEN as two comparisons: col >= a AND col <= b".into());
+        }
+        _ => {
+            return Err(format!(
+                "{e} is not a condition; compare something, as in Amount > 100"
+            ));
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names() -> Vec<(String, Id)> {
+        vec![
+            ("branches".into(), Id::new("p_branches").expect("id")),
+            ("rates".into(), Id::new("p_rates").expect("id")),
+        ]
+    }
+
+    fn read(text: &str) -> Result<StepsText, LineError> {
+        steps_from_text(text, &names(), &Limits::default())
+    }
+
+    fn round_trip(text: &str) -> StepsText {
+        let first = read(text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        let written = steps_to_text(&first.steps, &first.off, &names()).expect("write");
+        let again = read(&written).unwrap_or_else(|e| panic!("{e}\n{written}"));
+        assert_eq!(first, again, "{written}");
+        let rewritten = steps_to_text(&again.steps, &again.off, &names()).expect("write");
+        assert_eq!(written, rewritten);
+        first
+    }
+
+    #[test]
+    fn every_kind_of_step_round_trips() {
+        let text = "\
+FILTER Amount > 100 AND (Branch IN ('Dhaka', 'Khulna') OR Branch IS NULL)
+FILTER NOT (CONTAINS(Name, 'ltd')) AND STARTS_WITH(Code, 'A', MATCH_CASE)
+FILTER \"Due date\" >= DATE '2024-01-31' AND Paid IS NOT NULL AND ENDS_WITH(Code, 'x') AND MATCHES(Code, '^[A-Z]+$')
+SELECT Branch, Amount, \"Due date\", Code, Name, Paid
+DROP Paid
+RENAME Branch AS \"শাখা\", Amount AS Taka
+ADD COLUMN Tax = Taka * 0.15 + (Taka - 2) / -3
+ADD COLUMN Band = CASE WHEN Taka > 1000 THEN 'big' WHEN Taka > 10 THEN 'mid' ELSE 'small' END
+ADD COLUMN Up = UPPER(TRIM(Name))
+ADD COLUMN R = ROUND(CEIL(Taka) + FLOOR(-Taka) + ABS(-(5)), 2)
+ADD COLUMN Y = YEAR(\"Due date\") + MONTH_END(\"Due date\")
+ADD COLUMN Running = RUNNING_TOTAL(Taka) OVER (PARTITION BY \"শাখা\" ORDER BY \"Due date\" DESC, Code)
+ADD COLUMN N = ROW_NUMBER() OVER (ORDER BY Code)
+-- SORT BY Taka DESC, Code
+JOIN LEFT branches ON \"শাখা\" = Code AND Code = Code2 TAKE Region, Manager AS Boss
+JOIN INNER SOURCE src_one ON Code = Code
+APPEND rates
+APPEND VIEW p_other
+GROUP BY \"শাখা\", Region: SUM(Taka) AS Total, COUNT(*) AS Rows, COUNT(DISTINCT Code) AS Codes, AVG(Taka) AS Mean WITH SUBTOTALS
+GROUP: MEDIAN(Total) AS Mid, COUNT(Total) AS N WITH GRAND TOTAL
+PIVOT Month VALUES ('Jan' AS Jan, 2 AS Feb, DATE '2024-03-01' AS Mar) USING SUM(Taka), MAX(Taka) AS (JanMax, FebMax, MarMax) ROWS Region
+PIVOT Month VALUES ('Jan' AS Jan) USING COUNT(*)
+DISTINCT
+LIMIT 50
+UNPIVOT Jan, Feb INTO Month, Amount
+CHANGE TYPE Jan, Feb TO WHOLE NUMBER
+CHANGE TYPE Ok TO TRUE OR FALSE
+FILL DOWN Region
+SPLIT Code AT '-' INTO Part1, Part2
+REPLACE NULL WITH 0 IN Jan, Feb
+REPLACE 'it''s' WITH 1.5 IN Code
+";
+        let got = round_trip(text);
+        assert_eq!(got.steps.len(), 31);
+        assert_eq!(got.off, vec![13]);
+        assert!(matches!(
+            got.steps[13],
+            Step::Sort { ref by } if by.len() == 2 && by[0].descending
+        ));
+    }
+
+    #[test]
+    fn writing_quotes_names_that_need_it() {
+        let steps = vec![Step::Select {
+            columns: vec![
+                col("Amount").expect("c"),
+                col("Due date").expect("c"),
+                col("Year").expect("c"),
+                col("filter").expect("c"),
+                col("say \"hi\"").expect("c"),
+                col("2024").expect("c"),
+            ],
+        }];
+        let t = steps_to_text(&steps, &[], &names()).expect("write");
+        assert_eq!(
+            t,
+            "SELECT Amount, \"Due date\", \"Year\", \"filter\", \"say \"\"hi\"\"\", \"2024\"\n"
+        );
+        assert_eq!(read(&t).expect("read").steps, steps);
+    }
+
+    #[test]
+    fn numbers_keep_their_kind() {
+        let t = "FILTER a = 1 AND b = 1.0 AND c = -2 AND d = -2.5 AND e = 1e3 AND f = -9223372036854775808";
+        let got = round_trip(t);
+        let Step::Filter {
+            condition: Condition::All { conditions },
+        } = &got.steps[0]
+        else {
+            panic!("not a filter");
+        };
+        let rights: Vec<_> = conditions
+            .iter()
+            .map(|c| match c {
+                Condition::Compare {
+                    right: Expr::Literal { value },
+                    ..
+                } => value.clone(),
+                _ => panic!("not a comparison"),
+            })
+            .collect();
+        assert_eq!(
+            rights,
+            vec![
+                Value::Int(1),
+                Value::Float(1.0),
+                Value::Int(-2),
+                Value::Float(-2.5),
+                Value::Float(1000.0),
+                Value::Int(i64::MIN),
+            ]
+        );
+    }
+
+    #[test]
+    fn nested_groups_keep_their_shape() {
+        let a = |n: &str| Condition::IsNull {
+            expr: Expr::Column {
+                name: col(n).expect("c"),
+            },
+            null: true,
+        };
+        let steps = vec![Step::Filter {
+            condition: Condition::All {
+                conditions: vec![
+                    Condition::All {
+                        conditions: vec![a("x"), a("y")],
+                    },
+                    Condition::Any {
+                        conditions: vec![a("z"), a("w")],
+                    },
+                    Condition::Not {
+                        condition: Box::new(a("v")),
+                    },
+                ],
+            },
+        }];
+        let t = steps_to_text(&steps, &[], &names()).expect("write");
+        assert_eq!(
+            t,
+            "FILTER (x IS NULL AND y IS NULL) AND (z IS NULL OR w IS NULL) AND NOT (v IS NULL)\n"
+        );
+        assert_eq!(read(&t).expect("read").steps, steps);
+    }
+
+    #[test]
+    fn bad_lines_say_which_line_and_change_nothing() {
+        let cases = [
+            ("FILTER a > 1\nSELEC a", 2, "does not start a step"),
+            ("\n\nFILTER a LIKE '%x%'", 3, "CONTAINS"),
+            (
+                "ADD COLUMN x = read_csv('/etc/passwd')",
+                1,
+                "not one of the functions",
+            ),
+            ("FILTER a IN (SELECT 1)", 1, "IN lists only values"),
+            (
+                "ADD COLUMN x = (SELECT 1)",
+                1,
+                "not something a step can calculate",
+            ),
+            ("FILTER a > 1; DROP b", 1, "ends before"),
+            ("SELECT a, a", 1, "appears twice"),
+            ("LIMIT 0", 1, "whole number"),
+            ("LIMIT 99999999999", 1, ""),
+            ("JOIN LEFT nothing ON a = b", 1, "no Data view called"),
+            ("JOIN SIDEWAYS branches ON a = b", 1, "INNER, LEFT"),
+            ("--", 1, "a step must follow"),
+            ("FILTER a", 1, "not a condition"),
+            ("ADD COLUMN x = a > 1", 1, "CASE WHEN"),
+            (
+                "ADD COLUMN x = SUM(a) OVER ()",
+                1,
+                "cannot be used with OVER",
+            ),
+            ("GROUP BY a: LIST(b) AS c", 1, "not a summary"),
+            ("FILTER a = DATE '2024-13-45'", 1, "not a value"),
+            ("FILTER a = 'x' COLLATE nocase", 1, ""),
+            ("FILTER a.b = 1", 1, "double quotes"),
+            ("ADD COLUMN x = a || b", 1, "CONCAT"),
+        ];
+        for (text, line, want) in cases {
+            let err = read(text).expect_err(text);
+            assert_eq!(err.line, line, "{text}: {err}");
+            assert!(err.message.contains(want), "{text}: {err}");
+        }
+    }
+
+    #[test]
+    fn limits_apply() {
+        let limits = Limits {
+            max_steps: 2,
+            ..Limits::default()
+        };
+        let err = steps_from_text("DISTINCT\nDISTINCT\nDISTINCT", &names(), &limits)
+            .expect_err("too many");
+        assert_eq!(err.line, 3);
+        let deep = format!("ADD COLUMN x = {}1{}", "(".repeat(200), ")".repeat(200));
+        assert!(read(&deep).is_err());
+        let long = "\n".repeat(MAX_TEXT_LINES + 1);
+        assert_eq!(read(&long).expect_err("lines").line, 0);
+    }
+
+    #[test]
+    fn line_breaks_in_text_cannot_be_written() {
+        let steps = vec![Step::ReplaceValues {
+            columns: vec![col("a").expect("c")],
+            find: Value::Text("x\ny".into()),
+            replace: Value::Null(()),
+        }];
+        let err = steps_to_text(&steps, &[], &names()).expect_err("line break");
+        assert_eq!(err.line, 1);
+    }
+
+    #[test]
+    fn empty_text_is_no_steps() {
+        assert_eq!(
+            read("  \n\n").expect("empty"),
+            StepsText {
+                steps: Vec::new(),
+                off: Vec::new()
+            }
+        );
+    }
+}

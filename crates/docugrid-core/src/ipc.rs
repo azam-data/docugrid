@@ -401,6 +401,17 @@ pub enum Request {
         #[serde(default)]
         off: Vec<usize>,
     },
+    /// A pipeline's Applied Steps as text, one line each, for the Advanced
+    /// Editor (part 4b-7b).
+    DataStepsText {
+        pipeline: String,
+    },
+    /// Replace a pipeline's Applied Steps with steps read from text. A line
+    /// that cannot be read is refused with its number, and nothing changes.
+    DataSetStepsText {
+        pipeline: String,
+        text: String,
+    },
     /// One page of a pipeline's output.
     DataPreview {
         pipeline: String,
@@ -713,6 +724,12 @@ pub enum Response {
     /// The function names SQL may call, sorted.
     SqlFunctions {
         names: Vec<String>,
+    },
+    /// A pipeline's Applied Steps as text (Advanced Editor).
+    StepsText {
+        text: String,
+        /// The views' names that Join and Append lines use.
+        views: Vec<String>,
     },
     /// A SQL change to a SQL table, or its undo: what happened, and the
     /// Data panel afterwards.

@@ -511,7 +511,10 @@ const PANELS = {
         {
           name: 'SQL',
           pri: 1,
-          items: [{ label: 'SQL query', icon: '⌨', tip: 'Read views, or make and change your own SQL tables', run: () => emit('sql-query') }],
+          items: [
+            { label: 'SQL query', icon: '⌨', tip: 'Read views, or make and change your own SQL tables', run: () => emit('sql-query') },
+            { label: 'Advanced', icon: '☰', tip: 'Advanced Editor: see and change all Applied Steps as text', run: press('btn-advanced-editor') },
+          ],
         },
       ],
     },

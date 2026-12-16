@@ -993,7 +993,7 @@ fn check_agg(function: Aggregate, column: Option<&ColumnName>) -> Result<(), Pip
 }
 
 impl Step {
-    fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
+    pub(crate) fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
         match self {
             Step::Filter { condition } => condition.validate(limits),
             Step::Select { columns } | Step::Drop { columns } => {

@@ -7,7 +7,9 @@ import { classify, errorPosition, offsetOf, suggest } from './sqltext.js';
 /**
  * Wraps `box` (a textarea already given its id) in the editor and returns
  * { el, strip, refresh, showError, clearError }.
- * `ctx()` gives { tables, columns, functions } for completion and colours;
+ * `ctx()` gives { tables, columns, functions } for completion and colours,
+ * and may add `keywords` (in place of SQL's) and `always` (columns offered
+ * whatever the text names);
  * `wantColumns(text)` is called after typing so columns can be looked up.
  */
 export function sqlEditor(box, ctx, wantColumns = () => {}) {
@@ -28,7 +30,8 @@ export function sqlEditor(box, ctx, wantColumns = () => {}) {
     const c = ctx();
     const names = new Set(c.tables.map((t) => t.name.toLowerCase()));
     const fns = new Set(c.functions.map((f) => f.toLowerCase()));
-    const parts = classify(box.value, names, fns).map((t) => {
+    const kws = c.keywords ? new Set(c.keywords.map((k) => k.toLowerCase())) : undefined;
+    const parts = classify(box.value, names, fns, kws).map((t) => {
       const end = t.start + t.text.length;
       const bad = errorAt !== null && t.kind !== 'ws' && t.start <= errorAt && errorAt < Math.max(end, t.start + 1);
       const cls = [t.cls ? `sq-${t.cls}` : '', bad ? 'sq-err' : ''].filter(Boolean).join(' ');

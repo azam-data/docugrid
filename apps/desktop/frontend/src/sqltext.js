@@ -107,7 +107,7 @@ function nextSolid(tokens, k) {
  * op, param, or '' for plain text. `names` holds known table and view names
  * (lower case); `functions` holds callable function names (lower case).
  */
-export function classify(text, names = new Set(), functions = new Set()) {
+export function classify(text, names = new Set(), functions = new Set(), keywords = KEYWORD_SET) {
   const tokens = tokenize(text);
   return tokens.map((t, k) => {
     if (t.kind !== 'word') return { ...t, cls: t.kind === 'ws' ? '' : t.kind };
@@ -115,7 +115,7 @@ export function classify(text, names = new Set(), functions = new Set()) {
     const after = nextSolid(tokens, k + 1);
     const call = after && after.text === '(';
     if (call && functions.has(low)) return { ...t, cls: 'fn' };
-    if (KEYWORD_SET.has(low)) return { ...t, cls: 'kw' };
+    if (keywords.has(low)) return { ...t, cls: 'kw' };
     if (names.has(low)) return { ...t, cls: 'table' };
     if (call) return { ...t, cls: 'fn' };
     return { ...t, cls: '' };
@@ -194,6 +194,7 @@ export function suggest(text, pos, ctx, max = 12, force = false) {
   const tableFirst = ['from', 'join', 'into', 'update', 'table', 'describe', 'summarize', 'view'].includes(kw);
   const tables = () => ctx.tables.forEach((t) => add(t.name, t.kind || 'table'));
   const columns = () => {
+    for (const c of ctx.always || []) add(c, 'column');
     for (const t of tablesIn(text, tableNames)) for (const c of ctx.columns.get(t) || []) add(c, 'column');
   };
   if (tableFirst) {
@@ -204,7 +205,7 @@ export function suggest(text, pos, ctx, max = 12, force = false) {
     tables();
   }
   if (prefix) {
-    for (const k of KEYWORDS) add(k.toUpperCase(), 'keyword');
+    for (const k of ctx.keywords || KEYWORDS) add(k.toUpperCase(), 'keyword');
     for (const f of ctx.functions) add(f, 'function');
   }
   return { start, items: items.slice(0, max) };

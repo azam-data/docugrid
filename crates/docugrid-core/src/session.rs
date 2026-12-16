@@ -724,26 +724,32 @@ impl<H: Host> Session<H> {
                 pipeline,
                 steps,
                 off,
-            } => {
+            } => reply(self.data_set_steps(&pipeline, steps, off)?),
+            Request::DataStepsText { pipeline } => {
                 let id = Id::new(&pipeline).map_err(|e| e.to_string())?;
-                let mut q = self.doc.queries.clone();
-                let p = q
-                    .pipelines
-                    .iter_mut()
-                    .find(|p| p.id == id)
-                    .ok_or("there is no such pipeline")?;
-                // Steps changed by hand no longer match a pivot layout, so
-                // Edit pivot would undo them: the layout is dropped.
-                if p.steps != steps {
-                    p.pivot = None;
-                }
-                p.steps = steps;
-                let mut off = off;
-                off.sort_unstable();
-                off.dedup();
-                p.off = off;
-                self.set_queries(q)?;
-                reply(Response::Data(self.data_view()))
+                let q = &self.doc.queries;
+                let p = q.pipeline(&id).ok_or("there is no such pipeline")?;
+                let names = docugrid_pipeline::sql::sql_names(q);
+                let text = docugrid_pipeline::steptext::steps_to_text(&p.steps, &p.off, &names)
+                    .map_err(|e| e.to_string())?;
+                reply(Response::StepsText {
+                    text,
+                    views: names
+                        .into_iter()
+                        .filter(|(_, v)| *v != id)
+                        .map(|(n, _)| n)
+                        .collect(),
+                })
+            }
+            Request::DataSetStepsText { pipeline, text } => {
+                let names = docugrid_pipeline::sql::sql_names(&self.doc.queries);
+                let read = docugrid_pipeline::steptext::steps_from_text(
+                    &text,
+                    &names,
+                    &PipelineLimits::default(),
+                )
+                .map_err(|e| e.to_string())?;
+                reply(self.data_set_steps(&pipeline, read.steps, read.off)?)
             }
             Request::DataPreview {
                 pipeline,
@@ -1565,6 +1571,34 @@ impl<H: Host> Session<H> {
                 .collect(),
             trust_pending: linked_views(&self.doc.trust.pending()),
         }
+    }
+
+    /// Replaces a pipeline's Applied Steps (the step list or the Advanced
+    /// Editor).
+    fn data_set_steps(
+        &mut self,
+        pipeline: &str,
+        steps: Vec<docugrid_pipeline::Step>,
+        mut off: Vec<usize>,
+    ) -> Result<Response> {
+        let id = Id::new(pipeline).map_err(|e| e.to_string())?;
+        let mut q = self.doc.queries.clone();
+        let p = q
+            .pipelines
+            .iter_mut()
+            .find(|p| p.id == id)
+            .ok_or("there is no such pipeline")?;
+        // Steps changed by hand no longer match a pivot layout, so Edit
+        // pivot would undo them: the layout is dropped.
+        if p.steps != steps {
+            p.pivot = None;
+        }
+        p.steps = steps;
+        off.sort_unstable();
+        off.dedup();
+        p.off = off;
+        self.set_queries(q)?;
+        Ok(Response::Data(self.data_view()))
     }
 
     fn set_queries(&mut self, q: DataQueries) -> Result<()> {

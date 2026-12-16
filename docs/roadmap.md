@@ -8,7 +8,7 @@ Last updated: 2026-12-16.
 
 ## Order
 
-1. **Phase 4b, the rest** (4b-5a to 4b-6c merged; 4b-7a in review)
+1. **Phase 4b, the rest** (4b-5a to 4b-7a merged; 4b-7b in review)
    - **4b-5a:** block outline (blocks in order, collapsible, move up and
      down, drag, duplicate, delete) and the bigger colour picker (60 theme
      shades, standard colours, recent colours kept for the session, any
