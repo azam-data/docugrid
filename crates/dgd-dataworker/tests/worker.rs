@@ -138,6 +138,24 @@ fn app_container_closes_the_network_and_the_users_files() {
 
 #[cfg(windows)]
 #[test]
+fn workers_started_together_all_get_the_app_container() {
+    // Windows can refuse a profile set up by two workers at once; each
+    // worker must still end up in the AppContainer, not fall back.
+    let workers: Vec<_> = (0..6).map(|_| std::thread::spawn(|| start(&[]))).collect();
+    for t in workers {
+        let w = t.join().unwrap();
+        assert_eq!(
+            w.isolation(),
+            Isolation::AppContainer,
+            "fell back: {:?}",
+            w.fallback_reason()
+        );
+        assert_eq!(w.shutdown(), Some(0));
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn without_the_app_container_the_phase_2_sandbox_still_holds() {
     let mut opts = WorkerOptions::new(worker_exe());
     opts.limits = Limits {

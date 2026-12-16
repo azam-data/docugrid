@@ -35,6 +35,13 @@ in Rust, by DocuGrid's parser and then DuckDB's, before it runs (see
   put it back in the editor. History is kept while DocuGrid is open; it is
   not saved in the file.
 
+**Fix to part 6c:** when two data workers started at the same moment,
+Windows could refuse to set up the worker's AppContainer (error
+`0x8000FFFF`), and that worker quietly ran in the older Low-integrity
+sandbox, which has no network block. DocuGrid now sets the AppContainer up
+one worker at a time and tries again a few times before it falls back.
+The shield popover still says which sandbox is on.
+
 The Advanced Editor (all Applied Steps of a Data view as one block of text
 you can edit and save back) is part 7b.
 
@@ -47,6 +54,7 @@ you can edit and save back) is part 7b.
 | `apps/desktop/frontend/src/data.js`, `ui/app.css` | the SQL dialog uses the editor; Tidy up and History buttons; run the selected part |
 | `crates/docugrid-pipeline/src/sql.rs` | `completion_functions()`: the allowlist as a name list for suggestions |
 | `crates/docugrid-core/src/ipc.rs`, `session.rs` | `data_sql_functions` request |
+| `crates/dgd-dataworker/src/sandbox/windows.rs` | AppContainer set up one worker at a time, with retries (6c fix) |
 | tests | unit: `tests/unit/sqltext.test.mjs`; Rust: function list matches the allowlist, syntax errors give a line and column; e2e: "SQL editor colours, suggests, tidies and remembers" in `data.spec.mjs` (at 1280×720) |
 
 ## Limits in this part
@@ -96,5 +104,7 @@ request's CI run, unzip it, and start `docugrid.exe` (keep
    first. Click one: it is back in the editor.
 10. **Still checked:** run `select * from read_csv('C:\Windows\win.ini')`:
     refused, as before.
-11. **Screen fit:** at 1280×720, with a result or the history list
+11. **Sandbox still on:** click the shield in the top bar: the data
+    worker line says it runs in its AppContainer.
+12. **Screen fit:** at 1280×720, with a result or the history list
     showing, the dialog fits with no page scroll bar.
