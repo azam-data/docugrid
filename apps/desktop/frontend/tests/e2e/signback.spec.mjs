@@ -44,7 +44,9 @@ test('Review Studio lines up scans, warns, cleans up and saves a checked copy', 
   // Step 2: brush across the ink, then take it back.
   await page.check('#sb-brush');
   const sheet = page.locator('#sb-sheet');
-  const box = await page.locator('#sb-canvas .sb-inkbox').boundingBox();
+  const inkbox = page.locator('#sb-canvas .sb-inkbox');
+  await inkbox.scrollIntoViewIfNeeded();
+  const box = await inkbox.boundingBox();
   await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2, { steps: 5 });
