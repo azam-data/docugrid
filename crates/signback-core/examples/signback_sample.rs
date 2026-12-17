@@ -9,7 +9,11 @@
 //! ```text
 //! cargo run --release -p signback-core --example signback_sample -- <folder>
 //! ```
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::cast_possible_truncation)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::cast_possible_truncation
+)]
 
 #[path = "../tests/support/synth.rs"]
 mod synth;
@@ -33,7 +37,10 @@ fn main() {
 
     let mut p2 = page(1);
     signature(&mut p2, 30.0, 245.0, BLACK, 0.45);
-    write("signback-scan-p2-upside-down.png", &shoot(&rotate180(&p2), &FLATBED));
+    write(
+        "signback-scan-p2-upside-down.png",
+        &shoot(&rotate180(&p2), &FLATBED),
+    );
 
     let mut t = p1.clone();
     let (y, x0, _) = text_line(&t, 60.0);

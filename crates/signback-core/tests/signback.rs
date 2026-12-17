@@ -1,5 +1,9 @@
 //! End-to-end sign-back tests on synthetic scans (see `support/synth.rs`).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::cast_possible_truncation)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::cast_possible_truncation
+)]
 
 #[path = "support/synth.rs"]
 mod synth;

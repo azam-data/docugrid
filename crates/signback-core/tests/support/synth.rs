@@ -2,7 +2,12 @@
 //! small two-page DocuGrid export with sign-back marks, and synthetic
 //! "scans" of it (pen strokes and edits drawn on the page, which is then
 //! turned, scaled, shaded, blurred and given noise like a scanner or phone).
-#![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::cast_possible_truncation)]
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::cast_possible_truncation
+)]
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -11,8 +16,8 @@ use docugrid_ast::Document;
 use docugrid_charts::ChartSet;
 use docugrid_media::AssetStore;
 use docugrid_typeset::{
-    Conformance, DocumentOptions, ExportPreset, Input, LayerOptions, NoData, PdfDate, RenderOptions,
-    Theme, render_document,
+    Conformance, DocumentOptions, ExportPreset, Input, LayerOptions, NoData, PdfDate,
+    RenderOptions, Theme, render_document,
 };
 use serde_json::{Value, json};
 use signback_core::Exported;
@@ -233,4 +238,3 @@ pub fn rotate180(img: &Rgb) -> Rgb {
     out.v.reverse();
     out
 }
-
