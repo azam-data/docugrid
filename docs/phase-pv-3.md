@@ -21,6 +21,14 @@ fonts installed on the PC, not only the fonts bundled with DocuGrid.
   - not allowed (restricted, or no subsetting): shown greyed out as "not
     allowed in PDF" and can't be picked. A report from elsewhere that names
     such a font uses Noto Sans, with a note.
+- **Only the styles used are kept:** when DocuGrid keeps a font in the
+  `.dgd` file, it keeps only the styles (weight and italic) the report
+  actually draws text with, found by laying the report out on save. A
+  report in Regular and Bold keeps those two files, not the family's
+  Light, Black or italic files. A style used later (say an italic word) is
+  taken from this PC on the next save, and a style no longer used is
+  dropped. Each font file is kept once (named by its fingerprint) and
+  compressed inside the file.
 - **Missing font:** a report that names a font this PC doesn't have and the
   file doesn't keep uses Noto Sans, with the note "font "…" is not
   installed on this PC; using Noto Sans". The box shows it as "(not on this
@@ -35,20 +43,26 @@ fonts installed on the PC, not only the fonts bundled with DocuGrid.
 | Path | Purpose |
 |---|---|
 | `crates/docugrid-typeset/src/pcfonts.rs` | lists the font folders by reading only each file's small tables; reads the embedding permission; loads a family's faces; works out which families a document names |
+| `crates/docugrid-typeset/src/lib.rs` | `used_fonts`: lays the report out in the sandbox and lists the font styles it draws text with |
 | `crates/docugrid-typeset/src/compile.rs`, `theme.rs`, `world.rs` | the document font (`typography.font` in `theme.json`); each font list ends with the bundled Noto fonts; the "not installed" and "not allowed" notes; the sandbox takes the faces it is handed, and still never scans a folder itself |
 | `crates/dgd-vault` | a new optional part, `fonts/<BLAKE3>.<ttf/otf/ttc>`, checked by name, hash, size (40 MB at most) and file type |
-| `crates/docugrid-core` | the `fonts` answer lists the PC's fonts with their licence; `set_document_font`; fonts kept in the file come first, then the PC's; on save, keeps allowed fonts the report uses (60 MB at most) and drops ones it no longer uses |
+| `crates/docugrid-core` | the `fonts` answer lists the PC's fonts with their licence; `set_document_font`; fonts kept in the file come first, then the PC's; on save, lays the report out and keeps only the allowed font styles it draws text with (60 MB at most), dropping the rest; a style not kept yet is found on this PC |
 | `apps/desktop/src/lib.rs` | the Windows font folders |
 | `apps/desktop/frontend/src/fontlist.js`, `main.js`, `ribbon.js`, `pagelook.js` | the two font boxes and the editor's font |
-| tests | typeset: `pcfonts.rs` (listing, licence cases, the PDF's fonts, Bangla fallback, the notes); vault: `fonts/` names; core: `pc_fonts_are_listed_used_kept_or_refused` (kept in the file and used on a PC without it); unit: `fontlist.test.mjs`; e2e: `pageview.spec.mjs` |
+| tests | typeset: `pcfonts.rs` (listing, licence cases, the PDF's fonts, Bangla fallback, the notes); vault: `fonts/` names; core: `pc_fonts_are_listed_used_kept_or_refused` (kept in the file and used on a PC without it), `only_the_font_styles_used_are_kept` (a 6-style family: Regular and Bold kept, Italic added when used, dropped when not); unit: `fontlist.test.mjs`; e2e: `pageview.spec.mjs` |
 
 ## Limits in this part
 
 - A font kept in the file is used in the PDF on any PC, but the editor
   can only show fonts installed on this PC. On a PC without it, the editor
   shows Noto Sans while the PDF uses the kept copy.
-- The whole font file is kept, not only the letters used, so a report
-  grows by the font's size (often 0.5 to 2 MB per style).
+- Each kept style's whole file is kept, not only the letters used, so a
+  report grows by about 0.5 to 2 MB per style used.
+- A font collection (`.ttc`, several styles in one file) is kept whole if
+  any of its styles is used; it is not split.
+- If the report can't be laid out when saving (an error in it, or it takes
+  too long), every style of the fonts it names is kept, as before, so no
+  style is lost.
 - Files that keep a font don't open in builds before this one.
 - Changing the document font is not on the Undo list yet; pick the old
   font again to go back.
@@ -81,5 +95,10 @@ request's CI run, unzip it, and start `docugrid.exe` (keep
 6. **Kept in the file:** save the report. The file is about 1 to 2 MB
    bigger than before (Calibri is kept inside it). Close and open it: the
    Document font box still shows Calibri.
-7. **Back to Noto:** pick **Noto Sans** in the Document font box. Save:
+7. **Only the styles used:** with Calibri as the Document font and no bold
+   or italic text, save and note the file size. Make one word bold
+   (headings count as bold too, so use a report with no headings for a
+   clear test), save again: the file grows by one style (about 0.5 to
+   1 MB), not by the whole Calibri family.
+8. **Back to Noto:** pick **Noto Sans** in the Document font box. Save:
    the file shrinks again (the kept font is dropped).

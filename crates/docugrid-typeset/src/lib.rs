@@ -285,6 +285,53 @@ pub fn page_map(input: Input<'_>, timeout: Duration) -> Result<PageMap, TypesetE
     Ok(map)
 }
 
+/// The font faces the laid-out document draws text with, each once. Page
+/// view part 3 keeps only these faces of a PC font in the `.dgd` file, not
+/// the family's other styles. Same sandbox, same time limit as
+/// [`render_document`].
+///
+/// # Errors
+/// As [`render_document`].
+pub fn used_fonts(
+    input: Input<'_>,
+    timeout: Duration,
+) -> Result<Vec<typst::text::Font>, TypesetError> {
+    let (fonts, _) = run_sandboxed(input, timeout, None, move |world, _| {
+        let document: PagedDocument = typst::compile(world).output.map_err(|errs| {
+            TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
+        })?;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for page in document.pages() {
+            fonts_in(&page.frame, &mut seen, &mut out);
+        }
+        Ok(out)
+    })?;
+    Ok(fonts)
+}
+
+/// Collects the fonts of a frame and its groups. Faces are told apart by
+/// where their data lives and their index, which is cheap and exact: each
+/// face the world hands out is one shared copy.
+fn fonts_in(
+    frame: &typst::layout::Frame,
+    seen: &mut std::collections::HashSet<(usize, u32)>,
+    out: &mut Vec<typst::text::Font>,
+) {
+    for (_, item) in frame.items() {
+        match item {
+            typst::layout::FrameItem::Group(group) => fonts_in(&group.frame, seen, out),
+            typst::layout::FrameItem::Text(text) => {
+                let font = text.font.font();
+                if seen.insert((font.data().as_ptr() as usize, font.index())) {
+                    out.push(font.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The preview of [`render_preview`], laid out with the page-map marks.
 /// Tests use it to check that the marks change nothing on the page.
 #[doc(hidden)]

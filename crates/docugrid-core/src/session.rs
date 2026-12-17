@@ -1315,23 +1315,29 @@ impl<H: Host> Session<H> {
         Ok(self.document_response())
     }
 
-    /// The faces of `family`: from fonts kept in the file first, then from
-    /// this PC.
+    /// The faces of `family`: those kept in the file, plus this PC's faces
+    /// that the file does not have yet (so a style used for the first time,
+    /// such as Bold, is still found when only Regular was kept).
     fn find_family(&mut self, family: &str) -> Vec<Font> {
-        let mut faces: Vec<Font> = self
+        let mut kept = std::collections::BTreeSet::new();
+        let mut faces: Vec<Font> = Vec::new();
+        for name in self
             .doc
             .package
             .part_names()
             .filter(|n| n.starts_with("fonts/"))
-            .filter_map(|n| self.doc.package.part(n))
-            .flat_map(|bytes| pcfonts::faces_of(family, bytes))
-            .collect();
-        if faces.is_empty()
-            && let Some(f) = self.installed().iter().find(|f| f.family == family)
         {
+            if let Some(bytes) = self.doc.package.part(name) {
+                kept.insert(*blake3::hash(bytes).as_bytes());
+                faces.extend(pcfonts::faces_of(family, bytes));
+            }
+        }
+        if let Some(f) = self.installed().iter().find(|f| f.family == family) {
             let files = f.files.clone();
-            for (_, found) in pcfonts::load_family(family, &files) {
-                faces.extend(found);
+            for (bytes, found) in pcfonts::load_family(family, &files) {
+                if !kept.contains(blake3::hash(&bytes).as_bytes()) {
+                    faces.extend(found);
+                }
             }
         }
         faces
@@ -1355,13 +1361,38 @@ impl<H: Host> Session<H> {
         out
     }
 
-    /// Font files to keep in the package: those already kept that hold a
-    /// family the document names, and, for a named family not kept yet,
-    /// the PC's files when its licence allows keeping it in a document.
-    /// At most [`MAX_KEPT_FONTS`] bytes in all.
+    /// Font files to keep in the package: only the faces (weight and
+    /// style) the laid-out document draws text with, taken from the fonts
+    /// already kept or from this PC's files when the licence allows keeping
+    /// them in a document. A family's other styles stay out. At most
+    /// [`MAX_KEPT_FONTS`] bytes in all.
+    ///
+    /// If the document cannot be laid out (an error or the time limit), the
+    /// faces cannot be told apart, so every face of the named families is
+    /// kept, as before, rather than lose one.
     fn kept_fonts(&mut self) -> BTreeMap<String, Vec<u8>> {
         let wanted = pcfonts::wanted_families(self.doc.document(), &self.doc.theme);
         let mut out = BTreeMap::new();
+        if wanted.is_empty() {
+            return out;
+        }
+        let input = self.snapshot(true);
+        let used: Option<std::collections::BTreeSet<[u8; 32]>> = docugrid_typeset::used_fonts(
+            input.input(ExportPreset::Digital),
+            self.config.preview_timeout,
+        )
+        .ok()
+        .map(|fonts| {
+            fonts
+                .iter()
+                .filter(|f| wanted.contains(&f.info().family))
+                .map(|f| *blake3::hash(f.data().as_slice()).as_bytes())
+                .collect()
+        });
+        let keep = |bytes: &[u8]| {
+            used.as_ref()
+                .is_none_or(|u| u.contains(blake3::hash(bytes).as_bytes()))
+        };
         let mut total = 0usize;
         let mut covered = std::collections::BTreeSet::new();
         let names: Vec<String> = self
@@ -1376,14 +1407,20 @@ impl<H: Host> Session<H> {
                 continue;
             };
             let families = pcfonts::families_in(bytes);
-            if families.iter().any(|f| wanted.contains(f)) && total + bytes.len() <= MAX_KEPT_FONTS
+            if families.iter().any(|f| wanted.contains(f))
+                && keep(bytes)
+                && total + bytes.len() <= MAX_KEPT_FONTS
             {
                 total += bytes.len();
                 covered.extend(families);
                 out.insert(name, bytes.to_vec());
             }
         }
-        for family in wanted.difference(&covered.clone()) {
+        for family in &wanted {
+            // Without the layout, only families not kept at all are added.
+            if used.is_none() && covered.contains(family) {
+                continue;
+            }
             let Some(f) = self.installed().iter().find(|f| &f.family == family) else {
                 continue;
             };
@@ -1392,15 +1429,21 @@ impl<H: Host> Session<H> {
             }
             let files = f.files.clone();
             for (bytes, _) in pcfonts::load_family(family, &files) {
-                if total + bytes.len() > MAX_KEPT_FONTS {
-                    break;
+                if !keep(&bytes) {
+                    continue;
                 }
-                total += bytes.len();
                 let name = format!(
                     "fonts/{}.{}",
                     blake3::hash(&bytes).to_hex(),
                     pcfonts::extension(&bytes)
                 );
+                if out.contains_key(&name) {
+                    continue;
+                }
+                if total + bytes.len() > MAX_KEPT_FONTS {
+                    break;
+                }
+                total += bytes.len();
                 out.insert(name, bytes);
             }
         }

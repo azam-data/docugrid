@@ -1787,3 +1787,132 @@ fn pc_fonts_are_listed_used_kept_or_refused() {
         json!(["font \"DejaVu Sans Mono\" is not installed on this PC; using Noto Sans"])
     );
 }
+
+/// The test copies of one family's faces, by file name.
+fn libertinus_faces() -> Vec<(String, Vec<u8>)> {
+    typst_assets::fonts()
+        .filter(|d| docugrid_typeset::pcfonts::families_in(d) == ["Libertinus Serif".to_owned()])
+        .enumerate()
+        .map(|(i, d)| (format!("libertinus-{i}.otf"), d.to_vec()))
+        .collect()
+}
+
+/// The fonts kept inside a saved (unencrypted) file, by their content.
+fn kept_in(file: &std::path::Path) -> std::collections::BTreeSet<String> {
+    let bytes = std::fs::read(file).unwrap();
+    let opened = dgd_vault::open(
+        &bytes,
+        dgd_vault::Expect::Document,
+        dgd_vault::Credentials::None,
+        &dgd_vault::VaultLimits::default(),
+    )
+    .unwrap();
+    opened
+        .package
+        .part_names()
+        .filter(|n| n.starts_with("fonts/"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A face's weight and whether it is italic, from its `OS/2` table
+/// (`usWeightClass` at byte 4, `fsSelection` bit 0 at byte 62).
+fn os2_style(data: &[u8]) -> (u16, bool) {
+    let n = usize::from(u16::from_be_bytes([data[4], data[5]]));
+    let rec = (0..n)
+        .map(|i| 12 + 16 * i)
+        .find(|r| &data[*r..*r + 4] == b"OS/2")
+        .unwrap();
+    let at = u32::from_be_bytes(data[rec + 8..rec + 12].try_into().unwrap()) as usize;
+    let weight = u16::from_be_bytes([data[at + 4], data[at + 5]]);
+    (weight, data[at + 63] & 1 == 1)
+}
+
+fn font_part(bytes: &[u8]) -> String {
+    format!(
+        "fonts/{}.{}",
+        blake3::hash(bytes).to_hex(),
+        docugrid_typeset::pcfonts::extension(bytes)
+    )
+}
+
+/// Page view part 3: only the styles a document uses are kept in the file,
+/// and a style used later is added from the PC.
+#[test]
+fn only_the_font_styles_used_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let fonts = dir.path().join("Fonts");
+    std::fs::create_dir(&fonts).unwrap();
+    let faces = libertinus_faces();
+    assert!(faces.len() >= 4, "test needs a family with several styles");
+    for (name, data) in &faces {
+        std::fs::write(fonts.join(name), data).unwrap();
+    }
+    let style = |weight: u16, italic: bool| -> String {
+        let (_, data) = faces
+            .iter()
+            .find(|(_, d)| os2_style(d) == (weight, italic))
+            .unwrap_or_else(|| panic!("no face {weight} {italic}"));
+        font_part(data)
+    };
+    let mut s = session_with([7; 32], vec![fonts.clone()]);
+    let sec = first_section(&mut s);
+    let r = insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000001",
+            json!([
+                {"type":"text","text":"Plain and "},
+                {"type":"text","text":"bold","marks":{"bold":true}},
+            ]),
+        ),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+    call(
+        &mut s,
+        &json!({"cmd":"set_document_font","font":"Libertinus Serif"}),
+    );
+    let file = dir.path().join("Two styles.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let expected: std::collections::BTreeSet<String> =
+        [style(400, false), style(700, false)].into_iter().collect();
+    assert_eq!(kept_in(&file), expected);
+
+    // An italic word later: the PC's Italic face is added, Bold stays.
+    let r = insert(
+        &mut s,
+        &sec,
+        1,
+        paragraph(
+            "b000000000000000000000002",
+            json!([
+                {"type":"text","text":"bold","marks":{"bold":true}},
+                {"type":"text","text":" and slanted","marks":{"italic":true}},
+            ]),
+        ),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let expected: std::collections::BTreeSet<String> =
+        [style(400, false), style(700, false), style(400, true)]
+            .into_iter()
+            .collect();
+    assert_eq!(kept_in(&file), expected);
+
+    // The bold is taken out: its face leaves the file.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"x","commands":[
+            {"op":"remove_block","block":"b000000000000000000000001"},
+            {"op":"remove_block","block":"b000000000000000000000002"},
+        ]}),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let kept = kept_in(&file);
+    assert!(kept.contains(&style(400, false)), "{kept:?}");
+    assert!(!kept.contains(&style(400, true)), "{kept:?}");
+}
