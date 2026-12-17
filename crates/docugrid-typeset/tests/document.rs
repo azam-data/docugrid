@@ -609,14 +609,13 @@ fn section_columns_keep_reading_order() {
         preset: ExportPreset::Print,
     };
     let markup = compile(input()).expect("compiles").markup;
-    assert_eq!(
-        markup.matches("#columns(2, gutter: 8mm)").count(),
-        2,
-        "two runs"
-    );
-    assert!(markup.contains("#colbreak()"));
+    assert_eq!(markup.matches("#dg-run(\"s1/").count(), 2, "two runs");
+    assert!(markup.contains("([], true)"), "the column break");
     let h2 = markup.find("Wide note").unwrap();
-    let runs: Vec<_> = markup.match_indices("#columns(").map(|(i, _)| i).collect();
+    let runs: Vec<_> = markup
+        .match_indices("#dg-run(\"s1/")
+        .map(|(i, _)| i)
+        .collect();
     assert!(
         runs[0] < h2 && h2 < runs[1],
         "the spanning heading sits between the runs"

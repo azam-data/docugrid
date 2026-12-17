@@ -87,6 +87,9 @@ pub enum Request {
         #[serde(default)]
         hidden_layers: Vec<PdfLayer>,
     },
+    /// Page view part 2: where each section and block lands in the PDF,
+    /// and the page numbers it prints. Laid out like the PDF (no file).
+    PageMap,
     /// Export to PDF (asks where).
     ExportPdf {
         preset: Preset,
@@ -653,6 +656,8 @@ pub enum Response {
         page_count: usize,
         warnings: Vec<String>,
     },
+    /// Where each section and block lands in the PDF.
+    PageMap(docugrid_typeset::PageMap),
     /// PDF export refused until these are fixed.
     ExportBlocked {
         problems: Vec<String>,

@@ -58,3 +58,33 @@ test('a line between page columns is saved in the file and drawn in the editor',
   await expect.poll(async () => (await coreDocument(app)).sections[0].columns).toEqual({ count: 2, gap_mm: 10 });
   await expect(page.locator(sheet)).not.toHaveAttribute('data-col-line', /./);
 });
+
+// Page view part 2: the editor breaks the pages where the PDF does, and the
+// footers show the PDF's real page numbers.
+test('a long section shows the PDF page break with real page numbers', async ({ page, app }) => {
+  await page.click(`${sheet} .doc-block`);
+  const count = 40;
+  for (let n = 1; n <= count; n++) {
+    await page.keyboard.insertText(
+      `Paragraph ${n}. Deposits grew while loans held steady through the quarter, and the bank kept its liquidity well above the floor set by the regulator.`,
+    );
+    if (n < count) await page.keyboard.press('Enter');
+  }
+  await expect.poll(async () => (await coreDocument(app)).sections[0].blocks.length).toBe(count);
+
+  // One page gap before the first block of page 2 (more if the text runs on).
+  const gap = page.locator(`${sheet} .page-gap`).first();
+  await expect(gap).toBeVisible({ timeout: 30000 });
+  await expect(gap).toHaveAttribute('data-page', '2');
+  await expect(gap.locator('.page-gap-foot .sheet-field')).toHaveText('1');
+  const pages = await page.locator(`${sheet} .page-gap`).count();
+  await expect(page.locator(`${sheet} > .sheet-footer .sheet-field`)).toHaveText(String(pages + 1));
+
+  // The gap is drawn, not part of the document, and the page is a page tall.
+  await expect(gap).toHaveAttribute('contenteditable', 'false');
+  expect((await coreDocument(app)).sections[0].blocks.length).toBe(count);
+  const sheetBox = await page.locator(sheet).boundingBox();
+  const gapBox = await gap.boundingBox();
+  // 297 mm page: the first page ends about 1123 px below the sheet's top.
+  expect(gapBox.y + gapBox.height - sheetBox.y).toBeGreaterThan(1100);
+});

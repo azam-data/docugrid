@@ -13625,6 +13625,47 @@
   function numberSample(numbering) {
     return NUMBER_SAMPLE[numbering] || "1";
   }
+  function roman(n) {
+    const table = [
+      [1e3, "M"],
+      [900, "CM"],
+      [500, "D"],
+      [400, "CD"],
+      [100, "C"],
+      [90, "XC"],
+      [50, "L"],
+      [40, "XL"],
+      [10, "X"],
+      [9, "IX"],
+      [5, "V"],
+      [4, "IV"],
+      [1, "I"]
+    ];
+    let out = "";
+    for (const [v, s] of table) {
+      while (n >= v) {
+        out += s;
+        n -= v;
+      }
+    }
+    return out;
+  }
+  var digits = (n, zero) => String(n).replace(/[0-9]/g, (d) => String.fromCharCode(zero + Number(d)));
+  function formatPageNumber(n, numbering) {
+    if (!Number.isInteger(n) || n < 0) return numberSample(numbering);
+    switch (numbering) {
+      case "lower_roman":
+        return n > 0 && n < 4e3 ? roman(n).toLowerCase() : String(n);
+      case "upper_roman":
+        return n > 0 && n < 4e3 ? roman(n) : String(n);
+      case "bangla":
+        return digits(n, 2534);
+      case "arabic_indic":
+        return digits(n, 1632);
+      default:
+        return String(n);
+    }
+  }
   function runningPieces(parts, ctx) {
     const out = [];
     for (const p of parts || []) {
@@ -13639,10 +13680,14 @@
           out.push({ kind: "text", text: ctx.sectionTitle || "" });
           break;
         case "page_number":
-          out.push({ kind: "field", text: numberSample(ctx.numbering), tip: "Page number: the PDF fills it in when it lays out the pages" });
+          out.push(
+            ctx.page != null ? { kind: "field", text: formatPageNumber(ctx.page, ctx.numbering), tip: "Page number, as the PDF prints it" } : { kind: "field", text: numberSample(ctx.numbering), tip: "Page number: the PDF fills it in when it lays out the pages" }
+          );
           break;
         case "page_count":
-          out.push({ kind: "field", text: "N", tip: "Number of pages: the PDF fills it in when it lays out the pages" });
+          out.push(
+            ctx.count != null ? { kind: "field", text: String(ctx.count), tip: "Number of pages, as the PDF prints it" } : { kind: "field", text: "N", tip: "Number of pages: the PDF fills it in when it lays out the pages" }
+          );
           break;
         default:
           break;
@@ -13686,9 +13731,52 @@
     const n = columns ? columns.count : look && look.columns > 1 ? look.columns : 1;
     return n > 1 ? `${name} · ${n} columns` : name;
   }
+  function sectionBreaks(map, sectionId, blocks) {
+    if (!map) return null;
+    const sec = (map.sections || []).find((s) => s.id === sectionId);
+    const at = new Map((map.blocks || []).map((b) => [b.id, b]));
+    let page3 = sec ? sec.page : null;
+    let first = page3;
+    let prevEnd = null;
+    let last = page3;
+    const breaks = [];
+    for (const id of blocks) {
+      const b = at.get(id);
+      if (!b) continue;
+      if (page3 == null) page3 = first = b.page;
+      if (b.page > page3) {
+        breaks.push({ id, page: b.page, runsOn: prevEnd != null && prevEnd >= b.page });
+        page3 = b.page;
+      }
+      prevEnd = b.end;
+      last = Math.max(last || 0, b.end);
+    }
+    if (page3 == null) return null;
+    return { first, last: Math.max(last || 0, page3), breaks };
+  }
+  function pageNumbers(map, page3) {
+    const n = map && map.numbers || [];
+    return { page: n[page3 - 1], count: n.length ? n[n.length - 1] : void 0 };
+  }
 
   // src/sheets.js
   var sheets = /* @__PURE__ */ new Set();
+  var pageMap = null;
+  function setPageMap(map) {
+    pageMap = map;
+    for (const s of sheets) paint(s);
+    schedulePageLayout();
+  }
+  function currentPageMap() {
+    return pageMap;
+  }
+  function blockIds(node) {
+    const ids = [];
+    node.forEach((b) => {
+      if (b.attrs && b.attrs.id) ids.push(b.attrs.id);
+    });
+    return ids;
+  }
   function lookFor(master) {
     const looks = store.state && store.state.page_looks || {};
     return looks[master] || null;
@@ -13762,8 +13850,9 @@
     if (!a.columns && look.columns > 1) dom.dataset.masterColumns = String(look.columns);
     else delete dom.dataset.masterColumns;
     const ctx = { title: store.state && store.state.title || "", sectionTitle: a.title, numbering: look.numbering };
-    running(header, look.header, ctx);
-    running(footer, look.footer, ctx);
+    const pages = sectionBreaks(pageMap, a.id, blockIds(node));
+    running(header, look.header, pages ? { ...ctx, ...pageNumbers(pageMap, pages.first) } : ctx);
+    running(footer, look.footer, pages ? { ...ctx, ...pageNumbers(pageMap, pages.last) } : ctx);
     const t = store.state && store.state.type_look;
     fill(
       top,
@@ -13823,6 +13912,83 @@
   function repaintSheets() {
     for (const s of sheets) paint(s);
     applyTypeLook();
+    schedulePageLayout();
+  }
+  function pageGap(section, brk) {
+    const a = section.attrs;
+    const look = lookFor(a.master_page);
+    const ctx = { title: store.state && store.state.title || "", sectionTitle: a.title, numbering: look ? look.numbering : "arabic" };
+    const foot = h("div", { class: "page-gap-foot" });
+    const head = h("div", { class: "page-gap-head" });
+    const fillEl = h("div", { class: "page-gap-fill" });
+    const prev = pageNumbers(pageMap, brk.page - 1);
+    const next = pageNumbers(pageMap, brk.page);
+    const dom = h(
+      "div",
+      { class: "page-gap", contenteditable: "false", "aria-hidden": "true", "data-page": String(brk.page) },
+      fillEl,
+      foot,
+      h(
+        "div",
+        { class: "page-gap-band" },
+        brk.runsOn ? "Page break in the PDF · the block above goes on over the break" : "Page break in the PDF"
+      ),
+      head
+    );
+    if (look) {
+      const g = sheetGeometry(look);
+      const m = look.margins;
+      dom.style.marginLeft = `calc(-${m.left}mm - 1px)`;
+      dom.style.marginRight = `calc(-${m.right}mm - 1px)`;
+      dom.dataset.bodyMm = String(look.height_mm - m.top - m.bottom);
+      foot.style.height = `${m.bottom}mm`;
+      head.style.height = `${m.top}mm`;
+      const f = h("div", { class: "sheet-footer" });
+      const hd = h("div", { class: "sheet-header" });
+      for (const [el, at] of [
+        [f, g.footer],
+        [hd, g.header]
+      ]) {
+        el.style.left = at.left;
+        el.style.right = at.right;
+        el.style.height = at.height;
+      }
+      running(f, look.footer, { ...ctx, ...prev });
+      running(hd, look.header, { ...ctx, ...next });
+      foot.append(f);
+      head.append(hd);
+    }
+    return dom;
+  }
+  var PX_PER_MM = 96 / 25.4;
+  var layoutQueued = false;
+  function schedulePageLayout() {
+    if (layoutQueued || typeof requestAnimationFrame !== "function") return;
+    layoutQueued = true;
+    requestAnimationFrame(() => {
+      layoutQueued = false;
+      layoutPages();
+    });
+  }
+  function layoutPages() {
+    for (const s of sheets) {
+      const { dom } = s;
+      const look = lookFor(s.node.attrs.master_page);
+      const gaps = dom.querySelectorAll(":scope > .sheet-body > .page-gap");
+      if (!look || !gaps.length) continue;
+      const m = look.margins;
+      const bodyPx = (look.height_mm - m.top - m.bottom) * PX_PER_MM;
+      let start2 = dom.getBoundingClientRect().top + m.top * PX_PER_MM;
+      for (const gap of gaps) {
+        const fillEl = gap.firstChild;
+        const top = fillEl.getBoundingClientRect().top;
+        fillEl.style.height = `${Math.max(0, Math.round(bodyPx - (top - start2)))}px`;
+        start2 = gap.getBoundingClientRect().bottom;
+      }
+      const end = start2 + bodyPx + m.bottom * PX_PER_MM;
+      const need = (end - dom.getBoundingClientRect().top) / PX_PER_MM;
+      dom.style.minHeight = `${Math.max(look.height_mm, Math.ceil(need))}mm`;
+    }
   }
   function applyTypeLook() {
     const el = document.getElementById("editor");
@@ -14493,6 +14659,7 @@
       keymap(baseKeymap),
       idPlugin,
       columnsPlugin,
+      pagesPlugin,
       new Plugin({
         view: () => ({
           update: (v, prev) => {
@@ -14965,6 +15132,68 @@
       }
     }
   });
+  var pagesKey = new PluginKey("pages");
+  var pagesPlugin = new Plugin({
+    key: pagesKey,
+    state: {
+      init: () => 0,
+      apply: (tr, v) => tr.getMeta(pagesKey) ?? v
+    },
+    props: {
+      decorations(state) {
+        const map = currentPageMap();
+        if (!map) return null;
+        const decos = [];
+        state.doc.forEach((sec, offset) => {
+          const ids = [];
+          const pos = /* @__PURE__ */ new Map();
+          sec.forEach((b, o) => {
+            if (!b.attrs.id) return;
+            ids.push(b.attrs.id);
+            pos.set(b.attrs.id, offset + 1 + o);
+          });
+          const pages = sectionBreaks(map, sec.attrs.id, ids);
+          if (!pages) return;
+          for (const brk of pages.breaks) {
+            decos.push(
+              Decoration.widget(pos.get(brk.id), () => pageGap(sec, brk), {
+                side: -1,
+                key: `gap-${brk.id}-${brk.page}-${pagesKey.getState(state)}`,
+                ignoreSelection: true
+              })
+            );
+          }
+        });
+        return DecorationSet.create(state.doc, decos);
+      }
+    },
+    view: () => ({ update: () => schedulePageLayout() })
+  });
+  var PAGE_MAP_PAUSE_MS = 700;
+  var pageMapTimer = null;
+  var pageMapSeq = 0;
+  var pageMapBusy = false;
+  function refreshPageMap() {
+    clearTimeout(pageMapTimer);
+    pageMapTimer = setTimeout(async () => {
+      if (pageMapBusy) {
+        refreshPageMap();
+        return;
+      }
+      pageMapBusy = true;
+      const seq = ++pageMapSeq;
+      let r = null;
+      try {
+        r = await call("page_map");
+      } catch {
+        r = null;
+      }
+      pageMapBusy = false;
+      if (seq !== pageMapSeq || !r || r.kind !== "page_map" || !view) return;
+      setPageMap(r);
+      view.dispatch(view.state.tr.setMeta(pagesKey, seq).setMeta("addToHistory", false));
+    }, PAGE_MAP_PAUSE_MS);
+  }
   function outlineData() {
     if (!view) return [];
     const masters = store.state && store.state.master_pages || [];
@@ -15107,6 +15336,7 @@
   on("state", () => {
     renderOutline();
     repaintSheets();
+    refreshPageMap();
   });
   function initEditor() {
     const strip = [

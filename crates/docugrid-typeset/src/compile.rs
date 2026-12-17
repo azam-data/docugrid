@@ -101,6 +101,94 @@ const COLUMN_RULES_FN: &str = concat!(
     "}\n",
 );
 
+/// Balances the last page of a run of page columns (page view part 2).
+///
+/// Typst fills page columns one after another and never balances them, so a
+/// run that ends low in its first column left the rest of the page empty and
+/// sent the next full-width block (often a heading) to a new page. The run's
+/// blocks come in as `items` (`(content, is-column-break)`); each block holds
+/// a `<dg-ri>` mark (`(key, index)`) and the run ends with a `<dg-re>` mark.
+/// From the previous layout pass the function finds the first block that
+/// starts on the run's last page. Blocks before it flow through `columns` as
+/// before; blocks from it on are laid out in a grid of `n` columns, whole
+/// blocks per column, with the smallest column height that holds them (a
+/// binary search on measured heights). It is used only when that block
+/// starts in the first column and the grid fits the space left on the page
+/// (`foot` is the bottom of the text area, measured from the top of the
+/// page); otherwise the blocks flow through `columns` as before. `tw` is the
+/// width of the text area.
+const DG_RUN_FN: &str = concat!(
+    "#let dg-run(key, n, gap, tw, foot, items) = context {\n",
+    "  let body(xs) = {\n",
+    "    let parts = ()\n",
+    "    for it in xs { parts.push(if it.at(1) { colbreak() } else { it.at(0) }) }\n",
+    "    parts.join(parbreak())\n",
+    "  }\n",
+    "  let w = (tw - (n - 1) * gap) / n\n",
+    "  let marks = query(<dg-ri>).filter(m => m.value.at(0) == key)\n",
+    "  let ends = query(<dg-re>).filter(m => m.value == key)\n",
+    "  let split = items.len()\n",
+    "  let y0 = none\n",
+    "  if ends.len() == 1 and marks.len() == items.filter(it => not it.at(1)).len() {\n",
+    "    let last = ends.first().location().page()\n",
+    "    let first = marks.find(m => m.location().page() == last)\n",
+    "    if first != none {\n",
+    "      let p = first.location().position()\n",
+    "      if p.x < here().position().x + w / 2 {\n",
+    "        split = first.value.at(1)\n",
+    "        y0 = p.y\n",
+    "      }\n",
+    "    }\n",
+    "  }\n",
+    "  if split >= items.len() {\n",
+    "    columns(n, gutter: gap, body(items))\n",
+    "  } else {\n",
+    "    let a = items.slice(0, split)\n",
+    "    while a.len() > 0 and a.last().at(1) { a = a.slice(0, a.len() - 1) }\n",
+    "    if a.len() > 0 { columns(n, gutter: gap, body(a)) }\n",
+    "    [#metadata(key) <dg-ra>]\n",
+    "    let ra = query(<dg-ra>).filter(m => m.value == key)\n",
+    "    if ra.len() == 1 { y0 = ra.first().location().position().y }\n",
+    "    let xs = ()\n",
+    "    let brk = false\n",
+    "    for it in items.slice(split) {\n",
+    "      if it.at(1) { brk = xs.len() > 0 } else { xs.push((it.at(0), brk)); brk = false }\n",
+    "    }\n",
+    "    let hs = xs.map(x => measure(block(width: w, x.at(0))).height.pt())\n",
+    "    let cum = range(xs.len()).map(j => measure(block(width: w, xs.slice(0, j + 1).map(x => x.at(0)).join(parbreak()))).height.pt())\n",
+    "    let height(i, j) = cum.at(j) - cum.at(i) + hs.at(i)\n",
+    "    let pack(h) = {\n",
+    "      let cols = ((),)\n",
+    "      let s = 0\n",
+    "      for j in range(xs.len()) {\n",
+    "        if j > s and (xs.at(j).at(1) or height(s, j) > h) {\n",
+    "          cols.push(())\n",
+    "          s = j\n",
+    "        }\n",
+    "        cols.last().push(xs.at(j).at(0))\n",
+    "      }\n",
+    "      cols\n",
+    "    }\n",
+    "    let lo = if hs.len() > 0 { calc.max(..hs) } else { 0.0 }\n",
+    "    let hi = if cum.len() > 0 { cum.last() } else { 0.0 }\n",
+    "    let room = if y0 == none { 0.0 } else { (foot - y0).pt() - 4.0 }\n",
+    "    if xs.len() > 0 and pack(hi).len() <= n and hi > 0.0 {\n",
+    "      for _ in range(16) {\n",
+    "        let mid = (lo + hi) / 2\n",
+    "        if pack(mid).len() <= n { hi = mid } else { lo = mid }\n",
+    "      }\n",
+    "    }\n",
+    "    if xs.len() > 0 and pack(hi).len() <= n and hi <= room {\n",
+    "      let cols = pack(hi)\n",
+    "      while cols.len() < n { cols.push(()) }\n",
+    "      grid(columns: (w,) * n, column-gutter: gap, ..cols.map(c => c.join(parbreak())))\n",
+    "    } else {\n",
+    "      columns(n, gutter: gap, body(items.slice(split)))\n",
+    "    }\n",
+    "  }\n",
+    "}\n",
+);
+
 /// Everything the compiler reads.
 #[derive(Clone, Copy)]
 pub struct Input<'a> {
@@ -237,6 +325,8 @@ struct Ctx<'a> {
     col_breaks: bool,
     chart_files: BTreeMap<String, String>,
     figures: Vec<(Layer, String)>,
+    /// Write the page-map marks (see [`compile_marked`]).
+    marks: bool,
 }
 
 /// Compiles a document to Typst markup and files.
@@ -245,6 +335,21 @@ struct Ctx<'a> {
 /// [`CompileError`] for broken references, refused equations, charts or
 /// images, or an invalid document or theme.
 pub fn compile(input: Input<'_>) -> Result<Compiled, CompileError> {
+    compile_with(input, false)
+}
+
+/// As [`compile`], with invisible marks for the page map (page view part
+/// 2): `<dg-s>` where each section starts (value: section id), and
+/// `<dg-b>` / `<dg-be>` where each block starts and ends (value: block id).
+/// The marks take no space, so the pages are laid out exactly as in the PDF.
+///
+/// # Errors
+/// As [`compile`].
+pub fn compile_marked(input: Input<'_>) -> Result<Compiled, CompileError> {
+    compile_with(input, true)
+}
+
+fn compile_with(input: Input<'_>, marks: bool) -> Result<Compiled, CompileError> {
     input
         .document
         .validate()
@@ -265,6 +370,7 @@ pub fn compile(input: Input<'_>) -> Result<Compiled, CompileError> {
         col_breaks: false,
         chart_files: BTreeMap::new(),
         figures: Vec::new(),
+        marks,
     };
     for id in input.document.broken_references() {
         ctx.broken.insert(format!("#{id}"));
@@ -454,6 +560,13 @@ impl Ctx<'_> {
         {
             p.push_str(COLUMN_RULES_FN);
         }
+        if doc
+            .sections
+            .iter()
+            .any(|s| s.columns.is_some_and(|c| c.count > 1))
+        {
+            p.push_str(DG_RUN_FN);
+        }
         p.push_str(PREVIEW_LAYERS_MARKER);
         p.push('\n');
         self.out = p;
@@ -573,6 +686,9 @@ impl Ctx<'_> {
         if mp.restart_numbering {
             out.push_str("#counter(page).update(1)\n");
         }
+        if self.marks {
+            let _ = writeln!(out, "#metadata({}) <dg-s>", lit(section.id.as_str()));
+        }
         if mp.show_document_title {
             out.push_str("#title()\n\n");
         }
@@ -604,6 +720,7 @@ impl Ctx<'_> {
                 // spans the columns ends the run and sits full width. The
                 // source order is kept, so the reading order is too.
                 let mut i = 0;
+                let mut run = 0usize;
                 while i < blocks.len() {
                     if blocks[i].spans_columns() {
                         self.blocks(&blocks[i..=i], &mp, out)?;
@@ -614,8 +731,6 @@ impl Ctx<'_> {
                     while j < blocks.len() && !blocks[j].spans_columns() {
                         j += 1;
                     }
-                    let mut inner = String::new();
-                    self.blocks(&blocks[i..j], &mp, &mut inner)?;
                     // Arabic runs fill their columns right to left.
                     let rtl = blocks[i..j].iter().all(|b| {
                         b.dir == Direction::Rtl
@@ -632,13 +747,43 @@ impl Ctx<'_> {
                     } else {
                         (String::new(), String::new())
                     };
+                    let inner = if rtl {
+                        // Right-to-left runs are not balanced.
+                        let mut inner = String::new();
+                        self.blocks(&blocks[i..j], &mp, &mut inner)?;
+                        format!(
+                            "#set text(dir: rtl)\n#columns({}, gutter: {}mm)[\n{inner}]\n",
+                            cols.count, cols.gap_mm
+                        )
+                    } else {
+                        // The last page of the run is balanced (DG_RUN_FN).
+                        let key = lit(&format!("{}/{run}", section.id));
+                        let items = self.block_items(&blocks[i..j], &mp)?;
+                        let mut list = String::new();
+                        for (k, (markup, brk)) in items.into_iter().enumerate() {
+                            if brk {
+                                list.push_str("([], true),\n");
+                            } else {
+                                let _ = write!(
+                                    list,
+                                    "([\n#metadata(({key}, {k})) <dg-ri>\n{markup}], false),\n"
+                                );
+                            }
+                        }
+                        let (width, height) = page_size_mm(&mp);
+                        format!(
+                            "#dg-run({key}, {}, {}mm, {}mm, {}mm, (\n{list}))\n#metadata({key}) <dg-re>\n",
+                            cols.count,
+                            cols.gap_mm,
+                            num(width - m.left - m.right),
+                            num(height - m.bottom),
+                        )
+                    };
                     let _ = writeln!(
                         out,
-                        "#block(width: 100%)[\n{}{mark_start}#columns({}, gutter: {}mm)[\n{inner}]\n{mark_end}]\n",
-                        if rtl { "#set text(dir: rtl)\n" } else { "" },
-                        cols.count,
-                        cols.gap_mm
+                        "#block(width: 100%)[\n{mark_start}{inner}{mark_end}]\n"
                     );
+                    run += 1;
                     i = j;
                 }
             }
@@ -656,26 +801,38 @@ impl Ctx<'_> {
         mp: &MasterPage,
         out: &mut String,
     ) -> Result<(), CompileError> {
+        for (markup, brk) in self.block_items(blocks, mp)? {
+            if !brk {
+                out.push_str(&markup);
+            } else if self.col_breaks {
+                out.push_str("#colbreak()\n\n");
+            }
+        }
+        Ok(())
+    }
+
+    /// The markup of each block in order, as `(markup, is-column-break)`;
+    /// consecutive half-width charts sit side by side in one item. With
+    /// page-map marks on, each item starts with `<dg-b>` and ends with
+    /// `<dg-be>` marks for its blocks.
+    fn block_items(
+        &mut self,
+        blocks: &[Block],
+        mp: &MasterPage,
+    ) -> Result<Vec<(String, bool)>, CompileError> {
+        let mut items = Vec::new();
         let mut i = 0;
         while i < blocks.len() {
+            if matches!(blocks[i].content, BlockContent::ColumnBreak) {
+                items.push((String::new(), true));
+                i += 1;
+                continue;
+            }
+            let mut j = i + 1;
+            let mut out = String::new();
             // Consecutive half-width charts sit side by side.
-            if matches!(
-                blocks[i].content,
-                BlockContent::Chart {
-                    width: ChartWidth::Half,
-                    ..
-                }
-            ) {
-                let mut j = i;
-                while j < blocks.len()
-                    && matches!(
-                        blocks[j].content,
-                        BlockContent::Chart {
-                            width: ChartWidth::Half,
-                            ..
-                        }
-                    )
-                {
+            if Self::half_chart(&blocks[i]) {
+                while j < blocks.len() && Self::half_chart(&blocks[j]) {
                     j += 1;
                 }
                 let mut cells = Vec::new();
@@ -687,13 +844,36 @@ impl Ctx<'_> {
                     "#grid(columns: (1fr, 1fr), gutter: 12pt, {})\n",
                     cells.join(", ")
                 );
-                i = j;
-                continue;
+            } else {
+                self.block(&blocks[i], mp, &mut out)?;
             }
-            self.block(&blocks[i], mp, out)?;
-            i += 1;
+            if self.marks {
+                let mut start = String::new();
+                let mut end = String::new();
+                for b in &blocks[i..j] {
+                    let id = lit(b.id.as_str());
+                    let _ = writeln!(start, "#metadata({id}) <dg-b>");
+                    let _ = writeln!(end, "#metadata({id}) <dg-be>");
+                }
+                // The end marks go right after the block (before the blank
+                // line), so they sit on the page where it ends.
+                let body = out.trim_end_matches('\n');
+                out = format!("{start}{body}\n{end}\n");
+            }
+            items.push((out, false));
+            i = j;
         }
-        Ok(())
+        Ok(items)
+    }
+
+    fn half_chart(block: &Block) -> bool {
+        matches!(
+            block.content,
+            BlockContent::Chart {
+                width: ChartWidth::Half,
+                ..
+            }
+        )
     }
 
     fn anchor(&self, id: &BlockId) -> String {

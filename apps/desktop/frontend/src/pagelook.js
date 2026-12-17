@@ -1,6 +1,7 @@
-// Page view (part 1): how a section's sheet looks in the editor, worked out
-// from the Master Page that Rust sends in DocState.page_looks. Pure
-// functions, so they can be tested without a page.
+// Page view: how a section's sheet looks in the editor, worked out from the
+// Master Page that Rust sends in DocState.page_looks, and (part 2) where the
+// PDF breaks the pages, from the page map. Pure functions, so they can be
+// tested without a page.
 
 /** What the PDF prints for a page number in each style (a sample: the real
  * number is known only when the PDF is laid out). Typst prints "1" when the
@@ -18,12 +19,46 @@ export function numberSample(numbering) {
   return NUMBER_SAMPLE[numbering] || '1';
 }
 
+function roman(n) {
+  const table = [
+    [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+    [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
+  ];
+  let out = '';
+  for (const [v, s] of table) {
+    while (n >= v) {
+      out += s;
+      n -= v;
+    }
+  }
+  return out;
+}
+
+const digits = (n, zero) => String(n).replace(/[0-9]/g, (d) => String.fromCharCode(zero + Number(d)));
+
+/** A page number as the PDF prints it in each numbering style. */
+export function formatPageNumber(n, numbering) {
+  if (!Number.isInteger(n) || n < 0) return numberSample(numbering);
+  switch (numbering) {
+    case 'lower_roman':
+      return n > 0 && n < 4000 ? roman(n).toLowerCase() : String(n);
+    case 'upper_roman':
+      return n > 0 && n < 4000 ? roman(n) : String(n);
+    case 'bangla':
+      return digits(n, 0x09e6);
+    case 'arabic_indic':
+      return digits(n, 0x0660);
+    default:
+      return String(n);
+  }
+}
+
 /**
  * The pieces of one header or footer slot, in order. Text parts come out as
- * text; the page number and page count come out as fields the editor shows
- * as small marked samples.
+ * text; the page number and page count come out as marked fields: the real
+ * numbers when the page map has them (ctx.page, ctx.count), else samples.
  * @param {Array<{type: string, text?: string}>} parts
- * @param {{ title: string, sectionTitle: string|null, numbering: string }} ctx
+ * @param {{ title: string, sectionTitle: string|null, numbering: string, page?: number, count?: number }} ctx
  */
 export function runningPieces(parts, ctx) {
   const out = [];
@@ -39,10 +74,18 @@ export function runningPieces(parts, ctx) {
         out.push({ kind: 'text', text: ctx.sectionTitle || '' });
         break;
       case 'page_number':
-        out.push({ kind: 'field', text: numberSample(ctx.numbering), tip: 'Page number: the PDF fills it in when it lays out the pages' });
+        out.push(
+          ctx.page != null
+            ? { kind: 'field', text: formatPageNumber(ctx.page, ctx.numbering), tip: 'Page number, as the PDF prints it' }
+            : { kind: 'field', text: numberSample(ctx.numbering), tip: 'Page number: the PDF fills it in when it lays out the pages' },
+        );
         break;
       case 'page_count':
-        out.push({ kind: 'field', text: 'N', tip: 'Number of pages: the PDF fills it in when it lays out the pages' });
+        out.push(
+          ctx.count != null
+            ? { kind: 'field', text: String(ctx.count), tip: 'Number of pages, as the PDF prints it' }
+            : { kind: 'field', text: 'N', tip: 'Number of pages: the PDF fills it in when it lays out the pages' },
+        );
         break;
       default:
         break;
@@ -101,4 +144,42 @@ export function sheetTag(look, label, columns) {
   const name = (look && look.label) || label || 'Master Page';
   const n = columns ? columns.count : look && look.columns > 1 ? look.columns : 1;
   return n > 1 ? `${name} · ${n} columns` : name;
+}
+
+/**
+ * Where the PDF breaks a section's pages, from the page map (part 2).
+ * `blocks` are the section's block ids in order. Returns the section's
+ * first and last page (1-based, counted from the start of the PDF) and a
+ * break before each block that starts a new page: { id, page, runsOn },
+ * where runsOn is true when the block before it runs onto that page.
+ * Blocks the map does not know yet (just typed) are passed over.
+ */
+export function sectionBreaks(map, sectionId, blocks) {
+  if (!map) return null;
+  const sec = (map.sections || []).find((s) => s.id === sectionId);
+  const at = new Map((map.blocks || []).map((b) => [b.id, b]));
+  let page = sec ? sec.page : null;
+  let first = page;
+  let prevEnd = null;
+  let last = page;
+  const breaks = [];
+  for (const id of blocks) {
+    const b = at.get(id);
+    if (!b) continue;
+    if (page == null) page = first = b.page;
+    if (b.page > page) {
+      breaks.push({ id, page: b.page, runsOn: prevEnd != null && prevEnd >= b.page });
+      page = b.page;
+    }
+    prevEnd = b.end;
+    last = Math.max(last || 0, b.end);
+  }
+  if (page == null) return null;
+  return { first, last: Math.max(last || 0, page), breaks };
+}
+
+/** The number the PDF prints on a page (1-based), and the page count. */
+export function pageNumbers(map, page) {
+  const n = (map && map.numbers) || [];
+  return { page: n[page - 1], count: n.length ? n[n.length - 1] : undefined };
 }

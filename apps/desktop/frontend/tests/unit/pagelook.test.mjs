@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { numberSample, runningPieces, runningEmpty, sheetGeometry, typeVars, sheetTag } from '../../src/pagelook.js';
+import { numberSample, runningPieces, runningEmpty, sheetGeometry, typeVars, sheetTag, formatPageNumber, sectionBreaks, pageNumbers } from '../../src/pagelook.js';
 
 const body = {
   label: 'Report Body',
@@ -74,4 +74,57 @@ test('sheet tag names the Master Page and its columns', () => {
   assert.equal(sheetTag(body, 'x', { count: 3, gap_mm: 6 }), 'Report Body · 3 columns');
   assert.equal(sheetTag({ ...body, columns: 2 }, 'x', null), 'Report Body · 2 columns');
   assert.equal(sheetTag(null, 'Old page', null), 'Old page');
+});
+
+// Page view part 2: real page numbers and the PDF's page breaks.
+test('page numbers print as the PDF prints them', () => {
+  assert.equal(formatPageNumber(4, 'arabic'), '4');
+  assert.equal(formatPageNumber(4, 'none'), '4');
+  assert.equal(formatPageNumber(14, 'lower_roman'), 'xiv');
+  assert.equal(formatPageNumber(1994, 'upper_roman'), 'MCMXCIV');
+  assert.equal(formatPageNumber(12, 'bangla'), '১২');
+  assert.equal(formatPageNumber(12, 'arabic_indic'), '١٢');
+  assert.equal(formatPageNumber(undefined, 'bangla'), '১');
+});
+
+test('header and footer fields show the real number when the map has it', () => {
+  const parts = [{ type: 'page_number' }, { type: 'text', text: 'of' }, { type: 'page_count' }];
+  const real = runningPieces(parts, { title: '', sectionTitle: null, numbering: 'lower_roman', page: 3, count: 9 });
+  assert.deepEqual(
+    real.map((p) => p.text),
+    ['iii', 'of', '9'],
+  );
+  const sample = runningPieces(parts, { title: '', sectionTitle: null, numbering: 'arabic' });
+  assert.deepEqual(
+    sample.map((p) => p.text),
+    ['1', 'of', 'N'],
+  );
+});
+
+test('a break goes before each block that starts a new page', () => {
+  const map = {
+    numbers: [1, 2, 1, 2, 3],
+    sections: [
+      { id: 's0', page: 1 },
+      { id: 's1', page: 3 },
+    ],
+    blocks: [
+      { id: 'a', page: 1, end: 1 },
+      { id: 'b', page: 2, end: 2 },
+      { id: 'c', page: 3, end: 4 },
+      { id: 'd', page: 4, end: 4 },
+      { id: 'e', page: 5, end: 5 },
+    ],
+  };
+  assert.deepEqual(sectionBreaks(map, 's0', ['a', 'b']), { first: 1, last: 2, breaks: [{ id: 'b', page: 2, runsOn: false }] });
+  assert.deepEqual(sectionBreaks(map, 's1', ['c', 'new', 'd', 'e']), {
+    first: 3,
+    last: 5,
+    breaks: [
+      { id: 'd', page: 4, runsOn: true },
+      { id: 'e', page: 5, runsOn: false },
+    ],
+  });
+  assert.equal(sectionBreaks(null, 's0', ['a']), null);
+  assert.deepEqual(pageNumbers(map, 4), { page: 2, count: 3 });
 });
