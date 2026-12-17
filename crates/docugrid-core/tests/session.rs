@@ -51,6 +51,10 @@ fn session() -> Session<FakeHost> {
 }
 
 fn session_with_key(key: [u8; 32]) -> Session<FakeHost> {
+    session_with(key, Vec::new())
+}
+
+fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<FakeHost> {
     let config = SessionConfig {
         worker_exe: worker_exe(),
         preview_timeout: Duration::from_secs(120),
@@ -63,6 +67,7 @@ fn session_with_key(key: [u8; 32]) -> Session<FakeHost> {
         app_version: "test".into(),
         crash_guard: false,
         view_key: Some(key),
+        font_dirs,
     };
     Session::new(FakeHost::default(), config).unwrap()
 }
@@ -1690,4 +1695,95 @@ fn relationships_link_tables_and_feed_views() {
     );
     assert_eq!(kind(&r), "data", "{r}");
     assert_eq!(r["relationships"], json!([]), "{r}");
+}
+
+/// A typst-assets font file whose regular face belongs to `family`, with
+/// its embedding permission (`fsType`) set.
+fn test_font(family: &str, fs_type: u16) -> Vec<u8> {
+    let mut data = typst_assets::fonts()
+        .find(|d| docugrid_typeset::pcfonts::families_in(d) == [family.to_owned()] && d.len() > 4)
+        .unwrap_or_else(|| panic!("no test font {family}"))
+        .to_vec();
+    let n = usize::from(u16::from_be_bytes([data[4], data[5]]));
+    let rec = (0..n)
+        .map(|i| 12 + 16 * i)
+        .find(|r| &data[*r..*r + 4] == b"OS/2")
+        .unwrap();
+    let at = u32::from_be_bytes(data[rec + 8..rec + 12].try_into().unwrap()) as usize;
+    data[at + 8..at + 10].copy_from_slice(&fs_type.to_be_bytes());
+    data
+}
+
+/// Page view part 3: fonts installed on the PC are listed by name only,
+/// one whose licence allows it is kept in the file, and one that may not go
+/// in a PDF falls back to Noto with a warning.
+#[test]
+fn pc_fonts_are_listed_used_kept_or_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let fonts = dir.path().join("Fonts");
+    std::fs::create_dir(&fonts).unwrap();
+    std::fs::write(
+        fonts.join("libertinus.otf"),
+        test_font("Libertinus Serif", 0),
+    )
+    .unwrap();
+    std::fs::write(fonts.join("mono.ttf"), test_font("DejaVu Sans Mono", 2)).unwrap();
+    let mut s = session_with([7; 32], vec![fonts.clone()]);
+
+    let list = call(&mut s, &json!({"cmd":"fonts"}));
+    assert_eq!(kind(&list), "fonts", "{list}");
+    assert_eq!(list["families"][0], "Noto Sans");
+    assert_eq!(
+        list["installed"],
+        json!([
+            {"family": "DejaVu Sans Mono", "embedding": "never", "bangla": false},
+            {"family": "Libertinus Serif", "embedding": "free", "bangla": false},
+        ])
+    );
+    assert_no_path(&list, dir.path());
+
+    let bad = call(&mut s, &json!({"cmd":"set_document_font","font":"x\"; }"}));
+    assert_eq!(kind(&bad), "error", "{bad}");
+    let set = call(
+        &mut s,
+        &json!({"cmd":"set_document_font","font":"Libertinus Serif"}),
+    );
+    assert_eq!(kind(&set), "document", "{set}");
+    assert_eq!(set["state"]["type_look"]["font"], "Libertinus Serif");
+    assert_eq!(set["state"]["dirty"], true);
+    let preview = call(&mut s, &json!({"cmd":"preview","max_pages":1}));
+    assert_eq!(preview["warnings"], json!([]), "{preview}");
+
+    // Saved with the font inside: a PC without it still uses it.
+    let file = dir.path().join("Fonts kept.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let mut t = session();
+    t.host_mut().open.push_back(file);
+    let opened = call(&mut t, &json!({"cmd":"open_document"}));
+    assert_eq!(opened["state"]["type_look"]["font"], "Libertinus Serif");
+    let preview = call(&mut t, &json!({"cmd":"preview","max_pages":1}));
+    assert_eq!(preview["warnings"], json!([]), "{preview}");
+
+    // Not allowed in a PDF: Noto with a warning, and never kept in the file.
+    call(
+        &mut s,
+        &json!({"cmd":"set_document_font","font":"DejaVu Sans Mono"}),
+    );
+    let preview = call(&mut s, &json!({"cmd":"preview","max_pages":1}));
+    assert_eq!(
+        preview["warnings"],
+        json!(["font \"DejaVu Sans Mono\" does not allow putting it in a PDF; using Noto Sans"])
+    );
+    let file = dir.path().join("Restricted.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save_as"}))), "saved");
+    let mut t = session();
+    t.host_mut().open.push_back(file);
+    call(&mut t, &json!({"cmd":"open_document"}));
+    let preview = call(&mut t, &json!({"cmd":"preview","max_pages":1}));
+    assert_eq!(
+        preview["warnings"],
+        json!(["font \"DejaVu Sans Mono\" is not installed on this PC; using Noto Sans"])
+    );
 }

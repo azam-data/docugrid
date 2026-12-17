@@ -41,6 +41,8 @@ mod data_ops;
 #[path = "sql_ops.rs"]
 mod sql_ops;
 
+use docugrid_typeset::pcfonts::{self, DocFonts, Embedding, Font, InstalledFamily};
+
 use crate::data::ResolvedData;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
@@ -75,6 +77,9 @@ pub struct SessionConfig {
     /// document. `None`: files carry no mark, and every saved view from a
     /// file waits in the Trust Banner.
     pub view_key: Option<[u8; 32]>,
+    /// Folders of fonts installed on this PC (page view part 3). On Windows
+    /// the system and per-user font folders. Empty: only bundled fonts.
+    pub font_dirs: Vec<PathBuf>,
 }
 
 impl Default for SessionConfig {
@@ -87,9 +92,13 @@ impl Default for SessionConfig {
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
             crash_guard: true,
             view_key: None,
+            font_dirs: Vec::new(),
         }
     }
 }
+
+/// Most font bytes kept inside one `.dgd` file.
+const MAX_KEPT_FONTS: usize = 60 * 1024 * 1024;
 
 /// Work to finish after the session lock is released.
 pub type Job = Box<dyn FnOnce() -> Response + Send>;
@@ -134,6 +143,10 @@ struct OpenDoc {
     sql_undo: Vec<sql_ops::SqlUndo>,
     /// Calc's own undo steps (session only).
     calc_history: calc_ops::CalcHistory,
+    /// Faces found for each non-bundled family the document names, kept
+    /// file first, then this PC (session only; cleared when fonts are
+    /// listed again).
+    font_faces: BTreeMap<String, Vec<Font>>,
 }
 
 impl OpenDoc {
@@ -170,6 +183,7 @@ impl OpenDoc {
             snapshots: BTreeMap::new(),
             sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
+            font_faces: BTreeMap::new(),
         })
     }
 
@@ -231,6 +245,7 @@ impl OpenDoc {
             snapshots,
             sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
+            font_faces: BTreeMap::new(),
             package,
         })
     }
@@ -347,6 +362,8 @@ pub struct Session<H: Host> {
     engine: Option<DataEngine>,
     sources_version: u64,
     crash_guard: Option<CrashDumpGuard>,
+    /// Families installed on this PC, listed on first use.
+    installed: Option<Vec<InstalledFamily>>,
 }
 
 impl<H: Host> std::fmt::Debug for Session<H> {
@@ -374,6 +391,7 @@ impl<H: Host> Session<H> {
             locked: None,
             engine: None,
             sources_version: 0,
+            installed: None,
         })
     }
 
@@ -547,12 +565,8 @@ impl<H: Host> Session<H> {
                     message: result.err().map(|e| e.to_string()),
                 })
             }
-            Request::Fonts => reply(Response::Fonts {
-                families: docugrid_typeset::fonts::FAMILIES
-                    .iter()
-                    .map(|s| (*s).to_owned())
-                    .collect(),
-            }),
+            Request::Fonts => reply(self.fonts()),
+            Request::SetDocumentFont { font } => reply(self.set_document_font(font)?),
             Request::InsertImage => reply(self.insert_image()?),
             Request::Asset { name } => {
                 let bytes = self
@@ -1153,7 +1167,25 @@ impl<H: Host> Session<H> {
             None
         };
         self.doc.queries.view_mark = mark;
+        let kept_fonts = self.kept_fonts();
         let d = &mut self.doc;
+        // Fonts kept in the file: only those it still names.
+        let stale: Vec<String> = d
+            .package
+            .part_names()
+            .filter(|n| n.starts_with("fonts/") && !kept_fonts.contains_key(*n))
+            .map(str::to_owned)
+            .collect();
+        for n in stale {
+            d.package.remove_part(&n);
+        }
+        for (name, bytes) in kept_fonts {
+            if d.package.part(&name).is_none() {
+                d.package
+                    .set_part(&name, bytes)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
         let theme = d.theme.to_json().map_err(|e| e.to_string())?;
         d.package
             .set_part("theme.json", theme)
@@ -1250,9 +1282,136 @@ impl<H: Host> Session<H> {
 
     // ----- rendering --------------------------------------------------------
 
+    /// Families installed on this PC (listed once, then kept).
+    fn installed(&mut self) -> &[InstalledFamily] {
+        let dirs = &self.config.font_dirs;
+        self.installed.get_or_insert_with(|| pcfonts::scan(dirs))
+    }
+
+    /// The font list for the editor: bundled families, then the PC's.
+    /// Listing again picks up fonts installed since.
+    fn fonts(&mut self) -> Response {
+        self.installed = Some(pcfonts::scan(&self.config.font_dirs));
+        self.doc.font_faces.clear();
+        let installed = self.installed().to_vec();
+        Response::Fonts {
+            families: docugrid_typeset::fonts::FAMILIES
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+            installed,
+        }
+    }
+
+    /// Sets the document font (body text and headings). `None`: Noto Sans.
+    fn set_document_font(&mut self, font: Option<String>) -> Result<Response> {
+        let mut theme = self.doc.theme.clone();
+        theme.typography.font = font.filter(|f| !f.is_empty());
+        theme.validate().map_err(|e| e.to_string())?;
+        if theme != self.doc.theme {
+            self.doc.theme = theme;
+            self.doc.dirty = true;
+        }
+        Ok(self.document_response())
+    }
+
+    /// The faces of `family`: from fonts kept in the file first, then from
+    /// this PC.
+    fn find_family(&mut self, family: &str) -> Vec<Font> {
+        let mut faces: Vec<Font> = self
+            .doc
+            .package
+            .part_names()
+            .filter(|n| n.starts_with("fonts/"))
+            .filter_map(|n| self.doc.package.part(n))
+            .flat_map(|bytes| pcfonts::faces_of(family, bytes))
+            .collect();
+        if faces.is_empty()
+            && let Some(f) = self.installed().iter().find(|f| f.family == family)
+        {
+            let files = f.files.clone();
+            for (_, found) in pcfonts::load_family(family, &files) {
+                faces.extend(found);
+            }
+        }
+        faces
+    }
+
+    /// The non-bundled fonts the document names, for the sandbox.
+    fn doc_fonts(&mut self) -> DocFonts {
+        let wanted = pcfonts::wanted_families(self.doc.document(), &self.doc.theme);
+        let mut out = DocFonts::default();
+        for family in wanted {
+            let faces = match self.doc.font_faces.get(&family) {
+                Some(faces) => faces.clone(),
+                None => {
+                    let faces = self.find_family(&family);
+                    self.doc.font_faces.insert(family.clone(), faces.clone());
+                    faces
+                }
+            };
+            out.add_faces(&family, faces);
+        }
+        out
+    }
+
+    /// Font files to keep in the package: those already kept that hold a
+    /// family the document names, and, for a named family not kept yet,
+    /// the PC's files when its licence allows keeping it in a document.
+    /// At most [`MAX_KEPT_FONTS`] bytes in all.
+    fn kept_fonts(&mut self) -> BTreeMap<String, Vec<u8>> {
+        let wanted = pcfonts::wanted_families(self.doc.document(), &self.doc.theme);
+        let mut out = BTreeMap::new();
+        let mut total = 0usize;
+        let mut covered = std::collections::BTreeSet::new();
+        let names: Vec<String> = self
+            .doc
+            .package
+            .part_names()
+            .filter(|n| n.starts_with("fonts/"))
+            .map(str::to_owned)
+            .collect();
+        for name in names {
+            let Some(bytes) = self.doc.package.part(&name) else {
+                continue;
+            };
+            let families = pcfonts::families_in(bytes);
+            if families.iter().any(|f| wanted.contains(f)) && total + bytes.len() <= MAX_KEPT_FONTS
+            {
+                total += bytes.len();
+                covered.extend(families);
+                out.insert(name, bytes.to_vec());
+            }
+        }
+        for family in wanted.difference(&covered.clone()) {
+            let Some(f) = self.installed().iter().find(|f| &f.family == family) else {
+                continue;
+            };
+            if f.embedding != Embedding::Free {
+                continue;
+            }
+            let files = f.files.clone();
+            for (bytes, _) in pcfonts::load_family(family, &files) {
+                if total + bytes.len() > MAX_KEPT_FONTS {
+                    break;
+                }
+                total += bytes.len();
+                let name = format!(
+                    "fonts/{}.{}",
+                    blake3::hash(&bytes).to_hex(),
+                    pcfonts::extension(&bytes)
+                );
+                out.insert(name, bytes);
+            }
+        }
+        out
+    }
+
     fn snapshot(&mut self, lenient: bool) -> RenderInput {
+        let fonts = self.doc_fonts();
         let data = self.doc.resolved();
         RenderInput {
+            fonts,
             document: self.doc.document().clone(),
             theme: self.doc.theme.clone(),
             charts: self.doc.charts.clone(),
@@ -2146,6 +2305,7 @@ impl<H: Host> Drop for Session<H> {
 
 /// Owned inputs for a render that runs outside the session lock.
 struct RenderInput {
+    fonts: DocFonts,
     document: Document,
     theme: Theme,
     charts: ChartSet,
@@ -2162,6 +2322,7 @@ impl RenderInput {
             charts: &self.charts,
             assets: &self.assets,
             preset,
+            fonts: &self.fonts,
         }
     }
 }

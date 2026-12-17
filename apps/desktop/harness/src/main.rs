@@ -90,6 +90,11 @@ fn config() -> SessionConfig {
         crash_guard: false,
         // A fixed key, so files the tests save carry a "saved here" mark.
         view_key: Some([7; 32]),
+        // Stand-in "installed fonts" folder for the page view tests.
+        font_dirs: std::env::var_os("DOCUGRID_FONT_DIR")
+            .map(PathBuf::from)
+            .into_iter()
+            .collect(),
     }
 }
 

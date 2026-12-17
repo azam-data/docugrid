@@ -110,8 +110,13 @@ pub enum Request {
     CheckEquation {
         latex: String,
     },
-    /// Fonts the typesetter has.
+    /// Fonts the typesetter has: bundled, and installed on this PC.
     Fonts,
+    /// Set the document font for body text and headings (`None` or empty:
+    /// Noto Sans).
+    SetDocumentFont {
+        font: Option<String>,
+    },
     /// Pick a picture, import it into the document and return it.
     InsertImage,
     /// A picture already in the document.
@@ -680,7 +685,10 @@ pub enum Response {
         message: Option<String>,
     },
     Fonts {
+        /// Bundled families.
         families: Vec<String>,
+        /// Families installed on this PC: name, licence, Bangla letters.
+        installed: Vec<docugrid_typeset::pcfonts::InstalledFamily>,
     },
     Image(ImageView),
     CalcOverview {
@@ -935,6 +943,8 @@ pub struct TypeLook {
     pub contents_title: String,
     pub tables_title: String,
     pub figures_title: String,
+    /// Document font, if not Noto Sans.
+    pub font: Option<String>,
 }
 
 impl From<&Typography> for TypeLook {
@@ -951,6 +961,7 @@ impl From<&Typography> for TypeLook {
             contents_title: t.contents_title.clone(),
             tables_title: t.tables_title.clone(),
             figures_title: t.figures_title.clone(),
+            font: t.font.clone(),
         }
     }
 }

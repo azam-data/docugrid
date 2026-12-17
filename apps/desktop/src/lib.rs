@@ -237,6 +237,7 @@ pub fn run() {
             let config = SessionConfig {
                 worker_exe: dgd_dataworker::client::default_worker_path().ok(),
                 view_key,
+                font_dirs: pc_font_dirs(),
                 ..SessionConfig::default()
             };
             let session = Session::new(DesktopHost::new(window), config)?;
@@ -245,6 +246,25 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running DocuGrid");
+}
+
+/// Windows font folders: the system folder and the current user's own
+/// (fonts installed "for me only"). Only names and licence flags of the
+/// fonts there reach the editor.
+fn pc_font_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(root) = std::env::var_os("SystemRoot").or_else(|| std::env::var_os("windir")) {
+        dirs.push(std::path::PathBuf::from(root).join("Fonts"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        dirs.push(
+            std::path::PathBuf::from(local)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Fonts"),
+        );
+    }
+    dirs
 }
 
 #[cfg(test)]

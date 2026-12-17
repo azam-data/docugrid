@@ -3,6 +3,8 @@
 // PDF breaks the pages, from the page map. Pure functions, so they can be
 // tested without a page.
 
+import { cssFontList } from './fontlist.js';
+
 /** What the PDF prints for a page number in each style (a sample: the real
  * number is known only when the PDF is laid out). Typst prints "1" when the
  * Master Page has no numbering but a header or footer asks for the number. */
@@ -136,6 +138,7 @@ export function typeVars(t) {
     '--dg-heading-color': t.heading_color,
     '--dg-link-color': t.link_color,
     '--dg-callout-fill': t.callout_fill,
+    '--dg-font': cssFontList(t.font),
   };
 }
 

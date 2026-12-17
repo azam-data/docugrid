@@ -39,6 +39,7 @@ fn report_becomes_a_word_file() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     })
     .expect("exports");
     if let Ok(dir) = std::env::var("DOCUGRID_DOCX_OUT") {
@@ -132,6 +133,7 @@ fn broken_references_stop_the_export() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     })
     .unwrap_err();
     let DocxError::Broken(list) = err else {
@@ -173,6 +175,7 @@ fn section_columns_become_word_columns() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     })
     .expect("exports");
     let files = unzip(&out.bytes);
@@ -215,6 +218,7 @@ fn column_line_becomes_word_separator() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     })
     .expect("exports");
     let files = unzip(&out.bytes);

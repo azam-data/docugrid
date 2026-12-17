@@ -45,6 +45,7 @@ fn with<T>(document: &Document, f: impl FnOnce(Input<'_>) -> T) -> T {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     })
 }
 

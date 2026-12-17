@@ -19,6 +19,7 @@ pub mod fonts;
 pub mod layers;
 pub mod math;
 mod outline;
+pub mod pcfonts;
 pub mod readback;
 pub mod theme;
 pub mod world;
@@ -388,6 +389,7 @@ where
     T: Send + 'static,
     F: FnOnce(&SandboxWorld, Vec<Layer>) -> Result<T, TypesetError> + Send + 'static,
 {
+    let extra_fonts = input.fonts.fonts.clone();
     let Compiled {
         mut markup,
         files,
@@ -410,7 +412,7 @@ where
         .name("docugrid-typeset".into())
         .stack_size(64 * 1024 * 1024)
         .spawn(move || {
-            let world = SandboxWorld::for_document(markup, files, worker_cancel);
+            let world = SandboxWorld::for_document(markup, files, extra_fonts, worker_cancel);
             let _ = tx.send(job(&world, figures));
         })
         .map_err(|e| TypesetError::Compile(vec![e.to_string()]))?;

@@ -167,6 +167,11 @@ const PANELS = {
           items: [{ label: 'Page break', icon: '⤓', tip: 'Page break (Ctrl+Enter)', run: press('ins-break'), keepFocus: true }],
         },
         {
+          name: 'Document font',
+          pri: 2,
+          rows: [['doc-font']],
+        },
+        {
           name: 'Columns',
           pri: 1,
           items: [

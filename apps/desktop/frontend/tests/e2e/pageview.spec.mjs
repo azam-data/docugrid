@@ -88,3 +88,24 @@ test('a long section shows the PDF page break with real page numbers', async ({ 
   // 297 mm page: the first page ends about 1123 px below the sheet's top.
   expect(gapBox.y + gapBox.height - sheetBox.y).toBeGreaterThan(1100);
 });
+
+// Page view part 3: the Document font box lists the bundled fonts (and the
+// PC's, in the app); the choice reaches the file and the editor's type.
+test('the document font is set from the Layout ribbon', async ({ page, app }) => {
+  await page.click('#rtab-document-layout');
+  const box = page.locator('#doc-font');
+  await expect(box).toBeVisible();
+  await expect(box.locator('optgroup[label="Bundled with DocuGrid"] option')).toHaveCount(3);
+  await box.selectOption('Noto Naskh Arabic');
+  await expect
+    .poll(async () => (await app.ipc({ cmd: 'document' })).state.type_look.font)
+    .toBe('Noto Naskh Arabic');
+  await expect
+    .poll(() => page.locator('#editor').evaluate((el) => el.style.getPropertyValue('--dg-font')))
+    .toContain('"Noto Naskh Arabic", "Noto Sans"');
+  await expect(page.locator('#doc-file-name')).toContainText('●');
+
+  // Back to the default.
+  await box.selectOption('');
+  await expect.poll(async () => (await app.ipc({ cmd: 'document' })).state.type_look.font).toBe(null);
+});

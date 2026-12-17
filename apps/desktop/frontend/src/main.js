@@ -12,6 +12,7 @@ import { initDocTables } from './doctables.js';
 import { initOutline } from './outline.js';
 import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
+import { fontGroups } from './fontlist.js';
 
 // ---------------------------------------------------------------- workspaces
 
@@ -103,6 +104,36 @@ function confirmDiscard(message) {
 }
 
 // ---------------------------------------------------------------- file commands
+
+/** One font box: its first choice, then the bundled and PC fonts. */
+function fontBox(el, first, current) {
+  fill(
+    el,
+    h('option', { value: '' }, first),
+    fontGroups(store.fonts, current).map((g) =>
+      h(
+        'optgroup',
+        { label: g.label },
+        g.options.map((o) => h('option', { value: o.value, title: o.title, disabled: o.disabled || null }, o.label)),
+      ),
+    ),
+  );
+  el.value = current || '';
+}
+
+/** Fills the Font and Document font boxes; the document's own font is kept
+ * even when this PC lacks it. */
+function fillFonts() {
+  if (!store.fonts) return;
+  const docFont = (store.state && store.state.type_look && store.state.type_look.font) || '';
+  fontBox($('fmt-font'), 'Document font', $('fmt-font').value);
+  fontBox($('doc-font'), 'Noto Sans', docFont);
+}
+
+on('state', (s) => {
+  const want = (s.type_look && s.type_look.font) || '';
+  if (store.fonts && $('doc-font').value !== want) fillFonts();
+});
 
 async function handleDocumentAnswer(r) {
   if (r.kind === 'document') {
@@ -487,14 +518,15 @@ async function start() {
   if (info) $('app-version').textContent = `v${info.version}`;
   const fonts = await call('fonts');
   if (fonts.kind === 'fonts') {
-    store.fonts = fonts.families;
-    fill(
-      $('fmt-font'),
-      h('option', { value: '' }, 'Theme font'),
-      fonts.families.map((f) => h('option', { value: f }, f)),
-    );
+    store.fonts = fonts;
+    fillFonts();
     fitRibbon();
   }
+  $('doc-font').addEventListener('change', async (e) => {
+    const r = await callInOrder('set_document_font', { font: e.target.value || null });
+    if (r.kind === 'document') setState(r.state);
+    else if (r.kind === 'error') toast(r.message, 'error');
+  });
   handleDocumentAnswer(await call('document'));
   // A pop-out editor window changed data: reload the Data panel and title.
   globalThis.__dgRefresh = async () => {
