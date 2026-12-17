@@ -55,32 +55,74 @@ pub enum Embedding {
 }
 
 impl Embedding {
-    /// Reads the `OS/2` table's `fsType`. No `OS/2` table: no restriction
-    /// is declared.
+    /// Reads the `OS/2` table's `fsType` (byte 8). No `OS/2` table: no
+    /// restriction is declared. A table too short to hold `fsType` is
+    /// treated as the strictest case.
     #[must_use]
     pub fn of_os2(os2: Option<&[u8]>) -> Self {
-        use ttf_parser::Permissions;
-        let Some(table) = os2.and_then(ttf_parser::os2::Table::parse) else {
+        let Some(table) = os2 else {
             return Self::Free;
         };
-        if !table.is_subsetting_allowed() || !table.is_outline_embedding_allowed() {
+        if table.len() < 10 {
             return Self::Never;
         }
-        match table.permissions() {
-            Some(Permissions::Installable | Permissions::Editable) => Self::Free,
-            Some(Permissions::PreviewAndPrint) => Self::PdfOnly,
-            Some(Permissions::Restricted) | None => Self::Never,
+        let version = be16(&table[0..2]);
+        let fs_type = be16(&table[8..10]);
+        // Bit 8: no subsetting. Bit 9: bitmaps only. Either rules out a
+        // subset outline font in a PDF.
+        if fs_type & 0x0300 != 0 {
+            return Self::Never;
+        }
+        let usage = fs_type & 0x000F;
+        // From version 3 the usage bits are exclusive; more than one set is
+        // malformed. Before that, the least restrictive bit wins.
+        if version >= 3 && usage.count_ones() > 1 {
+            return Self::Never;
+        }
+        if usage == 0 || usage & 0x0008 != 0 {
+            Self::Free
+        } else if usage & 0x0004 != 0 {
+            Self::PdfOnly
+        } else {
+            Self::Never
         }
     }
 
     /// The permission of a parsed font.
     #[must_use]
     pub fn of_font(font: &Font) -> Self {
-        match ttf_parser::RawFace::parse(font.data(), font.index()) {
-            Ok(raw) => Self::of_os2(raw.table(ttf_parser::Tag::from_bytes(b"OS/2"))),
-            Err(_) => Self::Never,
+        match table_in(font.data(), font.index(), *b"OS/2") {
+            Ok(os2) => Self::of_os2(os2),
+            Err(()) => Self::Never,
         }
     }
+}
+
+/// Finds table `tag` of face `index` in a font file held in memory.
+/// `Ok(None)`: the face has no such table. `Err`: the file is malformed.
+fn table_in(data: &[u8], index: u32, tag: [u8; 4]) -> Result<Option<&[u8]>, ()> {
+    let slice = |at: usize, len: usize| data.get(at..at.checked_add(len).ok_or(())?).ok_or(());
+    let face = if slice(0, 4)? == b"ttcf" {
+        let at = 12
+            + usize::try_from(index)
+                .map_err(|_| ())?
+                .checked_mul(4)
+                .ok_or(())?;
+        be32(slice(at, 4)?) as usize
+    } else if index == 0 {
+        0
+    } else {
+        return Err(());
+    };
+    let count = usize::from(be16(slice(face + 4, 2)?));
+    for i in 0..count {
+        let rec = slice(face + 12 + i * 16, 16)?;
+        if rec[..4] == tag {
+            let (start, len) = (be32(&rec[8..12]) as usize, be32(&rec[12..16]) as usize);
+            return slice(start, len).map(Some);
+        }
+    }
+    Ok(None)
 }
 
 /// One family installed on the PC.

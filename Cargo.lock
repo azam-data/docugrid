@@ -1520,7 +1520,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "ttf-parser",
  "typst",
  "typst-assets",
  "typst-layout",

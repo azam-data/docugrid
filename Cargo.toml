@@ -52,7 +52,6 @@ typst-layout = "=0.15.1"
 typst-pdf = "=0.15.1"
 typst-svg = "=0.15.1"
 # Reads font tables (embedding permission) for PC fonts; same version Typst uses.
-ttf-parser = { version = "=0.25.1", default-features = false }
 # PDF read-back for the multilingual /ToUnicode exit test (also the Phase 5 post-pass crate)
 lopdf = { version = "0.48", default-features = false }
 thiserror = "2"
