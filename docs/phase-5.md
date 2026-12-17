@@ -96,7 +96,8 @@ not resolve.
 ## What part 2 covers (S49–S52)
 
 Split in two: **2a** is the engine and the `signback` command-line tool
-([phase-5-2a.md](phase-5-2a.md)); **2b** is the Review Studio in the app.
+([phase-5-2a.md](phase-5-2a.md)); **2b** is the Review Studio in the app
+([phase-5-2b.md](phase-5-2b.md)).
 
 - `signback-core` and its command-line tool: find the fiducial marks on a
   scanned or photographed signed page, straighten it (homography), remove

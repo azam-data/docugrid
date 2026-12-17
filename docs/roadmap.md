@@ -78,13 +78,14 @@ Last updated: 2026-12-17.
      a font without Bangla letters falls back to Noto Sans Bengali.
 3. **Phase 5, part 2** (2 parts): Sign-Back (S49 to S52), review
    studio, tamper tests.
-   - **5-2a (in review):** the sign-back engine and the `signback`
+   - **5-2a (merged):** the sign-back engine and the `signback`
      command-line tool: corner marks on export, finding the page in a scan
      or photo, keeping only the ink, tamper checks both ways, merging the
      ink onto a locked layer, and a SHA-256 record. See
      [phase-5-2a.md](phase-5-2a.md).
-   - **5-2b:** the Review Studio in Publish (load and line up, look at the
-     ink and the warnings, approve and save).
+   - **5-2b (in review):** the Review Studio in Publish (load and line up,
+     look at the ink and the warnings, dust brush, approve and save with
+     the SHA-256 record). See [phase-5-2b.md](phase-5-2b.md).
 4. **Phase 6** (about 6 parts)
    - **6-1, 6-2:** hardening already planned: render time limit with
      force-stop, the older Windows 10 Job Object fallback, the rest of the

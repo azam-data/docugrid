@@ -238,3 +238,32 @@ pub fn rotate180(img: &Rgb) -> Rgb {
     out.v.reverse();
     out
 }
+
+/// The sample scans: page 1 signed in blue, page 2 signed in black and
+/// scanned upside down, and page 1 signed with a struck-through line and
+/// a whited-out word. Names and PNG bytes.
+pub fn sample_scans() -> [(&'static str, Vec<u8>); 3] {
+    let mut p1 = page(0);
+    signature(&mut p1, 120.0, 240.0, BLUE, 0.5);
+    let signed = shoot(&p1, &FLATBED);
+
+    let mut p2 = page(1);
+    signature(&mut p2, 30.0, 245.0, BLACK, 0.45);
+    let upside_down = shoot(&rotate180(&p2), &FLATBED);
+
+    let mut t = p1;
+    let (y, x0, _) = text_line(&t, 60.0);
+    line(&mut t, (x0 + 5.0, y), (x0 + 60.0, y), 0.4, BLACK);
+    let (y2, x2, _) = text_line(&t, 80.0);
+    for yy in px(y2 - 2.5) as usize..px(y2 + 2.5) as usize {
+        for xx in px(x2 + 10.0) as usize..px(x2 + 30.0) as usize {
+            t.v[yy * t.w + xx] = [0.99, 0.99, 0.98];
+        }
+    }
+    let tampered = shoot(&t, &FLATBED);
+    [
+        ("signback-scan-p1-signed.png", signed),
+        ("signback-scan-p2-upside-down.png", upside_down),
+        ("signback-scan-p1-tampered.png", tampered),
+    ]
+}

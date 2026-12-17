@@ -15,4 +15,5 @@ Phase 3 (render engines: Typst compiler, charts, images, math, spellcheck) notes
 Phase 4 (desktop UI: four workspaces, formatting layers, Chart Creator, Applied Steps, Trust and encryption screens) notes and Windows checklist: [docs/phase-4.md](docs/phase-4.md).
 Phase 5, part 1 (switchable PDF layers, editable Word copy) notes and Windows checklist: [docs/phase-5.md](docs/phase-5.md).
 Phase 5, part 2a (sign-back engine and the `signback` command-line tool) notes, limits and Windows checklist: [docs/phase-5-2a.md](docs/phase-5-2a.md).
+Phase 5, part 2b (Smart Sign-Back Review Studio in Publish) notes, limits and Windows checklist: [docs/phase-5-2b.md](docs/phase-5-2b.md).
 What is left before v1.0, in order, including the must-haves before release: [docs/roadmap.md](docs/roadmap.md).

@@ -127,6 +127,47 @@ impl Ink {
         hex(&h.finalize())
     }
 
+    /// Clears ink inside a circle centred at (`cx_mm`, `cy_mm`) from the
+    /// page's top-left corner, radius `r_mm`. Returns the pixels cleared.
+    pub fn erase(&mut self, cx_mm: f64, cy_mm: f64, r_mm: f64) -> usize {
+        if self.width_px == 0 || self.height_px == 0 || r_mm.is_nan() || r_mm <= 0.0 {
+            return 0;
+        }
+        let sx = self.width_px as f64 / self.w_mm;
+        let sy = self.height_px as f64 / self.h_mm;
+        let px = (cx_mm - self.x_mm) * sx;
+        let py = (cy_mm - self.y_mm) * sy;
+        let (rx, ry) = (r_mm * sx, r_mm * sy);
+        if !(px.is_finite() && py.is_finite() && rx.is_finite() && ry.is_finite()) {
+            return 0;
+        }
+        let x0 = (px - rx).floor().max(0.0) as usize;
+        let y0 = (py - ry).floor().max(0.0) as usize;
+        let x1 = ((px + rx).ceil().max(0.0) as usize).min(self.width_px);
+        let y1 = ((py + ry).ceil().max(0.0) as usize).min(self.height_px);
+        let mut cleared = 0;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let dx = (x as f64 + 0.5 - px) / rx;
+                let dy = (y as f64 + 0.5 - py) / ry;
+                if dx * dx + dy * dy > 1.0 {
+                    continue;
+                }
+                let a = &mut self.rgba[(y * self.width_px + x) * 4 + 3];
+                if *a > 0 {
+                    *a = 0;
+                    cleared += 1;
+                }
+            }
+        }
+        cleared
+    }
+
+    /// No visible ink is left.
+    pub fn is_blank(&self) -> bool {
+        self.rgba.chunks_exact(4).all(|p| p[3] == 0)
+    }
+
     /// The ink as a PNG with transparency.
     pub fn png(&self) -> Vec<u8> {
         let mut out = Vec::new();

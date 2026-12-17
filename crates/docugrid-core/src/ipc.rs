@@ -105,6 +105,36 @@ pub enum Request {
     },
     /// Export an editable Word copy (asks where).
     ExportDocx,
+    /// Sign-back Review Studio, step 1: pick the exported PDF that was
+    /// printed and signed. Clears any scans from an earlier PDF.
+    SignbackOpenPdf,
+    /// Step 1: pick a scan or photo of a signed page and check it against
+    /// the PDF. `page` (1-based) skips the search for the page.
+    SignbackAddScan {
+        #[serde(default)]
+        page: Option<u32>,
+    },
+    /// Step 2: clear specks from a scan's ink with brush strokes.
+    SignbackErase {
+        scan: u32,
+        strokes: Vec<BrushStroke>,
+    },
+    /// Step 2: take back the last brush stroke.
+    SignbackUndoErase {
+        scan: u32,
+    },
+    /// Drop a scan from the studio.
+    SignbackRemoveScan {
+        scan: u32,
+    },
+    /// Step 3: merge the ink and save the signed PDF (asks where). Pages
+    /// with tamper warnings need `accept_findings`.
+    SignbackSave {
+        #[serde(default)]
+        accept_findings: bool,
+    },
+    /// Pick a signed PDF and check its sign-back record.
+    SignbackVerify,
     /// Current values of Data Pill references.
     ResolvePills {
         references: Vec<String>,
@@ -680,6 +710,33 @@ pub enum Response {
         file_name: String,
         warnings: Vec<String>,
     },
+    /// The PDF opened in the sign-back studio.
+    SignbackPdf {
+        file_name: String,
+        pages: usize,
+        size_bytes: u64,
+        sha256: String,
+    },
+    /// A checked scan.
+    SignbackScan(ScanView),
+    /// A scan's ink after brush strokes.
+    SignbackInk {
+        scan: u32,
+        ink: Option<InkView>,
+        edits: usize,
+    },
+    /// The signed PDF was written.
+    SignbackSaved {
+        file_name: String,
+        original_bytes: u64,
+        signed_bytes: u64,
+        record: SignbackRecord,
+    },
+    /// A signed PDF's record was read.
+    SignbackVerified {
+        file_name: String,
+        record: SignbackRecord,
+    },
     Pills {
         values: Vec<Option<String>>,
     },
@@ -979,6 +1036,96 @@ pub struct LinkedFileView {
     /// A saved SQL view's SQL, shown in full before it is approved.
     pub sql: Option<String>,
     pub approved: bool,
+}
+
+/// One brush stroke in the sign-back studio, in mm from the page's
+/// top-left corner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrushStroke {
+    pub points: Vec<[f64; 2]>,
+    pub radius_mm: f64,
+}
+
+/// A scan checked against the PDF.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ScanView {
+    pub scan: u32,
+    pub file_name: String,
+    /// 1-based.
+    pub page: usize,
+    pub page_width_mm: f64,
+    pub page_height_mm: f64,
+    /// How far the picture was turned, in quarter turns clockwise.
+    pub quarter_turns: u8,
+    pub marks_found: usize,
+    /// How well the straightened scan matches the page (0 to 1).
+    pub match_score: f64,
+    /// Share of the page outside the picture.
+    pub outside_share: f64,
+    pub notes: Vec<String>,
+    pub findings: Vec<FindingView>,
+    /// Some findings point to a change in the printed content.
+    pub tamper: bool,
+    pub ink: Option<InkView>,
+    pub edits: usize,
+    /// The straightened scan, PNG as base64.
+    pub aligned_png: String,
+    /// The PDF page, PNG as base64.
+    pub page_png: String,
+}
+
+/// A possible change to the printed content, in mm from the page's
+/// top-left corner.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FindingView {
+    pub kind: String,
+    pub text: String,
+    pub x_mm: f64,
+    pub y_mm: f64,
+    pub w_mm: f64,
+    pub h_mm: f64,
+    pub area_mm2: f64,
+}
+
+/// The ink kept from a scan, placed on the page (mm from the top-left).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct InkView {
+    pub x_mm: f64,
+    pub y_mm: f64,
+    pub w_mm: f64,
+    pub h_mm: f64,
+    pub page_share: f64,
+    /// PNG with transparency, as base64.
+    pub png: String,
+}
+
+/// A signed PDF's sign-back record, as checked.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SignbackRecord {
+    /// Everything below checks out.
+    pub ok: bool,
+    pub original_intact: bool,
+    pub original_readable: bool,
+    pub updates_after_original: usize,
+    pub overlay_locked: bool,
+    pub original_sha256: String,
+    pub original_length: usize,
+    pub signed_sha256: String,
+    pub tool: String,
+    pub pages: Vec<SignbackPageRecord>,
+}
+
+/// One page's entry in the record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SignbackPageRecord {
+    /// 1-based.
+    pub page: usize,
+    pub scan_sha256: String,
+    pub ink_sha256: String,
+    pub match_score: f64,
+    pub findings: usize,
+    pub ink_edits: usize,
 }
 
 /// A picture.

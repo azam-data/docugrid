@@ -43,6 +43,8 @@ pub struct SignedPage {
     pub scan_sha256: String,
     pub match_score: f64,
     pub findings: usize,
+    /// Brush strokes the reviewer used to clear specks from the ink.
+    pub ink_edits: usize,
 }
 
 impl SignedPage {
@@ -54,6 +56,7 @@ impl SignedPage {
             scan_sha256: c.scan_sha256.clone(),
             match_score: c.match_score,
             findings: c.findings.len(),
+            ink_edits: 0,
         })
     }
 }
@@ -68,6 +71,10 @@ pub struct PageRecord {
     #[serde(rename = "match")]
     pub match_score: f64,
     pub findings: usize,
+    /// Brush strokes the reviewer used to clear specks from the ink (the
+    /// findings above are counted from the scan before any clean-up).
+    #[serde(default)]
+    pub ink_edits: usize,
 }
 
 /// Merges the ink of `pages` into `pdf` and returns the signed PDF.
@@ -112,6 +119,7 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
             ink_sha256: p.ink.sha256(),
             match_score: (p.match_score * 1000.0).round() / 1000.0,
             findings: p.findings,
+            ink_edits: p.ink_edits,
         })
         .collect();
     let xmp = new_xmp(&doc, catalog_id, pdf, &records)?;

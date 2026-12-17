@@ -1414,6 +1414,7 @@ dependencies = [
  "docugrid-typeset",
  "serde",
  "serde_json",
+ "signback-core",
  "tempfile",
  "thiserror 2.0.21",
  "typst-assets",

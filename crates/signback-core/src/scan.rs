@@ -74,3 +74,30 @@ pub fn png(img: &Rgb) -> Vec<u8> {
         DynamicImage::ImageRgb8(buf).write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png);
     out
 }
+
+/// Encodes a smaller copy of a colour image as PNG, at most `max_width`
+/// pixels wide (for previews in the app).
+pub fn preview_png(img: &Rgb, max_width: usize) -> Vec<u8> {
+    let step = img.w.div_ceil(max_width.max(1)).max(1);
+    if step == 1 {
+        return png(img);
+    }
+    let (w, h) = (img.w / step, img.h / step);
+    let mut small = Rgb::new(w.max(1), h.max(1));
+    let n = (step * step) as f32;
+    for y in 0..small.h {
+        for x in 0..small.w {
+            let mut acc = [0.0f32; 3];
+            for dy in 0..step {
+                for dx in 0..step {
+                    let c = img.v[(y * step + dy) * img.w + x * step + dx];
+                    for k in 0..3 {
+                        acc[k] += c[k];
+                    }
+                }
+            }
+            small.v[y * small.w + x] = acc.map(|v| v / n);
+        }
+    }
+    png(&small)
+}
