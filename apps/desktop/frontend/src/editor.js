@@ -14,7 +14,8 @@ import { call, callInOrder } from './ipc.js';
 import { h, $, fill, show, svgUrl, base64Url, toast, placeNear, hideOnOutsideClick } from './dom.js';
 import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
-import { sectionView, repaintSheets } from './sheets.js';
+import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
+import { sectionBreaks } from './pagelook.js';
 
 let view = null;
 let synced = []; // snapshot of what Rust holds
@@ -737,6 +738,7 @@ function plugins() {
     keymap(baseKeymap),
     idPlugin,
     columnsPlugin,
+    pagesPlugin,
     new Plugin({
       view: () => ({
         update: (v, prev) => {
@@ -1259,6 +1261,75 @@ const columnsPlugin = new Plugin({
   },
 });
 
+// Page view part 2: a page gap before each block that starts a new page in
+// the PDF, from the page map Rust lays out after each pause in typing.
+const pagesKey = new PluginKey('pages');
+const pagesPlugin = new Plugin({
+  key: pagesKey,
+  state: {
+    init: () => 0,
+    apply: (tr, v) => tr.getMeta(pagesKey) ?? v,
+  },
+  props: {
+    decorations(state) {
+      const map = currentPageMap();
+      if (!map) return null;
+      const decos = [];
+      state.doc.forEach((sec, offset) => {
+        const ids = [];
+        const pos = new Map();
+        sec.forEach((b, o) => {
+          if (!b.attrs.id) return;
+          ids.push(b.attrs.id);
+          pos.set(b.attrs.id, offset + 1 + o);
+        });
+        const pages = sectionBreaks(map, sec.attrs.id, ids);
+        if (!pages) return;
+        for (const brk of pages.breaks) {
+          decos.push(
+            Decoration.widget(pos.get(brk.id), () => pageGap(sec, brk), {
+              side: -1,
+              key: `gap-${brk.id}-${brk.page}-${pagesKey.getState(state)}`,
+              ignoreSelection: true,
+            }),
+          );
+        }
+      });
+      return DecorationSet.create(state.doc, decos);
+    },
+  },
+  view: () => ({ update: () => schedulePageLayout() }),
+});
+
+const PAGE_MAP_PAUSE_MS = 700;
+let pageMapTimer = null;
+let pageMapSeq = 0;
+let pageMapBusy = false;
+
+/** Asks Rust where the PDF breaks the pages, after a pause in editing. */
+function refreshPageMap() {
+  clearTimeout(pageMapTimer);
+  pageMapTimer = setTimeout(async () => {
+    if (pageMapBusy) {
+      refreshPageMap();
+      return;
+    }
+    pageMapBusy = true;
+    const seq = ++pageMapSeq;
+    let r = null;
+    try {
+      r = await call('page_map');
+    } catch {
+      r = null;
+    }
+    pageMapBusy = false;
+    // A newer request is coming: this answer is out of date.
+    if (seq !== pageMapSeq || !r || r.kind !== 'page_map' || !view) return;
+    setPageMap(r);
+    view.dispatch(view.state.tr.setMeta(pagesKey, seq).setMeta('addToHistory', false));
+  }, PAGE_MAP_PAUSE_MS);
+}
+
 export function outlineData() {
   if (!view) return [];
   const masters = (store.state && store.state.master_pages) || [];
@@ -1417,6 +1488,7 @@ function addSection() {
 on('state', () => {
   renderOutline();
   repaintSheets();
+  refreshPageMap();
 });
 
 // ---------------------------------------------------------------- wiring

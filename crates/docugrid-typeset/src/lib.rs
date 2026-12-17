@@ -221,6 +221,139 @@ pub fn render_preview_layers(
     })
 }
 
+/// Where each block of a document lands in the PDF (page view part 2), so
+/// the editor can show the PDF's page breaks and page numbers.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct PageMap {
+    /// The page number the PDF prints on each page, in page order (page
+    /// numbers restart where a Master Page says so).
+    pub numbers: Vec<u64>,
+    /// The page each section starts on (1-based), in document order.
+    pub sections: Vec<PagePlace>,
+    /// The pages each block starts and ends on, in document order. Column
+    /// breaks are left out.
+    pub blocks: Vec<BlockPages>,
+    /// Typst's own layout warnings (for example a layout that did not
+    /// settle); empty for a normal document.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layout_warnings: Vec<String>,
+}
+
+/// A section and the page it starts on.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PagePlace {
+    /// Section id.
+    pub id: String,
+    /// Page (1-based, counted from the start of the PDF).
+    pub page: usize,
+}
+
+/// A block and the pages it starts and ends on.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BlockPages {
+    /// Block id.
+    pub id: String,
+    /// Page it starts on (1-based).
+    pub page: usize,
+    /// Page it ends on; later than `page` when it runs onto the next page.
+    pub end: usize,
+}
+
+/// Lays a document out exactly as [`render_document`] does and reports
+/// where each section and block lands (no PDF is written). Same sandbox,
+/// same time limit.
+///
+/// # Errors
+/// As [`render_document`].
+pub fn page_map(input: Input<'_>, timeout: Duration) -> Result<PageMap, TypesetError> {
+    let (map, _) = run_sandboxed_with(input, timeout, None, true, move |world, _| {
+        let compiled = typst::compile::<PagedDocument>(world);
+        let layout_warnings = compiled
+            .warnings
+            .iter()
+            .map(|w| w.message.to_string())
+            .collect();
+        let document = compiled.output.map_err(|errs| {
+            TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
+        })?;
+        Ok(PageMap {
+            layout_warnings,
+            ..read_page_map(&document)
+        })
+    })?;
+    Ok(map)
+}
+
+/// The preview of [`render_preview`], laid out with the page-map marks.
+/// Tests use it to check that the marks change nothing on the page.
+#[doc(hidden)]
+pub fn render_preview_marked(
+    input: Input<'_>,
+    timeout: Duration,
+    max_pages: usize,
+) -> Result<RenderedPreview, TypesetError> {
+    let (result, warnings) = run_sandboxed_with(input, timeout, None, true, move |world, _| {
+        let document: PagedDocument = typst::compile(world).output.map_err(|errs| {
+            TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
+        })?;
+        let options = typst_svg::SvgOptions::default();
+        let pages = document
+            .pages()
+            .iter()
+            .take(max_pages)
+            .map(|p| typst_svg::svg(p, &options))
+            .collect::<Vec<_>>();
+        Ok((pages, document.pages().len()))
+    })?;
+    let (pages, page_count) = result;
+    Ok(RenderedPreview {
+        pages,
+        page_count,
+        warnings,
+    })
+}
+
+fn read_page_map(document: &PagedDocument) -> PageMap {
+    use typst::foundations::{Label, Selector, Value};
+    use typst::introspection::{Introspector as _, MetadataElem};
+    use typst::utils::PicoStr;
+
+    let intro = document.introspector();
+    let marks = |name: &str| -> Vec<(String, usize)> {
+        let Some(label) = Label::new(PicoStr::intern(name)) else {
+            return Vec::new();
+        };
+        intro
+            .query(&Selector::Label(label))
+            .iter()
+            .filter_map(|c| {
+                let id = match &c.to_packed::<MetadataElem>()?.value {
+                    Value::Str(s) => s.to_string(),
+                    _ => return None,
+                };
+                let page = intro.page(c.location()?)?.get();
+                Some((id, page))
+            })
+            .collect()
+    };
+    let ends: std::collections::BTreeMap<String, usize> = marks("dg-be").into_iter().collect();
+    PageMap {
+        numbers: document.pages().iter().map(|p| p.number).collect(),
+        sections: marks("dg-s")
+            .into_iter()
+            .map(|(id, page)| PagePlace { id, page })
+            .collect(),
+        blocks: marks("dg-b")
+            .into_iter()
+            .map(|(id, page)| {
+                let end = ends.get(&id).copied().unwrap_or(page).max(page);
+                BlockPages { id, page, end }
+            })
+            .collect(),
+        layout_warnings: Vec::new(),
+    }
+}
+
 /// Compiles `input`, then runs `job` on the sandboxed world on a worker
 /// thread under `timeout`.
 ///
@@ -240,12 +373,31 @@ where
     T: Send + 'static,
     F: FnOnce(&SandboxWorld, Vec<Layer>) -> Result<T, TypesetError> + Send + 'static,
 {
+    run_sandboxed_with(input, timeout, hidden, false, job)
+}
+
+/// As [`run_sandboxed`]; `marks` compiles with the page-map marks.
+fn run_sandboxed_with<T, F>(
+    input: Input<'_>,
+    timeout: Duration,
+    hidden: Option<&BTreeSet<Layer>>,
+    marks: bool,
+    job: F,
+) -> Result<(T, Vec<String>), TypesetError>
+where
+    T: Send + 'static,
+    F: FnOnce(&SandboxWorld, Vec<Layer>) -> Result<T, TypesetError> + Send + 'static,
+{
     let Compiled {
         mut markup,
         files,
         warnings,
         figures,
-    } = compile(input)?;
+    } = if marks {
+        compile::compile_marked(input)?
+    } else {
+        compile(input)?
+    };
     if let Some(hidden) = hidden {
         let rules = preview_hide_rules(hidden, &figures);
         markup = markup.replacen(compile::PREVIEW_LAYERS_MARKER, &rules, 1);

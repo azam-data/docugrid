@@ -372,6 +372,12 @@ fn calc_cells_pills_and_live_charts() {
     let preview = call(&mut s, &json!({"cmd":"preview","max_pages":1}));
     assert_eq!(kind(&preview), "preview", "{preview}");
     assert!(preview["pages"][0].as_str().unwrap().starts_with("<svg"));
+    // Page view part 2: the page map is laid out like the PDF, even while
+    // the export is blocked.
+    let map = call(&mut s, &json!({"cmd":"page_map"}));
+    assert_eq!(kind(&map), "page_map", "{map}");
+    assert!(!map["numbers"].as_array().unwrap().is_empty());
+    assert!(!map["blocks"].as_array().unwrap().is_empty());
 }
 
 #[test]

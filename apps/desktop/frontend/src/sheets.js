@@ -3,13 +3,35 @@
 // footer, the watermark and what the PDF prints at the top of the section
 // (document title, lists). Typing stays in the sheet's body, which is the
 // section's content; everything else on the sheet is drawn, not edited.
-// Page breaks inside a long section come in part 2, so a long section is
-// one tall sheet for now.
+// Part 2: the page map from Rust says where the PDF breaks the pages. A long
+// section stays one sheet, with a page gap (the footer of one page, the desk,
+// the header of the next) drawn before the first block of each new page, and
+// the headers and footers show the PDF's real page numbers.
 import { h, fill } from './dom.js';
 import { store } from './store.js';
-import { runningPieces, runningEmpty, sheetGeometry, sheetTag, typeVars } from './pagelook.js';
+import { runningPieces, runningEmpty, sheetGeometry, sheetTag, typeVars, sectionBreaks, pageNumbers } from './pagelook.js';
 
 const sheets = new Set(); // live section views
+let pageMap = null; // where the PDF breaks the pages (part 2)
+
+/** Takes a new page map and repaints the sheets with its page numbers. */
+export function setPageMap(map) {
+  pageMap = map;
+  for (const s of sheets) paint(s);
+  schedulePageLayout();
+}
+
+export function currentPageMap() {
+  return pageMap;
+}
+
+function blockIds(node) {
+  const ids = [];
+  node.forEach((b) => {
+    if (b.attrs && b.attrs.id) ids.push(b.attrs.id);
+  });
+  return ids;
+}
 
 function lookFor(master) {
   const looks = (store.state && store.state.page_looks) || {};
@@ -92,8 +114,10 @@ function paint(s) {
   else delete dom.dataset.masterColumns;
 
   const ctx = { title: (store.state && store.state.title) || '', sectionTitle: a.title, numbering: look.numbering };
-  running(header, look.header, ctx);
-  running(footer, look.footer, ctx);
+  // The header is the section's first page's, the footer its last page's.
+  const pages = sectionBreaks(pageMap, a.id, blockIds(node));
+  running(header, look.header, pages ? { ...ctx, ...pageNumbers(pageMap, pages.first) } : ctx);
+  running(footer, look.footer, pages ? { ...ctx, ...pageNumbers(pageMap, pages.last) } : ctx);
 
   const t = store.state && store.state.type_look;
   fill(
@@ -159,6 +183,99 @@ export function sectionView(node) {
 export function repaintSheets() {
   for (const s of sheets) paint(s);
   applyTypeLook();
+  schedulePageLayout();
+}
+
+/**
+ * The page gap drawn before a block that starts a new page in the PDF: the
+ * footer of the page before, the desk, and the header of the new page,
+ * reaching the sheet's edges. Built for a ProseMirror widget.
+ */
+export function pageGap(section, brk) {
+  const a = section.attrs;
+  const look = lookFor(a.master_page);
+  const ctx = { title: (store.state && store.state.title) || '', sectionTitle: a.title, numbering: look ? look.numbering : 'arabic' };
+  const foot = h('div', { class: 'page-gap-foot' });
+  const head = h('div', { class: 'page-gap-head' });
+  const fillEl = h('div', { class: 'page-gap-fill' });
+  const prev = pageNumbers(pageMap, brk.page - 1);
+  const next = pageNumbers(pageMap, brk.page);
+  const dom = h(
+    'div',
+    { class: 'page-gap', contenteditable: 'false', 'aria-hidden': 'true', 'data-page': String(brk.page) },
+    fillEl,
+    foot,
+    h(
+      'div',
+      { class: 'page-gap-band' },
+      brk.runsOn ? 'Page break in the PDF · the block above goes on over the break' : 'Page break in the PDF',
+    ),
+    head,
+  );
+  if (look) {
+    const g = sheetGeometry(look);
+    const m = look.margins;
+    dom.style.marginLeft = `calc(-${m.left}mm - 1px)`;
+    dom.style.marginRight = `calc(-${m.right}mm - 1px)`;
+    dom.dataset.bodyMm = String(look.height_mm - m.top - m.bottom);
+    foot.style.height = `${m.bottom}mm`;
+    head.style.height = `${m.top}mm`;
+    const f = h('div', { class: 'sheet-footer' });
+    const hd = h('div', { class: 'sheet-header' });
+    for (const [el, at] of [
+      [f, g.footer],
+      [hd, g.header],
+    ]) {
+      el.style.left = at.left;
+      el.style.right = at.right;
+      el.style.height = at.height;
+    }
+    running(f, look.footer, { ...ctx, ...prev });
+    running(hd, look.header, { ...ctx, ...next });
+    foot.append(f);
+    head.append(hd);
+  }
+  return dom;
+}
+
+const PX_PER_MM = 96 / 25.4;
+let layoutQueued = false;
+
+/** Lays the page gaps out after the next paint. */
+export function schedulePageLayout() {
+  if (layoutQueued || typeof requestAnimationFrame !== 'function') return;
+  layoutQueued = true;
+  requestAnimationFrame(() => {
+    layoutQueued = false;
+    layoutPages();
+  });
+}
+
+/**
+ * Pads each page of a sheet to the height of the page's text area, so the
+ * page gaps sit where the page ends (as near as the editor's line breaks
+ * allow; a page the editor fills more than the PDF is not cut).
+ */
+export function layoutPages() {
+  for (const s of sheets) {
+    const { dom } = s;
+    const look = lookFor(s.node.attrs.master_page);
+    const gaps = dom.querySelectorAll(':scope > .sheet-body > .page-gap');
+    if (!look || !gaps.length) continue;
+    const m = look.margins;
+    const bodyPx = (look.height_mm - m.top - m.bottom) * PX_PER_MM;
+    let start = dom.getBoundingClientRect().top + m.top * PX_PER_MM;
+    for (const gap of gaps) {
+      const fillEl = gap.firstChild;
+      const top = fillEl.getBoundingClientRect().top;
+      fillEl.style.height = `${Math.max(0, Math.round(bodyPx - (top - start)))}px`;
+      start = gap.getBoundingClientRect().bottom;
+    }
+    // The last page is a whole page too.
+    const end = start + bodyPx + m.bottom * PX_PER_MM;
+    const need = (end - dom.getBoundingClientRect().top) / PX_PER_MM;
+    dom.style.minHeight = `${Math.max(look.height_mm, Math.ceil(need))}mm`;
+  }
 }
 
 /** The PDF's type sizes and colours on the editor. */

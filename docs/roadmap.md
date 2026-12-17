@@ -4,7 +4,7 @@ This file keeps the agreed plan for the work that is not built yet. Each part
 is one pull request, and each part starts only on the owner's go. Test notes
 for finished parts are in the `docs/phase-*.md` files.
 
-Last updated: 2026-12-16.
+Last updated: 2026-12-17.
 
 ## Order
 
@@ -60,13 +60,16 @@ Last updated: 2026-12-16.
        or one to one), and pivots and charts use it by themselves, without
        a join step each time. Today two tables are joined in Applied Steps
        (Combine > Merge) or in the SQL editor.
-2. **Page view** (new phase, 3 parts; PV-1 in review)
-   - **PV-1 (in review):** the editor shows real page sheets at each section's page size
+2. **Page view** (new phase, 3 parts; PV-1 merged, PV-2 in review)
+   - **PV-1 (merged):** the editor shows real page sheets at each section's page size
      and margins, with the running header and footer, in the same fonts as
      the PDF, and an optional dividing line between page columns. Typing
      stays in today's editor; typing straight onto laid-out
      pages (full WYSIWYG) is v2.
-   - **PV-2:** page breaks in the editor match the PDF layout.
+   - **PV-2 (in review):** page breaks in the editor match the PDF layout,
+     headers and footers show the PDF's real page numbers and page count,
+     and the last page of a run of columns is balanced, so a heading after
+     long columns stays on the same page.
    - **PV-3:** fonts installed on the PC. The app lists installed font
      families (names only reach the UI), checks the font's embedding
      permission before putting it in a PDF, stores the font name in the

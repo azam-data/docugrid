@@ -518,6 +518,7 @@ impl<H: Host> Session<H> {
                 max_pages,
                 hidden_layers,
             } => Ok(self.preview(max_pages, &hidden_layers)),
+            Request::PageMap => Ok(self.page_map()),
             Request::ExportPdf {
                 preset,
                 layers,
@@ -1280,6 +1281,17 @@ impl<H: Host> Session<H> {
                 Err(e) => Response::error(typeset_message(&e)),
             },
         ))
+    }
+
+    fn page_map(&mut self) -> Step {
+        let input = self.snapshot(true);
+        let timeout = self.config.preview_timeout;
+        Step::Later(Box::new(move || {
+            match docugrid_typeset::page_map(input.input(ExportPreset::Digital), timeout) {
+                Ok(map) => Response::PageMap(map),
+                Err(e) => Response::error(typeset_message(&e)),
+            }
+        }))
     }
 
     fn export(&mut self, preset: Preset, layers: bool, hidden: &[PdfLayer]) -> Result<Step> {
