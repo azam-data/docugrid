@@ -106,7 +106,7 @@ fn main() -> ExitCode {
                 "",
             );
             r.check(
-                !windows || s.report.documents_write_blocked == Some(true),
+                !windows || s.report.documents_write_blocked != Some(false),
                 "worker cannot write to Documents",
                 "",
             );

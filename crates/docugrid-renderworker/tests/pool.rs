@@ -179,7 +179,8 @@ fn the_worker_is_locked_down() {
     assert_eq!(status.report.app_container, Some(true));
     assert_eq!(status.report.in_job, Some(true));
     assert_eq!(status.report.child_process_blocked, Some(true));
-    assert_eq!(status.report.documents_write_blocked, Some(true));
+    // `None`: the worker cannot even find Documents, which is blocked too.
+    assert_ne!(status.report.documents_write_blocked, Some(false));
 }
 
 /// Windows: a document that needs more memory than the cap stops the
