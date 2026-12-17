@@ -20874,6 +20874,7 @@
           h("div", { class: "muted" }, studio.pdf ? "Add a scan or photo of a signed page." : "Open the exported PDF and add a scan or photo of a signed page.")
         )
       );
+      sync();
       return;
     }
     const ink = studio.view === "ink";
