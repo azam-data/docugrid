@@ -83,13 +83,18 @@ Last updated: 2026-12-17.
      or photo, keeping only the ink, tamper checks both ways, merging the
      ink onto a locked layer, and a SHA-256 record. See
      [phase-5-2a.md](phase-5-2a.md).
-   - **5-2b (in review):** the Review Studio in Publish (load and line up,
+   - **5-2b (merged):** the Review Studio in Publish (load and line up,
      look at the ink and the warnings, dust brush, approve and save with
      the SHA-256 record). See [phase-5-2b.md](phase-5-2b.md).
 4. **Phase 6** (about 6 parts)
-   - **6-1, 6-2:** hardening already planned: render time limit with
-     force-stop, the older Windows 10 Job Object fallback, the rest of the
-     sandbox work, installer and release checks.
+   - **6-1 (in review):** layout and PDF export move into their own
+     sandboxed render worker, which is force-stopped when it runs past its
+     time limit; the sandbox moves into its own crate with an older
+     Windows 10 fallback for each newer setting, listed in the shield
+     popover. See [phase-6-1.md](phase-6-1.md).
+   - **6-2:** hostile-file tests, Windows speed and RAM targets, the
+     portable release package and release checks (and the decision on the
+     GPL-2.0 Bangla spellcheck dictionary).
    - **6-3, 6-4: agent access** (must-have before release, see below).
    - **6-5: beginner's guide** (must-have before release, see below).
    - **6-6: template-writing guide** (must-have before release, see below).

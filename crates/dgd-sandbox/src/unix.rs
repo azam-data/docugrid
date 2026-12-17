@@ -39,6 +39,12 @@ impl Process {
         None
     }
 
+    /// Settings left out on an older Windows (none, here).
+    #[must_use]
+    pub fn relaxed(&self) -> &[&'static str] {
+        &[]
+    }
+
     /// Waits up to `timeout`; `Some(exit code)` once it has exited.
     pub fn wait_timeout(&mut self, timeout: Duration) -> std::io::Result<Option<i32>> {
         let end = Instant::now() + timeout;

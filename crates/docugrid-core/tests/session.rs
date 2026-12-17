@@ -34,14 +34,18 @@ impl Host for FakeHost {
 }
 
 fn worker_exe() -> Option<PathBuf> {
+    built_exe("docugrid-dataworker")
+}
+
+fn render_worker_exe() -> Option<PathBuf> {
+    built_exe("docugrid-renderworker")
+}
+
+fn built_exe(stem: &str) -> Option<PathBuf> {
     // tests run from target/<profile>/deps
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?.parent()?;
-    let name = if cfg!(windows) {
-        "docugrid-dataworker.exe"
-    } else {
-        "docugrid-dataworker"
-    };
+    let name = format!("{stem}{}", std::env::consts::EXE_SUFFIX);
     let p = dir.join(name);
     p.exists().then_some(p)
 }
@@ -57,6 +61,7 @@ fn session_with_key(key: [u8; 32]) -> Session<FakeHost> {
 fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<FakeHost> {
     let config = SessionConfig {
         worker_exe: worker_exe(),
+        render_worker_exe: render_worker_exe(),
         preview_timeout: Duration::from_secs(120),
         export_timeout: Duration::from_secs(300),
         kdf: KdfParams {
@@ -1915,4 +1920,25 @@ fn only_the_font_styles_used_are_kept() {
     let kept = kept_in(&file);
     assert!(kept.contains(&style(400, false)), "{kept:?}");
     assert!(!kept.contains(&style(400, true)), "{kept:?}");
+}
+
+/// Part 6-1: the shield reports where layout runs.
+#[test]
+fn security_reports_the_render_worker() {
+    let mut s = session();
+    let r = call(&mut s, &json!({"cmd":"security"}));
+    assert_eq!(kind(&r), "security");
+    let isolation = r["render_worker_isolation"].as_str().unwrap();
+    if render_worker_exe().is_some() {
+        let want = if cfg!(windows) {
+            "app_container"
+        } else {
+            "none"
+        };
+        assert_eq!(isolation, want, "{r}");
+    } else {
+        assert_eq!(isolation, "in_app");
+    }
+    assert!(r["render_worker_relaxed"].is_array());
+    assert!(r["data_worker_relaxed"].is_array());
 }

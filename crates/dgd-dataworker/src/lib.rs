@@ -15,5 +15,5 @@ pub mod engine;
 pub mod fixtures;
 pub mod ingest;
 pub mod protocol;
-pub mod sandbox;
+pub use dgd_sandbox as sandbox;
 pub mod worker;

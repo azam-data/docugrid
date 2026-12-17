@@ -36,7 +36,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
 /// A PDF layer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Layer {
     /// Paragraphs, headings, lists, equations, contents lists, footnotes.
     Text,
@@ -101,7 +103,7 @@ impl Layer {
 }
 
 /// How layers are written.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LayerOptions {
     /// Write layers at all.
     pub enabled: bool,

@@ -77,6 +77,9 @@ fn config() -> SessionConfig {
         worker_exe: dgd_dataworker::client::default_worker_path()
             .ok()
             .filter(|p| p.exists()),
+        render_worker_exe: docugrid_renderworker::client::default_worker_path()
+            .ok()
+            .filter(|p| p.exists()),
         preview_timeout: Duration::from_secs(120),
         export_timeout: Duration::from_secs(300),
         // Lighter key stretching than the app keeps the tests quick; the

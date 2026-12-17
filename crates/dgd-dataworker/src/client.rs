@@ -273,6 +273,13 @@ impl Worker {
         self.process.fallback_reason()
     }
 
+    /// Sandbox settings this Windows version refused and that were left
+    /// out (older Windows 10 builds).
+    #[must_use]
+    pub fn relaxed(&self) -> &[&'static str] {
+        self.process.relaxed()
+    }
+
     /// Refreshes the private copy of every approved file that changed since
     /// it was copied; a file that is gone loses its copy too, so reads fail
     /// as they would on the file itself.

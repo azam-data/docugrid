@@ -1,20 +1,23 @@
-//! The Windows sandbox for the data worker.
+//! The Windows sandbox for DocuGrid's helper processes: the data worker
+//! (DuckDB) and, from Phase 6, the render worker (Typst).
 //!
 //! [`spawn`] does, in order:
 //!
-//! 1. **AppContainer** (part 4b-6c). The worker gets its own AppContainer,
-//!    `DocuGrid.DataWorker`, with **no capabilities**: no network (not the
+//! 1. **AppContainer** (part 4b-6c). Each kind of worker gets its own
+//!    AppContainer (its [`Profile`], for example `DocuGrid.DataWorker`),
+//!    with **no capabilities**: no network (not the
 //!    internet, not the local network, not even this PC), and no access to
 //!    the user's files, registry or other apps. Windows gives it only what
 //!    is granted to it: full access to its own spill folder (for its SID
-//!    only), and read and run access to the worker program, `duckdb.dll`
-//!    and their folder (for "ALL APPLICATION PACKAGES", which an install
+//!    only), and read and run access to the worker program, the program
+//!    files its profile names (`duckdb.dll` for the data worker) and their
+//!    folder (for "ALL APPLICATION PACKAGES", which an install
 //!    under Program Files already has; DocuGrid adds it elsewhere where it
 //!    may). The container start also needs `USERPROFILE` and
 //!    `LOCALAPPDATA` in its environment. An AppContainer token is Low
 //!    integrity and keeps almost no privileges. Approved linked files reach
-//!    the worker as private copies in its spill folder (see
-//!    [`crate::client`]).
+//!    the data worker as private copies in its spill folder (see the data
+//!    worker's client).
 //!
 //!    **Fallback.** If Windows refuses any AppContainer step, the worker
 //!    starts in the Phase 2 sandbox instead: `CreateRestrictedToken(
@@ -36,7 +39,17 @@
 //!    `DIE_ON_UNHANDLED_EXCEPTION`, a hard CPU-rate cap, and every UI
 //!    restriction (no clipboard, desktop, global atoms or USER handles of
 //!    other processes).
-//! 5. The process starts **suspended** with a minimal environment
+//! 5. **Older Windows 10** (Phase 6). Some settings are newer than the
+//!    oldest supported Windows 10 builds, which refuse them with
+//!    `ERROR_INVALID_PARAMETER`: the IME UI restriction and the newer
+//!    process mitigations (no non-system fonts, image-load rules, System32
+//!    first). Where Windows refuses one, the worker starts without it and
+//!    [`Process::relaxed`] names what was left out. The memory cap, the
+//!    one-process rule, kill-on-close and the AppContainer or Low-integrity
+//!    token are never dropped: if Windows refuses those, the start fails.
+//!    [`Limits::pretend_old_windows`] makes a new Windows act like an old
+//!    one, so CI runs this path.
+//! 6. The process starts **suspended** with a minimal environment
 //!    (`SystemRoot`, `TEMP`/`TMP` = its Low-labelled spill folder), is put in
 //!    the job, and only then resumed, so no worker code runs outside the job.
 //!
@@ -52,8 +65,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_INVALID_PARAMETER, HANDLE, HANDLE_FLAG_INHERIT, LocalFree,
-    SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, HANDLE, HANDLE_FLAG_INHERIT,
+    LocalFree, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
     ACCESS_MODE, ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
@@ -102,7 +115,7 @@ use windows_sys::Win32::System::Threading::{
     WaitForSingleObject,
 };
 
-use super::{Isolation, Limits, Spawned};
+use super::{Isolation, Limits, Profile, RELAXED_CPU, RELAXED_IME, RELAXED_MITIGATIONS, Spawned};
 
 // PROCESS_CREATION_MITIGATION_POLICY_*_ALWAYS_ON (winbase.h); not exported
 // by windows-sys.
@@ -130,9 +143,6 @@ pub const MITIGATION_POLICY: u64 = MIT_HEAP_TERMINATE
 /// Low mandatory level SID.
 const LOW_INTEGRITY_SID: &str = "S-1-16-4096";
 
-/// The worker's AppContainer name.
-pub const APP_CONTAINER_NAME: &str = "DocuGrid.DataWorker";
-
 /// `HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)`.
 const HR_ALREADY_EXISTS: i32 = 0x8007_00B7_u32 as i32;
 
@@ -140,9 +150,62 @@ fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
 }
 
+/// A failed Windows call: which call, and the Windows error code.
+#[derive(Debug)]
+struct OsCallError {
+    what: String,
+    code: Option<i32>,
+    source: std::io::Error,
+}
+
+impl std::fmt::Display for OsCallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.what, self.source)
+    }
+}
+
+impl std::error::Error for OsCallError {}
+
 fn last_error(what: &str) -> std::io::Error {
     let e = std::io::Error::last_os_error();
-    std::io::Error::new(e.kind(), format!("{what}: {e}"))
+    std::io::Error::new(
+        e.kind(),
+        OsCallError {
+            what: what.to_owned(),
+            code: e.raw_os_error(),
+            source: e,
+        },
+    )
+}
+
+/// The Windows error code behind `e`, if there is one.
+fn os_code(e: &std::io::Error) -> Option<i32> {
+    e.raw_os_error().or_else(|| {
+        e.get_ref()?
+            .downcast_ref::<OsCallError>()
+            .and_then(|c| c.code)
+    })
+}
+
+/// Whether Windows refused a setting it does not know (older builds).
+fn refused_as_unknown(e: &std::io::Error) -> bool {
+    matches!(
+        os_code(e),
+        Some(c) if c == ERROR_INVALID_PARAMETER as i32 || c == ERROR_NOT_SUPPORTED as i32
+    )
+}
+
+/// An `ERROR_INVALID_PARAMETER` as an old Windows 10 build returns it.
+fn pretended_refusal(what: &str) -> std::io::Error {
+    let source = std::io::Error::from_raw_os_error(ERROR_INVALID_PARAMETER as i32);
+    std::io::Error::new(
+        source.kind(),
+        OsCallError {
+            what: format!("{what} (old Windows simulated)"),
+            code: Some(ERROR_INVALID_PARAMETER as i32),
+            source,
+        },
+    )
 }
 
 /// Closes a handle on drop.
@@ -173,6 +236,7 @@ pub struct Process {
     pid: u32,
     isolation: Isolation,
     fallback: Option<String>,
+    relaxed: Vec<&'static str>,
 }
 
 impl Process {
@@ -198,6 +262,13 @@ impl Process {
     #[must_use]
     pub fn fallback_reason(&self) -> Option<&str> {
         self.fallback.as_deref()
+    }
+
+    /// Settings this Windows refused and the worker runs without (older
+    /// Windows 10 builds); empty when every setting is in force.
+    #[must_use]
+    pub fn relaxed(&self) -> &[&'static str] {
+        &self.relaxed
     }
 
     /// Waits up to `timeout`; `Some(exit code)` once it has exited.
@@ -258,7 +329,7 @@ impl Process {
     }
 }
 
-fn create_job(limits: &Limits) -> std::io::Result<Owned> {
+fn create_job(limits: &Limits) -> std::io::Result<(Owned, Vec<&'static str>)> {
     // SAFETY: anonymous job, default security.
     let job = Owned(unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) });
     if job.0.is_null() {
@@ -292,20 +363,32 @@ fn create_job(limits: &Limits) -> std::io::Result<Owned> {
     };
     // CpuRate is in 1/100 of a percent.
     cpu.Anonymous.CpuRate = limits.cpu_percent.clamp(1, 100) * 100;
-    // SAFETY: as above.
-    if unsafe {
-        SetInformationJobObject(
-            job.0,
-            JobObjectCpuRateControlInformation,
-            (&raw const cpu).cast(),
-            size_of::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>() as u32,
-        )
-    } == 0
-    {
-        return Err(last_error("SetInformationJobObject(cpu)"));
+    let mut relaxed = Vec::new();
+    // A cap of 100 % is no cap: nothing to set.
+    if limits.cpu_percent < 100 && limits.pretend_old_windows {
+        relaxed.push(RELAXED_CPU);
+    } else if limits.cpu_percent < 100 {
+        // SAFETY: as above.
+        if unsafe {
+            SetInformationJobObject(
+                job.0,
+                JobObjectCpuRateControlInformation,
+                (&raw const cpu).cast(),
+                size_of::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>() as u32,
+            )
+        } == 0
+        {
+            let e = last_error("SetInformationJobObject(cpu)");
+            if !refused_as_unknown(&e) {
+                return Err(e);
+            }
+            relaxed.push(RELAXED_CPU);
+        }
     }
-    set_ui_restrictions(&job)?;
-    Ok(job)
+    if !set_ui_restrictions(&job, limits.pretend_old_windows)? {
+        relaxed.push(RELAXED_IME);
+    }
+    Ok((job, relaxed))
 }
 
 /// UI restrictions the worker gets on every supported Windows version
@@ -315,8 +398,14 @@ fn create_job(limits: &Limits) -> std::io::Result<Owned> {
 /// `ERROR_INVALID_PARAMETER`, so it is only added where it is accepted.
 const UI_LIMITS_BASE: u32 = JOB_OBJECT_UILIMIT_ALL & !JOB_OBJECT_UILIMIT_IME;
 
-fn set_ui_restrictions(job: &Owned) -> std::io::Result<()> {
+///
+/// `Ok(true)`: every restriction is set; `Ok(false)`: the IME one was
+/// refused and left out.
+fn set_ui_restrictions(job: &Owned, pretend_old: bool) -> std::io::Result<bool> {
     for class in [JOB_OBJECT_UILIMIT_ALL, UI_LIMITS_BASE] {
+        if pretend_old && class == JOB_OBJECT_UILIMIT_ALL {
+            continue;
+        }
         let ui = JOBOBJECT_BASIC_UI_RESTRICTIONS {
             UIRestrictionsClass: class,
         };
@@ -330,7 +419,7 @@ fn set_ui_restrictions(job: &Owned) -> std::io::Result<()> {
             )
         } != 0;
         if ok {
-            return Ok(());
+            return Ok(class == JOB_OBJECT_UILIMIT_ALL);
         }
         let err = std::io::Error::last_os_error();
         if class == UI_LIMITS_BASE || err.raw_os_error() != Some(ERROR_INVALID_PARAMETER as i32) {
@@ -340,7 +429,7 @@ fn set_ui_restrictions(job: &Owned) -> std::io::Result<()> {
             ));
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn low_integrity_token() -> std::io::Result<Owned> {
@@ -538,7 +627,7 @@ impl Drop for ContainerSid {
 /// parallel). So calls in this process take turns, and a failed call is
 /// tried again a few times, after a short wait, before the worker falls
 /// back to Low integrity: another process may be creating the profile.
-fn container_sid() -> std::io::Result<ContainerSid> {
+fn container_sid(profile: &Profile) -> std::io::Result<ContainerSid> {
     static PROFILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = PROFILE
         .lock()
@@ -548,7 +637,7 @@ fn container_sid() -> std::io::Result<ContainerSid> {
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_millis(50 * u64::from(attempt)));
         }
-        match create_or_find_profile() {
+        match create_or_find_profile(profile) {
             Ok(sid) => return Ok(sid),
             Err(e) => last = Some(e),
         }
@@ -559,12 +648,10 @@ fn container_sid() -> std::io::Result<ContainerSid> {
 /// Tries to set the profile up this many times before giving up.
 const PROFILE_ATTEMPTS: u32 = 5;
 
-fn create_or_find_profile() -> std::io::Result<ContainerSid> {
-    let name = wide(OsStr::new(APP_CONTAINER_NAME));
-    let display = wide(OsStr::new("DocuGrid data worker"));
-    let description = wide(OsStr::new(
-        "Runs DocuGrid's data engine with no network and no access to your files",
-    ));
+fn create_or_find_profile(profile: &Profile) -> std::io::Result<ContainerSid> {
+    let name = wide(OsStr::new(profile.name));
+    let display = wide(OsStr::new(profile.display));
+    let description = wide(OsStr::new(profile.description));
     let mut sid: PSID = std::ptr::null_mut();
     // SAFETY: NUL-terminated strings; no capabilities; out-pointer.
     let hr = unsafe {
@@ -753,13 +840,18 @@ const ALL_APP_PACKAGES_SID: &str = "S-1-15-2-1";
 /// Gives the AppContainer what it needs.
 ///
 /// - Its spill folder: full access for this AppContainer only (required).
-/// - The worker, `duckdb.dll` and their folder: read and run access for
+/// - The worker, its profile's program files (`duckdb.dll`) and their folder: read and run access for
 ///   "ALL APPLICATION PACKAGES", the entry Program Files already has (best
 ///   effort: under Program Files only an administrator may add entries,
 ///   and none is needed there). These are program files, not your data.
 ///   An entry naming this AppContainer's own SID would also lock out the
 ///   Low-integrity fallback, which Windows then refuses those files.
-fn grant_container(sid: &ContainerSid, exe: &Path, workdir: &Path) -> std::io::Result<()> {
+fn grant_container(
+    sid: &ContainerSid,
+    profile: &Profile,
+    exe: &Path,
+    workdir: &Path,
+) -> std::io::Result<()> {
     grant(
         workdir,
         sid.0,
@@ -776,12 +868,9 @@ fn grant_container(sid: &ContainerSid, exe: &Path, workdir: &Path) -> std::io::R
     let read_run = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
     if let Some(dir) = exe.parent() {
         let _ = grant(dir, all, read_run, NO_INHERITANCE);
-        let _ = grant(
-            &dir.join(crate::duck::LIBRARY_FILE_NAME),
-            all,
-            read_run,
-            NO_INHERITANCE,
-        );
+        for file in profile.program_files {
+            let _ = grant(&dir.join(file), all, read_run, NO_INHERITANCE);
+        }
     }
     let _ = grant(exe, all, read_run, NO_INHERITANCE);
     // SAFETY: allocated by ConvertStringSidToSidW.
@@ -806,9 +895,9 @@ pub fn spawn(
     workdir: &Path,
 ) -> std::io::Result<Spawned> {
     let reason = if limits.app_container {
-        let attempt = container_sid().and_then(|sid| {
-            grant_container(&sid, exe, workdir)?;
-            start(exe, args, limits, workdir, &Identity::Container(&sid))
+        let attempt = container_sid(&limits.profile).and_then(|sid| {
+            grant_container(&sid, &limits.profile, exe, workdir)?;
+            start_relaxed(exe, args, limits, workdir, &Identity::Container(&sid))
         });
         match attempt {
             Ok(mut s) => {
@@ -818,7 +907,7 @@ pub fn spawn(
             Err(e) => {
                 // The container's own entry on the spill folder would lock
                 // the Low-integrity fallback out of it.
-                if let Ok(sid) = container_sid() {
+                if let Ok(sid) = container_sid(&limits.profile) {
                     let _ = revoke(workdir, sid.0);
                 }
                 format!("Windows refused the AppContainer ({e})")
@@ -828,10 +917,41 @@ pub fn spawn(
         "the AppContainer was switched off".to_owned()
     };
     let token = low_integrity_token()?;
-    let mut s = start(exe, args, limits, workdir, &Identity::Token(&token))?;
+    let mut s = start_relaxed(exe, args, limits, workdir, &Identity::Token(&token))?;
     s.process.isolation = Isolation::LowIntegrity;
     s.process.fallback = Some(reason);
     Ok(s)
+}
+
+/// Mitigations every supported Windows (8 and later) knows.
+const BASE_MITIGATION_POLICY: u64 = MIT_HEAP_TERMINATE
+    | MIT_BOTTOM_UP_ASLR
+    | MIT_HIGH_ENTROPY_ASLR
+    | MIT_STRICT_HANDLE_CHECKS
+    | MIT_EXTENSION_POINT_DISABLE;
+
+/// [`start`] with every mitigation; if Windows refuses the newer ones as
+/// unknown (older Windows 10), again with the base set only.
+fn start_relaxed(
+    exe: &Path,
+    args: &[&OsStr],
+    limits: &Limits,
+    workdir: &Path,
+    identity: &Identity<'_>,
+) -> std::io::Result<Spawned> {
+    let first = if limits.pretend_old_windows {
+        Err(pretended_refusal("UpdateProcThreadAttribute(mitigations)"))
+    } else {
+        start(exe, args, limits, workdir, identity, MITIGATION_POLICY)
+    };
+    match first {
+        Err(e) if refused_as_unknown(&e) => {
+            let mut s = start(exe, args, limits, workdir, identity, BASE_MITIGATION_POLICY)?;
+            s.process.relaxed.push(RELAXED_MITIGATIONS);
+            Ok(s)
+        }
+        other => other,
+    }
 }
 
 fn start(
@@ -840,6 +960,7 @@ fn start(
     limits: &Limits,
     workdir: &Path,
     identity: &Identity<'_>,
+    policy: u64,
 ) -> std::io::Result<Spawned> {
     let (child_in, stdin) = std::io::pipe()?;
     let (stdout, child_out) = std::io::pipe()?;
@@ -856,7 +977,7 @@ fn start(
         }
     }
 
-    let job = create_job(limits)?;
+    let (job, relaxed) = create_job(limits)?;
 
     // Attribute list: handle list + mitigation policy (+ AppContainer).
     let count = match identity {
@@ -880,7 +1001,6 @@ fn start(
         }
     }
     let _guard = ListGuard(list);
-    let policy: u64 = MITIGATION_POLICY;
     let caps = SECURITY_CAPABILITIES {
         AppContainerSid: match identity {
             Identity::Container(sid) => sid.0,
@@ -1012,6 +1132,7 @@ fn start(
             pid: pi.dwProcessId,
             isolation: Isolation::LowIntegrity,
             fallback: None,
+            relaxed,
         },
     })
 }

@@ -1346,5 +1346,14 @@ pub struct SecurityView {
     /// `low_integrity` (Windows fallback) or `none` (development build);
     /// `None` until the worker starts.
     pub data_worker_isolation: Option<String>,
+    /// Sandbox settings this Windows version refused for the data worker
+    /// and that were left out (older Windows 10, part 6-1).
+    pub data_worker_relaxed: Vec<String>,
+    /// Which sandbox the render worker runs in (part 6-1): as for the data
+    /// worker, or `in_app` when layout runs inside the app, or
+    /// `not_started` when the worker could not start.
+    pub render_worker_isolation: String,
+    /// Sandbox settings left out for the render worker.
+    pub render_worker_relaxed: Vec<String>,
     pub trust_pending: usize,
 }

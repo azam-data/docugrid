@@ -16,6 +16,7 @@ mod compact;
 pub mod compile;
 pub mod data;
 pub mod fonts;
+pub mod job;
 pub mod layers;
 pub mod marks;
 pub mod math;
@@ -27,7 +28,6 @@ pub mod world;
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::sync::mpsc;
 use std::time::Duration;
 
 use typst::foundations::Datetime;
@@ -37,6 +37,7 @@ use typst_pdf::{PdfOptions, PdfStandard, PdfStandards, Timestamp};
 pub use compile::{CompileError, Compiled, Input, compile};
 pub use data::{CellAlign, CellStyle, ColumnAlign, DocumentData, NoData, TableColumn, TableData};
 pub use docugrid_media::ExportPreset;
+pub use job::{Job, JobOutput, LocalRunner, Prepared, Runner, run_job};
 pub use layers::{Layer, LayerOptions, LayerSummary, read_layers};
 pub use outline::{outline_text, rasterize_svg};
 pub use readback::{TaggedBlock, extract_tagged_text};
@@ -47,7 +48,7 @@ pub use world::{Cancel, SandboxWorld};
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// PDF conformance level for an export.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Conformance {
     /// Tagged PDF without a formal standard.
     Tagged,
@@ -61,7 +62,7 @@ pub enum Conformance {
 
 /// A fixed creation timestamp (UTC). PDF/A requires one; passing it in keeps
 /// exports byte-for-byte reproducible.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PdfDate {
     /// Year, e.g. 2026.
     pub year: i32,
@@ -78,7 +79,7 @@ pub struct PdfDate {
 }
 
 /// Options for [`render_pdf`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RenderOptions {
     /// Standards to enforce.
     pub conformance: Conformance,
@@ -147,19 +148,39 @@ pub fn render_document(
     input: Input<'_>,
     options: &DocumentOptions,
 ) -> Result<RenderedDocument, TypesetError> {
-    let pdf_options = options.pdf.clone();
-    let layer_options = options.layers.clone();
-    let (result, mut warnings) =
-        run_sandboxed(input, options.timeout, None, move |world, figures| {
-            compile_and_export(world, &pdf_options, &figures, &layer_options)
-        })?;
-    let (pdf, pages, report) = result;
-    warnings.extend(report.warnings);
+    render_document_with(&LocalRunner, input, options)
+}
+
+/// As [`render_document`], with the layout run by `runner` (the render
+/// worker in the app).
+///
+/// # Errors
+/// As [`render_document`].
+pub fn render_document_with(
+    runner: &dyn Runner,
+    input: Input<'_>,
+    options: &DocumentOptions,
+) -> Result<RenderedDocument, TypesetError> {
+    let job = Job::Pdf {
+        pdf: options.pdf.clone(),
+        layers: options.layers.clone(),
+    };
+    let (out, mut warnings) = run_with(runner, input, None, false, &job, options.timeout)?;
+    let JobOutput::Pdf {
+        pdf,
+        pages,
+        warnings: more,
+        layers,
+    } = out
+    else {
+        return Err(unexpected());
+    };
+    warnings.extend(more);
     Ok(RenderedDocument {
         pdf,
         pages,
         warnings,
-        layers: report.layers,
+        layers,
     })
 }
 
@@ -202,20 +223,36 @@ pub fn render_preview_layers(
     max_pages: usize,
     hidden: &BTreeSet<Layer>,
 ) -> Result<RenderedPreview, TypesetError> {
-    let (result, warnings) = run_sandboxed(input, timeout, Some(hidden), move |world, _| {
-        let document: PagedDocument = typst::compile(world).output.map_err(|errs| {
-            TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
-        })?;
-        let options = typst_svg::SvgOptions::default();
-        let pages = document
-            .pages()
-            .iter()
-            .take(max_pages)
-            .map(|p| typst_svg::svg(p, &options))
-            .collect::<Vec<_>>();
-        Ok((pages, document.pages().len()))
-    })?;
-    let (pages, page_count) = result;
+    render_preview_layers_with(&LocalRunner, input, timeout, max_pages, hidden)
+}
+
+/// As [`render_preview_layers`], with the layout run by `runner`.
+///
+/// # Errors
+/// As [`render_document`].
+pub fn render_preview_layers_with(
+    runner: &dyn Runner,
+    input: Input<'_>,
+    timeout: Duration,
+    max_pages: usize,
+    hidden: &BTreeSet<Layer>,
+) -> Result<RenderedPreview, TypesetError> {
+    preview_with(runner, input, timeout, max_pages, Some(hidden), false)
+}
+
+fn preview_with(
+    runner: &dyn Runner,
+    input: Input<'_>,
+    timeout: Duration,
+    max_pages: usize,
+    hidden: Option<&BTreeSet<Layer>>,
+    marks: bool,
+) -> Result<RenderedPreview, TypesetError> {
+    let job = Job::Preview { max_pages };
+    let (out, warnings) = run_with(runner, input, hidden, marks, &job, timeout)?;
+    let JobOutput::Preview { pages, page_count } = out else {
+        return Err(unexpected());
+    };
     Ok(RenderedPreview {
         pages,
         page_count,
@@ -268,22 +305,23 @@ pub struct BlockPages {
 /// # Errors
 /// As [`render_document`].
 pub fn page_map(input: Input<'_>, timeout: Duration) -> Result<PageMap, TypesetError> {
-    let (map, _) = run_sandboxed_with(input, timeout, None, true, move |world, _| {
-        let compiled = typst::compile::<PagedDocument>(world);
-        let layout_warnings = compiled
-            .warnings
-            .iter()
-            .map(|w| w.message.to_string())
-            .collect();
-        let document = compiled.output.map_err(|errs| {
-            TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
-        })?;
-        Ok(PageMap {
-            layout_warnings,
-            ..read_page_map(&document)
-        })
-    })?;
-    Ok(map)
+    page_map_with(&LocalRunner, input, timeout)
+}
+
+/// As [`page_map`], with the layout run by `runner`.
+///
+/// # Errors
+/// As [`render_document`].
+pub fn page_map_with(
+    runner: &dyn Runner,
+    input: Input<'_>,
+    timeout: Duration,
+) -> Result<PageMap, TypesetError> {
+    let (out, _) = run_with(runner, input, None, true, &Job::PageMap, timeout)?;
+    match out {
+        JobOutput::PageMap(map) => Ok(map),
+        _ => Err(unexpected()),
+    }
 }
 
 /// The font faces the laid-out document draws text with, each once. Page
@@ -297,24 +335,39 @@ pub fn used_fonts(
     input: Input<'_>,
     timeout: Duration,
 ) -> Result<Vec<typst::text::Font>, TypesetError> {
-    let (fonts, _) = run_sandboxed(input, timeout, None, move |world, _| {
-        let document: PagedDocument = typst::compile(world).output.map_err(|errs| {
-            TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
-        })?;
-        let mut seen = std::collections::HashSet::new();
-        let mut out = Vec::new();
-        for page in document.pages() {
-            fonts_in(&page.frame, &mut seen, &mut out);
-        }
-        Ok(out)
-    })?;
-    Ok(fonts)
+    used_fonts_with(&LocalRunner, input, timeout)
+}
+
+/// As [`used_fonts`], with the layout run by `runner`.
+///
+/// # Errors
+/// As [`render_document`].
+pub fn used_fonts_with(
+    runner: &dyn Runner,
+    input: Input<'_>,
+    timeout: Duration,
+) -> Result<Vec<typst::text::Font>, TypesetError> {
+    let extra = input.fonts.fonts.clone();
+    let (out, _) = run_with(runner, input, None, false, &Job::UsedFonts, timeout)?;
+    let JobOutput::UsedFonts(positions) = out else {
+        return Err(unexpected());
+    };
+    let mut all = fonts::bundled_fonts();
+    all.extend(extra);
+    Ok(positions
+        .into_iter()
+        .filter_map(|i| all.get(i).cloned())
+        .collect())
+}
+
+fn unexpected() -> TypesetError {
+    TypesetError::Compile(vec!["the layout returned an unexpected answer".into()])
 }
 
 /// Collects the fonts of a frame and its groups. Faces are told apart by
 /// where their data lives and their index, which is cheap and exact: each
 /// face the world hands out is one shared copy.
-fn fonts_in(
+pub(crate) fn fonts_in(
     frame: &typst::layout::Frame,
     seen: &mut std::collections::HashSet<(usize, u32)>,
     out: &mut Vec<typst::text::Font>,
@@ -341,28 +394,10 @@ pub fn render_preview_marked(
     timeout: Duration,
     max_pages: usize,
 ) -> Result<RenderedPreview, TypesetError> {
-    let (result, warnings) = run_sandboxed_with(input, timeout, None, true, move |world, _| {
-        let document: PagedDocument = typst::compile(world).output.map_err(|errs| {
-            TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
-        })?;
-        let options = typst_svg::SvgOptions::default();
-        let pages = document
-            .pages()
-            .iter()
-            .take(max_pages)
-            .map(|p| typst_svg::svg(p, &options))
-            .collect::<Vec<_>>();
-        Ok((pages, document.pages().len()))
-    })?;
-    let (pages, page_count) = result;
-    Ok(RenderedPreview {
-        pages,
-        page_count,
-        warnings,
-    })
+    preview_with(&LocalRunner, input, timeout, max_pages, None, true)
 }
 
-fn read_page_map(document: &PagedDocument) -> PageMap {
+pub(crate) fn read_page_map(document: &PagedDocument) -> PageMap {
     use typst::foundations::{Label, Selector, Value};
     use typst::introspection::{Introspector as _, MetadataElem};
     use typst::utils::PicoStr;
@@ -403,40 +438,17 @@ fn read_page_map(document: &PagedDocument) -> PageMap {
     }
 }
 
-/// Compiles `input`, then runs `job` on the sandboxed world on a worker
-/// thread under `timeout`.
+/// Compiles `input` (here, in this process) into a [`Prepared`] document:
+/// the markup with the preview's hide rules (`hidden`) or the page-map
+/// marks (`marks`), its files and fonts.
 ///
-/// If the job passes the limit, the world is cancelled (every further file,
-/// source and font request fails, which ends the compile early) and
-/// [`TypesetError::Timeout`] is returned at once. A thread cannot be killed
-/// from outside in Rust, so an abandoned compile may use CPU until its next
-/// world request; Phase 6 moves rendering into a killable sandboxed process
-/// like the data worker.
-fn run_sandboxed<T, F>(
+/// # Errors
+/// [`TypesetError::Document`] when the document does not compile.
+pub fn prepare(
     input: Input<'_>,
-    timeout: Duration,
-    hidden: Option<&BTreeSet<Layer>>,
-    job: F,
-) -> Result<(T, Vec<String>), TypesetError>
-where
-    T: Send + 'static,
-    F: FnOnce(&SandboxWorld, Vec<Layer>) -> Result<T, TypesetError> + Send + 'static,
-{
-    run_sandboxed_with(input, timeout, hidden, false, job)
-}
-
-/// As [`run_sandboxed`]; `marks` compiles with the page-map marks.
-fn run_sandboxed_with<T, F>(
-    input: Input<'_>,
-    timeout: Duration,
     hidden: Option<&BTreeSet<Layer>>,
     marks: bool,
-    job: F,
-) -> Result<(T, Vec<String>), TypesetError>
-where
-    T: Send + 'static,
-    F: FnOnce(&SandboxWorld, Vec<Layer>) -> Result<T, TypesetError> + Send + 'static,
-{
+) -> Result<(Prepared, Vec<String>), TypesetError> {
     let extra_fonts = input.fonts.fonts.clone();
     let Compiled {
         mut markup,
@@ -452,28 +464,28 @@ where
         let rules = preview_hide_rules(hidden, &figures);
         markup = markup.replacen(compile::PREVIEW_LAYERS_MARKER, &rules, 1);
     }
-    let figures: Vec<Layer> = figures.into_iter().map(|(l, _)| l).collect();
-    let cancel = Cancel::default();
-    let worker_cancel = cancel.clone();
-    let (tx, rx) = mpsc::channel();
-    std::thread::Builder::new()
-        .name("docugrid-typeset".into())
-        .stack_size(64 * 1024 * 1024)
-        .spawn(move || {
-            let world = SandboxWorld::for_document(markup, files, extra_fonts, worker_cancel);
-            let _ = tx.send(job(&world, figures));
-        })
-        .map_err(|e| TypesetError::Compile(vec![e.to_string()]))?;
-    match rx.recv_timeout(timeout) {
-        Ok(result) => Ok((result?, warnings)),
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            cancel.cancel();
-            Err(TypesetError::Timeout(timeout))
-        }
-        Err(mpsc::RecvTimeoutError::Disconnected) => Err(TypesetError::Compile(vec![
-            "typesetting stopped unexpectedly".into(),
-        ])),
-    }
+    Ok((
+        Prepared {
+            markup,
+            files,
+            fonts: extra_fonts,
+            figures: figures.into_iter().map(|(l, _)| l).collect(),
+        },
+        warnings,
+    ))
+}
+
+/// Compiles `input`, then has `runner` run `job` on it under `timeout`.
+fn run_with(
+    runner: &dyn Runner,
+    input: Input<'_>,
+    hidden: Option<&BTreeSet<Layer>>,
+    marks: bool,
+    job: &Job,
+    timeout: Duration,
+) -> Result<(JobOutput, Vec<String>), TypesetError> {
+    let (prepared, warnings) = prepare(input, hidden, marks)?;
+    Ok((runner.run(prepared, job, timeout)?, warnings))
 }
 
 /// Show rules for the preview that hide the given layers. Only fixed
@@ -501,7 +513,7 @@ fn preview_hide_rules(hidden: &BTreeSet<Layer>, figures: &[(Layer, String)]) -> 
     rules
 }
 
-fn compile_and_export(
+pub(crate) fn compile_and_export(
     world: &SandboxWorld,
     options: &RenderOptions,
     figures: &[Layer],

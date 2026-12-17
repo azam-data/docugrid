@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 docugrid-core = { path = "../../../crates/docugrid-core" }
 dgd-dataworker = { path = "../../../crates/dgd-dataworker" }
+docugrid-renderworker = { path = "../../../crates/docugrid-renderworker" }
 dgd-vault = { path = "../../../crates/dgd-vault" }
 serde_json.workspace = true
 
