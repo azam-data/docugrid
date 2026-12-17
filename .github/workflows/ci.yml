@@ -88,7 +88,7 @@ jobs:
         run: ./scripts/fetch-dictionaries.ps1
 
       - name: Build release app and data worker
-        run: cargo build -p docugrid-desktop -p dgd-dataworker --release --locked
+        run: cargo build -p docugrid-desktop -p dgd-dataworker -p signback-cli --release --locked
 
       - name: Build gate tools
         run: >-
@@ -96,6 +96,7 @@ jobs:
           --example render_fixture --example phase3_gate -p docugrid-typeset
           --example dgd -p dgd-vault
           --example datacheck -p dgd-dataworker --features dgd-dataworker/fixtures
+          --example signback_sample -p signback-core
 
       - name: Render the multilingual spike PDF
         run: target/release/examples/render_fixture.exe docugrid-phase0-multilingual.pdf
@@ -123,10 +124,25 @@ jobs:
       - name: Phase 3 gate (200-page multilingual report, PDF/A-2a + PDF/UA-1, under 5 MB)
         run: target/release/examples/phase3_gate.exe docugrid-phase3-report.pdf
 
+      - name: Phase 5 sign-back gate (sample scans; the tampered one must be stopped)
+        shell: pwsh
+        run: |
+          & target/release/examples/signback_sample.exe signback-sample
+          if ($LASTEXITCODE -ne 0) { throw "sample failed" }
+          Set-Location signback-sample
+          & ../target/release/signback.exe merge signback-sample.pdf signback-scan-p1-signed.png signback-scan-p2-upside-down.png -o signback-signed.pdf
+          if ($LASTEXITCODE -ne 0) { throw "merge failed: $LASTEXITCODE" }
+          & ../target/release/signback.exe verify signback-signed.pdf
+          if ($LASTEXITCODE -ne 0) { throw "verify failed: $LASTEXITCODE" }
+          & ../target/release/signback.exe check signback-sample.pdf signback-scan-p1-tampered.png
+          if ($LASTEXITCODE -ne 2) { throw "tampered scan not caught: $LASTEXITCODE" }
+          Remove-Item signback-signed.pdf
+          exit 0
+
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-pv3-windows-unsigned
+          name: docugrid-phase5-2a-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
@@ -134,6 +150,8 @@ jobs:
             target/release/examples/dgd.exe
             target/release/examples/datacheck.exe
             target/release/examples/phase3_gate.exe
+            target/release/signback.exe
+            signback-sample/
             docugrid-phase0-multilingual.pdf
             docugrid-phase3-report.pdf
             dictionaries/
@@ -163,12 +181,23 @@ jobs:
         run: >-
           cargo test --locked -p docugrid-typeset -p docugrid-charts
           -p docugrid-svg -p docugrid-media -p docugrid-spell -p dgd-vault -p docugrid-docx
+          -p signback-core -p signback-cli
 
       - name: Phase 3 gate (200-page report under 5 MB)
         run: cargo run --release --locked -p docugrid-typeset --example phase3_gate -- docugrid-phase3-report.pdf
 
       - name: veraPDF validation of the gate report (PDF/A-2a and PDF/UA-1, with its PDF layers)
         run: ./scripts/verapdf-check.sh docugrid-phase3-report.pdf
+
+      - name: Sign-back sample, merged and verified
+        run: |
+          cargo run --release --locked -p signback-core --example signback_sample -- sb
+          cargo run --release --locked -p signback-cli -- merge sb/signback-sample.pdf \
+            sb/signback-scan-p1-signed.png sb/signback-scan-p2-upside-down.png -o sb/signed.pdf
+          cargo run --release --locked -p signback-cli -- verify sb/signed.pdf
+
+      - name: veraPDF validation of the signed sample (the overlay layer must keep PDF/A-2a and PDF/UA-1)
+        run: ./scripts/verapdf-check.sh sb/signback-sample.pdf sb/signed.pdf
 
   linux-data:
     name: Linux data engine and app core tests (DuckDB lockdown, pipeline, calc, IPC)

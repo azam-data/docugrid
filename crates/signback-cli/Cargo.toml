@@ -1,0 +1,20 @@
+[package]
+name = "signback-cli"
+description = "Command-line tool for DocuGrid Smart Sign-Back (check a scan, merge the ink into the PDF, verify a signed PDF)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "signback"
+path = "src/main.rs"
+
+[dependencies]
+signback-core = { path = "../signback-core" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -60,7 +60,8 @@ async function exportPdf() {
   await settled();
   const preset = $('select-pdf-preset').value;
   const layers = $('chk-layers').checked;
-  const r = await callInOrder('export_pdf', { preset, layers, hidden_layers: hiddenLayers() });
+  const signback_marks = $('chk-signback-marks').checked;
+  const r = await callInOrder('export_pdf', { preset, layers, hidden_layers: hiddenLayers(), signback_marks });
   btn.disabled = false;
   if (r.kind === 'exported') {
     status.textContent = `Saved ${r.file_name} (${r.pages} pages, PDF/A-2a and PDF/UA-1).`;
