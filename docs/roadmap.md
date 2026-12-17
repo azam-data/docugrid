@@ -60,7 +60,7 @@ Last updated: 2026-12-17.
        or one to one), and pivots and charts use it by themselves, without
        a join step each time. Today two tables are joined in Applied Steps
        (Combine > Merge) or in the SQL editor.
-2. **Page view** (new phase, 3 parts; PV-1 and PV-2 merged, PV-3 in review)
+2. **Page view** (new phase, 3 parts; all merged)
    - **PV-1 (merged):** the editor shows real page sheets at each section's page size
      and margins, with the running header and footer, in the same fonts as
      the PDF, and an optional dividing line between page columns. Typing
@@ -70,14 +70,21 @@ Last updated: 2026-12-17.
      headers and footers show the PDF's real page numbers and page count,
      and the last page of a run of columns is balanced, so a heading after
      long columns stays on the same page.
-   - **PV-3 (in review):** fonts installed on the PC. The app lists installed font
+   - **PV-3 (merged):** fonts installed on the PC. The app lists installed font
      families (names only reach the UI), checks the font's embedding
      permission before putting it in a PDF, stores the font name in the
      `.dgd` file (and the font itself only where its licence allows), and
      falls back to Noto with a warning on a PC that lacks it. Bangla text in
      a font without Bangla letters falls back to Noto Sans Bengali.
-3. **Phase 5, part 2** (about 2 parts): Sign-Back (S49 to S52), review
+3. **Phase 5, part 2** (2 parts): Sign-Back (S49 to S52), review
    studio, tamper tests.
+   - **5-2a (in review):** the sign-back engine and the `signback`
+     command-line tool: corner marks on export, finding the page in a scan
+     or photo, keeping only the ink, tamper checks both ways, merging the
+     ink onto a locked layer, and a SHA-256 record. See
+     [phase-5-2a.md](phase-5-2a.md).
+   - **5-2b:** the Review Studio in Publish (load and line up, look at the
+     ink and the warnings, approve and save).
 4. **Phase 6** (about 6 parts)
    - **6-1, 6-2:** hardening already planned: render time limit with
      force-stop, the older Windows 10 Job Object fallback, the rest of the

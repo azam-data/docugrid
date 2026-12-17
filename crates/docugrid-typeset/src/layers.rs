@@ -108,6 +108,10 @@ pub struct LayerOptions {
     /// Layers switched off when the PDF opens (still printed when switched
     /// on in the viewer; the content stays in the file).
     pub hidden: BTreeSet<Layer>,
+    /// Draw the 1 mm sign-back corner marks ([`crate::marks`]) on every
+    /// page. They are on no layer, so they are drawn even when `enabled`
+    /// is false.
+    pub signback_marks: bool,
 }
 
 impl Default for LayerOptions {
@@ -115,6 +119,7 @@ impl Default for LayerOptions {
         Self {
             enabled: true,
             hidden: BTreeSet::new(),
+            signback_marks: true,
         }
     }
 }

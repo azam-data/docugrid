@@ -85,14 +85,18 @@ not resolve.
   digit page-number style); Arabic-Indic page numbers carry over.
 - **Equations** were checked as well-formed Office Math in tests, but the
   look in Word itself is part of the Windows checklist below.
-- **Sign-back's `/SignedValidationOverlay` layer** is part 2: it is created
-  when a signed scan is merged back, not at export.
+- **Sign-back's "Signed Validation Overlay" layer** is part 2: it is
+  created when a signed scan is merged back, not at export (part 2a,
+  [phase-5-2a.md](phase-5-2a.md)).
 - **Carried over, unchanged:** the DuckDB sandbox network/file blocking and
   force-stopping a slow render are still Phase 6. The Bangla spellcheck
   dictionary's GPL-2.0 question is still open. Foxit can still add a space
   inside a few Bangla words when copying.
 
 ## What part 2 covers (S49–S52)
+
+Split in two: **2a** is the engine and the `signback` command-line tool
+([phase-5-2a.md](phase-5-2a.md)); **2b** is the Review Studio in the app.
 
 - `signback-core` and its command-line tool: find the fiducial marks on a
   scanned or photographed signed page, straighten it (homography), remove

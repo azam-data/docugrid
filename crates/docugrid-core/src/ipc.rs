@@ -99,6 +99,9 @@ pub enum Request {
         /// Layers that start switched off when the PDF is opened.
         #[serde(default)]
         hidden_layers: Vec<PdfLayer>,
+        /// Draw the 1 mm sign-back corner marks (default on).
+        #[serde(default = "default_true")]
+        signback_marks: bool,
     },
     /// Export an editable Word copy (asks where).
     ExportDocx,

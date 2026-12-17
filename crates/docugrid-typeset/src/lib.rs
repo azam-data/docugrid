@@ -17,6 +17,7 @@ pub mod compile;
 pub mod data;
 pub mod fonts;
 pub mod layers;
+pub mod marks;
 pub mod math;
 mod outline;
 pub mod pcfonts;
@@ -525,6 +526,7 @@ pub fn render_pdf(markup: &str, options: &RenderOptions) -> Result<Vec<u8>, Type
     let off = LayerOptions {
         enabled: false,
         hidden: BTreeSet::new(),
+        signback_marks: false,
     };
     Ok(export(&document, options, &[], &off)?.0)
 }
@@ -561,6 +563,11 @@ fn export(
     let out = compact::compact(&pdf, |doc| {
         report = layers::apply(doc, figures, layers)
             .map_err(|e| TypesetError::Export(vec![format!("could not add PDF layers: {e}")]))?;
+        if layers.signback_marks {
+            marks::add(doc).map_err(|e| {
+                TypesetError::Export(vec![format!("could not add sign-back marks: {e}")])
+            })?;
+        }
         Ok(())
     })?;
     Ok((out, report))

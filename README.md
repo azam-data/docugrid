@@ -14,4 +14,5 @@ Phase 2 (sandboxed DuckDB data engine, IronCalc calc tables) notes, decisions an
 Phase 3 (render engines: Typst compiler, charts, images, math, spellcheck) notes, licences and Windows checklist: [docs/phase-3.md](docs/phase-3.md).
 Phase 4 (desktop UI: four workspaces, formatting layers, Chart Creator, Applied Steps, Trust and encryption screens) notes and Windows checklist: [docs/phase-4.md](docs/phase-4.md).
 Phase 5, part 1 (switchable PDF layers, editable Word copy) notes and Windows checklist: [docs/phase-5.md](docs/phase-5.md).
+Phase 5, part 2a (sign-back engine and the `signback` command-line tool) notes, limits and Windows checklist: [docs/phase-5-2a.md](docs/phase-5-2a.md).
 What is left before v1.0, in order, including the must-haves before release: [docs/roadmap.md](docs/roadmap.md).

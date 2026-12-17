@@ -541,7 +541,8 @@ impl<H: Host> Session<H> {
                 preset,
                 layers,
                 hidden_layers,
-            } => self.export(preset, layers, &hidden_layers),
+                signback_marks,
+            } => self.export(preset, layers, &hidden_layers, signback_marks),
             Request::ExportDocx => self.export_docx(),
             Request::ResolvePills { references } => {
                 if references.len() > 10_000 {
@@ -1496,7 +1497,13 @@ impl<H: Host> Session<H> {
         }))
     }
 
-    fn export(&mut self, preset: Preset, layers: bool, hidden: &[PdfLayer]) -> Result<Step> {
+    fn export(
+        &mut self,
+        preset: Preset,
+        layers: bool,
+        hidden: &[PdfLayer],
+        signback_marks: bool,
+    ) -> Result<Step> {
         let input = self.snapshot(false);
         // Check before asking where to save.
         if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
@@ -1524,6 +1531,7 @@ impl<H: Host> Session<H> {
             layers: LayerOptions {
                 enabled: layers,
                 hidden: typeset_layers(hidden),
+                signback_marks,
             },
         };
         Ok(Step::Later(Box::new(

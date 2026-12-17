@@ -15,6 +15,8 @@ members = [
     "crates/docugrid-spell",
     "crates/docugrid-core",
     "crates/docugrid-docx",
+    "crates/signback-core",
+    "crates/signback-cli",
     "apps/desktop",
     "apps/desktop/harness",
 ]
@@ -34,6 +36,8 @@ default-members = [
     "crates/docugrid-spell",
     "crates/docugrid-core",
     "crates/docugrid-docx",
+    "crates/signback-core",
+    "crates/signback-cli",
     "apps/desktop/harness",
 ]
 
@@ -116,6 +120,10 @@ unwrap_used = "warn"
 
 [profile.dev.package."*"]
 # Typst is very slow unoptimised; optimise dependencies even in debug builds.
+opt-level = 2
+
+[profile.dev.package.signback-core]
+# Image work on 200 dpi pages; keep tests fast.
 opt-level = 2
 
 [profile.release]

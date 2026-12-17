@@ -1,0 +1,137 @@
+//! The exported PDF as a picture: each page drawn with hayro (a pure-Rust
+//! PDF rasteriser), plus where its corner marks are.
+
+use std::sync::Arc;
+
+use hayro::hayro_interpret::InterpreterSettings;
+use hayro::hayro_syntax::Pdf;
+use hayro::hayro_syntax::page::Rotation;
+use hayro::vello_cpu::color::palette::css::WHITE;
+use hayro::{RenderCache, RenderSettings};
+
+use crate::raster::Rgb;
+use crate::{MARK_INSET_MM, SignbackError};
+
+pub const PT_PER_MM: f64 = 72.0 / 25.4;
+/// Largest PDF the tool opens.
+pub const MAX_PDF_BYTES: usize = 300 * 1024 * 1024;
+
+/// Page geometry in PDF points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageBox {
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+}
+
+impl PageBox {
+    pub fn width_mm(&self) -> f64 {
+        (self.x1 - self.x0) / PT_PER_MM
+    }
+    pub fn height_mm(&self) -> f64 {
+        (self.y1 - self.y0) / PT_PER_MM
+    }
+
+    /// Pixel size of the page drawn at `dpi`.
+    pub fn pixels(&self, dpi: f64) -> (usize, usize) {
+        let s = dpi / 72.0;
+        (
+            ((self.x1 - self.x0) * s).floor().max(1.0) as usize,
+            ((self.y1 - self.y0) * s).floor().max(1.0) as usize,
+        )
+    }
+
+    /// Mark centres in pixels at `dpi`: top-left, top-right, bottom-left,
+    /// bottom-right.
+    pub fn marks_px(&self, dpi: f64) -> [(f64, f64); 4] {
+        let ppm = dpi / 25.4;
+        let (w, h) = (self.width_mm() * ppm, self.height_mm() * ppm);
+        let i = f64::from(MARK_INSET_MM) * ppm;
+        [(i, i), (w - i, i), (i, h - i), (w - i, h - i)]
+    }
+}
+
+/// An exported PDF opened for sign-back.
+pub struct Exported {
+    pdf: Pdf,
+    boxes: Vec<PageBox>,
+}
+
+impl std::fmt::Debug for Exported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Exported")
+            .field("pages", &self.boxes.len())
+            .finish()
+    }
+}
+
+impl Exported {
+    /// Opens the PDF bytes.
+    ///
+    /// # Errors
+    /// [`SignbackError::Pdf`] when the file is too big, is not a PDF hayro
+    /// can read, has no pages or has rotated pages.
+    pub fn open(bytes: &[u8]) -> Result<Self, SignbackError> {
+        if bytes.len() > MAX_PDF_BYTES {
+            return Err(SignbackError::Pdf("the PDF is larger than 300 MB".into()));
+        }
+        let pdf = Pdf::new(Arc::new(bytes.to_vec()))
+            .map_err(|e| SignbackError::Pdf(format!("could not read the PDF: {e:?}")))?;
+        let mut boxes = Vec::new();
+        for page in pdf.pages().iter() {
+            if !matches!(page.rotation(), Rotation::None) {
+                return Err(SignbackError::Pdf(
+                    "the PDF has rotated pages; sign-back works on DocuGrid exports".into(),
+                ));
+            }
+            let r = page.intersected_crop_box();
+            boxes.push(PageBox {
+                x0: r.x0,
+                y0: r.y0,
+                x1: r.x1,
+                y1: r.y1,
+            });
+        }
+        if boxes.is_empty() {
+            return Err(SignbackError::Pdf("the PDF has no pages".into()));
+        }
+        Ok(Self { pdf, boxes })
+    }
+
+    pub fn page_count(&self) -> usize {
+        self.boxes.len()
+    }
+
+    pub fn page_box(&self, index: usize) -> Option<PageBox> {
+        self.boxes.get(index).copied()
+    }
+
+    /// Draws page `index` (0-based) at `dpi` on white.
+    pub fn render(&self, index: usize, dpi: f64) -> Option<Rgb> {
+        let page = self.pdf.pages().get(index)?;
+        let pb = self.boxes[index];
+        let (w, h) = pb.pixels(dpi);
+        let scale = (dpi / 72.0) as f32;
+        let settings = RenderSettings {
+            x_scale: scale,
+            y_scale: scale,
+            width: Some(u16::try_from(w).ok()?),
+            height: Some(u16::try_from(h).ok()?),
+            bg_color: WHITE,
+        };
+        let cache = RenderCache::new();
+        let pixmap = hayro::render(page, &cache, &InterpreterSettings::default(), &settings);
+        let data = pixmap.data_as_u8_slice();
+        let mut out = Rgb::new(w, h);
+        for (px, chunk) in out.v.iter_mut().zip(data.chunks_exact(4)) {
+            // Opaque white background: premultiplied equals straight.
+            *px = [
+                f32::from(chunk[0]) / 255.0,
+                f32::from(chunk[1]) / 255.0,
+                f32::from(chunk[2]) / 255.0,
+            ];
+        }
+        Some(out)
+    }
+}

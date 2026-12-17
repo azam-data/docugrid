@@ -1,0 +1,27 @@
+[package]
+name = "signback-core"
+description = "DocuGrid Smart Sign-Back: finds the corner marks on a scan or photo of a printed, signed page, lines it up with the exported PDF, keeps only the ink, checks for marks over or missing printed content, and merges the ink back into the PDF on a locked layer with SHA-256 provenance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hayro = { version = "0.7", default-features = false }
+image.workspace = true
+lopdf.workspace = true
+serde = { workspace = true }
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+docugrid-typeset = { path = "../docugrid-typeset" }
+docugrid-ast = { path = "../docugrid-ast" }
+docugrid-charts = { path = "../docugrid-charts" }
+docugrid-media = { path = "../docugrid-media" }
+
+[lints]
+workspace = true

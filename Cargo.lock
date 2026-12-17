@@ -5451,6 +5451,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "signback-cli"
+version = "0.0.1"
+dependencies = [
+ "serde_json",
+ "signback-core",
+]
+
+[[package]]
+name = "signback-core"
+version = "0.0.1"
+dependencies = [
+ "docugrid-ast",
+ "docugrid-charts",
+ "docugrid-media",
+ "docugrid-typeset",
+ "hayro",
+ "image",
+ "lopdf",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
