@@ -12,8 +12,10 @@
 //!   paths, `..`, `C:\…`, UNC paths, `@preview/…` packages) is answered with
 //!   [`FileError::AccessDenied`]. Nothing ever touches the real filesystem
 //!   or the network.
-//! * Fonts come only from the bundle compiled into the binary
-//!   ([`crate::fonts`]); system fonts are never scanned.
+//! * Fonts come from the bundle compiled into the binary ([`crate::fonts`])
+//!   plus, for a document, the faces the caller hands in (PC fonts whose
+//!   licence allows a PDF, see [`crate::pcfonts`]). The sandbox itself never
+//!   scans a font folder.
 //! * `datetime.today()` is unavailable, so output is deterministic.
 //! * A [`Cancel`] flag, set when a compile runs past its time limit, makes
 //!   every further request fail so the abandoned compile stops early.
@@ -94,15 +96,23 @@ impl std::fmt::Debug for SandboxWorld {
 impl SandboxWorld {
     /// Builds a world whose only file is `markup`, using the bundled fonts.
     pub fn new(markup: impl Into<String>) -> Self {
-        Self::build(markup.into(), Vec::new(), HashMap::new(), Cancel::default())
+        Self::build(
+            markup.into(),
+            Vec::new(),
+            HashMap::new(),
+            Vec::new(),
+            Cancel::default(),
+        )
     }
 
     /// Builds a world for a compiled document: `markup`, the MiTeX scope and
     /// the given prepared files. Paths must be `assets/<name>` or
-    /// `charts/<name>.svg`; any other path is dropped.
+    /// `charts/<name>.svg`; any other path is dropped. `extra_fonts` are
+    /// added after the bundled fonts.
     pub fn for_document(
         markup: impl Into<String>,
         files: BTreeMap<String, Vec<u8>>,
+        extra_fonts: Vec<Font>,
         cancel: Cancel,
     ) -> Self {
         let sources = MITEX_SOURCES
@@ -114,16 +124,18 @@ impl SandboxWorld {
             .filter(|(path, _)| is_served_path(path))
             .filter_map(|(path, bytes)| Some((file_id(&path)?, Bytes::new(bytes))))
             .collect();
-        Self::build(markup.into(), sources, files, cancel)
+        Self::build(markup.into(), sources, files, extra_fonts, cancel)
     }
 
     fn build(
         markup: String,
         sources: Vec<Source>,
         files: HashMap<FileId, Bytes>,
+        extra_fonts: Vec<Font>,
         cancel: Cancel,
     ) -> Self {
-        let fonts = crate::fonts::bundled_fonts();
+        let mut fonts = crate::fonts::bundled_fonts();
+        fonts.extend(extra_fonts);
         let book = FontBook::from_fonts(&fonts);
         let id = file_id(MAIN_FILE).expect("static path is valid");
         Self {

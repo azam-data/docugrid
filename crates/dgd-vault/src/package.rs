@@ -67,6 +67,8 @@ pub struct Manifest {
 }
 
 const MAX_MANIFEST: usize = 64 * 1024;
+/// Largest font file kept in a package.
+pub const MAX_FONT: usize = 40 * 1024 * 1024;
 
 impl Manifest {
     fn check(&self, encrypted: bool, has_snapshots: bool) -> Result<(), VaultError> {
@@ -207,6 +209,23 @@ fn check_content(name: &str, kind: PartKind, data: &[u8]) -> Result<(), VaultErr
                 return Err(bad_part(name, "not a Parquet file"));
             }
         }
+        PartKind::Font => {
+            let stem = name
+                .trim_start_matches("fonts/")
+                .split_once('.')
+                .map(|(stem, _)| stem)
+                .ok_or_else(|| bad_part(name, "bad font name"))?;
+            if blake3::hash(data).to_hex().as_str() != stem {
+                return Err(bad_part(name, "content does not match its BLAKE3 name"));
+            }
+            if data.len() > MAX_FONT {
+                return Err(bad_part(name, "font file is too large"));
+            }
+            let magic = data.get(..4).unwrap_or_default();
+            if !matches!(magic, [0, 1, 0, 0] | b"OTTO" | b"true" | b"ttcf") {
+                return Err(bad_part(name, "not a TrueType or OpenType font"));
+            }
+        }
         PartKind::Asset => {
             let (stem, ext) = name
                 .trim_start_matches("assets/")
@@ -274,7 +293,7 @@ impl Package {
 
     /// Adds or replaces an optional part (`theme.json`, `model.xlsx`,
     /// `data_queries.json`, `bibliography.bib`, `assets/...`,
-    /// `snapshots/...`).
+    /// `snapshots/...`, `fonts/...`).
     ///
     /// # Errors
     /// [`VaultError::UnsafeEntry`] for a name off the allow-list (or

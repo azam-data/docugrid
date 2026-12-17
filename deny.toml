@@ -32,6 +32,12 @@ ignore = [
     # security issue. Remove when mitex moves to rkyv >= 0.8.17.
     { id = "RUSTSEC-2026-0235", reason = "rkyv 0.7 via mitex-spec; only reads the build-time spec compiled into the binary" },
     { id = "RUSTSEC-2025-0057", reason = "fxhash via mitex-lexer/mitex-spec; unmaintained hash function, no known flaw" },
+    # ttf-parser 0.25.1 was marked unmaintained on 2026-12-17. Typst 0.15.1,
+    # charts-rs and fontdb all parse fonts with it and no release has moved
+    # off it yet, so no upgrade exists. It is not a security finding.
+    # DocuGrid's own code no longer calls it (fsType is read by hand in
+    # docugrid-typeset/src/pcfonts.rs). Remove when Typst moves to skrifa.
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser via typst, charts-rs, fontdb; unmaintained, no fixed release, no known flaw" },
 ]
 
 [licenses]

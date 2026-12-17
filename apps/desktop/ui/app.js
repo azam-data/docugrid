@@ -137,7 +137,7 @@
     // last calc_overview
     pills: /* @__PURE__ */ new Map(),
     // reference -> value | null
-    fonts: [],
+    fonts: null,
     workspace: "document"
   };
   function on(event, fn) {
@@ -13613,6 +13613,56 @@
     );
   }
 
+  // src/fontlist.js
+  var NOTES = {
+    never: "its licence does not allow PDFs",
+    pdf_only: "kept out of the .dgd file by its licence"
+  };
+  function fontGroups(answer, current2) {
+    const bundled = answer && answer.families || [];
+    const installed = answer && answer.installed || [];
+    const groups = [
+      {
+        label: "Bundled with DocuGrid",
+        options: bundled.map((f) => ({ value: f, label: f, disabled: false, title: "Bundled: works on every PC" }))
+      }
+    ];
+    if (installed.length) {
+      groups.push({
+        label: "On this PC",
+        options: installed.map((f) => {
+          const note = NOTES[f.embedding];
+          const bangla = f.bangla ? "" : "Bangla text uses Noto Sans Bengali";
+          return {
+            value: f.family,
+            label: f.embedding === "never" ? `${f.family} (not allowed in PDF)` : f.family,
+            disabled: f.embedding === "never",
+            title: [note, bangla].filter(Boolean).join("; ") || "Installed on this PC"
+          };
+        })
+      });
+    }
+    const known = /* @__PURE__ */ new Set([...bundled, ...installed.map((f) => f.family)]);
+    if (current2 && !known.has(current2)) {
+      groups.push({
+        label: "In this document",
+        options: [
+          {
+            value: current2,
+            label: `${current2} (not on this PC)`,
+            disabled: false,
+            title: "The PDF uses the copy kept in the file, or Noto Sans if there is none"
+          }
+        ]
+      });
+    }
+    return groups;
+  }
+  function cssFontList(font) {
+    const noto = '"Noto Sans", "Noto Sans Bengali", "Noto Naskh Arabic", sans-serif';
+    return font ? `"${font}", ${noto}` : noto;
+  }
+
   // src/pagelook.js
   var NUMBER_SAMPLE = {
     none: "1",
@@ -13723,7 +13773,8 @@
       "--dg-text-color": t.text_color,
       "--dg-heading-color": t.heading_color,
       "--dg-link-color": t.link_color,
-      "--dg-callout-fill": t.callout_fill
+      "--dg-callout-fill": t.callout_fill,
+      "--dg-font": cssFontList(t.font)
     };
   }
   function sheetTag(look, label2, columns) {
@@ -20931,6 +20982,11 @@
             items: [{ label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)", run: press("ins-break"), keepFocus: true }]
           },
           {
+            name: "Document font",
+            pri: 2,
+            rows: [["doc-font"]]
+          },
+          {
             name: "Columns",
             pri: 1,
             items: [
@@ -21754,6 +21810,30 @@
       $("confirm-cancel").onclick = () => done(false);
     });
   }
+  function fontBox(el, first, current2) {
+    fill(
+      el,
+      h("option", { value: "" }, first),
+      fontGroups(store.fonts, current2).map(
+        (g) => h(
+          "optgroup",
+          { label: g.label },
+          g.options.map((o) => h("option", { value: o.value, title: o.title, disabled: o.disabled || null }, o.label))
+        )
+      )
+    );
+    el.value = current2 || "";
+  }
+  function fillFonts() {
+    if (!store.fonts) return;
+    const docFont = store.state && store.state.type_look && store.state.type_look.font || "";
+    fontBox($("fmt-font"), "Document font", $("fmt-font").value);
+    fontBox($("doc-font"), "Noto Sans", docFont);
+  }
+  on("state", (s) => {
+    const want = s.type_look && s.type_look.font || "";
+    if (store.fonts && $("doc-font").value !== want) fillFonts();
+  });
   async function handleDocumentAnswer(r) {
     if (r.kind === "document") {
       store.pills.clear();
@@ -22097,14 +22177,15 @@
     if (info) $("app-version").textContent = `v${info.version}`;
     const fonts = await call("fonts");
     if (fonts.kind === "fonts") {
-      store.fonts = fonts.families;
-      fill(
-        $("fmt-font"),
-        h("option", { value: "" }, "Theme font"),
-        fonts.families.map((f) => h("option", { value: f }, f))
-      );
+      store.fonts = fonts;
+      fillFonts();
       fit();
     }
+    $("doc-font").addEventListener("change", async (e) => {
+      const r = await callInOrder("set_document_font", { font: e.target.value || null });
+      if (r.kind === "document") setState(r.state);
+      else if (r.kind === "error") toast(r.message, "error");
+    });
     handleDocumentAnswer(await call("document"));
     globalThis.__dgRefresh = async () => {
       absorb(await call("state"));

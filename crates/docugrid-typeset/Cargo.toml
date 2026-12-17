@@ -31,6 +31,8 @@ resvg.workspace = true
 
 [dev-dependencies]
 image.workspace = true
+# Test fonts (Libertinus, DejaVu, New Computer Modern) standing in for PC fonts.
+typst-assets = { version = "=0.15.1", features = ["fonts"] }
 
 [lints]
 workspace = true

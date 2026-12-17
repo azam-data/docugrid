@@ -1416,6 +1416,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "typst-assets",
 ]
 
 [[package]]
@@ -1520,6 +1521,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "typst",
+ "typst-assets",
  "typst-layout",
  "typst-pdf",
  "typst-svg",

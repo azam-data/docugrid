@@ -5,7 +5,7 @@ export const store = {
   state: null, // DocState from Rust
   overview: null, // last calc_overview
   pills: new Map(), // reference -> value | null
-  fonts: [],
+  fonts: null,
   workspace: 'document',
 };
 

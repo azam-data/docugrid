@@ -73,6 +73,11 @@ pub struct Typography {
     pub tables_title: String,
     /// Title of the list of figures.
     pub figures_title: String,
+    /// Document font for body text and headings (page view part 3): a
+    /// bundled family or one installed on the PC. `None`: Noto Sans. Bangla
+    /// and Arabic letters it lacks come from the bundled Noto fonts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
 }
 
 impl Default for Typography {
@@ -92,6 +97,7 @@ impl Default for Typography {
             contents_title: "Contents".into(),
             tables_title: "List of Tables".into(),
             figures_title: "List of Figures".into(),
+            font: None,
         }
     }
 }
@@ -489,6 +495,14 @@ impl Theme {
                 return Err(bad(format!("typography.{name}"), "colours must be #RRGGBB"));
             }
         }
+        if let Some(font) = &t.font
+            && !is_font_name(font)
+        {
+            return Err(bad(
+                "typography.font",
+                "font name has disallowed characters",
+            ));
+        }
         for (name, s) in [
             ("table_supplement", &t.table_supplement),
             ("figure_supplement", &t.figure_supplement),
@@ -573,4 +587,12 @@ impl Theme {
     pub fn has_chrome(mp: &MasterPage) -> bool {
         !mp.header.is_empty() || !mp.footer.is_empty() || mp.watermark.is_some()
     }
+}
+
+/// Font names reach CSS and Typst: letters, digits, space, `-`, `_`, `.`
+/// only (the same rule as inline fonts in `document.json`).
+fn is_font_name(s: &str) -> bool {
+    (1..=128).contains(&s.len())
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
 }

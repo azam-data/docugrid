@@ -61,6 +61,7 @@ fn multilingual_report_exports_as_pdf_a_and_ua() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Print,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     };
     let out = render_document(input, &options(Duration::from_secs(600))).expect("renders");
     assert!(out.pages >= 8, "pages: {}", out.pages);
@@ -137,6 +138,7 @@ fn document_text_cannot_become_typst_code() {
         charts: &ChartSet::default(),
         assets: &AssetStore::new(),
         preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     };
     let out = render_document(input, &options(Duration::from_secs(300))).expect("renders");
     let text: String = extract_tagged_text(&out.pdf)
@@ -176,6 +178,7 @@ fn broken_references_block_export() {
         charts: &ChartSet::default(),
         assets: &AssetStore::new(),
         preset: ExportPreset::Print,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     })
     .expect_err("broken");
     let CompileError::BrokenReferences(list) = err else {
@@ -213,7 +216,7 @@ fn virtual_file_system_serves_only_prepared_archive_files() {
     files.insert("secret.txt".to_string(), b"secret".to_vec());
     files.insert("assets/../secret.txt".to_string(), b"secret".to_vec());
     files.insert("C:/Windows/win.ini".to_string(), b"secret".to_vec());
-    let world = SandboxWorld::for_document("hello", files, Cancel::default());
+    let world = SandboxWorld::for_document("hello", files, Vec::new(), Cancel::default());
     assert!(world.file(fid(&asset)).is_ok());
     assert!(world.file(fid("charts/c0.svg")).is_ok());
     assert!(world.source(fid("mitex/specs/mod.typ")).is_ok());
@@ -244,7 +247,7 @@ fn virtual_file_system_serves_only_prepared_archive_files() {
     }
     // A cancelled world answers nothing.
     let cancel = Cancel::default();
-    let world = SandboxWorld::for_document("hello", BTreeMap::new(), cancel.clone());
+    let world = SandboxWorld::for_document("hello", BTreeMap::new(), Vec::new(), cancel.clone());
     cancel.cancel();
     assert!(world.source(world.main()).is_err());
     assert!(world.font(0).is_none());
@@ -267,6 +270,7 @@ fn hostile_latex_is_refused() {
             charts: &ChartSet::default(),
             assets: &AssetStore::new(),
             preset: ExportPreset::Print,
+            fonts: docugrid_typeset::pcfonts::DocFonts::none(),
         })
         .expect_err(latex);
         assert!(matches!(err, CompileError::Math { .. }), "{latex}: {err:?}");
@@ -289,6 +293,7 @@ fn malicious_svg_is_stripped_before_typesetting() {
         charts: &ChartSet::default(),
         assets: &store,
         preset: ExportPreset::Print,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     };
     let compiled = compile(input).expect("compiles");
     let served: Vec<_> = compiled.files.values().collect();
@@ -345,6 +350,7 @@ fn master_pages_and_auto_landscape() {
         charts: &ChartSet::default(),
         assets: &AssetStore::new(),
         preset: ExportPreset::Print,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     };
     let compiled = compile(input).unwrap();
     // The 14-column table is turned; the 4-column one is not.
@@ -381,6 +387,7 @@ fn compile_time_limit_is_enforced() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Print,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     };
     let err = render_document(input, &options(Duration::from_millis(1))).expect_err("too slow");
     assert!(matches!(err, TypesetError::Timeout(_)), "{err:?}");
@@ -402,6 +409,7 @@ fn split_preview_renders_self_contained_svg_pages() {
         charts: &ChartSet::default(),
         assets: &AssetStore::new(),
         preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     };
     let out = render_preview(input, Duration::from_secs(300), 1).expect("preview");
     assert_eq!(out.page_count, 2);
@@ -429,6 +437,7 @@ fn export_puts_content_on_pdf_layers() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     };
     let mut opts = options(Duration::from_secs(300));
     opts.layers.hidden.insert(Layer::MasterChrome);
@@ -502,6 +511,7 @@ fn layers_can_be_left_out() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     };
     let mut opts = options(Duration::from_secs(120));
     opts.layers.enabled = false;
@@ -525,6 +535,7 @@ fn preview_hides_layers_like_the_pdf_viewer() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     };
     let full = render_preview(input, Duration::from_secs(300), 1).expect("preview");
     assert!(full.pages[0].contains("<image"), "the cover logo is drawn");
@@ -552,6 +563,7 @@ fn calc_cell_formats_reach_the_markup() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Print,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     })
     .unwrap();
     let m = &c.markup;
@@ -607,6 +619,7 @@ fn section_columns_keep_reading_order() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Print,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     };
     let markup = compile(input()).expect("compiles").markup;
     assert_eq!(markup.matches("#dg-run(\"s1/").count(), 2, "two runs");
@@ -666,6 +679,7 @@ fn column_break_without_columns_is_left_out() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Print,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     })
     .expect("compiles")
     .markup;
@@ -705,6 +719,7 @@ fn column_line_is_drawn_on_every_page_of_the_run() {
         charts: &charts,
         assets: &store,
         preset: ExportPreset::Print,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     };
     let markup = compile(input(&lined)).expect("compiles").markup;
     assert_eq!(markup.matches(") <dg-col-start>").count(), 2, "two runs");

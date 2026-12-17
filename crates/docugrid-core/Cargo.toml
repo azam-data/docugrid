@@ -25,6 +25,8 @@ thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# Test fonts standing in for fonts installed on the PC.
+typst-assets = { version = "=0.15.1", features = ["fonts"] }
 
 [lints]
 workspace = true

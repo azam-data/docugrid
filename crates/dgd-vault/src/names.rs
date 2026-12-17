@@ -27,6 +27,9 @@ pub enum PartKind {
     Asset,
     /// `snapshots/<name>.parquet`: embedded data snapshots.
     Snapshot,
+    /// `fonts/<blake3>.<ttf|otf|ttc>`: content-addressed font files the
+    /// document uses, kept only where the font's licence allows it.
+    Font,
 }
 
 impl PartKind {
@@ -76,6 +79,15 @@ pub fn classify(name: &str) -> Option<PartKind> {
             && matches!(ext, "svg" | "png" | "jpg");
         return ok.then_some(PartKind::Asset);
     }
+    if let Some(rest) = name.strip_prefix("fonts/") {
+        let (hash, ext) = rest.split_once('.')?;
+        let ok = hash.len() == 64
+            && hash
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && matches!(ext, "ttf" | "otf" | "ttc");
+        return ok.then_some(PartKind::Font);
+    }
     if let Some(rest) = name.strip_prefix("snapshots/") {
         let stem = rest.strip_suffix(".parquet")?;
         let ok = !stem.is_empty()
@@ -102,6 +114,8 @@ mod tests {
             "model.xlsx".to_owned(),
             "charts.json".to_owned(),
             format!("assets/{hash}.png"),
+            format!("fonts/{hash}.ttf"),
+            format!("fonts/{hash}.ttc"),
             "snapshots/q1_2026-alm.parquet".to_owned(),
         ] {
             assert!(classify(&good).is_some(), "{good}");
@@ -120,6 +134,10 @@ mod tests {
             "assets\\x.png".to_owned(),
             "assets//x.png".to_owned(),
             format!("assets/{hash}.exe"),
+            format!("fonts/{hash}.TTF"),
+            format!("fonts/{hash}.woff"),
+            format!("fonts/../{hash}.ttf"),
+            "fonts/calibri.ttf".to_owned(),
             format!("assets/{hash}.PNG"),
             format!("assets/{}.png", "A".repeat(64)),
             format!("assets/{hash}.png/"),

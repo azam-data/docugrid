@@ -54,6 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         charts: &charts,
         assets: &assets,
         preset: ExportPreset::Print,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     };
     let rendered = render_document(input, &options)?;
     let took = started.elapsed();
