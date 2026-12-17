@@ -586,6 +586,48 @@ select:focus, input:focus { border-color: var(--accent); }
 .ink-patch.tamper-box { mix-blend-mode: normal; border: 1.5px dashed #DC2626; background: rgba(239, 68, 68, 0.08); }
 .ink-patch.tamper-box.acked { border-color: #10B981; background: rgba(16, 185, 129, 0.08); }
 
+/* Smart Sign-Back Review Studio (Phase 5 part 2b) */
+.sb-controls { width: 320px; min-width: 320px; overflow-y: auto; }
+.sb-controls .panel-section { display: flex; flex-direction: column; gap: 7px; }
+.sb-step-no {
+  display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+  border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; margin-right: 6px;
+}
+.sb-scans { display: flex; flex-direction: column; gap: 4px; }
+.sb-scan {
+  display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--bg-surface); cursor: pointer; font-size: 12px; text-align: left;
+}
+.sb-scan.selected { border-color: var(--accent); background: var(--accent-soft); }
+.sb-scan .sb-scan-main { flex: 1; min-width: 0; }
+.sb-scan .sb-scan-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-badge { display: inline-block; font-size: 10.5px; padding: 0 5px; border-radius: 3px; margin-right: 4px; border: 1px solid; }
+.sb-badge.warn { color: var(--crimson-text); background: var(--crimson-bg); border-color: var(--crimson-border); }
+.sb-badge.look { color: var(--amber-text); background: var(--amber-bg); border-color: var(--amber-border); }
+.sb-badge.ok { color: var(--emerald-text); background: var(--emerald-bg); border-color: var(--emerald-border); }
+.sb-view-row { display: flex; gap: 12px; font-size: 12px; }
+.sb-view-row label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.sb-brush-row { display: flex; align-items: center; gap: 8px; }
+.sb-finding { font-size: 12px; padding: 4px 6px; border-radius: var(--radius-sm); cursor: pointer; border: 1px solid transparent; }
+.sb-finding.tamper { color: var(--crimson-text); background: var(--crimson-bg); }
+.sb-finding.touch { color: var(--amber-text); background: var(--amber-bg); }
+.sb-finding.active { border-color: currentColor; }
+.sb-sheet {
+  position: relative; width: 100%; max-width: 620px; background: var(--paper-bg);
+  box-shadow: var(--paper-shadow); user-select: none; touch-action: none; flex-shrink: 0;
+}
+.sb-sheet.brushing { cursor: crosshair; }
+.sb-sheet > img.sb-base { display: block; width: 100%; height: 100%; }
+.sb-sheet > img.sb-ink { position: absolute; mix-blend-mode: multiply; pointer-events: none; }
+.sb-box { position: absolute; pointer-events: none; border: 1.5px dashed #DC2626; background: rgba(239, 68, 68, 0.08); }
+.sb-box.touch { border-color: #D97706; background: rgba(245, 158, 11, 0.08); }
+.sb-box.active { border-style: solid; border-width: 2.5px; }
+.sb-inkbox { position: absolute; pointer-events: none; border: 1px dashed rgba(29, 78, 216, 0.45); }
+.sb-stroke { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.sb-stroke circle { fill: rgba(29, 78, 216, 0.25); }
+.sb-sheet-caption { font-size: 12px; color: var(--text-secondary); max-width: 620px; width: 100%; }
+.sb-record { font-family: var(--font-mono); font-size: 10.5px; white-space: pre-wrap; word-break: break-all; user-select: text; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px; max-height: 260px; overflow: auto; }
+
 /* ==========================================================================
    7. 3-STEP CHART CREATOR DRAWER, BUBBLE MENU, POPOVERS & MODALS
    ========================================================================== */

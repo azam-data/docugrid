@@ -360,10 +360,51 @@
             </div>
           </div>
           <div id="publish-tab-signback" class="panes-row hidden">
-            <div class="publish-canvas">
+            <aside class="side-panel publish-controls sb-controls" aria-label="Sign-back steps">
+              <div class="panel-header"><span>Smart Sign-Back</span></div>
+              <div class="panel-section" id="sb-step-1">
+                <span class="panel-label"><span class="sb-step-no">1</span> Load and line up</span>
+                <button id="sb-open-pdf" class="btn-primary" type="button">Open exported PDF…</button>
+                <div id="sb-pdf" class="muted">Open the PDF exactly as DocuGrid exported it (with corner marks), then add a scan or photo of each signed page.</div>
+                <label class="panel-label" for="sb-page">Page of the scan</label>
+                <select id="sb-page" disabled><option value="">Find the page for me</option></select>
+                <button id="sb-add-scan" class="btn-subtle" type="button" disabled>Add scan or photo…</button>
+                <div id="sb-busy" class="export-status" role="status"></div>
+                <div id="sb-scans" class="sb-scans"></div>
+              </div>
+              <div class="panel-section" id="sb-step-2">
+                <span class="panel-label"><span class="sb-step-no">2</span> Look and clean up</span>
+                <div class="sb-view-row" role="group" aria-label="What the page shows">
+                  <label><input type="radio" name="sb-view" value="ink" checked> Page with ink</label>
+                  <label><input type="radio" name="sb-view" value="scan"> Straightened scan</label>
+                </div>
+                <div id="sb-findings"></div>
+                <label class="check-row"><input id="sb-brush" type="checkbox" disabled> Clean-up brush</label>
+                <div class="sb-brush-row">
+                  <label for="sb-brush-size" class="muted">Size</label>
+                  <select id="sb-brush-size" disabled>
+                    <option value="0.5">Fine (1 mm)</option>
+                    <option value="1.5" selected>Small (3 mm)</option>
+                    <option value="3">Medium (6 mm)</option>
+                    <option value="6">Large (12 mm)</option>
+                  </select>
+                  <button id="sb-undo" class="btn-subtle btn-xs" type="button" disabled>Undo stroke</button>
+                </div>
+                <div class="muted">Brush over dust or specks to drop them from the ink. Warnings stay as found on the scan, and the record counts your strokes.</div>
+              </div>
+              <div class="panel-section" id="sb-step-3">
+                <span class="panel-label"><span class="sb-step-no">3</span> Save and seal</span>
+                <label id="sb-accept-row" class="check-row hidden"><input id="sb-accept" type="checkbox"> I have looked at the warnings on these pages</label>
+                <button id="sb-save" class="btn-primary" type="button" disabled>Save signed PDF…</button>
+                <div class="muted">The ink goes on a locked layer, “Signed Validation Overlay”, added after the original PDF, which stays byte for byte as it was. A SHA-256 record is written into the PDF. It shows accidental changes; it is not a digital signature.</div>
+                <div id="sb-result"></div>
+                <button id="sb-verify" class="btn-subtle" type="button">Check a signed PDF…</button>
+              </div>
+            </aside>
+            <div class="publish-canvas" id="sb-canvas">
               <div class="empty-state">
-                <strong>Smart Sign-Back arrives in the second part of Phase 5.</strong>
-                <div class="muted">It will line up a scanned, signed page with the exported PDF and keep only the ink.</div>
+                <strong>No scan yet</strong>
+                <div class="muted">Open the exported PDF and add a scan or photo of a signed page.</div>
               </div>
             </div>
           </div>

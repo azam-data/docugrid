@@ -3,6 +3,7 @@
 import { call, callInOrder, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast } from './dom.js';
 import { store, on, emit } from './store.js';
+import { initSignback } from './signback.js';
 
 let urls = [];
 
@@ -130,4 +131,5 @@ export function initPublish() {
   $('subtab-pdf').addEventListener('click', () => subtab('pdf'));
   $('subtab-signback').addEventListener('click', () => subtab('signback'));
   $('btn-fix-first').addEventListener('click', () => emit('show-workspace', 'document'));
+  initSignback();
 }

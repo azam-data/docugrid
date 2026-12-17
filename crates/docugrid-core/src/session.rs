@@ -38,6 +38,8 @@ mod calc_ops;
 mod chart_ops;
 #[path = "data_ops.rs"]
 mod data_ops;
+#[path = "signback_ops.rs"]
+mod signback_ops;
 #[path = "sql_ops.rs"]
 mod sql_ops;
 
@@ -364,6 +366,8 @@ pub struct Session<H: Host> {
     crash_guard: Option<CrashDumpGuard>,
     /// Families installed on this PC, listed on first use.
     installed: Option<Vec<InstalledFamily>>,
+    /// The Smart Sign-Back Review Studio.
+    studio: signback_ops::SharedStudio,
 }
 
 impl<H: Host> std::fmt::Debug for Session<H> {
@@ -392,6 +396,7 @@ impl<H: Host> Session<H> {
             engine: None,
             sources_version: 0,
             installed: None,
+            studio: signback_ops::SharedStudio::default(),
         })
     }
 
@@ -544,6 +549,13 @@ impl<H: Host> Session<H> {
                 signback_marks,
             } => self.export(preset, layers, &hidden_layers, signback_marks),
             Request::ExportDocx => self.export_docx(),
+            Request::SignbackOpenPdf => reply(self.signback_open_pdf()?),
+            Request::SignbackAddScan { page } => self.signback_add_scan(page),
+            Request::SignbackErase { scan, strokes } => reply(self.signback_erase(scan, strokes)?),
+            Request::SignbackUndoErase { scan } => reply(self.signback_undo_erase(scan)?),
+            Request::SignbackRemoveScan { scan } => reply(self.signback_remove_scan(scan)?),
+            Request::SignbackSave { accept_findings } => self.signback_save(accept_findings),
+            Request::SignbackVerify => reply(self.signback_verify()?),
             Request::ResolvePills { references } => {
                 if references.len() > 10_000 {
                     return Err("too many references".into());

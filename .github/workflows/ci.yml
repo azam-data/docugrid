@@ -142,7 +142,7 @@ jobs:
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase5-2a-windows-unsigned
+          name: docugrid-phase5-2b-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
@@ -275,8 +275,10 @@ jobs:
       - name: Fetch spellcheck dictionaries (pinned commit, SHA-256 checked)
         run: ./scripts/fetch-dictionaries.sh
 
-      - name: Build the test harness and the data worker
-        run: cargo build --locked -p docugrid-harness -p dgd-dataworker
+      - name: Build the test harness, the data worker and the sign-back sample
+        run: |
+          cargo build --locked -p docugrid-harness -p dgd-dataworker
+          cargo build --locked -p signback-core --example signback_sample
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

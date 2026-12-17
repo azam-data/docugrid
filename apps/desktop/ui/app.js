@@ -226,9 +226,9 @@
     // :: (string, string, any) → OrderedMap
     // Add a key after the given key. If `place` is not found, the new
     // key is added to the end.
-    addBefore: function(place, key, value2) {
+    addBefore: function(place2, key, value2) {
       var without = this.remove(key), content = without.content.slice();
-      var found2 = without.find(place);
+      var found2 = without.find(place2);
       content.splice(found2 == -1 ? content.length : found2, 0, key, value2);
       return new OrderedMap(content);
     },
@@ -2944,13 +2944,13 @@
           this.open = Math.max(0, this.open - 1);
         else if (rule && rule.skip.nodeType)
           dom = rule.skip;
-        let sync, oldNeedsBlock = this.needsBlock;
+        let sync2, oldNeedsBlock = this.needsBlock;
         if (blockTags.hasOwnProperty(name)) {
           if (top.content.length && top.content[0].isInline && this.open) {
             this.open--;
             top = this.top;
           }
-          sync = true;
+          sync2 = true;
           if (!top.type)
             this.needsBlock = true;
         } else if (!dom.firstChild) {
@@ -2960,7 +2960,7 @@
         let innerMarks = rule && rule.skip ? marks : this.readStyles(dom, marks);
         if (innerMarks)
           this.addAll(dom, innerMarks);
-        if (sync)
+        if (sync2)
           this.sync(top);
         this.needsBlock = oldNeedsBlock;
       } else {
@@ -3011,13 +3011,13 @@
     // false. Otherwise, apply it, use its return value to drive the way
     // the node's content is wrapped, and return true.
     addElementByRule(dom, rule, marks, continueAfter) {
-      let sync, nodeType;
+      let sync2, nodeType;
       if (rule.node) {
         nodeType = this.parser.schema.nodes[rule.node];
         if (!nodeType.isLeaf) {
           let inner = this.enter(nodeType, rule.attrs || null, marks, rule.preserveWhitespace);
           if (inner) {
-            sync = true;
+            sync2 = true;
             marks = inner;
           }
         } else if (!this.insertNode(nodeType.create(rule.attrs), marks, dom.nodeName == "BR")) {
@@ -3047,7 +3047,7 @@
         this.addAll(contentDOM, marks);
         this.findAround(dom, contentDOM, false);
       }
-      if (sync && this.sync(startIn))
+      if (sync2 && this.sync(startIn))
         this.open--;
     }
     // Add all child nodes between `startIndex` and `endIndex` (or the
@@ -3065,13 +3065,13 @@
     // context. May add intermediate wrappers and/or leave non-solid
     // nodes that we're in.
     findPlace(node, marks, cautious) {
-      let route, sync;
+      let route, sync2;
       for (let depth = this.open, penalty = 0; depth >= 0; depth--) {
         let cx = this.nodes[depth];
         let found2 = cx.findWrapping(node);
         if (found2 && (!route || route.length > found2.length + penalty)) {
           route = found2;
-          sync = cx;
+          sync2 = cx;
           if (!found2.length)
             break;
         }
@@ -3083,7 +3083,7 @@
       }
       if (!route)
         return null;
-      this.sync(sync);
+      this.sync(sync2);
       for (let i2 = 0; i2 < route.length; i2++)
         marks = this.enterInner(route[i2], null, marks, false);
       return marks;
@@ -9893,7 +9893,7 @@
     if (view2.composing)
       leaveComposition(view2);
   };
-  function leaveComposition(view2, sync = false) {
+  function leaveComposition(view2, sync2 = false) {
     view2.input.composing = false;
     view2.input.compositionEndedAt = Date.now();
     view2.input.compositionPendingChanges = view2.domObserver.pendingRecords().length ? view2.input.compositionID : 0;
@@ -9903,7 +9903,7 @@
     else if (view2.input.compositionPendingChanges)
       Promise.resolve().then(() => view2.domObserver.flush());
     view2.input.compositionID++;
-    if (sync)
+    if (sync2)
       endComposition(view2);
     else
       scheduleComposeEnd(view2, 20);
@@ -11428,7 +11428,7 @@
     document container. If it is `null`, the editor will not be
     added to the document.
     */
-    constructor(place, props) {
+    constructor(place2, props) {
       this._root = null;
       this.focused = false;
       this.trackWrites = null;
@@ -11446,13 +11446,13 @@
       this.directPlugins = props.plugins || [];
       this.directPlugins.forEach(checkStateComponent);
       this.dispatch = this.dispatch.bind(this);
-      this.dom = place && place.mount || document.createElement("div");
-      if (place) {
-        if (place.appendChild)
-          place.appendChild(this.dom);
-        else if (typeof place == "function")
-          place(this.dom);
-        else if (place.mount)
+      this.dom = place2 && place2.mount || document.createElement("div");
+      if (place2) {
+        if (place2.appendChild)
+          place2.appendChild(this.dom);
+        else if (typeof place2 == "function")
+          place2(this.dom);
+        else if (place2.mount)
           this.mounted = true;
       }
       this.editable = getEditable(this);
@@ -15290,8 +15290,8 @@
   function renderOutline() {
     if (!view) return;
     const masters = store.state && store.state.master_pages || [];
-    const select = $("select-master-page");
-    fill(select, masters.map(([k, l]) => h("option", { value: k }, l)));
+    const select2 = $("select-master-page");
+    fill(select2, masters.map(([k, l]) => h("option", { value: k }, l)));
     emit("outline-changed");
     renderOutlineActive();
   }
@@ -17471,9 +17471,9 @@
         numbers.push(n === errLine ? h("span", { class: "sq-err-line" }, String(n)) : String(n), "\n");
       }
       fill(gutter, numbers);
-      sync();
+      sync2();
     };
-    const sync = () => {
+    const sync2 = () => {
       paint2.scrollTop = box.scrollTop;
       paint2.scrollLeft = box.scrollLeft;
       gutter.scrollTop = box.scrollTop;
@@ -17552,7 +17552,7 @@
       clearTimeout(timer);
       timer = setTimeout(() => wantColumns(box.value), 400);
     });
-    box.addEventListener("scroll", sync);
+    box.addEventListener("scroll", sync2);
     let blurTimer = null;
     box.addEventListener("blur", () => {
       clearTimeout(blurTimer);
@@ -19484,7 +19484,7 @@
     };
     let saving = false;
     let saved = box.value;
-    const save2 = async (close3) => {
+    const save3 = async (close3) => {
       if (saving) return;
       saving = true;
       editor.close();
@@ -19512,7 +19512,7 @@
     box.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        save2(closeDialog);
+        save3(closeDialog);
       }
     });
     const help = h(
@@ -19546,7 +19546,7 @@
         views,
         help
       ),
-      [["Save", (close3) => save2(close3)]]
+      [["Save", (close3) => save3(close3)]]
     );
     popOut.closeWith(closeDialog);
     $("modal-data-card").classList.add("wide");
@@ -19999,9 +19999,9 @@
     cc.views = dv.kind === "data" ? dv.pipelines.map((p) => ({ id: p.id, label: viewLabel(p, dv), pivot: p.pivot || null })) : [];
     cc.columns.clear();
     const wanted = pick.view ? `view:${pick.view}` : pick.table;
-    const select = $("cc-source");
+    const select2 = $("cc-source");
     fill(
-      select,
+      select2,
       ov.tables.length || cc.views.length ? null : h("option", { value: "" }, "No tables or Data views yet"),
       ov.tables.length ? h(
         "optgroup",
@@ -20237,7 +20237,7 @@
     if (r.kind !== "chart") return null;
     return svgUrl(r.svg);
   }
-  async function loadCharts(select) {
+  async function loadCharts(select2) {
     const ticket = ++cp.loading;
     const r = await call("chart_list");
     if (ticket !== cp.loading) return;
@@ -20255,7 +20255,7 @@
       })
     );
     if (ticket !== cp.loading) return;
-    if (select) cp.selected = select;
+    if (select2) cp.selected = select2;
     if (!current()) cp.selected = cp.charts.length ? cp.charts[0].id : null;
     render();
   }
@@ -20318,7 +20318,7 @@
       )
     );
   }
-  async function afterChange(r, select) {
+  async function afterChange(r, select2) {
     if (r.kind === "error") {
       toast(r.message, "error");
       return false;
@@ -20327,7 +20327,7 @@
     if (r.document) setDocument(r.document, true);
     emit("charts-changed");
     emit("calc-changed", "charts");
-    await loadCharts(select);
+    await loadCharts(select2);
     return true;
   }
   function rename() {
@@ -20720,8 +20720,394 @@
     new MutationObserver(() => visible() && schedule2(0)).observe($("doc-outline"), { attributes: true, attributeFilter: ["class"] });
   }
 
-  // src/publish.js
+  // src/signback.js
+  var studio = {
+    pdf: null,
+    // { file_name, pages, size_bytes, sha256 }
+    scans: [],
+    // ScanView objects from Rust
+    selected: null,
+    // scan id
+    view: "ink",
+    finding: -1,
+    busy: false
+  };
   var urls = [];
+  function selectedScan() {
+    return studio.scans.find((s) => s.scan === studio.selected) || null;
+  }
+  function pct(v, of) {
+    return `${(v / of * 100).toFixed(3)}%`;
+  }
+  function place(el, x, y, w, ht, scan) {
+    el.style.left = pct(x, scan.page_width_mm);
+    el.style.top = pct(y, scan.page_height_mm);
+    el.style.width = pct(w, scan.page_width_mm);
+    el.style.height = pct(ht, scan.page_height_mm);
+    return el;
+  }
+  function kb(bytes) {
+    return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(2)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  function turnText(q) {
+    return ["", ", turned a quarter right", ", upside down", ", turned a quarter left"][q] || "";
+  }
+  function setBusy(text) {
+    studio.busy = Boolean(text);
+    $("sb-busy").textContent = text || "";
+    sync();
+  }
+  function sync() {
+    const s = selectedScan();
+    const hasPdf = Boolean(studio.pdf);
+    $("sb-open-pdf").disabled = studio.busy;
+    $("sb-add-scan").disabled = !hasPdf || studio.busy;
+    $("sb-page").disabled = !hasPdf || studio.busy;
+    const canBrush = Boolean(s && s.ink) && studio.view === "ink";
+    $("sb-brush").disabled = !canBrush;
+    if (!canBrush) $("sb-brush").checked = false;
+    $("sb-brush-size").disabled = !canBrush;
+    $("sb-undo").disabled = !s || !s.edits || studio.busy;
+    const tamper = studio.scans.some((x) => x.tamper);
+    show($("sb-accept-row"), tamper);
+    if (!tamper) $("sb-accept").checked = false;
+    const anyInk = studio.scans.some((x) => x.ink);
+    $("sb-save").disabled = studio.busy || !anyInk || tamper && !$("sb-accept").checked;
+    $("sb-verify").disabled = studio.busy;
+    const sheet = document.querySelector("#sb-canvas .sb-sheet");
+    if (sheet) sheet.classList.toggle("brushing", $("sb-brush").checked);
+  }
+  function scanBadges(s) {
+    const out = [];
+    const tamper = s.findings.filter((f) => f.kind !== "ink_touches_print").length;
+    const touch = s.findings.length - tamper;
+    if (tamper) out.push(h("span", { class: "sb-badge warn" }, `${tamper} warning${tamper === 1 ? "" : "s"}`));
+    if (touch) out.push(h("span", { class: "sb-badge look" }, `${touch} to look at`));
+    if (!s.findings.length) out.push(h("span", { class: "sb-badge ok" }, "no warnings"));
+    if (!s.ink) out.push(h("span", { class: "sb-badge look" }, "no ink"));
+    return out;
+  }
+  function renderScans() {
+    fill(
+      $("sb-scans"),
+      studio.scans.map(
+        (s) => h(
+          "div",
+          {
+            class: `sb-scan${s.scan === studio.selected ? " selected" : ""}`,
+            role: "button",
+            tabindex: "0",
+            dataset: { scan: s.scan },
+            onclick: () => select(s.scan),
+            onkeydown: (e) => {
+              if (e.key === "Enter" || e.key === " ") select(s.scan);
+            }
+          },
+          h(
+            "div",
+            { class: "sb-scan-main" },
+            h("div", { class: "sb-scan-name", title: s.file_name }, s.file_name),
+            h(
+              "div",
+              { class: "muted" },
+              `Page ${s.page}${turnText(s.quarter_turns)} · ${Math.round(s.match_score * 100)} % match · ${s.marks_found} of 4 marks`
+            ),
+            h("div", null, scanBadges(s))
+          ),
+          h(
+            "button",
+            {
+              class: "btn-subtle btn-xs",
+              type: "button",
+              "aria-label": `Remove ${s.file_name}`,
+              onclick: (e) => {
+                e.stopPropagation();
+                removeScan(s.scan);
+              }
+            },
+            "✕"
+          )
+        )
+      )
+    );
+  }
+  function renderFindings() {
+    const s = selectedScan();
+    if (!s) {
+      fill($("sb-findings"));
+      return;
+    }
+    const items = s.findings.map(
+      (f, i2) => h(
+        "div",
+        {
+          class: `sb-finding ${f.kind === "ink_touches_print" ? "touch" : "tamper"}${i2 === studio.finding ? " active" : ""}`,
+          role: "button",
+          tabindex: "0",
+          onclick: () => {
+            studio.finding = studio.finding === i2 ? -1 : i2;
+            renderFindings();
+            renderSheet();
+          }
+        },
+        `${f.kind === "ink_touches_print" ? "Look at" : "Warning"}: ${f.text} (${f.area_mm2.toFixed(1)} mm² at ${Math.round(f.x_mm)} mm from the left, ${Math.round(f.y_mm)} mm from the top)`
+      )
+    );
+    fill(
+      $("sb-findings"),
+      items.length ? items : h("div", { class: "ok-line" }, "✓ No changes to the printed content found on this page."),
+      s.notes.map((n) => h("div", { class: "preview-warning" }, n))
+    );
+  }
+  function renderSheet() {
+    const canvas = $("sb-canvas");
+    for (const u of urls) URL.revokeObjectURL(u);
+    urls = [];
+    const s = selectedScan();
+    if (!s) {
+      fill(
+        canvas,
+        h(
+          "div",
+          { class: "empty-state" },
+          h("strong", null, studio.pdf ? "No scan yet" : "No PDF yet"),
+          h("div", { class: "muted" }, studio.pdf ? "Add a scan or photo of a signed page." : "Open the exported PDF and add a scan or photo of a signed page.")
+        )
+      );
+      return;
+    }
+    const ink = studio.view === "ink";
+    const baseUrl = base64Url(ink ? s.page_png : s.aligned_png, "image/png");
+    urls.push(baseUrl);
+    const sheet = h("div", { class: "sb-sheet", id: "sb-sheet", dataset: { scan: s.scan } });
+    sheet.style.aspectRatio = `${s.page_width_mm} / ${s.page_height_mm}`;
+    sheet.append(h("img", { class: "sb-base", src: baseUrl, alt: ink ? `Page ${s.page} of the PDF with the ink` : `Page ${s.page} as scanned, straightened` }));
+    if (ink && s.ink) {
+      const inkUrl = base64Url(s.ink.png, "image/png");
+      urls.push(inkUrl);
+      sheet.append(place(h("img", { class: "sb-ink", src: inkUrl, alt: "Ink from the scan" }), s.ink.x_mm, s.ink.y_mm, s.ink.w_mm, s.ink.h_mm, s));
+      sheet.append(place(h("div", { class: "sb-inkbox" }), s.ink.x_mm, s.ink.y_mm, s.ink.w_mm, s.ink.h_mm, s));
+    }
+    s.findings.forEach((f, i2) => {
+      const cls = `sb-box${f.kind === "ink_touches_print" ? " touch" : ""}${i2 === studio.finding ? " active" : ""}`;
+      sheet.append(place(h("div", { class: cls, title: f.text }), f.x_mm, f.y_mm, f.w_mm, f.h_mm, s));
+    });
+    attachBrush(sheet, s);
+    const caption2 = ink ? `Page ${s.page} of ${studio.pdf ? studio.pdf.file_name : "the PDF"}, with the ink that will be merged${s.edits ? ` (${s.edits} brush stroke${s.edits === 1 ? "" : "s"})` : ""}.` : `${s.file_name}, straightened onto page ${s.page}. Red boxes mark warnings; amber boxes are worth a look.`;
+    fill(canvas, h("div", { class: "sb-sheet-caption" }, caption2), sheet);
+    sync();
+  }
+  function attachBrush(sheet, s) {
+    let points = null;
+    let svg = null;
+    const toMm = (e) => {
+      const r = sheet.getBoundingClientRect();
+      return [(e.clientX - r.left) / r.width * s.page_width_mm, (e.clientY - r.top) / r.height * s.page_height_mm];
+    };
+    const radius = () => Number($("sb-brush-size").value) || 1.5;
+    const dot = (p) => {
+      const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      c.setAttribute("cx", String(p[0]));
+      c.setAttribute("cy", String(p[1]));
+      c.setAttribute("r", String(radius()));
+      svg.append(c);
+    };
+    sheet.addEventListener("pointerdown", (e) => {
+      if (!$("sb-brush").checked || studio.busy || e.button !== 0) return;
+      e.preventDefault();
+      sheet.setPointerCapture(e.pointerId);
+      svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", "sb-stroke");
+      svg.setAttribute("viewBox", `0 0 ${s.page_width_mm} ${s.page_height_mm}`);
+      svg.setAttribute("preserveAspectRatio", "none");
+      sheet.append(svg);
+      points = [toMm(e)];
+      dot(points[0]);
+    });
+    sheet.addEventListener("pointermove", (e) => {
+      if (!points) return;
+      const p = toMm(e);
+      const q = points[points.length - 1];
+      if (Math.hypot(p[0] - q[0], p[1] - q[1]) < radius() / 3) return;
+      if (points.length < 5e3) {
+        points.push(p);
+        dot(p);
+      }
+    });
+    const end = async () => {
+      if (!points) return;
+      const stroke = { points, radius_mm: radius() };
+      points = null;
+      const r = await call("signback_erase", { scan: s.scan, strokes: [stroke] });
+      applyInk(r);
+    };
+    sheet.addEventListener("pointerup", end);
+    sheet.addEventListener("pointercancel", end);
+  }
+  function applyInk(r) {
+    if (r.kind !== "signback_ink") {
+      toast(r.message || "The ink could not be changed.", "error");
+      renderSheet();
+      return;
+    }
+    const s = studio.scans.find((x) => x.scan === r.scan);
+    if (!s) return;
+    s.ink = r.ink;
+    s.edits = r.edits;
+    renderScans();
+    renderSheet();
+  }
+  function select(id) {
+    studio.selected = id;
+    studio.finding = -1;
+    renderScans();
+    renderFindings();
+    renderSheet();
+  }
+  async function openPdf() {
+    setBusy("Opening the PDF…");
+    const r = await call("signback_open_pdf");
+    setBusy("");
+    if (r.kind === "cancelled") return;
+    if (r.kind !== "signback_pdf") {
+      fill($("sb-pdf"), h("div", { class: "preview-warning" }, r.message || "The PDF could not be opened."));
+      return;
+    }
+    studio.pdf = r;
+    studio.scans = [];
+    studio.selected = null;
+    fill($("sb-result"));
+    fill(
+      $("sb-pdf"),
+      h("div", { class: "sb-scan-name" }, r.file_name),
+      h("div", null, `${r.pages} page${r.pages === 1 ? "" : "s"} · ${kb(r.size_bytes)} · SHA-256 ${r.sha256.slice(0, 12)}…`)
+    );
+    const pages = [h("option", { value: "" }, "Find the page for me")];
+    for (let i2 = 1; i2 <= r.pages; i2 += 1) pages.push(h("option", { value: String(i2) }, `Page ${i2}`));
+    fill($("sb-page"), pages);
+    renderScans();
+    renderFindings();
+    renderSheet();
+  }
+  async function addScan() {
+    const pageValue = $("sb-page").value;
+    const args = pageValue ? { page: Number(pageValue) } : {};
+    setBusy("Lining up the scan and looking for ink…");
+    const r = await call("signback_add_scan", args);
+    setBusy("");
+    if (r.kind === "cancelled") return;
+    if (r.kind !== "signback_scan") {
+      toast(r.message || "The scan could not be checked.", "error");
+      $("sb-busy").textContent = r.message || "The scan could not be checked.";
+      return;
+    }
+    studio.scans.push(r);
+    studio.scans.sort((a, b) => a.page - b.page);
+    fill($("sb-result"));
+    select(r.scan);
+  }
+  async function removeScan(id) {
+    const r = await call("signback_remove_scan", { scan: id });
+    if (r.kind !== "ok") {
+      toast(r.message || "The scan could not be removed.", "error");
+      return;
+    }
+    studio.scans = studio.scans.filter((s) => s.scan !== id);
+    if (studio.selected === id) studio.selected = studio.scans.length ? studio.scans[0].scan : null;
+    renderScans();
+    renderFindings();
+    renderSheet();
+  }
+  async function undoStroke() {
+    const s = selectedScan();
+    if (!s) return;
+    applyInk(await call("signback_undo_erase", { scan: s.scan }));
+  }
+  function recordText(rec) {
+    const lines = [
+      `Original PDF SHA-256: ${rec.original_sha256}`,
+      `Original length: ${rec.original_length} bytes`,
+      `Signed PDF SHA-256: ${rec.signed_sha256}`,
+      `Tool: ${rec.tool}`
+    ];
+    for (const p of rec.pages) {
+      lines.push(
+        `Page ${p.page}: scan ${p.scan_sha256}`,
+        `  ink ${p.ink_sha256}`,
+        `  match ${Math.round(p.match_score * 100)} %, ${p.findings} finding${p.findings === 1 ? "" : "s"}, ${p.ink_edits} brush stroke${p.ink_edits === 1 ? "" : "s"}`
+      );
+    }
+    return lines.join("\n");
+  }
+  function recordChecks(rec) {
+    const line = (ok, yes, no) => h("div", { class: ok ? "ok-line" : "preview-warning" }, ok ? `✓ ${yes}` : no);
+    return [
+      line(rec.original_intact, "The original export is intact, byte for byte.", "The original export has changed."),
+      line(rec.original_readable, "The original export still opens on its own.", "The original export no longer opens on its own."),
+      line(
+        rec.updates_after_original === 1,
+        "Nothing was saved over the signed copy.",
+        `The file was saved ${rec.updates_after_original - 1} more time(s) after signing.`
+      ),
+      line(rec.overlay_locked, "The ink layer is locked.", "The ink layer is not locked.")
+    ];
+  }
+  async function save() {
+    setBusy("Merging the ink and checking the signed PDF…");
+    const r = await call("signback_save", { accept_findings: $("sb-accept").checked });
+    setBusy("");
+    if (r.kind === "cancelled") return;
+    if (r.kind !== "signback_saved") {
+      fill($("sb-result"), h("div", { class: "preview-warning" }, r.message || "The signed PDF was not saved."));
+      return;
+    }
+    toast(`Saved ${r.file_name}`);
+    const added = r.signed_bytes - r.original_bytes;
+    fill(
+      $("sb-result"),
+      h("div", { class: "export-status", role: "status" }, `Saved ${r.file_name}.`),
+      h("div", null, `Size: ${kb(r.original_bytes)} exported → ${kb(r.signed_bytes)} signed (+${kb(added)}).`),
+      recordChecks(r.record),
+      h("span", { class: "panel-label" }, "SHA-256 audit record"),
+      h("div", { class: "sb-record", id: "sb-record" }, recordText(r.record))
+    );
+  }
+  async function verify() {
+    setBusy("Checking the signed PDF…");
+    const r = await call("signback_verify");
+    setBusy("");
+    if (r.kind === "cancelled") return;
+    if (r.kind !== "signback_verified") {
+      fill($("sb-result"), h("div", { class: "preview-warning" }, r.message || "The PDF could not be checked."));
+      return;
+    }
+    fill(
+      $("sb-result"),
+      h("div", { class: "export-status", role: "status" }, `${r.file_name}: ${r.record.ok ? "the sign-back record checks out." : "the sign-back record does NOT check out."}`),
+      recordChecks(r.record),
+      h("span", { class: "panel-label" }, "SHA-256 audit record"),
+      h("div", { class: "sb-record", id: "sb-record" }, recordText(r.record))
+    );
+  }
+  function initSignback() {
+    $("sb-open-pdf").addEventListener("click", openPdf);
+    $("sb-add-scan").addEventListener("click", addScan);
+    $("sb-undo").addEventListener("click", undoStroke);
+    $("sb-save").addEventListener("click", save);
+    $("sb-verify").addEventListener("click", verify);
+    $("sb-accept").addEventListener("change", sync);
+    $("sb-brush").addEventListener("change", sync);
+    for (const r of document.querySelectorAll('input[name="sb-view"]')) {
+      r.addEventListener("change", () => {
+        studio.view = r.value;
+        renderSheet();
+      });
+    }
+    sync();
+  }
+
+  // src/publish.js
+  var urls2 = [];
   function renderProblems() {
     const s = store.state;
     const box = $("publish-problems");
@@ -20748,16 +21134,16 @@
     fill(canvas, h("div", { class: "muted" }, "Drawing pages…"));
     await settled();
     const r = await call("preview", { max_pages: 6, hidden_layers: hiddenLayers() });
-    for (const u of urls) URL.revokeObjectURL(u);
-    urls = [];
+    for (const u of urls2) URL.revokeObjectURL(u);
+    urls2 = [];
     if (r.kind !== "preview") {
       fill(canvas, h("div", { class: "preview-warning" }, r.message || "The pages could not be drawn."));
       return;
     }
-    urls = r.pages.map(svgUrl);
+    urls2 = r.pages.map(svgUrl);
     fill(
       canvas,
-      urls.map((u, i2) => h("img", { class: "a4-sheet preview-page", src: u, alt: `Page ${i2 + 1}` })),
+      urls2.map((u, i2) => h("img", { class: "a4-sheet preview-page", src: u, alt: `Page ${i2 + 1}` })),
       r.page_count > r.pages.length ? h("div", { class: "muted preview-more" }, `${r.page_count} pages in all`) : null
     );
   }
@@ -20836,6 +21222,7 @@
     $("subtab-pdf").addEventListener("click", () => subtab("pdf"));
     $("subtab-signback").addEventListener("click", () => subtab("signback"));
     $("btn-fix-first").addEventListener("click", () => emit("show-workspace", "document"));
+    initSignback();
   }
 
   // src/ribbon.js
@@ -21467,11 +21854,11 @@
   }
   function mirrorDisabled(el, source) {
     if (!source) return;
-    const sync = () => {
+    const sync2 = () => {
       el.disabled = source.disabled;
     };
-    sync();
-    new MutationObserver(sync).observe(source, { attributes: true, attributeFilter: ["disabled"] });
+    sync2();
+    new MutationObserver(sync2).observe(source, { attributes: true, attributeFilter: ["disabled"] });
   }
   function makeGroup(group) {
     const body = h("div", { class: group.rows ? "rg-body rg-rows" : "rg-body" });
@@ -21877,7 +22264,7 @@
       $("unlock-error").textContent = r.message || "That did not unlock the file.";
     }
   }
-  async function save(as = false) {
+  async function save2(as = false) {
     await settled();
     const r = await callInOrder(as ? "save_as" : "save");
     if (r.kind === "saved") {
@@ -22071,7 +22458,7 @@
     const k = e.key.toLowerCase();
     if (k === "s") {
       e.preventDefault();
-      save(e.shiftKey);
+      save2(e.shiftKey);
     } else if (k === "o") {
       e.preventDefault();
       openDocument();
@@ -22099,8 +22486,8 @@
     for (const v of VIEWS) bind2(`rail-${v}`, () => showWorkspace(v));
     bind2("btn-new", newDocument);
     bind2("btn-open", openDocument);
-    bind2("btn-save", () => save(false));
-    bind2("btn-save-as", () => save(true));
+    bind2("btn-save", () => save2(false));
+    bind2("btn-save-as", () => save2(true));
     bind2("btn-undo", () => calcHistory() ? calcUndo() : undo());
     bind2("btn-redo", () => calcHistory() ? calcRedo() : redo());
     bind2("btn-refresh-data", refreshAll);

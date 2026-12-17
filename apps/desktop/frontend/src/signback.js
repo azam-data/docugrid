@@ -1,0 +1,419 @@
+// Smart Sign-Back Review Studio (Publish ▸ Smart Sign-Back Studio).
+// Three steps: load the exported PDF and line up scans of its signed pages,
+// look at the ink and the warnings (and brush away specks), then save the
+// signed PDF with its SHA-256 record. Rust does all the work; this page
+// only shows pictures and numbers and never sees a folder path.
+import { call } from './ipc.js';
+import { $, h, fill, show, base64Url, toast } from './dom.js';
+
+const studio = {
+  pdf: null, // { file_name, pages, size_bytes, sha256 }
+  scans: [], // ScanView objects from Rust
+  selected: null, // scan id
+  view: 'ink',
+  finding: -1,
+  busy: false,
+};
+let urls = [];
+
+function selectedScan() {
+  return studio.scans.find((s) => s.scan === studio.selected) || null;
+}
+
+function pct(v, of) {
+  return `${((v / of) * 100).toFixed(3)}%`;
+}
+
+function place(el, x, y, w, ht, scan) {
+  el.style.left = pct(x, scan.page_width_mm);
+  el.style.top = pct(y, scan.page_height_mm);
+  el.style.width = pct(w, scan.page_width_mm);
+  el.style.height = pct(ht, scan.page_height_mm);
+  return el;
+}
+
+function kb(bytes) {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(2)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function turnText(q) {
+  return ['', ', turned a quarter right', ', upside down', ', turned a quarter left'][q] || '';
+}
+
+function setBusy(text) {
+  studio.busy = Boolean(text);
+  $('sb-busy').textContent = text || '';
+  sync();
+}
+
+/** Enables what can be used now. */
+function sync() {
+  const s = selectedScan();
+  const hasPdf = Boolean(studio.pdf);
+  $('sb-open-pdf').disabled = studio.busy;
+  $('sb-add-scan').disabled = !hasPdf || studio.busy;
+  $('sb-page').disabled = !hasPdf || studio.busy;
+  const canBrush = Boolean(s && s.ink) && studio.view === 'ink';
+  $('sb-brush').disabled = !canBrush;
+  if (!canBrush) $('sb-brush').checked = false;
+  $('sb-brush-size').disabled = !canBrush;
+  $('sb-undo').disabled = !s || !s.edits || studio.busy;
+  const tamper = studio.scans.some((x) => x.tamper);
+  show($('sb-accept-row'), tamper);
+  if (!tamper) $('sb-accept').checked = false;
+  const anyInk = studio.scans.some((x) => x.ink);
+  $('sb-save').disabled = studio.busy || !anyInk || (tamper && !$('sb-accept').checked);
+  $('sb-verify').disabled = studio.busy;
+  const sheet = document.querySelector('#sb-canvas .sb-sheet');
+  if (sheet) sheet.classList.toggle('brushing', $('sb-brush').checked);
+}
+
+function scanBadges(s) {
+  const out = [];
+  const tamper = s.findings.filter((f) => f.kind !== 'ink_touches_print').length;
+  const touch = s.findings.length - tamper;
+  if (tamper) out.push(h('span', { class: 'sb-badge warn' }, `${tamper} warning${tamper === 1 ? '' : 's'}`));
+  if (touch) out.push(h('span', { class: 'sb-badge look' }, `${touch} to look at`));
+  if (!s.findings.length) out.push(h('span', { class: 'sb-badge ok' }, 'no warnings'));
+  if (!s.ink) out.push(h('span', { class: 'sb-badge look' }, 'no ink'));
+  return out;
+}
+
+function renderScans() {
+  fill(
+    $('sb-scans'),
+    studio.scans.map((s) =>
+      h(
+        'div',
+        {
+          class: `sb-scan${s.scan === studio.selected ? ' selected' : ''}`,
+          role: 'button',
+          tabindex: '0',
+          dataset: { scan: s.scan },
+          onclick: () => select(s.scan),
+          onkeydown: (e) => {
+            if (e.key === 'Enter' || e.key === ' ') select(s.scan);
+          },
+        },
+        h(
+          'div',
+          { class: 'sb-scan-main' },
+          h('div', { class: 'sb-scan-name', title: s.file_name }, s.file_name),
+          h(
+            'div',
+            { class: 'muted' },
+            `Page ${s.page}${turnText(s.quarter_turns)} · ${Math.round(s.match_score * 100)} % match · ${s.marks_found} of 4 marks`,
+          ),
+          h('div', null, scanBadges(s)),
+        ),
+        h(
+          'button',
+          {
+            class: 'btn-subtle btn-xs',
+            type: 'button',
+            'aria-label': `Remove ${s.file_name}`,
+            onclick: (e) => {
+              e.stopPropagation();
+              removeScan(s.scan);
+            },
+          },
+          '✕',
+        ),
+      ),
+    ),
+  );
+}
+
+function renderFindings() {
+  const s = selectedScan();
+  if (!s) {
+    fill($('sb-findings'));
+    return;
+  }
+  const items = s.findings.map((f, i) =>
+    h(
+      'div',
+      {
+        class: `sb-finding ${f.kind === 'ink_touches_print' ? 'touch' : 'tamper'}${i === studio.finding ? ' active' : ''}`,
+        role: 'button',
+        tabindex: '0',
+        onclick: () => {
+          studio.finding = studio.finding === i ? -1 : i;
+          renderFindings();
+          renderSheet();
+        },
+      },
+      `${f.kind === 'ink_touches_print' ? 'Look at' : 'Warning'}: ${f.text} (${f.area_mm2.toFixed(1)} mm² at ${Math.round(f.x_mm)} mm from the left, ${Math.round(f.y_mm)} mm from the top)`,
+    ),
+  );
+  fill(
+    $('sb-findings'),
+    items.length ? items : h('div', { class: 'ok-line' }, '✓ No changes to the printed content found on this page.'),
+    s.notes.map((n) => h('div', { class: 'preview-warning' }, n)),
+  );
+}
+
+function renderSheet() {
+  const canvas = $('sb-canvas');
+  for (const u of urls) URL.revokeObjectURL(u);
+  urls = [];
+  const s = selectedScan();
+  if (!s) {
+    fill(
+      canvas,
+      h(
+        'div',
+        { class: 'empty-state' },
+        h('strong', null, studio.pdf ? 'No scan yet' : 'No PDF yet'),
+        h('div', { class: 'muted' }, studio.pdf ? 'Add a scan or photo of a signed page.' : 'Open the exported PDF and add a scan or photo of a signed page.'),
+      ),
+    );
+    return;
+  }
+  const ink = studio.view === 'ink';
+  const baseUrl = base64Url(ink ? s.page_png : s.aligned_png, 'image/png');
+  urls.push(baseUrl);
+  const sheet = h('div', { class: 'sb-sheet', id: 'sb-sheet', dataset: { scan: s.scan } });
+  sheet.style.aspectRatio = `${s.page_width_mm} / ${s.page_height_mm}`;
+  sheet.append(h('img', { class: 'sb-base', src: baseUrl, alt: ink ? `Page ${s.page} of the PDF with the ink` : `Page ${s.page} as scanned, straightened` }));
+  if (ink && s.ink) {
+    const inkUrl = base64Url(s.ink.png, 'image/png');
+    urls.push(inkUrl);
+    sheet.append(place(h('img', { class: 'sb-ink', src: inkUrl, alt: 'Ink from the scan' }), s.ink.x_mm, s.ink.y_mm, s.ink.w_mm, s.ink.h_mm, s));
+    sheet.append(place(h('div', { class: 'sb-inkbox' }), s.ink.x_mm, s.ink.y_mm, s.ink.w_mm, s.ink.h_mm, s));
+  }
+  s.findings.forEach((f, i) => {
+    const cls = `sb-box${f.kind === 'ink_touches_print' ? ' touch' : ''}${i === studio.finding ? ' active' : ''}`;
+    sheet.append(place(h('div', { class: cls, title: f.text }), f.x_mm, f.y_mm, f.w_mm, f.h_mm, s));
+  });
+  attachBrush(sheet, s);
+  const caption = ink
+    ? `Page ${s.page} of ${studio.pdf ? studio.pdf.file_name : 'the PDF'}, with the ink that will be merged${s.edits ? ` (${s.edits} brush stroke${s.edits === 1 ? '' : 's'})` : ''}.`
+    : `${s.file_name}, straightened onto page ${s.page}. Red boxes mark warnings; amber boxes are worth a look.`;
+  fill(canvas, h('div', { class: 'sb-sheet-caption' }, caption), sheet);
+  sync();
+}
+
+// ----- brush ------------------------------------------------------------
+
+function attachBrush(sheet, s) {
+  let points = null;
+  let svg = null;
+  const toMm = (e) => {
+    const r = sheet.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * s.page_width_mm, ((e.clientY - r.top) / r.height) * s.page_height_mm];
+  };
+  const radius = () => Number($('sb-brush-size').value) || 1.5;
+  const dot = (p) => {
+    const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    c.setAttribute('cx', String(p[0]));
+    c.setAttribute('cy', String(p[1]));
+    c.setAttribute('r', String(radius()));
+    svg.append(c);
+  };
+  sheet.addEventListener('pointerdown', (e) => {
+    if (!$('sb-brush').checked || studio.busy || e.button !== 0) return;
+    e.preventDefault();
+    sheet.setPointerCapture(e.pointerId);
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'sb-stroke');
+    svg.setAttribute('viewBox', `0 0 ${s.page_width_mm} ${s.page_height_mm}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    sheet.append(svg);
+    points = [toMm(e)];
+    dot(points[0]);
+  });
+  sheet.addEventListener('pointermove', (e) => {
+    if (!points) return;
+    const p = toMm(e);
+    const q = points[points.length - 1];
+    if (Math.hypot(p[0] - q[0], p[1] - q[1]) < radius() / 3) return;
+    if (points.length < 5000) {
+      points.push(p);
+      dot(p);
+    }
+  });
+  const end = async () => {
+    if (!points) return;
+    const stroke = { points, radius_mm: radius() };
+    points = null;
+    const r = await call('signback_erase', { scan: s.scan, strokes: [stroke] });
+    applyInk(r);
+  };
+  sheet.addEventListener('pointerup', end);
+  sheet.addEventListener('pointercancel', end);
+}
+
+function applyInk(r) {
+  if (r.kind !== 'signback_ink') {
+    toast(r.message || 'The ink could not be changed.', 'error');
+    renderSheet();
+    return;
+  }
+  const s = studio.scans.find((x) => x.scan === r.scan);
+  if (!s) return;
+  s.ink = r.ink;
+  s.edits = r.edits;
+  renderScans();
+  renderSheet();
+}
+
+// ----- actions ------------------------------------------------------------
+
+function select(id) {
+  studio.selected = id;
+  studio.finding = -1;
+  renderScans();
+  renderFindings();
+  renderSheet();
+}
+
+async function openPdf() {
+  setBusy('Opening the PDF…');
+  const r = await call('signback_open_pdf');
+  setBusy('');
+  if (r.kind === 'cancelled') return;
+  if (r.kind !== 'signback_pdf') {
+    fill($('sb-pdf'), h('div', { class: 'preview-warning' }, r.message || 'The PDF could not be opened.'));
+    return;
+  }
+  studio.pdf = r;
+  studio.scans = [];
+  studio.selected = null;
+  fill($('sb-result'));
+  fill(
+    $('sb-pdf'),
+    h('div', { class: 'sb-scan-name' }, r.file_name),
+    h('div', null, `${r.pages} page${r.pages === 1 ? '' : 's'} · ${kb(r.size_bytes)} · SHA-256 ${r.sha256.slice(0, 12)}…`),
+  );
+  const pages = [h('option', { value: '' }, 'Find the page for me')];
+  for (let i = 1; i <= r.pages; i += 1) pages.push(h('option', { value: String(i) }, `Page ${i}`));
+  fill($('sb-page'), pages);
+  renderScans();
+  renderFindings();
+  renderSheet();
+}
+
+async function addScan() {
+  const pageValue = $('sb-page').value;
+  const args = pageValue ? { page: Number(pageValue) } : {};
+  setBusy('Lining up the scan and looking for ink…');
+  const r = await call('signback_add_scan', args);
+  setBusy('');
+  if (r.kind === 'cancelled') return;
+  if (r.kind !== 'signback_scan') {
+    toast(r.message || 'The scan could not be checked.', 'error');
+    $('sb-busy').textContent = r.message || 'The scan could not be checked.';
+    return;
+  }
+  studio.scans.push(r);
+  studio.scans.sort((a, b) => a.page - b.page);
+  fill($('sb-result'));
+  select(r.scan);
+}
+
+async function removeScan(id) {
+  const r = await call('signback_remove_scan', { scan: id });
+  if (r.kind !== 'ok') {
+    toast(r.message || 'The scan could not be removed.', 'error');
+    return;
+  }
+  studio.scans = studio.scans.filter((s) => s.scan !== id);
+  if (studio.selected === id) studio.selected = studio.scans.length ? studio.scans[0].scan : null;
+  renderScans();
+  renderFindings();
+  renderSheet();
+}
+
+async function undoStroke() {
+  const s = selectedScan();
+  if (!s) return;
+  applyInk(await call('signback_undo_erase', { scan: s.scan }));
+}
+
+function recordText(rec) {
+  const lines = [
+    `Original PDF SHA-256: ${rec.original_sha256}`,
+    `Original length: ${rec.original_length} bytes`,
+    `Signed PDF SHA-256: ${rec.signed_sha256}`,
+    `Tool: ${rec.tool}`,
+  ];
+  for (const p of rec.pages) {
+    lines.push(
+      `Page ${p.page}: scan ${p.scan_sha256}`,
+      `  ink ${p.ink_sha256}`,
+      `  match ${Math.round(p.match_score * 100)} %, ${p.findings} finding${p.findings === 1 ? '' : 's'}, ${p.ink_edits} brush stroke${p.ink_edits === 1 ? '' : 's'}`,
+    );
+  }
+  return lines.join('\n');
+}
+
+function recordChecks(rec) {
+  const line = (ok, yes, no) => h('div', { class: ok ? 'ok-line' : 'preview-warning' }, ok ? `✓ ${yes}` : no);
+  return [
+    line(rec.original_intact, 'The original export is intact, byte for byte.', 'The original export has changed.'),
+    line(rec.original_readable, 'The original export still opens on its own.', 'The original export no longer opens on its own.'),
+    line(
+      rec.updates_after_original === 1,
+      'Nothing was saved over the signed copy.',
+      `The file was saved ${rec.updates_after_original - 1} more time(s) after signing.`,
+    ),
+    line(rec.overlay_locked, 'The ink layer is locked.', 'The ink layer is not locked.'),
+  ];
+}
+
+async function save() {
+  setBusy('Merging the ink and checking the signed PDF…');
+  const r = await call('signback_save', { accept_findings: $('sb-accept').checked });
+  setBusy('');
+  if (r.kind === 'cancelled') return;
+  if (r.kind !== 'signback_saved') {
+    fill($('sb-result'), h('div', { class: 'preview-warning' }, r.message || 'The signed PDF was not saved.'));
+    return;
+  }
+  toast(`Saved ${r.file_name}`);
+  const added = r.signed_bytes - r.original_bytes;
+  fill(
+    $('sb-result'),
+    h('div', { class: 'export-status', role: 'status' }, `Saved ${r.file_name}.`),
+    h('div', null, `Size: ${kb(r.original_bytes)} exported → ${kb(r.signed_bytes)} signed (+${kb(added)}).`),
+    recordChecks(r.record),
+    h('span', { class: 'panel-label' }, 'SHA-256 audit record'),
+    h('div', { class: 'sb-record', id: 'sb-record' }, recordText(r.record)),
+  );
+}
+
+async function verify() {
+  setBusy('Checking the signed PDF…');
+  const r = await call('signback_verify');
+  setBusy('');
+  if (r.kind === 'cancelled') return;
+  if (r.kind !== 'signback_verified') {
+    fill($('sb-result'), h('div', { class: 'preview-warning' }, r.message || 'The PDF could not be checked.'));
+    return;
+  }
+  fill(
+    $('sb-result'),
+    h('div', { class: 'export-status', role: 'status' }, `${r.file_name}: ${r.record.ok ? 'the sign-back record checks out.' : 'the sign-back record does NOT check out.'}`),
+    recordChecks(r.record),
+    h('span', { class: 'panel-label' }, 'SHA-256 audit record'),
+    h('div', { class: 'sb-record', id: 'sb-record' }, recordText(r.record)),
+  );
+}
+
+export function initSignback() {
+  $('sb-open-pdf').addEventListener('click', openPdf);
+  $('sb-add-scan').addEventListener('click', addScan);
+  $('sb-undo').addEventListener('click', undoStroke);
+  $('sb-save').addEventListener('click', save);
+  $('sb-verify').addEventListener('click', verify);
+  $('sb-accept').addEventListener('change', sync);
+  $('sb-brush').addEventListener('change', sync);
+  for (const r of document.querySelectorAll('input[name="sb-view"]')) {
+    r.addEventListener('change', () => {
+      studio.view = r.value;
+      renderSheet();
+    });
+  }
+  sync();
+}

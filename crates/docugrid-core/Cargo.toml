@@ -21,6 +21,7 @@ dgd-dataworker = { path = "../dgd-dataworker" }
 dgd-vault = { path = "../dgd-vault" }
 serde.workspace = true
 serde_json.workspace = true
+signback-core = { path = "../signback-core" }
 thiserror.workspace = true
 
 [dev-dependencies]

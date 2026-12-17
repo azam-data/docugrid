@@ -21,6 +21,8 @@ pub enum FileKind {
     Pdf,
     /// A Word (.docx) export.
     Docx,
+    /// A scan or photo of a printed, signed page (sign-back).
+    Scan,
 }
 
 impl FileKind {
@@ -36,6 +38,7 @@ impl FileKind {
             Self::Keyfile => &["dgkey"],
             Self::Pdf => &["pdf"],
             Self::Docx => &["docx"],
+            Self::Scan => &["png", "jpg", "jpeg"],
         }
     }
 
@@ -51,6 +54,7 @@ impl FileKind {
             Self::Keyfile => "DocuGrid keyfile",
             Self::Pdf => "PDF document",
             Self::Docx => "Word document",
+            Self::Scan => "Scan or photo",
         }
     }
 }
