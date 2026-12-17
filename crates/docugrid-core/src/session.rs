@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use dgd_dataworker::client::{Worker, WorkerOptions};
@@ -27,10 +28,12 @@ use docugrid_pipeline::{
     DATA_QUERIES_VERSION, DataQueries, Delimiter, ExternalPath, Id, Input as PipelineInput,
     Limits as PipelineLimits, Pipeline, Source, SourceKind, TrustGate,
 };
+use docugrid_renderworker::client::{PoolOptions, RenderPool};
 use docugrid_typeset::{
     CompileError, Conformance, DocumentOptions, Input, Layer, LayerOptions, RenderOptions, Theme,
     TypesetError,
 };
+use docugrid_typeset::{LocalRunner, Runner};
 
 #[path = "calc_ops.rs"]
 mod calc_ops;
@@ -63,6 +66,10 @@ const MAX_GRID_CELLS: i64 = 20_000;
 pub struct SessionConfig {
     /// `docugrid-dataworker(.exe)`; `None` disables the Data workspace.
     pub worker_exe: Option<PathBuf>,
+    /// `docugrid-renderworker(.exe)` (part 6-1): layout and PDF export run
+    /// in that sandboxed process, which is force-stopped when it runs past
+    /// its time limit. `None`: layout runs on a thread in this process.
+    pub render_worker_exe: Option<PathBuf>,
     /// Time limit for one live preview.
     pub preview_timeout: Duration,
     /// Time limit for one PDF export.
@@ -88,6 +95,7 @@ impl Default for SessionConfig {
     fn default() -> Self {
         Self {
             worker_exe: None,
+            render_worker_exe: None,
             preview_timeout: Duration::from_secs(60),
             export_timeout: docugrid_typeset::DEFAULT_TIMEOUT,
             kdf: KdfParams::BLUEPRINT,
@@ -368,6 +376,10 @@ pub struct Session<H: Host> {
     installed: Option<Vec<InstalledFamily>>,
     /// The Smart Sign-Back Review Studio.
     studio: signback_ops::SharedStudio,
+    /// Where layout runs: the render worker pool, or this process.
+    runner: Arc<dyn Runner>,
+    /// The render worker pool, when there is one (for the shield popover).
+    render_pool: Option<Arc<RenderPool>>,
 }
 
 impl<H: Host> std::fmt::Debug for Session<H> {
@@ -387,7 +399,18 @@ impl<H: Host> Session<H> {
     /// # Errors
     /// When the system random generator fails (IDs cannot be made).
     pub fn new(host: H, config: SessionConfig) -> Result<Self> {
+        let render_pool = config
+            .render_worker_exe
+            .clone()
+            .and_then(|exe| RenderPool::new(PoolOptions::new(exe)).ok())
+            .map(Arc::new);
+        let runner: Arc<dyn Runner> = match &render_pool {
+            Some(pool) => Arc::clone(pool) as Arc<dyn Runner>,
+            None => Arc::new(LocalRunner),
+        };
         Ok(Self {
+            runner,
+            render_pool,
             crash_guard: config.crash_guard.then(CrashDumpGuard::engage),
             host,
             config,
@@ -966,17 +989,38 @@ impl<H: Host> Session<H> {
                         .as_ref()
                         .map_or(memory_lock_supported(), MasterKey::is_memory_locked),
                     data_worker_sandboxed: self.engine.as_ref().map(|e| e.worker.sandboxed()),
-                    data_worker_isolation: self.engine.as_ref().map(|e| {
-                        match e.worker.isolation() {
-                            Isolation::AppContainer => "app_container",
-                            Isolation::LowIntegrity => "low_integrity",
-                            Isolation::None => "none",
-                        }
-                        .to_owned()
-                    }),
+                    data_worker_isolation: self
+                        .engine
+                        .as_ref()
+                        .map(|e| isolation_name(e.worker.isolation()).to_owned()),
+                    data_worker_relaxed: self
+                        .engine
+                        .as_ref()
+                        .map(|e| e.worker.relaxed().iter().map(|s| (*s).to_owned()).collect())
+                        .unwrap_or_default(),
+                    render_worker_isolation: self.render_worker_isolation(),
+                    render_worker_relaxed: self
+                        .render_pool
+                        .as_ref()
+                        .and_then(|p| p.status())
+                        .map(|s| s.relaxed.iter().map(|r| (*r).to_owned()).collect())
+                        .unwrap_or_default(),
                     trust_pending: self.doc.trust.pending().len(),
                 }))
             }
+        }
+    }
+
+    /// How the render worker is sandboxed: as for the data worker, or
+    /// `in_app` when layout runs in this process. Starts a worker if none
+    /// has started yet, so the shield shows the real state.
+    fn render_worker_isolation(&self) -> String {
+        let Some(pool) = &self.render_pool else {
+            return "in_app".into();
+        };
+        match pool.status().map_or_else(|| pool.warm_up(), Ok) {
+            Ok(s) => isolation_name(s.isolation).into(),
+            Err(_) => "not_started".into(),
         }
     }
 
@@ -1390,7 +1434,8 @@ impl<H: Host> Session<H> {
             return out;
         }
         let input = self.snapshot(true);
-        let used: Option<std::collections::BTreeSet<[u8; 32]>> = docugrid_typeset::used_fonts(
+        let used: Option<std::collections::BTreeSet<[u8; 32]>> = docugrid_typeset::used_fonts_with(
+            &*self.runner,
             input.input(ExportPreset::Digital),
             self.config.preview_timeout,
         )
@@ -1481,8 +1526,10 @@ impl<H: Host> Session<H> {
         let timeout = self.config.preview_timeout;
         let max = usize::try_from(max_pages.clamp(1, 20)).unwrap_or(3);
         let hidden = typeset_layers(hidden);
+        let runner = Arc::clone(&self.runner);
         Step::Later(Box::new(
-            move || match docugrid_typeset::render_preview_layers(
+            move || match docugrid_typeset::render_preview_layers_with(
+                &*runner,
                 input.input(ExportPreset::Digital),
                 timeout,
                 max,
@@ -1501,8 +1548,13 @@ impl<H: Host> Session<H> {
     fn page_map(&mut self) -> Step {
         let input = self.snapshot(true);
         let timeout = self.config.preview_timeout;
+        let runner = Arc::clone(&self.runner);
         Step::Later(Box::new(move || {
-            match docugrid_typeset::page_map(input.input(ExportPreset::Digital), timeout) {
+            match docugrid_typeset::page_map_with(
+                &*runner,
+                input.input(ExportPreset::Digital),
+                timeout,
+            ) {
                 Ok(map) => Response::PageMap(map),
                 Err(e) => Response::error(typeset_message(&e)),
             }
@@ -1546,8 +1598,13 @@ impl<H: Host> Session<H> {
                 signback_marks,
             },
         };
+        let runner = Arc::clone(&self.runner);
         Ok(Step::Later(Box::new(
-            move || match docugrid_typeset::render_document(input.input(preset), &options) {
+            move || match docugrid_typeset::render_document_with(
+                &*runner,
+                input.input(preset),
+                &options,
+            ) {
                 Ok(out) => match write_atomic(&path, &out.pdf) {
                     Ok(()) => Response::Exported {
                         file_name: file_name(&path),
@@ -2747,3 +2804,12 @@ fn _assert_command_is_send(c: Command) -> impl Send {
 
 #[allow(dead_code)]
 fn _paths_never_serialised(_: &Path) {}
+
+/// The name the UI uses for a worker's sandbox.
+fn isolation_name(isolation: Isolation) -> &'static str {
+    match isolation {
+        Isolation::AppContainer => "app_container",
+        Isolation::LowIntegrity => "low_integrity",
+        Isolation::None => "none",
+    }
+}

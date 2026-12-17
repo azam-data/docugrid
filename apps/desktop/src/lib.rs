@@ -236,6 +236,11 @@ pub fn run() {
                 .and_then(|dir| viewkey::load(&dir));
             let config = SessionConfig {
                 worker_exe: dgd_dataworker::client::default_worker_path().ok(),
+                // Shipped next to docugrid.exe; without it, layout runs in
+                // the app and the shield popover says so.
+                render_worker_exe: docugrid_renderworker::client::default_worker_path()
+                    .ok()
+                    .filter(|p| p.exists()),
                 view_key,
                 font_dirs: pc_font_dirs(),
                 ..SessionConfig::default()

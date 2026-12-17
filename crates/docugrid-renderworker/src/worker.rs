@@ -1,0 +1,153 @@
+//! The worker side: what `docugrid-renderworker` does with each request.
+
+use std::collections::{BTreeMap, HashMap};
+
+use docugrid_typeset::{Cancel, Job, JobOutput, Prepared, TypesetError};
+use typst::foundations::Bytes;
+use typst::text::Font;
+
+use crate::protocol::{
+    ErrorKind, FontRef, Hash, MAX_CACHE_BYTES, Request, Response, SandboxReport, hash,
+};
+
+/// The worker's state: the fonts and files it was sent.
+#[derive(Debug, Default)]
+pub struct Worker {
+    cache: HashMap<Hash, Bytes>,
+    cache_bytes: u64,
+}
+
+/// An answer and its blobs.
+pub type Answer = (Response, Vec<Vec<u8>>);
+
+impl Worker {
+    /// Handles one request.
+    pub fn handle(&mut self, req: Request, blobs: Vec<Vec<u8>>) -> Answer {
+        match req {
+            Request::Hello => (
+                Response::Hello {
+                    version: env!("CARGO_PKG_VERSION").to_owned(),
+                    sandbox: SandboxReport {
+                        integrity_level: dgd_sandbox::integrity_level(),
+                        in_job: dgd_sandbox::in_job(),
+                        app_container: dgd_sandbox::app_container(),
+                        child_process_blocked: dgd_sandbox::child_process_blocked(),
+                        documents_write_blocked: dgd_sandbox::documents_write_blocked(),
+                    },
+                },
+                Vec::new(),
+            ),
+            Request::Shutdown => (Response::Bye, Vec::new()),
+            Request::Run {
+                job,
+                new_data,
+                files,
+                fonts,
+                figures,
+            } => match self.prepare(blobs, new_data, files, fonts, figures) {
+                Ok(prepared) => {
+                    let out = docugrid_typeset::run_job(prepared, &job, Cancel::default());
+                    // Typst keeps every layout it made, to reuse; keep only
+                    // what the last few jobs used, so memory stays flat.
+                    typst::comemo::evict(10);
+                    answer(&job, out)
+                }
+                Err(message) => (
+                    Response::Error {
+                        kind: ErrorKind::Request,
+                        messages: vec![message],
+                    },
+                    Vec::new(),
+                ),
+            },
+        }
+    }
+
+    fn prepare(
+        &mut self,
+        blobs: Vec<Vec<u8>>,
+        new_data: Vec<Hash>,
+        files: Vec<(String, Hash)>,
+        fonts: Vec<FontRef>,
+        figures: Vec<docugrid_typeset::Layer>,
+    ) -> Result<Prepared, String> {
+        let mut blobs = blobs.into_iter();
+        let markup = blobs.next().ok_or("no markup")?;
+        let markup = String::from_utf8(markup).map_err(|_| "markup is not UTF-8")?;
+        if blobs.len() != new_data.len() {
+            return Err("data and hashes do not match".into());
+        }
+        for (bytes, want) in blobs.zip(new_data) {
+            if hash(&bytes) != want {
+                return Err("data does not match its hash".into());
+            }
+            if !self.cache.contains_key(&want) {
+                self.cache_bytes += bytes.len() as u64;
+                if self.cache_bytes > MAX_CACHE_BYTES {
+                    return Err("too much font and picture data for one worker".into());
+                }
+                self.cache.insert(want, Bytes::new(bytes));
+            }
+        }
+        let get = |h: &Hash| {
+            self.cache
+                .get(h)
+                .cloned()
+                .ok_or_else(|| "data that was never sent".to_owned())
+        };
+        let mut file_map = BTreeMap::new();
+        for (path, h) in files {
+            file_map.insert(path, get(&h)?.to_vec());
+        }
+        let mut font_list = Vec::with_capacity(fonts.len());
+        for f in fonts {
+            let font = Font::new(get(&f.hash)?, f.index).ok_or("a font that does not load")?;
+            font_list.push(font);
+        }
+        Ok(Prepared {
+            markup,
+            files: file_map,
+            fonts: font_list,
+            figures,
+        })
+    }
+}
+
+fn answer(job: &Job, out: Result<JobOutput, TypesetError>) -> Answer {
+    match out {
+        Ok(JobOutput::Pdf {
+            pdf,
+            pages,
+            warnings,
+            layers,
+        }) => (
+            Response::Pdf {
+                pages,
+                warnings,
+                layers,
+            },
+            vec![pdf],
+        ),
+        Ok(JobOutput::Preview { pages, page_count }) => (
+            Response::Preview { page_count },
+            pages.into_iter().map(String::into_bytes).collect(),
+        ),
+        Ok(JobOutput::PageMap(map)) => (Response::PageMap(map), Vec::new()),
+        Ok(JobOutput::UsedFonts(list)) => (Response::UsedFonts(list), Vec::new()),
+        Err(e) => {
+            let (kind, messages) = match e {
+                TypesetError::Compile(m) => (ErrorKind::Compile, m),
+                TypesetError::Export(m) => (ErrorKind::Export, m),
+                other => (
+                    if matches!(job, Job::Pdf { .. }) {
+                        ErrorKind::Export
+                    } else {
+                        ErrorKind::Compile
+                    },
+                    vec![other.to_string()],
+                ),
+            };
+            (Response::Error { kind, messages }, Vec::new())
+        }
+    }
+}

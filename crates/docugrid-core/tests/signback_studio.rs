@@ -41,6 +41,7 @@ impl Host for FakeHost {
 fn session() -> Session<FakeHost> {
     let config = SessionConfig {
         worker_exe: None,
+        render_worker_exe: None,
         preview_timeout: Duration::from_secs(120),
         export_timeout: Duration::from_secs(300),
         kdf: KdfParams {

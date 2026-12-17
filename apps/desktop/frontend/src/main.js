@@ -303,17 +303,23 @@ async function applyProtect() {
   toast('Protection is on from the next save. Keep the passphrase somewhere safe: it cannot be recovered.');
 }
 
-// The data worker's sandbox, in words (part 4b-6c).
-function workerLine(isolation) {
+// A worker's sandbox, in words (part 4b-6c; render worker in part 6-1).
+// `relaxed` lists settings an older Windows refused and that were left out.
+function workerLine(name, isolation, relaxed = []) {
+  const left = relaxed.length ? ` (this Windows version refused, so left out: ${relaxed.join(', ')})` : '';
   switch (isolation) {
     case 'app_container':
-      return '✓ Data worker sandboxed: no network, no access to your files';
+      return `✓ ${name} sandboxed: no network, no access to your files${left}`;
     case 'low_integrity':
-      return '! Data worker sandboxed, but Windows refused the stronger lockdown: it cannot change your files, but can read them';
+      return `! ${name} sandboxed, but Windows refused the stronger lockdown: it cannot change your files, but can read them${left}`;
     case 'none':
-      return '✕ Data worker not sandboxed (development build)';
+      return `✕ ${name} not sandboxed (development build)`;
+    case 'in_app':
+      return `– ${name}: layout runs inside the app`;
+    case 'not_started':
+      return `✕ ${name} could not start`;
     default:
-      return '– Data worker not started yet';
+      return `– ${name} not started yet`;
   }
 }
 
@@ -326,7 +332,8 @@ async function openSecurity(anchor) {
     h('div', null, `${yes(r.protected)} File protection${r.keyfile ? ' with keyfile' : ''}`),
     h('div', null, `${yes(r.crash_dumps_blocked)} Crash dumps blocked`),
     h('div', null, `${yes(r.memory_locked)} Keys locked in memory`),
-    h('div', null, workerLine(r.data_worker_isolation)),
+    h('div', null, workerLine('Data worker', r.data_worker_isolation, r.data_worker_relaxed)),
+    h('div', null, workerLine('Render worker', r.render_worker_isolation, r.render_worker_relaxed)),
     h('div', null, `${yes(r.trust_pending === 0)} Linked files ${r.trust_pending ? `waiting: ${r.trust_pending}` : 'allowed or none'}`),
   );
   show($('security-unprotect'), r.protected);

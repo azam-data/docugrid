@@ -23,6 +23,7 @@ fixtures = []
 
 [dependencies]
 docugrid-pipeline = { path = "../docugrid-pipeline" }
+dgd-sandbox = { path = "../dgd-sandbox" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

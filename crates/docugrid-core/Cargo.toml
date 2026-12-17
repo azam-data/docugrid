@@ -16,6 +16,7 @@ docugrid-charts = { path = "../docugrid-charts" }
 docugrid-docx = { path = "../docugrid-docx" }
 docugrid-media = { path = "../docugrid-media" }
 docugrid-pipeline = { path = "../docugrid-pipeline" }
+docugrid-renderworker = { path = "../docugrid-renderworker" }
 docugrid-typeset = { path = "../docugrid-typeset" }
 dgd-dataworker = { path = "../dgd-dataworker" }
 dgd-vault = { path = "../dgd-vault" }

@@ -94,6 +94,13 @@ impl std::fmt::Debug for SandboxWorld {
 }
 
 impl SandboxWorld {
+    /// Every font the world serves, in index order: the bundled fonts, then
+    /// the extra ones.
+    #[must_use]
+    pub fn font_list(&self) -> &[Font] {
+        &self.fonts
+    }
+
     /// Builds a world whose only file is `markup`, using the bundled fonts.
     pub fn new(markup: impl Into<String>) -> Self {
         Self::build(

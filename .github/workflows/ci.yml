@@ -87,8 +87,8 @@ jobs:
         shell: pwsh
         run: ./scripts/fetch-dictionaries.ps1
 
-      - name: Build release app and data worker
-        run: cargo build -p docugrid-desktop -p dgd-dataworker -p signback-cli --release --locked
+      - name: Build release app, data worker and render worker
+        run: cargo build -p docugrid-desktop -p dgd-dataworker -p docugrid-renderworker -p signback-cli --release --locked
 
       - name: Build gate tools
         run: >-
@@ -97,6 +97,7 @@ jobs:
           --example dgd -p dgd-vault
           --example datacheck -p dgd-dataworker --features dgd-dataworker/fixtures
           --example signback_sample -p signback-core
+          --example rendercheck -p docugrid-renderworker
 
       - name: Render the multilingual spike PDF
         run: target/release/examples/render_fixture.exe docugrid-phase0-multilingual.pdf
@@ -121,6 +122,9 @@ jobs:
       - name: Phase 2 gate (sandboxed worker, 512 MB cap, 500k-row Parquet)
         run: target/release/examples/datacheck.exe
 
+      - name: Phase 6 part 1 gate (render worker sandboxed, stuck render force-stopped, memory cap, older Windows 10 fallback)
+        run: target/release/examples/rendercheck.exe
+
       - name: Phase 3 gate (200-page multilingual report, PDF/A-2a + PDF/UA-1, under 5 MB)
         run: target/release/examples/phase3_gate.exe docugrid-phase3-report.pdf
 
@@ -142,13 +146,15 @@ jobs:
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase5-2b-windows-unsigned
+          name: docugrid-phase6-1-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
+            target/release/docugrid-renderworker.exe
             target/release/duckdb.dll
             target/release/examples/dgd.exe
             target/release/examples/datacheck.exe
+            target/release/examples/rendercheck.exe
             target/release/examples/phase3_gate.exe
             target/release/signback.exe
             signback-sample/
@@ -221,7 +227,7 @@ jobs:
       - name: Tests
         run: >-
           cargo test --locked -p docugrid-pipeline -p dgd-dataworker -p docugrid-calc
-          -p docugrid-core -p docugrid-harness
+          -p docugrid-core -p docugrid-harness -p docugrid-renderworker -p dgd-sandbox
 
   frontend:
     name: Frontend checks (sources, licences, unit tests, bundle up to date)
@@ -275,9 +281,9 @@ jobs:
       - name: Fetch spellcheck dictionaries (pinned commit, SHA-256 checked)
         run: ./scripts/fetch-dictionaries.sh
 
-      - name: Build the test harness, the data worker and the sign-back sample
+      - name: Build the test harness, the data and render workers and the sign-back sample
         run: |
-          cargo build --locked -p docugrid-harness -p dgd-dataworker
+          cargo build --locked -p docugrid-harness -p dgd-dataworker -p docugrid-renderworker
           cargo build --locked -p signback-core --example signback_sample
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
