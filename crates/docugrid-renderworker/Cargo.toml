@@ -14,12 +14,17 @@ path = "src/bin/docugrid-renderworker.rs"
 
 [dependencies]
 docugrid-typeset = { path = "../docugrid-typeset" }
+docugrid-calc = { path = "../docugrid-calc" }
 dgd-sandbox = { path = "../dgd-sandbox" }
 typst.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 blake3.workspace = true
+
+# Linux has no Job Object: the worker caps its own memory (tests, CI).
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
 
 [lints]
 workspace = true

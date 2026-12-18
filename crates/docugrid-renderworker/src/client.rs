@@ -157,6 +157,30 @@ impl RenderPool {
         &self.opts
     }
 
+    /// Loads and calculates `xlsx` in a fresh worker of its own, then stops
+    /// that worker. A spreadsheet that needs more time or memory than a
+    /// worker may use is refused here, before DocuGrid loads it itself.
+    ///
+    /// # Errors
+    /// Why the spreadsheet was refused, as a message for the user.
+    pub fn check_workbook(&self, xlsx: &[u8], timeout: Duration) -> Result<(), String> {
+        let mut conn = self.start().map_err(|e| e.to_string())?;
+        match conn.call(&Request::CheckWorkbook, &[xlsx], timeout) {
+            Ok((Response::WorkbookOk, _)) => Ok(()),
+            Ok((Response::Error { messages, .. }, _)) => Err(messages.join("; ")),
+            Ok(_) => Err("the render worker sent an unexpected answer".into()),
+            Err(CallError::Timeout) => Err(format!(
+                "the spreadsheet takes more than {} seconds to calculate",
+                timeout.as_secs()
+            )),
+            Err(e) => Err(e.describe(&mut conn).replace(
+                "the document needs more memory",
+                "the spreadsheet needs more memory",
+            )),
+        }
+        // `conn` is dropped here, which ends the worker.
+    }
+
     /// Takes an idle worker, or starts one, waiting while all are busy.
     fn take(&self) -> Result<Conn, TypesetError> {
         let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);

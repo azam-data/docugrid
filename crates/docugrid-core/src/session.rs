@@ -58,6 +58,10 @@ use crate::ipc::{
 };
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 
+/// Longest a file's spreadsheet may take to load and calculate when it is
+/// opened (it is tried in a render worker first).
+const WORKBOOK_CHECK_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Most cells one `calc_cells` call may ask for.
 const MAX_GRID_CELLS: i64 = 20_000;
 
@@ -1107,6 +1111,18 @@ impl<H: Host> Session<H> {
 
     // ----- files ------------------------------------------------------------
 
+    /// Tries a file's spreadsheet in a render worker first, where a time
+    /// and memory limit can stop it: a spreadsheet built to take all the
+    /// memory or hang (red-team finding) is refused before DocuGrid loads it
+    /// itself.
+    fn check_workbook(&self, package: &Package) -> Result<()> {
+        if let (Some(pool), Some(xlsx)) = (&self.render_pool, package.part("model.xlsx")) {
+            pool.check_workbook(xlsx, WORKBOOK_CHECK_TIMEOUT)
+                .map_err(|e| format!("model.xlsx: {e}"))?;
+        }
+        Ok(())
+    }
+
     fn open_document(&mut self) -> Result<Response> {
         let Some(path) = self.host.pick_open(FileKind::Document) else {
             return Ok(Response::Cancelled);
@@ -1120,6 +1136,7 @@ impl<H: Host> Session<H> {
         }
         let opened = open(&bytes, Expect::Document, Credentials::None, &limits)
             .map_err(|e| e.to_string())?;
+        self.check_workbook(&opened.package)?;
         self.doc = OpenDoc::from_package(opened.package, path, None)?;
         self.trust_marked_views();
         self.locked = None;
@@ -1157,6 +1174,10 @@ impl<H: Host> Session<H> {
         let Some(locked) = self.locked.take() else {
             return Err("no protected file is waiting to be opened".into());
         };
+        if let Err(e) = self.check_workbook(&opened.package) {
+            self.locked = Some(locked);
+            return Err(e);
+        }
         self.doc = OpenDoc::from_package(opened.package, locked.path, opened.master)?;
         self.trust_marked_views();
         self.stop_engine();

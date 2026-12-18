@@ -98,6 +98,7 @@ jobs:
           --example datacheck -p dgd-dataworker --features dgd-dataworker/fixtures
           --example signback_sample -p signback-core
           --example rendercheck -p docugrid-renderworker
+          --example hostilecheck -p docugrid-redteam
 
       - name: Render the multilingual spike PDF
         run: target/release/examples/render_fixture.exe docugrid-phase0-multilingual.pdf
@@ -125,6 +126,9 @@ jobs:
       - name: Phase 6 part 1 gate (render worker sandboxed, stuck render force-stopped, memory cap, older Windows 10 fallback)
         run: target/release/examples/rendercheck.exe
 
+      - name: Phase 6 part 2a gate (about 115 booby-trapped .dgd files must be refused or shown safely)
+        run: target/release/examples/hostilecheck.exe
+
       - name: Phase 3 gate (200-page multilingual report, PDF/A-2a + PDF/UA-1, under 5 MB)
         run: target/release/examples/phase3_gate.exe docugrid-phase3-report.pdf
 
@@ -146,7 +150,7 @@ jobs:
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase6-1-windows-unsigned
+          name: docugrid-phase6-2a-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
@@ -155,6 +159,7 @@ jobs:
             target/release/examples/dgd.exe
             target/release/examples/datacheck.exe
             target/release/examples/rendercheck.exe
+            target/release/examples/hostilecheck.exe
             target/release/examples/phase3_gate.exe
             target/release/signback.exe
             signback-sample/
@@ -228,6 +233,7 @@ jobs:
         run: >-
           cargo test --locked -p docugrid-pipeline -p dgd-dataworker -p docugrid-calc
           -p docugrid-core -p docugrid-harness -p docugrid-renderworker -p dgd-sandbox
+          -p docugrid-redteam
 
   frontend:
     name: Frontend checks (sources, licences, unit tests, bundle up to date)

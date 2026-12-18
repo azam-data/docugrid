@@ -75,6 +75,10 @@ pub enum Request {
         /// The layer of each figure, in document order.
         figures: Vec<Layer>,
     },
+    /// Load and calculate a spreadsheet (blob 0, `model.xlsx`) and throw it
+    /// away: a file's spreadsheet is tried here first, where a time and
+    /// memory limit can stop it, before DocuGrid loads it itself.
+    CheckWorkbook,
     /// Stop.
     Shutdown,
 }
@@ -121,6 +125,9 @@ pub enum Response {
     PageMap(PageMap),
     /// Positions of the fonts used in the world's font list.
     UsedFonts(Vec<usize>),
+    /// Answer to [`Request::CheckWorkbook`]: the spreadsheet loaded and
+    /// calculated.
+    WorkbookOk,
     /// The job failed.
     Error {
         /// What failed.

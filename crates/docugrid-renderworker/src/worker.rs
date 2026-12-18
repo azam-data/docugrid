@@ -38,6 +38,25 @@ impl Worker {
                 Vec::new(),
             ),
             Request::Shutdown => (Response::Bye, Vec::new()),
+            Request::CheckWorkbook => match blobs.first() {
+                Some(xlsx) => match docugrid_calc::CalcWorkbook::from_xlsx(xlsx) {
+                    Ok(_) => (Response::WorkbookOk, Vec::new()),
+                    Err(e) => (
+                        Response::Error {
+                            kind: ErrorKind::Request,
+                            messages: vec![e.to_string()],
+                        },
+                        Vec::new(),
+                    ),
+                },
+                None => (
+                    Response::Error {
+                        kind: ErrorKind::Request,
+                        messages: vec!["no spreadsheet".into()],
+                    },
+                    Vec::new(),
+                ),
+            },
             Request::Run {
                 job,
                 new_data,

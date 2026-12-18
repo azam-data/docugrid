@@ -663,8 +663,11 @@ impl CalcWorkbook {
         else {
             return out;
         };
+        // Pass 1: only the size of each reference. A pill naming a huge
+        // range (`Sheet1!A1:XFD1048576`) is never put in a cell, where the
+        // engine would build every one of its cells (red-team finding).
         let tables = &self.tables;
-        let mut placed = Vec::new();
+        let mut sized = Vec::new();
         for (n, &i) in wanted.iter().enumerate() {
             let row = i32::try_from(n).unwrap_or(i32::MAX - 1) + 1;
             let ctx = CellContext {
@@ -672,7 +675,6 @@ impl CalcWorkbook {
                 row,
                 col: 1,
             };
-            // Wrapping in ROWS/COLUMNS first tells a single cell from a range.
             let src = references[i].trim();
             let Ok(value) = structref::rewrite(
                 &format!("={src}"),
@@ -686,11 +688,24 @@ impl CalcWorkbook {
             let size = format!("=ROWS({body})*COLUMNS({body})");
             if self
                 .model
-                .update_cell_with_formula(index, row, 1, value)
+                .update_cell_with_formula(index, row, 2, size)
                 .is_ok()
+            {
+                sized.push((i, row, value));
+            }
+        }
+        self.model.evaluate();
+        // Pass 2: the value of each single-cell reference.
+        let mut placed = Vec::new();
+        for (i, row, value) in sized {
+            let single = matches!(
+                self.model.get_cell_value_by_index(index, row, 2),
+                Ok(CellValue::Number(n)) if (n - 1.0).abs() < f64::EPSILON
+            );
+            if single
                 && self
                     .model
-                    .update_cell_with_formula(index, row, 2, size)
+                    .update_cell_with_formula(index, row, 1, value)
                     .is_ok()
             {
                 placed.push((i, row));
@@ -698,15 +713,11 @@ impl CalcWorkbook {
         }
         self.model.evaluate();
         for (i, row) in placed {
-            let single = matches!(
-                self.model.get_cell_value_by_index(index, row, 2),
-                Ok(CellValue::Number(n)) if (n - 1.0).abs() < f64::EPSILON
-            );
             let is_error = matches!(
                 self.model.get_cell_type(index, row, 1),
                 Ok(CellType::ErrorValue)
             );
-            if single && !is_error {
+            if !is_error {
                 out[i] = self.model.get_formatted_cell_value(index, row, 1).ok();
             }
         }
@@ -1239,6 +1250,15 @@ mod tests {
         assert_eq!(got[4], None);
         assert_eq!(got[5].as_deref(), Some("100"));
         assert_eq!(b.sheet_names().len(), sheets_before);
+    }
+
+    #[test]
+    fn a_pill_naming_a_whole_sheet_is_broken_not_built() {
+        // Red-team finding: the engine used to build every cell of the
+        // range before the size check ran.
+        let mut b = book();
+        let got = b.resolve_references(&["Data!A1:XFD1048576", "Data!B3", "Data!A:XFD"]);
+        assert_eq!(got, vec![None, Some("200".to_owned()), None]);
     }
 
     #[test]
