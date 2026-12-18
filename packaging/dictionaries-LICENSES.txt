@@ -1,0 +1,26 @@
+Spellcheck dictionaries shipped with DocuGrid
+=============================================
+
+These Hunspell word lists are separate works under their own licences, not
+under DocuGrid's MIT licence. They are shipped unchanged, exactly as taken
+from the LibreOffice dictionaries repository at commit
+79195b017e6d70151337856c59e7d13d311d6630:
+https://github.com/LibreOffice/dictionaries/tree/79195b017e6d70151337856c59e7d13d311d6630
+
+The .aff and .dic files are plain text and are their own source code; the
+same files are also at the link above.
+
+English (United States): en_US.aff, en_US.dic
+  From SCOWL (http://wordlist.sourceforge.net). Copyright notices and
+  licence: README_en_US.txt (a permissive, BSD-style licence).
+
+Bangla (Bangladesh): bn_BD.aff, bn_BD.dic
+  Bengali spelling dictionary (Ankur project, via LibreOffice).
+  Licence: GNU General Public License, version 2 (GPL-2.0).
+  Full text: COPYING_bn_BD.txt.
+  Source (unchanged): bn_BD folder at the link above.
+
+Arabic: ar.aff, ar.dic
+  From the Ayaspell project (http://ayaspell.sourceforge.net).
+  Licence: GPL 2.0 or later, LGPL 2.1 or later, or MPL 1.1 or later, at your
+  choice. Notice: COPYING_ar.txt.

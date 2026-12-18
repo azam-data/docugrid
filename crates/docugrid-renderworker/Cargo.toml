@@ -22,6 +22,14 @@ serde_json.workspace = true
 thiserror.workspace = true
 blake3.workspace = true
 
+# The 1,000-page speed and memory check (examples/benchcheck.rs) reuses the
+# Phase 3 sample report.
+[dev-dependencies]
+docugrid-ast = { path = "../docugrid-ast" }
+docugrid-charts = { path = "../docugrid-charts" }
+docugrid-media = { path = "../docugrid-media" }
+image.workspace = true
+
 # Linux has no Job Object: the worker caps its own memory (tests, CI).
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
