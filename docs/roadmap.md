@@ -92,14 +92,18 @@ Last updated: 2026-12-18.
      time limit; the sandbox moves into its own crate with an older
      Windows 10 fallback for each newer setting, listed in the shield
      popover. See [phase-6-1.md](phase-6-1.md).
-   - **6-2a (in review):** about 115 booby-trapped .dgd files that must be
+   - **6-2a (merged):** about 115 booby-trapped .dgd files that must be
      refused or shown safely, run on Windows in CI; two memory holes found
      and fixed (whole-sheet data pills, and spreadsheets that expand or
      calculate past the memory cap, now tried in the render worker first).
      See [phase-6-2a.md](phase-6-2a.md).
-   - **6-2b:** Windows speed and RAM targets, the portable release package
-     and release checks (and the decision on the GPL-2.0 Bangla
-     spellcheck dictionary).
+   - **6-2b (in review):** Windows speed and RAM checks against the
+     blueprint (idle app as a standard non-admin user, 500,000-row Data
+     Panel, 200- and 1,000-page reports), and the portable unsigned zip
+     with licence notices and the spellcheck dictionaries, including the
+     GPL-2.0 Bangla one with its licence. Long reports measured over the
+     1,000-page memory target; the fix is a decision still open. See
+     [phase-6-2b.md](phase-6-2b.md).
    - **6-3, 6-4: agent access** (must-have before release, see below).
    - **6-5: beginner's guide** (must-have before release, see below).
    - **6-6: template-writing guide** (must-have before release, see below).
@@ -155,3 +159,11 @@ template back.
 - A `dgd template validate` command that checks a template and explains
   each error in plain words, so the LLM (or the person) can fix it.
 - A short "rules for the LLM" section to paste with the request.
+
+## Kept for v2
+
+- **Typing straight onto laid-out pages** (full WYSIWYG).
+- **Smaller .dgd files** (the format itself stays a ZIP with Deflate for
+  v1.0):
+  - store fonts inside the file as WOFF2 instead of the full font file;
+  - shrink large photos when they are added, to the size the page needs.

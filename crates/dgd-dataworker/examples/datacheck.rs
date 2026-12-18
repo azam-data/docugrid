@@ -283,6 +283,12 @@ fn run(r: &mut Report) -> Result<(), String> {
         "peak worker memory under 512 MB",
         format!("{:?} MiB", peak.map(|p| p / MIB)),
     );
+    // Blueprint §8: a 500,000-row Data Panel should use 40–150 MB.
+    r.check(
+        peak.is_some_and(|p| p <= 150_000_000),
+        "peak worker memory within the blueprint target for a 500,000-row Data Panel (40–150 MB)",
+        format!("{:?} MB", peak.map(|p| p / 1_000_000)),
+    );
     w.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())

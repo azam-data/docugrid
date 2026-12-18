@@ -1,0 +1,26 @@
+DocuGrid - portable Windows version
+===================================
+
+No installation needed. Unzip this folder anywhere you can write to (your
+Desktop, Documents or a USB stick) and double-click docugrid.exe. It runs
+as a normal user; it does not need administrator rights.
+
+Keep every file in this folder together: docugrid.exe starts its helper
+programs (docugrid-dataworker.exe and docugrid-renderworker.exe) from here,
+and the data helper loads duckdb.dll from here.
+
+Needs Windows 10 or 11 (64-bit) with Microsoft Edge WebView2, which Windows
+already includes.
+
+This build is not code-signed yet. Windows SmartScreen may say "Windows
+protected your PC" the first time: click "More info", then "Run anyway",
+only if you got this zip from a source you trust. To check the download,
+compare its SHA-256 (PowerShell: Get-FileHash <zip>) with the .sha256 file
+published next to it.
+
+signback.exe is the command-line tool for merging signed paper scans back
+into an exported PDF (see the DocuGrid user guide).
+
+Licences: DocuGrid is under the MIT licence (LICENSE.txt). The software it
+is built with is listed in THIRD-PARTY-NOTICES.txt. The spellcheck
+dictionaries have their own licences: dictionaries\LICENSES.txt.

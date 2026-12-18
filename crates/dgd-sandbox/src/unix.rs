@@ -92,6 +92,17 @@ impl Drop for Process {
     }
 }
 
+/// Peak memory of this process (Linux: `VmHWM`), for the release checks.
+#[must_use]
+pub fn own_peak_memory_bytes() -> Option<u64> {
+    let s = std::fs::read_to_string("/proc/self/status").ok()?;
+    let kb = s
+        .lines()
+        .find_map(|l| l.strip_prefix("VmHWM:"))
+        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())?;
+    Some(kb * 1024)
+}
+
 /// Starts `exe` with a cleared environment. `_limits` is not enforced here.
 pub fn spawn(
     exe: &Path,

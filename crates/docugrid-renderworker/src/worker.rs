@@ -65,10 +65,17 @@ impl Worker {
                 figures,
             } => match self.prepare(blobs, new_data, files, fonts, figures) {
                 Ok(prepared) => {
+                    // An export is a one-off: start it with nothing kept from
+                    // the previews, so their layouts don't sit in memory next
+                    // to the export's (about half the peak of a long report).
+                    let export = matches!(job, Job::Pdf { .. });
+                    if export {
+                        typst::comemo::evict(0);
+                    }
                     let out = docugrid_typeset::run_job(prepared, &job, Cancel::default());
                     // Typst keeps every layout it made, to reuse; keep only
-                    // what the last few jobs used, so memory stays flat.
-                    typst::comemo::evict(10);
+                    // what the last few previews used, so memory stays flat.
+                    typst::comemo::evict(if export { 0 } else { 10 });
                     answer(&job, out)
                 }
                 Err(message) => (

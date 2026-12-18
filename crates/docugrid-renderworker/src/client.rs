@@ -157,6 +157,16 @@ impl RenderPool {
         &self.opts
     }
 
+    /// The highest peak memory of the idle workers (for the release
+    /// checks), or `None` when no worker is idle.
+    pub fn peak_memory_bytes(&self) -> Option<u64> {
+        let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        st.idle
+            .iter_mut()
+            .filter_map(|c| c.process.peak_memory_bytes())
+            .max()
+    }
+
     /// Loads and calculates `xlsx` in a fresh worker of its own, then stops
     /// that worker. A spreadsheet that needs more time or memory than a
     /// worker may use is refused here, before DocuGrid loads it itself.
