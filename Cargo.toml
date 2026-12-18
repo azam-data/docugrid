@@ -74,6 +74,9 @@ tauri = { version = "2.13", default-features = false }
 tauri-build = { version = "2.8", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Phase 6 part 4: JSON Schema for every dgd command (MIT); only built with
+# the `schema` feature, which the dgd tool turns on.
+schemars = { version = "1.2", default-features = false, features = ["derive", "std"] }
 
 # Phase 1: vault, Mode A encryption and Canonical AST.
 # RustCrypto (MIT OR Apache-2.0). Default features off so nothing pulls an

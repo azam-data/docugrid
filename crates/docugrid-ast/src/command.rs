@@ -13,6 +13,7 @@ use crate::validate::{self, Limits, is_object_name};
 /// push anything the file format would reject.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Command {
     SetTitle {
         title: String,

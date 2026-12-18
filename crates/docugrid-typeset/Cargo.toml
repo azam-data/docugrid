@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+schemars = { workspace = true, optional = true }
 docugrid-ast = { path = "../docugrid-ast" }
 docugrid-charts = { path = "../docugrid-charts" }
 docugrid-media = { path = "../docugrid-media" }
@@ -36,3 +37,7 @@ typst-assets = { version = "=0.15.1", features = ["fonts"] }
 
 [lints]
 workspace = true
+
+[features]
+# JSON Schema for the dgd tool server (Phase 6 part 4).
+schema = ["dep:schemars", "docugrid-ast/schema", "docugrid-charts/schema"]

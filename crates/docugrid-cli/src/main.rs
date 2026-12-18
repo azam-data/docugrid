@@ -4,7 +4,7 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use docugrid_cli::{Agent, COMMANDS, Grants, Level, Policy, TOOL};
+use docugrid_cli::{Agent, COMMANDS, Grants, Level, Policy, Server, TOOL, schema_json};
 use docugrid_core::SessionConfig;
 
 const HELP: &str = "\
@@ -21,6 +21,12 @@ USAGE
         --edit DIR    files in DIR may be opened, and documents saved there
         --export DIR  files in DIR may be opened, and PDF and Word exports
                       written there
+  dgd mcp [--read DIR]... [--edit DIR]... [--export DIR]...
+      A local tool server for AI agents (Model Context Protocol over
+      standard input and output; no network port is opened). Each command
+      agents may use is a tool, with the same folder limits as dgd run.
+  dgd schema
+      A JSON Schema for every command's fields, as JSON.
   dgd commands
       Lists every command as JSON: its name, what it does (read, change,
       open, save, export) and whether agents may use it.
@@ -71,7 +77,7 @@ fn font_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-fn run(args: &[String]) -> Result<(), String> {
+fn grants(args: &[String]) -> Result<Grants, String> {
     let mut grants = Grants::default();
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -84,7 +90,11 @@ fn run(args: &[String]) -> Result<(), String> {
         let dir = it.next().ok_or_else(|| format!("{flag} needs a folder"))?;
         grants.add(std::path::Path::new(dir), level)?;
     }
-    let config = SessionConfig {
+    Ok(grants)
+}
+
+fn config() -> SessionConfig {
+    SessionConfig {
         worker_exe: dgd_dataworker::client::default_worker_path()
             .ok()
             .filter(|p| p.exists()),
@@ -93,8 +103,11 @@ fn run(args: &[String]) -> Result<(), String> {
             .filter(|p| p.exists()),
         font_dirs: font_dirs(),
         ..SessionConfig::default()
-    };
-    let mut agent = Agent::new(grants, config)?;
+    }
+}
+
+/// Answers each line of standard input with at most one line of output.
+fn serve(mut answer: impl FnMut(&str) -> Option<String>) -> Result<(), String> {
     let stdin = std::io::stdin();
     let mut out = std::io::stdout().lock();
     for line in stdin.lock().lines() {
@@ -102,17 +115,38 @@ fn run(args: &[String]) -> Result<(), String> {
         if line.trim().is_empty() {
             continue;
         }
-        let answer = agent.run_line(&line);
-        writeln!(out, "{answer}").map_err(|e| format!("writing output: {e}"))?;
-        out.flush().map_err(|e| format!("writing output: {e}"))?;
+        if let Some(reply) = answer(&line) {
+            writeln!(out, "{reply}").map_err(|e| format!("writing output: {e}"))?;
+            out.flush().map_err(|e| format!("writing output: {e}"))?;
+        }
     }
     Ok(())
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    let mut agent = Agent::new(grants(args)?, config())?;
+    serve(|line| Some(agent.run_line(line)))
+}
+
+fn mcp(args: &[String]) -> Result<(), String> {
+    let grants = grants(args)?;
+    let agent = Agent::new(grants.clone(), config())?;
+    let mut server = Server::new(agent, &grants);
+    serve(|line| server.handle(line))
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("run") => run(&args[1..]),
+        Some("mcp") => mcp(&args[1..]),
+        Some("schema") => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&schema_json()).unwrap_or_default()
+            );
+            Ok(())
+        }
         Some("commands") => {
             println!("{}", commands_json());
             Ok(())

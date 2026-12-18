@@ -13,10 +13,11 @@ name = "dgd"
 path = "src/main.rs"
 
 [dependencies]
-docugrid-core = { path = "../docugrid-core" }
+docugrid-core = { path = "../docugrid-core", features = ["schema"] }
 dgd-dataworker = { path = "../dgd-dataworker" }
 docugrid-renderworker = { path = "../docugrid-renderworker" }
 serde_json.workspace = true
+schemars.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
