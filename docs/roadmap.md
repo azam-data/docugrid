@@ -103,12 +103,19 @@ Last updated: 2026-12-18.
      with licence notices and the spellcheck dictionaries, including the
      GPL-2.0 Bangla one with its licence. See
      [phase-6-2b.md](phase-6-2b.md).
-   - **6-2c (in review):** long reports laid out in pieces and joined into
+   - **6-2c (merged):** long reports laid out in pieces and joined into
      one PDF (numbering, contents, cross-references and tags carried
      across), and Typst's cache patched to give memory back, so a
      1,000-page report fits the 520 MB target; the Windows check now
-     enforces it. See [phase-6-2c.md](phase-6-2c.md).
-   - **6-3, 6-4: agent access** (must-have before release, see below).
+     enforces it. Known limit: on Windows CI the 1,056-page report peaked
+     at 513 MB, only 7 MB under the target; joining the pieces is the
+     highest point. See [phase-6-2c.md](phase-6-2c.md).
+   - **6-3 (in review):** `dgd`, the command-line tool for agents and
+     scripts: every command the window sends, as JSON lines in and out,
+     with no window; folder grants (read, edit, export); people-only
+     commands refused; an agent log saved in each file and shown under
+     the shield. See [phase-6-3.md](phase-6-3.md).
+   - **6-4: local tool server** (must-have before release, see below).
    - **6-5: beginner's guide** (must-have before release, see below).
    - **6-6: template-writing guide** (must-have before release, see below).
 

@@ -48,6 +48,7 @@ mod sql_ops;
 
 use docugrid_typeset::pcfonts::{self, DocFonts, Embedding, Font, InstalledFamily};
 
+use crate::agent_log::{AgentLog, AgentOutcome};
 use crate::data::ResolvedData;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
@@ -161,6 +162,9 @@ struct OpenDoc {
     /// file first, then this PC (session only; cleared when fonts are
     /// listed again).
     font_faces: BTreeMap<String, Vec<Font>>,
+    /// What agents did to the file through `dgd` (part 6-3); saved as
+    /// `agent_log.json`.
+    agent_log: AgentLog,
 }
 
 impl OpenDoc {
@@ -198,6 +202,7 @@ impl OpenDoc {
             sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
             font_faces: BTreeMap::new(),
+            agent_log: AgentLog::default(),
         })
     }
 
@@ -222,6 +227,10 @@ impl OpenDoc {
             Some(b) => DataQueries::from_json(b, &PipelineLimits::default())
                 .map_err(|e| format!("data_queries.json: {e}"))?,
             None => empty_queries(),
+        };
+        let agent_log = match package.part("agent_log.json") {
+            Some(b) => AgentLog::from_json(b).map_err(|e| format!("agent_log.json: {e}"))?,
+            None => AgentLog::default(),
         };
         let mut assets = AssetStore::new();
         let names: Vec<String> = package
@@ -260,6 +269,7 @@ impl OpenDoc {
             sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
             font_faces: BTreeMap::new(),
+            agent_log,
             package,
         })
     }
@@ -430,6 +440,40 @@ impl<H: Host> Session<H> {
     /// The host (tests use it to script dialogs).
     pub fn host_mut(&mut self) -> &mut H {
         &mut self.host
+    }
+
+    /// Where the open document was opened from or last saved to; `None`
+    /// for a new document. For the `dgd` tool, which checks the folder
+    /// before a save.
+    #[must_use]
+    pub fn document_path(&self) -> Option<&Path> {
+        self.doc.path.as_deref()
+    }
+
+    /// Notes one agent command in the open document's agent log, saved
+    /// with the file (part 6-3). Does not mark the document changed.
+    pub fn record_agent_action(
+        &mut self,
+        tool: &str,
+        command: &str,
+        outcome: AgentOutcome,
+        detail: &str,
+    ) {
+        let d = pdf_date_now();
+        let at = format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+            d.year, d.month, d.day, d.hour, d.minute, d.second
+        );
+        let paths = self.doc.external_paths();
+        let detail = scrub_paths(detail, paths.iter().map(PathBuf::as_path));
+        self.doc.agent_log.push(at, tool, command, outcome, &detail);
+    }
+
+    /// Takes back the last agent-log entry. `dgd` notes a save before it
+    /// runs, so the note is in the saved file, and takes it back if the
+    /// save fails.
+    pub fn forget_last_agent_action(&mut self) {
+        self.doc.agent_log.entries.pop();
     }
 
     /// Handles one JSON request and returns the JSON answer, running any
@@ -1010,8 +1054,11 @@ impl<H: Host> Session<H> {
                         .map(|s| s.relaxed.iter().map(|r| (*r).to_owned()).collect())
                         .unwrap_or_default(),
                     trust_pending: self.doc.trust.pending().len(),
+                    agent_actions: self.doc.agent_log.total(),
+                    agent_last: self.doc.agent_log.entries.last().map(|e| e.at.clone()),
                 }))
             }
+            Request::AgentLog => reply(Response::AgentLog(self.doc.agent_log.clone())),
         }
     }
 
@@ -1268,6 +1315,14 @@ impl<H: Host> Session<H> {
         d.package
             .set_part("theme.json", theme)
             .map_err(|e| e.to_string())?;
+        if d.agent_log.is_empty() {
+            d.package.remove_part("agent_log.json");
+        } else {
+            let json = d.agent_log.to_json()?;
+            d.package
+                .set_part("agent_log.json", json)
+                .map_err(|e| e.to_string())?;
+        }
         if d.charts.charts.is_empty() {
             d.package.remove_part("charts.json");
         } else {
@@ -2471,7 +2526,11 @@ impl RenderInput {
 /// Parses a request, refusing unknown fields everywhere. (Serde ignores
 /// extra fields on commands that take none, so the top-level keys are
 /// compared with the request written back out, which names every field.)
-fn parse_request(json: &str) -> Result<Request> {
+/// Parses one JSON request, refusing fields the request does not have.
+///
+/// # Errors
+/// When the JSON is not a request DocuGrid knows.
+pub fn parse_request(json: &str) -> Result<Request> {
     let value: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let serde_json::Value::Object(given) = &value else {
         return Err("a request is a JSON object".into());

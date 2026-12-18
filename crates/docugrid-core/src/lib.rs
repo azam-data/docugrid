@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod agent_log;
 mod calcdoc;
 mod data;
 mod host;
@@ -22,7 +23,8 @@ pub mod ipc;
 mod session;
 mod util;
 
+pub use agent_log::{AgentEntry, AgentLog, AgentOutcome};
 pub use data::{ResolvedData, collect_references};
 pub use host::{FileKind, Host};
-pub use session::{Job, Session, SessionConfig, Step};
+pub use session::{Job, Session, SessionConfig, Step, parse_request};
 pub use util::{is_openable_link, pdf_date_now, scrub_paths};

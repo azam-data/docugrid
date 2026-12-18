@@ -1406,6 +1406,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "docugrid-cli"
+version = "0.0.1"
+dependencies = [
+ "dgd-dataworker",
+ "docugrid-core",
+ "docugrid-renderworker",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "docugrid-core"
 version = "0.0.1"
 dependencies = [

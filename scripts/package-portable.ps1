@@ -3,7 +3,7 @@
 #
 #   ./scripts/package-portable.ps1 [-OutDir dist] [-MaxMB 85]
 #
-# Needs: cargo build --release of the four programs, duckdb.dll in
+# Needs: cargo build --release of the five programs, duckdb.dll in
 # target\release (scripts\fetch-duckdb.ps1), the dictionaries folder
 # (scripts\fetch-dictionaries.ps1) and npm ci in apps\desktop\frontend (for
 # the licence notices). Writes DocuGrid-<version>-portable-win64.zip, its
@@ -24,7 +24,7 @@ $folder = Join-Path $out $name
 if (Test-Path $folder) { Remove-Item $folder -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $folder | Out-Null
 
-foreach ($f in 'docugrid.exe', 'docugrid-dataworker.exe', 'docugrid-renderworker.exe', 'duckdb.dll', 'signback.exe') {
+foreach ($f in 'docugrid.exe', 'docugrid-dataworker.exe', 'docugrid-renderworker.exe', 'duckdb.dll', 'signback.exe', 'dgd.exe') {
     $src = Join-Path $Release $f
     if (-not (Test-Path $src)) { throw "missing $src" }
     Copy-Item $src $folder

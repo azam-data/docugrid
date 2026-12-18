@@ -600,6 +600,8 @@ pub enum Request {
     Unprotect,
     /// Security posture for the rail's shield.
     Security,
+    /// What agents did to the open file through `dgd` (part 6-3).
+    AgentLog,
 }
 
 fn default_preview_pages() -> u32 {
@@ -904,6 +906,8 @@ pub enum Response {
         passphrase: String,
     },
     Security(SecurityView),
+    /// The open file's agent log.
+    AgentLog(crate::agent_log::AgentLog),
 }
 
 impl Response {
@@ -1356,4 +1360,8 @@ pub struct SecurityView {
     /// Sandbox settings left out for the render worker.
     pub render_worker_relaxed: Vec<String>,
     pub trust_pending: usize,
+    /// How many commands agents have run on this file through `dgd`.
+    pub agent_actions: u64,
+    /// When the last one ran (UTC), if any.
+    pub agent_last: Option<String>,
 }

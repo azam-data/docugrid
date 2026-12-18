@@ -19876,6 +19876,11 @@
     const what = files.length + views.length === 1 ? "it" : "them";
     return `This report ${parts.join(" and ")}. Nothing is read or run until you allow ${what}.`;
   }
+  function agentLine(count, last) {
+    if (!count) return "– No agent has changed this file";
+    const when = typeof last === "string" ? ` (last ${last.slice(0, 16).replace("T", " ")} UTC)` : "";
+    return `! An agent used dgd on this file: ${count} ${count === 1 ? "command" : "commands"}${when}`;
+  }
 
   // src/charts.js
   var KINDS = [
@@ -22399,7 +22404,8 @@
       h("div", null, `${yes(r.memory_locked)} Keys locked in memory`),
       h("div", null, workerLine("Data worker", r.data_worker_isolation, r.data_worker_relaxed)),
       h("div", null, workerLine("Render worker", r.render_worker_isolation, r.render_worker_relaxed)),
-      h("div", null, `${yes(r.trust_pending === 0)} Linked files ${r.trust_pending ? `waiting: ${r.trust_pending}` : "allowed or none"}`)
+      h("div", null, `${yes(r.trust_pending === 0)} Linked files ${r.trust_pending ? `waiting: ${r.trust_pending}` : "allowed or none"}`),
+      h("div", null, agentLine(r.agent_actions, r.agent_last))
     );
     show($("security-unprotect"), r.protected);
     show($("security-protect"), !r.protected);

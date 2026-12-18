@@ -88,7 +88,7 @@ jobs:
         run: ./scripts/fetch-dictionaries.ps1
 
       - name: Build release app, data worker and render worker
-        run: cargo build -p docugrid-desktop -p dgd-dataworker -p docugrid-renderworker -p signback-cli --release --locked
+        run: cargo build -p docugrid-desktop -p dgd-dataworker -p docugrid-renderworker -p signback-cli -p docugrid-cli --release --locked
 
       - name: Build gate tools
         run: >-
@@ -132,6 +132,29 @@ jobs:
       - name: Phase 6 part 2c check (200- and 1,000-page reports laid out; the 1,000-page one must stay within the blueprint's 520 MB)
         run: target/release/examples/benchcheck.exe
 
+      - name: Phase 6 part 3 gate (dgd, the agents' tool - saves and exports only in its folders, people-only commands refused, work logged)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dgd-check/work, dgd-check/out | Out-Null
+          $requests = @(
+            '{"cmd":"trust_approve_all"}',
+            '{"cmd":"save_as","file":"dgd-check/work/agent.dgd"}',
+            '{"cmd":"export_pdf","preset":"digital","file":"dgd-check/out/agent.pdf"}',
+            '{"cmd":"export_pdf","preset":"digital","file":"dgd-check/work/agent.pdf"}',
+            '{"cmd":"security"}'
+          )
+          $answers = @($requests | & target/release/dgd.exe run --edit dgd-check/work --export dgd-check/out | ForEach-Object { $_ | ConvertFrom-Json })
+          $answers | ForEach-Object { $_ | ConvertTo-Json -Compress -Depth 4 | Write-Host }
+          if ($answers.Count -ne 5) { throw "expected 5 answers, got $($answers.Count)" }
+          if ($answers[0].kind -ne 'error' -or $answers[0].message -notlike '*for people only*') { throw 'trust_approve_all was not refused' }
+          if ($answers[1].kind -eq 'error' -or -not (Test-Path dgd-check/work/agent.dgd)) { throw 'save_as in the --edit folder failed' }
+          if ($answers[2].kind -eq 'error' -or -not (Test-Path dgd-check/out/agent.pdf)) { throw 'export_pdf in the --export folder failed' }
+          if ($answers[3].kind -ne 'error' -or (Test-Path dgd-check/work/agent.pdf)) { throw 'export_pdf outside the --export folder was not refused' }
+          $s = $answers[4]
+          if ($s.render_worker_isolation -notin 'app_container', 'low_integrity') { throw "export did not run in the sandboxed render worker: $($s.render_worker_isolation)" }
+          if ($s.agent_actions -ne 4) { throw "expected 4 logged agent commands, got $($s.agent_actions)" }
+          Write-Host 'PASS  dgd kept to its folders, refused the people-only command and logged its work'
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -169,7 +192,7 @@ jobs:
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase6-2c-windows-unsigned
+          name: docugrid-phase6-3-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
@@ -182,6 +205,7 @@ jobs:
             target/release/examples/benchcheck.exe
             target/release/examples/phase3_gate.exe
             target/release/signback.exe
+            target/release/dgd.exe
             signback-sample/
             docugrid-phase0-multilingual.pdf
             docugrid-phase3-report.pdf
@@ -192,7 +216,7 @@ jobs:
       - name: Upload the portable zip
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase6-2c-portable-unsigned
+          name: docugrid-phase6-3-portable-unsigned
           path: |
             dist/*.zip
             dist/*.zip.sha256
@@ -263,7 +287,7 @@ jobs:
         run: >-
           cargo test --locked -p docugrid-pipeline -p dgd-dataworker -p docugrid-calc
           -p docugrid-core -p docugrid-harness -p docugrid-renderworker -p dgd-sandbox
-          -p docugrid-redteam
+          -p docugrid-redteam -p docugrid-cli
 
   frontend:
     name: Frontend checks (sources, licences, unit tests, bundle up to date)

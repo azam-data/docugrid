@@ -20,6 +20,7 @@ members = [
     "crates/signback-core",
     "crates/signback-cli",
     "crates/docugrid-redteam",
+    "crates/docugrid-cli",
     "apps/desktop",
     "apps/desktop/harness",
 ]
@@ -44,6 +45,7 @@ default-members = [
     "crates/signback-core",
     "crates/signback-cli",
     "crates/docugrid-redteam",
+    "crates/docugrid-cli",
     "apps/desktop/harness",
 ]
 

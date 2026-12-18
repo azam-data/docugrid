@@ -5,7 +5,7 @@ import { store, on, emit, setState, absorb } from './store.js';
 import { initEditor, setDocument, undo, redo, focusEditor, reloadDocument, editorCommands } from './editor.js';
 import { initCalc, calcUndo, calcRedo } from './calc.js';
 import { initData, startEditorPage } from './data.js';
-import { trustBannerText } from './trust.js';
+import { trustBannerText, agentLine } from './trust.js';
 import { initCharts } from './charts.js';
 import { initChartsPanel } from './chartspanel.js';
 import { initDocTables } from './doctables.js';
@@ -335,6 +335,7 @@ async function openSecurity(anchor) {
     h('div', null, workerLine('Data worker', r.data_worker_isolation, r.data_worker_relaxed)),
     h('div', null, workerLine('Render worker', r.render_worker_isolation, r.render_worker_relaxed)),
     h('div', null, `${yes(r.trust_pending === 0)} Linked files ${r.trust_pending ? `waiting: ${r.trust_pending}` : 'allowed or none'}`),
+    h('div', null, agentLine(r.agent_actions, r.agent_last)),
   );
   show($('security-unprotect'), r.protected);
   show($('security-protect'), !r.protected);

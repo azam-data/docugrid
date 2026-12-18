@@ -189,7 +189,8 @@ fn check_content(name: &str, kind: PartKind, data: &[u8]) -> Result<(), VaultErr
         | PartKind::Document
         | PartKind::Theme
         | PartKind::DataQueries
-        | PartKind::Charts => {
+        | PartKind::Charts
+        | PartKind::AgentLog => {
             serde_json::from_slice::<serde::de::IgnoredAny>(data)
                 .map_err(|_| bad_part(name, "not well-formed JSON"))?;
         }
