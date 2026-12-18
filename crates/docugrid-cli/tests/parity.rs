@@ -13,6 +13,11 @@ use std::path::{Path, PathBuf};
 
 use docugrid_cli::COMMANDS;
 
+/// Reads a source file with `\n` line endings, whatever git checked out.
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap().replace("\r\n", "\n")
+}
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -37,7 +42,7 @@ fn snake(name: &str) -> String {
 
 /// Variant names of `pub enum Request`, from the source.
 fn request_names() -> BTreeSet<String> {
-    let src = std::fs::read_to_string(root().join("crates/docugrid-core/src/ipc.rs")).unwrap();
+    let src = read(&root().join("crates/docugrid-core/src/ipc.rs"));
     let start = src.find("pub enum Request {").expect("Request enum");
     let body = &src[start..];
     let end = body.find("\n}\n").unwrap();
@@ -85,7 +90,7 @@ fn every_request_is_listed() {
 
 #[test]
 fn the_app_has_no_other_way_in() {
-    let src = std::fs::read_to_string(root().join("apps/desktop/src/lib.rs")).unwrap();
+    let src = read(&root().join("apps/desktop/src/lib.rs"));
     let mut found = BTreeSet::new();
     let mut lines = src.lines();
     while let Some(l) = lines.next() {
@@ -224,7 +229,7 @@ fn every_command_the_window_sends_is_known() {
         if path.extension().and_then(|e| e.to_str()) != Some("js") {
             continue;
         }
-        let js = std::fs::read_to_string(&path).unwrap();
+        let js = read(&path);
         for name in sent_commands(&js) {
             if !known(&name, &listed) {
                 unknown.push(format!(
