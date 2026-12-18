@@ -77,8 +77,14 @@ fn the_handshake_names_the_folders_and_offers_every_agent_command() {
     assert_eq!(result["serverInfo"]["name"], "dgd");
     assert!(result["capabilities"]["tools"].is_object());
     let text = result["instructions"].as_str().unwrap();
-    let work = std::fs::canonicalize(&d.edit).unwrap();
-    assert!(text.contains(&work.display().to_string()), "{text}");
+    // Shown as people write it: Windows' `\\?\` prefix is left off.
+    let work = std::fs::canonicalize(&d.edit)
+        .unwrap()
+        .display()
+        .to_string();
+    let work = work.strip_prefix(r"\\?\").unwrap_or(&work);
+    assert!(text.contains(work), "{text}");
+    assert!(!text.contains(r"\\?\"), "{text}");
     assert!(text.contains("save documents"));
 
     // A version it doesn't know gets the newest it does.
