@@ -72,6 +72,7 @@ pub struct Relationship {
 /// How rows of two linked tables match.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Cardinality {
     /// Each row of the "one" table matches any number of "many" rows.
     #[default]
@@ -137,6 +138,7 @@ pub const MAX_PIPELINE_NAME_CHARS: usize = 200;
 /// How a pivot view was laid out in the pivot table builder.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PivotLayout {
     /// Fields in Filters, each with the values kept.
     #[serde(default)]
@@ -158,6 +160,7 @@ pub struct PivotLayout {
 /// A field in a pivot layout's Filters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PivotFilter {
     /// The filtered column.
     pub column: ColumnName,
@@ -169,6 +172,7 @@ pub struct PivotFilter {
 /// A field in a pivot layout's Values.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PivotSummary {
     /// The summarised column (none for a plain row count).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -207,6 +211,7 @@ impl PivotLayout {
 /// What a pipeline (or the right side of a join) reads from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Input {
     /// A data source by ID.
     Source(Id),
@@ -217,6 +222,7 @@ pub enum Input {
 /// A literal value. In SQL it is always a bound parameter, never inline text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Value {
     /// JSON `null`.
     Null(()),
@@ -235,6 +241,7 @@ pub enum Value {
 /// A calendar date literal, `{"date": "2026-03-31"}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DateValue {
     /// ISO 8601 calendar date.
     pub date: String,
@@ -243,6 +250,7 @@ pub struct DateValue {
 /// Comparison operators for filters and conditional columns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum CompareOp {
     /// `=`
     Eq,
@@ -261,6 +269,7 @@ pub enum CompareOp {
 /// Text matching operators (literal text, never a pattern language).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum TextOp {
     /// Contains the text.
     Contains,
@@ -275,6 +284,7 @@ pub enum TextOp {
 /// A row condition.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Condition {
     /// All of the conditions hold (an empty list is true).
     All {
@@ -336,6 +346,7 @@ fn yes() -> bool {
 /// Arithmetic operators. Division by zero gives an empty value, not an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum BinaryOp {
     /// `+`
     Add,
@@ -350,6 +361,7 @@ pub enum BinaryOp {
 /// The closed set of functions a calculated column may use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Function {
     /// Absolute value (1 argument).
     Abs,
@@ -399,6 +411,7 @@ pub enum Function {
 /// A scalar expression (calculated columns, conditions).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Expr {
     /// The value of a column in the current row.
     Column {
@@ -444,6 +457,7 @@ pub enum Expr {
 /// One `WHEN condition THEN value` branch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CaseBranch {
     /// Condition.
     pub condition: Condition,
@@ -454,6 +468,7 @@ pub struct CaseBranch {
 /// Aggregate functions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Aggregate {
     /// Number of rows (no column) or of non-empty values (with a column).
     Count,
@@ -474,6 +489,7 @@ pub enum Aggregate {
 /// One aggregate output column of a Group step.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AggregateColumn {
     /// Output column name.
     pub name: ColumnName,
@@ -487,6 +503,7 @@ pub struct AggregateColumn {
 /// Join kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum JoinKind {
     /// Only matching rows.
     Inner,
@@ -505,6 +522,7 @@ pub enum JoinKind {
 /// Totals a Group step adds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum GroupTotals {
     /// No total rows.
     #[default]
@@ -518,6 +536,7 @@ pub enum GroupTotals {
 /// The type a Change type step converts to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ValueType {
     /// Decimal number.
     Number,
@@ -534,6 +553,7 @@ pub enum ValueType {
 /// Row-by-row calculations over neighbouring rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum WindowFunction {
     /// Sum of the column up to this row (needs a column and an order).
     RunningTotal,
@@ -553,6 +573,7 @@ pub enum WindowFunction {
 /// One join key pair.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct JoinKey {
     /// Column on the current (left) side.
     pub left: ColumnName,
@@ -563,6 +584,7 @@ pub struct JoinKey {
 /// A right-side column brought into the result, under a new name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct JoinColumn {
     /// Column on the right side.
     pub column: ColumnName,
@@ -574,6 +596,7 @@ pub struct JoinColumn {
 /// A renamed column.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Rename {
     /// Current name.
     pub from: ColumnName,
@@ -584,6 +607,7 @@ pub struct Rename {
 /// One pivot output column: rows whose pivot column equals `value`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PivotValue {
     /// Value of the pivot column.
     pub value: Value,
@@ -596,6 +620,7 @@ pub struct PivotValue {
 /// its own output name for each pivot value (same order as `values`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PivotMeasure {
     /// How to combine the cells.
     pub function: Aggregate,
@@ -609,6 +634,7 @@ pub struct PivotMeasure {
 /// One sort key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SortKey {
     /// Column.
     pub column: ColumnName,
@@ -620,6 +646,7 @@ pub struct SortKey {
 /// One Applied Step.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Step {
     /// Keep rows matching the condition.
     Filter {

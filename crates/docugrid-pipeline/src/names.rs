@@ -23,6 +23,7 @@ pub const MAX_ID_LEN: usize = 64;
 
 /// A source or pipeline ID: lower-case ASCII letter, then letters, digits or `_`.
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Id(String);
 
 impl Id {
@@ -90,6 +91,7 @@ impl<'de> Deserialize<'de> for Id {
 /// bidirectional overrides and isolates (they make a name display differently
 /// from what it is), and the private/unassigned noncharacters U+FFFE/U+FFFF.
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ColumnName(String);
 
 impl ColumnName {

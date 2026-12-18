@@ -7,6 +7,7 @@ use crate::{ChartError, MAX_CANVAS_PX, MAX_DATA_POINTS, MAX_LABEL_CHARS, MAX_SER
 /// The chart types of the Chart Creator (blueprint §6, step 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ChartKind {
     Bar,
     HorizontalBar,
@@ -29,6 +30,7 @@ pub enum ChartKind {
 /// Which value axis a series uses (dual-axis combo charts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Axis {
     #[default]
     Left,
@@ -38,6 +40,7 @@ pub enum Axis {
 /// One data series. `values[i]` belongs to `categories[i]`; `null` is a gap.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Series {
     pub name: String,
     pub values: Vec<Option<f64>>,
@@ -50,6 +53,7 @@ pub struct Series {
 /// picked, and keeps the source binding next to the spec).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChartSpec {
     pub kind: ChartKind,
     /// The chart's own name, as listed when picking a chart (the title is
@@ -102,6 +106,7 @@ pub struct ChartSet {
 /// Where a live chart takes its values from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChartBinding {
     /// Calculation table name (empty when the chart reads a Data view).
     #[serde(default, skip_serializing_if = "String::is_empty")]

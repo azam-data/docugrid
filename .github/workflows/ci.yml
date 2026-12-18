@@ -155,6 +155,36 @@ jobs:
           if ($s.agent_actions -ne 4) { throw "expected 4 logged agent commands, got $($s.agent_actions)" }
           Write-Host 'PASS  dgd kept to its folders, refused the people-only command and logged its work'
 
+      - name: Phase 6 part 4 gate (dgd mcp, the local tool server - handshake, every agent command a tool, same folder limits and refusals)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force mcp-check/work, mcp-check/out | Out-Null
+          $messages = @(
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}',
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}',
+            '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"trust_approve_all","arguments":{}}}',
+            '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"export_pdf","arguments":{"preset":"digital","file":"mcp-check/out/tool.pdf"}}}',
+            '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"save_as","arguments":{"file":"mcp-check/out/tool.dgd"}}}',
+            '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"security","arguments":{}}}'
+          )
+          $replies = @($messages | & target/release/dgd.exe mcp --edit mcp-check/work --export mcp-check/out | ForEach-Object { $_ | ConvertFrom-Json })
+          if ($replies.Count -ne 6) { throw "expected 6 replies (one per request, none for the notification), got $($replies.Count)" }
+          if ($replies[0].result.protocolVersion -ne '2025-11-25') { throw 'initialize failed' }
+          $tools = @($replies[1].result.tools)
+          $commands = @(& target/release/dgd.exe commands | ConvertFrom-Json)
+          $agentCommands = @($commands | Where-Object { $_.agents })
+          Write-Host "$($tools.Count) tools offered; $($agentCommands.Count) of $($commands.Count) commands are for agents"
+          if ($tools.Count -ne $agentCommands.Count) { throw 'the tool list does not match the agent commands' }
+          if ($tools.name -contains 'trust_approve_all') { throw 'a people-only command is offered as a tool' }
+          if ($replies[2].error.code -ne -32602) { throw 'trust_approve_all was not refused' }
+          if ($replies[3].result.isError -or -not (Test-Path mcp-check/out/tool.pdf)) { throw "export_pdf through the tool server failed: $($replies[3].result.content[0].text)" }
+          if (-not $replies[4].result.isError -or (Test-Path mcp-check/out/tool.dgd)) { throw 'save_as in the export-only folder was not refused' }
+          $s = $replies[5].result.content[0].text | ConvertFrom-Json
+          if ($s.render_worker_isolation -notin 'app_container', 'low_integrity') { throw "export did not run in the sandboxed render worker: $($s.render_worker_isolation)" }
+          if ($s.agent_actions -ne 2) { throw "expected 2 logged agent commands, got $($s.agent_actions)" }
+          Write-Host 'PASS  dgd mcp offered every agent command, kept to its folders and refused the people-only command'
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -192,7 +222,7 @@ jobs:
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase6-3-windows-unsigned
+          name: docugrid-phase6-4-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
@@ -216,7 +246,7 @@ jobs:
       - name: Upload the portable zip
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase6-3-portable-unsigned
+          name: docugrid-phase6-4-portable-unsigned
           path: |
             dist/*.zip
             dist/*.zip.sha256

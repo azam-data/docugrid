@@ -6,11 +6,19 @@
 //! windows or links, or clear logs; they work only inside the folders they
 //! were given; and every command that changes or writes something goes in
 //! the file's agent log.
+//!
+//! Part 6-4 adds `dgd mcp`, a local tool server (Model Context Protocol over
+//! standard input and output, no network port) offering the same commands
+//! as tools, and `dgd schema`, a JSON Schema for every command.
 
 pub mod agent;
 pub mod grants;
+pub mod mcp;
 pub mod policy;
+pub mod schema;
 
 pub use agent::{Agent, CliHost, TOOL};
 pub use grants::{Grants, Level};
+pub use mcp::Server;
 pub use policy::{COMMANDS, Policy, policy};
+pub use schema::{CommandSchema, command_schemas, schema_json};

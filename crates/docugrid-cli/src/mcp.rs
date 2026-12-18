@@ -1,0 +1,215 @@
+//! `dgd mcp`: the local tool server (part 6-4).
+//!
+//! A Model Context Protocol server over standard input and output: one
+//! JSON-RPC message per line, no network port. Each command agents may use
+//! is one tool, with the command's own JSON Schema. A tool call runs the
+//! same way as a line given to `dgd run`, so the folder grants, the
+//! people-only refusals and the agent log all apply unchanged.
+
+use serde_json::{Value, json};
+
+use crate::agent::Agent;
+use crate::grants::Grants;
+use crate::policy::Policy;
+use crate::schema::command_schemas;
+
+/// Protocol versions this server speaks, newest first.
+pub const PROTOCOL_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+const PARSE_ERROR: i64 = -32700;
+const INVALID_REQUEST: i64 = -32600;
+const METHOD_NOT_FOUND: i64 = -32601;
+const INVALID_PARAMS: i64 = -32602;
+
+/// The server: one agent session and the tool list.
+pub struct Server {
+    agent: Agent,
+    tools: Vec<Value>,
+    instructions: String,
+}
+
+impl std::fmt::Debug for Server {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Server")
+            .field("tools", &self.tools.len())
+            .finish_non_exhaustive()
+    }
+}
+
+fn shown(path: &std::path::Path) -> String {
+    let s = path.display().to_string();
+    s.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(s)
+}
+
+fn instructions(grants: &Grants) -> String {
+    let mut text = String::from(
+        "DocuGrid makes reports as .dgd documents and exports them to PDF and Word. \
+         One document is open at a time; new_document starts one, open_document opens one. \
+         Change it with edit (undo and redo work), check it with document, preview or page_map, \
+         then save or save_as, and export_pdf or export_docx. \
+         Tools that open or write a file take \"file\": a full path inside these folders:\n",
+    );
+    let mut any = false;
+    for (dir, level) in grants.folders() {
+        any = true;
+        text.push_str(&format!("- {} ({})\n", shown(dir), level.allows()));
+    }
+    if !any {
+        text.push_str("- none: this server can't open or write files\n");
+    }
+    text.push_str(
+        "Linked files and saved SQL views from a file stay blocked until a person trusts \
+         them in the app. Passphrases, keyfiles, protected files, windows and links are for \
+         people. Each change, save and export is noted in the file's agent log, which the \
+         app shows under its shield.",
+    );
+    text
+}
+
+fn tool_list() -> Vec<Value> {
+    command_schemas()
+        .into_iter()
+        .filter(|c| !matches!(c.policy, Policy::PeopleOnly(_)))
+        .map(|c| {
+            let read_only = matches!(c.policy, Policy::Read | Policy::OpenToRead);
+            let destructive = matches!(c.policy, Policy::Save | Policy::Export | Policy::Open)
+                || c.name == "new_document";
+            json!({
+                "name": c.name,
+                "description": c.description,
+                "inputSchema": c.input_schema,
+                "annotations": {
+                    "readOnlyHint": read_only,
+                    "destructiveHint": !read_only && destructive,
+                    "openWorldHint": false,
+                },
+            })
+        })
+        .collect()
+}
+
+fn reply(id: &Value, result: Value) -> String {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string()
+}
+
+fn fail(id: &Value, code: i64, message: &str) -> String {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }).to_string()
+}
+
+impl Server {
+    /// A server for these folders.
+    #[must_use]
+    pub fn new(agent: Agent, grants: &Grants) -> Self {
+        Self {
+            agent,
+            tools: tool_list(),
+            instructions: instructions(grants),
+        }
+    }
+
+    /// The tools offered (tests look inside).
+    #[must_use]
+    pub fn tools(&self) -> &[Value] {
+        &self.tools
+    }
+
+    /// Handles one message. Returns the line to send back, or `None` for a
+    /// notification.
+    pub fn handle(&mut self, line: &str) -> Option<String> {
+        if line.len() > docugrid_core::ipc::MAX_REQUEST_BYTES {
+            return Some(fail(&Value::Null, INVALID_REQUEST, "message too large"));
+        }
+        let msg: Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(e) => {
+                return Some(fail(
+                    &Value::Null,
+                    PARSE_ERROR,
+                    &format!("parse error: {e}"),
+                ));
+            }
+        };
+        let Some(obj) = msg.as_object() else {
+            return Some(fail(
+                &Value::Null,
+                INVALID_REQUEST,
+                "one JSON-RPC message per line; batches are not taken",
+            ));
+        };
+        let method = obj.get("method").and_then(Value::as_str);
+        let Some(id) = obj.get("id").filter(|i| i.is_string() || i.is_number()) else {
+            // A notification (or an answer to a request we never send).
+            return None;
+        };
+        let Some(method) = method else {
+            return Some(fail(id, INVALID_REQUEST, "missing method"));
+        };
+        let params = obj.get("params").cloned().unwrap_or(Value::Null);
+        Some(match method {
+            "initialize" => {
+                let asked = params.get("protocolVersion").and_then(Value::as_str);
+                let version = asked
+                    .filter(|v| PROTOCOL_VERSIONS.contains(v))
+                    .unwrap_or(PROTOCOL_VERSIONS[0]);
+                reply(
+                    id,
+                    json!({
+                        "protocolVersion": version,
+                        "capabilities": { "tools": { "listChanged": false } },
+                        "serverInfo": {
+                            "name": "dgd",
+                            "title": "DocuGrid",
+                            "version": env!("CARGO_PKG_VERSION"),
+                        },
+                        "instructions": self.instructions,
+                    }),
+                )
+            }
+            "ping" => reply(id, json!({})),
+            "tools/list" => reply(id, json!({ "tools": self.tools })),
+            "tools/call" => self.call(id, &params),
+            _ => fail(id, METHOD_NOT_FOUND, &format!("unknown method {method}")),
+        })
+    }
+
+    fn call(&mut self, id: &Value, params: &Value) -> String {
+        let Some(name) = params.get("name").and_then(Value::as_str) else {
+            return fail(id, INVALID_PARAMS, "tools/call needs a tool name");
+        };
+        if !self.tools.iter().any(|t| t["name"] == name) {
+            let why = crate::policy::COMMANDS
+                .iter()
+                .find_map(|(n, p)| match p {
+                    Policy::PeopleOnly(r) if *n == name => Some(*r),
+                    _ => None,
+                })
+                .map_or_else(
+                    || format!("unknown tool {name}"),
+                    |r| format!("{name} is not offered to agents: {r}"),
+                );
+            return fail(id, INVALID_PARAMS, &why);
+        }
+        let mut request = match params.get("arguments") {
+            None | Some(Value::Null) => serde_json::Map::new(),
+            Some(Value::Object(m)) => m.clone(),
+            Some(_) => return fail(id, INVALID_PARAMS, "arguments must be an object"),
+        };
+        let answer_text = if request.contains_key("cmd") {
+            json!({ "kind": "error", "message": "invalid request: \"cmd\" is the tool's name" })
+                .to_string()
+        } else {
+            request.insert("cmd".to_owned(), Value::from(name));
+            self.agent.run_line(&Value::Object(request).to_string())
+        };
+        let is_error = serde_json::from_str::<Value>(&answer_text)
+            .ok()
+            .is_some_and(|a| a["kind"] == "error");
+        reply(
+            id,
+            json!({
+                "content": [ { "type": "text", "text": answer_text } ],
+                "isError": is_error,
+            }),
+        )
+    }
+}

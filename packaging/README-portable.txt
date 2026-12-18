@@ -25,7 +25,9 @@ dgd.exe lets AI agents and scripts use DocuGrid without a window: one JSON
 request per line in, one JSON answer per line out. It works only in the
 folders you give it (--read, --edit, --export), can't unlock protected
 files, trust linked files or use passphrases, and notes what it did in each
-file's agent log, shown under the shield in the app. Run "dgd --help".
+file's agent log, shown under the shield in the app. "dgd mcp" offers the
+same commands as tools to AI apps that use the Model Context Protocol
+(MCP), with the same limits; it opens no network port. Run "dgd --help".
 
 Licences: DocuGrid is under the MIT licence (LICENSE.txt). The software it
 is built with is listed in THIRD-PARTY-NOTICES.txt. The spellcheck

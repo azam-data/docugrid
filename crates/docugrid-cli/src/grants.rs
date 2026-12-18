@@ -21,6 +21,16 @@ pub enum Level {
 }
 
 impl Level {
+    /// What the level allows, in a few words.
+    #[must_use]
+    pub fn allows(self) -> &'static str {
+        match self {
+            Self::Read => "open files",
+            Self::Edit => "open files and save documents",
+            Self::Export => "open files and write PDF and Word exports",
+        }
+    }
+
     /// The command-line flag that gives this level.
     #[must_use]
     pub fn flag(self) -> &'static str {
@@ -78,6 +88,11 @@ impl Grants {
         }
         self.dirs.push((canon, level));
         Ok(())
+    }
+
+    /// The folders and what each allows, for telling the agent.
+    pub fn folders(&self) -> impl Iterator<Item = (&Path, Level)> {
+        self.dirs.iter().map(|(d, l)| (d.as_path(), *l))
     }
 
     /// Whether no folder was given.

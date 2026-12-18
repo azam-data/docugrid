@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -19,3 +20,7 @@ proptest.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# JSON Schema for the dgd tool server (Phase 6 part 4).
+schema = ["dep:schemars"]

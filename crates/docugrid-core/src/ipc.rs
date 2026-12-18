@@ -29,6 +29,7 @@ pub const SEND_TO_CALC_MAX_ROWS: u64 = docugrid_calc::MAX_CALC_ROWS as u64;
 /// The editors that can open in a window of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum EditorWindow {
     /// The Data panel's SQL editor.
     Sql,
@@ -39,6 +40,7 @@ pub enum EditorWindow {
 /// UI → Rust.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Request {
     /// App name and version.
     AppInfo,
@@ -120,13 +122,9 @@ pub enum Request {
         strokes: Vec<BrushStroke>,
     },
     /// Step 2: take back the last brush stroke.
-    SignbackUndoErase {
-        scan: u32,
-    },
+    SignbackUndoErase { scan: u32 },
     /// Drop a scan from the studio.
-    SignbackRemoveScan {
-        scan: u32,
-    },
+    SignbackRemoveScan { scan: u32 },
     /// Step 3: merge the ink and save the signed PDF (asks where). Pages
     /// with tamper warnings need `accept_findings`.
     SignbackSave {
@@ -136,30 +134,20 @@ pub enum Request {
     /// Pick a signed PDF and check its sign-back record.
     SignbackVerify,
     /// Current values of Data Pill references.
-    ResolvePills {
-        references: Vec<String>,
-    },
+    ResolvePills { references: Vec<String> },
     /// Check a LaTeX equation (and its `{{pill}}` placeholders).
-    CheckEquation {
-        latex: String,
-    },
+    CheckEquation { latex: String },
     /// Fonts the typesetter has: bundled, and installed on this PC.
     Fonts,
     /// Set the document font for body text and headings (`None` or empty:
     /// Noto Sans).
-    SetDocumentFont {
-        font: Option<String>,
-    },
+    SetDocumentFont { font: Option<String> },
     /// Pick a picture, import it into the document and return it.
     InsertImage,
     /// A picture already in the document.
-    Asset {
-        name: String,
-    },
+    Asset { name: String },
     /// Open an `https:` or `mailto:` link in the system browser.
-    OpenLink {
-        url: String,
-    },
+    OpenLink { url: String },
     /// Sheets and tables for the Calc navigator and the pill picker.
     CalcOverview,
     /// A window of cells.
@@ -178,18 +166,11 @@ pub enum Request {
         input: String,
     },
     /// Add a sheet.
-    CalcAddSheet {
-        name: String,
-    },
+    CalcAddSheet { name: String },
     /// Show or hide a sheet in the navigator.
-    CalcSetSheetHidden {
-        sheet: String,
-        hidden: bool,
-    },
+    CalcSetSheetHidden { sheet: String, hidden: bool },
     /// Blocks and charts that use a table.
-    CalcReferencedBy {
-        table: String,
-    },
+    CalcReferencedBy { table: String },
     /// Write a block of cells from what was typed or pasted (tab-separated
     /// text split by the UI; `=` starts a formula). At most 10,000 cells.
     CalcSetCells {
@@ -199,10 +180,7 @@ pub enum Request {
         rows: Vec<Vec<String>>,
     },
     /// Clear values and formulas in a range.
-    CalcClear {
-        sheet: String,
-        range: CellRange,
-    },
+    CalcClear { sheet: String, range: CellRange },
     /// Undo the last Calc change (with its document part, if any).
     CalcUndo,
     /// Redo the last undone Calc change.
@@ -220,42 +198,31 @@ pub enum Request {
         blank: Option<BlankTable>,
     },
     /// Where a sheet, table or named cell is used.
-    CalcImpact {
-        target: CalcTarget,
-    },
-    CalcRenameSheet {
-        sheet: String,
-        name: String,
-    },
-    CalcDeleteSheet {
-        sheet: String,
-    },
-    CalcDuplicateSheet {
-        sheet: String,
-    },
+    CalcImpact { target: CalcTarget },
+    /// Rename a sheet (formulas that use it follow).
+    CalcRenameSheet { sheet: String, name: String },
+    /// Delete a sheet.
+    CalcDeleteSheet { sheet: String },
+    /// Copy a sheet, placed after it.
+    CalcDuplicateSheet { sheet: String },
     /// Move one place left (`-1`) or right (`1`).
-    CalcMoveSheet {
-        sheet: String,
-        by: i32,
-    },
+    CalcMoveSheet { sheet: String, by: i32 },
     /// Tab colour `#RRGGBB`, or none.
     CalcSetSheetColor {
         sheet: String,
         color: Option<String>,
     },
-    CalcRenameTable {
-        table: String,
-        name: String,
-    },
+    /// Rename a table (formulas that use it follow).
+    CalcRenameTable { table: String, name: String },
+    /// Delete a table; `keep_cells` leaves its cells in the sheet.
     CalcDeleteTable {
         table: String,
         #[serde(default)]
         keep_cells: bool,
     },
     /// Keep the cells, drop the table (formulas are fixed to their cells).
-    CalcConvertTable {
-        table: String,
-    },
+    CalcConvertTable { table: String },
+    /// Change a table's size: data rows and columns.
     CalcResizeTable {
         table: String,
         rows: i32,
@@ -274,35 +241,18 @@ pub enum Request {
         new_name: String,
         refers_to: String,
     },
-    CalcDeleteName {
-        name: String,
-    },
+    /// Delete a named cell.
+    CalcDeleteName { name: String },
     /// Find what was typed in the name box.
-    CalcLocate {
-        sheet: String,
-        text: String,
-    },
+    CalcLocate { sheet: String, text: String },
     /// Insert (`count` > 0) rows above `at`.
-    CalcInsertRows {
-        sheet: String,
-        at: i32,
-        count: i32,
-    },
-    CalcDeleteRows {
-        sheet: String,
-        at: i32,
-        count: i32,
-    },
-    CalcInsertColumns {
-        sheet: String,
-        at: i32,
-        count: i32,
-    },
-    CalcDeleteColumns {
-        sheet: String,
-        at: i32,
-        count: i32,
-    },
+    CalcInsertRows { sheet: String, at: i32, count: i32 },
+    /// Delete `count` rows starting at `at`.
+    CalcDeleteRows { sheet: String, at: i32, count: i32 },
+    /// Insert (`count` > 0) columns left of `at`.
+    CalcInsertColumns { sheet: String, at: i32, count: i32 },
+    /// Delete `count` columns starting at `at`.
+    CalcDeleteColumns { sheet: String, at: i32, count: i32 },
     /// Column width or row height in pixels.
     CalcSetSize {
         sheet: String,
@@ -311,6 +261,7 @@ pub enum Request {
         to: i32,
         size: f64,
     },
+    /// Hide or show columns (or rows when `columns` is false) `from` to `to`.
     CalcSetHidden {
         sheet: String,
         columns: bool,
@@ -333,13 +284,9 @@ pub enum Request {
     /// Functions used in formulas that the engine does not have.
     CalcUnsupported,
     /// Draw a chart spec (Chart Creator live preview).
-    ChartRender {
-        spec: ChartSpec,
-    },
+    ChartRender { spec: ChartSpec },
     /// Draw a chart stored in the document.
-    ChartSvg {
-        id: String,
-    },
+    ChartSvg { id: String },
     /// A chart spec built from calculation table columns.
     ChartFromTable {
         table: String,
@@ -352,9 +299,7 @@ pub enum Request {
         skip_totals: bool,
     },
     /// A stored chart's spec and binding (for Edit chart).
-    ChartGet {
-        id: String,
-    },
+    ChartGet { id: String },
     /// A chart spec built from a Data Panel view's columns (the view is
     /// run, up to the chart's point limit).
     ChartFromView {
@@ -379,14 +324,9 @@ pub enum Request {
     /// Every chart in the file, for the Charts panel.
     ChartList,
     /// Give a chart a name (empty clears it).
-    ChartRename {
-        id: String,
-        name: String,
-    },
+    ChartRename { id: String, name: String },
     /// Copy a chart (spec and live link); answers with the new ID.
-    ChartDuplicate {
-        id: String,
-    },
+    ChartDuplicate { id: String },
     /// Delete a chart. A chart placed in the document is deleted only with
     /// `remove_from_document`, which removes its blocks in the same undo
     /// step.
@@ -413,20 +353,13 @@ pub enum Request {
     /// Sources, pipelines and Trust Gate state.
     DataState,
     /// Pick a file and link it as a source (with a pipeline for it).
-    DataAddFile {
-        format: FileFormat,
-    },
+    DataAddFile { format: FileFormat },
     /// Add pasted text as a source (kept for this session only until it is
     /// sent to a Calc table).
-    DataPaste {
-        name: String,
-        text: String,
-    },
+    DataPaste { name: String, text: String },
     /// Remove a source and the pipelines reading it, or (given a view's
     /// pipeline ID) that view; views built on what goes are removed too.
-    DataRemoveSource {
-        source: String,
-    },
+    DataRemoveSource { source: String },
     /// A new view on another pipeline's output, with its own name and steps
     /// (the pivot table builder makes these).
     DataAddView {
@@ -458,15 +391,10 @@ pub enum Request {
     },
     /// A pipeline's Applied Steps as text, each step ending in `;`, for the
     /// Steps Editor (part 4b-7b).
-    DataStepsText {
-        pipeline: String,
-    },
+    DataStepsText { pipeline: String },
     /// Replace a pipeline's Applied Steps with steps read from text. A line
     /// that cannot be read is refused with its number, and nothing changes.
-    DataSetStepsText {
-        pipeline: String,
-        text: String,
-    },
+    DataSetStepsText { pipeline: String, text: String },
     /// Open the SQL editor or the Steps Editor in a window of its own (part
     /// 4b-7c). Only the desktop shell can do this: it builds the window with
     /// the same guards as the main one. The app core refuses it.
@@ -479,10 +407,7 @@ pub enum Request {
     /// The Steps Editor's Tidy button: reads the text and writes it back
     /// laid out tidily. Nothing is saved; text that cannot be read is refused
     /// with its line number.
-    DataTidyStepsText {
-        pipeline: String,
-        text: String,
-    },
+    DataTidyStepsText { pipeline: String, text: String },
     /// One page of a pipeline's output.
     DataPreview {
         pipeline: String,
@@ -495,9 +420,7 @@ pub enum Request {
         upto: Option<usize>,
     },
     /// Use a Calc table as a data source.
-    DataAddCalcSource {
-        table: String,
-    },
+    DataAddCalcSource { table: String },
     /// Distinct values of a column (for Pivot's Find values), after the
     /// first `upto` steps; at most 50.
     DataDistinct {
@@ -520,9 +443,7 @@ pub enum Request {
         kind: Cardinality,
     },
     /// Remove a link (refused while a table reads columns through it).
-    DataRemoveRelationship {
-        relationship: String,
-    },
+    DataRemoveRelationship { relationship: String },
     /// How well two columns match, before they are linked: rows of `many`,
     /// how many find a match, and how many values of `one` repeat.
     DataCheckRelationship {
@@ -532,10 +453,7 @@ pub enum Request {
         one_column: String,
     },
     /// How many rows a Join step matches: the join is step `step`.
-    DataJoinSummary {
-        pipeline: String,
-        step: usize,
-    },
+    DataJoinSummary { pipeline: String, step: usize },
     /// The names Data views have in SQL (part 4b-6a).
     DataSqlTables,
     /// The function names SQL may call, for the SQL editor's completion
@@ -565,28 +483,18 @@ pub enum Request {
         upto: Option<usize>,
     },
     /// Rename a source (its display name).
-    DataRenameSource {
-        source: String,
-        name: String,
-    },
+    DataRenameSource { source: String, name: String },
     /// Copy a pipeline's output into a calculation table.
-    DataSendToCalc {
-        pipeline: String,
-        table: String,
-    },
+    DataSendToCalc { pipeline: String, table: String },
     /// Approve one linked file for this session.
-    TrustApprove {
-        source: String,
-    },
+    TrustApprove { source: String },
     /// Approve every linked file for this session.
     TrustApproveAll,
     /// Re-run every pipeline that feeds a table (refused while any linked
     /// file waits for approval).
     RefreshAll,
     /// Strength of a candidate passphrase.
-    PassphraseStrength {
-        passphrase: String,
-    },
+    PassphraseStrength { passphrase: String },
     /// A generated 8-word passphrase.
     GeneratePassphrase,
     /// Protect the document from the next save on.
@@ -619,6 +527,7 @@ fn default_sql_rows() -> u32 {
 /// Export presets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Preset {
     /// 300 DPI, JPEG quality 85.
     Print,
@@ -629,6 +538,7 @@ pub enum Preset {
 /// Switchable layers in exported PDFs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum PdfLayer {
     Text,
     Tables,
@@ -645,6 +555,7 @@ fn default_true() -> bool {
 /// Linked file formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum FileFormat {
     Csv,
     Parquet,
@@ -654,6 +565,7 @@ pub enum FileFormat {
 /// A series column for [`Request::ChartFromTable`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SeriesColumn {
     pub column: String,
     #[serde(default)]
@@ -1046,6 +958,7 @@ pub struct LinkedFileView {
 /// top-left corner.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BrushStroke {
     pub points: Vec<[f64; 2]>,
     pub radius_mm: f64,
@@ -1172,6 +1085,7 @@ pub struct ChartEntry {
 /// A blank table's size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BlankTable {
     pub columns: i32,
     pub rows: i32,
@@ -1180,6 +1094,7 @@ pub struct BlankTable {
 /// What an impact check is about.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "name", rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum CalcTarget {
     Sheet(String),
     Table(String),

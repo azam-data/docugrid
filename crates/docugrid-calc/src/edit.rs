@@ -67,6 +67,7 @@ impl std::fmt::Debug for CalcSnapshot {
 
 /// A rectangle of cells (1-based, inclusive).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CellRange {
     /// First row.
     pub top: i32,
@@ -165,6 +166,7 @@ pub struct NamedRange {
 /// A format change for a range of cells.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum FormatChange {
     /// A number format preset or custom code.
     NumberFormat(String),

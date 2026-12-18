@@ -110,12 +110,18 @@ Last updated: 2026-12-18.
      enforces it. Known limit: on Windows CI the 1,056-page report peaked
      at 513 MB, only 7 MB under the target; joining the pieces is the
      highest point. See [phase-6-2c.md](phase-6-2c.md).
-   - **6-3 (in review):** `dgd`, the command-line tool for agents and
+   - **6-3 (merged):** `dgd`, the command-line tool for agents and
      scripts: every command the window sends, as JSON lines in and out,
      with no window; folder grants (read, edit, export); people-only
      commands refused; an agent log saved in each file and shown under
      the shield. See [phase-6-3.md](phase-6-3.md).
-   - **6-4: local tool server** (must-have before release, see below).
+   - **6-4 (in review):** `dgd mcp`, a local tool server (MCP over
+     standard input and output, no network port): 102 tools, one per
+     command agents may use, each with a JSON Schema generated from the
+     app's own request type; `dgd schema` prints them all. Same folder
+     limits, refusals and agent log as `dgd run`. Known limit: the tool
+     list is about 150 KB, too big for AI apps that cap tools. See
+     [phase-6-4.md](phase-6-4.md).
    - **6-5: beginner's guide** (must-have before release, see below).
    - **6-6: template-writing guide** (must-have before release, see below).
 

@@ -3,8 +3,8 @@
 The first half of release must-have 1 ("agents can use the whole app").
 `dgd` runs DocuGrid with no window. It takes the same requests the app's
 window sends, one JSON object per line on standard input, and writes one
-JSON answer per line on standard output. Part 6-4 will offer the same
-commands as a local tool server (MCP) with a schema for each one.
+JSON answer per line on standard output. Part 6-4 offers the same
+commands as a local tool server (MCP) with a schema for each one ([phase-6-4.md](phase-6-4.md)).
 
 ## What's new
 

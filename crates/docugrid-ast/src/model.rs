@@ -19,6 +19,7 @@ macro_rules! checked_string {
         $(#[$doc])*
         #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
         #[serde(try_from = "String", into = "String")]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         pub struct $name(String);
 
         impl $name {
@@ -204,6 +205,7 @@ pub struct Document {
 /// (`Cover`, `Front Matter`, `Report Body`, `Wide Landscape`, ... from `theme.json`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Section {
     pub id: SectionId,
     pub master_page: String,
@@ -220,6 +222,7 @@ pub struct Section {
 /// next; a block that spans the columns ends the run and sits full width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SectionColumns {
     /// 2 to 4.
     pub count: u8,
@@ -241,6 +244,7 @@ impl SectionColumns {
 /// Text direction of a block (blueprint §5.2: per-block `Auto | LTR | RTL`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Direction {
     #[default]
     Auto,
@@ -251,6 +255,7 @@ pub enum Direction {
 /// Language tag of a block (blueprint §5.2: `en`, `bn`, `ar`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Lang {
     En,
     Bn,
@@ -260,6 +265,7 @@ pub enum Lang {
 /// One top-level, addressable block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Block {
     pub id: BlockId,
     #[serde(default, skip_serializing_if = "is_auto")]
@@ -324,6 +330,7 @@ fn is_auto(d: &Direction) -> bool {
 /// Paragraph styles bound to `theme.json` (blueprint §5.2 Layer A).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ParagraphStyle {
     #[default]
     Normal,
@@ -334,6 +341,7 @@ pub enum ParagraphStyle {
 /// Paragraph alignment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Align {
     #[default]
     Start,
@@ -345,6 +353,7 @@ pub enum Align {
 /// Table layout policy (blueprint §5.2 Tables & Calc inspector).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum TableLayout {
     #[default]
     FitMargin,
@@ -355,6 +364,7 @@ pub enum TableLayout {
 /// Chart width presets (blueprint §6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ChartWidth {
     #[default]
     FullMargin,
@@ -365,6 +375,7 @@ pub enum ChartWidth {
 /// Non-destructive crop, in thousandths of the image size from each edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Crop {
     pub left: u16,
     pub top: u16,
@@ -375,6 +386,7 @@ pub struct Crop {
 /// What a block contains.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum BlockContent {
     Paragraph {
         #[serde(default)]
@@ -429,6 +441,7 @@ pub enum BlockContent {
 /// A list item; nested items form sub-lists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ListItem {
     pub inlines: Vec<Inline>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -439,6 +452,7 @@ pub struct ListItem {
 /// CSS, no HTML attributes.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Marks {
     #[serde(default, skip_serializing_if = "is_false")]
     pub bold: bool,
@@ -474,6 +488,7 @@ impl Marks {
 /// Inline content inside a paragraph, heading, list item or caption.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Inline {
     Text {
         text: String,
@@ -514,6 +529,7 @@ impl Inline {
 /// A review comment anchored to a block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Comment {
     pub id: CommentId,
     pub block: BlockId,
