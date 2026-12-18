@@ -67,7 +67,97 @@ pub struct Compiled {
     /// layer pass matches them to the `Figure` elements of the structure
     /// tree; the preview hides them by label.
     pub figures: Vec<(Layer, String)>,
+    /// Where each section's markup lies in the body (the part after the
+    /// prologue), for laying a long report out in pieces.
+    pub(crate) spans: Vec<SectionSpan>,
+    /// Block ids that carry a location label (link targets).
+    pub(crate) labelled: BTreeSet<String>,
+    /// Length of the body.
+    pub(crate) body_len: usize,
+    /// Headings, figures, equations and link targets, in order.
+    pub(crate) elems: Vec<ElemSource>,
 }
+
+/// Where a section's markup lies in the body (offsets in bytes).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SectionSpan {
+    /// Where the section starts (its `#set page(...)` line).
+    pub start: usize,
+    /// Just after that line.
+    pub head_end: usize,
+    /// Where the next section starts.
+    pub end: usize,
+    /// Places a long section can be split, in order.
+    pub cuts: Vec<Cut>,
+    /// Whether it starts with a table of contents, a list of tables, a
+    /// list of figures.
+    pub outlines: [bool; 3],
+}
+
+/// A block other pieces of a long report may need to know about: where it
+/// lands, its number. `section` and `block` say where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ElemSource {
+    pub section: usize,
+    pub block: usize,
+    pub id: String,
+    pub kind: crate::chunks::ElemKind,
+}
+
+/// A place a long section can be split: before a heading (`level` 1 or 2),
+/// or after a page break (`level` 0, `pagebreak` = where its
+/// `#pagebreak()` lies).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Cut {
+    /// The first block after the cut.
+    pub block: usize,
+    /// Offset of the cut in the body.
+    pub at: usize,
+    pub level: u8,
+    pub pagebreak: Option<usize>,
+}
+
+/// What a piece of a long report knows about the rest (see
+/// `crate::chunks`). For a document laid out whole these are empty: real
+/// headings and figures take no extra arguments (`dg-hx`, `dg-fx`), no
+/// contents entry stands in for one laid out elsewhere (`dg-ph`), no
+/// reference goes to another piece (`dg-far`), and the page count is read
+/// from the layout (`dg-total`).
+pub(crate) const CHUNK_DEFAULTS: &str = concat!(
+    "#let dg-hx = (:)\n",
+    "#let dg-fx = (:)\n",
+    "#let dg-ph = (:)\n",
+    "#let dg-far = (:)\n",
+    "#let dg-total = none\n",
+);
+
+/// References, links, the page count and the contents entries, written
+/// through [`CHUNK_DEFAULTS`]. A reference or link to a block in another
+/// piece goes to `dgd-goto:<id>`, which the piece joiner turns into a link
+/// to that block; it keeps the text colour a reference has. Typst's own
+/// outline entry puts an invisible WORD JOINER before the page number (and
+/// direction marks around right-to-left entries). Copied out of the PDF,
+/// those show as boxes in plain-text editors, so the entry is rebuilt from
+/// its parts with a no-break space instead. An entry that stands in for a
+/// heading or figure laid out in another piece (label `dgp:<id>`) shows the
+/// page it lands on there.
+pub(crate) const CHUNK_FNS: &str = concat!(
+    "#let dg-ref(id) = if id in dg-far { context { let f = text.fill; ",
+    "link(\"dgd-goto:\" + id, text(fill: f, dg-far.at(id))) } } else { ref(label(id)) }\n",
+    "#let dg-link(id, body) = if id in dg-far { link(\"dgd-goto:\" + id, body) } ",
+    "else { link(label(id), body) }\n",
+    "#let dg-page-count() = if dg-total == none { context counter(page).final().first() } ",
+    "else { [#dg-total] }\n",
+    "#show outline.entry: it => {\n",
+    "  let l = if it.element.has(\"label\") { str(it.element.label) } else { \"\" }\n",
+    "  let id = if l.starts-with(\"dgp:\") { l.slice(4) } else { none }\n",
+    "  let pg = if id != none and id in dg-ph { dg-ph.at(id) } else { none }\n",
+    "  let dest = if pg == none { it.element.location() } else { \"dgd-goto:\" + id }\n",
+    "  link(dest, it.indented(it.prefix(), ",
+    "[#it.body()#if it.fill != none [ #box(width: 1fr, it.fill) ] else [#h(1fr)]",
+    "#sym.space.nobreak#if pg == none { it.page() } else { pg }]))\n",
+    "}\n",
+);
 
 /// The line the preview replaces with rules that hide layers.
 pub(crate) const PREVIEW_LAYERS_MARKER: &str = "// docugrid: preview layers\n";
@@ -235,7 +325,7 @@ pub fn lit(s: &str) -> String {
 }
 
 /// Text as markup: `#"text";`.
-fn text(s: &str) -> String {
+pub(crate) fn text(s: &str) -> String {
     format!("#{};", lit(s))
 }
 
@@ -330,6 +420,11 @@ struct Ctx<'a> {
     figures: Vec<(Layer, String)>,
     /// Write the page-map marks (see [`compile_marked`]).
     marks: bool,
+    /// Section spans so far.
+    spans: Vec<SectionSpan>,
+    /// Whether the section being written can be split between blocks (it
+    /// has no columns).
+    cut_ok: bool,
 }
 
 /// Compiles a document to Typst markup and files.
@@ -374,6 +469,8 @@ fn compile_with(input: Input<'_>, marks: bool) -> Result<Compiled, CompileError>
         chart_files: BTreeMap::new(),
         figures: Vec::new(),
         marks,
+        spans: Vec::new(),
+        cut_ok: false,
     };
     for id in input.document.broken_references() {
         ctx.broken.insert(format!("#{id}"));
@@ -381,7 +478,18 @@ fn compile_with(input: Input<'_>, marks: bool) -> Result<Compiled, CompileError>
     ctx.scan();
     let mut body = String::new();
     for section in &input.document.sections {
+        let start = body.len();
+        ctx.spans.push(SectionSpan {
+            start,
+            head_end: start,
+            end: start,
+            cuts: Vec::new(),
+            outlines: [false; 3],
+        });
         ctx.section(section, &mut body)?;
+        if let Some(span) = ctx.spans.last_mut() {
+            span.end = body.len();
+        }
     }
     if !ctx.broken.is_empty() {
         return Err(CompileError::BrokenReferences(
@@ -395,17 +503,56 @@ fn compile_with(input: Input<'_>, marks: bool) -> Result<Compiled, CompileError>
             "document is too large to typeset".into(),
         ));
     }
+    let elems = ctx.elems();
     Ok(Compiled {
         markup: ctx.out,
         files: ctx.files,
         warnings: ctx.warnings,
         figures: ctx.figures,
+        spans: ctx.spans,
+        elems,
+        labelled: ctx.labelled,
+        body_len: body.len(),
     })
 }
 
 impl Ctx<'_> {
     fn data(&self) -> &dyn DocumentData {
         self.input.data
+    }
+
+    /// Headings, figures, equations and link targets, in order (see
+    /// [`ElemSource`]).
+    fn elems(&self) -> Vec<ElemSource> {
+        use crate::chunks::ElemKind;
+        let caption = |c: &[Inline]| (!c.is_empty()).then(|| plain(c, self.data()));
+        let mut out = Vec::new();
+        for (si, s) in self.input.document.sections.iter().enumerate() {
+            for (bi, b) in s.blocks.iter().enumerate() {
+                let id = b.id.as_str();
+                let kind = match &b.content {
+                    BlockContent::Heading { level, inlines } => ElemKind::Heading {
+                        level: (*level).clamp(1, 3),
+                        text: plain(inlines, self.data()),
+                    },
+                    BlockContent::Table { caption: c, .. } => ElemKind::Table { text: caption(c) },
+                    BlockContent::Chart { caption: c, .. }
+                    | BlockContent::Image { caption: c, .. } => {
+                        ElemKind::Image { text: caption(c) }
+                    }
+                    BlockContent::Equation { .. } => ElemKind::Equation,
+                    _ if self.labelled.contains(id) => ElemKind::Anchor,
+                    _ => continue,
+                };
+                out.push(ElemSource {
+                    section: si,
+                    block: bi,
+                    id: id.to_string(),
+                    kind,
+                });
+            }
+        }
+        out
     }
 
     /// First pass: what each id is, which ids are linked to, whether math
@@ -554,11 +701,12 @@ impl Ctx<'_> {
         // page number (and direction marks around right-to-left entries).
         // Copied out of the PDF, those show as boxes in plain-text editors, so
         // the entry is rebuilt from its parts with a no-break space instead.
-        p.push_str(concat!(
-            "#show outline.entry: it => link(it.element.location(), it.indented(it.prefix(), ",
-            "[#it.body()#if it.fill != none [ #box(width: 1fr, it.fill) ] else [#h(1fr)]",
-            "#sym.space.nobreak#it.page()]))\n",
-        ));
+        //
+        // A long report is laid out in pieces (see `crate::chunks`); the
+        // piece writer replaces CHUNK_DEFAULTS with what the piece needs to
+        // know about the others.
+        p.push_str(CHUNK_DEFAULTS);
+        p.push_str(CHUNK_FNS);
         let _ = writeln!(p, "#show link: set text(fill: {})", rgb(&typo.link_color));
         p.push_str("#set table(stroke: 0.5pt + rgb(\"#C9CED6\"), inset: 5pt)\n");
         p.push_str("#show table.cell.where(y: 0): set text(weight: \"bold\")\n");
@@ -596,7 +744,7 @@ impl Ctx<'_> {
                         let _ = write!(s, "#context counter(page).display({});", lit(pattern));
                     }
                     RunningPart::PageCount => {
-                        s.push_str("#context counter(page).final().first();");
+                        s.push_str("#dg-page-count();");
                     }
                     RunningPart::DocumentTitle => s.push_str(&text(&self.input.document.title)),
                     RunningPart::SectionTitle => {
@@ -692,6 +840,9 @@ impl Ctx<'_> {
             out,
             ", header: {header}, footer: {footer}, background: {background})"
         );
+        if let Some(span) = self.spans.last_mut() {
+            span.head_end = out.len();
+        }
         if mp.restart_numbering {
             out.push_str("#counter(page).update(1)\n");
         }
@@ -702,6 +853,16 @@ impl Ctx<'_> {
             out.push_str("#title()\n\n");
         }
         let typo = self.input.theme.typography.clone();
+        if let Some(span) = self.spans.last_mut() {
+            for g in &mp.generated {
+                let i = match g {
+                    Generated::TableOfContents => 0,
+                    Generated::ListOfTables => 1,
+                    Generated::ListOfFigures => 2,
+                };
+                span.outlines[i] = true;
+            }
+        }
         for g in &mp.generated {
             let _ = match g {
                 Generated::TableOfContents => writeln!(
@@ -723,6 +884,7 @@ impl Ctx<'_> {
         }
         let blocks = &section.blocks;
         self.col_breaks = section.columns.is_some_and(|c| c.count > 1) || mp.columns > 1;
+        self.cut_ok = !self.col_breaks;
         match section.columns {
             Some(cols) if cols.count > 1 => {
                 // Runs of blocks flow through the columns; a block that
@@ -769,7 +931,7 @@ impl Ctx<'_> {
                         let key = lit(&format!("{}/{run}", section.id));
                         let items = self.block_items(&blocks[i..j], &mp)?;
                         let mut list = String::new();
-                        for (k, (markup, brk)) in items.into_iter().enumerate() {
+                        for (k, (markup, brk, _)) in items.into_iter().enumerate() {
                             if brk {
                                 list.push_str("([], true),\n");
                             } else {
@@ -798,6 +960,7 @@ impl Ctx<'_> {
             }
             _ => self.blocks(blocks, &mp, out)?,
         }
+        self.cut_ok = false;
         // Each section starts on a new page.
         out.push_str("#pagebreak(weak: true)\n\n");
         Ok(())
@@ -810,11 +973,36 @@ impl Ctx<'_> {
         mp: &MasterPage,
         out: &mut String,
     ) -> Result<(), CompileError> {
-        for (markup, brk) in self.block_items(blocks, mp)? {
+        let cut_ok = self.cut_ok;
+        for (markup, brk, at) in self.block_items(blocks, mp)? {
+            let start = out.len();
             if !brk {
                 out.push_str(&markup);
             } else if self.col_breaks {
                 out.push_str("#colbreak()\n\n");
+            }
+            if !cut_ok || at == 0 {
+                continue;
+            }
+            let cut = match &blocks[at].content {
+                BlockContent::Heading { level, .. } if *level <= 2 => Some(Cut {
+                    block: at,
+                    at: start,
+                    level: *level,
+                    pagebreak: None,
+                }),
+                BlockContent::PageBreak if at + 1 < blocks.len() => {
+                    markup.rfind("#pagebreak()").map(|pb| Cut {
+                        block: at + 1,
+                        at: out.len(),
+                        level: 0,
+                        pagebreak: Some(start + pb),
+                    })
+                }
+                _ => None,
+            };
+            if let (Some(cut), Some(span)) = (cut, self.spans.last_mut()) {
+                span.cuts.push(cut);
             }
         }
         Ok(())
@@ -828,12 +1016,12 @@ impl Ctx<'_> {
         &mut self,
         blocks: &[Block],
         mp: &MasterPage,
-    ) -> Result<Vec<(String, bool)>, CompileError> {
+    ) -> Result<Vec<(String, bool, usize)>, CompileError> {
         let mut items = Vec::new();
         let mut i = 0;
         while i < blocks.len() {
             if matches!(blocks[i].content, BlockContent::ColumnBreak) {
-                items.push((String::new(), true));
+                items.push((String::new(), true, i));
                 i += 1;
                 continue;
             }
@@ -869,7 +1057,7 @@ impl Ctx<'_> {
                 let body = out.trim_end_matches('\n');
                 out = format!("{start}{body}\n{end}\n");
             }
-            items.push((out, false));
+            items.push((out, false, i));
             i = j;
         }
         Ok(items)
@@ -948,7 +1136,10 @@ impl Ctx<'_> {
             }
             BlockContent::Heading { level, inlines } => {
                 let inner = self.inlines(inlines, &block.id)?;
-                format!("#heading(level: {})[{inner}] <{id}>", (*level).clamp(1, 3))
+                format!(
+                    "#heading(level: {}, ..dg-hx)[{inner}] <{id}>",
+                    (*level).clamp(1, 3)
+                )
             }
             BlockContent::List { ordered, items } => self.list(*ordered, items, &block.id)?,
             BlockContent::PageBreak => "#pagebreak()".to_string(),
@@ -1053,16 +1244,11 @@ impl Ctx<'_> {
                 }
                 Inline::CrossRef { target } => match self.targets.get(target.as_str()) {
                     Some(Target::Numbered) => {
-                        let _ = write!(s, "#ref(label({}));", lit(target.as_str()));
+                        let _ = write!(s, "#dg-ref({});", lit(target.as_str()));
                     }
                     Some(Target::Text(t)) => {
                         let label = if t.is_empty() { "↗" } else { t.as_str() };
-                        let _ = write!(
-                            s,
-                            "#link(label({}))[{}];",
-                            lit(target.as_str()),
-                            text(label)
-                        );
+                        let _ = write!(s, "#dg-link({})[{}];", lit(target.as_str()), text(label));
                     }
                     None => {
                         self.broken.insert(format!("#{target}"));
@@ -1132,11 +1318,10 @@ impl Ctx<'_> {
             s = format!("#highlight(fill: {})[{s}];", rgb(h.as_str()));
         }
         if let Some(link) = &marks.link {
-            let dest = match link.as_str().strip_prefix('#') {
-                Some(id) => format!("label({})", lit(id)),
-                None => lit(link.as_str()),
+            s = match link.as_str().strip_prefix('#') {
+                Some(id) => format!("#dg-link({})[{s}];", lit(id)),
+                None => format!("#link({})[{s}];", lit(link.as_str())),
             };
-            s = format!("#link({dest})[{s}];");
         }
         s
     }
@@ -1232,7 +1417,7 @@ impl Ctx<'_> {
             ""
         };
         let fig = format!(
-            "#[{small}#figure(kind: table, caption: {cap}, {t}) <{}>]",
+            "#[{small}#figure(kind: table, ..dg-fx, caption: {cap}, {t}) <{}>]",
             block.id
         );
         Ok(if landscape {
@@ -1284,7 +1469,7 @@ impl Ctx<'_> {
         let cap = self.caption(caption, &block.id)?;
         self.figures.push((Layer::Charts, block.id.to_string()));
         Ok(format!(
-            "#figure(kind: image, caption: {cap}, image({}, width: {width}, alt: {})) <{}>",
+            "#figure(kind: image, ..dg-fx, caption: {cap}, image({}, width: {width}, alt: {})) <{}>",
             lit(&path),
             lit(&alt),
             block.id
@@ -1339,7 +1524,7 @@ impl Ctx<'_> {
         let cap = self.caption(caption, &block.id)?;
         self.figures.push((Layer::Images, block.id.to_string()));
         Ok(format!(
-            "#figure(kind: image, caption: {cap}, image({}, width: {}mm, alt: {})) <{}>",
+            "#figure(kind: image, ..dg-fx, caption: {cap}, image({}, width: {}mm, alt: {})) <{}>",
             lit(&path),
             num(shown),
             lit(&alt),

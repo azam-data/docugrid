@@ -38,6 +38,9 @@ pub struct Prepared {
     pub fonts: Vec<Font>,
     /// The layer of each chart and picture figure, in document order.
     pub figures: Vec<Layer>,
+    /// How a long report is laid out in pieces (see [`crate::chunks`]);
+    /// `None` lays it out whole.
+    pub chunks: Option<crate::chunks::ChunkPlan>,
 }
 
 /// What to make from a [`Prepared`] document.
@@ -150,12 +153,20 @@ pub const STACK_SIZE: usize = 64 * 1024 * 1024;
 ///
 /// # Errors
 /// [`TypesetError`] from compiling, laying out or exporting.
-pub fn run_job(prepared: Prepared, job: &Job, cancel: Cancel) -> Result<JobOutput, TypesetError> {
+pub fn run_job(
+    mut prepared: Prepared,
+    job: &Job,
+    cancel: Cancel,
+) -> Result<JobOutput, TypesetError> {
+    if let Some(plan) = prepared.chunks.take() {
+        return crate::chunks::run(prepared, &plan, job, cancel);
+    }
     let Prepared {
         markup,
         files,
         fonts,
         figures,
+        chunks: _,
     } = prepared;
     let world = SandboxWorld::for_document(markup, files, fonts, cancel);
     match job {

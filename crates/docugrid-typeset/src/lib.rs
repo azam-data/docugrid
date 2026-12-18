@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod chunks;
 mod compact;
 pub mod compile;
 pub mod data;
@@ -20,6 +21,7 @@ pub mod job;
 pub mod layers;
 pub mod marks;
 pub mod math;
+mod merge;
 mod outline;
 pub mod pcfonts;
 pub mod readback;
@@ -450,19 +452,26 @@ pub fn prepare(
     marks: bool,
 ) -> Result<(Prepared, Vec<String>), TypesetError> {
     let extra_fonts = input.fonts.fonts.clone();
+    let compiled = if marks {
+        compile::compile_marked(input)?
+    } else {
+        compile(input)?
+    };
+    let mut chunks = chunks::plan(&compiled);
+    let body_len = compiled.body_len;
     let Compiled {
         mut markup,
         files,
         warnings,
         figures,
-    } = if marks {
-        compile::compile_marked(input)?
-    } else {
-        compile(input)?
-    };
+        ..
+    } = compiled;
     if let Some(hidden) = hidden {
         let rules = preview_hide_rules(hidden, &figures);
         markup = markup.replacen(compile::PREVIEW_LAYERS_MARKER, &rules, 1);
+    }
+    if let Some(plan) = &mut chunks {
+        plan.body_start = markup.len() - body_len;
     }
     Ok((
         Prepared {
@@ -470,6 +479,7 @@ pub fn prepare(
             files,
             fonts: extra_fonts,
             figures: figures.into_iter().map(|(l, _)| l).collect(),
+            chunks,
         },
         warnings,
     ))
@@ -549,6 +559,18 @@ fn export(
     figures: &[Layer],
     layers: &LayerOptions,
 ) -> Result<(Vec<u8>, layers::LayerReport), TypesetError> {
+    let pdf = export_raw(document, options, 0)?;
+    let loaded = compact::load(&pdf)?;
+    drop(pdf);
+    finish(loaded, figures, layers)
+}
+
+/// Typst's own PDF of `document`.
+pub(crate) fn export_raw(
+    document: &PagedDocument,
+    options: &RenderOptions,
+    heading_start: u16,
+) -> Result<Vec<u8>, TypesetError> {
     let list: &[PdfStandard] = match options.conformance {
         Conformance::Tagged => &[],
         Conformance::PdfUa1 => &[PdfStandard::Ua_1],
@@ -566,21 +588,25 @@ fn export(
         timestamp: Some(Timestamp::new_utc(created)),
         standards,
         tagged: true,
+        heading_start,
         ..PdfOptions::default()
     };
-    let pdf = typst_pdf::pdf(document, &pdf_options).map_err(|errs| {
-        TypesetError::Export(errs.iter().map(|e| e.message.to_string()).collect())
-    })?;
-    let mut report = layers::LayerReport::default();
-    let out = compact::compact(&pdf, |doc| {
-        report = layers::apply(doc, figures, layers)
-            .map_err(|e| TypesetError::Export(vec![format!("could not add PDF layers: {e}")]))?;
-        if layers.signback_marks {
-            marks::add(doc).map_err(|e| {
-                TypesetError::Export(vec![format!("could not add sign-back marks: {e}")])
-            })?;
-        }
-        Ok(())
-    })?;
-    Ok((out, report))
+    typst_pdf::pdf(document, &pdf_options)
+        .map_err(|errs| TypesetError::Export(errs.iter().map(|e| e.message.to_string()).collect()))
+}
+
+/// Adds layers and sign-back marks to a loaded PDF and packs it.
+pub(crate) fn finish(
+    mut doc: lopdf::Document,
+    figures: &[Layer],
+    layers: &LayerOptions,
+) -> Result<(Vec<u8>, layers::LayerReport), TypesetError> {
+    let report = layers::apply(&mut doc, figures, layers)
+        .map_err(|e| TypesetError::Export(vec![format!("could not add PDF layers: {e}")]))?;
+    if layers.signback_marks {
+        marks::add(&mut doc).map_err(|e| {
+            TypesetError::Export(vec![format!("could not add sign-back marks: {e}")])
+        })?;
+    }
+    Ok((compact::save(doc)?, report))
 }

@@ -146,3 +146,11 @@ typst-layout = { path = "vendor/typst-layout" }
 # drawn for, so viewers that ignore /ActualText (Firefox) copy Bangla with
 # repeated letters and Arabic with wrong ones (vendor/krilla/DOCUGRID-PATCH.md).
 krilla = { path = "vendor/krilla" }
+# typst-pdf 0.15.1 checks PDF/UA heading order from the start of each
+# document; a long report is exported in pieces, so a piece may start below
+# level 1 (vendor/typst-pdf/DOCUGRID-PATCH.md).
+typst-pdf = { path = "vendor/typst-pdf" }
+# comemo 0.5.1 (Typst's cache) keeps its largest size after eviction, so a
+# long report laid out in pieces holds the biggest piece's cache memory to
+# the end (vendor/comemo/DOCUGRID-PATCH.md).
+comemo = { path = "vendor/comemo" }
