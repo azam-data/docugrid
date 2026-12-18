@@ -306,6 +306,7 @@ impl RenderPool {
             files,
             fonts,
             figures: prepared.figures.clone(),
+            chunks: prepared.chunks.clone(),
         };
         let (resp, out) = conn.call(&req, &blobs, timeout)?;
         // The worker keeps what it was sent, even if the job failed.

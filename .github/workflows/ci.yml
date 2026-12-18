@@ -129,7 +129,7 @@ jobs:
       - name: Phase 6 part 2a gate (about 115 booby-trapped .dgd files must be refused or shown safely)
         run: target/release/examples/hostilecheck.exe
 
-      - name: Phase 6 part 2b check (200- and 1,000-page reports laid out; time and peak memory measured against the blueprint)
+      - name: Phase 6 part 2c check (200- and 1,000-page reports laid out; the 1,000-page one must stay within the blueprint's 520 MB)
         run: target/release/examples/benchcheck.exe
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -169,7 +169,7 @@ jobs:
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase6-2b-windows-unsigned
+          name: docugrid-phase6-2c-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
@@ -192,7 +192,7 @@ jobs:
       - name: Upload the portable zip
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase6-2b-portable-unsigned
+          name: docugrid-phase6-2c-portable-unsigned
           path: |
             dist/*.zip
             dist/*.zip.sha256

@@ -97,13 +97,17 @@ Last updated: 2026-12-18.
      and fixed (whole-sheet data pills, and spreadsheets that expand or
      calculate past the memory cap, now tried in the render worker first).
      See [phase-6-2a.md](phase-6-2a.md).
-   - **6-2b (in review):** Windows speed and RAM checks against the
+   - **6-2b (merged):** Windows speed and RAM checks against the
      blueprint (idle app as a standard non-admin user, 500,000-row Data
      Panel, 200- and 1,000-page reports), and the portable unsigned zip
      with licence notices and the spellcheck dictionaries, including the
-     GPL-2.0 Bangla one with its licence. Long reports measured over the
-     1,000-page memory target; the fix is a decision still open. See
+     GPL-2.0 Bangla one with its licence. See
      [phase-6-2b.md](phase-6-2b.md).
+   - **6-2c (in review):** long reports laid out in pieces and joined into
+     one PDF (numbering, contents, cross-references and tags carried
+     across), and Typst's cache patched to give memory back, so a
+     1,000-page report fits the 520 MB target; the Windows check now
+     enforces it. See [phase-6-2c.md](phase-6-2c.md).
    - **6-3, 6-4: agent access** (must-have before release, see below).
    - **6-5: beginner's guide** (must-have before release, see below).
    - **6-6: template-writing guide** (must-have before release, see below).

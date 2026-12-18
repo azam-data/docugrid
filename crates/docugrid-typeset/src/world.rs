@@ -102,6 +102,13 @@ impl SandboxWorld {
     }
 
     /// Builds a world whose only file is `markup`, using the bundled fonts.
+    /// Swaps the main file for `markup`, keeping the fonts and files (a
+    /// long report is laid out one piece at a time in one world).
+    pub fn set_main(&mut self, markup: String) {
+        let id = file_id(MAIN_FILE).expect("static path is valid");
+        self.main = Source::new(id, markup);
+    }
+
     pub fn new(markup: impl Into<String>) -> Self {
         Self::build(
             markup.into(),

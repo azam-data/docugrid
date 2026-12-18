@@ -8,9 +8,10 @@
 //! render worker, against the blueprint's target for a 1,000-page report
 //! (300–520 MB).
 //!
-//! The memory figures are measured, not enforced: the workers here may use
-//! up to 4 GB so that the real peak shows. The check fails only when a
-//! report cannot be laid out or comes out short.
+//! The workers here may use up to 4 GB so that the real peak shows. The
+//! check fails when a report cannot be laid out, comes out short, or the
+//! 1,000-page report goes over the target (long reports are laid out in
+//! pieces since Phase 6 part 2c).
 //!
 //! Run from the test build (it finds `docugrid-renderworker(.exe)` next to
 //! itself or one folder up):
@@ -154,6 +155,10 @@ fn main() -> ExitCode {
                     mb(m.worker_peak),
                     m.worker_peak as f64 / 1_000_000.0 / m.pages as f64
                 );
+                if want >= 1_000 && total > TARGET_MB {
+                    failed += 1;
+                    println!("FAIL  the 1,000-page report went over {TARGET_MB} MB");
+                }
                 if m.pages < want {
                     failed += 1;
                     println!("FAIL  only {} pages (wanted at least {want})", m.pages);
@@ -166,7 +171,7 @@ fn main() -> ExitCode {
         }
     }
     if failed == 0 {
-        println!("PASS: long reports laid out; memory figures above");
+        println!("PASS: long reports laid out, the 1,000-page one within {TARGET_MB} MB");
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

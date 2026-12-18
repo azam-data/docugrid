@@ -10,23 +10,24 @@
 
 use crate::TypesetError;
 
-/// Rewrites `pdf` with object streams and a cross-reference stream, after
-/// `edit` has changed the loaded document (the layer pass).
-pub fn compact(
-    pdf: &[u8],
-    edit: impl FnOnce(&mut lopdf::Document) -> Result<(), TypesetError>,
-) -> Result<Vec<u8>, TypesetError> {
-    let fail =
-        |e: &dyn std::fmt::Display| TypesetError::Export(vec![format!("could not pack PDF: {e}")]);
-    let mut document = lopdf::Document::load_mem(pdf).map_err(|e| fail(&e))?;
-    edit(&mut document)?;
+fn fail(e: &dyn std::fmt::Display) -> TypesetError {
+    TypesetError::Export(vec![format!("could not pack PDF: {e}")])
+}
+
+/// Loads a PDF for editing.
+pub fn load(pdf: &[u8]) -> Result<lopdf::Document, TypesetError> {
+    lopdf::Document::load_mem(pdf).map_err(|e| fail(&e))
+}
+
+/// Writes `document` with object streams and a cross-reference stream.
+pub fn save(mut document: lopdf::Document) -> Result<Vec<u8>, TypesetError> {
     let options = lopdf::SaveOptions::builder()
         .use_object_streams(true)
         .use_xref_streams(true)
         .max_objects_per_stream(200)
         .compression_level(9)
         .build();
-    let mut out = Vec::with_capacity(pdf.len() / 2);
+    let mut out = Vec::new();
     document
         .save_with_options(&mut out, options)
         .map_err(|e| fail(&e))?;

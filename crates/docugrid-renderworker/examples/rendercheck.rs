@@ -41,6 +41,7 @@ fn doc(markup: &str) -> Prepared {
         files: BTreeMap::new(),
         fonts: Vec::new(),
         figures: Vec::new(),
+        chunks: None,
     }
 }
 

@@ -74,6 +74,10 @@ pub enum Request {
         fonts: Vec<FontRef>,
         /// The layer of each figure, in document order.
         figures: Vec<Layer>,
+        /// How a long report is laid out in pieces (checked against the
+        /// markup before use).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chunks: Option<docugrid_typeset::chunks::ChunkPlan>,
     },
     /// Load and calculate a spreadsheet (blob 0, `model.xlsx`) and throw it
     /// away: a file's spreadsheet is tried here first, where a time and
@@ -257,6 +261,7 @@ mod tests {
                 index: 0,
             }],
             figures: vec![Layer::Images],
+            chunks: None,
         };
         write_message(&mut buf, &req, &[b"= Hi", b"font"]).unwrap();
         let (back, blobs): (Request, _) =

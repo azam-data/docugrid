@@ -63,7 +63,8 @@ impl Worker {
                 files,
                 fonts,
                 figures,
-            } => match self.prepare(blobs, new_data, files, fonts, figures) {
+                chunks,
+            } => match self.prepare(blobs, new_data, files, fonts, figures, chunks) {
                 Ok(prepared) => {
                     // An export is a one-off: start it with nothing kept from
                     // the previews, so their layouts don't sit in memory next
@@ -96,6 +97,7 @@ impl Worker {
         files: Vec<(String, Hash)>,
         fonts: Vec<FontRef>,
         figures: Vec<docugrid_typeset::Layer>,
+        chunks: Option<docugrid_typeset::chunks::ChunkPlan>,
     ) -> Result<Prepared, String> {
         let mut blobs = blobs.into_iter();
         let markup = blobs.next().ok_or("no markup")?;
@@ -135,6 +137,7 @@ impl Worker {
             files: file_map,
             fonts: font_list,
             figures,
+            chunks,
         })
     }
 }
