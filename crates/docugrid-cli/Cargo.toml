@@ -1,0 +1,25 @@
+[package]
+name = "docugrid-cli"
+description = "dgd: the DocuGrid command set for agents and scripts, as JSON in and JSON out, with no window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "dgd"
+path = "src/main.rs"
+
+[dependencies]
+docugrid-core = { path = "../docugrid-core" }
+dgd-dataworker = { path = "../dgd-dataworker" }
+docugrid-renderworker = { path = "../docugrid-renderworker" }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,358 @@
+//! What an agent may do with each command.
+//!
+//! [`policy`] matches every request DocuGrid knows, with no catch-all, so a
+//! new command doesn't build until someone decides what agents may do
+//! with it.
+
+use docugrid_core::ipc::Request;
+
+/// What a command does, as far as an agent is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Policy {
+    /// Looks only; changes nothing. Not logged.
+    Read,
+    /// Opens a file the agent names (`"file"`) and only reads it. Not
+    /// logged.
+    OpenToRead,
+    /// Changes the open document in memory. Logged.
+    Change,
+    /// Opens a file the agent names (`"file"`) and brings it into the
+    /// document, or opens it as the document. Logged.
+    Open,
+    /// Writes the document (`.dgd`); needs an `--edit` folder. Logged.
+    Save,
+    /// Writes a PDF or Word file; needs an `--export` folder. Logged.
+    Export,
+    /// Never for agents, with the reason.
+    PeopleOnly(&'static str),
+}
+
+impl Policy {
+    /// A word for listings.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::OpenToRead => "open_to_read",
+            Self::Change => "change",
+            Self::Open => "open",
+            Self::Save => "save",
+            Self::Export => "export",
+            Self::PeopleOnly(_) => "people_only",
+        }
+    }
+
+    /// Whether running it is written to the file's agent log.
+    #[must_use]
+    pub fn logged(self) -> bool {
+        !matches!(self, Self::Read | Self::OpenToRead)
+    }
+
+    /// Whether it may name a `"file"`.
+    #[must_use]
+    pub fn takes_file(self) -> bool {
+        matches!(
+            self,
+            Self::OpenToRead | Self::Open | Self::Save | Self::Export
+        )
+    }
+}
+
+/// The command's name and what agents may do with it.
+#[must_use]
+// `{ .. }` on every arm, unit variants too, so a variant that gains fields
+// keeps compiling and stays listed here.
+#[allow(clippy::unneeded_struct_pattern)]
+pub fn policy(request: &Request) -> (&'static str, Policy) {
+    match request {
+        Request::AppInfo { .. } => ("app_info", Policy::Read),
+        Request::State { .. } => ("state", Policy::Read),
+        Request::Document { .. } => ("document", Policy::Read),
+        Request::NewDocument { .. } => ("new_document", Policy::Change),
+        Request::OpenDocument { .. } => ("open_document", Policy::Open),
+        Request::Unlock { .. } => (
+            "unlock",
+            Policy::PeopleOnly("passphrases and keyfiles are for people"),
+        ),
+        Request::CancelUnlock { .. } => ("cancel_unlock", Policy::Read),
+        Request::Save { .. } => ("save", Policy::Save),
+        Request::SaveAs { .. } => ("save_as", Policy::Save),
+        Request::Edit { .. } => ("edit", Policy::Change),
+        Request::SealStep { .. } => ("seal_step", Policy::Read),
+        Request::Undo { .. } => ("undo", Policy::Change),
+        Request::Redo { .. } => ("redo", Policy::Change),
+        Request::Preview { .. } => ("preview", Policy::Read),
+        Request::PageMap { .. } => ("page_map", Policy::Read),
+        Request::ExportPdf { .. } => ("export_pdf", Policy::Export),
+        Request::ExportDocx { .. } => ("export_docx", Policy::Export),
+        Request::SignbackOpenPdf { .. } => ("signback_open_pdf", Policy::Open),
+        Request::SignbackAddScan { .. } => ("signback_add_scan", Policy::Open),
+        Request::SignbackErase { .. } => ("signback_erase", Policy::Change),
+        Request::SignbackUndoErase { .. } => ("signback_undo_erase", Policy::Change),
+        Request::SignbackRemoveScan { .. } => ("signback_remove_scan", Policy::Change),
+        Request::SignbackSave { .. } => ("signback_save", Policy::Export),
+        Request::SignbackVerify { .. } => ("signback_verify", Policy::OpenToRead),
+        Request::ResolvePills { .. } => ("resolve_pills", Policy::Read),
+        Request::CheckEquation { .. } => ("check_equation", Policy::Read),
+        Request::Fonts { .. } => ("fonts", Policy::Read),
+        Request::SetDocumentFont { .. } => ("set_document_font", Policy::Change),
+        Request::InsertImage { .. } => ("insert_image", Policy::Open),
+        Request::Asset { .. } => ("asset", Policy::Read),
+        Request::OpenLink { .. } => (
+            "open_link",
+            Policy::PeopleOnly("agents can't open links outside DocuGrid"),
+        ),
+        Request::CalcOverview { .. } => ("calc_overview", Policy::Read),
+        Request::CalcCells { .. } => ("calc_cells", Policy::Read),
+        Request::CalcSetCell { .. } => ("calc_set_cell", Policy::Change),
+        Request::CalcAddSheet { .. } => ("calc_add_sheet", Policy::Change),
+        Request::CalcSetSheetHidden { .. } => ("calc_set_sheet_hidden", Policy::Change),
+        Request::CalcReferencedBy { .. } => ("calc_referenced_by", Policy::Read),
+        Request::CalcSetCells { .. } => ("calc_set_cells", Policy::Change),
+        Request::CalcClear { .. } => ("calc_clear", Policy::Change),
+        Request::CalcUndo { .. } => ("calc_undo", Policy::Change),
+        Request::CalcRedo { .. } => ("calc_redo", Policy::Change),
+        Request::CalcCreateTable { .. } => ("calc_create_table", Policy::Change),
+        Request::CalcImpact { .. } => ("calc_impact", Policy::Read),
+        Request::CalcRenameSheet { .. } => ("calc_rename_sheet", Policy::Change),
+        Request::CalcDeleteSheet { .. } => ("calc_delete_sheet", Policy::Change),
+        Request::CalcDuplicateSheet { .. } => ("calc_duplicate_sheet", Policy::Change),
+        Request::CalcMoveSheet { .. } => ("calc_move_sheet", Policy::Change),
+        Request::CalcSetSheetColor { .. } => ("calc_set_sheet_color", Policy::Change),
+        Request::CalcRenameTable { .. } => ("calc_rename_table", Policy::Change),
+        Request::CalcDeleteTable { .. } => ("calc_delete_table", Policy::Change),
+        Request::CalcConvertTable { .. } => ("calc_convert_table", Policy::Change),
+        Request::CalcResizeTable { .. } => ("calc_resize_table", Policy::Change),
+        Request::CalcDefineName { .. } => ("calc_define_name", Policy::Change),
+        Request::CalcUpdateName { .. } => ("calc_update_name", Policy::Change),
+        Request::CalcDeleteName { .. } => ("calc_delete_name", Policy::Change),
+        Request::CalcLocate { .. } => ("calc_locate", Policy::Read),
+        Request::CalcInsertRows { .. } => ("calc_insert_rows", Policy::Change),
+        Request::CalcDeleteRows { .. } => ("calc_delete_rows", Policy::Change),
+        Request::CalcInsertColumns { .. } => ("calc_insert_columns", Policy::Change),
+        Request::CalcDeleteColumns { .. } => ("calc_delete_columns", Policy::Change),
+        Request::CalcSetSize { .. } => ("calc_set_size", Policy::Change),
+        Request::CalcSetHidden { .. } => ("calc_set_hidden", Policy::Change),
+        Request::CalcFreeze { .. } => ("calc_freeze", Policy::Change),
+        Request::CalcFormat { .. } => ("calc_format", Policy::Change),
+        Request::CalcUnsupported { .. } => ("calc_unsupported", Policy::Read),
+        Request::ChartRender { .. } => ("chart_render", Policy::Read),
+        Request::ChartSvg { .. } => ("chart_svg", Policy::Read),
+        Request::ChartFromTable { .. } => ("chart_from_table", Policy::Change),
+        Request::ChartGet { .. } => ("chart_get", Policy::Read),
+        Request::ChartFromView { .. } => ("chart_from_view", Policy::Change),
+        Request::ChartSave { .. } => ("chart_save", Policy::Change),
+        Request::ChartList { .. } => ("chart_list", Policy::Read),
+        Request::ChartRename { .. } => ("chart_rename", Policy::Change),
+        Request::ChartDuplicate { .. } => ("chart_duplicate", Policy::Change),
+        Request::ChartDelete { .. } => ("chart_delete", Policy::Change),
+        Request::DocNewTable { .. } => ("doc_new_table", Policy::Change),
+        Request::DataState { .. } => ("data_state", Policy::Read),
+        Request::DataAddFile { .. } => ("data_add_file", Policy::Open),
+        Request::DataPaste { .. } => ("data_paste", Policy::Change),
+        Request::DataRemoveSource { .. } => ("data_remove_source", Policy::Change),
+        Request::DataAddView { .. } => ("data_add_view", Policy::Change),
+        Request::DataUpdateView { .. } => ("data_update_view", Policy::Change),
+        Request::DataSetSteps { .. } => ("data_set_steps", Policy::Change),
+        Request::DataStepsText { .. } => ("data_steps_text", Policy::Read),
+        Request::DataSetStepsText { .. } => ("data_set_steps_text", Policy::Change),
+        Request::OpenEditorWindow { .. } => (
+            "open_editor_window",
+            Policy::PeopleOnly("agents have no windows"),
+        ),
+        Request::DataTidyStepsText { .. } => ("data_tidy_steps_text", Policy::Read),
+        Request::DataPreview { .. } => ("data_preview", Policy::Read),
+        Request::DataAddCalcSource { .. } => ("data_add_calc_source", Policy::Change),
+        Request::DataDistinct { .. } => ("data_distinct", Policy::Read),
+        Request::DataAddRelationship { .. } => ("data_add_relationship", Policy::Change),
+        Request::DataRemoveRelationship { .. } => ("data_remove_relationship", Policy::Change),
+        Request::DataCheckRelationship { .. } => ("data_check_relationship", Policy::Read),
+        Request::DataJoinSummary { .. } => ("data_join_summary", Policy::Read),
+        Request::DataSqlTables { .. } => ("data_sql_tables", Policy::Read),
+        Request::DataSqlFunctions { .. } => ("data_sql_functions", Policy::Read),
+        Request::DataSqlUndo { .. } => ("data_sql_undo", Policy::Change),
+        Request::DataSqlLog { .. } => ("data_sql_log", Policy::Read),
+        Request::DataSqlClearLog { .. } => (
+            "data_sql_clear_log",
+            Policy::PeopleOnly("only a person can clear the SQL change log"),
+        ),
+        Request::DataSqlRun { .. } => ("data_sql_run", Policy::Change),
+        Request::DataSummary { .. } => ("data_summary", Policy::Read),
+        Request::DataRenameSource { .. } => ("data_rename_source", Policy::Change),
+        Request::DataSendToCalc { .. } => ("data_send_to_calc", Policy::Change),
+        Request::TrustApprove { .. } => (
+            "trust_approve",
+            Policy::PeopleOnly("only a person can trust linked files and saved SQL views"),
+        ),
+        Request::TrustApproveAll { .. } => (
+            "trust_approve_all",
+            Policy::PeopleOnly("only a person can trust linked files and saved SQL views"),
+        ),
+        Request::RefreshAll { .. } => ("refresh_all", Policy::Change),
+        Request::PassphraseStrength { .. } => (
+            "passphrase_strength",
+            Policy::PeopleOnly("passphrases and keyfiles are for people"),
+        ),
+        Request::GeneratePassphrase { .. } => (
+            "generate_passphrase",
+            Policy::PeopleOnly("passphrases and keyfiles are for people"),
+        ),
+        Request::Protect { .. } => (
+            "protect",
+            Policy::PeopleOnly("passphrases and keyfiles are for people"),
+        ),
+        Request::Unprotect { .. } => (
+            "unprotect",
+            Policy::PeopleOnly("passphrases and keyfiles are for people"),
+        ),
+        Request::Security { .. } => ("security", Policy::Read),
+        Request::AgentLog { .. } => ("agent_log", Policy::Read),
+    }
+}
+
+/// Every command, by name, with its policy (for `dgd commands`). Kept in
+/// step with [`policy`] by a test.
+pub const COMMANDS: &[(&str, Policy)] = &[
+    ("app_info", Policy::Read),
+    ("state", Policy::Read),
+    ("document", Policy::Read),
+    ("new_document", Policy::Change),
+    ("open_document", Policy::Open),
+    (
+        "unlock",
+        Policy::PeopleOnly("passphrases and keyfiles are for people"),
+    ),
+    ("cancel_unlock", Policy::Read),
+    ("save", Policy::Save),
+    ("save_as", Policy::Save),
+    ("edit", Policy::Change),
+    ("seal_step", Policy::Read),
+    ("undo", Policy::Change),
+    ("redo", Policy::Change),
+    ("preview", Policy::Read),
+    ("page_map", Policy::Read),
+    ("export_pdf", Policy::Export),
+    ("export_docx", Policy::Export),
+    ("signback_open_pdf", Policy::Open),
+    ("signback_add_scan", Policy::Open),
+    ("signback_erase", Policy::Change),
+    ("signback_undo_erase", Policy::Change),
+    ("signback_remove_scan", Policy::Change),
+    ("signback_save", Policy::Export),
+    ("signback_verify", Policy::OpenToRead),
+    ("resolve_pills", Policy::Read),
+    ("check_equation", Policy::Read),
+    ("fonts", Policy::Read),
+    ("set_document_font", Policy::Change),
+    ("insert_image", Policy::Open),
+    ("asset", Policy::Read),
+    (
+        "open_link",
+        Policy::PeopleOnly("agents can't open links outside DocuGrid"),
+    ),
+    ("calc_overview", Policy::Read),
+    ("calc_cells", Policy::Read),
+    ("calc_set_cell", Policy::Change),
+    ("calc_add_sheet", Policy::Change),
+    ("calc_set_sheet_hidden", Policy::Change),
+    ("calc_referenced_by", Policy::Read),
+    ("calc_set_cells", Policy::Change),
+    ("calc_clear", Policy::Change),
+    ("calc_undo", Policy::Change),
+    ("calc_redo", Policy::Change),
+    ("calc_create_table", Policy::Change),
+    ("calc_impact", Policy::Read),
+    ("calc_rename_sheet", Policy::Change),
+    ("calc_delete_sheet", Policy::Change),
+    ("calc_duplicate_sheet", Policy::Change),
+    ("calc_move_sheet", Policy::Change),
+    ("calc_set_sheet_color", Policy::Change),
+    ("calc_rename_table", Policy::Change),
+    ("calc_delete_table", Policy::Change),
+    ("calc_convert_table", Policy::Change),
+    ("calc_resize_table", Policy::Change),
+    ("calc_define_name", Policy::Change),
+    ("calc_update_name", Policy::Change),
+    ("calc_delete_name", Policy::Change),
+    ("calc_locate", Policy::Read),
+    ("calc_insert_rows", Policy::Change),
+    ("calc_delete_rows", Policy::Change),
+    ("calc_insert_columns", Policy::Change),
+    ("calc_delete_columns", Policy::Change),
+    ("calc_set_size", Policy::Change),
+    ("calc_set_hidden", Policy::Change),
+    ("calc_freeze", Policy::Change),
+    ("calc_format", Policy::Change),
+    ("calc_unsupported", Policy::Read),
+    ("chart_render", Policy::Read),
+    ("chart_svg", Policy::Read),
+    ("chart_from_table", Policy::Change),
+    ("chart_get", Policy::Read),
+    ("chart_from_view", Policy::Change),
+    ("chart_save", Policy::Change),
+    ("chart_list", Policy::Read),
+    ("chart_rename", Policy::Change),
+    ("chart_duplicate", Policy::Change),
+    ("chart_delete", Policy::Change),
+    ("doc_new_table", Policy::Change),
+    ("data_state", Policy::Read),
+    ("data_add_file", Policy::Open),
+    ("data_paste", Policy::Change),
+    ("data_remove_source", Policy::Change),
+    ("data_add_view", Policy::Change),
+    ("data_update_view", Policy::Change),
+    ("data_set_steps", Policy::Change),
+    ("data_steps_text", Policy::Read),
+    ("data_set_steps_text", Policy::Change),
+    (
+        "open_editor_window",
+        Policy::PeopleOnly("agents have no windows"),
+    ),
+    ("data_tidy_steps_text", Policy::Read),
+    ("data_preview", Policy::Read),
+    ("data_add_calc_source", Policy::Change),
+    ("data_distinct", Policy::Read),
+    ("data_add_relationship", Policy::Change),
+    ("data_remove_relationship", Policy::Change),
+    ("data_check_relationship", Policy::Read),
+    ("data_join_summary", Policy::Read),
+    ("data_sql_tables", Policy::Read),
+    ("data_sql_functions", Policy::Read),
+    ("data_sql_undo", Policy::Change),
+    ("data_sql_log", Policy::Read),
+    (
+        "data_sql_clear_log",
+        Policy::PeopleOnly("only a person can clear the SQL change log"),
+    ),
+    ("data_sql_run", Policy::Change),
+    ("data_summary", Policy::Read),
+    ("data_rename_source", Policy::Change),
+    ("data_send_to_calc", Policy::Change),
+    (
+        "trust_approve",
+        Policy::PeopleOnly("only a person can trust linked files and saved SQL views"),
+    ),
+    (
+        "trust_approve_all",
+        Policy::PeopleOnly("only a person can trust linked files and saved SQL views"),
+    ),
+    ("refresh_all", Policy::Change),
+    (
+        "passphrase_strength",
+        Policy::PeopleOnly("passphrases and keyfiles are for people"),
+    ),
+    (
+        "generate_passphrase",
+        Policy::PeopleOnly("passphrases and keyfiles are for people"),
+    ),
+    (
+        "protect",
+        Policy::PeopleOnly("passphrases and keyfiles are for people"),
+    ),
+    (
+        "unprotect",
+        Policy::PeopleOnly("passphrases and keyfiles are for people"),
+    ),
+    ("security", Policy::Read),
+    ("agent_log", Policy::Read),
+];

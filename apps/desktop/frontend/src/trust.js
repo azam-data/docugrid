@@ -12,3 +12,10 @@ export function trustBannerText(pending) {
   const what = files.length + views.length === 1 ? 'it' : 'them';
   return `This report ${parts.join(' and ')}. Nothing is read or run until you allow ${what}.`;
 }
+
+/** The shield's line on what agents did to the file through dgd. */
+export function agentLine(count, last) {
+  if (!count) return '– No agent has changed this file';
+  const when = typeof last === 'string' ? ` (last ${last.slice(0, 16).replace('T', ' ')} UTC)` : '';
+  return `! An agent used dgd on this file: ${count} ${count === 1 ? 'command' : 'commands'}${when}`;
+}

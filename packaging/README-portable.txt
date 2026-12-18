@@ -21,6 +21,12 @@ published next to it.
 signback.exe is the command-line tool for merging signed paper scans back
 into an exported PDF (see the DocuGrid user guide).
 
+dgd.exe lets AI agents and scripts use DocuGrid without a window: one JSON
+request per line in, one JSON answer per line out. It works only in the
+folders you give it (--read, --edit, --export), can't unlock protected
+files, trust linked files or use passphrases, and notes what it did in each
+file's agent log, shown under the shield in the app. Run "dgd --help".
+
 Licences: DocuGrid is under the MIT licence (LICENSE.txt). The software it
 is built with is listed in THIRD-PARTY-NOTICES.txt. The spellcheck
 dictionaries have their own licences: dictionaries\LICENSES.txt.

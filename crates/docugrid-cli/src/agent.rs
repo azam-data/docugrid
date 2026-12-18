@@ -1,0 +1,224 @@
+//! One agent session: requests in, answers out.
+
+use std::path::PathBuf;
+
+use docugrid_core::ipc::{Request, Response};
+use docugrid_core::{AgentOutcome, FileKind, Host, Session, SessionConfig, Step, parse_request};
+
+use crate::grants::{Grants, Level};
+use crate::policy::{Policy, policy};
+
+/// The name written into agent logs.
+pub const TOOL: &str = concat!("dgd ", env!("CARGO_PKG_VERSION"));
+
+/// Stands in for the window: instead of dialogs, it hands over the file the
+/// request named, once it has checked the folder.
+#[derive(Debug, Default)]
+pub struct CliHost {
+    grants: Grants,
+    /// The file the current request named.
+    file: Option<PathBuf>,
+    /// Set when the command asked for a file.
+    asked: Option<FileKind>,
+    /// Why the named file was refused.
+    refused: Option<String>,
+}
+
+impl CliHost {
+    /// A host for these folders.
+    #[must_use]
+    pub fn new(grants: Grants) -> Self {
+        Self {
+            grants,
+            ..Self::default()
+        }
+    }
+}
+
+impl Host for CliHost {
+    fn pick_open(&mut self, kind: FileKind) -> Option<PathBuf> {
+        self.asked = Some(kind);
+        let path = self.file.take()?;
+        if kind == FileKind::Keyfile {
+            self.refused = Some("passphrases and keyfiles are for people".into());
+            return None;
+        }
+        match self.grants.check_open(&path, kind) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                self.refused = Some(e);
+                None
+            }
+        }
+    }
+
+    fn pick_save(&mut self, kind: FileKind, _suggested: &str) -> Option<PathBuf> {
+        self.asked = Some(kind);
+        let path = self.file.take()?;
+        if kind == FileKind::Keyfile {
+            self.refused = Some("passphrases and keyfiles are for people".into());
+            return None;
+        }
+        match self.grants.check_write(&path, kind) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                self.refused = Some(e);
+                None
+            }
+        }
+    }
+
+    fn open_link(&mut self, _url: &str) -> Result<(), String> {
+        Err("agents can't open links outside DocuGrid".into())
+    }
+}
+
+/// A headless DocuGrid session driven by an agent.
+#[derive(Debug)]
+pub struct Agent {
+    session: Session<CliHost>,
+}
+
+fn error_json(message: &str) -> String {
+    serde_json::to_string(&Response::error(message))
+        .unwrap_or_else(|_| r#"{"kind":"error","message":"internal error"}"#.to_owned())
+}
+
+impl Agent {
+    /// A session with a new untitled document.
+    ///
+    /// # Errors
+    /// When the session can't start.
+    pub fn new(grants: Grants, config: SessionConfig) -> Result<Self, String> {
+        Ok(Self {
+            session: Session::new(CliHost::new(grants), config)?,
+        })
+    }
+
+    /// The session (tests look inside).
+    pub fn session_mut(&mut self) -> &mut Session<CliHost> {
+        &mut self.session
+    }
+
+    /// Handles one request line and returns one answer line (JSON, no line
+    /// break). A request is the app's own request object, plus `"file"`
+    /// for commands that open or write a file.
+    pub fn run_line(&mut self, line: &str) -> String {
+        if line.len() > docugrid_core::ipc::MAX_REQUEST_BYTES {
+            return error_json("request too large");
+        }
+        let mut value: serde_json::Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(e) => return error_json(&format!("invalid request: {e}")),
+        };
+        let Some(object) = value.as_object_mut() else {
+            return error_json("invalid request: a request is a JSON object");
+        };
+        let file = match object.remove("file") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::String(s)) if !s.is_empty() => Some(PathBuf::from(s)),
+            Some(_) => return error_json("invalid request: \"file\" is a path, as text"),
+        };
+        let request = match parse_request(&value.to_string()) {
+            Ok(r) => r,
+            Err(e) => return error_json(&format!("invalid request: {e}")),
+        };
+        let response = self.run(request, file);
+        serde_json::to_string(&response).unwrap_or_else(|_| error_json("internal error"))
+    }
+
+    /// Handles one parsed request.
+    pub fn run(&mut self, request: Request, file: Option<PathBuf>) -> Response {
+        let (name, policy) = policy(&request);
+        let detail = match &request {
+            Request::Edit { label, .. } => label.clone(),
+            _ => String::new(),
+        };
+        if let Err(message) = self.check(name, policy, file.as_ref()) {
+            if policy.logged() || matches!(policy, Policy::PeopleOnly(_)) {
+                self.session
+                    .record_agent_action(TOOL, name, AgentOutcome::Refused, &message);
+            }
+            return Response::error(message);
+        }
+        // A save is noted first, so the note is inside the file it writes.
+        let noted_first = policy == Policy::Save;
+        if noted_first {
+            self.session
+                .record_agent_action(TOOL, name, AgentOutcome::Done, &detail);
+        }
+        let host = self.session.host_mut();
+        host.file = file.clone();
+        host.asked = None;
+        host.refused = None;
+        let mut response = match self.session.handle(request) {
+            Step::Reply(r) => r,
+            Step::Later(job) => job(),
+        };
+        let host = self.session.host_mut();
+        let asked = host.asked.take();
+        let refused = host.refused.take();
+        host.file = None;
+        let mut outcome = AgentOutcome::Done;
+        let mut note = detail;
+        if let Some(message) = refused {
+            outcome = AgentOutcome::Refused;
+            note.clone_from(&message);
+            response = Response::error(message);
+        } else if let (Some(kind), None, Response::Cancelled) = (asked, &file, &response) {
+            let message = format!(
+                "{name} needs \"file\": a {} inside a folder this agent was given",
+                kind.label()
+            );
+            outcome = AgentOutcome::Failed;
+            note.clone_from(&message);
+            response = Response::error(message);
+        } else if let Response::Error { message } = &response {
+            outcome = AgentOutcome::Failed;
+            note.clone_from(message);
+        }
+        if noted_first {
+            if outcome == AgentOutcome::Done {
+                return response;
+            }
+            self.session.forget_last_agent_action();
+        }
+        if policy.logged() {
+            self.session.record_agent_action(TOOL, name, outcome, &note);
+        }
+        response
+    }
+
+    fn check(&mut self, name: &str, policy: Policy, file: Option<&PathBuf>) -> Result<(), String> {
+        if let Policy::PeopleOnly(reason) = policy {
+            return Err(format!("{name} is for people only: {reason}"));
+        }
+        if file.is_some() && !policy.takes_file() {
+            return Err(format!("{name} doesn't take \"file\""));
+        }
+        if name == "save" {
+            let current = self.session.document_path().map(PathBuf::from);
+            match (current, file) {
+                (Some(_), Some(_)) => {
+                    return Err("this document already has a file: use save_as to save it under another name".into());
+                }
+                (Some(path), None) => {
+                    // Saving over the file it came from: that folder must
+                    // be an --edit one.
+                    self.session
+                        .host_mut()
+                        .grants
+                        .check_write(&path, FileKind::Document)
+                        .map_err(|_| {
+                            format!(
+                                "this document's folder is not one this agent may save in ({}); use save_as",
+                                Level::Edit.flag()
+                            )
+                        })?;
+                }
+                (None, _) => {}
+            }
+        }
+        Ok(())
+    }
+}

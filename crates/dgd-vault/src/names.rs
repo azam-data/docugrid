@@ -19,6 +19,9 @@ pub enum PartKind {
     DataQueries,
     /// `charts.json`: chart specifications, keyed by chart id.
     Charts,
+    /// `agent_log.json`: what agents did to the file through the `dgd`
+    /// command-line tool (part 6-3).
+    AgentLog,
     /// `bibliography.bib`.
     Bibliography,
     /// `model.xlsx`: the IronCalc spreadsheet model.
@@ -49,7 +52,12 @@ impl PartKind {
     pub fn is_json(self) -> bool {
         matches!(
             self,
-            Self::Manifest | Self::Document | Self::Theme | Self::DataQueries | Self::Charts
+            Self::Manifest
+                | Self::Document
+                | Self::Theme
+                | Self::DataQueries
+                | Self::Charts
+                | Self::AgentLog
         )
     }
 }
@@ -66,6 +74,7 @@ pub fn classify(name: &str) -> Option<PartKind> {
         "theme.json" => return Some(PartKind::Theme),
         "data_queries.json" => return Some(PartKind::DataQueries),
         "charts.json" => return Some(PartKind::Charts),
+        "agent_log.json" => return Some(PartKind::AgentLog),
         "bibliography.bib" => return Some(PartKind::Bibliography),
         "model.xlsx" => return Some(PartKind::Model),
         _ => {}
@@ -113,6 +122,7 @@ mod tests {
             "document.json".to_owned(),
             "model.xlsx".to_owned(),
             "charts.json".to_owned(),
+            "agent_log.json".to_owned(),
             format!("assets/{hash}.png"),
             format!("fonts/{hash}.ttf"),
             format!("fonts/{hash}.ttc"),
