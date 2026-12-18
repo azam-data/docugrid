@@ -4,7 +4,7 @@ This file keeps the agreed plan for the work that is not built yet. Each part
 is one pull request, and each part starts only on the owner's go. Test notes
 for finished parts are in the `docs/phase-*.md` files.
 
-Last updated: 2026-12-17.
+Last updated: 2026-12-18.
 
 ## Order
 
@@ -87,14 +87,19 @@ Last updated: 2026-12-17.
      look at the ink and the warnings, dust brush, approve and save with
      the SHA-256 record). See [phase-5-2b.md](phase-5-2b.md).
 4. **Phase 6** (about 6 parts)
-   - **6-1 (in review):** layout and PDF export move into their own
+   - **6-1 (merged):** layout and PDF export move into their own
      sandboxed render worker, which is force-stopped when it runs past its
      time limit; the sandbox moves into its own crate with an older
      Windows 10 fallback for each newer setting, listed in the shield
      popover. See [phase-6-1.md](phase-6-1.md).
-   - **6-2:** hostile-file tests, Windows speed and RAM targets, the
-     portable release package and release checks (and the decision on the
-     GPL-2.0 Bangla spellcheck dictionary).
+   - **6-2a (in review):** about 115 booby-trapped .dgd files that must be
+     refused or shown safely, run on Windows in CI; two memory holes found
+     and fixed (whole-sheet data pills, and spreadsheets that expand or
+     calculate past the memory cap, now tried in the render worker first).
+     See [phase-6-2a.md](phase-6-2a.md).
+   - **6-2b:** Windows speed and RAM targets, the portable release package
+     and release checks (and the decision on the GPL-2.0 Bangla
+     spellcheck dictionary).
    - **6-3, 6-4: agent access** (must-have before release, see below).
    - **6-5: beginner's guide** (must-have before release, see below).
    - **6-6: template-writing guide** (must-have before release, see below).

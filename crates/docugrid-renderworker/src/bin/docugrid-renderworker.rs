@@ -20,6 +20,7 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(2);
     }
+    cap_memory();
     // Layout recurses deeply on nested content: run on a big stack.
     let main = std::thread::Builder::new()
         .name("renderworker".into())
@@ -30,6 +31,25 @@ fn main() -> ExitCode {
         _ => ExitCode::FAILURE,
     }
 }
+
+/// On Linux there is no Job Object to cap the worker's memory, so the worker
+/// caps its own (the cap of the Windows Job Object, plus room for the stack).
+/// A file that needs more ends this worker, not the app or the machine.
+#[cfg(target_os = "linux")]
+fn cap_memory() {
+    use rustix::process::{Resource, Rlimit, setrlimit};
+    let cap = docugrid_renderworker::client::RENDER_MEMORY_BYTES + 512 * 1024 * 1024;
+    let _ = setrlimit(
+        Resource::Data,
+        Rlimit {
+            current: Some(cap),
+            maximum: Some(cap),
+        },
+    );
+}
+
+#[cfg(not(target_os = "linux"))]
+fn cap_memory() {}
 
 fn serve() -> ExitCode {
     let mut input = BufReader::new(std::io::stdin().lock());

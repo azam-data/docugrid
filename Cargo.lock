@@ -1500,12 +1500,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "docugrid-redteam"
+version = "0.0.1"
+dependencies = [
+ "blake3",
+ "crc32fast",
+ "dgd-vault",
+ "docugrid-ast",
+ "docugrid-calc",
+ "docugrid-core",
+ "flate2",
+ "lopdf",
+ "serde_json",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
 name = "docugrid-renderworker"
 version = "0.0.1"
 dependencies = [
  "blake3",
  "dgd-sandbox",
+ "docugrid-calc",
  "docugrid-typeset",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
