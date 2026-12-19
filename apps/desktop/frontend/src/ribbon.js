@@ -13,6 +13,7 @@ import { h, $, show, placeNear } from './dom.js';
 import { on, emit, store } from './store.js';
 import { editorCommands } from './editor.js';
 import { calcCommands } from './calc.js';
+import { openHelp, contextPage } from './help.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
 function press(target) {
@@ -62,6 +63,11 @@ const viewTab = (extra = []) => ({
         { label: 'Light / dark', icon: '◐', tip: 'Switch light or dark chrome (the paper stays white)', run: press('btn-theme') },
         { label: 'Fold ribbon', icon: '⌃', tip: 'Show only the tab names (Ctrl+F1)', run: () => toggleFolded() },
       ],
+    },
+    {
+      name: 'Help',
+      pri: 1,
+      items: [{ label: 'Help', icon: '?', tip: 'The user guide, at the page for this panel (F1)', run: () => openHelp(contextPage()) }],
     },
   ],
 });

@@ -1,0 +1,47 @@
+# Type and format text
+
+Click anywhere on the page and type. Each paragraph you type is one block. Press `Enter` for a new paragraph, or `Shift+Enter` for a new line inside the same paragraph.
+
+![The Home tab of the ribbon, with the style, font and size boxes and the formatting buttons](img/home-ribbon.jpg)
+
+## Pick a style for the paragraph
+
+The style box on the **Home** tab sets what a paragraph is:
+
+- **Normal:** ordinary text.
+- **Heading 1**, **Heading 2**, **Heading 3:** titles for the parts of your report, from biggest to smallest. Use them in order: Heading 2 sits under Heading 1.
+- **Callout:** a highlighted note that stands out from the text.
+- **Quote:** words quoted from someone else.
+
+Typing shortcuts work too. At the start of an empty line, type `#` and a space for Heading 1, `##` for Heading 2, or `###` for Heading 3.
+
+> Use headings, not just big bold text. Headings make the outline, the PDF's bookmarks, and help screen readers.
+
+## Make words bold, italic or coloured
+
+1. Select the words: drag over them with the mouse, or hold `Shift` and use the arrow keys.
+2. A small bar appears above them. Click a button on it, or use the ribbon:
+   - **B** bold (`Ctrl+B`), **I** italic (`Ctrl+I`), **U** underline (`Ctrl+U`), **S** strikethrough.
+   - **A▾** text colour and **▮▾** highlight. Pick a colour from your report's palette.
+   - **✕** removes all formatting from the selected words.
+
+## Lists
+
+- Type `-` and a space for a bullet list, or `1.` and a space for a numbered list. Or click the list buttons on the **Home** tab.
+- Press `Enter` for the next item. Press `Enter` on an empty item to end the list.
+
+## Line up a paragraph
+
+On the **Home** tab, pick **Align to start**, **Centre** or **Justify**. *Start* means left for English, and right for Arabic.
+
+## Add a link
+
+1. Select the words.
+2. Press `Ctrl+K`, or click the link button.
+3. Type the address. It must start with https:// or mailto: and click **OK**.
+
+In the PDF, readers can click the words to open the link. In DocuGrid, clicking a link shows the address first and asks before opening it.
+
+## Take back a change
+
+Press `Ctrl+Z` to undo and `Ctrl+Y` to redo. Typing is undone in bursts: one undo takes back what you typed since your last short pause.

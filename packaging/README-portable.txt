@@ -9,6 +9,9 @@ Keep every file in this folder together: docugrid.exe starts its helper
 programs (docugrid-dataworker.exe and docugrid-renderworker.exe) from here,
 and the data helper loads duckdb.dll from here.
 
+New to DocuGrid? Press F1 in the app, or click the ? at the bottom of the
+left strip. The user guide opens beside your work, offline.
+
 Needs Windows 10 or 11 (64-bit) with Microsoft Edge WebView2, which Windows
 already includes.
 
