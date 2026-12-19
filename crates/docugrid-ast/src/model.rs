@@ -608,6 +608,58 @@ impl Document {
         self.sections.iter().map(|s| s.blocks.len()).sum()
     }
 
+    /// Headings out of order, in plain words. A tagged PDF (PDF/UA) must
+    /// start its headings at level 1 and may not skip a level on the way
+    /// down (Heading 1 then Heading 3), so the export refuses such a
+    /// report; this says which heading to change, and to what, before the
+    /// export is tried.
+    #[must_use]
+    pub fn heading_order_problems(&self) -> Vec<String> {
+        fn words(inlines: &[Inline]) -> String {
+            let mut out = String::new();
+            for i in inlines {
+                match i {
+                    Inline::Text { text, .. } => out.push_str(text),
+                    Inline::Footnote { .. } => {}
+                    Inline::LineBreak => out.push(' '),
+                    _ => out.push('…'),
+                }
+            }
+            let out = out.trim();
+            if out.is_empty() {
+                "(empty)".to_owned()
+            } else if out.chars().count() > 40 {
+                format!("{}…", out.chars().take(40).collect::<String>())
+            } else {
+                out.to_owned()
+            }
+        }
+        let mut out = Vec::new();
+        let mut last: Option<u8> = None;
+        for s in &self.sections {
+            for b in &s.blocks {
+                let BlockContent::Heading { level, inlines } = &b.content else {
+                    continue;
+                };
+                let level = *level;
+                match last {
+                    None if level > 1 => out.push(format!(
+                        "The first heading, \"{}\", is Heading {level}. Make it Heading 1: a PDF's headings must start at Heading 1.",
+                        words(inlines)
+                    )),
+                    Some(prev) if level > prev + 1 => out.push(format!(
+                        "The heading \"{}\" is Heading {level} straight after a Heading {prev}. Make it Heading {}: a PDF may not skip a heading level.",
+                        words(inlines),
+                        prev + 1
+                    )),
+                    _ => {}
+                }
+                last = Some(level);
+            }
+        }
+        out
+    }
+
     /// Cross-references and `#block` links that point at no block
     /// (shown in soft crimson by the editor; export is blocked until fixed).
     #[must_use]

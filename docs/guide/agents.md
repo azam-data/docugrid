@@ -1,0 +1,40 @@
+# Let an AI agent use DocuGrid
+
+An AI agent, such as Claude Desktop, can make and change DocuGrid reports for you: write text, build tables from data, make charts and export PDFs. It does this through **dgd.exe**, a small program in the DocuGrid folder, using the same commands as the app's buttons.
+
+This is optional. You do not need it to use DocuGrid.
+
+## What an agent can and cannot do
+
+- It works **only in the folders you give it**. You decide, folder by folder, whether it may only open files there, also save reports there, or also save PDF and Word exports there.
+- Some things stay **for people only**: passphrases and keyfiles, allowing linked files and SQL views, clearing the SQL change log, and opening links. An agent that asks is refused.
+- **Everything it does is recorded in the report.** Open the report in DocuGrid and click the lock at the bottom of the left strip: the security list says **An agent used dgd on this file**, with how many commands and when.
+
+## Set it up in Claude Desktop
+
+1. Make a folder for the agent's work, for example `C:\Reports\Agent`, and one for its exports, for example `C:\Reports\Out`.
+2. In Claude Desktop, open its settings for MCP servers. Its settings file is `%APPDATA%\Claude\claude_desktop_config.json`.
+3. Add DocuGrid, with your folder for DocuGrid and your two folders:
+
+```
+{
+  "mcpServers": {
+    "docugrid": {
+      "command": "C:\\DocuGrid\\dgd.exe",
+      "args": ["mcp", "--edit", "C:\\Reports\\Agent",
+               "--export", "C:\\Reports\\Out"]
+    }
+  }
+}
+```
+
+4. Restart Claude Desktop and ask it, for example, to "make a one-page DocuGrid report about this month's deposits and export it as a PDF".
+5. Open the report it saved in DocuGrid to check it before you use it.
+
+- `--read` lets the agent open files in a folder but not save there.
+- `--edit` also lets it save reports there.
+- `--export` also lets it save PDF and Word exports there.
+
+Write each folder path with two backslashes, as above.
+
+> Check an agent's work as you would a new colleague's, especially numbers and anything that goes outside your organisation.

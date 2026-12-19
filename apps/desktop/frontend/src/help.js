@@ -23,6 +23,7 @@ function textOf(id) {
       if (b.c) parts.push(inl(b.c));
       if (b.items) for (const it of b.items) parts.push(inl(it));
       if (b.alt) parts.push(b.alt);
+      if (b.t === 'pre') parts.push(b.v);
     }
     searchText[id] = parts.join(' ').toLowerCase();
   }
@@ -91,6 +92,8 @@ function block(b) {
       return h('div', { class: 'help-tip' }, inline(b.c));
     case 'img':
       return picture(b);
+    case 'pre':
+      return h('pre', { class: 'help-pre' }, b.v);
     default:
       return h('p', null, inline(b.c));
   }

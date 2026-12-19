@@ -10,7 +10,8 @@ programs (docugrid-dataworker.exe and docugrid-renderworker.exe) from here,
 and the data helper loads duckdb.dll from here.
 
 New to DocuGrid? Press F1 in the app, or click the ? at the bottom of the
-left strip. The user guide opens beside your work, offline.
+left strip. The user guide opens beside your work, offline. The same guide
+is in this folder as "DocuGrid User Guide.pdf", to print or read on its own.
 
 Needs Windows 10 or 11 (64-bit) with Microsoft Edge WebView2, which Windows
 already includes.

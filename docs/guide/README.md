@@ -38,3 +38,10 @@ This contents page is made from contents.json by apps/desktop/frontend/scripts/b
 ## Sharing
 
 - [Export a PDF](export-pdf.md)
+- [Check signed paper copies](sign-back.md)
+- [Let an AI agent use DocuGrid](agents.md)
+
+## Safety and help
+
+- [How DocuGrid keeps your work safe](security.md)
+- [Common problems and what the messages mean](problems.md)

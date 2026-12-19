@@ -6,7 +6,8 @@
 // Because the steps are the guide's own, this also checks that they still
 // work: a renamed button or a changed shortcut fails here.
 import path from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test, expect, coreDocument, blockTexts } from './fixtures.mjs';
 
@@ -221,4 +222,27 @@ test('numbers: data, steps, a pivot, Calc, a live value, a table and a chart', a
   await shot(page, 'chart-maker', '#chart-creator-drawer');
   await page.click('#cc-submit-btn');
   await expect(page.locator('#editor img[data-chart]')).toBeVisible();
+});
+
+// Part 6-5c: the Sign-Back Studio, with the sample PDF and a signed scan
+// (cargo build -p signback-core --example signback_sample).
+const repo = path.resolve(here, '../../../../..');
+const sampleExe =
+  process.env.SIGNBACK_SAMPLE ||
+  path.join(repo, 'target', 'debug', 'examples', process.platform === 'win32' ? 'signback_sample.exe' : 'signback_sample');
+
+test('sign-back: open the PDF, add a signed scan, look at the ink', async ({ page, app }) => {
+  test.skip(!existsSync(sampleExe), 'signback_sample example not built');
+  execFileSync(sampleExe, [app.scratch]);
+  await app.workspace('publish');
+  await page.click('#subtab-signback');
+  await app.pick('open', path.join(app.scratch, 'signback-sample.pdf'));
+  await page.click('#sb-open-pdf');
+  await expect(page.locator('#sb-add-scan')).toBeEnabled();
+  await app.pick('open', path.join(app.scratch, 'signback-scan-p1-signed.png'));
+  await page.click('#sb-add-scan');
+  await expect(page.locator('#sb-scans .sb-scan')).toHaveCount(1, { timeout: 60_000 });
+  await expect(page.locator('#sb-scans .sb-scan').first()).toContainText('no warnings');
+  await expect(page.locator('#sb-canvas img.sb-ink')).toBeVisible();
+  await shot(page, 'sign-back');
 });

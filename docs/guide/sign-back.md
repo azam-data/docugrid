@@ -1,0 +1,35 @@
+# Check signed paper copies
+
+Some reports are printed, signed by hand and scanned back. The **Smart Sign-Back Studio** puts the signatures from the scan onto the original PDF, and warns you if anything else on the paper changed, such as a number written over by hand.
+
+It works only with PDFs exported with **Add sign-back corner marks** ticked (see [Export a PDF](export-pdf.md)). The four tiny corner squares let DocuGrid line the scan up with the PDF.
+
+## 1. Load and line up
+
+1. Open **Publish** and click the **Smart Sign-Back Studio** tab.
+2. Click **Open exported PDF…** and pick the PDF exactly as DocuGrid exported it.
+3. Click **Add scan or photo…** and pick the scan of a signed page. A phone photo works too.
+4. DocuGrid finds which page it is, straightens it, and lists it with what it found. Leave **Page of the scan** on **Find the page for me** unless it picks the wrong page.
+5. Add a scan for each signed page.
+
+![The Sign-Back Studio with a signed page lined up and its ink shown](img/sign-back.jpg)
+
+## 2. Look and clean up
+
+- **Page with ink** shows the original page with the ink from the scan on top. **Straightened scan** shows the scan itself.
+- Each scan is listed with **no warnings**, or with what DocuGrid noticed, such as a page that was **upside down** (it turns it round for you) or marks over the printed text.
+- **A warning over the printed text can mean the paper was changed after printing.** Look at it closely before you go on.
+- The **Clean-up brush** removes dust and specks from the ink. Pick a **Size**, then brush over the specks. **Undo stroke** takes the last one back. The warnings stay as they were found.
+
+## 3. Save and seal
+
+1. If there are warnings, tick **I have looked at the warnings on these pages**.
+2. Click **Save signed PDF…** and pick a name.
+
+The ink goes on its own locked layer in a copy of the PDF; the original pages stay exactly as they were. DocuGrid also writes a record (a SHA-256 fingerprint) into the copy.
+
+## Check a signed PDF later
+
+Click **Check a signed PDF…** and pick the file. DocuGrid says whether **the sign-back record checks out**.
+
+> The record shows changes made by mistake, such as a file that was damaged or edited. It is not a digital signature: someone who wants to cheat could rebuild it. For legal signing, use your organisation's digital signature tools.

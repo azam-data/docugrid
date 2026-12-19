@@ -1942,3 +1942,54 @@ fn security_reports_the_render_worker() {
     assert!(r["render_worker_relaxed"].is_array());
     assert!(r["data_worker_relaxed"].is_array());
 }
+
+/// Part 6-5c: headings out of order are named in plain words before the
+/// export is tried, instead of Typst's PDF/UA-1 message.
+#[test]
+fn headings_out_of_order_are_explained_before_export() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let heading = |id: &str, level: u8, text: &str| json!({"id": id, "content": {"type": "heading", "level": level, "inlines": [{"type": "text", "text": text}]}});
+    insert(
+        &mut s,
+        &sec,
+        0,
+        heading("b000000000000000000000011", 2, "Deposits"),
+    );
+    let state = call(&mut s, &json!({"cmd":"state"}));
+    let broken = state["broken"].to_string();
+    assert!(
+        broken.contains("The first heading, \\\"Deposits\\\", is Heading 2. Make it Heading 1"),
+        "{broken}"
+    );
+    let blocked = call(&mut s, &json!({"cmd":"export_pdf","preset":"digital"}));
+    assert_eq!(kind(&blocked), "export_blocked", "{blocked}");
+    assert!(
+        blocked["problems"][0]
+            .as_str()
+            .unwrap()
+            .contains("Make it Heading 1"),
+        "{blocked}"
+    );
+
+    // Heading 1, then a Heading 3: the skip is named, with the level to use.
+    insert(
+        &mut s,
+        &sec,
+        0,
+        heading("b000000000000000000000012", 1, "Review"),
+    );
+    let r = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Level","commands":[
+            {"op":"replace_block","block": heading("b000000000000000000000011", 3, "Deposits")}
+        ]}),
+    );
+    assert_ne!(kind(&r), "error", "{r}");
+    let broken = call(&mut s, &json!({"cmd":"state"}))["broken"].to_string();
+    assert!(
+        broken.contains("is Heading 3 straight after a Heading 1. Make it Heading 2"),
+        "{broken}"
+    );
+    assert!(!broken.contains("first heading"), "{broken}");
+}

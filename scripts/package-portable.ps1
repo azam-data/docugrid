@@ -3,7 +3,8 @@
 #
 #   ./scripts/package-portable.ps1 [-OutDir dist] [-MaxMB 85]
 #
-# Needs: cargo build --release of the five programs, duckdb.dll in
+# Needs: cargo build --release of the five programs, the user guide PDF
+# (guide_pdf example) and duckdb.dll in
 # target\release (scripts\fetch-duckdb.ps1), the dictionaries folder
 # (scripts\fetch-dictionaries.ps1) and npm ci in apps\desktop\frontend (for
 # the licence notices). Writes DocuGrid-<version>-portable-win64.zip, its
@@ -38,6 +39,12 @@ foreach ($f in 'en_US.aff', 'en_US.dic', 'README_en_US.txt', 'bn_BD.aff', 'bn_BD
     Copy-Item $src $dict
 }
 Copy-Item (Join-Path $Root 'packaging\dictionaries-LICENSES.txt') (Join-Path $dict 'LICENSES.txt')
+
+# The user guide as a PDF (part 6-5c): target\release\examples\guide_pdf.exe
+# writes it next to the programs.
+$guide = Join-Path $Release 'DocuGrid User Guide.pdf'
+if (-not (Test-Path $guide)) { throw "missing $guide (run the guide_pdf example)" }
+Copy-Item $guide $folder
 
 Copy-Item (Join-Path $Root 'LICENSE') (Join-Path $folder 'LICENSE.txt')
 Copy-Item (Join-Path $Root 'packaging\README-portable.txt') (Join-Path $folder 'README.txt')

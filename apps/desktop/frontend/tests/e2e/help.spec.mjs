@@ -23,7 +23,7 @@ test('contents, search, links, Back and the ribbon button', async ({ page, app }
   expect(app.origin).toBeTruthy();
   await page.click('#rail-help');
   await expect(page.locator('#help-body h1')).toHaveText('Help');
-  await expect(page.locator('#help-body h2')).toHaveText(['Start here', 'Writing', 'Numbers and tables', 'Charts', 'Data', 'Sharing']);
+  await expect(page.locator('#help-body h2')).toHaveText(['Start here', 'Writing', 'Numbers and tables', 'Charts', 'Data', 'Sharing', 'Safety and help']);
 
   await page.fill('#help-search', 'passphrase keyfile');
   await expect(page.locator('#help-body .help-contents a').first()).toHaveText('Lock a report with a passphrase');
