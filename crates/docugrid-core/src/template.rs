@@ -1,0 +1,886 @@
+//! Templates (part 6-6): a page design and its starting text in one JSON
+//! file, written by a person or an AI model, checked here, then turned into
+//! a new report.
+//!
+//! A template is data, never code. It holds the theme (`theme.json`: Master
+//! Pages and text styles), the document (`document.json`), the pictures it
+//! uses (files next to the template, by name) and its fields: `{{name}}`
+//! places that are filled in when a report is made from it.
+//!
+//! [`check`] finds every problem it can and explains each one in plain words
+//! with where it is, so the writer (or the model) can fix them all in one go.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use docugrid_ast::{BlockContent, Document, Inline, ListItem, SCHEMA_VERSION};
+use docugrid_media::{Asset, ImportOptions};
+use docugrid_typeset::fonts::FAMILIES;
+use docugrid_typeset::theme::{MasterPage, RunningPart, Theme};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// The `format` every template names.
+pub const FORMAT: &str = "docugrid-template";
+/// The template format version this build reads.
+pub const VERSION: u32 = 1;
+/// Largest template file, in bytes.
+pub const MAX_TEMPLATE_BYTES: usize = 2 * 1024 * 1024;
+/// Most fields in one template.
+pub const MAX_FIELDS: usize = 64;
+/// Most pictures in one template.
+pub const MAX_IMAGES: usize = 16;
+/// Largest picture file, in bytes.
+pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+/// Longest value for one field, in characters.
+pub const MAX_VALUE_CHARS: usize = 500;
+
+/// A template file, as written.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TemplateFile {
+    /// Always `"docugrid-template"`.
+    pub format: String,
+    /// Always `1`.
+    pub version: u32,
+    /// The template's name, shown when picking one, e.g. "Formal letter".
+    pub name: String,
+    /// One or two sentences on what it is for.
+    #[serde(default)]
+    pub description: String,
+    /// Places filled in when a report is made: `{{name}}` in any text.
+    #[serde(default)]
+    pub fields: Vec<Field>,
+    /// Pictures by key: the key is what image blocks name in `asset`, the
+    /// value is a PNG, JPEG or SVG file in the template's folder, e.g.
+    /// `{"logo": "logo.png"}`.
+    #[serde(default)]
+    pub images: BTreeMap<String, String>,
+    /// Page designs and text styles (`theme.json`). Leave it out for
+    /// DocuGrid's own; leave out `master_pages` to keep DocuGrid's four
+    /// (`cover`, `front-matter`, `report-body`, `wide-landscape`).
+    #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Theme>"))]
+    pub theme: Option<Value>,
+    /// The starting report (`document.json`). Section and block `id`s and
+    /// `schema_version` may be left out; they are filled in. `title` may be
+    /// left out too: the template's `name` is used.
+    #[cfg_attr(feature = "schema", schemars(with = "Document"))]
+    pub document: Value,
+}
+
+/// One place to fill in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Field {
+    /// Used as `{{name}}`: a lower-case letter, then lower-case letters,
+    /// digits or `_`; at most 40.
+    pub name: String,
+    /// What to ask for, e.g. "Recipient's name".
+    pub label: String,
+    /// A sample value, e.g. "Ms Farhana Rahman".
+    #[serde(default)]
+    pub example: String,
+    /// A report can't be made without it.
+    #[serde(default)]
+    pub required: bool,
+}
+
+/// One problem, with where it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Problem {
+    /// Where, e.g. `document.sections[0].blocks[2]`.
+    pub at: String,
+    /// What is wrong and how to fix it, in plain words.
+    pub message: String,
+}
+
+impl Problem {
+    fn new(at: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            at: at.into(),
+            message: message.into(),
+        }
+    }
+}
+
+/// What [`check`] found.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Report {
+    /// Must be fixed: a report can't be made from the template.
+    pub errors: Vec<Problem>,
+    /// Worth a look; the template still works.
+    pub warnings: Vec<Problem>,
+}
+
+impl Report {
+    /// No errors.
+    #[must_use]
+    pub fn ok(&self) -> bool {
+        self.errors.is_empty()
+    }
+
+    /// The problems as plain text, one per line, errors first.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        let mut out = String::new();
+        for p in &self.errors {
+            out.push_str(&format!("error: {}: {}\n", p.at, p.message));
+        }
+        for p in &self.warnings {
+            out.push_str(&format!("warning: {}: {}\n", p.at, p.message));
+        }
+        out
+    }
+
+    fn error(&mut self, at: impl Into<String>, message: impl Into<String>) {
+        self.errors.push(Problem::new(at, message));
+    }
+
+    fn warn(&mut self, at: impl Into<String>, message: impl Into<String>) {
+        self.warnings.push(Problem::new(at, message));
+    }
+}
+
+/// A checked template, ready to fill in.
+#[derive(Debug, Clone)]
+pub struct Built {
+    /// The template's name.
+    pub name: String,
+    /// Its fields.
+    pub fields: Vec<Field>,
+    /// The starting report.
+    pub document: Document,
+    /// Its theme.
+    pub theme: Theme,
+    /// Its pictures, imported.
+    pub assets: Vec<Asset>,
+}
+
+/// Turns serde's wording into plainer words.
+fn plain(e: &serde_json::Error) -> String {
+    let msg = e.to_string().replace('`', "\"");
+    let msg = match msg.find(" at line ") {
+        Some(i) if e.line() == 0 => msg[..i].to_owned(),
+        _ => msg,
+    };
+    if let Some(rest) = msg.strip_prefix("unknown field ") {
+        return format!("has a field DocuGrid doesn't know: {rest}");
+    }
+    if let Some(rest) = msg.strip_prefix("missing field ") {
+        return format!("is missing the field {rest}");
+    }
+    if let Some(rest) = msg.strip_prefix("unknown variant ") {
+        return format!("uses a value DocuGrid doesn't know: {rest}");
+    }
+    msg
+}
+
+fn is_name(s: &str) -> bool {
+    let mut b = s.bytes();
+    matches!(b.next(), Some(c) if c.is_ascii_lowercase())
+        && s.len() <= 40
+        && b.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+}
+
+/// A few words of a block, to say which one it is.
+fn block_hint(block: &Value) -> String {
+    let mut words = String::new();
+    let content = block.get("content").unwrap_or(&Value::Null);
+    if let Some(Value::Array(inlines)) = content.get("inlines") {
+        for i in inlines {
+            if let Some(Value::String(t)) = i.get("text") {
+                words.push_str(t);
+            }
+        }
+    }
+    let kind = content
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("block");
+    let words: String = words.chars().take(30).collect();
+    if words.trim().is_empty() {
+        format!(" ({kind})")
+    } else {
+        format!(" ({kind} \"{}\")", words.trim())
+    }
+}
+
+/// Fills in left-out ids, `schema_version` and `title`.
+fn complete_document(doc: &mut Value, name: &str) {
+    let Some(obj) = doc.as_object_mut() else {
+        return;
+    };
+    obj.entry("schema_version")
+        .or_insert_with(|| Value::from(SCHEMA_VERSION));
+    obj.entry("title").or_insert_with(|| Value::from(name));
+    let Some(Value::Array(sections)) = obj.get_mut("sections") else {
+        return;
+    };
+    let mut taken = BTreeSet::new();
+    for s in sections.iter() {
+        if let Some(Value::String(id)) = s.get("id") {
+            taken.insert(id.clone());
+        }
+        if let Some(Value::Array(blocks)) = s.get("blocks") {
+            for b in blocks {
+                if let Some(Value::String(id)) = b.get("id") {
+                    taken.insert(id.clone());
+                }
+            }
+        }
+    }
+    let mut next = 0usize;
+    let mut fresh = |prefix: &str| loop {
+        next += 1;
+        let id = format!("{prefix}{next}");
+        if taken.insert(id.clone()) {
+            return id;
+        }
+    };
+    for s in sections.iter_mut() {
+        let Some(so) = s.as_object_mut() else {
+            continue;
+        };
+        if !so.contains_key("id") {
+            so.insert("id".into(), Value::from(fresh("s")));
+        }
+        if let Some(Value::Array(blocks)) = so.get_mut("blocks") {
+            for b in blocks.iter_mut() {
+                if let Some(bo) = b.as_object_mut()
+                    && !bo.contains_key("id")
+                {
+                    bo.insert("id".into(), Value::from(fresh("b")));
+                }
+            }
+        }
+    }
+}
+
+/// The theme, with DocuGrid's Master Pages where the template names none.
+fn read_theme(theme: Option<&Value>, report: &mut Report) -> Option<Theme> {
+    let Some(theme) = theme else {
+        return Some(Theme::default());
+    };
+    let mut theme = theme.clone();
+    let Some(obj) = theme.as_object_mut() else {
+        report.error(
+            "theme",
+            "must be an object: { \"typography\": {...}, \"master_pages\": {...} }",
+        );
+        return None;
+    };
+    if !obj.contains_key("master_pages") {
+        let defaults = serde_json::to_value(Theme::default().master_pages).ok()?;
+        obj.insert("master_pages".into(), defaults);
+    }
+    // Each Master Page alone first, so a mistake names its page.
+    let mut ok = true;
+    if let Some(Value::Object(pages)) = obj.get("master_pages") {
+        if pages.is_empty() {
+            report.error("theme.master_pages", "needs at least one Master Page");
+            ok = false;
+        }
+        for (key, page) in pages {
+            if let Err(e) = serde_json::from_value::<MasterPage>(page.clone()) {
+                report.error(format!("theme.master_pages.{key}"), plain(&e));
+                ok = false;
+            }
+        }
+    }
+    if !ok {
+        return None;
+    }
+    let bytes = serde_json::to_vec(&theme).ok()?;
+    match Theme::from_json(&bytes) {
+        Ok(t) => Some(t),
+        Err(docugrid_typeset::theme::ThemeError::Invalid { at, reason }) => {
+            report.error(format!("theme.{at}"), reason);
+            None
+        }
+        Err(docugrid_typeset::theme::ThemeError::Json(e)) => {
+            report.error("theme", e.replace('`', "\""));
+            None
+        }
+    }
+}
+
+/// Swaps each image block's picture key for the imported picture's name.
+fn swap_images(
+    doc: &mut Value,
+    keys: &BTreeMap<String, String>,
+    used: &mut BTreeSet<String>,
+    report: &mut Report,
+) {
+    let Some(Value::Array(sections)) = doc.get_mut("sections") else {
+        return;
+    };
+    for (si, s) in sections.iter_mut().enumerate() {
+        let Some(Value::Array(blocks)) = s.get_mut("blocks") else {
+            continue;
+        };
+        for (bi, b) in blocks.iter_mut().enumerate() {
+            let hint = block_hint(b);
+            let Some(content) = b.get_mut("content") else {
+                continue;
+            };
+            if content.get("type").and_then(Value::as_str) != Some("image") {
+                continue;
+            }
+            let at = format!("document.sections[{si}].blocks[{bi}]{hint}");
+            match content.get("asset").and_then(Value::as_str).map(str::to_owned) {
+                Some(key) => match keys.get(&key) {
+                    Some(name) => {
+                        used.insert(key);
+                        content["asset"] = Value::from(name.clone());
+                    }
+                    None => report.error(
+                        at,
+                        format!(
+                            "names the picture \"{key}\", which isn't in \"images\". Add it there, e.g. \"images\": {{\"{key}\": \"{key}.png\"}}, with the file next to the template"
+                        ),
+                    ),
+                },
+                None => report.error(at, "an image block needs \"asset\": the key of a picture in \"images\""),
+            }
+        }
+    }
+}
+
+/// Finds `{{name}}` places in a text. `Err` for a `{{` with no `}}` or a
+/// bad name.
+fn places(text: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            return Err("has \"{{\" with no \"}}\" after it".into());
+        };
+        let name = after[..end].trim();
+        if !is_name(name) {
+            return Err(format!(
+                "has \"{{{{{name}}}}}\": a field name is a lower-case letter, then lower-case letters, digits or _"
+            ));
+        }
+        out.push(name.to_owned());
+        rest = &after[end + 2..];
+    }
+    Ok(out)
+}
+
+/// Every text of the document and theme that may hold `{{name}}`, with
+/// where it is.
+fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Vec<(String, &'a mut String)> {
+    fn inlines<'a>(at: &str, list: &'a mut [Inline], out: &mut Vec<(String, &'a mut String)>) {
+        for (i, inline) in list.iter_mut().enumerate() {
+            match inline {
+                Inline::Text { text, .. } => out.push((format!("{at}.inlines[{i}]"), text)),
+                Inline::Footnote { inlines: inner } => {
+                    inlines(&format!("{at}.inlines[{i}]"), inner, out)
+                }
+                _ => {}
+            }
+        }
+    }
+    fn items<'a>(at: &str, list: &'a mut [ListItem], out: &mut Vec<(String, &'a mut String)>) {
+        for (i, item) in list.iter_mut().enumerate() {
+            let here = format!("{at}.items[{i}]");
+            inlines(&here, &mut item.inlines, out);
+            items(&here, &mut item.children, out);
+        }
+    }
+    let mut out = Vec::new();
+    out.push(("document.title".to_owned(), &mut doc.title));
+    for (si, s) in doc.sections.iter_mut().enumerate() {
+        if let Some(t) = s.title.as_mut() {
+            out.push((format!("document.sections[{si}].title"), t));
+        }
+        for (bi, b) in s.blocks.iter_mut().enumerate() {
+            let at = format!("document.sections[{si}].blocks[{bi}]");
+            match &mut b.content {
+                BlockContent::Paragraph { inlines: l, .. }
+                | BlockContent::Heading { inlines: l, .. } => {
+                    inlines(&at, l, &mut out);
+                }
+                BlockContent::List { items: l, .. } => items(&at, l, &mut out),
+                BlockContent::Image { caption, .. }
+                | BlockContent::Table { caption, .. }
+                | BlockContent::Chart { caption, .. } => {
+                    inlines(&format!("{at}.caption"), caption, &mut out)
+                }
+                _ => {}
+            }
+        }
+    }
+    for (key, page) in &mut theme.master_pages {
+        for (part, run) in [("header", &mut page.header), ("footer", &mut page.footer)] {
+            for (slot, list) in [
+                ("start", &mut run.start),
+                ("center", &mut run.center),
+                ("end", &mut run.end),
+            ] {
+                for (i, p) in list.iter_mut().enumerate() {
+                    if let RunningPart::Text { text } = p {
+                        out.push((format!("theme.master_pages.{key}.{part}.{slot}[{i}]"), text));
+                    }
+                }
+            }
+        }
+        if let Some(w) = page.watermark.as_mut() {
+            out.push((
+                format!("theme.master_pages.{key}.watermark.text"),
+                &mut w.text,
+            ));
+        }
+    }
+    out
+}
+
+/// Checks the parsed document against the theme and the template's rules.
+fn check_document(doc: &mut Document, theme: &mut Theme, fields: &[Field], report: &mut Report) {
+    if let Err(e) = doc.validate() {
+        report.error("document", e.to_string());
+    }
+    for p in doc.heading_order_problems() {
+        report.error("document", p);
+    }
+    let pages: Vec<&str> = theme.master_pages.keys().map(String::as_str).collect();
+    for (si, s) in doc.sections.iter().enumerate() {
+        if !theme.master_pages.contains_key(&s.master_page) {
+            report.error(
+                format!("document.sections[{si}].master_page"),
+                format!(
+                    "names the Master Page \"{}\", which the theme doesn't have. Use one of: {}",
+                    s.master_page,
+                    pages.join(", ")
+                ),
+            );
+        }
+        for (bi, b) in s.blocks.iter().enumerate() {
+            let at = format!("document.sections[{si}].blocks[{bi}]");
+            match &b.content {
+                BlockContent::Table { .. } => report.error(
+                    at.clone(),
+                    "a template can't hold a table yet, because tables need data. Put a heading or a note where it goes; the table is added from Tables & Calc",
+                ),
+                BlockContent::Chart { .. } => report.error(
+                    at.clone(),
+                    "a template can't hold a chart yet, because charts need data. Put a heading or a note where it goes; the chart is added from Charts",
+                ),
+                BlockContent::Image { alt, .. } if alt.trim().is_empty() => report.error(
+                    at.clone(),
+                    "a picture needs \"alt\": a few words saying what it shows, for readers who can't see it",
+                ),
+                _ => {}
+            }
+            let mut found = Vec::new();
+            find_inline_kinds(&b.content, &mut found);
+            if found.contains(&"data_pill") {
+                report.error(
+                    at.clone(),
+                    "a template can't hold a live value (data_pill), because it needs data. Use a field, e.g. {{total_deposits}}",
+                );
+            }
+            if let Some(font) = font_names(&b.content)
+                .into_iter()
+                .find(|f| !FAMILIES.contains(&f.as_str()))
+            {
+                report.warn(at, unbundled_font(&font));
+            }
+        }
+    }
+    if let Some(font) = &theme.typography.font
+        && !FAMILIES.contains(&font.as_str())
+    {
+        report.warn("theme.typography.font", unbundled_font(font));
+    }
+    // Fields: every {{name}} declared, every field used.
+    let declared: BTreeSet<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+    let mut used = BTreeSet::new();
+    for (at, text) in texts_mut(doc, theme) {
+        match places(text) {
+            Ok(names) => {
+                for n in names {
+                    if !declared.contains(n.as_str()) {
+                        report.error(
+                            at.clone(),
+                            format!("uses {{{{{n}}}}}, but \"fields\" has no field named \"{n}\". Add {{\"name\": \"{n}\", \"label\": \"...\"}} to \"fields\""),
+                        );
+                    }
+                    used.insert(n);
+                }
+            }
+            Err(msg) => report.error(at, msg),
+        }
+    }
+    for (i, f) in fields.iter().enumerate() {
+        if is_name(&f.name) && !used.contains(&f.name) {
+            report.warn(
+                format!("fields[{i}]"),
+                format!(
+                    "\"{}\" is never used: no text holds {{{{{}}}}}",
+                    f.name, f.name
+                ),
+            );
+        }
+    }
+}
+
+fn unbundled_font(font: &str) -> String {
+    format!(
+        "\"{font}\" isn't one of the fonts DocuGrid ships ({}). It is used only on PCs that have it; elsewhere Noto Sans is used",
+        FAMILIES.join(", ")
+    )
+}
+
+fn find_inline_kinds(content: &BlockContent, out: &mut Vec<&'static str>) {
+    fn walk(list: &[Inline], out: &mut Vec<&'static str>) {
+        for i in list {
+            match i {
+                Inline::DataPill { .. } => out.push("data_pill"),
+                Inline::Footnote { inlines } => walk(inlines, out),
+                _ => {}
+            }
+        }
+    }
+    fn items(list: &[ListItem], out: &mut Vec<&'static str>) {
+        for i in list {
+            walk(&i.inlines, out);
+            items(&i.children, out);
+        }
+    }
+    match content {
+        BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
+            walk(inlines, out)
+        }
+        BlockContent::List { items: l, .. } => items(l, out),
+        BlockContent::Image { caption, .. } => walk(caption, out),
+        _ => {}
+    }
+}
+
+fn font_names(content: &BlockContent) -> Vec<String> {
+    fn walk(list: &[Inline], out: &mut Vec<String>) {
+        for i in list {
+            match i {
+                Inline::Text { marks, .. } => out.extend(marks.font.clone()),
+                Inline::Footnote { inlines } => walk(inlines, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    match content {
+        BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
+            walk(inlines, &mut out)
+        }
+        BlockContent::List { items, .. } => {
+            for i in items {
+                walk(&i.inlines, &mut out);
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Checks a template. `read_image` reads a picture file named in `images`
+/// from the template's folder.
+///
+/// Returns every problem found and, when there are no errors, the template
+/// ready to fill in.
+pub fn check(
+    json: &[u8],
+    read_image: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+) -> (Report, Option<Built>) {
+    let mut report = Report::default();
+    if json.len() > MAX_TEMPLATE_BYTES {
+        report.error(
+            "template",
+            format!("is larger than {} MB", MAX_TEMPLATE_BYTES / (1024 * 1024)),
+        );
+        return (report, None);
+    }
+    let value: Value = match serde_json::from_slice(json) {
+        Ok(v) => v,
+        Err(e) => {
+            report.error(
+                format!("line {}, column {}", e.line(), e.column()),
+                format!("this isn't valid JSON: {}", plain(&e)),
+            );
+            return (report, None);
+        }
+    };
+    let file: TemplateFile = match serde_json::from_value(value) {
+        Ok(f) => f,
+        Err(e) => {
+            report.error("template", plain(&e));
+            return (report, None);
+        }
+    };
+    if file.format != FORMAT {
+        report.error("format", format!("must be \"{FORMAT}\""));
+    }
+    if file.version != VERSION {
+        report.error(
+            "version",
+            format!("must be {VERSION}; this DocuGrid reads version {VERSION} templates"),
+        );
+    }
+    if file.name.trim().is_empty() || file.name.chars().count() > 80 {
+        report.error("name", "must be 1 to 80 characters, e.g. \"Formal letter\"");
+    }
+    if file.description.chars().count() > 300 {
+        report.error("description", "must be at most 300 characters");
+    }
+
+    // Fields.
+    if file.fields.len() > MAX_FIELDS {
+        report.error("fields", format!("has more than {MAX_FIELDS} fields"));
+    }
+    let mut seen = BTreeSet::new();
+    for (i, f) in file.fields.iter().enumerate() {
+        let at = format!("fields[{i}]");
+        if !is_name(&f.name) {
+            report.error(
+                at.clone(),
+                format!("\"{}\" can't be a field name: use a lower-case letter, then lower-case letters, digits or _, at most 40, e.g. \"recipient_name\"", f.name),
+            );
+        } else if !seen.insert(f.name.clone()) {
+            report.error(at.clone(), format!("\"{}\" is named twice", f.name));
+        }
+        if f.label.trim().is_empty() || f.label.chars().count() > 60 {
+            report.error(
+                at.clone(),
+                "\"label\" must be 1 to 60 characters, e.g. \"Recipient's name\"",
+            );
+        }
+        if f.example.chars().count() > MAX_VALUE_CHARS {
+            report.error(
+                at,
+                format!("\"example\" must be at most {MAX_VALUE_CHARS} characters"),
+            );
+        }
+    }
+
+    // Pictures.
+    if file.images.len() > MAX_IMAGES {
+        report.error("images", format!("has more than {MAX_IMAGES} pictures"));
+    }
+    let mut assets = Vec::new();
+    let mut names = BTreeMap::new();
+    for (key, path) in &file.images {
+        let at = format!("images.{key}");
+        if !is_name(key) {
+            report.error(at.clone(), format!("\"{key}\" can't be a picture key: use a lower-case letter, then lower-case letters, digits or _, e.g. \"logo\""));
+        }
+        let lower = path.to_ascii_lowercase();
+        let plain_name = !path.is_empty()
+            && !path.starts_with('.')
+            && !path.contains(['/', '\\', ':'])
+            && path.chars().count() <= 100;
+        if !plain_name {
+            report.error(at, format!("\"{path}\" must be just a file name in the template's folder, e.g. \"logo.png\""));
+            continue;
+        }
+        if ![".png", ".jpg", ".jpeg", ".svg"]
+            .iter()
+            .any(|e| lower.ends_with(e))
+        {
+            report.error(at, format!("\"{path}\" must be a PNG, JPEG or SVG file"));
+            continue;
+        }
+        let bytes = match read_image(path) {
+            Ok(b) => b,
+            Err(e) => {
+                report.error(
+                    at,
+                    format!(
+                        "\"{path}\" can't be read: {e}. Put it in the same folder as the template"
+                    ),
+                );
+                continue;
+            }
+        };
+        if bytes.len() > MAX_IMAGE_BYTES {
+            report.error(
+                at,
+                format!(
+                    "\"{path}\" is larger than {} MB",
+                    MAX_IMAGE_BYTES / (1024 * 1024)
+                ),
+            );
+            continue;
+        }
+        match docugrid_media::import(&bytes, &ImportOptions::default()) {
+            Ok(asset) => {
+                names.insert(key.clone(), asset.name.clone());
+                assets.push(asset);
+            }
+            Err(e) => report.error(
+                at,
+                format!("\"{path}\" isn't a picture DocuGrid can use: {e}"),
+            ),
+        }
+    }
+
+    let theme = read_theme(file.theme.as_ref(), &mut report);
+
+    // The document: fill in left-out ids, swap picture keys, then read it
+    // block by block so each mistake names its block.
+    let mut doc = file.document.clone();
+    if !doc.is_object() {
+        report.error("document", "must be an object: { \"sections\": [...] }");
+        return (report, None);
+    }
+    complete_document(&mut doc, &file.name);
+    let mut used_images = BTreeSet::new();
+    swap_images(&mut doc, &names, &mut used_images, &mut report);
+    for key in file.images.keys() {
+        if !used_images.contains(key) {
+            report.warn(format!("images.{key}"), "no image block uses this picture");
+        }
+    }
+    let mut parts_ok = true;
+    match doc.get("sections") {
+        Some(Value::Array(sections)) if !sections.is_empty() => {
+            for (si, s) in sections.iter().enumerate() {
+                if let Some(Value::Array(blocks)) = s.get("blocks") {
+                    for (bi, b) in blocks.iter().enumerate() {
+                        if let Err(e) = serde_json::from_value::<docugrid_ast::Block>(b.clone()) {
+                            report.error(
+                                format!("document.sections[{si}].blocks[{bi}]{}", block_hint(b)),
+                                plain(&e),
+                            );
+                            parts_ok = false;
+                        }
+                    }
+                }
+                let mut bare = s.clone();
+                if let Some(o) = bare.as_object_mut() {
+                    o.insert("blocks".into(), Value::Array(Vec::new()));
+                }
+                if let Err(e) = serde_json::from_value::<docugrid_ast::Section>(bare) {
+                    report.error(format!("document.sections[{si}]"), plain(&e));
+                    parts_ok = false;
+                }
+            }
+        }
+        _ => {
+            report.error("document.sections", "needs at least one section: \"sections\": [{\"master_page\": \"report-body\", \"blocks\": [...]}]");
+            parts_ok = false;
+        }
+    }
+    let document = if parts_ok {
+        match serde_json::from_value::<Document>(doc) {
+            Ok(d) => Some(d),
+            Err(e) => {
+                report.error("document", plain(&e));
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    let (Some(mut document), Some(mut theme)) = (document, theme) else {
+        return (report, None);
+    };
+    check_document(&mut document, &mut theme, &file.fields, &mut report);
+    if !report.ok() {
+        return (report, None);
+    }
+    let built = Built {
+        name: file.name,
+        fields: file.fields,
+        document,
+        theme,
+        assets,
+    };
+    (report, Some(built))
+}
+
+/// Fills in the fields. A field with no value gets its label in square
+/// brackets, e.g. "[Recipient's name]", so it shows what to type.
+///
+/// # Errors
+/// Every required field with no value, every value that names no field,
+/// and every value that is too long.
+pub fn fill(built: &mut Built, values: &BTreeMap<String, String>) -> Result<(), Vec<Problem>> {
+    let mut problems = Vec::new();
+    for name in values.keys() {
+        if !built.fields.iter().any(|f| f.name == *name) {
+            let known: Vec<&str> = built.fields.iter().map(|f| f.name.as_str()).collect();
+            problems.push(Problem::new(
+                name.clone(),
+                format!(
+                    "the template has no field \"{name}\". Its fields are: {}",
+                    known.join(", ")
+                ),
+            ));
+        }
+    }
+    let mut text_for = BTreeMap::new();
+    for f in &built.fields {
+        match values.get(&f.name) {
+            Some(v) if v.chars().count() > MAX_VALUE_CHARS => problems.push(Problem::new(
+                f.name.clone(),
+                format!("is longer than {MAX_VALUE_CHARS} characters"),
+            )),
+            Some(v) if v.chars().any(char::is_control) => problems.push(Problem::new(
+                f.name.clone(),
+                "can't hold line breaks or other control characters",
+            )),
+            Some(v) => {
+                text_for.insert(f.name.clone(), v.clone());
+            }
+            None if f.required => problems.push(Problem::new(
+                f.name.clone(),
+                format!("\"{}\" is needed", f.label),
+            )),
+            None => {
+                text_for.insert(f.name.clone(), format!("[{}]", f.label));
+            }
+        }
+    }
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    for (_, text) in texts_mut(&mut built.document, &mut built.theme) {
+        if !text.contains("{{") {
+            continue;
+        }
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(start) = rest.find("{{") {
+            out.push_str(&rest[..start]);
+            let after = &rest[start + 2..];
+            let end = after.find("}}").unwrap_or(after.len());
+            let name = after[..end].trim();
+            out.push_str(text_for.get(name).map_or("", String::as_str));
+            rest = after.get(end + 2..).unwrap_or("");
+        }
+        out.push_str(rest);
+        *text = out;
+    }
+    Ok(())
+}
+
+/// The template format as a JSON Schema.
+#[cfg(feature = "schema")]
+#[must_use]
+pub fn schema() -> Value {
+    let mut schema = serde_json::to_value(schemars::schema_for!(TemplateFile)).unwrap_or_default();
+    // In a template, an image block's `asset` is a key of `images`.
+    if let Some(Value::Object(defs)) = schema.get_mut("$defs")
+        && let Some(asset) = defs.get_mut("AssetRef")
+    {
+        *asset = serde_json::json!({
+            "type": "string",
+            "description": "In a template: the key of a picture in \"images\", e.g. \"logo\"."
+        });
+    }
+    schema
+}

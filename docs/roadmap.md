@@ -133,12 +133,20 @@ Last updated: 2026-12-18.
        the report, live values, charts, bringing in data, Applied Steps
        and pivot tables; F1 now opens a page in every panel. See
        [phase-6-5b.md](phase-6-5b.md).
-     - **6-5c (in review):** 4 more pages (sign-back, security and trust,
+     - **6-5c (merged):** 4 more pages (sign-back, security and trust,
        agents, common problems and messages), 22 in all; the guide as a
        PDF made by DocuGrid itself, checked by veraPDF and shipped in the
        portable zip; and **Before export** now names headings out of order
        in plain words. See [phase-6-5c.md](phase-6-5c.md).
-   - **6-6: template-writing guide** (must-have before release, see below).
+   - **6-6: template-writing guide** (must-have before release, see below),
+     in 2 parts:
+     - **6-6a (in review):** the template format (one JSON file plus its
+       pictures, with fields to fill in), `dgd template check`, `new` and
+       `schema`, a letter example, and a fix for the page being cut off
+       when the preview is open. See [phase-6-6a.md](phase-6-6a.md).
+     - **6-6b:** the guide itself, with worked examples (letterhead, memo,
+       a report with a cover and contents), the rules to paste for an AI
+       model, and New from template in the app.
 
 The guides come last so that their screenshots and steps match the finished
 app.

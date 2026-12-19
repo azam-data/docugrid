@@ -442,6 +442,28 @@ impl<H: Host> Session<H> {
         &mut self.host
     }
 
+    /// Starts a new, unsaved report from a checked and filled-in template
+    /// (part 6-6), as File > New does for a blank one.
+    ///
+    /// # Errors
+    /// A picture can't be added to the file.
+    pub fn start_from_template(&mut self, built: crate::template::Built) -> Result<()> {
+        let mut doc = OpenDoc::new()?;
+        doc.package = Package::new(built.document);
+        for asset in built.assets {
+            doc.package
+                .add_asset(asset.format.ext(), asset.bytes.clone())
+                .map_err(|e| e.to_string())?;
+            doc.assets.insert(asset);
+        }
+        doc.theme = built.theme;
+        doc.dirty = true;
+        self.doc = doc;
+        self.locked = None;
+        self.stop_engine();
+        Ok(())
+    }
+
     /// Where the open document was opened from or last saved to; `None`
     /// for a new document. For the `dgd` tool, which checks the folder
     /// before a save.

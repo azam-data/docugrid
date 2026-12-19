@@ -25,6 +25,10 @@ USAGE
       A local tool server for AI agents (Model Context Protocol over
       standard input and output; no network port is opened). Each command
       agents may use is a tool, with the same folder limits as dgd run.
+  dgd template check FILE | new FILE --out REPORT.dgd | schema
+      Templates for letterheads, letters, memos and reports: check one
+      and explain every problem, make a report from one, or print the
+      template format as a JSON Schema. See dgd template --help.
   dgd schema
       A JSON Schema for every command's fields, as JSON.
   dgd commands
@@ -140,6 +144,14 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("run") => run(&args[1..]),
         Some("mcp") => mcp(&args[1..]),
+        Some("template") => {
+            let mut out = std::io::stdout().lock();
+            match docugrid_cli::template::main(&args[1..], config(), &mut out) {
+                Ok(true) => Ok(()),
+                Ok(false) => return ExitCode::from(1),
+                Err(e) => Err(e),
+            }
+        }
         Some("schema") => {
             println!(
                 "{}",

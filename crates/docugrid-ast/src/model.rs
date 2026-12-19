@@ -192,6 +192,7 @@ fn is_false(b: &bool) -> bool {
 /// The whole document (`document.json`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Document {
     pub schema_version: u32,
     pub title: String,

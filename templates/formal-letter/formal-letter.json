@@ -1,0 +1,60 @@
+{
+  "format": "docugrid-template",
+  "version": 1,
+  "name": "Formal letter",
+  "description": "A one-page letter on the company letterhead, with the date, the recipient's address, a subject line and a signature block.",
+  "fields": [
+    { "name": "date", "label": "Date", "example": "19 December 2026", "required": true },
+    { "name": "recipient_name", "label": "Recipient's name", "example": "Ms Farhana Rahman", "required": true },
+    { "name": "recipient_title", "label": "Recipient's job title", "example": "Head of Operations" },
+    { "name": "recipient_company", "label": "Recipient's company", "example": "Example Traders Ltd" },
+    { "name": "recipient_address", "label": "Recipient's address", "example": "House 12, Road 5, Dhaka 1212" },
+    { "name": "subject", "label": "Subject", "example": "Renewal of the service agreement", "required": true },
+    { "name": "salutation", "label": "Greeting name", "example": "Ms Rahman" },
+    { "name": "sender_name", "label": "Your name", "example": "Abul Hasan", "required": true },
+    { "name": "sender_title", "label": "Your job title", "example": "Manager, Treasury" }
+  ],
+  "images": { "logo": "logo.svg" },
+  "theme": {
+    "typography": { "body_size_pt": 11, "number_headings": false, "heading_color": "#0B3D6B" },
+    "master_pages": {
+      "letter": {
+        "label": "Letter",
+        "paper": "a4",
+        "margins": { "top": 20, "bottom": 22, "left": 25, "right": 25 },
+        "footer": {
+          "center": [ { "type": "text", "text": "Your Company Ltd · 1 Example Avenue, Dhaka · www.example.com" } ]
+        },
+        "numbering": "none"
+      }
+    }
+  },
+  "document": {
+    "title": "Letter: {{subject}}",
+    "sections": [
+      {
+        "master_page": "letter",
+        "blocks": [
+          { "content": { "type": "image", "asset": "logo", "alt": "Your Company logo" } },
+          { "content": { "type": "paragraph", "align": "end", "inlines": [ { "type": "text", "text": "{{date}}" } ] } },
+          { "content": { "type": "paragraph", "inlines": [
+            { "type": "text", "text": "{{recipient_name}}", "marks": { "bold": true } }, { "type": "line_break" },
+            { "type": "text", "text": "{{recipient_title}}" }, { "type": "line_break" },
+            { "type": "text", "text": "{{recipient_company}}" }, { "type": "line_break" },
+            { "type": "text", "text": "{{recipient_address}}" }
+          ] } },
+          { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "Subject: {{subject}}", "marks": { "bold": true } } ] } },
+          { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "Dear {{salutation}}," } ] } },
+          { "content": { "type": "paragraph", "align": "justify", "inlines": [ { "type": "text", "text": "Write the first paragraph here: why you are writing." } ] } },
+          { "content": { "type": "paragraph", "align": "justify", "inlines": [ { "type": "text", "text": "Write the details here." } ] } },
+          { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "Yours sincerely," } ] } },
+          { "content": { "type": "paragraph", "inlines": [
+            { "type": "line_break" }, { "type": "line_break" },
+            { "type": "text", "text": "{{sender_name}}", "marks": { "bold": true } }, { "type": "line_break" },
+            { "type": "text", "text": "{{sender_title}}" }
+          ] } }
+        ]
+      }
+    ]
+  }
+}

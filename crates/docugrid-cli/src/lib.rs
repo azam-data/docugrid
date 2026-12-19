@@ -16,6 +16,7 @@ pub mod grants;
 pub mod mcp;
 pub mod policy;
 pub mod schema;
+pub mod template;
 
 pub use agent::{Agent, CliHost, TOOL};
 pub use grants::{Grants, Level};
