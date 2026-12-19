@@ -7,7 +7,10 @@ test('closing with unsaved changes asks, and Cancel keeps the window', async ({ 
   expect(app.origin).toBeTruthy();
   await page.locator('#editor .doc-block').first().click();
   await page.keyboard.type('Unsaved words');
-  await page.evaluate(() => globalThis.__dgAskClose());
+  // Not awaited: the question waits for the person's answer.
+  await page.evaluate(() => {
+    globalThis.__dgAskClose();
+  });
   await expect(page.locator('#modal-confirm')).toBeVisible();
   await expect(page.locator('#confirm-text')).toHaveText('Close DocuGrid? Unsaved changes in this report will be lost.');
   await page.click('#confirm-cancel');
