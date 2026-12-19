@@ -201,10 +201,9 @@ template back.
   each error in plain words, so the LLM (or the person) can fix it.
 - A short "rules for the LLM" section to paste with the request.
 
-## Kept for v2
+## After v1.0
 
-- **Typing straight onto laid-out pages** (full WYSIWYG).
-- **Smaller .dgd files** (the format itself stays a ZIP with Deflate for
-  v1.0):
-  - store fonts inside the file as WOFF2 instead of the full font file;
-  - shrink large photos when they are added, to the size the page needs.
+The plan for v2 and v3, with every phase, part and session count, is in
+[roadmap-v2.md](roadmap-v2.md): 20 phases and about 107 sessions for v2,
+including the three items first kept for v2 here (typing straight onto
+laid-out pages, fonts stored as WOFF2, and photos shrunk when added).
