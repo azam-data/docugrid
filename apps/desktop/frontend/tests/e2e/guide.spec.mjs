@@ -99,6 +99,13 @@ test('writing: the ribbon, languages, the outline and the preview', async ({ pag
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('ব্যাংকের তারল্য অবস্থান শক্তিশালী ছিল।');
   await page.keyboard.press('Enter');
+  // As the guide says: click ⇄ on the Home tab until it says RTL
+  // (automatic, LTR, RTL), then type the Arabic paragraph.
+  await page.click('#rtab-document-home');
+  await page.click('#fmt-dir');
+  await page.click('#fmt-dir');
+  await expect(page.locator('#toast-container')).toContainText('Text direction: RTL');
+  await page.locator('#editor .doc-section .doc-block').nth(2).click();
   await page.keyboard.insertText('ظلت السيولة قوية هذا الربع.');
   await expect
     .poll(async () => blockTexts(await coreDocument(app)))
@@ -127,6 +134,7 @@ test('writing: the ribbon, languages, the outline and the preview', async ({ pag
   await shot(page, 'outline', '#view-document .panes-row', 520);
 
   await page.keyboard.press('Control+p');
+  await page.locator('#view-document .editor-scroll').evaluate((el) => (el.scrollLeft = 0));
   await expect(page.locator('#typst-pane')).toBeVisible();
   await expect(page.locator('#typst-preview-content img').first()).toBeVisible({ timeout: 60_000 });
   await shot(page, 'preview');

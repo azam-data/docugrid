@@ -27,7 +27,7 @@ Type with your Windows keyboard for that language, as you would anywhere else. D
 ![A report with an English paragraph, a Bangla paragraph and an Arabic paragraph written right to left](img/languages.jpg)
 
 - If the document font does not have Bangla or Arabic letters, DocuGrid uses the Noto font for those letters, so they never turn into empty boxes.
-- Arabic runs from right to left by itself. If a paragraph starts on the wrong side, click the **⇄** button on the **Home** tab. Each click moves to the next choice: **automatic**, **LTR** (left to right) or **RTL** (right to left).
+- Arabic letters run from right to left by themselves, but the paragraph still starts at the left edge. To start an Arabic paragraph at the right edge, click in it and click the **⇄** button on the **Home** tab until DocuGrid says **RTL**. Each click moves to the next choice: **automatic**, **LTR** (left to right) or **RTL** (right to left).
 - The **Lang** box on the **Home** tab tells DocuGrid which language a paragraph is in. Leave it on **Lang auto** for most text. Setting it marks the paragraph's language in the PDF, which helps screen readers read it aloud correctly.
 
 > When you copy Bangla text out of a PDF, some PDF readers add a space inside a word. The PDF itself is correct; the extra space comes from the reader.

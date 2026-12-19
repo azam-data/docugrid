@@ -13,8 +13,6 @@ A chart draws the numbers of a table. It follows the table: when the numbers cha
    4. **Preview:** shows the chart as it will look.
 4. Click **Insert chart**. The chart goes into the report where the cursor was.
 
-![The chart maker: data, type, details and a live preview](img/chart-maker.jpg)
-
 You can also start from the Document panel: **Chart** on the **Insert** tab, or from the **Data Panel**: **Chart this data**.
 
 ## Which kind of chart?

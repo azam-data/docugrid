@@ -2449,7 +2449,7 @@ export const GUIDE = {
       [
        {
         "t": "text",
-        "v": "Arabic runs from right to left by itself. If a paragraph starts on the wrong side, click the "
+        "v": "Arabic letters run from right to left by themselves, but the paragraph still starts at the left edge. To start an Arabic paragraph at the right edge, click in it and click the "
        },
        {
         "t": "bold",
@@ -2465,7 +2465,15 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " tab. Each click moves to the next choice: "
+        "v": " tab until DocuGrid says "
+       },
+       {
+        "t": "bold",
+        "v": "RTL"
+       },
+       {
+        "t": "text",
+        "v": ". Each click moves to the next choice: "
        },
        {
         "t": "bold",
@@ -5106,11 +5114,6 @@ export const GUIDE = {
        }
       ]
      ]
-    },
-    {
-     "t": "img",
-     "alt": "The chart maker: data, type, details and a live preview",
-     "src": "img/chart-maker.jpg"
     },
     {
      "t": "p",
