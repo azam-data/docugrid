@@ -22020,11 +22020,11 @@
                 },
                 {
                   "t": "code",
-                  "v": "##"
+                  "v": "#"
                 },
                 {
                   "t": "text",
-                  "v": " and a space. The line turns into a heading."
+                  "v": " and a space. The line turns into a big heading (Heading 1)."
                 }
               ],
               [
@@ -22062,7 +22062,7 @@
             "c": [
               {
                 "t": "text",
-                "v": "You can also pick "
+                "v": "The first heading in a report must be "
               },
               {
                 "t": "bold",
@@ -22070,23 +22070,23 @@
               },
               {
                 "t": "text",
-                "v": ", "
+                "v": ". Smaller headings (Heading 2, typed as "
               },
               {
-                "t": "bold",
-                "v": "Heading 2"
-              },
-              {
-                "t": "text",
-                "v": " or "
-              },
-              {
-                "t": "bold",
-                "v": "Heading 3"
+                "t": "code",
+                "v": "##"
               },
               {
                 "t": "text",
-                "v": " from the style box on the "
+                "v": ", and Heading 3, typed as "
+              },
+              {
+                "t": "code",
+                "v": "###"
+              },
+              {
+                "t": "text",
+                "v": ") go under it. If the first heading is smaller, the PDF cannot be made, because screen readers need the headings in order. You can also pick a heading from the style box on the "
               },
               {
                 "t": "bold",
@@ -23105,8 +23105,12 @@
             "t": "tip",
             "c": [
               {
+                "t": "bold",
+                "v": "Start with Heading 1."
+              },
+              {
                 "t": "text",
-                "v": "Use headings, not just big bold text. Headings make the outline, the PDF's bookmarks, and help screen readers."
+                "v": " The first heading in the report must be Heading 1, or the PDF cannot be made. After that, do not skip a level: a Heading 3 goes under a Heading 2. Use headings, not just big bold text: headings make the outline and the PDF's bookmarks, and screen readers use them to find their way."
               }
             ]
           },
@@ -25117,6 +25121,65 @@
               {
                 "t": "text",
                 "v": "If DocuGrid has anything to tell you about the PDF, it is listed under that line."
+              }
+            ]
+          },
+          {
+            "t": "h3",
+            "c": [
+              {
+                "t": "text",
+                "v": "If the export stops with a PDF/UA error"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "PDF/UA is the standard that lets screen readers read the PDF, and DocuGrid will not break it. The most common message is "
+              },
+              {
+                "t": "bold",
+                "v": "the first heading must be of level 1"
+              },
+              {
+                "t": "text",
+                "v": ": the report's first heading is a Heading 2 or Heading 3. Click in that heading, pick "
+              },
+              {
+                "t": "bold",
+                "v": "Heading 1"
+              },
+              {
+                "t": "text",
+                "v": " in the style box on the "
+              },
+              {
+                "t": "bold",
+                "v": "Home"
+              },
+              {
+                "t": "text",
+                "v": " tab, and export again."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The other common one is "
+              },
+              {
+                "t": "bold",
+                "v": "skipped from heading level 1 to 3"
+              },
+              {
+                "t": "text",
+                "v": ": a Heading 3 comes straight after a Heading 1. Make it a Heading 2, or add a Heading 2 above it."
               }
             ]
           },

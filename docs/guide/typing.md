@@ -15,7 +15,7 @@ The style box on the **Home** tab sets what a paragraph is:
 
 Typing shortcuts work too. At the start of an empty line, type `#` and a space for Heading 1, `##` for Heading 2, or `###` for Heading 3.
 
-> Use headings, not just big bold text. Headings make the outline, the PDF's bookmarks, and help screen readers.
+> **Start with Heading 1.** The first heading in the report must be Heading 1, or the PDF cannot be made. After that, do not skip a level: a Heading 3 goes under a Heading 2. Use headings, not just big bold text: headings make the outline and the PDF's bookmarks, and screen readers use them to find their way.
 
 ## Make words bold, italic or coloured
 

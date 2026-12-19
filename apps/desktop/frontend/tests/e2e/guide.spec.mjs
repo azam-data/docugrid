@@ -37,7 +37,7 @@ async function writeFirstReport(page, app) {
   await page.click('#editor .doc-block');
   await page.keyboard.type('Liquidity stayed strong this month, with both ratios well above the limits.');
   await page.keyboard.press('Enter');
-  await page.keyboard.type('## Deposits');
+  await page.keyboard.type('# Deposits');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Total deposits grew for the third month in a row.');
   await page.keyboard.press('Enter');
@@ -77,7 +77,8 @@ test('start here: the screen, the first report, saving and the PDF', async ({ pa
   await shot(page, 'publish');
 });
 
-test('protect: a generated passphrase is strong enough', async ({ page }) => {
+test('protect: a generated passphrase is strong enough', async ({ page, app }) => {
+  expect(app.origin).toBeTruthy();
   await page.click('#lock-label');
   await page.click('#security-protect');
   await page.click('#pq-generate');

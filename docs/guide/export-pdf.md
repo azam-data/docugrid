@@ -43,6 +43,12 @@ The top bar also shows **to fix before export** with a count, in every panel, wh
 
 If DocuGrid has anything to tell you about the PDF, it is listed under that line.
 
+### If the export stops with a PDF/UA error
+
+PDF/UA is the standard that lets screen readers read the PDF, and DocuGrid will not break it. The most common message is **the first heading must be of level 1**: the report's first heading is a Heading 2 or Heading 3. Click in that heading, pick **Heading 1** in the style box on the **Home** tab, and export again.
+
+The other common one is **skipped from heading level 1 to 3**: a Heading 3 comes straight after a Heading 1. Make it a Heading 2, or add a Heading 2 above it.
+
 ## A Word copy
 
 **Export Word copy (.docx)…** makes a copy someone can edit in Microsoft Word. Keep the PDF as the official record: the Word copy may look a little different.

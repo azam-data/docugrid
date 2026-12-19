@@ -15,12 +15,12 @@ test('F1 opens the guide at the page for the panel in use', async ({ page, app }
   await app.workspace('publish');
   await page.keyboard.press('F1');
   await expect(page.locator('#help-body h1')).toHaveText('Export a PDF');
-  // Ctrl+F1 still folds the ribbon instead.
   await page.click('#help-close');
   await expect(page.locator('#help-drawer')).toBeHidden();
 });
 
-test('contents, search, links, Back and the ribbon button', async ({ page }) => {
+test('contents, search, links, Back and the ribbon button', async ({ page, app }) => {
+  expect(app.origin).toBeTruthy();
   await page.click('#rail-help');
   await expect(page.locator('#help-body h1')).toHaveText('Help');
   await expect(page.locator('#help-body h2')).toHaveText(['Start here', 'Writing', 'Sharing']);
@@ -49,7 +49,8 @@ test('contents, search, links, Back and the ribbon button', async ({ page }) => 
   await expect(page.locator('#help-body h1')).toHaveText('Type and format text');
 });
 
-test('every page opens and every picture loads from the app', async ({ page }) => {
+test('every page opens and every picture loads from the app', async ({ page, app }) => {
+  expect(app.origin).toBeTruthy();
   await page.click('#rail-help');
   const titles = await page.locator('#help-body .help-contents a').allTextContents();
   expect(titles.length).toBeGreaterThanOrEqual(11);
