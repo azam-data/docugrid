@@ -140,13 +140,14 @@ Last updated: 2026-12-18.
        in plain words. See [phase-6-5c.md](phase-6-5c.md).
    - **6-6: template-writing guide** (must-have before release, see below),
      in 2 parts:
-     - **6-6a (in review):** the template format (one JSON file plus its
+     - **6-6a (merged):** the template format (one JSON file plus its
        pictures, with fields to fill in), `dgd template check`, `new` and
        `schema`, a letter example, and a fix for the page being cut off
        when the preview is open. See [phase-6-6a.md](phase-6-6a.md).
-     - **6-6b:** the guide itself, with worked examples (letterhead, memo,
-       a report with a cover and contents), the rules to paste for an AI
-       model, and New from template in the app.
+     - **6-6b (in review):** the guide itself (`templates/TEMPLATE-GUIDE.md`),
+       with worked examples (letterhead, memo, a report with a cover and
+       contents), the rules to paste for an AI model, From template in the
+       app, and a Help page. See [phase-6-6b.md](phase-6-6b.md).
 
 The guides come last so that their screenshots and steps match the finished
 app.

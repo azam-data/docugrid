@@ -229,6 +229,9 @@ fn the_shipped_examples_pass() {
     let mut seen = 0;
     for dir in std::fs::read_dir(&root).expect("templates folder") {
         let dir = dir.expect("entry").path();
+        if !dir.is_dir() {
+            continue;
+        }
         let name = dir
             .file_name()
             .expect("name")
@@ -248,7 +251,7 @@ fn the_shipped_examples_pass() {
         assert!(built.is_some());
         seen += 1;
     }
-    assert!(seen >= 1);
+    assert!(seen >= 4, "letterhead, letter, memo and report");
 }
 
 #[cfg(feature = "schema")]
@@ -265,4 +268,112 @@ fn the_schema_names_every_part() {
     ] {
         assert!(s.contains(want), "{want}");
     }
+}
+
+/// Every key and value the format allows is in the guide, so the guide
+/// can't fall behind the format.
+#[cfg(feature = "schema")]
+#[test]
+fn the_guide_covers_every_key_and_value() {
+    fn walk(v: &Value, out: &mut std::collections::BTreeSet<String>) {
+        match v {
+            Value::Object(o) => {
+                if let Some(Value::Object(props)) = o.get("properties") {
+                    out.extend(props.keys().cloned());
+                }
+                for key in ["enum", "const"] {
+                    match o.get(key) {
+                        Some(Value::Array(a)) => {
+                            out.extend(a.iter().filter_map(Value::as_str).map(str::to_owned))
+                        }
+                        Some(Value::String(s)) => {
+                            out.insert(s.clone());
+                        }
+                        _ => {}
+                    }
+                }
+                for x in o.values() {
+                    walk(x, out);
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    let guide = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/TEMPLATE-GUIDE.md"),
+    )
+    .expect("guide");
+    let mut words = std::collections::BTreeSet::new();
+    walk(&template::schema(), &mut words);
+    assert!(words.len() > 60, "{words:?}");
+    // Review comments, and the parts of tables and charts, which templates
+    // can't hold yet.
+    let skip = [
+        "comments",
+        "block",
+        "author",
+        "created",
+        "resolved",
+        "layout",
+        "width",
+        "reference",
+        "fit_margin",
+        "auto_landscape",
+        "repeat_header",
+        "full_margin",
+        "half",
+        "replies",
+        "body",
+    ];
+    let missing: Vec<&String> = words
+        .iter()
+        .filter(|w| !skip.contains(&w.as_str()))
+        .filter(|w| !guide.contains(&format!("`{w}`")) && !guide.contains(&format!("\"{w}\"")))
+        .collect();
+    assert!(missing.is_empty(), "the guide doesn't mention: {missing:?}");
+}
+
+struct Picks(Vec<std::path::PathBuf>);
+
+impl docugrid_core::Host for Picks {
+    fn pick_open(&mut self, kind: docugrid_core::FileKind) -> Option<std::path::PathBuf> {
+        assert_eq!(kind, docugrid_core::FileKind::Template);
+        self.0.pop()
+    }
+    fn pick_save(&mut self, _: docugrid_core::FileKind, _: &str) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn open_link(&mut self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn the_app_asks_for_fields_then_opens_the_new_report() {
+    let dir = tempfile::tempdir().expect("dir");
+    std::fs::write(dir.path().join("logo.svg"), LOGO).expect("logo");
+    let file = dir.path().join("letter.json");
+    std::fs::write(&file, letter().to_string()).expect("template");
+    let mut s =
+        docugrid_core::Session::new(Picks(vec![file]), docugrid_core::SessionConfig::default())
+            .expect("session");
+    let r: Value = serde_json::from_str(&s.call(r#"{"cmd":"template_open"}"#)).expect("json");
+    assert_eq!(r["kind"], "template_fields", "{r}");
+    assert_eq!(r["fields"][0]["name"], "recipient");
+    assert_eq!(r["fields"][0]["required"], true);
+    let r: Value =
+        serde_json::from_str(&s.call(r#"{"cmd":"template_create","values":{}}"#)).expect("json");
+    assert_eq!(r["kind"], "template_problems", "{r}");
+    let r: Value = serde_json::from_str(
+        &s.call(r#"{"cmd":"template_create","values":{"recipient":"Ms Rahman"}}"#),
+    )
+    .expect("json");
+    assert_eq!(r["kind"], "document", "{r}");
+    assert!(r.to_string().contains("Dear Ms Rahman,"));
+    assert_eq!(r["state"]["dirty"], true, "{}", r["state"]);
+    // Nothing waits any more.
+    let r: Value =
+        serde_json::from_str(&s.call(r#"{"cmd":"template_create","values":{}}"#)).expect("json");
+    assert_eq!(r["kind"], "error");
 }

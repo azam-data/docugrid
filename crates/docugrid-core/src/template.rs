@@ -148,6 +148,8 @@ impl Report {
 pub struct Built {
     /// The template's name.
     pub name: String,
+    /// What it is for.
+    pub description: String,
     /// Its fields.
     pub fields: Vec<Field>,
     /// The starting report.
@@ -794,6 +796,7 @@ pub fn check(
     }
     let built = Built {
         name: file.name,
+        description: file.description,
         fields: file.fields,
         document,
         theme,

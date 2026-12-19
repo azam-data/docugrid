@@ -1,0 +1,56 @@
+{
+  "format": "docugrid-template",
+  "version": 1,
+  "name": "Internal memo",
+  "description": "A short memo to colleagues: who it is to and from, the date and subject, then the message and the actions asked for.",
+  "fields": [
+    { "name": "to", "label": "To", "example": "All branch managers", "required": true },
+    { "name": "from", "label": "From", "example": "Treasury Division", "required": true },
+    { "name": "copy_to", "label": "Copy to", "example": "Head of Operations" },
+    { "name": "date", "label": "Date", "example": "19 December 2026", "required": true },
+    { "name": "subject", "label": "Subject", "example": "Year-end cash limits", "required": true }
+  ],
+  "theme": {
+    "typography": { "body_size_pt": 10.5, "number_headings": false },
+    "master_pages": {
+      "memo": {
+        "label": "Memo",
+        "paper": "a4",
+        "margins": { "top": 22, "bottom": 20, "left": 22, "right": 22 },
+        "header": {
+          "start": [ { "type": "text", "text": "Internal memo" } ],
+          "end": [ { "type": "text", "text": "For internal use only" } ]
+        },
+        "footer": {
+          "center": [ { "type": "text", "text": "Page " }, { "type": "page_number" }, { "type": "text", "text": " of " }, { "type": "page_count" } ]
+        },
+        "numbering": "arabic"
+      }
+    }
+  },
+  "document": {
+    "title": "Memo: {{subject}}",
+    "sections": [
+      {
+        "master_page": "memo",
+        "blocks": [
+          { "content": { "type": "heading", "level": 1, "inlines": [ { "type": "text", "text": "Memo" } ] } },
+          { "content": { "type": "paragraph", "inlines": [
+            { "type": "text", "text": "To: ", "marks": { "bold": true } }, { "type": "text", "text": "{{to}}" }, { "type": "line_break" },
+            { "type": "text", "text": "From: ", "marks": { "bold": true } }, { "type": "text", "text": "{{from}}" }, { "type": "line_break" },
+            { "type": "text", "text": "Copy to: ", "marks": { "bold": true } }, { "type": "text", "text": "{{copy_to}}" }, { "type": "line_break" },
+            { "type": "text", "text": "Date: ", "marks": { "bold": true } }, { "type": "text", "text": "{{date}}" }, { "type": "line_break" },
+            { "type": "text", "text": "Subject: ", "marks": { "bold": true } }, { "type": "text", "text": "{{subject}}" }
+          ] } },
+          { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "Write the message here: what has happened or changed, and why it matters to the reader." } ] } },
+          { "content": { "type": "heading", "level": 2, "inlines": [ { "type": "text", "text": "Actions" } ] } },
+          { "content": { "type": "list", "ordered": true, "items": [
+            { "inlines": [ { "type": "text", "text": "First action, who does it and by when." } ] },
+            { "inlines": [ { "type": "text", "text": "Second action." } ] }
+          ] } },
+          { "content": { "type": "paragraph", "style": "callout", "inlines": [ { "type": "text", "text": "Questions: write who to contact and how." } ] } }
+        ]
+      }
+    ]
+  }
+}

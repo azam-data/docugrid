@@ -70,6 +70,14 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::Document { .. } => ("document", Policy::Read),
         Request::NewDocument { .. } => ("new_document", Policy::Change),
         Request::OpenDocument { .. } => ("open_document", Policy::Open),
+        Request::TemplateOpen { .. } => (
+            "template_open",
+            Policy::PeopleOnly("agents make documents from templates with dgd template new"),
+        ),
+        Request::TemplateCreate { .. } => (
+            "template_create",
+            Policy::PeopleOnly("agents make documents from templates with dgd template new"),
+        ),
         Request::Unlock { .. } => (
             "unlock",
             Policy::PeopleOnly("passphrases and keyfiles are for people"),
@@ -218,6 +226,14 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("document", Policy::Read),
     ("new_document", Policy::Change),
     ("open_document", Policy::Open),
+    (
+        "template_open",
+        Policy::PeopleOnly("agents make documents from templates with dgd template new"),
+    ),
+    (
+        "template_create",
+        Policy::PeopleOnly("agents make documents from templates with dgd template new"),
+    ),
     (
         "unlock",
         Policy::PeopleOnly("passphrases and keyfiles are for people"),

@@ -1,0 +1,333 @@
+# Writing DocuGrid templates
+
+A template is a starting point for a document: a letterhead, a letter, a
+memo, a report. It holds the page design, the starting text, the pictures
+and the **fields**: places like `{{recipient_name}}` that are filled in
+each time someone makes a document from it.
+
+This guide is written so that you can give it to an AI model (ChatGPT,
+Claude, Gemini and the like) together with your request, and get back a
+template that works. It is also the full reference for writing one by hand.
+
+- [How to make a template with an AI model](#how-to-make-a-template-with-an-ai-model)
+- [The template file](#the-template-file)
+- [Fields](#fields)
+- [Pictures](#pictures)
+- [The theme: page designs and text styles](#the-theme-page-designs-and-text-styles)
+- [The document: sections, blocks and text](#the-document-sections-blocks-and-text)
+- [What a template can't hold yet](#what-a-template-cant-hold-yet)
+- [Checking a template and making a document](#checking-a-template-and-making-a-document)
+- [Rules for the AI model](#rules-for-the-ai-model)
+- [The examples](#the-examples)
+
+## How to make a template with an AI model
+
+1. Copy this whole guide into the chat.
+2. Ask for what you want, for example: *"Make a DocuGrid template for a
+   formal letter on our letterhead. Our logo file is logo.png. Fields:
+   date, recipient's name, address and subject. Footer: our address."*
+3. Save the answer as a file ending in `.json`, for example
+   `letter.json`, in a new folder. Put your logo file in the same folder.
+4. Check it (see [Checking a template](#checking-a-template-and-making-a-document)):
+   `dgd template check letter.json`
+5. If the check lists problems, paste the whole list back to the model and
+   ask it to fix all of them. Check again until it says
+   *"The template is fine."*
+6. In DocuGrid, click **From template** at the top, pick the file, fill in
+   the fields and click **Make document**.
+
+## The template file
+
+One JSON file, plus the pictures it uses in the same folder:
+
+```json
+{
+  "format": "docugrid-template",
+  "version": 1,
+  "name": "Formal letter",
+  "description": "A one-page letter on the company letterhead.",
+  "fields": [ ... ],
+  "images": { "logo": "logo.png" },
+  "theme": { ... },
+  "document": { ... }
+}
+```
+
+| Key | Needed | What it is |
+|---|---|---|
+| `format` | yes | Always `"docugrid-template"`. |
+| `version` | yes | Always `1`. |
+| `name` | yes | 1 to 80 characters, shown when picking a template. |
+| `description` | no | Up to 300 characters on what it is for. |
+| `fields` | no | Places to fill in. See [Fields](#fields). |
+| `images` | no | Pictures by key. See [Pictures](#pictures). |
+| `theme` | no | Page designs and text styles. Leave it out for DocuGrid's own. |
+| `document` | yes | The starting text. See [The document](#the-document-sections-blocks-and-text). |
+
+JSON rules that catch people out: every key and text is in double quotes,
+there is no comma after the last item of a list or object, and there are
+no comments. Any key DocuGrid doesn't know is an error, so spell keys
+exactly as written here.
+
+## Fields
+
+A field is a place filled in when a document is made. Write `{{name}}`
+in any text: paragraphs, headings, lists, captions, the document title, and
+the theme's headers, footers and watermark.
+
+```json
+"fields": [
+  { "name": "recipient_name", "label": "Recipient's name", "example": "Ms Farhana Rahman", "required": true },
+  { "name": "subject", "label": "Subject", "example": "Renewal of the service agreement" }
+]
+```
+
+| Key | Needed | What it is |
+|---|---|---|
+| `name` | yes | Used as `{{name}}`. A lower-case letter, then lower-case letters, digits or `_`; at most 40. Each name once. |
+| `label` | yes | What to ask for, 1 to 60 characters. |
+| `example` | no | A sample value, shown as a hint. |
+| `required` | no | `true`: a document can't be made without it. Default `false`. |
+
+- A field left empty shows its label in square brackets, such as
+  `[Recipient's name]`, so the person sees what to type.
+- Values are plain text of at most 500 characters, on one line. Use
+  separate fields for separate lines, with `line_break` between them.
+- A `{{name}}` must sit inside one text item; don't split it across
+  items with different formatting.
+- Up to 64 fields. Every `{{name}}` must be listed in `fields`; a listed
+  field that no text uses is reported as a warning.
+
+## Pictures
+
+```json
+"images": { "logo": "logo.png", "signature": "signature.png" }
+```
+
+- The key (`logo`) is what image blocks name in `"asset"`. Keys follow the
+  same rule as field names.
+- The value is a file name in the template's folder: PNG, JPEG or SVG, at
+  most 8 MB. Just the name: no folders, no `..`.
+- Up to 16 pictures. A picture that no image block uses is a warning.
+- Pictures are centred on the page, at their own size or the text width,
+  whichever is smaller.
+
+## The theme: page designs and text styles
+
+```json
+"theme": {
+  "typography": { ... },
+  "master_pages": { "letter": { ... }, "body": { ... } }
+}
+```
+
+Leave out `theme` to use DocuGrid's own. Leave out `master_pages` to keep
+DocuGrid's four: `cover`, `front-matter` (contents, lists of tables and
+figures; page numbers i, ii, iii), `report-body` (page numbers 1, 2, 3)
+and `wide-landscape`. If you give `master_pages`, they replace those four.
+
+### typography
+
+Every key is optional; the default is shown.
+
+| Key | Default | Allowed |
+|---|---|---|
+| `body_size_pt` | `10.5` | 6 to 24 |
+| `heading_size_pt` | `[17, 13.5, 11.5]` | three sizes, for Heading 1, 2 and 3; each 6 to 48 |
+| `text_color` | `"#1F2328"` | `#RRGGBB` |
+| `heading_color` | `"#0B3D6B"` | `#RRGGBB` |
+| `link_color` | `"#0B5CAD"` | `#RRGGBB` |
+| `callout_fill` | `"#EEF3F8"` | `#RRGGBB`: the background of callout paragraphs |
+| `leading_em` | `0.65` | 0.3 to 2.0: space between lines |
+| `number_headings` | `true` | `true` numbers headings 1, 1.1, 1.1.1 |
+| `number_equations` | `true` | `true` numbers display equations (1), (2) |
+| `table_supplement` | `"Table"` | word before table numbers |
+| `figure_supplement` | `"Figure"` | word before figure numbers |
+| `contents_title` | `"Contents"` | title of the table of contents |
+| `tables_title` | `"List of Tables"` | title of the list of tables |
+| `figures_title` | `"List of Figures"` | title of the list of figures |
+| `font` | Noto Sans | a font name. DocuGrid ships Noto Sans, Noto Sans Bengali and Noto Naskh Arabic; any other font is used only on PCs that have it |
+
+### master_pages
+
+A Master Page is a page design. Each section of the document names one.
+Keys of `master_pages` are names of 1 to 64 letters, digits, `_` or `-`,
+such as `"letter"` or `"report-body"`; up to 64 Master Pages.
+
+| Key | Needed | Default | Allowed |
+|---|---|---|---|
+| `label` | yes | | 1 to 200 characters, shown in the app |
+| `paper` | no | `"a4"` | `"a4"`, `"a3"`, `"letter"`, `"legal"` |
+| `orientation` | no | `"portrait"` | `"portrait"`, `"landscape"` |
+| `margins` | no | `{"top": 25, "bottom": 22, "left": 22, "right": 22}` | each 5 to 80, in millimetres; give all four |
+| `columns` | no | `1` | `1` or `2` |
+| `header` | no | empty | a running line, see below |
+| `footer` | no | empty | a running line, see below |
+| `watermark` | no | none | `{"text": "DRAFT", "color": "#9AA4AE", "opacity_percent": 18}`; opacity 0 to 100 |
+| `numbering` | no | `"arabic"` | `"none"`, `"arabic"` (1, 2), `"lower_roman"` (i, ii), `"upper_roman"` (I, II), `"bangla"` (১, ২), `"arabic_indic"` (١, ٢) |
+| `restart_numbering` | no | `false` | `true` starts page numbers at 1 in this section |
+| `show_document_title` | no | `false` | `true` prints the document title at the top of the section (for covers) |
+| `generated` | no | `[]` | lists printed at the start of the section: `"table_of_contents"`, `"list_of_tables"`, `"list_of_figures"` |
+
+**Running lines (header and footer)** have three places, each a list of
+parts: `start` (left), `center` and `end` (right). At most 24 parts in
+one line. A part is one of:
+
+```json
+{ "type": "text", "text": "Your Company Ltd" }
+{ "type": "page_number" }
+{ "type": "page_count" }
+{ "type": "document_title" }
+{ "type": "section_title" }
+```
+
+For example, "Page 3 of 10" on the right:
+
+```json
+"footer": { "end": [ { "type": "text", "text": "Page " }, { "type": "page_number" }, { "type": "text", "text": " of " }, { "type": "page_count" } ] }
+```
+
+Header and footer text is at most 200 characters per part and can hold
+fields. They can't hold pictures.
+
+## The document: sections, blocks and text
+
+```json
+"document": {
+  "title": "Letter: {{subject}}",
+  "sections": [
+    { "master_page": "letter", "blocks": [ { "content": { ... } }, ... ] }
+  ]
+}
+```
+
+- `title`: the document's title (in the PDF's properties, and in headers
+  that show `document_title`). If left out, the template's `name` is used.
+- `sections`: at least one. Each section starts on a new page, with its
+  Master Page.
+- `id`s and `schema_version` may be left out everywhere; they are filled
+  in. If you give ids, they are 1 to 64 letters, digits, `_` or `-`, each
+  used once.
+
+### A section
+
+| Key | Needed | What it is |
+|---|---|---|
+| `master_page` | yes | the name of a Master Page in the theme |
+| `title` | no | the section's name, shown in the outline and by `section_title` in headers |
+| `columns` | no | `{"count": 2, "gap_mm": 6, "line": false}`: count 2 to 4, gap 4 to 20 mm |
+| `blocks` | yes | the section's blocks, in order (may be empty) |
+
+### A block
+
+```json
+{ "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "Hello" } ] } }
+```
+
+Besides `content`, a block may have:
+
+| Key | Allowed | What it is |
+|---|---|---|
+| `dir` | `"auto"`, `"ltr"`, `"rtl"` | text direction. Use `"rtl"` for Arabic |
+| `lang` | `"en"`, `"bn"`, `"ar"` | the block's language, for spelling and PDF readers |
+| `span` | `true`, `false` | in a section with columns: `true` runs across all columns |
+
+The kinds of `content`:
+
+| `type` | Keys | Notes |
+|---|---|---|
+| `paragraph` | `inlines`; `style`: `"normal"`, `"callout"`, `"quote"`; `align`: `"start"`, `"center"`, `"end"`, `"justify"` | `"start"` is left (right for Arabic). An empty `inlines` list is an empty line to type in. |
+| `heading` | `level`: 1, 2 or 3; `inlines` | The first heading must be level 1, and a level may not be skipped (2 after 1, 3 after 2). |
+| `list` | `ordered`: `true` (1, 2, 3) or `false` (bullets); `items` | Each item is `{"inlines": [...], "children": [...]}`; `children` are sub-items. |
+| `equation` | `latex` | A display equation in LaTeX, such as `"\\frac{a}{b} \\times 100"` (backslashes doubled in JSON). |
+| `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop` | `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. |
+| `page_break` | none | Starts a new page. |
+| `column_break` | none | Starts the next column (a new page with one column). |
+
+### Text inside a block (inlines)
+
+| `type` | Keys | Notes |
+|---|---|---|
+| `text` | `text`; `marks` (optional) | The text itself. |
+| `line_break` | none | A new line in the same paragraph. |
+| `math` | `latex` | Math inside a line. |
+| `footnote` | `inlines` | A footnote; it can't hold another footnote. |
+| `cross_ref` | `target`: a block `id` | "see Table 3"; the block must have that id. |
+
+`marks` (all optional) format a text item:
+
+| Key | Allowed |
+|---|---|
+| `bold`, `italic`, `underline`, `strike` | `true` or `false` |
+| `color` | `#RRGGBB` text colour |
+| `highlight` | `#RRGGBB` background |
+| `font` | a font name (see `typography.font`) |
+| `size_half_pt` | size in half-points: 22 is 11 pt; 2 to 1638 |
+| `link` | `"https://..."`, `"mailto:..."` or `"#block-id"` |
+
+## What a template can't hold yet
+
+- **Tables, charts and live values** (`table`, `chart` and `data_pill`):
+  they need data, which comes later in Tables & Calc, Charts and the Data
+  Panel. Put a heading or a short note where they go, or use a field.
+- **Pictures in headers or footers**: put a logo at the top of the first
+  page instead.
+- **Pictures aligned left or right**: pictures are centred.
+
+## Checking a template and making a document
+
+In the DocuGrid folder, open a Command Prompt and run:
+
+- `dgd template check letter.json`: checks everything and lists every
+  problem with where it is, such as
+  `error: document.sections[0].blocks[2] (paragraf): uses a value DocuGrid doesn't know: "paragraf"`.
+  Errors must be fixed; warnings are worth a look. Add `--json` for the
+  same as JSON.
+- `dgd template new letter.json --out my-letter.dgd --set "recipient_name=Ms Rahman" --set "subject=Renewal"`:
+  makes a document. It won't write over a file unless you add `--replace`.
+- `dgd template schema`: the format as a JSON Schema, for tools and models
+  that use one.
+
+In the app, **From template** at the top does the same as `new`: it checks
+the template, asks for the fields and opens the new document.
+
+## Rules for the AI model
+
+Paste these with your request.
+
+> You are writing a DocuGrid template: one JSON object, following the
+> guide above exactly.
+>
+> 1. Answer with the JSON only, in one code block: no comments, no trailing
+>    commas, double quotes everywhere.
+> 2. Start with `"format": "docugrid-template"` and `"version": 1`.
+> 3. Use only the keys and values listed in the guide. Don't invent keys,
+>    block types, Master Page options or colours that aren't `#RRGGBB`.
+> 4. Every section's `master_page` must be a key of `theme.master_pages`
+>    (or one of `cover`, `front-matter`, `report-body`, `wide-landscape`
+>    when the theme leaves out `master_pages`).
+> 5. Headings: the first is level 1; never skip a level.
+> 6. Every image block has an `asset` that is a key of `images`, and an
+>    `alt` that says what the picture shows. Ask me for the file names of
+>    pictures if I haven't given them.
+> 7. Every `{{name}}` you use is listed in `fields`, and every field is
+>    used. Field names are lower-case with `_`.
+> 8. No tables, charts or `data_pill`s. Where a table or chart belongs,
+>    write a heading and a short note saying what goes there.
+> 9. Leave out `id`s unless a `cross_ref` or `#link` needs one.
+> 10. Keep placeholder text short and helpful, such as "Write the details
+>     here."
+> 11. If I send you the output of `dgd template check`, fix every error it
+>     lists and send the whole corrected template again.
+
+## The examples
+
+Each folder next to this guide holds a template and its pictures. They all
+pass the check, so they are a good starting point to copy.
+
+| Folder | What it shows |
+|---|---|
+| `letterhead` | One Master Page with a footer line, a logo and a contact line, and an empty paragraph to type in. No fields. |
+| `formal-letter` | Fields (required and optional), a logo, right-aligned date, line breaks inside a paragraph, a signature block. |
+| `internal-memo` | A header and "Page 1 of 2" footer, headings, a numbered list and a callout. |
+| `quarterly-report` | Three Master Pages: a cover with the document title, a contents page (lower-case Roman page numbers, `table_of_contents`), and the body with numbered headings, a header and a footer. |

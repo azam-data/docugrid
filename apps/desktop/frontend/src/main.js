@@ -165,6 +165,68 @@ async function openDocument() {
   handleDocumentAnswer(await callInOrder('open_document'));
 }
 
+/** Shows why a document can't be made from the template. */
+function templateProblems(r) {
+  $('tpl-title').textContent = `${r.file_name}: fix these first`;
+  $('tpl-description').textContent =
+    'DocuGrid could not make a document from this template. Fix each problem in the template file (or paste this list to the AI model that wrote it), then try again.';
+  fill($('tpl-fields'));
+  fill($('tpl-problems'), r.problems.map((p) => h('li', null, p)));
+  show($('tpl-problems'), true);
+  show($('tpl-make'), false);
+  $('tpl-error').textContent = '';
+  openModal('modal-template');
+}
+
+/** Asks for the template's fields, then makes the document. */
+function templateFields(r) {
+  $('tpl-title').textContent = r.name;
+  $('tpl-description').textContent = r.description || 'Fill in the fields. Any you leave empty show their name in square brackets, to fill in later.';
+  show($('tpl-problems'), false);
+  fill(
+    $('tpl-fields'),
+    r.fields.length
+      ? r.fields.map((f) => [
+          h('label', { for: `tpl-f-${f.name}`, class: f.required ? 'tpl-required' : '' }, f.label),
+          h('input', { id: `tpl-f-${f.name}`, type: 'text', 'data-field': f.name, placeholder: f.example || '', maxlength: '500', spellcheck: 'false' }),
+        ])
+      : h('div', { class: 'muted' }, 'This template has no fields to fill in.'),
+  );
+  show($('tpl-make'), true);
+  $('tpl-error').textContent = r.warnings.length ? `Worth a look: ${r.warnings.join('; ')}` : '';
+  openModal('modal-template');
+}
+
+async function fromTemplate() {
+  await settled();
+  if (store.state && store.state.dirty && !(await confirmDiscard('Start a new report from a template? Unsaved changes in this one will be lost.'))) return;
+  const r = await callInOrder('template_open');
+  if (r.kind === 'template_fields') templateFields(r);
+  else if (r.kind === 'template_problems') templateProblems(r);
+  else if (r.kind === 'error') toast(r.message, 'error');
+}
+
+async function makeFromTemplate() {
+  const values = {};
+  for (const input of $('tpl-fields').querySelectorAll('input[data-field]')) {
+    const v = input.value.trim();
+    if (v) values[input.dataset.field] = v;
+  }
+  $('tpl-make').disabled = true;
+  const r = await callInOrder('template_create', { values });
+  $('tpl-make').disabled = false;
+  if (r.kind === 'template_problems') {
+    $('tpl-error').textContent = r.problems.join(' ');
+    return;
+  }
+  if (r.kind === 'error') {
+    $('tpl-error').textContent = r.message;
+    return;
+  }
+  closeModal('modal-template');
+  handleDocumentAnswer(r);
+}
+
 async function unlock() {
   const btn = $('unlock-ok');
   btn.disabled = true;
@@ -446,6 +508,9 @@ async function start() {
   for (const v of VIEWS) bind(`rail-${v}`, () => showWorkspace(v));
   bind('btn-new', newDocument);
   bind('btn-open', openDocument);
+  bind('btn-from-template', fromTemplate);
+  bind('tpl-make', makeFromTemplate);
+  bind('tpl-cancel', () => closeModal('modal-template'));
   bind('btn-save', () => save(false));
   bind('btn-save-as', () => save(true));
   bind('btn-undo', () => (calcHistory() ? calcUndo() : undo()));

@@ -394,6 +394,8 @@ pub struct Session<H: Host> {
     runner: Arc<dyn Runner>,
     /// The render worker pool, when there is one (for the shield popover).
     render_pool: Option<Arc<RenderPool>>,
+    /// A template checked by `template_open`, waiting for its fields.
+    pending_template: Option<crate::template::Built>,
 }
 
 impl<H: Host> std::fmt::Debug for Session<H> {
@@ -434,6 +436,7 @@ impl<H: Host> Session<H> {
             sources_version: 0,
             installed: None,
             studio: signback_ops::SharedStudio::default(),
+            pending_template: None,
         })
     }
 
@@ -558,6 +561,8 @@ impl<H: Host> Session<H> {
                 reply(self.document_response())
             }
             Request::OpenDocument => reply(self.open_document()?),
+            Request::TemplateOpen => reply(self.template_open()),
+            Request::TemplateCreate { values } => reply(self.template_create(&values)?),
             Request::Unlock {
                 passphrase,
                 keyfile,
@@ -1758,6 +1763,77 @@ impl<H: Host> Session<H> {
                 Err(e) => Response::error(e.to_string()),
             }
         })))
+    }
+
+    fn template_open(&mut self) -> Response {
+        self.pending_template = None;
+        let Some(path) = self.host.pick_open(FileKind::Template) else {
+            return Response::Cancelled;
+        };
+        let file_name = path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let bytes = match read_limited(&path, crate::template::MAX_TEMPLATE_BYTES) {
+            Ok(b) => b,
+            Err(e) => return Response::error(format!("{file_name}: {e}")),
+        };
+        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let mut read_image = |name: &str| -> std::result::Result<Vec<u8>, String> {
+            let p = dir.join(name);
+            match std::fs::symlink_metadata(&p) {
+                Ok(m) if m.is_file() => {}
+                Ok(_) => return Err("it isn't a plain file".into()),
+                Err(_) => return Err("there is no such file".into()),
+            }
+            read_limited(&p, crate::template::MAX_IMAGE_BYTES).map_err(|e| e.to_string())
+        };
+        let (report, built) = crate::template::check(&bytes, &mut read_image);
+        let Some(built) = built else {
+            return Response::TemplateProblems {
+                file_name,
+                problems: report
+                    .errors
+                    .iter()
+                    .map(|p| format!("{}: {}", p.at, p.message))
+                    .collect(),
+            };
+        };
+        let view = Response::TemplateFields {
+            name: built.name.clone(),
+            description: built.description.clone(),
+            fields: built
+                .fields
+                .iter()
+                .map(|f| crate::ipc::TemplateFieldView {
+                    name: f.name.clone(),
+                    label: f.label.clone(),
+                    example: f.example.clone(),
+                    required: f.required,
+                })
+                .collect(),
+            warnings: report
+                .warnings
+                .iter()
+                .map(|p| format!("{}: {}", p.at, p.message))
+                .collect(),
+        };
+        self.pending_template = Some(built);
+        view
+    }
+
+    fn template_create(&mut self, values: &BTreeMap<String, String>) -> Result<Response> {
+        let Some(mut built) = self.pending_template.clone() else {
+            return Ok(Response::error("Pick a template first."));
+        };
+        if let Err(problems) = crate::template::fill(&mut built, values) {
+            return Ok(Response::TemplateProblems {
+                file_name: built.name,
+                problems: problems.into_iter().map(|p| p.message).collect(),
+            });
+        }
+        self.pending_template = None;
+        self.start_from_template(built)?;
+        Ok(self.document_response())
     }
 
     fn insert_image(&mut self) -> Result<Response> {

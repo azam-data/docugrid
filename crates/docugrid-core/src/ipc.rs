@@ -54,6 +54,16 @@ pub enum Request {
     NewDocument,
     /// Pick a `.dgd` file and open it.
     OpenDocument,
+    /// Pick a template and check it (part 6-6): its fields when it is
+    /// fine, or every problem when not. The checked template waits for
+    /// `template_create`.
+    TemplateOpen,
+    /// Make a new, unsaved report from the template `template_open`
+    /// checked, filling in its fields.
+    TemplateCreate {
+        #[serde(default)]
+        values: BTreeMap<String, String>,
+    },
     /// Unlock the protected file chosen by `open_document`.
     Unlock {
         passphrase: String,
@@ -593,6 +603,20 @@ pub enum Response {
     Document {
         document: Document,
         state: DocState,
+    },
+    /// A checked template's fields, to ask for (part 6-6).
+    TemplateFields {
+        name: String,
+        description: String,
+        fields: Vec<TemplateFieldView>,
+        /// Things worth a look that don't stop it.
+        warnings: Vec<String>,
+    },
+    /// Why a document can't be made from the template: every problem, in
+    /// plain words with where it is.
+    TemplateProblems {
+        file_name: String,
+        problems: Vec<String>,
     },
     /// A protected file needs its passphrase (and maybe a keyfile).
     NeedsUnlock {
@@ -1279,4 +1303,13 @@ pub struct SecurityView {
     pub agent_actions: u64,
     /// When the last one ran (UTC), if any.
     pub agent_last: Option<String>,
+}
+
+/// One field of a template, to ask for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TemplateFieldView {
+    pub name: String,
+    pub label: String,
+    pub example: String,
+    pub required: bool,
 }

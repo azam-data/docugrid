@@ -18,6 +18,7 @@ This contents page is made from contents.json by apps/desktop/frontend/scripts/b
 - [Organise with the outline and sections](outline-sections.md)
 - [Add pictures, equations and page breaks](inserting.md)
 - [See the real pages](page-preview.md)
+- [Start from a template](templates.md)
 
 ## Numbers and tables
 

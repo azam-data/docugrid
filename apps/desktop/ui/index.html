@@ -22,6 +22,7 @@
       </div>
       <div class="topbar-group">
         <button id="btn-new" class="btn-subtle" type="button" title="New report (Ctrl+N)">New</button>
+        <button id="btn-from-template" class="btn-subtle" type="button" title="New report from a template (letter, memo, report…)">From template</button>
         <button id="btn-open" class="btn-subtle" type="button" title="Open a .dgd report (Ctrl+O)">Open</button>
         <button id="btn-save" class="btn-subtle" type="button" title="Save (Ctrl+S)">Save</button>
         <button id="btn-save-as" class="btn-subtle" type="button" title="Save under a new name (Ctrl+Shift+S)">Save As</button>
@@ -635,6 +636,22 @@
       <div class="modal-footer">
         <button id="prompt-cancel" class="btn-subtle" type="button">Cancel</button>
         <button id="prompt-ok" class="btn-primary" type="button">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-template" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tpl-title">
+    <div class="modal-card">
+      <div class="modal-header"><strong id="tpl-title">New from template</strong></div>
+      <div class="modal-body">
+        <p id="tpl-description" class="muted"></p>
+        <div id="tpl-fields" class="tpl-fields"></div>
+        <ul id="tpl-problems" class="tpl-problems hidden"></ul>
+        <div id="tpl-error" class="error-text" role="status"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="tpl-cancel" class="btn-subtle" type="button">Cancel</button>
+        <button id="tpl-make" class="btn-primary" type="button">Make document</button>
       </div>
     </div>
   </div>
