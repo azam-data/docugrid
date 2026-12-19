@@ -32,6 +32,7 @@ pub enum ThemeError {
 
 /// The theme of a document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
     /// Body text and heading styles.
@@ -43,6 +44,7 @@ pub struct Theme {
 
 /// Text styles.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, default)]
 pub struct Typography {
     /// Body size in points (6–24).
@@ -104,6 +106,7 @@ impl Default for Typography {
 
 /// Paper sizes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Paper {
     #[default]
@@ -139,6 +142,7 @@ impl Paper {
 
 /// Page orientation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Orientation {
     #[default]
@@ -148,6 +152,7 @@ pub enum Orientation {
 
 /// Page number style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Numbering {
     /// No page numbers.
@@ -182,6 +187,7 @@ impl Numbering {
 
 /// Margins in millimetres (5–80).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Margins {
     pub top: f64,
@@ -203,6 +209,7 @@ impl Default for Margins {
 
 /// One piece of a running header or footer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RunningPart {
     /// Fixed text.
@@ -219,6 +226,7 @@ pub enum RunningPart {
 
 /// A header or footer: three slots, start / centre / end.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, default)]
 pub struct Running {
     pub start: Vec<RunningPart>,
@@ -234,6 +242,7 @@ impl Running {
 
 /// Lists generated at the start of a section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Generated {
     TableOfContents,
@@ -243,6 +252,7 @@ pub enum Generated {
 
 /// A diagonal text watermark.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Watermark {
     pub text: String,
@@ -262,6 +272,7 @@ fn default_watermark_opacity() -> u8 {
 
 /// A Master Page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct MasterPage {
     /// Name shown in the UI ("Report Body").

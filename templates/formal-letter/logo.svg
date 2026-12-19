@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 60" width="240" height="60">
+  <rect x="0" y="8" width="44" height="44" rx="8" fill="#0B3D6B"/>
+  <text x="22" y="38" font-family="Noto Sans" font-size="22" font-weight="700" fill="#FFFFFF" text-anchor="middle">YC</text>
+  <text x="56" y="38" font-family="Noto Sans" font-size="20" font-weight="700" fill="#0B3D6B">Your Company</text>
+</svg>

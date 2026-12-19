@@ -137,11 +137,12 @@ test('writing: the ribbon, languages, the outline and the preview', async ({ pag
   await page.keyboard.press('Control+p');
   await expect(page.locator('#typst-pane')).toBeVisible();
   await expect(page.locator('#typst-preview-content img').first()).toBeVisible({ timeout: 60_000 });
-  // The pane narrows the page, so scroll every box around the page back to its
-  // left edge after it opens, and let the earlier notes fade first.
-  await page.locator('#editor').evaluate((el) => {
-    for (let n = el; n; n = n.parentElement) n.scrollLeft = 0;
-  });
+  // The pane narrows the editor: the page keeps its width and the editor
+  // scrolls sideways, so from the left edge the whole left of the page shows.
+  await page.locator('#view-document .editor-scroll').evaluate((el) => (el.scrollLeft = 0));
+  const scroller = await page.locator('#view-document .editor-scroll').boundingBox();
+  const sheet = await page.locator('#editor .doc-section').first().boundingBox();
+  expect(sheet.x).toBeGreaterThanOrEqual(scroller.x);
   await expect(page.locator('#toast-container .toast')).toHaveCount(0, { timeout: 10_000 });
   await shot(page, 'preview');
 });

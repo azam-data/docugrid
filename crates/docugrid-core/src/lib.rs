@@ -21,6 +21,7 @@ mod data;
 mod host;
 pub mod ipc;
 mod session;
+pub mod template;
 mod util;
 
 pub use agent_log::{AgentEntry, AgentLog, AgentOutcome};

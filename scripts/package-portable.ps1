@@ -46,6 +46,9 @@ $guide = Join-Path $Release 'DocuGrid User Guide.pdf'
 if (-not (Test-Path $guide)) { throw "missing $guide (run the guide_pdf example)" }
 Copy-Item $guide $folder
 
+# Template examples (part 6-6): one folder per template, with its pictures.
+Copy-Item (Join-Path $Root 'templates') (Join-Path $folder 'templates') -Recurse
+
 Copy-Item (Join-Path $Root 'LICENSE') (Join-Path $folder 'LICENSE.txt')
 Copy-Item (Join-Path $Root 'packaging\README-portable.txt') (Join-Path $folder 'README.txt')
 & node (Join-Path $Root 'scripts\third-party-notices.mjs') (Join-Path $folder 'THIRD-PARTY-NOTICES.txt')
