@@ -1130,6 +1130,7 @@ impl<H: Host> Session<H> {
         for id in doc.broken_references() {
             out.push(format!("cross-reference to {}", id.as_str()));
         }
+        out.extend(doc.heading_order_problems());
         for s in &doc.sections {
             if !self.doc.theme.master_pages.contains_key(&s.master_page) {
                 out.push(format!("Master Page {}", s.master_page));
@@ -1645,6 +1646,12 @@ impl<H: Host> Session<H> {
         signback_marks: bool,
     ) -> Result<Step> {
         let input = self.snapshot(false);
+        // Headings out of order would stop the PDF/UA check with Typst's
+        // own words; say it in plain words first.
+        let headings = input.document.heading_order_problems();
+        if !headings.is_empty() {
+            return Ok(Step::Reply(Response::ExportBlocked { problems: headings }));
+        }
         // Check before asking where to save.
         if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
             return Ok(Step::Reply(match e {

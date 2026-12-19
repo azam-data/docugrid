@@ -50,6 +50,13 @@ test('blocks: headings, lists, tips, pictures and wrapped list items', () => {
   assert.deepEqual(page.blocks[5], { t: 'img', alt: 'What it shows', src: 'img/shot.jpg' });
 });
 
+test('text to copy is kept exactly, and must be closed', () => {
+  const page = parsePage('# T\nBefore\n```\n{ "a": "C:\\\\x" }\n  two  spaces\n```\nAfter');
+  assert.deepEqual(page.blocks.map((b) => b.t), ['p', 'pre', 'p']);
+  assert.equal(page.blocks[1].v, '{ "a": "C:\\\\x" }\n  two  spaces');
+  assert.throws(() => parsePage('# T\n```\nopen'), /not closed/);
+});
+
 test('mistakes are refused, not dropped', () => {
   assert.throws(() => parsePage('No title'), /first line/);
   assert.throws(() => parsePage('# T\n#### Too deep'), /headings/);

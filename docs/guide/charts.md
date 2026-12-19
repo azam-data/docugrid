@@ -7,11 +7,13 @@ A chart draws the numbers of a table. It follows the table: when the numbers cha
 1. In **Tables & Calc**, select the columns you want to chart inside a table. Include the column with the labels, such as *Branch*.
 2. Click **Create Chart from Selection** at the top right.
 3. The chart maker opens on the right. Check it in four steps:
-   1. **Data:** the **Source** table, the **Labels (x axis)** column, and the **Values** columns to draw. If the table has a Total row, leave **Leave out Total rows** ticked.
+   1. **Data:** the **Source** table, the **Labels (x axis)** column, and the **Values** columns to draw. Every column you selected is ticked, so untick any column that holds words, such as *Month*. If the table has a Total row, leave **Leave out Total rows** ticked.
    2. **Type:** pick a kind of chart.
    3. **Details:** a **Chart name** to find it later, a **Chart title** shown above it, and an optional **Caption** under it. Tick **Show data labels** to print each number on the chart.
    4. **Preview:** shows the chart as it will look.
 4. Click **Insert chart**. The chart goes into the report where the cursor was.
+
+![The chart maker: data, type, details and a live preview](img/chart-maker.jpg)
 
 You can also start from the Document panel: **Chart** on the **Insert** tab, or from the **Data Panel**: **Chart this data**.
 

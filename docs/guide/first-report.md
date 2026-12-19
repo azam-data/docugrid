@@ -19,7 +19,7 @@ This page takes you from an empty page to a finished PDF in about ten minutes. F
 2. Type the heading, for example *Deposits*, then press `Enter`.
 3. Write a paragraph under it.
 
-> The first heading in a report must be **Heading 1**. Smaller headings (Heading 2, typed as `##`, and Heading 3, typed as `###`) go under it. If the first heading is smaller, the PDF cannot be made, because screen readers need the headings in order. You can also pick a heading from the style box on the **Home** tab of the ribbon.
+> The first heading in a report must be **Heading 1**. Smaller headings (Heading 2, typed as `##`, and Heading 3, typed as `###`) go under it. If the first heading is smaller, DocuGrid asks you to change it before it makes the PDF, because screen readers need the headings in order. You can also pick a heading from the style box on the **Home** tab of the ribbon.
 
 ## 4. Add a list
 

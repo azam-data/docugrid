@@ -93,7 +93,7 @@ jobs:
       - name: Build gate tools
         run: >-
           cargo build --release --locked
-          --example render_fixture --example phase3_gate -p docugrid-typeset
+          --example render_fixture --example phase3_gate --example guide_pdf -p docugrid-typeset
           --example dgd -p dgd-vault
           --example datacheck -p dgd-dataworker --features dgd-dataworker/fixtures
           --example signback_sample -p signback-core
@@ -193,6 +193,9 @@ jobs:
         working-directory: apps/desktop/frontend
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      - name: The user guide as a PDF, made by DocuGrid from docs/guide (shipped in the portable zip)
+        run: target/release/examples/guide_pdf.exe "target/release/DocuGrid User Guide.pdf"
+
       - name: Phase 6 part 2b gate (portable zip with licences and dictionaries, at most 85 MB)
         shell: pwsh
         run: ./scripts/package-portable.ps1
@@ -222,7 +225,7 @@ jobs:
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase6-5b-windows-unsigned
+          name: docugrid-phase6-5c-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
@@ -246,7 +249,7 @@ jobs:
       - name: Upload the portable zip
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase6-5b-portable-unsigned
+          name: docugrid-phase6-5c-portable-unsigned
           path: |
             dist/*.zip
             dist/*.zip.sha256
@@ -281,8 +284,11 @@ jobs:
       - name: Phase 3 gate (200-page report under 5 MB)
         run: cargo run --release --locked -p docugrid-typeset --example phase3_gate -- docugrid-phase3-report.pdf
 
-      - name: veraPDF validation of the gate report (PDF/A-2a and PDF/UA-1, with its PDF layers)
-        run: ./scripts/verapdf-check.sh docugrid-phase3-report.pdf
+      - name: The user guide as a PDF (part 6-5c)
+        run: cargo run --release --locked -p docugrid-typeset --example guide_pdf -- docugrid-user-guide.pdf
+
+      - name: veraPDF validation of the gate report and the user guide (PDF/A-2a and PDF/UA-1, with their PDF layers)
+        run: ./scripts/verapdf-check.sh docugrid-phase3-report.pdf docugrid-user-guide.pdf
 
       - name: Sign-back sample, merged and verified
         run: |

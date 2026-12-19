@@ -46,7 +46,16 @@ export const GUIDE = {
   {
    "title": "Sharing",
    "pages": [
-    "export-pdf"
+    "export-pdf",
+    "sign-back",
+    "agents"
+   ]
+  },
+  {
+   "title": "Safety and help",
+   "pages": [
+    "security",
+    "problems"
    ]
   }
  ],
@@ -878,7 +887,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": ") go under it. If the first heading is smaller, the PDF cannot be made, because screen readers need the headings in order. You can also pick a heading from the style box on the "
+       "v": ") go under it. If the first heading is smaller, DocuGrid asks you to change it before it makes the PDF, because screen readers need the headings in order. You can also pick a heading from the style box on the "
       },
       {
        "t": "bold",
@@ -5020,7 +5029,15 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " columns to draw. If the table has a Total row, leave "
+        "v": " columns to draw. Every column you selected is ticked, so untick any column that holds words, such as "
+       },
+       {
+        "t": "italic",
+        "v": "Month"
+       },
+       {
+        "t": "text",
+        "v": ". If the table has a Total row, leave "
        },
        {
         "t": "bold",
@@ -5114,6 +5131,11 @@ export const GUIDE = {
        }
       ]
      ]
+    },
+    {
+     "t": "img",
+     "alt": "The chart maker: data, type, details and a live preview",
+     "src": "img/chart-maker.jpg"
     },
     {
      "t": "p",
@@ -6800,7 +6822,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "If the export stops with a PDF/UA error"
+       "v": "Headings in the right order"
       }
      ]
     },
@@ -6809,31 +6831,15 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "PDF/UA is the standard that lets screen readers read the PDF, and DocuGrid will not break it. The most common message is "
+       "v": "PDF/UA is the standard that lets screen readers read the PDF, and DocuGrid will not break it. Its most common rule is about headings: the first heading must be Heading 1, and a heading may not skip a level (a Heading 3 straight after a Heading 1). If a heading breaks the rule, "
       },
       {
        "t": "bold",
-       "v": "the first heading must be of level 1"
+       "v": "Before export"
       },
       {
        "t": "text",
-       "v": ": the report's first heading is a Heading 2 or Heading 3. Click in that heading, pick "
-      },
-      {
-       "t": "bold",
-       "v": "Heading 1"
-      },
-      {
-       "t": "text",
-       "v": " in the style box on the "
-      },
-      {
-       "t": "bold",
-       "v": "Home"
-      },
-      {
-       "t": "text",
-       "v": " tab, and export again."
+       "v": " names it and says which heading level to use instead."
       }
      ]
     },
@@ -6842,15 +6848,64 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "The other common one is "
+       "v": "Other messages are explained in "
       },
       {
-       "t": "bold",
-       "v": "skipped from heading level 1 to 3"
+       "t": "link",
+       "v": "Common problems and what the messages mean",
+       "to": "problems"
       },
       {
        "t": "text",
-       "v": ": a Heading 3 comes straight after a Heading 1. Make it a Heading 2, or add a Heading 2 above it."
+       "v": "."
+      }
+     ]
+    }
+   ]
+  },
+  "sign-back": {
+   "title": "Check signed paper copies",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Some reports are printed, signed by hand and scanned back. The "
+      },
+      {
+       "t": "bold",
+       "v": "Smart Sign-Back Studio"
+      },
+      {
+       "t": "text",
+       "v": " puts the signatures from the scan onto the original PDF, and warns you if anything else on the paper changed, such as a number written over by hand."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "It works only with PDFs exported with "
+      },
+      {
+       "t": "bold",
+       "v": "Add sign-back corner marks"
+      },
+      {
+       "t": "text",
+       "v": " ticked (see "
+      },
+      {
+       "t": "link",
+       "v": "Export a PDF",
+       "to": "export-pdf"
+      },
+      {
+       "t": "text",
+       "v": "). The four tiny corner squares let DocuGrid line the scan up with the PDF."
       }
      ]
     },
@@ -6859,7 +6914,249 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "A Word copy"
+       "v": "1. Load and line up"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Open "
+       },
+       {
+        "t": "bold",
+        "v": "Publish"
+       },
+       {
+        "t": "text",
+        "v": " and click the "
+       },
+       {
+        "t": "bold",
+        "v": "Smart Sign-Back Studio"
+       },
+       {
+        "t": "text",
+        "v": " tab."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Open exported PDF…"
+       },
+       {
+        "t": "text",
+        "v": " and pick the PDF exactly as DocuGrid exported it."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Add scan or photo…"
+       },
+       {
+        "t": "text",
+        "v": " and pick the scan of a signed page. A phone photo works too."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "DocuGrid finds which page it is, straightens it, and lists it with what it found. Leave "
+       },
+       {
+        "t": "bold",
+        "v": "Page of the scan"
+       },
+       {
+        "t": "text",
+        "v": " on "
+       },
+       {
+        "t": "bold",
+        "v": "Find the page for me"
+       },
+       {
+        "t": "text",
+        "v": " unless it picks the wrong page."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Add a scan for each signed page."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "img",
+     "alt": "The Sign-Back Studio with a signed page lined up and its ink shown",
+     "src": "img/sign-back.jpg"
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "2. Look and clean up"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Page with ink"
+       },
+       {
+        "t": "text",
+        "v": " shows the original page with the ink from the scan on top. "
+       },
+       {
+        "t": "bold",
+        "v": "Straightened scan"
+       },
+       {
+        "t": "text",
+        "v": " shows the scan itself."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Each scan is listed with "
+       },
+       {
+        "t": "bold",
+        "v": "no warnings"
+       },
+       {
+        "t": "text",
+        "v": ", or with what DocuGrid noticed, such as a page that was "
+       },
+       {
+        "t": "bold",
+        "v": "upside down"
+       },
+       {
+        "t": "text",
+        "v": " (it turns it round for you) or marks over the printed text."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "A warning over the printed text can mean the paper was changed after printing."
+       },
+       {
+        "t": "text",
+        "v": " Look at it closely before you go on."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "The "
+       },
+       {
+        "t": "bold",
+        "v": "Clean-up brush"
+       },
+       {
+        "t": "text",
+        "v": " removes dust and specks from the ink. Pick a "
+       },
+       {
+        "t": "bold",
+        "v": "Size"
+       },
+       {
+        "t": "text",
+        "v": ", then brush over the specks. "
+       },
+       {
+        "t": "bold",
+        "v": "Undo stroke"
+       },
+       {
+        "t": "text",
+        "v": " takes the last one back. The warnings stay as they were found."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "3. Save and seal"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "If there are warnings, tick "
+       },
+       {
+        "t": "bold",
+        "v": "I have looked at the warnings on these pages"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Save signed PDF…"
+       },
+       {
+        "t": "text",
+        "v": " and pick a name."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The ink goes on its own locked layer in a copy of the PDF; the original pages stay exactly as they were. DocuGrid also writes a record (a SHA-256 fingerprint) into the copy."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Check a signed PDF later"
       }
      ]
     },
@@ -6867,12 +7164,1033 @@ export const GUIDE = {
      "t": "p",
      "c": [
       {
+       "t": "text",
+       "v": "Click "
+      },
+      {
        "t": "bold",
-       "v": "Export Word copy (.docx)…"
+       "v": "Check a signed PDF…"
       },
       {
        "t": "text",
-       "v": " makes a copy someone can edit in Microsoft Word. Keep the PDF as the official record: the Word copy may look a little different."
+       "v": " and pick the file. DocuGrid says whether "
+      },
+      {
+       "t": "bold",
+       "v": "the sign-back record checks out"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "text",
+       "v": "The record shows changes made by mistake, such as a file that was damaged or edited. It is not a digital signature: someone who wants to cheat could rebuild it. For legal signing, use your organisation's digital signature tools."
+      }
+     ]
+    }
+   ]
+  },
+  "agents": {
+   "title": "Let an AI agent use DocuGrid",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "An AI agent, such as Claude Desktop, can make and change DocuGrid reports for you: write text, build tables from data, make charts and export PDFs. It does this through "
+      },
+      {
+       "t": "bold",
+       "v": "dgd.exe"
+      },
+      {
+       "t": "text",
+       "v": ", a small program in the DocuGrid folder, using the same commands as the app's buttons."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "This is optional. You do not need it to use DocuGrid."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "What an agent can and cannot do"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "It works "
+       },
+       {
+        "t": "bold",
+        "v": "only in the folders you give it"
+       },
+       {
+        "t": "text",
+        "v": ". You decide, folder by folder, whether it may only open files there, also save reports there, or also save PDF and Word exports there."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Some things stay "
+       },
+       {
+        "t": "bold",
+        "v": "for people only"
+       },
+       {
+        "t": "text",
+        "v": ": passphrases and keyfiles, allowing linked files and SQL views, clearing the SQL change log, and opening links. An agent that asks is refused."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Everything it does is recorded in the report."
+       },
+       {
+        "t": "text",
+        "v": " Open the report in DocuGrid and click the lock at the bottom of the left strip: the security list says "
+       },
+       {
+        "t": "bold",
+        "v": "An agent used dgd on this file"
+       },
+       {
+        "t": "text",
+        "v": ", with how many commands and when."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Set it up in Claude Desktop"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Make a folder for the agent's work, for example "
+       },
+       {
+        "t": "code",
+        "v": "C:\\Reports\\Agent"
+       },
+       {
+        "t": "text",
+        "v": ", and one for its exports, for example "
+       },
+       {
+        "t": "code",
+        "v": "C:\\Reports\\Out"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "In Claude Desktop, open its settings for MCP servers. Its settings file is "
+       },
+       {
+        "t": "code",
+        "v": "%APPDATA%\\Claude\\claude_desktop_config.json"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Add DocuGrid, with your folder for DocuGrid and your two folders:"
+       }
+      ]
+     ]
+    },
+    {
+     "t": "pre",
+     "v": "{\n  \"mcpServers\": {\n    \"docugrid\": {\n      \"command\": \"C:\\\\DocuGrid\\\\dgd.exe\",\n      \"args\": [\"mcp\", \"--edit\", \"C:\\\\Reports\\\\Agent\",\n               \"--export\", \"C:\\\\Reports\\\\Out\"]\n    }\n  }\n}"
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Restart Claude Desktop and ask it, for example, to \"make a one-page DocuGrid report about this month's deposits and export it as a PDF\"."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Open the report it saved in DocuGrid to check it before you use it."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "code",
+        "v": "--read"
+       },
+       {
+        "t": "text",
+        "v": " lets the agent open files in a folder but not save there."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "--edit"
+       },
+       {
+        "t": "text",
+        "v": " also lets it save reports there."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "--export"
+       },
+       {
+        "t": "text",
+        "v": " also lets it save PDF and Word exports there."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Write each folder path with two backslashes, as above."
+      }
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "text",
+       "v": "Check an agent's work as you would a new colleague's, especially numbers and anything that goes outside your organisation."
+      }
+     ]
+    }
+   ]
+  },
+  "security": {
+   "title": "How DocuGrid keeps your work safe",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "DocuGrid is built for reports with private numbers. Most of its protection works without you doing anything. This page explains what it does and the few choices that are yours."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Your files stay on your computer"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "DocuGrid never connects to the internet. Reports, data and pictures are not sent anywhere. Links in a report open in your browser only after you click "
+      },
+      {
+       "t": "bold",
+       "v": "Open in browser"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "The parts that read files run locked down"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The parts of DocuGrid that read data files and draw pages run as separate small programs in a Windows sandbox, with no network and no access to your other files. If a damaged or harmful file tries to do something bad, it is stopped there. If one of them takes too long or uses too much memory, DocuGrid stops it and tells you."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "The security list"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click the lock at the bottom of the left strip (or the "
+      },
+      {
+       "t": "bold",
+       "v": "Protected"
+      },
+      {
+       "t": "text",
+       "v": " / "
+      },
+      {
+       "t": "bold",
+       "v": "Not protected"
+      },
+      {
+       "t": "text",
+       "v": " badge in the top bar). The list shows each protection with a mark:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "✓"
+       },
+       {
+        "t": "text",
+        "v": " the protection is on."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "!"
+       },
+       {
+        "t": "text",
+        "v": " it is on, but weaker on this PC. For example, older Windows 10 may refuse the strongest sandbox; DocuGrid then uses a weaker one and says which setting was left out."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "✕"
+       },
+       {
+        "t": "text",
+        "v": " it is off. Tell your IT team."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "–"
+       },
+       {
+        "t": "text",
+        "v": " it does not apply, such as "
+       },
+       {
+        "t": "bold",
+        "v": "No agent has changed this file"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Reports from other people"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A report can read files from the computer it was made on, or carry saved SQL views. When you open such a report from someone else, a yellow bar says so, and "
+      },
+      {
+       "t": "bold",
+       "v": "nothing is read or run until you allow it"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Review"
+       },
+       {
+        "t": "text",
+        "v": " on the yellow bar."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "For each file or SQL view, check that you expected it. A saved SQL view shows the query it runs."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Allow"
+       },
+       {
+        "t": "text",
+        "v": " for the ones you trust, or "
+       },
+       {
+        "t": "bold",
+        "v": "Allow all for this session"
+       },
+       {
+        "t": "text",
+        "v": ". Click "
+       },
+       {
+        "t": "bold",
+        "v": "Not now"
+       },
+       {
+        "t": "text",
+        "v": " to keep them blocked."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Refresh All Data"
+      },
+      {
+       "t": "text",
+       "v": " stays off until you have decided."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Locking a report"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To make a report unreadable without a passphrase, see "
+      },
+      {
+       "t": "link",
+       "v": "Lock a report with a passphrase",
+       "to": "protect"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "When AI agents use DocuGrid"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "If you let an AI agent use DocuGrid, it can only work in the folders you give it, and some things stay for people only. See "
+      },
+      {
+       "t": "link",
+       "v": "Let an AI agent use DocuGrid",
+       "to": "agents"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    }
+   ]
+  },
+  "problems": {
+   "title": "Common problems and what the messages mean",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "This page lists the messages you are most likely to see, what they mean, and what to do. Use the "
+      },
+      {
+       "t": "bold",
+       "v": "Search help"
+      },
+      {
+       "t": "text",
+       "v": " box with a word from the message to find it quickly."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "\"to fix before export\""
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The top bar shows this with a count when something in the report does not work out. The PDF cannot be made until each one is fixed. Open "
+      },
+      {
+       "t": "bold",
+       "v": "Publish"
+      },
+      {
+       "t": "text",
+       "v": ": "
+      },
+      {
+       "t": "bold",
+       "v": "Before export"
+      },
+      {
+       "t": "text",
+       "v": " lists them. Click "
+      },
+      {
+       "t": "bold",
+       "v": "Go to the document"
+      },
+      {
+       "t": "text",
+       "v": " to fix them."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Data Pill"
+       },
+       {
+        "t": "text",
+        "v": " and a name, such as "
+       },
+       {
+        "t": "italic",
+        "v": "Data Pill Capital[Total]"
+       },
+       {
+        "t": "text",
+        "v": ": a live value points at a table, cell or name that is no longer there, or no longer holds one value. Click the shaded value in the text and pick it again. See "
+       },
+       {
+        "t": "link",
+        "v": "Put live numbers in your sentences",
+        "to": "live-values"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "table"
+       },
+       {
+        "t": "text",
+        "v": " and a name: the report shows a Calc table that was deleted or renamed outside DocuGrid. Insert the table again, or delete the block."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "chart"
+       },
+       {
+        "t": "text",
+        "v": " and a name: the chart was deleted. Delete the block, or make the chart again."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "picture"
+       },
+       {
+        "t": "text",
+        "v": ": a picture's file is missing from the report. Delete it and insert it again."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Master Page"
+       },
+       {
+        "t": "text",
+        "v": " and a name: a section uses a master page that is not in this report. Pick another master page for the section (see "
+       },
+       {
+        "t": "link",
+        "v": "Organise with the outline and sections",
+        "to": "outline-sections"
+       },
+       {
+        "t": "text",
+        "v": ")."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "cross-reference"
+       },
+       {
+        "t": "text",
+        "v": ": a reference to another part of the report points at a block that was deleted."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "The first heading … is Heading 2. Make it Heading 1"
+       },
+       {
+        "t": "text",
+        "v": ": the report's first heading must be Heading 1. Click in that heading and pick "
+       },
+       {
+        "t": "bold",
+        "v": "Heading 1"
+       },
+       {
+        "t": "text",
+        "v": " in the style box."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "… is Heading 3 straight after a Heading 1. Make it Heading 2"
+       },
+       {
+        "t": "text",
+        "v": ": a heading skips a level. Change it as the message says, or add the missing heading above it."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "When the export stops"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "typesetting took longer than … seconds and was stopped"
+       },
+       {
+        "t": "text",
+        "v": ": the report took too long to lay out, so DocuGrid stopped it to keep the computer usable. This happens with very long reports or very large tables. Split the report into sections, or move very long tables to an annex."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "equation …"
+       },
+       {
+        "t": "text",
+        "v": ": an equation could not be drawn. Click it and fix what the equation box says."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "image …"
+       },
+       {
+        "t": "text",
+        "v": ": a picture could not be used. Insert it again, saved as PNG or JPEG."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Pictures"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "unsupported image type (only PNG, JPEG and SVG are accepted)"
+       },
+       {
+        "t": "text",
+        "v": ": save the picture in one of these types and insert it again."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "image is too large"
+       },
+       {
+        "t": "text",
+        "v": ": the file or the picture's size is over DocuGrid's limit. Make it smaller in a photo editor first."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Files"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "This report is protected"
+       },
+       {
+        "t": "text",
+        "v": ": type its passphrase. If you have lost it, the report cannot be opened; nobody can get it back."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "That did not unlock the file."
+       },
+       {
+        "t": "text",
+        "v": ": the passphrase is wrong, or the keyfile is missing. Check "
+       },
+       {
+        "t": "bold",
+        "v": "This file also needs its keyfile"
+       },
+       {
+        "t": "text",
+        "v": " if it needs one."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Strong enough"
+       },
+       {
+        "t": "text",
+        "v": " never appears when protecting: the passphrase is too easy to guess. Click "
+       },
+       {
+        "t": "bold",
+        "v": "Generate"
+       },
+       {
+        "t": "text",
+        "v": ", or use more words."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Start a new report? Unsaved changes in this one will be lost."
+       },
+       {
+        "t": "text",
+        "v": ": click "
+       },
+       {
+        "t": "bold",
+        "v": "Cancel"
+       },
+       {
+        "t": "text",
+        "v": " and save first, unless you want to throw the changes away."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Data"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Too many rows for a Calc table"
+       },
+       {
+        "t": "text",
+        "v": ": a Calc table can hold up to 50,000 rows. Shape the data first, for example with "
+       },
+       {
+        "t": "bold",
+        "v": "Group and summarise"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "Filter rows"
+       },
+       {
+        "t": "text",
+        "v": " (see "
+       },
+       {
+        "t": "link",
+        "v": "Clean and shape data with steps",
+        "to": "data-steps"
+       },
+       {
+        "t": "text",
+        "v": ")."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "The yellow bar: This report reads … files from your computer"
+       },
+       {
+        "t": "text",
+        "v": ": the report was made on another computer. Click "
+       },
+       {
+        "t": "bold",
+        "v": "Review"
+       },
+       {
+        "t": "text",
+        "v": " and allow only what you expect (see "
+       },
+       {
+        "t": "link",
+        "v": "How DocuGrid keeps your work safe",
+        "to": "security"
+       },
+       {
+        "t": "text",
+        "v": ")."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Only https:// and mailto: links are allowed."
+       },
+       {
+        "t": "text",
+        "v": ": links must be web addresses starting with https:// or email addresses. Other links could open programs on your PC."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "The security list shows ! or ✕"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "See "
+      },
+      {
+       "t": "link",
+       "v": "How DocuGrid keeps your work safe",
+       "to": "security"
+      },
+      {
+       "t": "text",
+       "v": ". A "
+      },
+      {
+       "t": "bold",
+       "v": "!"
+      },
+      {
+       "t": "text",
+       "v": " on an older Windows 10 is expected; a "
+      },
+      {
+       "t": "bold",
+       "v": "✕"
+      },
+      {
+       "t": "text",
+       "v": " is worth telling your IT team about."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Still stuck?"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Save your report, close DocuGrid and open it again. If the problem stays, note the exact message and what you did just before it, and ask whoever looks after DocuGrid in your organisation."
       }
      ]
     }

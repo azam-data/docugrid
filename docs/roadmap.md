@@ -129,12 +129,15 @@ Last updated: 2026-12-18.
        exporting a PDF. Pictures are taken from the real app by the
        guide's own steps in the end-to-end tests. See
        [phase-6-5a.md](phase-6-5a.md).
-     - **6-5b (in review):** 7 more pages: cells and formulas, tables in
+     - **6-5b (merged):** 7 more pages: cells and formulas, tables in
        the report, live values, charts, bringing in data, Applied Steps
        and pivot tables; F1 now opens a page in every panel. See
        [phase-6-5b.md](phase-6-5b.md).
-     - **6-5c:** sign-back, security and trust, agents, common problems and
-       every warning, and the guide as a PDF.
+     - **6-5c (in review):** 4 more pages (sign-back, security and trust,
+       agents, common problems and messages), 22 in all; the guide as a
+       PDF made by DocuGrid itself, checked by veraPDF and shipped in the
+       portable zip; and **Before export** now names headings out of order
+       in plain words. See [phase-6-5c.md](phase-6-5c.md).
    - **6-6: template-writing guide** (must-have before release, see below).
 
 The guides come last so that their screenshots and steps match the finished

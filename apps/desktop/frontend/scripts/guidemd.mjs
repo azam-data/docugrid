@@ -2,7 +2,8 @@
 // Help panel draws with DOM calls (the UI never parses HTML).
 //
 // Blocks:  "## Heading", "### Heading", paragraphs, "- " lists, "1. " lists,
-//          "> " tips, and a line that is only "![alt](img/name.jpg)" (a picture).
+//          "> " tips, a line that is only "![alt](img/name.jpg)" (a picture),
+//          and text to copy between two ``` lines (kept exactly as written).
 // Inline:  **bold**, *italic*, `key or label`, [words](other-page.md).
 // Anything else is kept as text, so a typo shows up instead of vanishing.
 
@@ -49,7 +50,20 @@ export function parsePage(source, file = 'page') {
     tip = null;
   };
 
+  let code = null;
   for (const raw of lines) {
+    if (code) {
+      if (raw.trim() === '```') {
+        blocks.push({ t: 'pre', v: code.join('\n') });
+        code = null;
+      } else code.push(raw.replace(/\s+$/, ''));
+      continue;
+    }
+    if (raw.trim().startsWith('```')) {
+      flush();
+      code = [];
+      continue;
+    }
     const line = raw.trimEnd();
     if (!line.trim()) {
       flush();
@@ -87,6 +101,7 @@ export function parsePage(source, file = 'page') {
       para.push(line.trim());
     }
   }
+  if (code) throw new Error(`${file}: a \`\`\` block is not closed`);
   flush();
   return { title, blocks };
 }

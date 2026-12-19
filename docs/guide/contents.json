@@ -45,7 +45,16 @@
     {
       "title": "Sharing",
       "pages": [
-        "export-pdf"
+        "export-pdf",
+        "sign-back",
+        "agents"
+      ]
+    },
+    {
+      "title": "Safety and help",
+      "pages": [
+        "security",
+        "problems"
       ]
     }
   ],

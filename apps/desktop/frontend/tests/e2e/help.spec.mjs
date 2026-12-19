@@ -23,7 +23,7 @@ test('contents, search, links, Back and the ribbon button', async ({ page, app }
   expect(app.origin).toBeTruthy();
   await page.click('#rail-help');
   await expect(page.locator('#help-body h1')).toHaveText('Help');
-  await expect(page.locator('#help-body h2')).toHaveText(['Start here', 'Writing', 'Numbers and tables', 'Charts', 'Data', 'Sharing']);
+  await expect(page.locator('#help-body h2')).toHaveText(['Start here', 'Writing', 'Numbers and tables', 'Charts', 'Data', 'Sharing', 'Safety and help']);
 
   await page.fill('#help-search', 'passphrase keyfile');
   await expect(page.locator('#help-body .help-contents a').first()).toHaveText('Lock a report with a passphrase');
@@ -70,7 +70,10 @@ test('every page opens and every picture loads from the app', async ({ page, app
   }
   expect(pictures).toBeGreaterThanOrEqual(10);
 
-  // A picture opens bigger and closes again.
+  // A picture opens bigger and closes again. The last page has none, so go to
+  // a page that has one.
+  await page.click('#help-home');
+  await page.click('#help-body .help-contents a:text-is("Find your way around the screen")');
   await page.click('#help-body .help-picture >> nth=0');
   await expect(page.locator('#help-zoom img')).toBeVisible();
   await page.keyboard.press('Escape');
