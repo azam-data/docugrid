@@ -1,0 +1,36 @@
+{
+  "format": "docugrid-template",
+  "version": 1,
+  "name": "Letterhead",
+  "description": "A blank page on the company letterhead: the logo and contact line at the top, the address line in the footer, and room to write.",
+  "images": { "logo": "logo.svg" },
+  "theme": {
+    "typography": { "body_size_pt": 11, "number_headings": false },
+    "master_pages": {
+      "letterhead": {
+        "label": "Letterhead",
+        "paper": "a4",
+        "margins": { "top": 18, "bottom": 22, "left": 25, "right": 25 },
+        "footer": {
+          "center": [ { "type": "text", "text": "Your Company Ltd · 1 Example Avenue, Dhaka 1212 · Registered in Bangladesh" } ]
+        },
+        "numbering": "none"
+      }
+    }
+  },
+  "document": {
+    "title": "Letter",
+    "sections": [
+      {
+        "master_page": "letterhead",
+        "blocks": [
+          { "content": { "type": "image", "asset": "logo", "alt": "Your Company logo" } },
+          { "content": { "type": "paragraph", "align": "center", "inlines": [
+            { "type": "text", "text": "+880 2 0000 0000 · info@example.com · www.example.com", "marks": { "color": "#4B5563" } }
+          ] } },
+          { "content": { "type": "paragraph", "inlines": [] } }
+        ]
+      }
+    ]
+  }
+}

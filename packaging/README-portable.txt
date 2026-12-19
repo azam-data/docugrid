@@ -33,10 +33,12 @@ file's agent log, shown under the shield in the app. "dgd mcp" offers the
 same commands as tools to AI apps that use the Model Context Protocol
 (MCP), with the same limits; it opens no network port. Run "dgd --help".
 
-Templates: the "templates" folder holds example templates (a letter on a
-letterhead to start). "dgd template check FILE" checks a template and
-explains each problem; "dgd template new FILE --out REPORT.dgd" makes a
-new report from it. Run "dgd template --help".
+Templates: the "templates" folder holds four examples (letterhead, letter,
+memo, quarterly report) and TEMPLATE-GUIDE.md, which explains how to write
+one, by hand or with an AI model. In the app, "From template" makes a new
+report from one. "dgd template check FILE" checks a template and explains
+each problem; "dgd template new FILE --out REPORT.dgd" makes a report from
+it. Run "dgd template --help".
 
 Licences: DocuGrid is under the MIT licence (LICENSE.txt). The software it
 is built with is listed in THIRD-PARTY-NOTICES.txt. The spellcheck

@@ -21251,7 +21251,8 @@
           "fonts-languages",
           "outline-sections",
           "inserting",
-          "page-preview"
+          "page-preview",
+          "templates"
         ]
       },
       {
@@ -24867,6 +24868,287 @@
               {
                 "t": "text",
                 "v": "."
+              }
+            ]
+          }
+        ]
+      },
+      "templates": {
+        "title": "Start from a template",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A template is a ready-made start for a letter, a memo or a report: the page design, the logo, the headings and the places to fill in. DocuGrid comes with four, in the "
+              },
+              {
+                "t": "bold",
+                "v": "templates"
+              },
+              {
+                "t": "text",
+                "v": " folder next to the program:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Letterhead:"
+                },
+                {
+                  "t": "text",
+                  "v": " a blank page with your logo and address line."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Formal letter:"
+                },
+                {
+                  "t": "text",
+                  "v": " date, recipient, subject and a signature block."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Internal memo:"
+                },
+                {
+                  "t": "text",
+                  "v": " to, from, date and subject, then the message and the actions."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Quarterly report:"
+                },
+                {
+                  "t": "text",
+                  "v": " a cover page, a contents page and numbered sections."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Make a report from a template"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "From template"
+                },
+                {
+                  "t": "text",
+                  "v": " at the top."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Pick the template's "
+                },
+                {
+                  "t": "code",
+                  "v": ".json"
+                },
+                {
+                  "t": "text",
+                  "v": " file, for example "
+                },
+                {
+                  "t": "code",
+                  "v": "templates\\internal-memo\\internal-memo.json"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Fill in the fields. Those marked "
+                },
+                {
+                  "t": "italic",
+                  "v": " are needed. Any you leave empty show their name in square brackets, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "[Copy to]"
+                },
+                {
+                  "t": "text",
+                  "v": "*, so you can fill them in later."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Make document"
+                },
+                {
+                  "t": "text",
+                  "v": ". The new report opens, not yet saved. Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Save As"
+                },
+                {
+                  "t": "text",
+                  "v": " to keep it."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Change the logo and the company name in the examples to your own before you use them: open the template's folder, put your logo file there with the same name, and change the text in the "
+              },
+              {
+                "t": "code",
+                "v": ".json"
+              },
+              {
+                "t": "text",
+                "v": " file with Notepad."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Make your own template"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The file "
+              },
+              {
+                "t": "bold",
+                "v": "TEMPLATE-GUIDE.md"
+              },
+              {
+                "t": "text",
+                "v": ` in the templates folder explains every part of a template. It is written so that you can give it to an AI model such as Claude or ChatGPT with your request, for example "a letter for our branch with our logo, the date, the customer's name and account number", and get a template back.`
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Then check it. In the DocuGrid folder, open a Command Prompt and type:"
+              }
+            ]
+          },
+          {
+            "t": "pre",
+            "v": "dgd template check C:\\Templates\\my-letter.json"
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": 'It says "The template is fine.", or lists each problem and where it is. Paste the list back to the AI model and ask it to fix them all. '
+              },
+              {
+                "t": "bold",
+                "v": "From template"
+              },
+              {
+                "t": "text",
+                "v": " does the same check and shows the same list."
+              }
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "text",
+                "v": "Tip: Keep each template in its own folder, with its pictures next to it."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "What a template can't hold yet"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Tables, charts and live values need data, so add them after the report is made, from "
+              },
+              {
+                "t": "bold",
+                "v": "Tables & Calc"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "bold",
+                "v": "Charts"
+              },
+              {
+                "t": "text",
+                "v": " and the "
+              },
+              {
+                "t": "bold",
+                "v": "Data Panel"
+              },
+              {
+                "t": "text",
+                "v": ". Headers and footers hold text, not pictures, and pictures are centred."
               }
             ]
           }
@@ -30662,6 +30944,59 @@
     if (store.state && store.state.dirty && !await confirmDiscard("Open another report? Unsaved changes in this one will be lost.")) return;
     handleDocumentAnswer(await callInOrder("open_document"));
   }
+  function templateProblems(r) {
+    $("tpl-title").textContent = `${r.file_name}: fix these first`;
+    $("tpl-description").textContent = "DocuGrid could not make a document from this template. Fix each problem in the template file (or paste this list to the AI model that wrote it), then try again.";
+    fill($("tpl-fields"));
+    fill($("tpl-problems"), r.problems.map((p) => h("li", null, p)));
+    show($("tpl-problems"), true);
+    show($("tpl-make"), false);
+    $("tpl-error").textContent = "";
+    openModal("modal-template");
+  }
+  function templateFields(r) {
+    $("tpl-title").textContent = r.name;
+    $("tpl-description").textContent = r.description || "Fill in the fields. Any you leave empty show their name in square brackets, to fill in later.";
+    show($("tpl-problems"), false);
+    fill(
+      $("tpl-fields"),
+      r.fields.length ? r.fields.map((f) => [
+        h("label", { for: `tpl-f-${f.name}`, class: f.required ? "tpl-required" : "" }, f.label),
+        h("input", { id: `tpl-f-${f.name}`, type: "text", "data-field": f.name, placeholder: f.example || "", maxlength: "500", spellcheck: "false" })
+      ]) : h("div", { class: "muted" }, "This template has no fields to fill in.")
+    );
+    show($("tpl-make"), true);
+    $("tpl-error").textContent = r.warnings.length ? `Worth a look: ${r.warnings.join("; ")}` : "";
+    openModal("modal-template");
+  }
+  async function fromTemplate() {
+    await settled();
+    if (store.state && store.state.dirty && !await confirmDiscard("Start a new report from a template? Unsaved changes in this one will be lost.")) return;
+    const r = await callInOrder("template_open");
+    if (r.kind === "template_fields") templateFields(r);
+    else if (r.kind === "template_problems") templateProblems(r);
+    else if (r.kind === "error") toast(r.message, "error");
+  }
+  async function makeFromTemplate() {
+    const values = {};
+    for (const input of $("tpl-fields").querySelectorAll("input[data-field]")) {
+      const v = input.value.trim();
+      if (v) values[input.dataset.field] = v;
+    }
+    $("tpl-make").disabled = true;
+    const r = await callInOrder("template_create", { values });
+    $("tpl-make").disabled = false;
+    if (r.kind === "template_problems") {
+      $("tpl-error").textContent = r.problems.join(" ");
+      return;
+    }
+    if (r.kind === "error") {
+      $("tpl-error").textContent = r.message;
+      return;
+    }
+    closeModal("modal-template");
+    handleDocumentAnswer(r);
+  }
   async function unlock() {
     const btn = $("unlock-ok");
     btn.disabled = true;
@@ -30907,6 +31242,9 @@
     for (const v of VIEWS) bind2(`rail-${v}`, () => showWorkspace(v));
     bind2("btn-new", newDocument);
     bind2("btn-open", openDocument);
+    bind2("btn-from-template", fromTemplate);
+    bind2("tpl-make", makeFromTemplate);
+    bind2("tpl-cancel", () => closeModal("modal-template"));
     bind2("btn-save", () => save2(false));
     bind2("btn-save-as", () => save2(true));
     bind2("btn-undo", () => calcHistory() ? calcUndo() : undo());

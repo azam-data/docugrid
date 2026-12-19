@@ -1,0 +1,88 @@
+{
+  "format": "docugrid-template",
+  "version": 1,
+  "name": "Quarterly report",
+  "description": "A report with a cover page, a contents page and numbered sections: summary, results, risks and next steps.",
+  "fields": [
+    { "name": "report_title", "label": "Report title", "example": "Treasury Quarterly Review", "required": true },
+    { "name": "period", "label": "Period", "example": "October to December 2026", "required": true },
+    { "name": "department", "label": "Department", "example": "Group Treasury" },
+    { "name": "author", "label": "Prepared by", "example": "Abul Hasan" },
+    { "name": "classification", "label": "Classification", "example": "Internal" }
+  ],
+  "images": { "logo": "logo.svg" },
+  "theme": {
+    "typography": { "body_size_pt": 10.5, "number_headings": true, "heading_color": "#0B3D6B", "contents_title": "Contents" },
+    "master_pages": {
+      "cover": {
+        "label": "Cover",
+        "margins": { "top": 40, "bottom": 30, "left": 25, "right": 25 },
+        "footer": { "center": [ { "type": "text", "text": "{{classification}}" } ] },
+        "numbering": "none",
+        "show_document_title": true
+      },
+      "contents": {
+        "label": "Contents",
+        "footer": { "center": [ { "type": "page_number" } ] },
+        "numbering": "lower_roman",
+        "restart_numbering": true,
+        "generated": [ "table_of_contents" ]
+      },
+      "body": {
+        "label": "Report body",
+        "header": {
+          "start": [ { "type": "document_title" } ],
+          "end": [ { "type": "section_title" } ]
+        },
+        "footer": {
+          "start": [ { "type": "text", "text": "{{classification}}" } ],
+          "end": [ { "type": "text", "text": "Page " }, { "type": "page_number" }, { "type": "text", "text": " of " }, { "type": "page_count" } ]
+        },
+        "numbering": "arabic",
+        "restart_numbering": true
+      }
+    }
+  },
+  "document": {
+    "title": "{{report_title}}",
+    "sections": [
+      {
+        "master_page": "cover",
+        "blocks": [
+          { "content": { "type": "image", "asset": "logo", "alt": "Your Company logo" } },
+          { "content": { "type": "paragraph", "align": "center", "inlines": [ { "type": "text", "text": "{{period}}", "marks": { "size_half_pt": 28 } } ] } },
+          { "content": { "type": "paragraph", "align": "center", "inlines": [
+            { "type": "text", "text": "{{department}}" }, { "type": "line_break" },
+            { "type": "text", "text": "Prepared by {{author}}" }
+          ] } }
+        ]
+      },
+      {
+        "master_page": "contents",
+        "title": "Contents",
+        "blocks": [ { "content": { "type": "paragraph", "inlines": [] } } ]
+      },
+      {
+        "master_page": "body",
+        "title": "Report",
+        "blocks": [
+          { "content": { "type": "heading", "level": 1, "inlines": [ { "type": "text", "text": "Summary" } ] } },
+          { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "Three or four sentences: the main result of the quarter, what changed, and what you ask the reader to decide." } ] } },
+          { "content": { "type": "heading", "level": 1, "inlines": [ { "type": "text", "text": "Results" } ] } },
+          { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "The main figures. Add tables from Tables & Calc and charts from Charts here." } ] } },
+          { "content": { "type": "heading", "level": 2, "inlines": [ { "type": "text", "text": "Compared with last quarter" } ] } },
+          { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "What went up, what went down, and why." } ] } },
+          { "content": { "type": "heading", "level": 1, "inlines": [ { "type": "text", "text": "Risks" } ] } },
+          { "content": { "type": "list", "ordered": false, "items": [
+            { "inlines": [ { "type": "text", "text": "First risk and how it is managed." } ] },
+            { "inlines": [ { "type": "text", "text": "Second risk." } ] }
+          ] } },
+          { "content": { "type": "heading", "level": 1, "inlines": [ { "type": "text", "text": "Next steps" } ] } },
+          { "content": { "type": "list", "ordered": true, "items": [
+            { "inlines": [ { "type": "text", "text": "First step, who and by when." } ] }
+          ] } }
+        ]
+      }
+    ]
+  }
+}

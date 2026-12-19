@@ -23,6 +23,8 @@ pub enum FileKind {
     Docx,
     /// A scan or photo of a printed, signed page (sign-back).
     Scan,
+    /// A template (part 6-6): JSON, with its pictures in the same folder.
+    Template,
 }
 
 impl FileKind {
@@ -39,6 +41,7 @@ impl FileKind {
             Self::Pdf => &["pdf"],
             Self::Docx => &["docx"],
             Self::Scan => &["png", "jpg", "jpeg"],
+            Self::Template => &["json"],
         }
     }
 
@@ -55,6 +58,7 @@ impl FileKind {
             Self::Pdf => "PDF document",
             Self::Docx => "Word document",
             Self::Scan => "Scan or photo",
+            Self::Template => "DocuGrid template",
         }
     }
 }
