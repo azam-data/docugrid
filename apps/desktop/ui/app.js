@@ -26262,7 +26262,15 @@
                 },
                 {
                   "t": "text",
-                  "v": " columns to draw. If the table has a Total row, leave "
+                  "v": " columns to draw. Every column you selected is ticked, so untick any column that holds words, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Month"
+                },
+                {
+                  "t": "text",
+                  "v": ". If the table has a Total row, leave "
                 },
                 {
                   "t": "bold",
