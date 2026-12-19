@@ -1,0 +1,28 @@
+# Summarise with a pivot table
+
+A **pivot table** turns a long list into a short summary, such as total deposits by branch and month. You pick which columns go down the side, across the top, and in the middle.
+
+## Make a pivot table
+
+1. In the **Data Panel**, pick the source.
+2. Click **Pivot table**.
+3. The builder lists the source's columns. Each has four small buttons that put it in an area:
+   - **R** (Rows): the labels down the side, such as *Branch*.
+   - **C** (Columns): the labels across the top, such as *Month*.
+   - **V** (Values): the numbers in the middle, such as *Amount*. Pick how to work them out next to the field, such as sum or count.
+   - **F** (Filters): a column to limit the rows, such as only some branches. Untick the values to leave out.
+4. Click **Create pivot table**.
+
+![The pivot table builder with fields placed in Rows, Columns and Values](img/pivot.jpg)
+
+The pivot table appears as a new source, such as *Pivot of Sales*. Send it to Calc to use it in the report: see [Bring in data](data-sources.md).
+
+To change it later, pick it and click **Edit pivot**, then **Save pivot**.
+
+## A pivot chart
+
+In the builder, click **Create pivot chart** instead of **Create pivot table** to make the pivot table and open the chart maker on it straight away. In the **Charts** panel, **+ Pivot chart** starts the same way.
+
+## Two tables that belong together
+
+If one source has the details (such as loans by branch) and another has more about each branch (such as its region), you can link them once on the **Combine** tab with **Relationships**. After that, pivot tables can use columns from both, and the **Columns from a linked table** step brings them in.

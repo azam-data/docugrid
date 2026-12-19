@@ -19,6 +19,22 @@ This contents page is made from contents.json by apps/desktop/frontend/scripts/b
 - [Add pictures, equations and page breaks](inserting.md)
 - [See the real pages](page-preview.md)
 
+## Numbers and tables
+
+- [Work with cells in Tables & Calc](calc-basics.md)
+- [Make tables and put them in the report](calc-tables.md)
+- [Put live numbers in your sentences](live-values.md)
+
+## Charts
+
+- [Make a chart](charts.md)
+
+## Data
+
+- [Bring in data](data-sources.md)
+- [Clean and shape data with steps](data-steps.md)
+- [Summarise with a pivot table](pivots.md)
+
 ## Sharing
 
 - [Export a PDF](export-pdf.md)

@@ -23,7 +23,7 @@ test('contents, search, links, Back and the ribbon button', async ({ page, app }
   expect(app.origin).toBeTruthy();
   await page.click('#rail-help');
   await expect(page.locator('#help-body h1')).toHaveText('Help');
-  await expect(page.locator('#help-body h2')).toHaveText(['Start here', 'Writing', 'Sharing']);
+  await expect(page.locator('#help-body h2')).toHaveText(['Start here', 'Writing', 'Numbers and tables', 'Charts', 'Data', 'Sharing']);
 
   await page.fill('#help-search', 'passphrase keyfile');
   await expect(page.locator('#help-body .help-contents a').first()).toHaveText('Lock a report with a passphrase');
@@ -75,4 +75,17 @@ test('every page opens and every picture loads from the app', async ({ page, app
   await expect(page.locator('#help-zoom img')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#help-zoom')).toBeHidden();
+});
+
+test('F1 in Calc, Charts and the Data Panel opens their pages', async ({ page, app }) => {
+  for (const [panel, title] of [
+    ['calc', 'Work with cells in Tables & Calc'],
+    ['charts', 'Make a chart'],
+    ['data', 'Bring in data'],
+  ]) {
+    await app.workspace(panel);
+    await page.keyboard.press('F1');
+    await expect(page.locator('#help-body h1')).toHaveText(title);
+    await page.click('#help-close');
+  }
 });

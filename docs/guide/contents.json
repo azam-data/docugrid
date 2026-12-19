@@ -1,11 +1,59 @@
 {
   "chapters": [
-    { "title": "Start here", "pages": ["welcome", "the-screen", "first-report", "files", "protect"] },
-    { "title": "Writing", "pages": ["typing", "fonts-languages", "outline-sections", "inserting", "page-preview"] },
-    { "title": "Sharing", "pages": ["export-pdf"] }
+    {
+      "title": "Start here",
+      "pages": [
+        "welcome",
+        "the-screen",
+        "first-report",
+        "files",
+        "protect"
+      ]
+    },
+    {
+      "title": "Writing",
+      "pages": [
+        "typing",
+        "fonts-languages",
+        "outline-sections",
+        "inserting",
+        "page-preview"
+      ]
+    },
+    {
+      "title": "Numbers and tables",
+      "pages": [
+        "calc-basics",
+        "calc-tables",
+        "live-values"
+      ]
+    },
+    {
+      "title": "Charts",
+      "pages": [
+        "charts"
+      ]
+    },
+    {
+      "title": "Data",
+      "pages": [
+        "data-sources",
+        "data-steps",
+        "pivots"
+      ]
+    },
+    {
+      "title": "Sharing",
+      "pages": [
+        "export-pdf"
+      ]
+    }
   ],
   "context": {
     "document": "typing",
-    "publish": "export-pdf"
+    "publish": "export-pdf",
+    "calc": "calc-basics",
+    "charts": "charts",
+    "data": "data-sources"
   }
 }
