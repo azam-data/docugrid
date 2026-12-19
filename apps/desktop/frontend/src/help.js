@@ -196,7 +196,11 @@ export function initHelp() {
     else closeHelp();
   });
   $('help-close').addEventListener('click', closeHelp);
-  $('help-home').addEventListener('click', () => go(null));
+  $('help-home').addEventListener('click', () => {
+    // Contents means the whole list, so a search in progress is cleared.
+    $('help-search').value = '';
+    go(null);
+  });
   $('help-back').addEventListener('click', () => {
     if (!back.length) return;
     current = back.pop();

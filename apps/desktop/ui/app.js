@@ -25372,7 +25372,10 @@
       else closeHelp();
     });
     $("help-close").addEventListener("click", closeHelp);
-    $("help-home").addEventListener("click", () => go(null));
+    $("help-home").addEventListener("click", () => {
+      $("help-search").value = "";
+      go(null);
+    });
     $("help-back").addEventListener("click", () => {
       if (!back.length) return;
       current2 = back.pop();
