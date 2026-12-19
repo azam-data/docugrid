@@ -51,6 +51,7 @@ Copy-Item (Join-Path $Root 'templates') (Join-Path $folder 'templates') -Recurse
 
 Copy-Item (Join-Path $Root 'LICENSE') (Join-Path $folder 'LICENSE.txt')
 Copy-Item (Join-Path $Root 'packaging\README-portable.txt') (Join-Path $folder 'README.txt')
+Copy-Item (Join-Path $Root 'packaging\RELEASE-NOTES.md') (Join-Path $folder 'RELEASE-NOTES.txt')
 & node (Join-Path $Root 'scripts\third-party-notices.mjs') (Join-Path $folder 'THIRD-PARTY-NOTICES.txt')
 if ($LASTEXITCODE -ne 0) { throw 'third-party notices failed' }
 
