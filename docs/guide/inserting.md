@@ -1,0 +1,36 @@
+# Add pictures, equations and page breaks
+
+The **Insert** tab of the ribbon adds things to the report. Each one goes in after the block the cursor is in.
+
+![The Insert tab of the ribbon](img/insert-ribbon.jpg)
+
+> **The + button on an empty line.** Click into an empty line and a small **+** appears beside it. Click it for a short menu of the things you add most: headings, lists, tables, charts, equations, pictures and page breaks.
+
+## A picture or logo
+
+1. Click where the picture should go.
+2. On the **Insert** tab, click **Image**.
+3. Pick a PNG, JPEG or SVG file and click **Open**.
+4. Under the picture, type a short description in **Alt text**, for example *Bank logo* or *Photo of the new branch*. Screen readers read it aloud, so people who cannot see the picture know what it shows.
+5. If you want words under the picture in the PDF, type them in **Picture caption**.
+
+A copy of the picture is saved inside the report, so it does not matter if the original file is moved later.
+
+## An equation
+
+1. Click where the equation should go.
+2. On the **Insert** tab, click **Equation**. A small box opens.
+3. Type the equation in LaTeX, for example `\frac{a}{b} \times 100`. The box says **Looks good.** when it can be drawn, or what is wrong.
+4. Click **Done**.
+
+For a small equation inside a sentence, type `$$` in the text, or click **Inline eq.** on the **Insert** tab.
+
+## A page break
+
+To start the next block on a new page, press `Ctrl+Enter` or click **Page break** on the **Insert** tab.
+
+To start a new part of the report with a different look, such as a landscape page for a wide table, add a section instead. See [Organise with the outline and sections](outline-sections.md).
+
+## Tables, charts and live values
+
+The **Value**, **Table**, **New table** and **Chart** buttons bring numbers from **Tables & Calc** into the report. When the numbers change, the report changes with them.

@@ -1,0 +1,11 @@
+{
+  "chapters": [
+    { "title": "Start here", "pages": ["welcome", "the-screen", "first-report", "files", "protect"] },
+    { "title": "Writing", "pages": ["typing", "fonts-languages", "outline-sections", "inserting", "page-preview"] },
+    { "title": "Sharing", "pages": ["export-pdf"] }
+  ],
+  "context": {
+    "document": "typing",
+    "publish": "export-pdf"
+  }
+}

@@ -1,0 +1,47 @@
+# Organise with the outline and sections
+
+## The outline
+
+The **Outline** on the left of the page lists everything in your report, in order. Headings are shown with **H1**, **H2** or **H3**, and the text under a heading is indented below it. To show or hide the outline, click **Outline** on the **Layout** or **View** tab of the ribbon.
+
+![The outline panel beside the page, listing the report's sections and blocks](img/outline.jpg)
+
+- **Jump to a part:** click its line in the outline.
+- **Fold a heading:** click the small arrow before it to hide what is under it. **Fold all** and **Show all** at the top do this for the whole report.
+- **Move a block:** hold the mouse over its line and click **↑** or **↓**. A heading takes all the text under it along. You can also drag a line onto another line, or press `Alt+Shift+Up` and `Alt+Shift+Down` in the page.
+- **Copy a block:** click **⧉**.
+- **Delete a block:** click **✕**, or select its line and press `Delete`.
+
+Every change in the outline is an ordinary edit, so `Ctrl+Z` puts it back.
+
+## Sections and master pages
+
+A **section** is a run of pages with the same look. A typical report has three: a cover, a short front part (summary, contents), and the main body.
+
+Each section uses a **master page**, which sets the paper size, the margins, and the header and footer. DocuGrid comes with four:
+
+- **Cover:** no header or footer.
+- **Front Matter:** a footer with the page number.
+- **Report Body:** a header, and a footer with the page number.
+- **Wide Landscape:** pages turned on their side, for wide tables.
+
+### Add a section
+
+1. Click anywhere in the section that the new one should follow.
+2. Click **+ New section after this one** under the outline, or **Section** on the **Insert** tab.
+3. The new section starts on a new page, with the **Report Body** master page. The cursor is in it, ready to type.
+
+### Name a section and pick its master page
+
+1. Click anywhere in the section.
+2. Under the outline, in **This section**, type a **Section name**. It is shown in the outline.
+3. Pick a **Master Page**.
+
+## Page columns
+
+A section can flow its text in up to four columns, like a newsletter.
+
+1. Click in the section.
+2. On the **Layout** tab, click **Columns** and pick how many, and the gap between them.
+3. To make one block, such as a heading or a wide table, run across all the columns, click in it and click **Span columns**.
+4. To start the next column early, press `Ctrl+Shift+Enter`.

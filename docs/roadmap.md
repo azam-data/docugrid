@@ -115,14 +115,23 @@ Last updated: 2026-12-18.
      with no window; folder grants (read, edit, export); people-only
      commands refused; an agent log saved in each file and shown under
      the shield. See [phase-6-3.md](phase-6-3.md).
-   - **6-4 (in review):** `dgd mcp`, a local tool server (MCP over
+   - **6-4 (merged):** `dgd mcp`, a local tool server (MCP over
      standard input and output, no network port): 102 tools, one per
      command agents may use, each with a JSON Schema generated from the
      app's own request type; `dgd schema` prints them all. Same folder
      limits, refusals and agent log as `dgd run`. Known limit: the tool
      list is about 150 KB, too big for AI apps that cap tools. See
      [phase-6-4.md](phase-6-4.md).
-   - **6-5: beginner's guide** (must-have before release, see below).
+   - **6-5: beginner's guide** (must-have before release, see below), in
+     three parts:
+     - **6-5a (in review):** the Help panel (F1, offline, searchable,
+       beside the work) and the first 11 pages: start here, writing, and
+       exporting a PDF. Pictures are taken from the real app by the
+       guide's own steps in the end-to-end tests. See
+       [phase-6-5a.md](phase-6-5a.md).
+     - **6-5b:** Tables & Calc, Charts and the Data Panel.
+     - **6-5c:** sign-back, security and trust, agents, common problems and
+       every warning, and the guide as a PDF.
    - **6-6: template-writing guide** (must-have before release, see below).
 
 The guides come last so that their screenshots and steps match the finished

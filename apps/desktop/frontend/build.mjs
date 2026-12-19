@@ -1,6 +1,10 @@
-// Bundles src/ into ../ui/app.js. The bundle is committed so the Rust build
+// Bundles src/ into ../ui/app.js (and builds the user guide into it). The bundle is committed so the Rust build
 // never needs Node; CI rebuilds it and fails if the committed copy differs.
 import { build } from 'esbuild';
+import { buildGuide } from './scripts/build-guide.mjs';
+
+// The user guide first: its pages are bundled as data (src/guidepages.js).
+buildGuide();
 
 await build({
   entryPoints: ['src/main.js'],

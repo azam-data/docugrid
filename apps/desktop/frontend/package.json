@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "check": "node scripts/check-sources.mjs && node scripts/check-licences.mjs",
+    "check": "node scripts/build-guide.mjs --strict && node scripts/check-sources.mjs && node scripts/check-licences.mjs",
     "test": "node --test \"tests/unit/*.test.mjs\"",
     "e2e": "playwright test"
   },

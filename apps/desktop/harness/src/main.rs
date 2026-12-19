@@ -231,6 +231,30 @@ fn serve(mut stream: TcpStream, ui: &Path, session: &Shared) -> std::io::Result<
                 None => respond(&mut stream, "404 Not Found", "text/plain", b"not found"),
             }
         }
+        ("GET", pic) if pic.starts_with("/help/img/") => {
+            // The user guide's pictures (part 6-5); plain file names only.
+            let name = &pic["/help/img/".len()..];
+            let plain = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+                && !name.contains("..");
+            let kind = if name.ends_with(".jpg") {
+                Some("image/jpeg")
+            } else if name.ends_with(".png") {
+                Some("image/png")
+            } else {
+                None
+            };
+            let bytes = match kind {
+                Some(_) if plain => std::fs::read(ui.join("help").join("img").join(name)).ok(),
+                _ => None,
+            };
+            match (bytes, kind) {
+                (Some(bytes), Some(kind)) => respond(&mut stream, "200 OK", kind, &bytes),
+                _ => respond(&mut stream, "404 Not Found", "text/plain", b"not found"),
+            }
+        }
         ("GET", "/app_info") => {
             let body = json!({ "name": "DocuGrid", "version": env!("CARGO_PKG_VERSION"), "build_phase": "Phase 4: Desktop UI" });
             respond(

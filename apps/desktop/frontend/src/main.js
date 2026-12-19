@@ -13,6 +13,7 @@ import { initOutline } from './outline.js';
 import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
 import { fontGroups } from './fontlist.js';
+import { initHelp } from './help.js';
 
 // ---------------------------------------------------------------- workspaces
 
@@ -521,6 +522,7 @@ async function start() {
   initOutline();
   initPublish();
   initRibbon();
+  initHelp();
 
   const info = await appInfo();
   if (info) $('app-version').textContent = `v${info.version}`;
