@@ -99,6 +99,13 @@ test('writing: the ribbon, languages, the outline and the preview', async ({ pag
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('ব্যাংকের তারল্য অবস্থান শক্তিশালী ছিল।');
   await page.keyboard.press('Enter');
+  // As the guide says: click ⇄ on the Home tab until it says RTL
+  // (automatic, LTR, RTL), then type the Arabic paragraph.
+  await page.click('#rtab-document-home');
+  await page.click('#fmt-dir');
+  await page.click('#fmt-dir');
+  await expect(page.locator('#toast-container')).toContainText('Text direction: RTL');
+  await page.locator('#editor .doc-section .doc-block').nth(2).click();
   await page.keyboard.insertText('ظلت السيولة قوية هذا الربع.');
   await expect
     .poll(async () => blockTexts(await coreDocument(app)))
@@ -127,7 +134,91 @@ test('writing: the ribbon, languages, the outline and the preview', async ({ pag
   await shot(page, 'outline', '#view-document .panes-row', 520);
 
   await page.keyboard.press('Control+p');
+  await page.locator('#view-document .editor-scroll').evaluate((el) => (el.scrollLeft = 0));
   await expect(page.locator('#typst-pane')).toBeVisible();
   await expect(page.locator('#typst-preview-content img').first()).toBeVisible({ timeout: 60_000 });
   await shot(page, 'preview');
+});
+
+// Part 6-5b: data, Calc, live values, tables in the report and charts.
+const SALES = 'Branch,Month,Amount\nDhaka,Jan,120\nDhaka,Feb,130\nChittagong,Jan,80\nChittagong,Feb,85\nSylhet,Jan,45\nSylhet,Feb,50\n';
+const calcCell = (page, row, col) => page.locator(`#calc-grid-container td[data-row="${row}"][data-col="${col}"]`);
+
+test('numbers: data, steps, a pivot, Calc, a live value, a table and a chart', async ({ page, app }) => {
+  // Bring in data: + Paste.
+  await app.workspace('data');
+  await page.click('#btn-paste-data');
+  await page.fill('#paste-name', 'Deposits');
+  await page.fill('#paste-text', SALES);
+  await page.click('#paste-ok');
+  await expect(page.locator('#duckdb-row-header')).toContainText('6 rows');
+  await shot(page, 'data');
+
+  // A step: sort by Amount, largest first.
+  await page.selectOption('#step-add', 'sort');
+  await page.selectOption('#sf-col', 'Amount');
+  await page.check('#sf-desc');
+  await page.click('#step-form-add');
+  await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('130');
+  await shot(page, 'data-steps', '#view-data .panes-row', 520);
+
+  // The pivot table builder: Branch in Rows, Month in Columns, Amount in Values.
+  await page.click('#btn-pivot-builder');
+  const field = (label) => page.locator(`#pb-fields button[aria-label="${label}"]`);
+  await field('Add Branch to Rows').click();
+  await field('Add Month to Columns').click();
+  await field('Add Amount to Values').click();
+  await shot(page, 'pivot', '#modal-data-card');
+  await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
+  await expect(page.locator('#modal-data')).toBeHidden();
+
+  // Send to Calc Table.
+  await page.click('#btn-send-to-calc');
+  await page.fill('#prompt-input', 'Deposits');
+  await page.click('#prompt-ok');
+  await expect(page.locator('#toast-container')).toContainText('Sent 6 rows to Calc table Deposits');
+
+  // Calc: a formula over the table, and a name for its cell.
+  await app.workspace('calc');
+  await page.locator('#nav-shown-tables .table-nav-item', { hasText: 'Deposits' }).first().click();
+  await expect(page.locator('#calc-grid-container')).toContainText('Sylhet');
+  await calcCell(page, 2, 5).click();
+  await page.keyboard.type('=SUM(Deposits[Amount])');
+  await page.keyboard.press('Enter');
+  await expect(calcCell(page, 2, 5)).toHaveText(/510/);
+  await calcCell(page, 2, 5).click();
+  await page.fill('#calc-cell-ref', 'TotalDeposits');
+  await page.press('#calc-cell-ref', 'Enter');
+  await expect(page.locator('#nav-names')).toContainText('TotalDeposits');
+  await calcCell(page, 3, 1).click();
+  await shot(page, 'calc');
+
+  // Insert this table in the report.
+  await page.getByRole('button', { name: 'Insert this table in the report' }).click();
+  await expect(page.locator('#editor .embed-table')).toContainText('Chittagong');
+  await shot(page, 'doc-table', '#editor .embed-frame', 300);
+
+  // A live value: = and the name.
+  // The report's first line, above the table.
+  await page.locator('#editor .doc-section .doc-block').first().click();
+  await page.keyboard.type('Total deposits were ');
+  await page.keyboard.type('=');
+  await expect(page.locator('#popover-value')).toBeVisible();
+  await page.fill('#val-ref', 'TotalDeposits');
+  await expect(page.locator('#val-result')).toContainText('Value now: 510');
+  await shot(page, 'live-value', '#popover-value');
+  await page.click('#val-insert');
+  await expect(page.locator('#editor .data-pill')).toContainText('510');
+
+  // A chart from the selected columns.
+  await app.workspace('calc');
+  await calcCell(page, 2, 1).click();
+  await calcCell(page, 7, 3).click({ modifiers: ['Shift'] });
+  await page.click('#btn-chart-from-selection');
+  await expect(page.locator('#chart-creator-drawer')).toBeVisible();
+  await page.fill('#cc-title', 'Deposits by branch');
+  await expect(page.locator('#cc-live-preview img')).toBeVisible();
+  await shot(page, 'chart-maker', '#chart-creator-drawer');
+  await page.click('#cc-submit-btn');
+  await expect(page.locator('#editor img[data-chart]')).toBeVisible();
 });

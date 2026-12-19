@@ -33,4 +33,4 @@ To start a new part of the report with a different look, such as a landscape pag
 
 ## Tables, charts and live values
 
-The **Value**, **Table**, **New table** and **Chart** buttons bring numbers from **Tables & Calc** into the report. When the numbers change, the report changes with them.
+The **Value**, **Table**, **New table** and **Chart** buttons bring numbers from **Tables & Calc** into the report. When the numbers change, the report changes with them. See [Put live numbers in your sentences](live-values.md), [Make tables and put them in the report](calc-tables.md) and [Make a chart](charts.md).

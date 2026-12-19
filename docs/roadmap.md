@@ -124,12 +124,15 @@ Last updated: 2026-12-18.
      [phase-6-4.md](phase-6-4.md).
    - **6-5: beginner's guide** (must-have before release, see below), in
      three parts:
-     - **6-5a (in review):** the Help panel (F1, offline, searchable,
+     - **6-5a (merged):** the Help panel (F1, offline, searchable,
        beside the work) and the first 11 pages: start here, writing, and
        exporting a PDF. Pictures are taken from the real app by the
        guide's own steps in the end-to-end tests. See
        [phase-6-5a.md](phase-6-5a.md).
-     - **6-5b:** Tables & Calc, Charts and the Data Panel.
+     - **6-5b (in review):** 7 more pages: cells and formulas, tables in
+       the report, live values, charts, bringing in data, Applied Steps
+       and pivot tables; F1 now opens a page in every panel. See
+       [phase-6-5b.md](phase-6-5b.md).
      - **6-5c:** sign-back, security and trust, agents, common problems and
        every warning, and the guide as a PDF.
    - **6-6: template-writing guide** (must-have before release, see below).

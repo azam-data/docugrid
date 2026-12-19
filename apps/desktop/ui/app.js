@@ -21255,6 +21255,28 @@
         ]
       },
       {
+        "title": "Numbers and tables",
+        "pages": [
+          "calc-basics",
+          "calc-tables",
+          "live-values"
+        ]
+      },
+      {
+        "title": "Charts",
+        "pages": [
+          "charts"
+        ]
+      },
+      {
+        "title": "Data",
+        "pages": [
+          "data-sources",
+          "data-steps",
+          "pivots"
+        ]
+      },
+      {
         "title": "Sharing",
         "pages": [
           "export-pdf"
@@ -21263,7 +21285,10 @@
     ],
     "context": {
       "document": "typing",
-      "publish": "export-pdf"
+      "publish": "export-pdf",
+      "calc": "calc-basics",
+      "charts": "charts",
+      "data": "data-sources"
     },
     "pages": {
       "welcome": {
@@ -23642,7 +23667,7 @@
           },
           {
             "t": "img",
-            "alt": "A report with an English paragraph and a Bangla paragraph",
+            "alt": "A report with an English paragraph, a Bangla paragraph and an Arabic paragraph written right to left",
             "src": "img/languages.jpg"
           },
           {
@@ -23657,7 +23682,7 @@
               [
                 {
                   "t": "text",
-                  "v": "Arabic runs from right to left by itself. If a paragraph starts on the wrong side, click the "
+                  "v": "Arabic letters run from right to left by themselves, but the paragraph still starts at the left edge. To start an Arabic paragraph at the right edge, click in it and click the "
                 },
                 {
                   "t": "bold",
@@ -23673,7 +23698,15 @@
                 },
                 {
                   "t": "text",
-                  "v": " tab. Each click moves to the next choice: "
+                  "v": " tab until DocuGrid says "
+                },
+                {
+                  "t": "bold",
+                  "v": "RTL"
+                },
+                {
+                  "t": "text",
+                  "v": ". Each click moves to the next choice: "
                 },
                 {
                   "t": "bold",
@@ -24638,7 +24671,34 @@
               },
               {
                 "t": "text",
-                "v": " into the report. When the numbers change, the report changes with them."
+                "v": " into the report. When the numbers change, the report changes with them. See "
+              },
+              {
+                "t": "link",
+                "v": "Put live numbers in your sentences",
+                "to": "live-values"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "link",
+                "v": "Make tables and put them in the report",
+                "to": "calc-tables"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "link",
+                "v": "Make a chart",
+                "to": "charts"
+              },
+              {
+                "t": "text",
+                "v": "."
               }
             ]
           }
@@ -24798,6 +24858,2850 @@
               {
                 "t": "text",
                 "v": "."
+              }
+            ]
+          }
+        ]
+      },
+      "calc-basics": {
+        "title": "Work with cells in Tables & Calc",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Tables & Calc"
+              },
+              {
+                "t": "text",
+                "v": " is DocuGrid's spreadsheet. It works like Excel: a grid of cells in rows (1, 2, 3…) and columns (A, B, C…). Open it from the second icon on the left strip."
+              }
+            ]
+          },
+          {
+            "t": "img",
+            "alt": "Tables & Calc: the Table Navigator on the left, the grid in the middle, and Referenced By on the right",
+            "src": "img/calc.jpg"
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Type in cells"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Click a cell. Its address, such as "
+                },
+                {
+                  "t": "bold",
+                  "v": "B3"
+                },
+                {
+                  "t": "text",
+                  "v": ", shows in the box at the top left (the name box)."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Type a number or some words. Press "
+                },
+                {
+                  "t": "code",
+                  "v": "Enter"
+                },
+                {
+                  "t": "text",
+                  "v": " to go down a row, or "
+                },
+                {
+                  "t": "code",
+                  "v": "Tab"
+                },
+                {
+                  "t": "text",
+                  "v": " to go right."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "To change a cell, click it and type in the long box at the top (the formula bar), then press "
+                },
+                {
+                  "t": "code",
+                  "v": "Enter"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "To bring in cells from Excel, copy them in Excel, click the top-left cell here and press "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+V"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Formulas"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A formula starts with "
+              },
+              {
+                "t": "code",
+                "v": "="
+              },
+              {
+                "t": "text",
+                "v": " and works out a value, like in Excel."
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Click the cell for the answer and type "
+                },
+                {
+                  "t": "code",
+                  "v": "="
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click a cell to add it, type "
+                },
+                {
+                  "t": "code",
+                  "v": "+"
+                },
+                {
+                  "t": "text",
+                  "v": ", click another cell, and press "
+                },
+                {
+                  "t": "code",
+                  "v": "Enter"
+                },
+                {
+                  "t": "text",
+                  "v": ". The cell shows the answer, for example "
+                },
+                {
+                  "t": "code",
+                  "v": "=B2+B3"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "To add up a column, type "
+                },
+                {
+                  "t": "code",
+                  "v": "=SUM("
+                },
+                {
+                  "t": "text",
+                  "v": " then drag over the cells, type "
+                },
+                {
+                  "t": "code",
+                  "v": ")"
+                },
+                {
+                  "t": "text",
+                  "v": " and press "
+                },
+                {
+                  "t": "code",
+                  "v": "Enter"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "On the "
+              },
+              {
+                "t": "bold",
+                "v": "Formulas"
+              },
+              {
+                "t": "text",
+                "v": " tab, "
+              },
+              {
+                "t": "bold",
+                "v": "AutoSum"
+              },
+              {
+                "t": "text",
+                "v": " adds up the numbers above or to the left, and "
+              },
+              {
+                "t": "bold",
+                "v": "Insert function"
+              },
+              {
+                "t": "text",
+                "v": " ("
+              },
+              {
+                "t": "code",
+                "v": "Shift+F3"
+              },
+              {
+                "t": "text",
+                "v": ") helps you find any function by name or group. The function buttons there list them by kind, as in Excel."
+              }
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "text",
+                "v": "If a workbook uses a function DocuGrid cannot work out, "
+              },
+              {
+                "t": "bold",
+                "v": "Unsupported"
+              },
+              {
+                "t": "text",
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "Formulas"
+              },
+              {
+                "t": "text",
+                "v": " tab lists it."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Make numbers look right"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Select the cells, then on the "
+              },
+              {
+                "t": "bold",
+                "v": "Home"
+              },
+              {
+                "t": "text",
+                "v": " tab pick a number format:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "1,234.56"
+                },
+                {
+                  "t": "text",
+                  "v": " two decimals, "
+                },
+                {
+                  "t": "bold",
+                  "v": "1,235"
+                },
+                {
+                  "t": "text",
+                  "v": " whole thousands, "
+                },
+                {
+                  "t": "bold",
+                  "v": "Percent"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Taka"
+                },
+                {
+                  "t": "text",
+                  "v": " (৳), "
+                },
+                {
+                  "t": "bold",
+                  "v": "Accounting"
+                },
+                {
+                  "t": "text",
+                  "v": " (negatives in brackets, zero as a dash) or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Date"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "More decimals"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Fewer decimals"
+                },
+                {
+                  "t": "text",
+                  "v": " add or take away one decimal place."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Bold"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Italic"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Fill"
+                },
+                {
+                  "t": "text",
+                  "v": " colour and alignment are on the same tab."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Sheets"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A workbook can have many sheets. The "
+              },
+              {
+                "t": "bold",
+                "v": "Table Navigator"
+              },
+              {
+                "t": "text",
+                "v": " on the left lists them with their tables."
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Insert"
+                },
+                {
+                  "t": "text",
+                  "v": " tab, "
+                },
+                {
+                  "t": "bold",
+                  "v": "Sheet:"
+                },
+                {
+                  "t": "text",
+                  "v": " add a sheet."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Sheet"
+                },
+                {
+                  "t": "text",
+                  "v": " tab: "
+                },
+                {
+                  "t": "bold",
+                  "v": "Rename"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Duplicate"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Move up"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Move down"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Hidden background sheets"
+                },
+                {
+                  "t": "text",
+                  "v": " lists sheets kept out of sight. Their tables still work in the report."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Undo in Calc"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "code",
+                "v": "Ctrl+Z"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "bold",
+                "v": "Undo"
+              },
+              {
+                "t": "text",
+                "v": " in the top bar step back through Calc's own changes, newest first. Hold the mouse over "
+              },
+              {
+                "t": "bold",
+                "v": "Undo"
+              },
+              {
+                "t": "text",
+                "v": " to see what it will take back."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Next, turn your cells into a table that the report can use: "
+              },
+              {
+                "t": "link",
+                "v": "Make tables and put them in the report",
+                "to": "calc-tables"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          }
+        ]
+      },
+      "calc-tables": {
+        "title": "Make tables and put them in the report",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A "
+              },
+              {
+                "t": "bold",
+                "v": "table"
+              },
+              {
+                "t": "text",
+                "v": " is a block of cells with a name and a header row, such as "
+              },
+              {
+                "t": "italic",
+                "v": "Deposits"
+              },
+              {
+                "t": "text",
+                "v": " with the columns "
+              },
+              {
+                "t": "italic",
+                "v": "Branch"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "italic",
+                "v": "Amount"
+              },
+              {
+                "t": "text",
+                "v": ". Once cells are a table, the report can show it, chart it and quote its numbers, and it keeps up when the numbers change."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Make a table from cells"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "In "
+                },
+                {
+                  "t": "bold",
+                  "v": "Tables & Calc"
+                },
+                {
+                  "t": "text",
+                  "v": ", drag over the cells, including the row of column names at the top."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "On the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Insert"
+                },
+                {
+                  "t": "text",
+                  "v": " tab, click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Table"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Type a name, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Deposits"
+                },
+                {
+                  "t": "text",
+                  "v": ", and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Create"
+                },
+                {
+                  "t": "text",
+                  "v": ". Names start with an English letter and use only English letters, digits, "
+                },
+                {
+                  "t": "code",
+                  "v": "_"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "code",
+                  "v": "."
+                },
+                {
+                  "t": "text",
+                  "v": ", with no spaces."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The table now shows in the "
+              },
+              {
+                "t": "bold",
+                "v": "Table Navigator"
+              },
+              {
+                "t": "text",
+                "v": " with its number of rows."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Make a table from the document"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "You do not have to leave the page you are writing."
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "In the Document panel, click where the table should go."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "On the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Insert"
+                },
+                {
+                  "t": "text",
+                  "v": " tab, click "
+                },
+                {
+                  "t": "bold",
+                  "v": "New table"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Give it a name and a number of columns and rows, or paste cells copied from Excel into the box. Leave "
+                },
+                {
+                  "t": "bold",
+                  "v": "The first pasted row holds the column names"
+                },
+                {
+                  "t": "text",
+                  "v": " ticked if it does."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Create table"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The table appears in the report. DocuGrid keeps it in Tables & Calc on a sheet called "
+              },
+              {
+                "t": "bold",
+                "v": "Document tables"
+              },
+              {
+                "t": "text",
+                "v": ". To change its numbers, click "
+              },
+              {
+                "t": "bold",
+                "v": "Open in Calc"
+              },
+              {
+                "t": "text",
+                "v": " on the table in the report; "
+              },
+              {
+                "t": "bold",
+                "v": "← Back to document"
+              },
+              {
+                "t": "text",
+                "v": " brings you back."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Put an existing table in the report"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "In the Document panel, click where it should go, then on the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Insert"
+                },
+                {
+                  "t": "text",
+                  "v": " tab click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Table"
+                },
+                {
+                  "t": "text",
+                  "v": " and pick it."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Or, in Tables & Calc, click a cell in the table and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Insert this table in the report"
+                },
+                {
+                  "t": "text",
+                  "v": " on the right."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "img",
+            "alt": "A table from Calc shown in the report",
+            "src": "img/doc-table.jpg"
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Under the table in the report you can type a "
+              },
+              {
+                "t": "bold",
+                "v": "Table caption"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "See where a table is used"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Click a cell in a table. On the right, "
+              },
+              {
+                "t": "bold",
+                "v": "Referenced By"
+              },
+              {
+                "t": "text",
+                "v": " lists every place the report uses it. Check it before you change a table, so you know what will move."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Change a table"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Click a cell in the table and open the "
+              },
+              {
+                "t": "bold",
+                "v": "Table"
+              },
+              {
+                "t": "text",
+                "v": " tab:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Rename:"
+                },
+                {
+                  "t": "text",
+                  "v": " gives the table a new name. Every value, table and chart in the report that uses it is renamed too, in one step that one "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+Z"
+                },
+                {
+                  "t": "text",
+                  "v": " takes back."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Resize:"
+                },
+                {
+                  "t": "text",
+                  "v": " adds or takes away rows and columns."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "To range:"
+                },
+                {
+                  "t": "text",
+                  "v": " keeps the cells but stops them being a table. Anything in the report that used it will need fixing."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Delete:"
+                },
+                {
+                  "t": "text",
+                  "v": " deletes the table."
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "live-values": {
+        "title": "Put live numbers in your sentences",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A "
+              },
+              {
+                "t": "bold",
+                "v": "live value"
+              },
+              {
+                "t": "text",
+                "v": " is a number in a sentence that comes from Tables & Calc, such as "
+              },
+              {
+                "t": "italic",
+                "v": "Deposits grew to ৳ 1,245 crore"
+              },
+              {
+                "t": "text",
+                "v": ". When the number in Calc changes, the sentence changes with it. You never copy numbers by hand, so the text and the tables always agree."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "The easy way: name the cell"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "In "
+                },
+                {
+                  "t": "bold",
+                  "v": "Tables & Calc"
+                },
+                {
+                  "t": "text",
+                  "v": ", click the cell with the number."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Type a name in the name box at the top left, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "TotalDeposits"
+                },
+                {
+                  "t": "text",
+                  "v": ", and press "
+                },
+                {
+                  "t": "code",
+                  "v": "Enter"
+                },
+                {
+                  "t": "text",
+                  "v": ". (Or use "
+                },
+                {
+                  "t": "bold",
+                  "v": "Name cells"
+                },
+                {
+                  "t": "text",
+                  "v": " on the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Formulas"
+                },
+                {
+                  "t": "text",
+                  "v": " tab.)"
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Go back to the Document panel and click in a sentence where the number should go."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Type "
+                },
+                {
+                  "t": "code",
+                  "v": "="
+                },
+                {
+                  "t": "text",
+                  "v": ". A small box opens."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Type the name, "
+                },
+                {
+                  "t": "italic",
+                  "v": "TotalDeposits"
+                },
+                {
+                  "t": "text",
+                  "v": ". The box shows "
+                },
+                {
+                  "t": "bold",
+                  "v": "Value now:"
+                },
+                {
+                  "t": "text",
+                  "v": " and the number."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Insert value"
+                },
+                {
+                  "t": "text",
+                  "v": ", or press "
+                },
+                {
+                  "t": "code",
+                  "v": "Enter"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The number appears in a shaded box in the sentence. In the PDF it looks like ordinary text."
+              }
+            ]
+          },
+          {
+            "t": "img",
+            "alt": "The box for a live value, showing the value of the name typed",
+            "src": "img/live-value.jpg"
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Other ways to point at a number"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "In the same box you can type:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "A cell on a sheet, such as "
+                },
+                {
+                  "t": "code",
+                  "v": "Summary!C2"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "A column of a table, such as "
+                },
+                {
+                  "t": "code",
+                  "v": "Capital[Total]"
+                },
+                {
+                  "t": "text",
+                  "v": ", when it holds one value. Click a table's column in the list under the box to fill it in."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "If the box says the reference "
+              },
+              {
+                "t": "bold",
+                "v": "does not resolve to one value"
+              },
+              {
+                "t": "text",
+                "v": ", it points at more than one cell, or at nothing. Pick one cell instead."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "To type an ordinary = sign, press "
+              },
+              {
+                "t": "code",
+                "v": "Esc"
+              },
+              {
+                "t": "text",
+                "v": " when the box opens."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "When a value breaks"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "If someone deletes the table or cell a value uses, the value shows as broken, and the top bar says how many things are "
+              },
+              {
+                "t": "bold",
+                "v": "to fix before export"
+              },
+              {
+                "t": "text",
+                "v": ". The PDF cannot be made until they are fixed. See "
+              },
+              {
+                "t": "link",
+                "v": "Export a PDF",
+                "to": "export-pdf"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          }
+        ]
+      },
+      "charts": {
+        "title": "Make a chart",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A chart draws the numbers of a table. It follows the table: when the numbers change, the chart is drawn again."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Make a chart from a table"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "In "
+                },
+                {
+                  "t": "bold",
+                  "v": "Tables & Calc"
+                },
+                {
+                  "t": "text",
+                  "v": ", select the columns you want to chart inside a table. Include the column with the labels, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Branch"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Create Chart from Selection"
+                },
+                {
+                  "t": "text",
+                  "v": " at the top right."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "The chart maker opens on the right. Check it in four steps:"
+                },
+                {
+                  "t": "text",
+                  "v": " 1. "
+                },
+                {
+                  "t": "bold",
+                  "v": "Data:"
+                },
+                {
+                  "t": "text",
+                  "v": " the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Source"
+                },
+                {
+                  "t": "text",
+                  "v": " table, the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Labels (x axis)"
+                },
+                {
+                  "t": "text",
+                  "v": " column, and the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Values"
+                },
+                {
+                  "t": "text",
+                  "v": " columns to draw. If the table has a Total row, leave "
+                },
+                {
+                  "t": "bold",
+                  "v": "Leave out Total rows"
+                },
+                {
+                  "t": "text",
+                  "v": " ticked."
+                },
+                {
+                  "t": "text",
+                  "v": " 2. "
+                },
+                {
+                  "t": "bold",
+                  "v": "Type:"
+                },
+                {
+                  "t": "text",
+                  "v": " pick a kind of chart."
+                },
+                {
+                  "t": "text",
+                  "v": " 3. "
+                },
+                {
+                  "t": "bold",
+                  "v": "Details:"
+                },
+                {
+                  "t": "text",
+                  "v": " a "
+                },
+                {
+                  "t": "bold",
+                  "v": "Chart name"
+                },
+                {
+                  "t": "text",
+                  "v": " to find it later, a "
+                },
+                {
+                  "t": "bold",
+                  "v": "Chart title"
+                },
+                {
+                  "t": "text",
+                  "v": " shown above it, and an optional "
+                },
+                {
+                  "t": "bold",
+                  "v": "Caption"
+                },
+                {
+                  "t": "text",
+                  "v": " under it. Tick "
+                },
+                {
+                  "t": "bold",
+                  "v": "Show data labels"
+                },
+                {
+                  "t": "text",
+                  "v": " to print each number on the chart."
+                },
+                {
+                  "t": "text",
+                  "v": " 4. "
+                },
+                {
+                  "t": "bold",
+                  "v": "Preview:"
+                },
+                {
+                  "t": "text",
+                  "v": " shows the chart as it will look."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Insert chart"
+                },
+                {
+                  "t": "text",
+                  "v": ". The chart goes into the report where the cursor was."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "You can also start from the Document panel: "
+              },
+              {
+                "t": "bold",
+                "v": "Chart"
+              },
+              {
+                "t": "text",
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "Insert"
+              },
+              {
+                "t": "text",
+                "v": " tab, or from the "
+              },
+              {
+                "t": "bold",
+                "v": "Data Panel"
+              },
+              {
+                "t": "text",
+                "v": ": "
+              },
+              {
+                "t": "bold",
+                "v": "Chart this data"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Which kind of chart?"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Bar"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Horizontal bar:"
+                },
+                {
+                  "t": "text",
+                  "v": " compare amounts, such as deposits by branch."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Stacked bar:"
+                },
+                {
+                  "t": "text",
+                  "v": " show how parts add up to a whole in each bar."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Line:"
+                },
+                {
+                  "t": "text",
+                  "v": " show a change over time, such as month by month."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Bar + line:"
+                },
+                {
+                  "t": "text",
+                  "v": " amounts as bars with a rate as a line on its own scale."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Waterfall:"
+                },
+                {
+                  "t": "text",
+                  "v": " show how a starting number rises and falls to an end number."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Pie"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Donut:"
+                },
+                {
+                  "t": "text",
+                  "v": " show shares of one whole, with only a few parts."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Heatmap:"
+                },
+                {
+                  "t": "text",
+                  "v": " colour a grid of numbers, such as branches by month."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Scatter:"
+                },
+                {
+                  "t": "text",
+                  "v": " show how two numbers move together."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "The Charts panel"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The "
+              },
+              {
+                "t": "bold",
+                "v": "Charts"
+              },
+              {
+                "t": "text",
+                "v": " panel (third icon on the left) lists every chart in the report, whether it is in the document or "
+              },
+              {
+                "t": "bold",
+                "v": "Not placed yet"
+              },
+              {
+                "t": "text",
+                "v": ". Pick a chart to see it and where its numbers come from, then:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Edit chart:"
+                },
+                {
+                  "t": "text",
+                  "v": " opens the chart maker again."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Rename"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Duplicate"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Go to in document:"
+                },
+                {
+                  "t": "text",
+                  "v": " jumps to it in the report."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Insert into document:"
+                },
+                {
+                  "t": "text",
+                  "v": " puts it in the report."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Delete:"
+                },
+                {
+                  "t": "text",
+                  "v": " if the chart is in the report, DocuGrid asks first and removes it from there too."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "+ New chart"
+              },
+              {
+                "t": "text",
+                "v": " makes a chart without placing it yet, and "
+              },
+              {
+                "t": "bold",
+                "v": "+ Pivot chart"
+              },
+              {
+                "t": "text",
+                "v": " makes one from a pivot table (see "
+              },
+              {
+                "t": "link",
+                "v": "Summarise with a pivot table",
+                "to": "pivots"
+              },
+              {
+                "t": "text",
+                "v": ")."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "code",
+                "v": "Ctrl+Z"
+              },
+              {
+                "t": "text",
+                "v": " in the Charts panel takes back chart changes."
+              }
+            ]
+          }
+        ]
+      },
+      "data-sources": {
+        "title": "Bring in data",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The "
+              },
+              {
+                "t": "bold",
+                "v": "Data Panel"
+              },
+              {
+                "t": "text",
+                "v": " (the cylinder icon on the left) is where rows of data come into the report: a CSV file, an Excel workbook, a Parquet file, rows you paste, or a table from Calc. Each one is a "
+              },
+              {
+                "t": "bold",
+                "v": "data source"
+              },
+              {
+                "t": "text",
+                "v": ". You can clean and shape a source, then send it to Calc, where the report uses it."
+              }
+            ]
+          },
+          {
+            "t": "img",
+            "alt": "The Data Panel: sources on the left, the rows in the middle, and the Applied Steps on the right",
+            "src": "img/data.jpg"
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Paste rows"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The quickest way to start."
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "+ Paste"
+                },
+                {
+                  "t": "text",
+                  "v": " in "
+                },
+                {
+                  "t": "bold",
+                  "v": "Sources"
+                },
+                {
+                  "t": "text",
+                  "v": " on the left."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Type a "
+                },
+                {
+                  "t": "bold",
+                  "v": "Name"
+                },
+                {
+                  "t": "text",
+                  "v": ", such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Deposits"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Copy rows in Excel or a web page, click in the big box and press "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+V"
+                },
+                {
+                  "t": "text",
+                  "v": ". The first row should be the column names."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Add"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The rows show in the middle, with their count at the top."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Link a file"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "+ CSV"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "+ Excel"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "+ Parquet"
+                },
+                {
+                  "t": "text",
+                  "v": ", and pick the file."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "DocuGrid lists the file's columns, each with its type (whole number, number, text…) and a few of its values. Untick the columns you do not need, and change a type if it is wrong. Then click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Add file"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A linked file is read again each time you click "
+              },
+              {
+                "t": "bold",
+                "v": "Refresh All Data"
+              },
+              {
+                "t": "text",
+                "v": " in the top bar, so the report can be updated each month by saving the new file over the old one."
+              }
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "bold",
+                "v": "When someone sends you a report with linked files"
+              },
+              {
+                "t": "text",
+                "v": ", a yellow bar asks before anything is read from your computer. Click "
+              },
+              {
+                "t": "bold",
+                "v": "Review"
+              },
+              {
+                "t": "text",
+                "v": " to see each file, then "
+              },
+              {
+                "t": "bold",
+                "v": "Allow"
+              },
+              {
+                "t": "text",
+                "v": " the ones you expect. This stops a report from quietly reading your files."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Use a Calc table as a source"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Click "
+              },
+              {
+                "t": "bold",
+                "v": "+ Calc table"
+              },
+              {
+                "t": "text",
+                "v": ", pick the table and click "
+              },
+              {
+                "t": "bold",
+                "v": "Use table"
+              },
+              {
+                "t": "text",
+                "v": ". Its rows can then be shaped like any other source."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Look at the columns"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Summarise columns"
+              },
+              {
+                "t": "text",
+                "v": " lists each column with its type, how many cells are filled or empty, how many different values it has, and its lowest and highest values. It is a quick way to spot problems before you use the data."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Send the data to Calc"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The report uses data through Calc tables."
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Pick the source on the left."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Send to Calc Table →"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Type a table name and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "OK"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The rows become a Calc table that you can put in the report, chart or quote. A table sent to Calc can hold up to 50,000 rows; for more, shape the data first, for example with "
+              },
+              {
+                "t": "bold",
+                "v": "Group and summarise"
+              },
+              {
+                "t": "text",
+                "v": " (see "
+              },
+              {
+                "t": "link",
+                "v": "Clean and shape data with steps",
+                "to": "data-steps"
+              },
+              {
+                "t": "text",
+                "v": ")."
+              }
+            ]
+          }
+        ]
+      },
+      "data-steps": {
+        "title": "Clean and shape data with steps",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Data rarely comes ready to use. In the Data Panel you fix it with "
+              },
+              {
+                "t": "bold",
+                "v": "Applied Steps"
+              },
+              {
+                "t": "text",
+                "v": `: a list of small changes, such as "keep only Dhaka rows" or "sort by amount", done in order. The original file is never changed. Each time the data is read again, the same steps run again, so next month's file comes out shaped the same way.`
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Add a step"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Pick the source on the left."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "On the right, open "
+                },
+                {
+                  "t": "bold",
+                  "v": "+ Add a step…"
+                },
+                {
+                  "t": "text",
+                  "v": " and pick what to do, or use the buttons on the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Transform"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Combine"
+                },
+                {
+                  "t": "text",
+                  "v": " tabs of the ribbon."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Fill in the small form, for example the column to sort by."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Add step"
+                },
+                {
+                  "t": "text",
+                  "v": ". The rows in the middle change at once."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "img",
+            "alt": "Applied Steps on the right, with the rows after the steps in the middle",
+            "src": "img/data-steps.jpg"
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "The steps you will use most"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Filter rows:"
+                },
+                {
+                  "t": "text",
+                  "v": " keep only the rows you want, such as one branch or amounts above a limit."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Keep columns"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Remove columns:"
+                },
+                {
+                  "t": "text",
+                  "v": " drop columns you do not need."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Rename a column:"
+                },
+                {
+                  "t": "text",
+                  "v": " give a column a clearer name."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Sort:"
+                },
+                {
+                  "t": "text",
+                  "v": " put rows in order; tick "
+                },
+                {
+                  "t": "bold",
+                  "v": "Largest first"
+                },
+                {
+                  "t": "text",
+                  "v": " in the form to turn it round."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Group and summarise:"
+                },
+                {
+                  "t": "text",
+                  "v": " add up, count or average by a column, such as total deposits per branch. This turns thousands of rows into a short table."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Add a calculated column:"
+                },
+                {
+                  "t": "text",
+                  "v": " work out a new column from others, such as a rate."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Remove duplicate rows"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Fill down"
+                },
+                {
+                  "t": "text",
+                  "v": " (fill empty cells from the row above) and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Replace values"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Merge with another source:"
+                },
+                {
+                  "t": "text",
+                  "v": " bring in columns from another source where a column matches, such as a region for each branch. The step says how many rows matched, so you can see at once if some did not."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Append another source:"
+                },
+                {
+                  "t": "text",
+                  "v": " add the rows of another source with the same columns, such as this month after last month."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Running total, rank…:"
+                },
+                {
+                  "t": "text",
+                  "v": " running totals, ranks and each row's share of the total."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Change, switch off or move a step"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Hold the mouse over a step to see its buttons:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Edit this step:"
+                },
+                {
+                  "t": "text",
+                  "v": " opens its form again. Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Save step"
+                },
+                {
+                  "t": "text",
+                  "v": " when done."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Switch off"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Switch on:"
+                },
+                {
+                  "t": "text",
+                  "v": " see the data without the step, without deleting it."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Move up"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Move down:"
+                },
+                {
+                  "t": "text",
+                  "v": " change the order."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "✕ Remove this step:"
+                },
+                {
+                  "t": "text",
+                  "v": " deletes it."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Click a step to see the rows as they were at that point. "
+              },
+              {
+                "t": "bold",
+                "v": "Show all steps"
+              },
+              {
+                "t": "text",
+                "v": " goes back to the end."
+              }
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "text",
+                "v": "The "
+              },
+              {
+                "t": "bold",
+                "v": "Steps Editor"
+              },
+              {
+                "t": "text",
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "Editors"
+              },
+              {
+                "t": "text",
+                "v": " tab shows all the steps as text, for people who like to edit that way. The "
+              },
+              {
+                "t": "bold",
+                "v": "SQL Editor"
+              },
+              {
+                "t": "text",
+                "v": " there runs SQL queries over your sources. Neither can read files or change anything outside the report."
+              }
+            ]
+          }
+        ]
+      },
+      "pivots": {
+        "title": "Summarise with a pivot table",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A "
+              },
+              {
+                "t": "bold",
+                "v": "pivot table"
+              },
+              {
+                "t": "text",
+                "v": " turns a long list into a short summary, such as total deposits by branch and month. You pick which columns go down the side, across the top, and in the middle."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Make a pivot table"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "In the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Data Panel"
+                },
+                {
+                  "t": "text",
+                  "v": ", pick the source."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Pivot table"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "The builder lists the source's columns. Each has four small buttons that put it in an area:"
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "R"
+                },
+                {
+                  "t": "text",
+                  "v": " (Rows): the labels down the side, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Branch"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "C"
+                },
+                {
+                  "t": "text",
+                  "v": " (Columns): the labels across the top, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Month"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "V"
+                },
+                {
+                  "t": "text",
+                  "v": " (Values): the numbers in the middle, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Amount"
+                },
+                {
+                  "t": "text",
+                  "v": ". Pick how to work them out next to the field, such as sum or count."
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "F"
+                },
+                {
+                  "t": "text",
+                  "v": " (Filters): a column to limit the rows, such as only some branches. Untick the values to leave out."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Create pivot table"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "img",
+            "alt": "The pivot table builder with fields placed in Rows, Columns and Values",
+            "src": "img/pivot.jpg"
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The pivot table appears as a new source, such as "
+              },
+              {
+                "t": "italic",
+                "v": "Pivot of Sales"
+              },
+              {
+                "t": "text",
+                "v": ". Send it to Calc to use it in the report: see "
+              },
+              {
+                "t": "link",
+                "v": "Bring in data",
+                "to": "data-sources"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "To change it later, pick it and click "
+              },
+              {
+                "t": "bold",
+                "v": "Edit pivot"
+              },
+              {
+                "t": "text",
+                "v": ", then "
+              },
+              {
+                "t": "bold",
+                "v": "Save pivot"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "A pivot chart"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "In the builder, click "
+              },
+              {
+                "t": "bold",
+                "v": "Create pivot chart"
+              },
+              {
+                "t": "text",
+                "v": " instead of "
+              },
+              {
+                "t": "bold",
+                "v": "Create pivot table"
+              },
+              {
+                "t": "text",
+                "v": " to make the pivot table and open the chart maker on it straight away. In the "
+              },
+              {
+                "t": "bold",
+                "v": "Charts"
+              },
+              {
+                "t": "text",
+                "v": " panel, "
+              },
+              {
+                "t": "bold",
+                "v": "+ Pivot chart"
+              },
+              {
+                "t": "text",
+                "v": " starts the same way."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Two tables that belong together"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "If one source has the details (such as loans by branch) and another has more about each branch (such as its region), you can link them once on the "
+              },
+              {
+                "t": "bold",
+                "v": "Combine"
+              },
+              {
+                "t": "text",
+                "v": " tab with "
+              },
+              {
+                "t": "bold",
+                "v": "Relationships"
+              },
+              {
+                "t": "text",
+                "v": ". After that, pivot tables can use columns from both, and the "
+              },
+              {
+                "t": "bold",
+                "v": "Columns from a linked table"
+              },
+              {
+                "t": "text",
+                "v": " step brings them in."
               }
             ]
           }
