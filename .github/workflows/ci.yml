@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    # A version tag (v0.0.1) runs every check, then makes a draft release.
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -225,7 +227,7 @@ jobs:
       - name: Upload test build for the Windows gate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase6-6b-windows-unsigned
+          name: docugrid-windows-unsigned
           path: |
             target/release/docugrid.exe
             target/release/docugrid-dataworker.exe
@@ -249,7 +251,7 @@ jobs:
       - name: Upload the portable zip
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: docugrid-phase6-6b-portable-unsigned
+          name: docugrid-portable-unsigned
           path: |
             dist/*.zip
             dist/*.zip.sha256
@@ -444,3 +446,41 @@ jobs:
       # cargo-deny above; audit also sees Linux-only GTK crates we never ship.
       - name: cargo-audit (RustSec advisories)
         run: cargo audit
+
+  # Only for a version tag, and only once every check above has passed: a
+  # DRAFT release with the portable zip and its SHA-256. Only people with
+  # write access see a draft; it goes public when someone clicks Publish.
+  draft-release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows-test, windows-release, linux-render, linux-data, frontend, e2e, supply-chain]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: The tag matches the app's version
+        run: |
+          version=$(jq -r .version apps/desktop/tauri.conf.json)
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "tag ${GITHUB_REF_NAME} but the app says ${version}"; exit 1
+          fi
+
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${GITHUB_RUN_ID}" --repo "${GITHUB_REPOSITORY}" -n docugrid-portable-unsigned -D dist
+          ls -l dist
+          zip=$(ls dist/*.zip)
+          want=$(tr -d '\r' < "$zip.sha256" | awk '{print tolower($1)}')
+          have=$(sha256sum "$zip" | cut -d' ' -f1)
+          if [ "$want" != "$have" ]; then echo "SHA-256 does not match"; exit 1; fi
+          gh release create "${GITHUB_REF_NAME}" dist/*.zip dist/*.zip.sha256 \
+            --repo "${GITHUB_REPOSITORY}" --verify-tag --draft \
+            --title "DocuGrid ${GITHUB_REF_NAME#v}" --notes-file packaging/RELEASE-NOTES.md
