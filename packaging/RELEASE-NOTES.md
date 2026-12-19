@@ -50,10 +50,6 @@ and run `docugrid.exe`; nothing is installed.
 
 ## Known limits
 
-**Saving**
-- Closing the window doesn't ask about unsaved changes: save first. (New,
-  Open and From template do ask.)
-
 **Writing and pages**
 - You type in a flowing editor drawn as pages; typing straight onto the
   laid-out pages comes in a later version. Line breaks on the pages are

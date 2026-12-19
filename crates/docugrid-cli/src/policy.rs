@@ -164,6 +164,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::DataSetSteps { .. } => ("data_set_steps", Policy::Change),
         Request::DataStepsText { .. } => ("data_steps_text", Policy::Read),
         Request::DataSetStepsText { .. } => ("data_set_steps_text", Policy::Change),
+        Request::CloseWindow => ("close_window", Policy::PeopleOnly("agents have no windows")),
         Request::OpenEditorWindow { .. } => (
             "open_editor_window",
             Policy::PeopleOnly("agents have no windows"),
@@ -320,6 +321,7 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("data_set_steps", Policy::Change),
     ("data_steps_text", Policy::Read),
     ("data_set_steps_text", Policy::Change),
+    ("close_window", Policy::PeopleOnly("agents have no windows")),
     (
         "open_editor_window",
         Policy::PeopleOnly("agents have no windows"),

@@ -68,7 +68,8 @@ its number.
 
 ## Finish
 
-21. Save the report and close DocuGrid. (Closing doesn't ask about unsaved
-    changes yet; see the release notes.)
+21. Type a word and close the window: DocuGrid asks before unsaved
+    changes are lost. **Cancel** keeps it open; save, then close: it closes
+    without asking.
 
 When every step matches, the release can be tagged.

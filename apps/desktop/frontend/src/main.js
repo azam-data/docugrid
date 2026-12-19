@@ -603,6 +603,17 @@ async function start() {
     else if (r.kind === 'error') toast(r.message, 'error');
   });
   handleDocumentAnswer(await call('document'));
+  // The window is closing with unsaved changes: ask, and close only on yes.
+  let askingClose = false;
+  globalThis.__dgAskClose = async () => {
+    if (askingClose) return;
+    askingClose = true;
+    try {
+      if (await confirmDiscard('Close DocuGrid? Unsaved changes in this report will be lost.')) await call('close_window');
+    } finally {
+      askingClose = false;
+    }
+  };
   // A pop-out editor window changed data: reload the Data panel and title.
   globalThis.__dgRefresh = async () => {
     absorb(await call('state'));

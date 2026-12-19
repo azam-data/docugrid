@@ -405,6 +405,10 @@ pub enum Request {
     /// Replace a pipeline's Applied Steps with steps read from text. A line
     /// that cannot be read is refused with its number, and nothing changes.
     DataSetStepsText { pipeline: String, text: String },
+    /// Close the app window after the person said unsaved changes may go
+    /// (release 0.0.1). Only the desktop shell can do this; the app core
+    /// refuses it.
+    CloseWindow,
     /// Open the SQL editor or the Steps Editor in a window of its own (part
     /// 4b-7c). Only the desktop shell can do this: it builds the window with
     /// the same guards as the main one. The app core refuses it.

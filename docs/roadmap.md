@@ -152,7 +152,8 @@ Last updated: 2026-12-18.
      (`packaging/RELEASE-NOTES.md`, shipped as `RELEASE-NOTES.txt`), a README
      for users, the full test before release
      ([release-checklist.md](release-checklist.md)), and a CI step that
-     makes a draft release when a version tag is pushed. The programs stay
+     makes a draft release when a version tag is pushed. Closing the window
+     with unsaved changes now asks first. The programs stay
      unsigned and the download stays a portable zip.
 
 The guides come last so that their screenshots and steps match the finished
