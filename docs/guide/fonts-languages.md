@@ -24,7 +24,7 @@ When you use a font from your PC, DocuGrid saves a copy of the font styles the r
 
 Type with your Windows keyboard for that language, as you would anywhere else. DocuGrid joins the letters correctly in the editor and in the PDF.
 
-![A report with an English paragraph, a Bangla paragraph and an Arabic paragraph written right to left](img/languages.jpg)
+![A report with an English paragraph and a Bangla paragraph](img/languages.jpg)
 
 - If the document font does not have Bangla or Arabic letters, DocuGrid uses the Noto font for those letters, so they never turn into empty boxes.
 - Arabic runs from right to left by itself. If a paragraph starts on the wrong side, click the **⇄** button on the **Home** tab. Each click moves to the next choice: **automatic**, **LTR** (left to right) or **RTL** (right to left).

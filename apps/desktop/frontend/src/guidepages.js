@@ -1051,7 +1051,7 @@ export const GUIDE = {
     {
      "t": "img",
      "alt": "The Publish panel after an export, with the pages shown on the right",
-     "src": "img/first-export.jpg"
+     "src": "img/publish.jpg"
     },
     {
      "t": "p",
@@ -2409,7 +2409,7 @@ export const GUIDE = {
     },
     {
      "t": "img",
-     "alt": "A report with an English paragraph, a Bangla paragraph and an Arabic paragraph written right to left",
+     "alt": "A report with an English paragraph and a Bangla paragraph",
      "src": "img/languages.jpg"
     },
     {

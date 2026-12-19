@@ -40,6 +40,6 @@ This page takes you from an empty page to a finished PDF in about ten minutes. F
 2. DocuGrid opens the **Publish** panel and checks the report. Windows asks where to save the PDF. Pick a folder and click **Save**.
 3. When it is done, the panel says **Saved** with the file name and the number of pages.
 
-![The Publish panel after an export, with the pages shown on the right](img/first-export.jpg)
+![The Publish panel after an export, with the pages shown on the right](img/publish.jpg)
 
 That is a whole report. The next pages explain each part in more detail, starting with [Open, save and name your reports](files.md).

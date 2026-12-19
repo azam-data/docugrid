@@ -73,7 +73,6 @@ test('start here: the screen, the first report, saving and the PDF', async ({ pa
   await expect(page.locator('#export-status')).toContainText('Saved Monthly Treasury Review.pdf', { timeout: 60_000 });
   await expect(page.locator('#pdf-preview-canvas img').first()).toBeVisible();
   await expect(page.locator('#publish-problems')).toContainText('Every value, table, chart and picture resolves.');
-  await shot(page, 'first-export');
   await shot(page, 'publish');
 });
 
@@ -104,7 +103,7 @@ test('writing: the ribbon, languages, the outline and the preview', async ({ pag
   await expect
     .poll(async () => blockTexts(await coreDocument(app)))
     .toEqual(['Liquidity stayed strong this quarter.', 'ব্যাংকের তারল্য অবস্থান শক্তিশালী ছিল।', 'ظلت السيولة قوية هذا الربع.']);
-  await shot(page, 'languages', '#paper-editor', 260);
+  await shot(page, 'languages', '#paper-editor', 340);
 
   // An equation, as the guide's example.
   await page.keyboard.press('Enter');
@@ -123,6 +122,8 @@ test('writing: the ribbon, languages, the outline and the preview', async ({ pag
   await page.keyboard.press('Tab');
   await expect.poll(async () => (await coreDocument(app)).sections.length).toBe(2);
   await expect(page.locator('#doc-outline')).toBeVisible();
+  // The page from its top, so the picture shows the outline beside the text.
+  await page.locator('#view-document .editor-scroll').evaluate((el) => (el.scrollTop = 0));
   await shot(page, 'outline', '#view-document .panes-row', 520);
 
   await page.keyboard.press('Control+p');
