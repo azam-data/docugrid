@@ -16,6 +16,7 @@ mod host;
 pub mod policy;
 mod viewkey;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use docugrid_core::ipc::{EditorWindow, Request, Response};
@@ -66,6 +67,17 @@ async fn ipc(
     let cmd = editorwin::command_of(&request).unwrap_or_default();
     let response = if !editorwin::allowed(&label, &cmd) {
         Response::error("An editor window can't do that.")
+    } else if cmd == "close_window" {
+        // Only the main window, after the person agreed in its own dialog.
+        if label == "main" {
+            CLOSE_CONFIRMED.store(true, Ordering::SeqCst);
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = main.close();
+            }
+            Response::Ok
+        } else {
+            Response::error("An editor window can't do that.")
+        }
     } else if cmd == "open_editor_window" {
         match serde_json::from_str::<Request>(&request) {
             Ok(Request::OpenEditorWindow { editor, pipeline }) => {
@@ -104,6 +116,22 @@ async fn ipc(
         close_editors(&app);
     }
     serde_json::to_string(&response).map_err(|e| e.to_string())
+}
+
+/// Set once the person agreed to close with unsaved changes.
+static CLOSE_CONFIRMED: AtomicBool = AtomicBool::new(false);
+
+/// The script run in the main window when it is closed with unsaved
+/// changes. A fixed text: nothing from the document is put in it.
+const ASK_CLOSE: &str = "globalThis.__dgAskClose && globalThis.__dgAskClose();";
+
+/// Whether the open document has unsaved changes. A session that can't be
+/// read (busy or stopped) counts as saved, so the window can always close.
+fn unsaved<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let Some(core) = app.try_state::<Core>() else {
+        return false;
+    };
+    core.0.try_lock().is_ok_and(|session| session.is_dirty())
 }
 
 /// Closes every pop-out editor window.
@@ -205,6 +233,17 @@ pub fn run() {
             // The editor windows belong to the main one: they close with it.
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 close_editors(window.app_handle());
+            }
+            // Unsaved changes: the page asks first, and sends close_window
+            // only when the person says the changes may go.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+                && !CLOSE_CONFIRMED.load(Ordering::SeqCst)
+                && unsaved(window.app_handle())
+                && let Some(main) = window.app_handle().get_webview_window("main")
+            {
+                api.prevent_close();
+                let _ = main.eval(ASK_CLOSE);
             }
         })
         .setup(|app| {

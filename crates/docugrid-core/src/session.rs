@@ -440,6 +440,13 @@ impl<H: Host> Session<H> {
         })
     }
 
+    /// Whether the open document has changes that are not saved (the
+    /// desktop shell asks before the window closes).
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        self.doc.dirty
+    }
+
     /// The host (tests use it to script dialogs).
     pub fn host_mut(&mut self) -> &mut H {
         &mut self.host
@@ -989,6 +996,7 @@ impl<H: Host> Session<H> {
                 names: docugrid_pipeline::sql::completion_functions(),
             }),
             Request::DataSqlUndo => reply(self.data_sql_undo()?),
+            Request::CloseWindow => Err("Only the DocuGrid desktop app has a window to close.")?,
             Request::OpenEditorWindow { .. } => {
                 Err("An editor opens in a window of its own only in the DocuGrid desktop app.")?
             }

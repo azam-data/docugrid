@@ -144,10 +144,17 @@ Last updated: 2026-12-18.
        pictures, with fields to fill in), `dgd template check`, `new` and
        `schema`, a letter example, and a fix for the page being cut off
        when the preview is open. See [phase-6-6a.md](phase-6-6a.md).
-     - **6-6b (in review):** the guide itself (`templates/TEMPLATE-GUIDE.md`),
+     - **6-6b (merged):** the guide itself (`templates/TEMPLATE-GUIDE.md`),
        with worked examples (letterhead, memo, a report with a cover and
        contents), the rules to paste for an AI model, From template in the
        app, and a Help page. See [phase-6-6b.md](phase-6-6b.md).
+   - **Release 0.0.1 (in review):** release notes with every known limit
+     (`packaging/RELEASE-NOTES.md`, shipped as `RELEASE-NOTES.txt`), a README
+     for users, the full test before release
+     ([release-checklist.md](release-checklist.md)), and a CI step that
+     makes a draft release when a version tag is pushed. Closing the window
+     with unsaved changes now asks first. The programs stay
+     unsigned and the download stays a portable zip.
 
 The guides come last so that their screenshots and steps match the finished
 app.

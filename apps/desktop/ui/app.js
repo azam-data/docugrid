@@ -31335,6 +31335,16 @@
       else if (r.kind === "error") toast(r.message, "error");
     });
     handleDocumentAnswer(await call("document"));
+    let askingClose = false;
+    globalThis.__dgAskClose = async () => {
+      if (askingClose) return;
+      askingClose = true;
+      try {
+        if (await confirmDiscard("Close DocuGrid? Unsaved changes in this report will be lost.")) await call("close_window");
+      } finally {
+        askingClose = false;
+      }
+    };
     globalThis.__dgRefresh = async () => {
       absorb(await call("state"));
       emit("data-changed");
