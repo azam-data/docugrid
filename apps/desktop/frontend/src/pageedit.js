@@ -1,0 +1,371 @@
+// The page editor (Phase 7 part 3): the document on its real pages, laid
+// out like the PDF in the render worker, with a blinking caret where you
+// click and a selection that can run over many pages. It is the editor the
+// window starts with; the classic editor stays under View.
+//
+// Typing on the pages comes in Phase 9. Until then a key that would type
+// carries the caret over to the classic editor at the same place and types
+// there, so no work waits on it.
+import { call } from './ipc.js';
+import { $, h, fill, show, svgUrl, toast } from './dom.js';
+import { on } from './store.js';
+import { editorCommands, editorView, focusEditor, documentIsBlank } from './editor.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting } from './pagemath.js';
+
+/** A4 in points, for the empty page of a blank document. */
+const A4 = [595.28, 841.89];
+
+const live = {
+  mode: 'pages',
+  /** One entry per page: { w, h, url, stale, loading, el }. */
+  pages: [],
+  busy: false,
+  again: false,
+  timer: 0,
+  /** Where the selection starts and the caret is (answers of live_caret). */
+  anchor: null,
+  focus: null,
+  dragging: false,
+  /** The latest point dragged to, and whether a lookup is under way. */
+  point: null,
+  tracking: false,
+  visible: new Set(),
+  observer: null,
+  scrollTimer: 0,
+};
+
+export function editorMode() {
+  return live.mode;
+}
+
+/** Shows the pages or the classic editor. The window always starts with
+ * the pages: the UI keeps nothing in browser storage. */
+export function setEditorMode(mode) {
+  live.mode = mode === 'classic' ? 'classic' : 'pages';
+  const pages = live.mode === 'pages';
+  show($('page-editor'), pages);
+  show($('classic-editor'), !pages);
+  $('btn-view-pages').classList.toggle('btn-active', pages);
+  $('btn-view-pages').setAttribute('aria-pressed', String(pages));
+  $('btn-view-classic').classList.toggle('btn-active', !pages);
+  $('btn-view-classic').setAttribute('aria-pressed', String(!pages));
+  if (pages) {
+    window.clearTimeout(live.timer);
+    relayout();
+    $('page-editor').focus({ preventScroll: true });
+  } else {
+    endLive();
+    focusEditor();
+  }
+}
+
+/** Puts the keyboard in the editor on show. */
+export function focusDocument() {
+  if (live.mode === 'pages') $('page-editor').focus({ preventScroll: true });
+  else focusEditor();
+}
+
+// ---------------------------------------------------------------- layout
+
+/** Lays the document out again and fetches the pictures of changed pages
+ * that are on screen. One layout at a time; changes during one ask for one
+ * more. */
+async function relayout() {
+  if (live.mode !== 'pages') return;
+  if (documentIsBlank()) {
+    // Nothing to lay out: an empty page, and no worker started for it.
+    showBlank();
+    return;
+  }
+  if (live.busy) {
+    live.again = true;
+    return;
+  }
+  live.busy = true;
+  const r = await call('live_layout');
+  live.busy = false;
+  if (live.mode === 'pages') {
+    if (r.kind === 'live_pages') {
+      setPages(r.sizes, r.changed);
+      show($('live-warning'), r.warnings.length > 0);
+      $('live-warning').textContent = r.warnings.join(' ');
+    } else if (r.kind === 'error') {
+      show($('live-warning'), true);
+      $('live-warning').textContent = r.message;
+    }
+  }
+  if (live.again) {
+    live.again = false;
+    relayout();
+  }
+}
+
+function showBlank() {
+  forgetPages();
+  show($('live-warning'), false);
+  const sheet = h('div', { class: 'live-page live-blank' }, h('p', { class: 'live-blank-text' }, 'This report is empty. Press any key to start writing.'));
+  sizeSheet(sheet, A4);
+  fill($('live-pages'), sheet);
+}
+
+/** Makes one sheet per page at its size and marks changed pages for a new
+ * picture. When a page changed, positions from the layout before no longer
+ * hold, so the caret and selection go. */
+function setPages(sizes, changed) {
+  if (changed.length || sizes.length !== live.pages.length) clearCaret();
+  const host = $('live-pages');
+  if (host.querySelector('.live-blank')) fill(host);
+  while (live.pages.length > sizes.length) {
+    const p = live.pages.pop();
+    if (p.url) URL.revokeObjectURL(p.url);
+    live.observer.unobserve(p.el);
+    p.el.remove();
+  }
+  sizes.forEach(([w, ht], i) => {
+    let p = live.pages[i];
+    if (!p) {
+      const img = h('img', { class: 'live-page-img', alt: `Page ${i + 1}`, draggable: 'false' });
+      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
+      p = { w, h: ht, url: null, stale: true, loading: false, el, img };
+      live.pages.push(p);
+      host.append(el);
+      live.observer.observe(el);
+    }
+    p.w = w;
+    p.h = ht;
+    sizeSheet(p.el, [w, ht]);
+  });
+  for (const i of changed) if (live.pages[i]) live.pages[i].stale = true;
+  fetchPictures();
+}
+
+/** Sizes a page's sheet on screen from its size in points. */
+function sizeSheet(el, [w, ht]) {
+  el.style.width = `${w * PX_PER_PT}px`;
+  el.style.height = `${ht * PX_PER_PT}px`;
+}
+
+/** Fetches the pictures of pages on or near the screen that need one. */
+async function fetchPictures() {
+  const wanted = [...live.visible].sort((a, b) => a - b);
+  const batch = pagesWanting(live.pages, wanted);
+  if (!batch.length) return;
+  for (const i of batch) {
+    live.pages[i].loading = true;
+    live.pages[i].stale = false;
+  }
+  const r = await call('live_svgs', { pages: batch });
+  batch.forEach((i, n) => {
+    const p = live.pages[i];
+    if (!p) return;
+    p.loading = false;
+    if (r.kind !== 'live_svgs' || !r.svgs[n]) {
+      p.stale = true;
+      return;
+    }
+    if (p.url) URL.revokeObjectURL(p.url);
+    p.url = svgUrl(r.svgs[n]);
+    p.img.src = p.url;
+  });
+  if (r.kind === 'live_svgs') fetchPictures();
+}
+
+/** Drops the page sheets and their pictures. */
+function forgetPages() {
+  clearCaret();
+  for (const p of live.pages) if (p.url) URL.revokeObjectURL(p.url);
+  live.pages = [];
+  live.visible.clear();
+  if (live.observer) live.observer.disconnect();
+  fill($('live-pages'));
+}
+
+function endLive() {
+  window.clearTimeout(live.timer);
+  forgetPages();
+  call('live_end');
+}
+
+// ---------------------------------------------------------------- caret and selection
+
+function clearCaret() {
+  live.anchor = null;
+  live.focus = null;
+  live.dragging = false;
+  drawShade([]);
+  for (const c of document.querySelectorAll('#live-pages .live-caret')) show(c, false);
+}
+
+function drawCaret(at) {
+  for (const c of document.querySelectorAll('#live-pages .live-caret')) show(c, false);
+  const p = at && live.pages[at.page];
+  if (!p) return;
+  const caret = p.el.querySelector('.live-caret');
+  Object.assign(caret.style, caretStyle(at));
+  // Start the blink again, so the caret shows at once where it moved to.
+  caret.classList.remove('blink');
+  void caret.offsetWidth;
+  caret.classList.add('blink');
+  show(caret, true);
+}
+
+function drawShade(boxes) {
+  const byPage = boxesByPage(boxes);
+  live.pages.forEach((p, i) => {
+    const shade = p.el.querySelector('.live-shade');
+    const list = byPage.get(i) || [];
+    if (!list.length && !shade.firstChild) return;
+    fill(
+      shade,
+      list.map((b) => {
+        const box = h('div', { class: 'live-shade-box' });
+        Object.assign(box.style, shadeStyle(b));
+        return box;
+      }),
+    );
+  });
+}
+
+/** The page under a mouse position and the point on it, if any. */
+function pointAt(clientX, clientY) {
+  for (const [i, p] of live.pages.entries()) {
+    const rect = p.el.getBoundingClientRect();
+    if (clientY >= rect.top && clientY <= rect.bottom) {
+      return { page: i, ...toPoints(rect, [p.w, p.h], clientX, clientY) };
+    }
+  }
+  return null;
+}
+
+async function caretAt(point) {
+  const r = await call('live_caret', point);
+  // A layout that was stopped (too slow) is gone: lay the pages out again.
+  if (r.kind === 'error') relayout();
+  return r.kind === 'live_caret' ? r.caret : null;
+}
+
+async function select() {
+  if (!live.anchor || !live.focus) return;
+  const r = await call('live_select', { from: live.anchor.pos, to: live.focus.pos });
+  if (r.kind === 'live_selection') drawShade(r.boxes);
+}
+
+async function onMouseDown(e) {
+  if (e.button !== 0 || !e.target.closest('.live-page')) return;
+  e.preventDefault();
+  $('page-editor').focus({ preventScroll: true });
+  if (e.target.closest('.live-blank')) return;
+  const point = pointAt(e.clientX, e.clientY);
+  if (!point) return;
+  const extend = e.shiftKey && live.anchor;
+  live.dragging = true;
+  const hit = await caretAt(point);
+  if (!hit) return;
+  if (!extend) {
+    live.anchor = hit;
+    drawShade([]);
+  }
+  live.focus = hit;
+  drawCaret(hit.at);
+  if (extend) select();
+}
+
+function onMouseMove(e) {
+  if (!live.dragging || !live.anchor) return;
+  live.point = pointAt(e.clientX, e.clientY);
+  edgeScroll(e.clientY);
+  track();
+}
+
+/** Follows the mouse while dragging: one lookup at a time, always for the
+ * latest point. */
+async function track() {
+  if (live.tracking || !live.point) return;
+  live.tracking = true;
+  const point = live.point;
+  live.point = null;
+  const hit = await caretAt(point);
+  if (hit && live.anchor) {
+    live.focus = hit;
+    drawCaret(hit.at);
+    await select();
+  }
+  live.tracking = false;
+  if (live.point) track();
+}
+
+/** Scrolls while the mouse is dragged near the top or bottom edge, so a
+ * selection can reach pages off screen. */
+function edgeScroll(clientY) {
+  const box = $('page-editor').getBoundingClientRect();
+  const edge = 40;
+  const step = clientY < box.top + edge ? -24 : clientY > box.bottom - edge ? 24 : 0;
+  window.clearInterval(live.scrollTimer);
+  if (!step || !live.dragging) return;
+  live.scrollTimer = window.setInterval(() => {
+    if (!live.dragging) return window.clearInterval(live.scrollTimer);
+    $('page-editor').scrollTop += step;
+  }, 30);
+}
+
+function onMouseUp() {
+  live.dragging = false;
+  window.clearInterval(live.scrollTimer);
+}
+
+// ---------------------------------------------------------------- keys
+
+async function onKeyDown(e) {
+  if (e.key === 'Escape') {
+    if (live.anchor) drawShade([]);
+    return;
+  }
+  if (!isTypingKey(e)) return;
+  e.preventDefault();
+  await typeHere(e.key);
+}
+
+/** Hands over to the classic editor at the caret and types `key` there
+ * when it is a letter (Enter, Backspace and the like only hand over). */
+async function typeHere(key) {
+  const at = live.focus;
+  setEditorMode('classic');
+  if (at) {
+    const r = await call('live_edit_place', { block: at.block, slot: at.slot, inlines: at.inlines, offset: at.offset });
+    if (r.kind === 'live_edit_place') editorCommands.placeCaret(r.block, r.offset);
+  }
+  const view = editorView();
+  if (view && [...key].length === 1) view.dispatch(view.state.tr.insertText(key).scrollIntoView());
+  toast('Typing on the pages comes in a later update, so this is the classic editor at the same place. View › Pages brings the pages back.');
+}
+
+// ---------------------------------------------------------------- start
+
+export function initPageEditor() {
+  const editor = $('page-editor');
+  live.observer = new IntersectionObserver(
+    (entries) => {
+      for (const en of entries) {
+        const i = Number(en.target.dataset.page);
+        if (en.isIntersecting) live.visible.add(i);
+        else live.visible.delete(i);
+      }
+      fetchPictures();
+    },
+    { root: editor, rootMargin: '800px 0px' },
+  );
+  editor.addEventListener('mousedown', onMouseDown);
+  window.addEventListener('mousemove', onMouseMove);
+  window.addEventListener('mouseup', onMouseUp);
+  editor.addEventListener('keydown', onKeyDown);
+  $('btn-view-pages').addEventListener('click', () => setEditorMode('pages'));
+  $('btn-view-classic').addEventListener('click', () => setEditorMode('classic'));
+  const later = () => {
+    window.clearTimeout(live.timer);
+    live.timer = window.setTimeout(relayout, 400);
+  };
+  on('document-changed', later);
+  on('calc-changed', later);
+  on('document-loaded', later);
+  setEditorMode('pages');
+}

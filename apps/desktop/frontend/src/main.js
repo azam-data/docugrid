@@ -2,7 +2,7 @@
 import { call, callInOrder, settled, appInfo } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast, placeNear, hideOnOutsideClick } from './dom.js';
 import { store, on, emit, setState, absorb } from './store.js';
-import { initEditor, setDocument, undo, redo, focusEditor, reloadDocument, editorCommands } from './editor.js';
+import { initEditor, setDocument, undo, redo, reloadDocument, editorCommands } from './editor.js';
 import { initCalc, calcUndo, calcRedo } from './calc.js';
 import { initData, startEditorPage } from './data.js';
 import { trustBannerText, agentLine } from './trust.js';
@@ -14,6 +14,7 @@ import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
 import { fontGroups } from './fontlist.js';
 import { initHelp } from './help.js';
+import { initPageEditor, editorMode, setEditorMode, focusDocument } from './pageedit.js';
 
 // ---------------------------------------------------------------- workspaces
 
@@ -32,11 +33,13 @@ export function showWorkspace(name) {
     rail.setAttribute('aria-pressed', String(v === name));
   }
   emit('workspace', name);
-  if (name === 'document') focusEditor();
+  if (name === 'document') focusDocument();
 }
 
 on('show-workspace', showWorkspace);
 on('go-to-block', (id) => {
+  // The pages can't jump to a block yet: the classic editor can.
+  if (editorMode() === 'pages') setEditorMode('classic');
   if (!editorCommands.goToBlock(id)) toast('That part of the document is not there any more.');
 });
 on('insert-table', (name) => {
@@ -588,6 +591,7 @@ async function start() {
   initPublish();
   initRibbon();
   initHelp();
+  initPageEditor();
 
   const info = await appInfo();
   if (info) $('app-version').textContent = `v${info.version}`;

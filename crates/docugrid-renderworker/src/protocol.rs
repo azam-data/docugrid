@@ -17,7 +17,7 @@
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 
-use docugrid_typeset::{Job, Layer, PageMap};
+use docugrid_typeset::{Job, Layer, LiveCall, LiveReply, PageMap};
 use serde::{Deserialize, Serialize};
 
 /// Largest request header (the markup travels as a blob).
@@ -83,6 +83,20 @@ pub enum Request {
     /// away: a file's spreadsheet is tried here first, where a time and
     /// memory limit can stop it, before DocuGrid loads it itself.
     CheckWorkbook,
+    /// A call to the worker's live layout (the page editor). With
+    /// [`LiveCall::Update`], the markup and new data follow as blobs and
+    /// the other fields name the document's files and fonts, as for `Run`.
+    Live {
+        call: LiveCall,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        new_data: Vec<Hash>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<(String, Hash)>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        fonts: Vec<FontRef>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        figures: Vec<Layer>,
+    },
     /// Stop.
     Shutdown,
 }
@@ -132,6 +146,9 @@ pub enum Response {
     /// Answer to [`Request::CheckWorkbook`]: the spreadsheet loaded and
     /// calculated.
     WorkbookOk,
+    /// The live layout's answer. Pages drawn as SVG come as blobs, one per
+    /// page asked for, with an empty [`LiveReply::Svgs`].
+    Live(LiveReply),
     /// The job failed.
     Error {
         /// What failed.

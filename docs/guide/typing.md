@@ -4,6 +4,12 @@ Click anywhere on the page and type. Each paragraph you type is one block. Press
 
 ![The Home tab of the ribbon, with the style, font and size boxes and the formatting buttons](img/home-ribbon.jpg)
 
+## The pages and the classic editor
+
+DocuGrid opens your report on its real pages, laid out exactly as the PDF will be. Click on a page to put the blinking cursor there. To select text, drag over it, or click where it starts and hold `Shift` while you click where it ends. A selection can run from one page to the next.
+
+Typing straight onto the pages comes in a later update. For now, when you start typing, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click **View** › **Pages**. To work in the classic editor from the start, click **View** › **Classic editor**.
+
 ## Pick a style for the paragraph
 
 The style box on the **Home** tab sets what a paragraph is:

@@ -1788,6 +1788,73 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "The pages and the classic editor"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "DocuGrid opens your report on its real pages, laid out exactly as the PDF will be. Click on a page to put the blinking cursor there. To select text, drag over it, or click where it starts and hold "
+      },
+      {
+       "t": "code",
+       "v": "Shift"
+      },
+      {
+       "t": "text",
+       "v": " while you click where it ends. A selection can run from one page to the next."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Typing straight onto the pages comes in a later update. For now, when you start typing, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
+      },
+      {
+       "t": "bold",
+       "v": "View"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Pages"
+      },
+      {
+       "t": "text",
+       "v": ". To work in the classic editor from the start, click "
+      },
+      {
+       "t": "bold",
+       "v": "View"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Classic editor"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
        "v": "Pick a style for the paragraph"
       }
      ]

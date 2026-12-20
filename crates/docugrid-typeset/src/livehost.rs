@@ -1,0 +1,218 @@
+//! A live layout kept on one side of a pipe (Phase 7 part 3: the page
+//! editor in the app).
+//!
+//! The app asks for the pages, for the caret under a click and for the
+//! shading of a selection; where the layout lives is up to the
+//! [`LiveRunner`]. In the app it lives in the sandboxed render worker
+//! (`docugrid-renderworker`), like every other layout, so a hostile
+//! document is laid out out of reach of your files and a stuck layout can
+//! be stopped by ending that process. [`LocalLive`] keeps it in this
+//! process, for tests and tools that run without the worker.
+//!
+//! [`LiveHost`] is the part both share: it holds the [`LiveLayout`] and
+//! answers one [`LiveCall`] at a time. Call it on a thread with a
+//! [`crate::job::STACK_SIZE`] stack.
+
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use typst::utils::hash128;
+
+use crate::TypesetError;
+use crate::job::{Prepared, STACK_SIZE};
+use crate::live::{CaretBox, LiveLayout, SelectionBox};
+use crate::textmap::{Caret, TextMap, TextPos};
+
+/// One thing asked of a live layout.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum LiveCall {
+    /// Lay the document out again, with the [`Prepared`] document sent
+    /// with the call and its map of the text.
+    Update { text: TextMap },
+    /// These pages (0-based) as SVG images.
+    Svgs(Vec<usize>),
+    /// Where a click at (`x`, `y`) points from the top left of `page` puts
+    /// the caret.
+    Caret { page: usize, x: f64, y: f64 },
+    /// The boxes to shade between two places.
+    Select { from: TextPos, to: TextPos },
+}
+
+/// The answer to a [`LiveCall`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum LiveReply {
+    /// After [`LiveCall::Update`]: the pages now, which of them changed,
+    /// and each page's width and height in points.
+    Laid {
+        pages: usize,
+        changed: Vec<usize>,
+        sizes: Vec<(f64, f64)>,
+    },
+    /// After [`LiveCall::Svgs`]: the pages asked for, in that order.
+    Svgs(Vec<String>),
+    /// After [`LiveCall::Caret`]: `None` when the page holds none of the
+    /// document's own text.
+    Caret(Option<LiveCaret>),
+    /// After [`LiveCall::Select`].
+    Selection(Vec<SelectionBox>),
+}
+
+/// Where a click put the caret.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LiveCaret {
+    /// The place in this layout (valid until the next update).
+    pub pos: TextPos,
+    /// The same place in the document.
+    pub caret: Caret,
+    /// Where to draw it, if that text is on a page.
+    pub at: Option<CaretBox>,
+}
+
+/// The message when a call other than an update reaches a host with no
+/// layout (a fresh worker, after the last one was stopped).
+pub const NOT_LAID_OUT: &str = "the pages are not laid out yet";
+
+/// Holds one live layout and answers calls about it.
+#[derive(Debug, Default)]
+pub struct LiveHost {
+    world: Option<String>,
+    layout: Option<LiveLayout>,
+}
+
+impl LiveHost {
+    /// Answers `call`. An update needs the document, with a name for its
+    /// files and fonts (`world`): while that stays the same, the layout
+    /// before is kept and Typst reuses whatever the edit did not change.
+    /// The other calls ignore the document.
+    ///
+    /// # Errors
+    /// [`TypesetError::Compile`] when the markup does not compile, when an
+    /// update comes without its document, or when a question comes before
+    /// the first update ([`NOT_LAID_OUT`]).
+    pub fn handle(
+        &mut self,
+        document: Option<(Prepared, String)>,
+        call: LiveCall,
+    ) -> Result<LiveReply, TypesetError> {
+        if let LiveCall::Update { text } = call {
+            let (prepared, world) =
+                document.ok_or_else(|| compile_error("no document to lay out"))?;
+            let markup = prepared.markup.clone();
+            let layout = match self.layout.take() {
+                Some(layout) if self.world.as_deref() == Some(world.as_str()) => layout,
+                _ => LiveLayout::new(prepared),
+            };
+            let layout = self.layout.insert(layout);
+            self.world = Some(world);
+            let update = layout.update(&markup, text)?;
+            return Ok(LiveReply::Laid {
+                pages: update.pages,
+                changed: update.changed,
+                sizes: layout.page_sizes(),
+            });
+        }
+        let layout = self
+            .layout
+            .as_ref()
+            .filter(|l| l.document().is_some())
+            .ok_or_else(|| compile_error(NOT_LAID_OUT))?;
+        Ok(match call {
+            LiveCall::Update { .. } => unreachable!("handled above"),
+            LiveCall::Svgs(pages) => LiveReply::Svgs(
+                pages
+                    .into_iter()
+                    .map(|p| layout.page_svg(p).unwrap_or_default())
+                    .collect(),
+            ),
+            LiveCall::Caret { page, x, y } => {
+                LiveReply::Caret(layout.caret_at(page, x, y).map(|hit| LiveCaret {
+                    pos: hit.pos,
+                    caret: hit.caret,
+                    at: layout.caret_box(hit.pos),
+                }))
+            }
+            LiveCall::Select { from, to } => LiveReply::Selection(layout.selection(from, to)),
+        })
+    }
+}
+
+fn compile_error(message: &str) -> TypesetError {
+    TypesetError::Compile(vec![message.to_owned()])
+}
+
+/// Somewhere a live layout is kept: the render worker in the app,
+/// [`LocalLive`] elsewhere.
+pub trait LiveRunner: Send + Sync {
+    /// Answers `call` within about `timeout` (see [`LiveHost::handle`]).
+    ///
+    /// # Errors
+    /// As [`LiveHost::handle`], or [`TypesetError::Timeout`].
+    fn live(
+        &self,
+        prepared: Option<Prepared>,
+        call: LiveCall,
+        timeout: Duration,
+    ) -> Result<LiveReply, TypesetError>;
+
+    /// Drops the live layout (the page editor was closed), giving back
+    /// what it held.
+    fn end_live(&self);
+}
+
+/// A live layout kept in this process, laid out on a thread of its own.
+/// A layout that runs past its time limit can't be stopped here: the call
+/// returns [`TypesetError::Timeout`] and the layout is dropped when it
+/// ends. The app uses the render worker instead, which is stopped.
+#[derive(Debug, Clone, Default)]
+pub struct LocalLive {
+    host: Arc<Mutex<LiveHost>>,
+}
+
+impl LiveRunner for LocalLive {
+    fn live(
+        &self,
+        prepared: Option<Prepared>,
+        call: LiveCall,
+        timeout: Duration,
+    ) -> Result<LiveReply, TypesetError> {
+        let document = prepared.map(|p| {
+            let world = world_name(&p);
+            (p, world)
+        });
+        let host = Arc::clone(&self.host);
+        let (tx, rx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("docugrid-live".into())
+            .stack_size(STACK_SIZE)
+            .spawn(move || {
+                let mut host = host.lock().unwrap_or_else(PoisonError::into_inner);
+                let _ = tx.send(host.handle(document, call));
+            })
+            .map_err(|e| compile_error(&e.to_string()))?;
+        match rx.recv_timeout(timeout) {
+            Ok(result) => result,
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(TypesetError::Timeout(timeout)),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                Err(compile_error("typesetting stopped unexpectedly"))
+            }
+        }
+    }
+
+    fn end_live(&self) {
+        *self.host.lock().unwrap_or_else(PoisonError::into_inner) = LiveHost::default();
+    }
+}
+
+/// A name for a document's files and fonts, from their contents.
+fn world_name(prepared: &Prepared) -> String {
+    let fonts: Vec<(&[u8], u32)> = prepared
+        .fonts
+        .iter()
+        .map(|f| (f.data().as_slice(), f.index()))
+        .collect();
+    format!("{:032x}", hash128(&(&prepared.files, fonts)))
+}

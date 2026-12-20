@@ -135,7 +135,7 @@ pub struct CaretHit {
 
 /// Where to draw the caret: a line on page `page` at `x`, from `top` to
 /// `bottom` (points from the page's top left).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CaretBox {
     pub page: usize,
     pub x: f64,
@@ -145,7 +145,7 @@ pub struct CaretBox {
 
 /// One box to shade for a selection, on page `page` (points from the
 /// page's top left).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SelectionBox {
     pub page: usize,
     pub left: f64,
@@ -211,6 +211,17 @@ impl LiveLayout {
     #[must_use]
     pub fn document(&self) -> Option<&PagedDocument> {
         self.document.as_ref()
+    }
+
+    /// Each page's width and height in points, in page order.
+    #[must_use]
+    pub fn page_sizes(&self) -> Vec<(f64, f64)> {
+        self.document.as_ref().map_or_else(Vec::new, |d| {
+            d.pages()
+                .iter()
+                .map(|p| (p.frame.width().to_pt(), p.frame.height().to_pt()))
+                .collect()
+        })
     }
 
     /// The map of the document's text for the layout shown.

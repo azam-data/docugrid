@@ -210,6 +210,14 @@ const PANELS = {
     },
     viewTab([
       {
+        name: 'Editor',
+        pri: 2,
+        items: [
+          { adopt: 'btn-view-pages', label: 'Pages', icon: '▤', tip: 'Work on the real pages, laid out as in the PDF' },
+          { adopt: 'btn-view-classic', label: 'Classic editor', icon: '✎', tip: 'The editor of earlier versions, for typing' },
+        ],
+      },
+      {
         name: 'Panes',
         pri: 2,
         items: [

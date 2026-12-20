@@ -364,6 +364,29 @@ select:focus, input:focus { border-color: var(--accent); }
   flex: 1; overflow: auto; padding: 20px 24px 70px;
   background: var(--bg-chrome); display: flex; justify-content: safe center;
 }
+/* The page editor (Phase 7): the real pages, laid out as in the PDF, with a
+   caret and selection shading drawn over them. */
+.page-editor {
+  flex: 1; overflow: auto; padding: 20px 24px 70px; outline: none;
+  background: var(--bg-chrome); cursor: text; user-select: none;
+}
+.live-pages { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+.live-page {
+  position: relative; flex: none; background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18), 0 6px 18px rgba(15, 23, 42, 0.08);
+}
+.live-page-img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.live-shade { position: absolute; inset: 0; pointer-events: none; }
+.live-shade-box { position: absolute; background: rgba(37, 99, 235, 0.28); }
+.live-caret { position: absolute; width: 1.5px; margin-left: -0.75px; background: #111827; pointer-events: none; }
+.live-caret.blink { animation: live-blink 1.06s steps(1, end) infinite; }
+@keyframes live-blink { 50% { opacity: 0; } }
+.page-editor:not(:focus) .live-caret { animation: none; opacity: 0.35; }
+@media (prefers-reduced-motion: reduce) { .live-caret.blink { animation: none; } }
+.live-blank { display: flex; align-items: flex-start; justify-content: center; }
+.live-blank-text { margin-top: 120px; color: var(--paper-muted, #6B7280); font-size: 13px; }
+.live-warning { max-width: 794px; margin: 0 auto 12px; }
+
 /* Page view: the editor is a desk of page sheets (one per section). */
 /* flex: none so the page keeps its width when the preview pane narrows the
    editor; the editor then scrolls sideways instead of cutting both edges. */

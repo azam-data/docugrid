@@ -41,7 +41,11 @@ export const test = base.extend({
     rmSync(dir, { recursive: true, force: true });
   },
 
-  app: async ({ page, scratch }, use) => {
+  // The editor a test starts in. The window opens on the pages (Phase 7);
+  // most tests type, so they switch to the classic editor first.
+  startEditor: ['classic', { option: true }],
+
+  app: async ({ page, scratch, startEditor }, use) => {
     const { child, origin } = await startHarness();
     const outside = [];
     const ipcBodies = [];
@@ -85,7 +89,11 @@ export const test = base.extend({
     };
 
     await page.goto(`${origin}/`);
-    await expect(page.locator('#editor .doc-section')).toBeVisible();
+    await expect(page.locator('#page-editor')).toBeVisible();
+    if (startEditor === 'classic') {
+      await page.evaluate(() => document.getElementById('btn-view-classic').click());
+      await expect(page.locator('#editor .doc-section')).toBeVisible();
+    }
     await use(app);
 
     // Every test: nothing left the machine, no page errors, and no

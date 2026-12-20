@@ -13,7 +13,10 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use dgd_sandbox::{self as sandbox, Isolation, Limits, Process};
-use docugrid_typeset::{Job, JobOutput, Prepared, Runner, TypesetError};
+use docugrid_typeset::livehost::NOT_LAID_OUT;
+use docugrid_typeset::{
+    Job, JobOutput, LiveCall, LiveReply, LiveRunner, Prepared, Runner, TypesetError,
+};
 use typst::foundations::Bytes;
 
 use crate::protocol::{
@@ -103,6 +106,10 @@ pub struct RenderPool {
     freed: Condvar,
     status: Mutex<Option<WorkerStatus>>,
     hashes: Mutex<HashMap<(usize, usize), (Bytes, Hash)>>,
+    /// The worker holding the page editor's live layout. It is taken from
+    /// the pool and counts as busy until the editor closes, so the pool
+    /// never runs more than `max_workers` workers in all.
+    live: Mutex<Option<Conn>>,
 }
 
 #[derive(Debug, Default)]
@@ -127,6 +134,7 @@ impl RenderPool {
             freed: Condvar::new(),
             status: Mutex::new(None),
             hashes: Mutex::new(HashMap::new()),
+            live: Mutex::new(None),
         })
     }
 
@@ -259,14 +267,9 @@ impl RenderPool {
         h
     }
 
-    fn run_once(
-        &self,
-        conn: &mut Conn,
-        prepared: &Prepared,
-        job: &Job,
-        timeout: Duration,
-    ) -> Result<Response, CallError> {
-        // Every piece of data the job needs, by hash.
+    /// The files and fonts of `prepared` by hash, and the data this worker
+    /// has not been sent yet.
+    fn data_for<'a>(&self, conn: &Conn, prepared: &'a Prepared) -> Result<Sending<'a>, CallError> {
         let mut data: Vec<(Hash, &[u8])> = Vec::new();
         let files: Vec<(String, Hash)> = prepared
             .files
@@ -298,22 +301,91 @@ impl RenderPool {
         if conn.sent_bytes + new_bytes > MAX_CACHE_BYTES {
             return Err(CallError::Full);
         }
-        let mut blobs: Vec<&[u8]> = vec![prepared.markup.as_bytes()];
-        blobs.extend(new.iter().map(|(_, b)| *b));
-        let req = Request::Run {
-            job: job.clone(),
-            new_data: new.iter().map(|(h, _)| h.clone()).collect(),
+        Ok(Sending {
             files,
             fonts,
+            new,
+            new_bytes,
+        })
+    }
+
+    fn run_once(
+        &self,
+        conn: &mut Conn,
+        prepared: &Prepared,
+        job: &Job,
+        timeout: Duration,
+    ) -> Result<Response, CallError> {
+        let sending = self.data_for(conn, prepared)?;
+        let mut blobs: Vec<&[u8]> = vec![prepared.markup.as_bytes()];
+        blobs.extend(sending.new.iter().map(|(_, b)| *b));
+        let req = Request::Run {
+            job: job.clone(),
+            new_data: sending.hashes(),
+            files: sending.files.clone(),
+            fonts: sending.fonts.clone(),
             figures: prepared.figures.clone(),
             chunks: prepared.chunks.clone(),
         };
         let (resp, out) = conn.call(&req, &blobs, timeout)?;
         // The worker keeps what it was sent, even if the job failed.
-        conn.sent.extend(new.into_iter().map(|(h, _)| h));
-        conn.sent_bytes += new_bytes;
+        sending.sent(conn);
         conn.last_blobs = out;
         Ok(resp)
+    }
+
+    /// One call to the live layout on `conn`.
+    fn live_once(
+        &self,
+        conn: &mut Conn,
+        prepared: Option<&Prepared>,
+        call: &LiveCall,
+        timeout: Duration,
+    ) -> Result<(Response, Vec<Vec<u8>>), CallError> {
+        let Some(prepared) = prepared else {
+            let req = Request::Live {
+                call: call.clone(),
+                new_data: Vec::new(),
+                files: Vec::new(),
+                fonts: Vec::new(),
+                figures: Vec::new(),
+            };
+            return conn.call(&req, &[], timeout);
+        };
+        let sending = self.data_for(conn, prepared)?;
+        let mut blobs: Vec<&[u8]> = vec![prepared.markup.as_bytes()];
+        blobs.extend(sending.new.iter().map(|(_, b)| *b));
+        let req = Request::Live {
+            call: call.clone(),
+            new_data: sending.hashes(),
+            files: sending.files.clone(),
+            fonts: sending.fonts.clone(),
+            figures: prepared.figures.clone(),
+        };
+        let answer = conn.call(&req, &blobs, timeout)?;
+        sending.sent(conn);
+        Ok(answer)
+    }
+}
+
+/// What one request sends: the document's files and fonts by hash, and
+/// the data the worker does not hold yet.
+struct Sending<'a> {
+    files: Vec<(String, Hash)>,
+    fonts: Vec<FontRef>,
+    new: Vec<(Hash, &'a [u8])>,
+    new_bytes: u64,
+}
+
+impl Sending<'_> {
+    fn hashes(&self) -> Vec<Hash> {
+        self.new.iter().map(|(h, _)| h.clone()).collect()
+    }
+
+    /// Notes that the worker now holds the new data.
+    fn sent(self, conn: &mut Conn) {
+        conn.sent.extend(self.new.into_iter().map(|(h, _)| h));
+        conn.sent_bytes += self.new_bytes;
     }
 }
 
@@ -358,8 +430,92 @@ impl Runner for RenderPool {
     }
 }
 
+impl LiveRunner for RenderPool {
+    fn live(
+        &self,
+        prepared: Option<Prepared>,
+        call: LiveCall,
+        timeout: Duration,
+    ) -> Result<LiveReply, TypesetError> {
+        let fail = |m: String| TypesetError::Compile(vec![m]);
+        let mut slot = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+        let update = matches!(call, LiveCall::Update { .. });
+        let mut conn = match slot.take() {
+            Some(conn) => conn,
+            // A new worker holds no layout: only an update can start one.
+            None if !update => return Err(fail(NOT_LAID_OUT.into())),
+            None => self.take()?,
+        };
+        let deadline = Instant::now() + timeout;
+        let mut result = self.live_once(&mut conn, prepared.as_ref(), &call, timeout);
+        if matches!(result, Err(CallError::Full)) {
+            drop(conn);
+            self.give_back(None);
+            conn = self.take()?;
+            let left = deadline.saturating_duration_since(Instant::now());
+            result = self.live_once(&mut conn, prepared.as_ref(), &call, left);
+        }
+        match result {
+            Ok((resp, blobs)) => {
+                *slot = Some(conn);
+                live_reply(resp, blobs)
+            }
+            Err(CallError::Timeout) => {
+                conn.process.kill();
+                drop(conn);
+                self.give_back(None);
+                Err(TypesetError::Timeout(timeout))
+            }
+            Err(e) => {
+                let message = e.describe(&mut conn);
+                drop(conn);
+                self.give_back(None);
+                Err(fail(message))
+            }
+        }
+    }
+
+    fn end_live(&self) {
+        let conn = self
+            .live
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(mut conn) = conn {
+            let _ = conn.call(&Request::Shutdown, &[], Duration::from_secs(2));
+            drop(conn);
+            self.give_back(None);
+        }
+    }
+}
+
+/// The live layout's answer from the worker's message.
+fn live_reply(resp: Response, blobs: Vec<Vec<u8>>) -> Result<LiveReply, TypesetError> {
+    let wrong =
+        || TypesetError::Compile(vec!["the render worker sent an unexpected answer".into()]);
+    match resp {
+        Response::Live(LiveReply::Svgs(_)) => blobs
+            .into_iter()
+            .map(String::from_utf8)
+            .collect::<Result<Vec<_>, _>>()
+            .map(LiveReply::Svgs)
+            .map_err(|_| wrong()),
+        Response::Live(reply) => Ok(reply),
+        Response::Error { messages, .. } => Err(TypesetError::Compile(messages)),
+        _ => Err(wrong()),
+    }
+}
+
 impl Drop for RenderPool {
     fn drop(&mut self) {
+        if let Some(mut c) = self
+            .live
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            let _ = c.call(&Request::Shutdown, &[], Duration::from_secs(2));
+        }
         let st = self.state.get_mut().unwrap_or_else(PoisonError::into_inner);
         for mut c in st.idle.drain(..) {
             let _ = c.call(&Request::Shutdown, &[], Duration::from_secs(2));
