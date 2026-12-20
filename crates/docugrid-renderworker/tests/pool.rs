@@ -224,3 +224,43 @@ fn older_windows_10_falls_back() {
     assert_eq!(status.report.in_job, Some(true));
     pool.run(doc(SAMPLE), &Job::PageMap, LIMIT).unwrap();
 }
+
+#[test]
+fn the_page_editor_keeps_its_layout_in_a_worker() {
+    use docugrid_typeset::{LiveCall, LiveReply, LiveRunner, TextMap};
+    let pool = pool();
+    let ask = |call| pool.live(None, call, LIMIT);
+    assert!(
+        ask(LiveCall::Svgs(vec![0])).is_err(),
+        "nothing laid out yet"
+    );
+    let update = |markup: &str| {
+        pool.live(
+            Some(doc(markup)),
+            LiveCall::Update {
+                text: TextMap::default(),
+            },
+            LIMIT,
+        )
+        .unwrap()
+    };
+    let LiveReply::Laid { pages, changed, .. } = update(SAMPLE) else {
+        panic!("not a layout");
+    };
+    assert_eq!((pages, changed), (2, vec![0, 1]));
+    // The same worker answers next time, so only the edited page changed.
+    let edited = SAMPLE.replace("Revenue rose.", "Revenue rose again.");
+    let LiveReply::Laid { changed, .. } = update(&edited) else {
+        panic!("not a layout");
+    };
+    assert_eq!(changed, vec![0]);
+    let LiveReply::Svgs(svgs) = ask(LiveCall::Svgs(vec![1])).unwrap() else {
+        panic!("not pages");
+    };
+    assert!(svgs[0].starts_with("<svg"));
+    // The editor holds one worker; previews still run on the other.
+    let out = pool.run(doc(SAMPLE), &Job::Preview { max_pages: 1 }, LIMIT);
+    assert!(matches!(out, Ok(JobOutput::Preview { .. })));
+    pool.end_live();
+    assert!(ask(LiveCall::Svgs(vec![0])).is_err(), "given back on close");
+}

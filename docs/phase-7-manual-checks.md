@@ -37,3 +37,37 @@ Part 2 adds no new window yet; its checks ride on the same speed test.
    1056": clicks on the contents pages and pages with no text place
    none).
 5. **Send these lines too** with the numbers from item 2.
+
+## Session 7-3: the pages as the default editor
+
+Run `DocuGrid.exe` from the unzipped folder (or the portable zip).
+
+6. **Opens on the pages:** the window opens on an empty page that says
+   "This report is empty. Press any key to start writing." Open a report
+   of a few pages. Its real pages show one under the other, laid out as
+   in the exported PDF (same line breaks, headers, footers, page
+   numbers). Scroll to the end: every page fills in as it comes on
+   screen.
+7. **Caret:** click in a paragraph. A thin caret blinks at the letter you
+   clicked, at the right height for the line. Click in a Bangla and an
+   Arabic paragraph: the caret falls between letters (never inside a
+   joined letter), on the right side of an Arabic letter you clicked on
+   the right half. With Windows' "Show animations" turned off, the caret
+   stays still instead of blinking.
+8. **Selection across pages:** drag from a line on one page down onto the
+   next page. The text between turns light blue on both pages, and the
+   page scrolls when the mouse is held near the bottom edge. Then click
+   on one page and hold `Shift` while you click two pages further on: the
+   whole span is shaded. `Esc` clears the shading.
+9. **Typing hands over:** click in a paragraph on page 2 and type a word.
+   The classic editor opens with the word typed where you clicked, and a
+   note says the pages can type in a later update. With the Bangla
+   keyboard (Avro or Windows Bangla), the first key opens the classic
+   editor and the rest of the word types there.
+10. **View menu:** on the **View** tab, **Classic editor** shows the
+    editor of earlier versions and **Pages** brings the pages back. Close
+    and open DocuGrid: it opens on the pages again.
+11. **Speed:** on a long report (100 pages or more), note how long the
+    pages take to show after opening it, and whether clicks and drags feel
+    instant. Send the numbers or a rough feel.
+

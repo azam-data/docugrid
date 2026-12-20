@@ -1,0 +1,181 @@
+//! The live layout behind the page editor, asked through [`LocalLive`]
+//! (Phase 7 part 3). The render worker answers the same calls.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::time::Duration;
+
+use docugrid_ast::Document;
+use docugrid_charts::ChartSet;
+use docugrid_media::AssetStore;
+use docugrid_typeset::job::STACK_SIZE;
+use docugrid_typeset::livehost::NOT_LAID_OUT;
+use docugrid_typeset::{
+    ExportPreset, FigureCache, Input, LiveCall, LivePrepared, LiveReply, LiveRunner, LocalLive,
+    NoData, Slot, Theme, TypesetError, prepare_live,
+};
+use serde_json::json;
+
+const TIMEOUT: Duration = Duration::from_secs(120);
+
+fn prepared(words: &str) -> LivePrepared {
+    let words = words.to_owned();
+    std::thread::Builder::new()
+        .stack_size(STACK_SIZE)
+        .spawn(move || {
+            let v = json!({"schema_version": 1, "title": "Test", "comments": [], "sections": [
+            {"id": "s1", "master_page": "report-body", "title": "Body", "blocks": [
+                {"id": "h1", "content": {"type": "heading", "level": 1,
+                    "inlines": [{"type": "text", "text": "Quarterly report"}]}},
+                {"id": "p1", "content": {"type": "paragraph",
+                    "inlines": [{"type": "text", "text": words}]}},
+                {"id": "pb", "content": {"type": "page_break"}},
+                {"id": "p2", "content": {"type": "paragraph",
+                    "inlines": [{"type": "text", "text": "Second page"}]}},
+            ]}]});
+            let document = Document::from_json(&serde_json::to_vec(&v).unwrap()).unwrap();
+            let theme = Theme::default();
+            let input = Input {
+                document: &document,
+                theme: &theme,
+                data: &NoData,
+                charts: &ChartSet::default(),
+                assets: &AssetStore::new(),
+                preset: ExportPreset::Digital,
+                fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+            };
+            prepare_live(input, &mut FigureCache::new()).unwrap()
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+fn update(live: &LocalLive, words: &str) -> (usize, Vec<usize>, Vec<(f64, f64)>) {
+    let p = prepared(words);
+    let call = LiveCall::Update { text: p.text };
+    match live.live(Some(p.prepared), call, TIMEOUT).unwrap() {
+        LiveReply::Laid {
+            pages,
+            changed,
+            sizes,
+        } => (pages, changed, sizes),
+        other => panic!("not a layout: {other:?}"),
+    }
+}
+
+#[test]
+fn questions_before_the_first_layout_are_refused() {
+    let live = LocalLive::default();
+    let r = live.live(None, LiveCall::Svgs(vec![0]), TIMEOUT);
+    assert!(
+        matches!(&r, Err(TypesetError::Compile(m)) if m == &[NOT_LAID_OUT.to_owned()]),
+        "{r:?}"
+    );
+    let r = live.live(
+        None,
+        LiveCall::Update {
+            text: docugrid_typeset::TextMap::default(),
+        },
+        TIMEOUT,
+    );
+    assert!(r.is_err(), "an update needs its document");
+}
+
+#[test]
+fn pages_caret_and_selection_come_back_through_the_calls() {
+    let live = LocalLive::default();
+    let (pages, changed, sizes) = update(&live, "Hello world");
+    assert_eq!(pages, 2);
+    assert_eq!(changed, vec![0, 1], "everything is new the first time");
+    assert_eq!(sizes.len(), 2);
+    assert!(
+        sizes[0].0 > 500.0 && sizes[0].1 > 800.0,
+        "A4 in points: {sizes:?}"
+    );
+
+    // The same document again changes nothing; one word more changes only
+    // the first page.
+    assert_eq!(update(&live, "Hello world").1, Vec::<usize>::new());
+    assert_eq!(update(&live, "Hello there world").1, vec![0]);
+
+    let LiveReply::Svgs(svgs) = live
+        .live(None, LiveCall::Svgs(vec![1, 7]), TIMEOUT)
+        .unwrap()
+    else {
+        panic!("not pages");
+    };
+    assert!(svgs[0].starts_with("<svg"), "page 2 drawn");
+    assert!(svgs[1].is_empty(), "no page 8");
+
+    // A click in the middle of the second page lands in "Second page".
+    let LiveReply::Caret(Some(second)) = live
+        .live(
+            None,
+            LiveCall::Caret {
+                page: 1,
+                x: 300.0,
+                y: 100.0,
+            },
+            TIMEOUT,
+        )
+        .unwrap()
+    else {
+        panic!("no caret on page 2");
+    };
+    assert_eq!(second.caret.place.block.as_str(), "p2");
+    assert_eq!(second.caret.place.slot, Slot::Body);
+    assert_eq!(second.at.unwrap().page, 1, "drawn on page 2");
+
+    // A click near the top of page 1 lands in the heading.
+    let LiveReply::Caret(Some(first)) = live
+        .live(
+            None,
+            LiveCall::Caret {
+                page: 0,
+                x: 0.0,
+                y: 0.0,
+            },
+            TIMEOUT,
+        )
+        .unwrap()
+    else {
+        panic!("no caret on page 1");
+    };
+    assert_eq!(first.caret.place.block.as_str(), "h1");
+
+    // From there to the second page: shaded on both pages, in order.
+    let LiveReply::Selection(boxes) = live
+        .live(
+            None,
+            LiveCall::Select {
+                from: second.pos,
+                to: first.pos,
+            },
+            TIMEOUT,
+        )
+        .unwrap()
+    else {
+        panic!("not a selection");
+    };
+    live.end_live();
+    let r = live.live(None, LiveCall::Svgs(vec![0]), TIMEOUT);
+    assert!(r.is_err(), "nothing kept after the editor closed");
+    assert!(boxes.first().is_some_and(|b| b.page == 0));
+    assert!(boxes.last().is_some_and(|b| b.page == 1));
+    assert!(boxes.windows(2).all(|w| w[0].page <= w[1].page));
+}
+
+#[test]
+fn calls_and_replies_travel_as_json() {
+    let call = LiveCall::Caret {
+        page: 2,
+        x: 10.5,
+        y: 20.0,
+    };
+    let back: LiveCall = serde_json::from_str(&serde_json::to_string(&call).unwrap()).unwrap();
+    assert_eq!(back, call);
+    let p = prepared("Hi");
+    let call = LiveCall::Update { text: p.text };
+    let back: LiveCall = serde_json::from_str(&serde_json::to_string(&call).unwrap()).unwrap();
+    assert_eq!(back, call);
+}

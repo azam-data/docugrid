@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use docugrid_typeset::{Cancel, Job, JobOutput, Prepared, TypesetError};
+use docugrid_typeset::{
+    Cancel, Job, JobOutput, LiveCall, LiveHost, LiveReply, Prepared, TypesetError,
+};
 use typst::foundations::Bytes;
 use typst::text::Font;
 
@@ -10,11 +12,13 @@ use crate::protocol::{
     ErrorKind, FontRef, Hash, MAX_CACHE_BYTES, Request, Response, SandboxReport, hash,
 };
 
-/// The worker's state: the fonts and files it was sent.
+/// The worker's state: the fonts and files it was sent, and the live
+/// layout of the page editor, if it is one.
 #[derive(Debug, Default)]
 pub struct Worker {
     cache: HashMap<Hash, Bytes>,
     cache_bytes: u64,
+    live: LiveHost,
 }
 
 /// An answer and its blobs.
@@ -57,6 +61,48 @@ impl Worker {
                     Vec::new(),
                 ),
             },
+            Request::Live {
+                call,
+                new_data,
+                files,
+                fonts,
+                figures,
+            } => {
+                let document = if matches!(call, LiveCall::Update { .. }) {
+                    // The files and fonts are named by their hashes.
+                    let world = hash(
+                        serde_json::to_string(&(&files, &fonts))
+                            .unwrap_or_default()
+                            .as_bytes(),
+                    );
+                    match self.prepare(blobs, new_data, files, fonts, figures, None) {
+                        Ok(p) => Some((p, world)),
+                        Err(message) => return request_error(message),
+                    }
+                } else {
+                    None
+                };
+                let out = self.live.handle(document, call);
+                // Keep what the last few layouts used, as for previews.
+                typst::comemo::evict(10);
+                match out {
+                    Ok(LiveReply::Svgs(pages)) => (
+                        Response::Live(LiveReply::Svgs(Vec::new())),
+                        pages.into_iter().map(String::into_bytes).collect(),
+                    ),
+                    Ok(reply) => (Response::Live(reply), Vec::new()),
+                    Err(e) => (
+                        Response::Error {
+                            kind: ErrorKind::Compile,
+                            messages: match e {
+                                TypesetError::Compile(m) => m,
+                                other => vec![other.to_string()],
+                            },
+                        },
+                        Vec::new(),
+                    ),
+                }
+            }
             Request::Run {
                 job,
                 new_data,
@@ -79,13 +125,7 @@ impl Worker {
                     typst::comemo::evict(if export { 0 } else { 10 });
                     answer(&job, out)
                 }
-                Err(message) => (
-                    Response::Error {
-                        kind: ErrorKind::Request,
-                        messages: vec![message],
-                    },
-                    Vec::new(),
-                ),
+                Err(message) => request_error(message),
             },
         }
     }
@@ -140,6 +180,16 @@ impl Worker {
             chunks,
         })
     }
+}
+
+fn request_error(message: String) -> Answer {
+    (
+        Response::Error {
+            kind: ErrorKind::Request,
+            messages: vec![message],
+        },
+        Vec::new(),
+    )
 }
 
 fn answer(job: &Job, out: Result<JobOutput, TypesetError>) -> Answer {

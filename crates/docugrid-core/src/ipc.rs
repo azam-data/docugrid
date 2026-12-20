@@ -102,6 +102,28 @@ pub enum Request {
     /// Page view part 2: where each section and block lands in the PDF,
     /// and the page numbers it prints. Laid out like the PDF (no file).
     PageMap,
+    /// The page editor (Phase 7): lay the document out on its pages again.
+    /// Answers the pages' sizes and which pages changed since the last
+    /// layout; their pictures come from `live_svgs`.
+    LiveLayout,
+    /// The page editor: these pages (0-based, at most 20) as SVG.
+    LiveSvgs { pages: Vec<usize> },
+    /// The page editor: where a click at (`x`, `y`) points from the top
+    /// left of `page` (0-based) puts the caret.
+    LiveCaret { page: usize, x: f64, y: f64 },
+    /// The page editor: the boxes to shade between two places that
+    /// `live_caret` gave.
+    LiveSelect { from: LivePos, to: LivePos },
+    /// The page editor: where a place on the pages is in the old editor
+    /// (to carry on typing there).
+    LiveEditPlace {
+        block: String,
+        slot: LiveSlot,
+        inlines: Vec<usize>,
+        offset: usize,
+    },
+    /// The page editor was closed: give back its layout.
+    LiveEnd,
     /// Export to PDF (asks where).
     ExportPdf {
         preset: Preset,
@@ -549,6 +571,45 @@ pub enum Preset {
     Digital,
 }
 
+/// A place on the page editor's pages: the piece of text (`run`, in
+/// reading order) and the byte offset in it. Valid until the next
+/// `live_layout`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct LivePos {
+    pub run: usize,
+    pub offset: usize,
+}
+
+/// Which text of a block a place on the pages is in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum LiveSlot {
+    /// A paragraph's or heading's text.
+    Body,
+    /// A list item's text, by its path.
+    Item(Vec<usize>),
+    /// A table's, chart's or picture's caption.
+    Caption,
+}
+
+/// Where a click put the caret in the page editor.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LiveCaretAt {
+    pub pos: LivePos,
+    pub block: String,
+    pub slot: LiveSlot,
+    /// The inline's index in the text (in a footnote: the footnote's,
+    /// then the inline's in the footnote).
+    pub inlines: Vec<usize>,
+    /// Byte offset in the inline's text.
+    pub offset: usize,
+    /// Where to draw it: `page` (0-based) and points from its top left.
+    pub at: Option<docugrid_typeset::CaretBox>,
+}
+
 /// Switchable layers in exported PDFs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -638,6 +699,34 @@ pub enum Response {
     },
     /// Where each section and block lands in the PDF.
     PageMap(docugrid_typeset::PageMap),
+    /// The page editor's pages after a layout: each page's width and
+    /// height in points, and the pages (0-based) that changed.
+    LivePages {
+        sizes: Vec<(f64, f64)>,
+        changed: Vec<usize>,
+        warnings: Vec<String>,
+    },
+    /// Page pictures for the page editor, in the order asked for (empty
+    /// for a page that is not there).
+    LiveSvgs {
+        svgs: Vec<String>,
+    },
+    /// The caret under a click; none when the page has no text of the
+    /// document.
+    LiveCaret {
+        caret: Option<LiveCaretAt>,
+    },
+    /// The boxes to shade for a selection.
+    LiveSelection {
+        boxes: Vec<docugrid_typeset::SelectionBox>,
+    },
+    /// Where a place on the pages is in the old editor: the block and,
+    /// for a paragraph's or heading's text, the offset in its text (in
+    /// UTF-16 units, each non-text inline counting 1).
+    LiveEditPlace {
+        block: String,
+        offset: Option<usize>,
+    },
     /// PDF export refused until these are fixed.
     ExportBlocked {
         problems: Vec<String>,

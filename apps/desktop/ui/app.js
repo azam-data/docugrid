@@ -14094,9 +14094,9 @@
   });
   function sendChanges(state, label2) {
     const after = snapshot(state.doc);
-    const live = after.map((s) => ({ ...s, blocks: s.blocks.filter((b) => !isUntouchedPlaceholder(b)) }));
-    const cmds = diff(synced, live);
-    synced = live;
+    const live2 = after.map((s) => ({ ...s, blocks: s.blocks.filter((b) => !isUntouchedPlaceholder(b)) }));
+    const cmds = diff(synced, live2);
+    synced = live2;
     if (!cmds.length) return;
     const typing = cmds.length === 1 && cmds[0].op === "replace_block";
     const gen = generation;
@@ -14599,19 +14599,24 @@
     newTable: () => emit("new-doc-table"),
     /** Selects a block by ID and scrolls to it; false if it is not there. */
     goToBlock: (id) => {
-      let found2 = -1;
-      view.state.doc.descendants((node, pos) => {
-        if (found2 >= 0) return false;
-        if (node.attrs && node.attrs.id === id && node.type !== schema.nodes.section) {
-          found2 = pos;
-          return false;
-        }
-        return true;
-      });
+      const found2 = blockPosById(id);
       if (found2 < 0) return false;
       view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, found2)).scrollIntoView());
       const dom = view.nodeDOM(found2);
       if (dom && dom.scrollIntoView) dom.scrollIntoView({ block: "center" });
+      view.focus();
+      return true;
+    },
+    /** Puts the cursor `offset` into a paragraph's or heading's text (from
+     * the page editor), or selects the block when `offset` is null or the
+     * block holds no text; false if it is not there. */
+    placeCaret: (id, offset) => {
+      const found2 = blockPosById(id);
+      if (found2 < 0) return false;
+      const node = view.state.doc.nodeAt(found2);
+      if (offset === null || offset === void 0 || !node || !node.isTextblock) return editorCommands.goToBlock(id);
+      const at = found2 + 1 + Math.max(0, Math.min(offset, node.content.size));
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)).scrollIntoView());
       view.focus();
       return true;
     },
@@ -15290,8 +15295,8 @@
   function renderOutline() {
     if (!view) return;
     const masters = store.state && store.state.master_pages || [];
-    const select2 = $("select-master-page");
-    fill(select2, masters.map(([k, l]) => h("option", { value: k }, l)));
+    const select3 = $("select-master-page");
+    fill(select3, masters.map(([k, l]) => h("option", { value: k }, l)));
     emit("outline-changed");
     renderOutlineActive();
   }
@@ -15502,6 +15507,32 @@
     show(pop, false);
     placeNear($("popover-tables"), anchor.getBoundingClientRect());
     hideOnOutsideClick($("popover-tables"));
+  }
+  function blockPosById(id) {
+    let found2 = -1;
+    view.state.doc.descendants((node, pos) => {
+      if (found2 >= 0) return false;
+      if (node.attrs && node.attrs.id === id && node.type !== schema.nodes.section) {
+        found2 = pos;
+        return false;
+      }
+      return true;
+    });
+    return found2;
+  }
+  function documentIsBlank() {
+    if (!view) return true;
+    let blank = true;
+    view.state.doc.descendants((node) => {
+      if (!blank) return false;
+      if (node.type === schema.nodes.section || node.type === schema.nodes.doc) return true;
+      if (node.type !== schema.nodes.paragraph || node.content.size > 0) blank = false;
+      return false;
+    });
+    return blank;
+  }
+  function editorView() {
+    return view;
   }
   function focusEditor() {
     if (view) view.focus();
@@ -20004,9 +20035,9 @@
     cc.views = dv.kind === "data" ? dv.pipelines.map((p) => ({ id: p.id, label: viewLabel(p, dv), pivot: p.pivot || null })) : [];
     cc.columns.clear();
     const wanted = pick.view ? `view:${pick.view}` : pick.table;
-    const select2 = $("cc-source");
+    const select3 = $("cc-source");
     fill(
-      select2,
+      select3,
       ov.tables.length || cc.views.length ? null : h("option", { value: "" }, "No tables or Data views yet"),
       ov.tables.length ? h(
         "optgroup",
@@ -20242,7 +20273,7 @@
     if (r.kind !== "chart") return null;
     return svgUrl(r.svg);
   }
-  async function loadCharts(select2) {
+  async function loadCharts(select3) {
     const ticket = ++cp.loading;
     const r = await call("chart_list");
     if (ticket !== cp.loading) return;
@@ -20260,7 +20291,7 @@
       })
     );
     if (ticket !== cp.loading) return;
-    if (select2) cp.selected = select2;
+    if (select3) cp.selected = select3;
     if (!current()) cp.selected = cp.charts.length ? cp.charts[0].id : null;
     render();
   }
@@ -20323,7 +20354,7 @@
       )
     );
   }
-  async function afterChange(r, select2) {
+  async function afterChange(r, select3) {
     if (r.kind === "error") {
       toast(r.message, "error");
       return false;
@@ -20332,7 +20363,7 @@
     if (r.document) setDocument(r.document, true);
     emit("charts-changed");
     emit("calc-changed", "charts");
-    await loadCharts(select2);
+    await loadCharts(select3);
     return true;
   }
   function rename() {
@@ -23015,6 +23046,73 @@
             "t": "img",
             "alt": "The Home tab of the ribbon, with the style, font and size boxes and the formatting buttons",
             "src": "img/home-ribbon.jpg"
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "The pages and the classic editor"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "DocuGrid opens your report on its real pages, laid out exactly as the PDF will be. Click on a page to put the blinking cursor there. To select text, drag over it, or click where it starts and hold "
+              },
+              {
+                "t": "code",
+                "v": "Shift"
+              },
+              {
+                "t": "text",
+                "v": " while you click where it ends. A selection can run from one page to the next."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Typing straight onto the pages comes in a later update. For now, when you start typing, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
+              },
+              {
+                "t": "bold",
+                "v": "View"
+              },
+              {
+                "t": "text",
+                "v": " › "
+              },
+              {
+                "t": "bold",
+                "v": "Pages"
+              },
+              {
+                "t": "text",
+                "v": ". To work in the classic editor from the start, click "
+              },
+              {
+                "t": "bold",
+                "v": "View"
+              },
+              {
+                "t": "text",
+                "v": " › "
+              },
+              {
+                "t": "bold",
+                "v": "Classic editor"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
           },
           {
             "t": "h2",
@@ -30103,6 +30201,14 @@
       },
       viewTab([
         {
+          name: "Editor",
+          pri: 2,
+          items: [
+            { adopt: "btn-view-pages", label: "Pages", icon: "▤", tip: "Work on the real pages, laid out as in the PDF" },
+            { adopt: "btn-view-classic", label: "Classic editor", icon: "✎", tip: "The editor of earlier versions, for typing" }
+          ]
+        },
+        {
           name: "Panes",
           pri: 2,
           items: [
@@ -30825,6 +30931,362 @@
     showPanel(store.workspace || "document");
   }
 
+  // src/pagemath.js
+  var PX_PER_PT = 96 / 72;
+  var MAX_SVGS = 20;
+  function toPoints(rect, size, clientX, clientY) {
+    const [w, h2] = size;
+    const x = (clientX - rect.left) / (rect.width || 1) * w;
+    const y = (clientY - rect.top) / (rect.height || 1) * h2;
+    return { x: clamp(x, 0, w), y: clamp(y, 0, h2) };
+  }
+  function clamp(v, lo, hi) {
+    return Math.min(hi, Math.max(lo, v));
+  }
+  function caretStyle(at, scale = PX_PER_PT) {
+    return {
+      left: `${round(at.x * scale)}px`,
+      top: `${round(at.top * scale)}px`,
+      height: `${round(Math.max(1, at.bottom - at.top) * scale)}px`
+    };
+  }
+  function shadeStyle(box, scale = PX_PER_PT) {
+    return {
+      left: `${round(box.left * scale)}px`,
+      top: `${round(box.top * scale)}px`,
+      width: `${round(Math.max(0, box.right - box.left) * scale)}px`,
+      height: `${round(Math.max(0, box.bottom - box.top) * scale)}px`
+    };
+  }
+  function round(v) {
+    return Math.round(v * 100) / 100;
+  }
+  function boxesByPage(boxes) {
+    const out = /* @__PURE__ */ new Map();
+    for (const b of boxes || []) {
+      if (!out.has(b.page)) out.set(b.page, []);
+      out.get(b.page).push(b);
+    }
+    return out;
+  }
+  function isTypingKey(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.isComposing || e.key === "Process") return true;
+    if (e.key === "Enter" || e.key === "Backspace" || e.key === "Delete") return true;
+    return typeof e.key === "string" && [...e.key].length === 1;
+  }
+  function pagesToFetch(pages, wanted, max = MAX_SVGS) {
+    const out = [];
+    for (const i2 of wanted) {
+      const p = pages[i2];
+      if (p && (!p.url || p.stale) && !p.loading) out.push(i2);
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+
+  // src/pageedit.js
+  var A4 = [595.28, 841.89];
+  var live = {
+    mode: "pages",
+    /** One entry per page: { w, h, url, stale, loading, el }. */
+    pages: [],
+    busy: false,
+    again: false,
+    timer: 0,
+    /** Where the selection starts and the caret is (answers of live_caret). */
+    anchor: null,
+    focus: null,
+    dragging: false,
+    /** The latest point dragged to, and whether a lookup is under way. */
+    point: null,
+    tracking: false,
+    visible: /* @__PURE__ */ new Set(),
+    observer: null,
+    scrollTimer: 0
+  };
+  function editorMode() {
+    return live.mode;
+  }
+  function setEditorMode(mode) {
+    live.mode = mode === "classic" ? "classic" : "pages";
+    const pages = live.mode === "pages";
+    show($("page-editor"), pages);
+    show($("classic-editor"), !pages);
+    $("btn-view-pages").classList.toggle("btn-active", pages);
+    $("btn-view-pages").setAttribute("aria-pressed", String(pages));
+    $("btn-view-classic").classList.toggle("btn-active", !pages);
+    $("btn-view-classic").setAttribute("aria-pressed", String(!pages));
+    if (pages) {
+      relayout();
+      $("page-editor").focus({ preventScroll: true });
+    } else {
+      endLive();
+      focusEditor();
+    }
+  }
+  function focusDocument() {
+    if (live.mode === "pages") $("page-editor").focus({ preventScroll: true });
+    else focusEditor();
+  }
+  async function relayout() {
+    if (live.mode !== "pages") return;
+    if (documentIsBlank()) {
+      showBlank();
+      return;
+    }
+    if (live.busy) {
+      live.again = true;
+      return;
+    }
+    live.busy = true;
+    const r = await call("live_layout");
+    live.busy = false;
+    if (live.mode === "pages") {
+      if (r.kind === "live_pages") {
+        setPages(r.sizes, r.changed);
+        show($("live-warning"), r.warnings.length > 0);
+        $("live-warning").textContent = r.warnings.join(" ");
+      } else if (r.kind === "error") {
+        show($("live-warning"), true);
+        $("live-warning").textContent = r.message;
+      }
+    }
+    if (live.again) {
+      live.again = false;
+      relayout();
+    }
+  }
+  function showBlank() {
+    forgetPages();
+    show($("live-warning"), false);
+    const sheet = h("div", { class: "live-page live-blank" }, h("p", { class: "live-blank-text" }, "This report is empty. Press any key to start writing."));
+    sizeSheet(sheet, A4);
+    fill($("live-pages"), sheet);
+  }
+  function setPages(sizes, changed) {
+    clearCaret();
+    const host = $("live-pages");
+    if (host.querySelector(".live-blank")) fill(host);
+    while (live.pages.length > sizes.length) {
+      const p = live.pages.pop();
+      if (p.url) URL.revokeObjectURL(p.url);
+      live.observer.unobserve(p.el);
+      p.el.remove();
+    }
+    sizes.forEach(([w, ht], i2) => {
+      let p = live.pages[i2];
+      if (!p) {
+        const img = h("img", { class: "live-page-img", alt: `Page ${i2 + 1}`, draggable: "false" });
+        const el = h("div", { class: "live-page", "data-page": String(i2) }, img, h("div", { class: "live-shade" }), h("div", { class: "live-caret hidden" }));
+        p = { w, h: ht, url: null, stale: true, loading: false, el, img };
+        live.pages.push(p);
+        host.append(el);
+        live.observer.observe(el);
+      }
+      p.w = w;
+      p.h = ht;
+      sizeSheet(p.el, [w, ht]);
+    });
+    for (const i2 of changed) if (live.pages[i2]) live.pages[i2].stale = true;
+    fetchPictures();
+  }
+  function sizeSheet(el, [w, ht]) {
+    el.style.width = `${w * PX_PER_PT}px`;
+    el.style.height = `${ht * PX_PER_PT}px`;
+  }
+  async function fetchPictures() {
+    const wanted = [...live.visible].sort((a, b) => a - b);
+    const batch = pagesToFetch(live.pages, wanted);
+    if (!batch.length) return;
+    for (const i2 of batch) {
+      live.pages[i2].loading = true;
+      live.pages[i2].stale = false;
+    }
+    const r = await call("live_svgs", { pages: batch });
+    batch.forEach((i2, n) => {
+      const p = live.pages[i2];
+      if (!p) return;
+      p.loading = false;
+      if (r.kind !== "live_svgs" || !r.svgs[n]) {
+        p.stale = true;
+        return;
+      }
+      if (p.url) URL.revokeObjectURL(p.url);
+      p.url = svgUrl(r.svgs[n]);
+      p.img.src = p.url;
+    });
+    if (r.kind === "live_svgs") fetchPictures();
+  }
+  function forgetPages() {
+    clearCaret();
+    for (const p of live.pages) if (p.url) URL.revokeObjectURL(p.url);
+    live.pages = [];
+    live.visible.clear();
+    if (live.observer) live.observer.disconnect();
+    fill($("live-pages"));
+  }
+  function endLive() {
+    window.clearTimeout(live.timer);
+    forgetPages();
+    call("live_end");
+  }
+  function clearCaret() {
+    live.anchor = null;
+    live.focus = null;
+    live.dragging = false;
+    drawShade([]);
+    for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
+  }
+  function drawCaret(at) {
+    for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
+    const p = at && live.pages[at.page];
+    if (!p) return;
+    const caret = p.el.querySelector(".live-caret");
+    Object.assign(caret.style, caretStyle(at));
+    caret.classList.remove("blink");
+    void caret.offsetWidth;
+    caret.classList.add("blink");
+    show(caret, true);
+  }
+  function drawShade(boxes) {
+    const byPage = boxesByPage(boxes);
+    live.pages.forEach((p, i2) => {
+      const shade2 = p.el.querySelector(".live-shade");
+      const list = byPage.get(i2) || [];
+      if (!list.length && !shade2.firstChild) return;
+      fill(
+        shade2,
+        list.map((b) => {
+          const box = h("div", { class: "live-shade-box" });
+          Object.assign(box.style, shadeStyle(b));
+          return box;
+        })
+      );
+    });
+  }
+  function pointAt2(clientX, clientY) {
+    for (const [i2, p] of live.pages.entries()) {
+      const rect = p.el.getBoundingClientRect();
+      if (clientY >= rect.top && clientY <= rect.bottom) {
+        return { page: i2, ...toPoints(rect, [p.w, p.h], clientX, clientY) };
+      }
+    }
+    return null;
+  }
+  async function caretAt(point) {
+    const r = await call("live_caret", point);
+    if (r.kind === "error") relayout();
+    return r.kind === "live_caret" ? r.caret : null;
+  }
+  async function select2() {
+    if (!live.anchor || !live.focus) return;
+    const r = await call("live_select", { from: live.anchor.pos, to: live.focus.pos });
+    if (r.kind === "live_selection") drawShade(r.boxes);
+  }
+  async function onMouseDown(e) {
+    if (e.button !== 0 || !e.target.closest(".live-page")) return;
+    e.preventDefault();
+    $("page-editor").focus({ preventScroll: true });
+    if (e.target.closest(".live-blank")) return;
+    const point = pointAt2(e.clientX, e.clientY);
+    if (!point) return;
+    const extend = e.shiftKey && live.anchor;
+    live.dragging = true;
+    const hit = await caretAt(point);
+    if (!hit) return;
+    if (!extend) {
+      live.anchor = hit;
+      drawShade([]);
+    }
+    live.focus = hit;
+    drawCaret(hit.at);
+    if (extend) select2();
+  }
+  function onMouseMove(e) {
+    if (!live.dragging || !live.anchor) return;
+    live.point = pointAt2(e.clientX, e.clientY);
+    edgeScroll(e.clientY);
+    track();
+  }
+  async function track() {
+    if (live.tracking || !live.point) return;
+    live.tracking = true;
+    const point = live.point;
+    live.point = null;
+    const hit = await caretAt(point);
+    if (hit && live.anchor) {
+      live.focus = hit;
+      drawCaret(hit.at);
+      await select2();
+    }
+    live.tracking = false;
+    if (live.point) track();
+  }
+  function edgeScroll(clientY) {
+    const box = $("page-editor").getBoundingClientRect();
+    const edge = 40;
+    const step = clientY < box.top + edge ? -24 : clientY > box.bottom - edge ? 24 : 0;
+    window.clearInterval(live.scrollTimer);
+    if (!step || !live.dragging) return;
+    live.scrollTimer = window.setInterval(() => {
+      if (!live.dragging) return window.clearInterval(live.scrollTimer);
+      $("page-editor").scrollTop += step;
+    }, 30);
+  }
+  function onMouseUp() {
+    live.dragging = false;
+    window.clearInterval(live.scrollTimer);
+  }
+  async function onKeyDown2(e) {
+    if (e.key === "Escape") {
+      if (live.anchor) drawShade([]);
+      return;
+    }
+    if (!isTypingKey(e)) return;
+    e.preventDefault();
+    await typeHere(e.key);
+  }
+  async function typeHere(key) {
+    const at = live.focus;
+    setEditorMode("classic");
+    if (at) {
+      const r = await call("live_edit_place", { block: at.block, slot: at.slot, inlines: at.inlines, offset: at.offset });
+      if (r.kind === "live_edit_place") editorCommands.placeCaret(r.block, r.offset);
+    }
+    const view2 = editorView();
+    if (view2 && [...key].length === 1) view2.dispatch(view2.state.tr.insertText(key).scrollIntoView());
+    toast("Typing on the pages comes in a later update, so this is the classic editor at the same place. View › Pages brings the pages back.");
+  }
+  function initPageEditor() {
+    const editor = $("page-editor");
+    live.observer = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          const i2 = Number(en.target.dataset.page);
+          if (en.isIntersecting) live.visible.add(i2);
+          else live.visible.delete(i2);
+        }
+        fetchPictures();
+      },
+      { root: editor, rootMargin: "800px 0px" }
+    );
+    editor.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    editor.addEventListener("keydown", onKeyDown2);
+    $("btn-view-pages").addEventListener("click", () => setEditorMode("pages"));
+    $("btn-view-classic").addEventListener("click", () => setEditorMode("classic"));
+    const later = () => {
+      window.clearTimeout(live.timer);
+      live.timer = window.setTimeout(relayout, 400);
+    };
+    on("document-changed", later);
+    on("calc-changed", later);
+    on("document-loaded", later);
+    setEditorMode("pages");
+  }
+
   // src/main.js
   var VIEWS = ["document", "calc", "charts", "data", "publish"];
   var calcHistory = () => store.workspace === "calc" || store.workspace === "charts";
@@ -30838,10 +31300,11 @@
       rail.setAttribute("aria-pressed", String(v === name));
     }
     emit("workspace", name);
-    if (name === "document") focusEditor();
+    if (name === "document") focusDocument();
   }
   on("show-workspace", showWorkspace);
   on("go-to-block", (id) => {
+    if (editorMode() === "pages") setEditorMode("classic");
     if (!editorCommands.goToBlock(id)) toast("That part of the document is not there any more.");
   });
   on("insert-table", (name) => {
@@ -31321,6 +31784,7 @@
     initPublish();
     initRibbon();
     initHelp();
+    initPageEditor();
     const info = await appInfo();
     if (info) $("app-version").textContent = `v${info.version}`;
     const fonts = await call("fonts");

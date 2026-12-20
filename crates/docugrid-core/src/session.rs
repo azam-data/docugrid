@@ -33,7 +33,7 @@ use docugrid_typeset::{
     CompileError, Conformance, DocumentOptions, Input, Layer, LayerOptions, RenderOptions, Theme,
     TypesetError,
 };
-use docugrid_typeset::{LocalRunner, Runner};
+use docugrid_typeset::{FigureCache, LiveCall, LiveRunner, LocalLive, LocalRunner, Runner};
 
 #[path = "calc_ops.rs"]
 mod calc_ops;
@@ -41,6 +41,8 @@ mod calc_ops;
 mod chart_ops;
 #[path = "data_ops.rs"]
 mod data_ops;
+#[path = "live_ops.rs"]
+mod live_ops;
 #[path = "signback_ops.rs"]
 mod signback_ops;
 #[path = "sql_ops.rs"]
@@ -394,6 +396,11 @@ pub struct Session<H: Host> {
     runner: Arc<dyn Runner>,
     /// The render worker pool, when there is one (for the shield popover).
     render_pool: Option<Arc<RenderPool>>,
+    /// Where the page editor's layout is kept: a worker of the pool, or
+    /// this process.
+    live: Arc<dyn LiveRunner>,
+    /// Charts and pictures made for the page editor, kept between layouts.
+    figures: Arc<std::sync::Mutex<FigureCache>>,
     /// A template checked by `template_open`, waiting for its fields.
     pending_template: Option<crate::template::Built>,
 }
@@ -424,8 +431,14 @@ impl<H: Host> Session<H> {
             Some(pool) => Arc::clone(pool) as Arc<dyn Runner>,
             None => Arc::new(LocalRunner),
         };
+        let live: Arc<dyn LiveRunner> = match &render_pool {
+            Some(pool) => Arc::clone(pool) as Arc<dyn LiveRunner>,
+            None => Arc::new(LocalLive::default()),
+        };
         Ok(Self {
             runner,
+            live,
+            figures: Arc::default(),
             render_pool,
             crash_guard: config.crash_guard.then(CrashDumpGuard::engage),
             host,
@@ -647,6 +660,20 @@ impl<H: Host> Session<H> {
                 hidden_layers,
             } => Ok(self.preview(max_pages, &hidden_layers)),
             Request::PageMap => Ok(self.page_map()),
+            Request::LiveLayout => Ok(self.live_layout()),
+            Request::LiveSvgs { pages } => self.live_ask(LiveCall::Svgs(pages)),
+            Request::LiveCaret { page, x, y } => self.live_ask(LiveCall::Caret { page, x, y }),
+            Request::LiveSelect { from, to } => self.live_ask(LiveCall::Select {
+                from: live_ops::text_pos(from),
+                to: live_ops::text_pos(to),
+            }),
+            Request::LiveEditPlace {
+                block,
+                slot,
+                inlines,
+                offset,
+            } => reply(self.live_edit_place(&block, &slot, &inlines, offset)?),
+            Request::LiveEnd => reply(self.live_end()),
             Request::ExportPdf {
                 preset,
                 layers,

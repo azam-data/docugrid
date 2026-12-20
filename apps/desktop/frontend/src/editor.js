@@ -620,19 +620,24 @@ export const editorCommands = {
   newTable: () => emit('new-doc-table'),
   /** Selects a block by ID and scrolls to it; false if it is not there. */
   goToBlock: (id) => {
-    let found = -1;
-    view.state.doc.descendants((node, pos) => {
-      if (found >= 0) return false;
-      if (node.attrs && node.attrs.id === id && node.type !== schema.nodes.section) {
-        found = pos;
-        return false;
-      }
-      return true;
-    });
+    const found = blockPosById(id);
     if (found < 0) return false;
     view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, found)).scrollIntoView());
     const dom = view.nodeDOM(found);
     if (dom && dom.scrollIntoView) dom.scrollIntoView({ block: 'center' });
+    view.focus();
+    return true;
+  },
+  /** Puts the cursor `offset` into a paragraph's or heading's text (from
+   * the page editor), or selects the block when `offset` is null or the
+   * block holds no text; false if it is not there. */
+  placeCaret: (id, offset) => {
+    const found = blockPosById(id);
+    if (found < 0) return false;
+    const node = view.state.doc.nodeAt(found);
+    if (offset === null || offset === undefined || !node || !node.isTextblock) return editorCommands.goToBlock(id);
+    const at = found + 1 + Math.max(0, Math.min(offset, node.content.size));
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)).scrollIntoView());
     view.focus();
     return true;
   },
@@ -1609,6 +1614,34 @@ async function openTablePicker(anchor) {
   show(pop, false);
   placeNear($('popover-tables'), anchor.getBoundingClientRect());
   hideOnOutsideClick($('popover-tables'));
+}
+
+/** Where the block with this ID starts in the editor's document; -1 if it
+ * is not there. */
+function blockPosById(id) {
+  let found = -1;
+  view.state.doc.descendants((node, pos) => {
+    if (found >= 0) return false;
+    if (node.attrs && node.attrs.id === id && node.type !== schema.nodes.section) {
+      found = pos;
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
+/** Whether the document holds nothing yet: only empty paragraphs. */
+export function documentIsBlank() {
+  if (!view) return true;
+  let blank = true;
+  view.state.doc.descendants((node) => {
+    if (!blank) return false;
+    if (node.type === schema.nodes.section || node.type === schema.nodes.doc) return true;
+    if (node.type !== schema.nodes.paragraph || node.content.size > 0) blank = false;
+    return false;
+  });
+  return blank;
 }
 
 export function editorView() {

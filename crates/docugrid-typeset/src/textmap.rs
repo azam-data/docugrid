@@ -18,7 +18,8 @@
 use docugrid_ast::BlockId;
 
 /// Which text of a block a run belongs to.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Slot {
     /// A paragraph's or heading's text.
     Body,
@@ -31,7 +32,7 @@ pub enum Slot {
 
 /// The text a run came from: an [`Inline::Text`](docugrid_ast::Inline::Text)
 /// of one block.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct TextPlace {
     pub block: BlockId,
     pub slot: Slot,
@@ -42,7 +43,7 @@ pub struct TextPlace {
 
 /// A caret in terms of the document: a byte offset in the text of one
 /// [`Inline::Text`](docugrid_ast::Inline::Text), always between characters.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Caret {
     pub place: TextPlace,
     pub offset: usize,
@@ -50,7 +51,9 @@ pub struct Caret {
 
 /// A place in one layout: run number (in reading order) and byte offset in
 /// the run's text. Compare two to order them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct TextPos {
     pub run: usize,
     pub offset: usize,
@@ -58,7 +61,7 @@ pub struct TextPos {
 
 /// One run: where its literal starts in the markup, how long its text is,
 /// and where the text came from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct Run {
     /// Offset of the literal's opening quote in the markup.
     start: usize,
@@ -69,7 +72,7 @@ struct Run {
 
 /// The runs of one live compile, in markup order (empty for every other
 /// compile).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TextMap {
     runs: Vec<Run>,
 }
