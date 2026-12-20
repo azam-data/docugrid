@@ -12,12 +12,15 @@
 //!    between keys, so only what the key changed is laid out again;
 //! 3. **draw:** the pages the key changed are drawn as SVG.
 //!
-//! It also times clicks on the pages (finding the letter under the mouse,
-//! for placing the caret) and, for comparison, one layout from nothing (the
-//! way the app lays a report out today).
+//! It also times clicks on the pages (finding the block and letter under
+//! the mouse and where to draw the caret, part 2), selections that run
+//! from the start of the report over many pages (part 2) and, for
+//! comparison, one layout from nothing (the way the app lays a report out
+//! today).
 //!
 //! The target is a key shown within 100 ms (95 keys in 100) on a report of
-//! about 30 pages, and a click answered within 10 ms. A 100-page report is
+//! about 30 pages, a click answered within 10 ms, and a selection's boxes
+//! found within 50 ms (smooth while dragging). A 100-page report is
 //! measured too, to show how the time grows with length.
 //!
 //! This runs the layout in this process, not in the sandboxed render
@@ -37,12 +40,17 @@ use std::time::{Duration, Instant};
 
 use docugrid_ast::{BlockContent, Document, Inline};
 use docugrid_typeset::job::STACK_SIZE;
-use docugrid_typeset::{ExportPreset, FigureCache, Input, LiveLayout};
+use docugrid_typeset::{ExportPreset, FigureCache, Input, LiveLayout, LivePrepared, TextPos};
 
 /// A key shown within this long (95 keys in 100) keeps up with typing.
 const KEY_TARGET: Duration = Duration::from_millis(100);
 /// A click answered within this long feels instant.
 const CLICK_TARGET: Duration = Duration::from_millis(10);
+/// A selection's boxes found within this long keep up with dragging.
+const SELECT_TARGET: Duration = Duration::from_millis(50);
+/// Selections timed: from the start of the report to this many places
+/// spread over it.
+const SELECTIONS: usize = 20;
 /// Chapters for a report of about 30 and about 100 pages.
 const SIZES: [usize; 2] = [8, 28];
 /// Typed into an English paragraph, then into a Bangla one.
@@ -60,6 +68,8 @@ struct Report {
     pages_drawn: Vec<usize>,
     clicks: Vec<Duration>,
     clicks_found: usize,
+    selects: Vec<Duration>,
+    select_boxes: usize,
     peak_mb: u64,
 }
 
@@ -102,17 +112,18 @@ fn measure(chapters: usize, keys: usize) -> Result<Report, String> {
             preset: ExportPreset::Digital,
             fonts,
         };
-        docugrid_typeset::prepare_live(input, &mut cache)
-            .map(|(p, _)| p)
+        docugrid_typeset::prepare_live(input, &mut cache).map_err(|e| e.to_string())
+    };
+    let lay_out = |live: &mut LiveLayout, next: LivePrepared| {
+        live.update(&next.prepared.markup, next.text)
             .map_err(|e| e.to_string())
     };
 
     // One layout from nothing, as the app lays a report out today.
     let started = Instant::now();
     let first = prepare(&document)?;
-    let markup = first.markup.clone();
-    let mut live = LiveLayout::new(first);
-    let pages = live.update(&markup).map_err(|e| e.to_string())?.pages;
+    let mut live = LiveLayout::new(first.prepared.clone());
+    let pages = lay_out(&mut live, first)?.pages;
     let cold = started.elapsed();
 
     // Type in the middle of the report: an English paragraph, then a
@@ -137,14 +148,16 @@ fn measure(chapters: usize, keys: usize) -> Result<Report, String> {
         pages_drawn: Vec::new(),
         clicks: Vec::new(),
         clicks_found: 0,
+        selects: Vec::new(),
+        select_boxes: 0,
         peak_mb: 0,
     };
     for (block, c) in keystrokes {
         let key = Instant::now();
         type_char(&mut document, block, c);
-        let markup = prepare(&document)?.markup;
+        let next = prepare(&document)?;
         let after_markup = Instant::now();
-        let update = live.update(&markup).map_err(|e| e.to_string())?;
+        let update = lay_out(&mut live, next)?;
         let after_layout = Instant::now();
         for page in &update.changed {
             let svg = live.page_svg(*page).ok_or("a changed page is missing")?;
@@ -159,7 +172,8 @@ fn measure(chapters: usize, keys: usize) -> Result<Report, String> {
         r.pages = update.pages;
     }
 
-    // Clicks in a grid over every page.
+    // Clicks in a grid over every page: the caret's place and where to
+    // draw it.
     let doc = live.document().ok_or("nothing laid out")?;
     let sizes: Vec<(f64, f64)> = doc
         .pages()
@@ -172,11 +186,29 @@ fn measure(chapters: usize, keys: usize) -> Result<Report, String> {
                 let x = w * (f64::from(col) + 0.5) / 4.0;
                 let y = h * (f64::from(row) + 0.5) / 8.0;
                 let t = Instant::now();
-                let hit = live.hit(page, x, y);
+                let drawn = live
+                    .caret_at(page, x, y)
+                    .and_then(|hit| live.caret_box(hit.pos));
                 r.clicks.push(t.elapsed());
-                r.clicks_found += usize::from(hit.is_some());
+                r.clicks_found += usize::from(drawn.is_some());
             }
         }
+    }
+
+    // Selections from the start of the report to places spread over it,
+    // the last one to the end of the report.
+    let runs = live.text_map().len();
+    let start = TextPos { run: 0, offset: 0 };
+    for i in 1..=SELECTIONS {
+        let run = (runs * i / SELECTIONS).saturating_sub(1);
+        let end = TextPos {
+            run,
+            offset: live.text_map().run_len(run).unwrap_or(0),
+        };
+        let t = Instant::now();
+        let boxes = live.selection(start, end);
+        r.selects.push(t.elapsed());
+        r.select_boxes = r.select_boxes.max(boxes.len());
     }
     r.peak_mb = dgd_sandbox::own_peak_memory_bytes().unwrap_or(0) / 1_000_000;
     Ok(r)
@@ -217,9 +249,10 @@ fn main() -> ExitCode {
     let keys = arg("--keys").unwrap_or(60).max(1);
     let sizes: Vec<usize> = arg("--chapters").map_or(SIZES.to_vec(), |n| vec![n.max(1)]);
     println!(
-        "DocuGrid typing speed test: {keys} keys typed into each report, a key should show within {} and a click within {}",
+        "DocuGrid typing speed test: {keys} keys typed into each report, a key should show within {}, a click within {} and a selection within {}",
         ms(KEY_TARGET),
-        ms(CLICK_TARGET)
+        ms(CLICK_TARGET),
+        ms(SELECT_TARGET)
     );
     let mut failed = 0;
     for (i, chapters) in sizes.iter().copied().enumerate() {
@@ -235,9 +268,11 @@ fn main() -> ExitCode {
             Ok(r) => {
                 let key95 = percentile(&r.total, 0.95);
                 let click95 = percentile(&r.clicks, 0.95);
+                let select95 = percentile(&r.selects, 0.95);
                 // The first size is the one the target is for.
                 let judged = i == 0;
-                let keeps_up = key95 <= KEY_TARGET && click95 <= CLICK_TARGET;
+                let keeps_up =
+                    key95 <= KEY_TARGET && click95 <= CLICK_TARGET && select95 <= SELECT_TARGET;
                 let tag = match (judged, keeps_up) {
                     (true, true) => "PASS",
                     (true, false) => "FAIL",
@@ -255,12 +290,14 @@ fn main() -> ExitCode {
                 line("layout", &r.layout);
                 line("draw", &r.draw);
                 line("click", &r.clicks);
+                line("select", &r.selects);
                 let drawn: usize = r.pages_drawn.iter().sum();
                 println!(
-                    "      pages drawn after a key: {:.1} on average; clicks that found text: {} of {}; peak memory {} MB",
+                    "      pages drawn after a key: {:.1} on average; clicks that placed the caret: {} of {}; boxes in the longest selection: {}; peak memory {} MB",
                     drawn as f64 / r.pages_drawn.len() as f64,
                     r.clicks_found,
                     r.clicks.len(),
+                    r.select_boxes,
                     r.peak_mb
                 );
                 if judged && !keeps_up {

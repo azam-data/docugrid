@@ -1,4 +1,5 @@
-//! Live layout for typing on the pages (Phase 7 part 1).
+//! Live layout for typing on the pages (Phase 7 part 1). Placing the caret
+//! and selecting are in `caret.rs`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod support;
@@ -8,7 +9,9 @@ use std::collections::BTreeMap;
 use docugrid_ast::BlockContent;
 use docugrid_typeset::compile::{compile_live, compile_marked};
 use docugrid_typeset::job::{Prepared, STACK_SIZE};
-use docugrid_typeset::{ExportPreset, FigureCache, Input, LiveLayout, Theme, TypesetError};
+use docugrid_typeset::{
+    ExportPreset, FigureCache, Input, LiveLayout, TextMap, Theme, TypesetError,
+};
 use support::report::{assets, charts, fixture, report};
 
 /// Three small pages, one paragraph each, in DocuGrid's style of markup
@@ -49,22 +52,22 @@ fn an_edit_changes_only_its_page_and_matches_a_fresh_layout() {
         let before = markup("\"Hello world\"");
         let after = markup("\"Hello world!\"");
         let mut layout = live(&before);
-        let first = layout.update(&before).unwrap();
+        let first = layout.update(&before, TextMap::default()).unwrap();
         assert_eq!(first.pages, 3);
         assert_eq!(first.changed, vec![0, 1, 2], "everything is new at first");
 
-        let edit = layout.update(&after).unwrap();
+        let edit = layout.update(&after, TextMap::default()).unwrap();
         assert_eq!(edit.pages, 3);
         assert_eq!(edit.changed, vec![1], "only the typed-on page changed");
 
         let mut fresh = live(&after);
-        fresh.update(&after).unwrap();
+        fresh.update(&after, TextMap::default()).unwrap();
         for page in 0..3 {
             assert_eq!(layout.page_svg(page), fresh.page_svg(page), "page {page}");
         }
         assert!(layout.page_svg(3).is_none());
 
-        let same = layout.update(&after).unwrap();
+        let same = layout.update(&after, TextMap::default()).unwrap();
         assert!(same.changed.is_empty(), "no edit, no changed page");
     });
 }
@@ -74,7 +77,7 @@ fn a_click_finds_the_text_and_the_caret_place() {
     on_layout_thread(|| {
         let text = markup("\"Hello world\"");
         let mut layout = live(&text);
-        layout.update(&text).unwrap();
+        layout.update(&text, TextMap::default()).unwrap();
         let literal = text.find("\"Hello world\"").unwrap();
         let node = literal..literal + "\"Hello world\"".len();
 
@@ -107,7 +110,7 @@ fn bangla_offsets_land_on_letter_boundaries() {
         let word = "তারল্য";
         let text = markup(&format!("\"{word}\""));
         let mut layout = live(&text);
-        layout.update(&text).unwrap();
+        layout.update(&text, TextMap::default()).unwrap();
         for x in (0..60).map(|i| 10.0 + f64::from(i)) {
             let hit = layout.hit(1, x, 15.0).unwrap();
             assert!(
@@ -126,9 +129,11 @@ fn markup_that_does_not_compile_keeps_the_last_layout() {
     on_layout_thread(|| {
         let good = markup("\"Hello\"");
         let mut layout = live(&good);
-        layout.update(&good).unwrap();
+        layout.update(&good, TextMap::default()).unwrap();
         let svg = layout.page_svg(1);
-        let err = layout.update(&markup("#nope(")).unwrap_err();
+        let err = layout
+            .update(&markup("#nope("), TextMap::default())
+            .unwrap_err();
         assert!(matches!(err, TypesetError::Compile(_)), "{err:?}");
         assert_eq!(layout.page_svg(1), svg);
         assert_eq!(layout.document().unwrap().pages().len(), 3);

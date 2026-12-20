@@ -25,6 +25,7 @@ use crate::figcache::{CachedFile, FigureCache};
 use crate::fonts::{FAMILIES, MATH_FAMILY};
 use crate::layers::Layer;
 use crate::pcfonts::{DocFonts, Missing};
+use crate::textmap::{Slot, TextMap, TextPlace};
 use crate::theme::{Generated, MasterPage, Orientation, Running, RunningPart, Theme};
 
 /// Largest generated markup accepted.
@@ -78,6 +79,9 @@ pub struct Compiled {
     pub(crate) body_len: usize,
     /// Headings, figures, equations and link targets, in order.
     pub(crate) elems: Vec<ElemSource>,
+    /// Where the document's text lies in the markup ([`compile_live`]
+    /// only; empty otherwise).
+    pub text: TextMap,
 }
 
 /// Where a section's markup lies in the body (offsets in bytes).
@@ -430,6 +434,13 @@ struct Ctx<'a> {
     /// Whether the section being written can be split between blocks (it
     /// has no columns).
     cut_ok: bool,
+    /// The document's text runs so far, with their text lengths (the live
+    /// compile only, see [`crate::textmap`]).
+    runs: Option<Vec<(TextPlace, usize)>>,
+    /// Which text of the block being written the next inlines are.
+    slot: Slot,
+    /// Index path of the inline being written (see [`TextPlace::inlines`]).
+    inline_path: Vec<usize>,
 }
 
 /// Compiles a document to Typst markup and files.
@@ -475,6 +486,7 @@ fn compile_with<'a>(
         .theme
         .validate()
         .map_err(|e| CompileError::Invalid(e.to_string()))?;
+    let cache_live = cache.is_some();
     let mut ctx = Ctx {
         input,
         cache,
@@ -491,6 +503,10 @@ fn compile_with<'a>(
         marks,
         spans: Vec::new(),
         cut_ok: false,
+        // The live compile (the one with a figure cache) also maps the text.
+        runs: cache_live.then(Vec::new),
+        slot: Slot::Body,
+        inline_path: Vec::new(),
     };
     for id in input.document.broken_references() {
         ctx.broken.insert(format!("#{id}"));
@@ -517,6 +533,22 @@ fn compile_with<'a>(
         ));
     }
     ctx.prologue();
+    let (body, text) = match ctx.runs.take() {
+        Some(places) => {
+            let (clean, text, shift) = crate::textmap::take_marks(&body, places, ctx.out.len());
+            for span in &mut ctx.spans {
+                span.start = shift.apply(span.start);
+                span.head_end = shift.apply(span.head_end);
+                span.end = shift.apply(span.end);
+                for cut in &mut span.cuts {
+                    cut.at = shift.apply(cut.at);
+                    cut.pagebreak = cut.pagebreak.map(|p| shift.apply(p));
+                }
+            }
+            (clean, text)
+        }
+        None => (body, TextMap::default()),
+    };
     ctx.out.push_str(&body);
     if ctx.out.len() > MAX_MARKUP_BYTES {
         return Err(CompileError::Invalid(
@@ -536,6 +568,7 @@ fn compile_with<'a>(
         elems,
         labelled: ctx.labelled,
         body_len: body.len(),
+        text,
     })
 }
 
@@ -1154,6 +1187,7 @@ impl Ctx<'_> {
                 align,
                 inlines,
             } => {
+                self.slot = Slot::Body;
                 let mut inner = self.inlines(inlines, &block.id)?;
                 inner = match align {
                     Align::Start => inner,
@@ -1171,13 +1205,14 @@ impl Ctx<'_> {
                 }
             }
             BlockContent::Heading { level, inlines } => {
+                self.slot = Slot::Body;
                 let inner = self.inlines(inlines, &block.id)?;
                 format!(
                     "#heading(level: {}, ..dg-hx)[{inner}] <{id}>",
                     (*level).clamp(1, 3)
                 )
             }
-            BlockContent::List { ordered, items } => self.list(*ordered, items, &block.id)?,
+            BlockContent::List { ordered, items } => self.list(*ordered, items, &block.id, &[])?,
             BlockContent::PageBreak => "#pagebreak()".to_string(),
             BlockContent::ColumnBreak => String::new(),
             BlockContent::Equation { latex } => {
@@ -1225,18 +1260,23 @@ impl Ctx<'_> {
         Ok(())
     }
 
+    /// A list; `path` is where its items sit in the block's item tree.
     fn list(
         &mut self,
         ordered: bool,
         items: &[ListItem],
         id: &BlockId,
+        path: &[usize],
     ) -> Result<String, CompileError> {
         let mut parts = Vec::new();
-        for it in items {
+        for (n, it) in items.iter().enumerate() {
+            let mut item = path.to_vec();
+            item.push(n);
+            self.slot = Slot::Item(item.clone());
             let mut s = self.inlines(&it.inlines, id)?;
             if !it.children.is_empty() {
                 s.push(' ');
-                s.push_str(&self.list(ordered, &it.children, id)?);
+                s.push_str(&self.list(ordered, &it.children, id, &item)?);
             }
             parts.push(format!("[{s}]"));
         }
@@ -1259,9 +1299,13 @@ impl Ctx<'_> {
 
     fn inlines(&mut self, inlines: &[Inline], id: &BlockId) -> Result<String, CompileError> {
         let mut s = String::new();
-        for i in inlines {
+        for (n, i) in inlines.iter().enumerate() {
+            self.inline_path.push(n);
             match i {
-                Inline::Text { text: t, marks } => s.push_str(&self.marked(t, marks)),
+                Inline::Text { text: t, marks } => {
+                    let literal = self.doc_text(t, id);
+                    s.push_str(&self.marked(literal, marks));
+                }
                 Inline::DataPill { reference } => match self.data().pill(reference) {
                     Some(v) => {
                         let _ = write!(s, "#text(number-width: \"tabular\")[{}];", text(&v));
@@ -1296,8 +1340,24 @@ impl Ctx<'_> {
                 }
                 Inline::LineBreak => s.push_str("#linebreak();"),
             }
+            self.inline_path.pop();
         }
         Ok(s)
+    }
+
+    /// The document's text `t` as markup (`#"t";`), recorded as a run of
+    /// block `id` in the live compile.
+    fn doc_text(&mut self, t: &str, id: &BlockId) -> String {
+        let Some(runs) = self.runs.as_mut() else {
+            return text(t);
+        };
+        let place = TextPlace {
+            block: id.clone(),
+            slot: self.slot.clone(),
+            inlines: self.inline_path.clone(),
+        };
+        runs.push((place, t.len()));
+        crate::textmap::marked_literal(runs.len() - 1, &lit(t))
     }
 
     /// The font list for `family`: it first, then the bundled families, so
@@ -1321,8 +1381,8 @@ impl Ctx<'_> {
         None
     }
 
-    fn marked(&mut self, t: &str, marks: &Marks) -> String {
-        let mut s = text(t);
+    /// `s` (the text's markup) with the text's marks applied.
+    fn marked(&mut self, mut s: String, marks: &Marks) -> String {
         let mut args = Vec::new();
         if marks.bold {
             args.push("weight: \"bold\"".to_string());
@@ -1366,6 +1426,7 @@ impl Ctx<'_> {
         if caption.is_empty() {
             Ok("none".into())
         } else {
+            self.slot = Slot::Caption;
             Ok(format!("[{}]", self.inlines(caption, id)?))
         }
     }
