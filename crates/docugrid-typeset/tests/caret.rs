@@ -1,0 +1,346 @@
+//! Placing the caret and selecting on the laid-out pages (Phase 7 part 2).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use docugrid_ast::Document;
+use docugrid_charts::ChartSet;
+use docugrid_media::AssetStore;
+use docugrid_typeset::job::STACK_SIZE;
+use docugrid_typeset::{
+    CaretHit, ExportPreset, FigureCache, Input, LiveLayout, NoData, Slot, TextPlace, TextPos,
+    Theme, prepare_live,
+};
+use serde_json::{Value, json};
+
+const LONG: &str = "Funding stayed stable and well spread across the year, \
+    with deposits growing in every quarter and borrowing kept to a minimum.";
+const BANGLA: &str = "তারল্য পরিস্থিতি স্থিতিশীল রয়েছে";
+const ARABIC: &str = "السيولة مستقرة";
+/// Long paragraphs, enough to fill more than one page.
+const PARAS: usize = 30;
+
+fn t(s: &str) -> Value {
+    json!({"type": "text", "text": s})
+}
+
+fn para(id: &str, inlines: Value) -> Value {
+    json!({"id": id, "content": {"type": "paragraph", "inlines": inlines}})
+}
+
+/// A heading, a paragraph with a bold word and a footnote, a nested list,
+/// Bangla and Arabic paragraphs, enough text to fill the first page, then
+/// a page break and one more paragraph.
+fn document() -> Document {
+    document_with(false)
+}
+
+/// As [`document`], after a contents page when `contents`.
+fn document_with(contents: bool) -> Document {
+    let mut blocks = vec![
+        json!({"id": "h1", "content": {"type": "heading", "level": 1, "inlines": [t("Quarterly report")]}}),
+        para(
+            "p1",
+            json!([
+                t("Hello "),
+                {"type": "text", "text": "world", "marks": {"bold": true}},
+                {"type": "footnote", "inlines": [t("Footnote text")]},
+                t(" and more."),
+            ]),
+        ),
+        json!({"id": "l1", "content": {"type": "list", "ordered": false, "items": [
+            {"inlines": [t("First item")], "children": [{"inlines": [t("Nested item")]}]},
+        ]}}),
+        json!({"id": "bn", "lang": "bn", "content": {"type": "paragraph", "inlines": [t(BANGLA)]}}),
+        json!({"id": "ar", "lang": "ar", "dir": "rtl", "content": {"type": "paragraph", "inlines": [t(ARABIC)]}}),
+    ];
+    for i in 0..PARAS {
+        blocks.push(para(&format!("long{i}"), json!([t(LONG), t(" "), t(LONG)])));
+    }
+    blocks.push(json!({"id": "pb", "content": {"type": "page_break"}}));
+    blocks.push(para("after", json!([t("After the break")])));
+    let mut sections =
+        vec![json!({"id": "s1", "master_page": "report-body", "title": "Body", "blocks": blocks})];
+    if contents {
+        sections.insert(
+            0,
+            json!({"id": "front", "master_page": "front-matter", "title": "Contents", "blocks": []}),
+        );
+    }
+    let v = json!({"schema_version": 1, "title": "Test", "comments": [], "sections": sections});
+    Document::from_json(&serde_json::to_vec(&v).unwrap()).expect("valid document")
+}
+
+/// Runs `f` with `document()` laid out live, on a thread with the stack a
+/// layout needs.
+fn with_layout<T: Send + 'static>(f: impl FnOnce(&LiveLayout) -> T + Send + 'static) -> T {
+    with_layout_of(document, f)
+}
+
+/// As [`with_layout`], for the document `make` makes.
+fn with_layout_of<T: Send + 'static>(
+    make: impl FnOnce() -> Document + Send + 'static,
+    f: impl FnOnce(&LiveLayout) -> T + Send + 'static,
+) -> T {
+    std::thread::Builder::new()
+        .stack_size(STACK_SIZE)
+        .spawn(move || {
+            let document = make();
+            let theme = Theme::default();
+            let input = Input {
+                document: &document,
+                theme: &theme,
+                data: &NoData,
+                charts: &ChartSet::default(),
+                assets: &AssetStore::new(),
+                preset: ExportPreset::Digital,
+                fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+            };
+            let live = prepare_live(input, &mut FigureCache::new()).unwrap();
+            assert!(!live.prepared.markup.contains('\u{1}'), "no run marks left");
+            let markup = live.prepared.markup.clone();
+            let mut layout = LiveLayout::new(live.prepared);
+            layout.update(&markup, live.text).unwrap();
+            f(&layout)
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+fn place(block: &str, slot: Slot, inlines: &[usize]) -> TextPlace {
+    TextPlace {
+        block: docugrid_ast::BlockId::new(block).unwrap(),
+        slot,
+        inlines: inlines.to_vec(),
+    }
+}
+
+/// The run of `place` in `layout`.
+fn run_of(layout: &LiveLayout, place: &TextPlace) -> usize {
+    let caret = docugrid_typeset::Caret {
+        place: place.clone(),
+        offset: 0,
+    };
+    layout.text_map().pos(&caret).expect("text is laid out").run
+}
+
+/// Clicks just inside the letter that starts at `pos` (LTR text).
+fn click_at(layout: &LiveLayout, pos: TextPos) -> CaretHit {
+    let b = layout.caret_box(pos).expect("caret box");
+    layout
+        .caret_at(b.page, b.x + 0.5, f64::midpoint(b.top, b.bottom))
+        .expect("a caret")
+}
+
+#[test]
+fn every_text_of_the_document_becomes_a_run() {
+    with_layout(|layout| {
+        // h1, p1 (3 texts + footnote), l1 (2), bn, ar, the long paragraphs
+        // (3 each), after.
+        assert_eq!(layout.text_map().len(), 1 + 4 + 2 + 2 + PARAS * 3 + 1);
+        for (block, slot, inlines) in [
+            ("h1", Slot::Body, vec![0]),
+            ("p1", Slot::Body, vec![1]),
+            ("p1", Slot::Body, vec![2, 0]),
+            ("l1", Slot::Item(vec![0]), vec![0]),
+            ("l1", Slot::Item(vec![0, 0]), vec![0]),
+            ("after", Slot::Body, vec![0]),
+        ] {
+            run_of(layout, &place(block, slot, &inlines));
+        }
+    });
+}
+
+#[test]
+fn a_click_puts_the_caret_in_the_right_block_and_letter() {
+    with_layout(|layout| {
+        for (place, offsets) in [
+            (place("h1", Slot::Body, &[0]), vec![0, 4, 9]),
+            (place("p1", Slot::Body, &[1]), vec![0, 3]),
+            (place("p1", Slot::Body, &[2, 0]), vec![0, 9]),
+            (place("l1", Slot::Item(vec![0, 0]), &[0]), vec![0, 7]),
+            (place("after", Slot::Body, &[0]), vec![0, 6]),
+        ] {
+            let run = run_of(layout, &place);
+            for offset in offsets {
+                let pos = TextPos { run, offset };
+                let hit = click_at(layout, pos);
+                assert_eq!(hit.pos, pos, "{place:?} at {offset}");
+                assert_eq!(hit.caret.place, place);
+                assert_eq!(hit.caret.offset, offset);
+                assert!(hit.distance.abs() < f64::EPSILON, "on the letter");
+            }
+        }
+        // The far half of the last letter puts the caret after it.
+        let run = run_of(layout, &place("after", Slot::Body, &[0]));
+        let end = "After the break".len();
+        let b = layout.caret_box(TextPos { run, offset: end }).unwrap();
+        let hit = layout.caret_at(b.page, b.x - 0.5, b.top + 1.0).unwrap();
+        assert_eq!(hit.pos, TextPos { run, offset: end });
+        // Right of the line's end: the caret goes to the end of the line.
+        let hit = layout.caret_at(b.page, b.x + 200.0, b.top + 1.0).unwrap();
+        assert_eq!(hit.pos, TextPos { run, offset: end });
+        assert!(hit.distance > 100.0);
+    });
+}
+
+#[test]
+fn a_click_on_page_furniture_lands_on_document_text() {
+    with_layout(|layout| {
+        let page = layout.document().unwrap().pages()[0].frame.size();
+        // The bottom edge, where the page number is.
+        let hit = layout
+            .caret_at(0, page.x.to_pt() / 2.0, page.y.to_pt() - 20.0)
+            .unwrap();
+        assert!(layout.text_map().caret(hit.pos).is_some());
+        assert!(
+            hit.caret.place.block.as_str().starts_with("long"),
+            "{hit:?}"
+        );
+        assert!(layout.caret_at(99, 10.0, 10.0).is_none(), "no such page");
+    });
+}
+
+#[test]
+fn bangla_and_arabic_carets_fall_between_letters() {
+    with_layout(|layout| {
+        let bn = run_of(layout, &place("bn", Slot::Body, &[0]));
+        let start = layout.caret_box(TextPos { run: bn, offset: 0 }).unwrap();
+        let end = layout
+            .caret_box(TextPos {
+                run: bn,
+                offset: BANGLA.len(),
+            })
+            .unwrap();
+        assert!(start.x < end.x, "Bangla runs left to right");
+        let y = f64::midpoint(start.top, start.bottom);
+        let mut x = start.x - 2.0;
+        while x < end.x + 2.0 {
+            let hit = layout.caret_at(start.page, x, y).unwrap();
+            assert_eq!(hit.pos.run, bn);
+            assert!(
+                BANGLA.is_char_boundary(hit.pos.offset),
+                "{} at {x}",
+                hit.pos.offset
+            );
+            assert!(
+                layout.caret_box(hit.pos).is_some(),
+                "a clicked place can be drawn ({})",
+                hit.pos.offset
+            );
+            x += 0.7;
+        }
+
+        let ar = run_of(layout, &place("ar", Slot::Body, &[0]));
+        let first = layout.caret_box(TextPos { run: ar, offset: 0 }).unwrap();
+        let last = layout
+            .caret_box(TextPos {
+                run: ar,
+                offset: ARABIC.len(),
+            })
+            .unwrap();
+        assert!(first.x > last.x, "Arabic starts on the right");
+        let y = f64::midpoint(first.top, first.bottom);
+        let hit = layout.caret_at(first.page, first.x - 0.3, y).unwrap();
+        assert_eq!(
+            hit.pos,
+            TextPos { run: ar, offset: 0 },
+            "right edge: before the first letter"
+        );
+        let hit = layout.caret_at(first.page, last.x + 0.3, y).unwrap();
+        assert_eq!(
+            hit.pos,
+            TextPos {
+                run: ar,
+                offset: ARABIC.len()
+            }
+        );
+    });
+}
+
+#[test]
+fn a_selection_runs_across_pages() {
+    with_layout(|layout| {
+        let pages = layout.document().unwrap().pages().len();
+        assert!(pages >= 3, "{pages} pages");
+        let from = TextPos {
+            run: run_of(layout, &place("p1", Slot::Body, &[1])),
+            offset: 2,
+        };
+        let to = TextPos {
+            run: run_of(layout, &place("after", Slot::Body, &[0])),
+            offset: 5,
+        };
+        let boxes = layout.selection(from, to);
+        assert_eq!(boxes, layout.selection(to, from), "either order");
+        let on: Vec<usize> = boxes.iter().map(|b| b.page).collect();
+        assert_eq!(on.first(), Some(&0));
+        assert_eq!(on.last(), Some(&(pages - 1)));
+        assert!(on.windows(2).all(|w| w[0] <= w[1]), "in page order");
+        // One box a line: lines of the long paragraphs are joined.
+        let first_page = boxes.iter().filter(|b| b.page == 0).count();
+        assert!(first_page < 80, "{first_page} boxes on page 1");
+        for b in &boxes {
+            assert!(b.left < b.right && b.top < b.bottom, "{b:?}");
+        }
+
+        // The selection starts at the caret's place and ends at the other.
+        let start = layout.caret_box(from).unwrap();
+        let first = boxes[0];
+        assert!((first.left - start.x).abs() < 0.01 && first.top <= start.top);
+        let end = layout.caret_box(to).unwrap();
+        let last = boxes[boxes.len() - 1];
+        assert!((last.right - end.x).abs() < 0.01, "{last:?} vs {end:?}");
+
+        // "After" only: one box on the last page.
+        let word = layout.selection(TextPos { offset: 0, ..to }, to);
+        assert_eq!(word.len(), 1);
+        assert!(
+            (word[0].left - layout.caret_box(TextPos { offset: 0, ..to }).unwrap().x).abs() < 0.01
+        );
+        assert!(layout.selection(to, to).is_empty());
+    });
+}
+
+#[test]
+fn the_contents_page_copy_of_a_heading_is_not_its_text() {
+    with_layout_of(
+        || document_with(true),
+        |layout| {
+            let heading = run_of(layout, &place("h1", Slot::Body, &[0]));
+            let pos = TextPos {
+                run: heading,
+                offset: 0,
+            };
+            let caret = layout.caret_box(pos).unwrap();
+            assert!(
+                caret.page >= 1,
+                "the heading itself, not its contents entry"
+            );
+            assert_eq!(click_at(layout, pos).pos, pos);
+            // The contents page shows only copies: no caret there, though
+            // the heading's entry is on it.
+            let contents = &layout.document().unwrap().pages()[0].frame;
+            let (w, h) = (contents.width().to_pt(), contents.height().to_pt());
+            let literal = "\"Quarterly report\"".len();
+            let mut entry = false;
+            for row in 0..(h / 6.0) as usize {
+                for x in [w * 0.2, w * 0.4] {
+                    let y = row as f64 * 6.0;
+                    entry |= layout
+                        .hit(0, x, y)
+                        .is_some_and(|hit| hit.distance < 0.01 && hit.node.len() == literal);
+                    assert!(layout.caret_at(0, x, y).is_none(), "at {x}, {y}");
+                }
+            }
+            assert!(entry, "the contents page lists the heading");
+            let whole = layout.selection(
+                pos,
+                TextPos {
+                    run: heading,
+                    offset: 9,
+                },
+            );
+            assert!(whole.iter().all(|b| b.page == caret.page), "{whole:?}");
+        },
+    );
+}

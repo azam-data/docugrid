@@ -12,21 +12,30 @@
 //! * [`LiveLayout::hit`] turns a click on a page into the text under it:
 //!   the piece of markup the glyph came from and the place in its text
 //!   where the caret goes.
+//! * With the map of the document's text ([`crate::textmap`]),
+//!   [`LiveLayout::caret_at`] turns a click into a place in the document
+//!   (block, text and letter), [`LiveLayout::caret_box`] says where to draw
+//!   the caret for a place, and [`LiveLayout::selection`] gives the boxes
+//!   to shade for a selection, which may run over many pages.
 //!
 //! The world is the same sandbox as the export's ([`SandboxWorld`]), so a
 //! live layout can see nothing the PDF can't. Like [`crate::run_job`], call
 //! [`LiveLayout::update`] on a thread with a [`crate::job::STACK_SIZE`]
 //! stack.
 
+use std::cell::OnceCell;
+use std::collections::HashMap;
 use std::ops::Range;
 
-use typst::WorldExt as _;
-use typst::layout::{Abs, Frame, FrameItem, Point, Transform};
+use typst::layout::{Dir, Frame, FrameItem, Transform};
+use typst::syntax::{LinkedNode, Span, SyntaxKind};
 use typst::utils::hash128;
+use typst::{World as _, WorldExt as _};
 use typst_layout::PagedDocument;
 
 use crate::TypesetError;
 use crate::job::Prepared;
+use crate::textmap::{Caret, TextMap, TextPos};
 use crate::world::{Cancel, SandboxWorld};
 
 /// How many layouts Typst's cache keeps entries for after they were last
@@ -34,12 +43,45 @@ use crate::world::{Cancel, SandboxWorld};
 /// each update, so a long typing session does not keep growing.
 const CACHE_AGE: usize = 10;
 
+/// Selection boxes on one line closer than this (points) are joined.
+const JOIN_GAP: f64 = 0.5;
+
 /// A document kept laid out while it is edited.
 pub struct LiveLayout {
     world: SandboxWorld,
     document: Option<PagedDocument>,
     /// A hash of each page's content, to tell which pages an edit changed.
     page_hashes: Vec<u128>,
+    /// Where the document's text lies in the markup laid out.
+    text: TextMap,
+    /// Which run each glyph belongs to; found on first use after each
+    /// update (see [`LiveLayout::runs`]).
+    runs: OnceCell<RunIndex>,
+}
+
+/// How glyphs are told apart by run, for one layout.
+#[derive(Debug, Default)]
+struct RunIndex {
+    /// The run of each text literal's span: a glyph carries its literal's
+    /// span.
+    spans: HashMap<Span, usize>,
+    /// The pages (0-based, first and last) of each run's block, from the
+    /// page-map marks. Text the PDF shows again elsewhere (a heading in
+    /// the contents list, a caption in the list of figures) has the same
+    /// span; only the copy on its block's pages counts.
+    pages: Vec<Option<(usize, usize)>>,
+}
+
+impl RunIndex {
+    /// The run of a glyph with `span` on `page`, if it is a run's own text
+    /// there.
+    fn run(&self, span: Span, page: usize) -> Option<usize> {
+        let run = *self.spans.get(&span)?;
+        match self.pages.get(run).copied().flatten() {
+            Some((first, last)) if page < first || page > last => None,
+            _ => Some(run),
+        }
+    }
 }
 
 impl std::fmt::Debug for LiveLayout {
@@ -47,6 +89,7 @@ impl std::fmt::Debug for LiveLayout {
         f.debug_struct("LiveLayout")
             .field("world", &self.world)
             .field("pages", &self.page_hashes.len())
+            .field("runs", &self.text.len())
             .finish_non_exhaustive()
     }
 }
@@ -70,11 +113,45 @@ pub struct Hit {
     pub node: Range<usize>,
     /// Byte offset in that piece's text (the string's value, not its
     /// escaped markup) where the caret goes: before the glyph, or after it
-    /// when the point is on its far half.
+    /// when the point is on its far half (the left half in right-to-left
+    /// text).
     pub offset: usize,
     /// Distance in points from the point to the glyph's box; 0 when the
     /// point is on the glyph.
     pub distance: f64,
+}
+
+/// Where a click puts the caret in the document.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CaretHit {
+    /// The place in this layout (to order it against other places).
+    pub pos: TextPos,
+    /// The same place in terms of the document.
+    pub caret: Caret,
+    /// Distance in points from the click to the nearest letter of the
+    /// document's text; 0 on a letter.
+    pub distance: f64,
+}
+
+/// Where to draw the caret: a line on page `page` at `x`, from `top` to
+/// `bottom` (points from the page's top left).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CaretBox {
+    pub page: usize,
+    pub x: f64,
+    pub top: f64,
+    pub bottom: f64,
+}
+
+/// One box to shade for a selection, on page `page` (points from the
+/// page's top left).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SelectionBox {
+    pub page: usize,
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
 }
 
 impl LiveLayout {
@@ -94,16 +171,19 @@ impl LiveLayout {
             world: SandboxWorld::for_document(markup, files, fonts, Cancel::default()),
             document: None,
             page_hashes: Vec::new(),
+            text: TextMap::default(),
+            runs: OnceCell::new(),
         }
     }
 
     /// Lays the document out again with `markup` in place of the markup
-    /// before. The layout before stays in place when the new markup does
-    /// not compile.
+    /// before, and `text` (the map from the same compile, see
+    /// [`crate::prepare_live`]) in place of its map. The layout and map
+    /// before stay in place when the new markup does not compile.
     ///
     /// # Errors
     /// [`TypesetError::Compile`] when the markup does not compile.
-    pub fn update(&mut self, markup: &str) -> Result<Update, TypesetError> {
+    pub fn update(&mut self, markup: &str, text: TextMap) -> Result<Update, TypesetError> {
         self.world.edit_main(markup);
         let result = typst::compile::<PagedDocument>(&self.world).output;
         typst::comemo::evict(CACHE_AGE);
@@ -119,6 +199,8 @@ impl LiveLayout {
             .collect();
         self.page_hashes = hashes;
         self.document = Some(document);
+        self.text = text;
+        self.runs = OnceCell::new();
         Ok(Update {
             pages: self.page_hashes.len(),
             changed,
@@ -129,6 +211,12 @@ impl LiveLayout {
     #[must_use]
     pub fn document(&self) -> Option<&PagedDocument> {
         self.document.as_ref()
+    }
+
+    /// The map of the document's text for the layout shown.
+    #[must_use]
+    pub fn text_map(&self) -> &TextMap {
+        &self.text
     }
 
     /// One page (0-based) as a standalone SVG image, as the preview draws
@@ -144,70 +232,247 @@ impl LiveLayout {
     /// the markup on it.
     #[must_use]
     pub fn hit(&self, page: usize, x: f64, y: f64) -> Option<Hit> {
-        let frame = &self.document.as_ref()?.pages().get(page)?.frame;
-        let mut best: Option<GlyphHit> = None;
-        nearest_glyph(
-            frame,
-            Transform::identity(),
-            Point::new(Abs::pt(x), Abs::pt(y)),
-            &mut best,
-        );
-        let best = best?;
-        let node = self.world.range(best.span)?;
+        let (node, offset, distance) = self.nearest(page, x, y, |span| self.world.range(span))?;
         Some(Hit {
             node,
-            offset: best.offset,
-            distance: best.distance,
+            offset,
+            distance,
         })
+    }
+
+    /// Where a click at (`x`, `y`) on page `page` puts the caret: by the
+    /// nearest letter of the document's own text (not page numbers,
+    /// headers, list numbers or table figures). `None` when the page has
+    /// none.
+    #[must_use]
+    pub fn caret_at(&self, page: usize, x: f64, y: f64) -> Option<CaretHit> {
+        let runs = self.runs();
+        let (run, offset, distance) = self.nearest(page, x, y, |span| runs.run(span, page))?;
+        let pos = TextPos {
+            run,
+            offset: offset.min(self.text.run_len(run)?),
+        };
+        Some(CaretHit {
+            pos,
+            caret: self.text.caret(pos)?,
+            distance,
+        })
+    }
+
+    /// Where to draw the caret for `pos`. `None` when that text is not on
+    /// any page (an empty run, or text the layout hides).
+    #[must_use]
+    pub fn caret_box(&self, pos: TextPos) -> Option<CaretBox> {
+        let document = self.document.as_ref()?;
+        let runs = self.runs();
+        let first = runs
+            .pages
+            .get(pos.run)
+            .copied()
+            .flatten()
+            .map_or(0, |p| p.0);
+        // The caret sits before the letter starting at the offset or,
+        // failing that, after the letter ending there (end of a line or of
+        // the text). A cluster of several glyphs (joined letters) is one
+        // letter: its outer edge counts.
+        let mut before: Option<CaretBox> = None;
+        let mut after: Option<CaretBox> = None;
+        for (page, p) in document.pages().iter().enumerate().skip(first) {
+            for_each_glyph(&p.frame, Transform::identity(), &mut |g| {
+                if runs.run(g.span, page) != Some(pos.run) {
+                    return;
+                }
+                if g.at == pos.offset {
+                    let x = if g.rtl { g.right } else { g.left };
+                    keep_edge(&mut before, page, x, &g, !g.rtl);
+                } else if g.at + g.len == pos.offset {
+                    let x = if g.rtl { g.left } else { g.right };
+                    keep_edge(&mut after, page, x, &g, g.rtl);
+                }
+            });
+            if before.is_some() {
+                break;
+            }
+        }
+        before.or(after)
+    }
+
+    /// The boxes to shade for the text between `a` and `b` (in either
+    /// order), on every page it runs over, in page and line order. Boxes
+    /// next to each other on a line are joined.
+    #[must_use]
+    pub fn selection(&self, a: TextPos, b: TextPos) -> Vec<SelectionBox> {
+        let (from, to) = if a <= b { (a, b) } else { (b, a) };
+        let Some(document) = self.document.as_ref() else {
+            return Vec::new();
+        };
+        if from == to {
+            return Vec::new();
+        }
+        let runs = self.runs();
+        let mut boxes = Vec::new();
+        for (page, p) in document.pages().iter().enumerate() {
+            let mut on_page = Vec::new();
+            for_each_glyph(&p.frame, Transform::identity(), &mut |g| {
+                let Some(run) = runs.run(g.span, page) else {
+                    return;
+                };
+                let at = TextPos { run, offset: g.at };
+                if from <= at && at < to {
+                    on_page.push(SelectionBox {
+                        page,
+                        left: g.left,
+                        top: g.top,
+                        right: g.right,
+                        bottom: g.bottom,
+                    });
+                }
+            });
+            boxes.extend(join_boxes(on_page));
+        }
+        boxes
+    }
+
+    /// How glyphs are told apart by run, for the layout shown.
+    fn runs(&self) -> &RunIndex {
+        self.runs.get_or_init(|| {
+            let mut index = RunIndex::default();
+            if let Ok(source) = self.world.source(self.world.main()) {
+                let starts: Vec<usize> = self.text.starts().collect();
+                find_literals(
+                    &LinkedNode::new(source.root()),
+                    &starts,
+                    &mut 0,
+                    &mut index.spans,
+                );
+            }
+            if let Some(document) = &self.document {
+                let blocks: HashMap<String, (usize, usize)> = crate::read_page_map(document)
+                    .blocks
+                    .into_iter()
+                    .map(|b| (b.id, (b.page.saturating_sub(1), b.end.saturating_sub(1))))
+                    .collect();
+                index.pages = (0..self.text.len())
+                    .map(|run| blocks.get(self.text.block(run)?.as_str()).copied())
+                    .collect();
+            }
+            index
+        })
+    }
+
+    /// The glyph nearest to (`x`, `y`) on page `page` among those `accept`
+    /// gives a value for, with that value, the caret's byte offset in the
+    /// glyph's text and the distance to the glyph.
+    fn nearest<R>(
+        &self,
+        page: usize,
+        x: f64,
+        y: f64,
+        mut accept: impl FnMut(Span) -> Option<R>,
+    ) -> Option<(R, usize, f64)> {
+        let frame = &self.document.as_ref()?.pages().get(page)?.frame;
+        let mut best: Option<(R, usize, f64)> = None;
+        for_each_glyph(frame, Transform::identity(), &mut |g| {
+            let dx = axis_distance(x, g.left, g.right);
+            let dy = axis_distance(y, g.top, g.bottom);
+            let distance = dx.hypot(dy);
+            if best.as_ref().is_some_and(|b| b.2 <= distance) {
+                return;
+            }
+            let Some(value) = accept(g.span) else {
+                return;
+            };
+            let middle = f64::midpoint(g.left, g.right);
+            let after = if g.rtl { x < middle } else { x > middle };
+            best = Some((value, g.at + if after { g.len } else { 0 }, distance));
+        });
+        best
     }
 }
 
-/// The best glyph found so far by [`nearest_glyph`].
-struct GlyphHit {
-    span: typst::syntax::Span,
-    offset: usize,
-    distance: f64,
+/// Finds the string literals that start at `starts[*next..]` (offsets in
+/// the markup, in order) under `node`, and maps each one's span to its
+/// run (its index in `starts`). Only the children holding a start are
+/// opened, so one pass costs about as much as the top level of the markup.
+fn find_literals(
+    node: &LinkedNode,
+    starts: &[usize],
+    next: &mut usize,
+    out: &mut HashMap<Span, usize>,
+) {
+    for child in node.children() {
+        let range = child.range();
+        // A start that fell before this child was not a literal; skip it.
+        while starts.get(*next).is_some_and(|s| *s < range.start) {
+            *next += 1;
+        }
+        let Some(&start) = starts.get(*next) else {
+            return;
+        };
+        if start >= range.end {
+            continue;
+        }
+        if child.kind() == SyntaxKind::Str && range.start == start {
+            out.insert(child.span(), *next);
+            *next += 1;
+        } else {
+            find_literals(&child, starts, next, out);
+        }
+    }
 }
 
-/// Walks `frame` (placed by `ts` on the page) for the glyph nearest to
-/// `click`. A glyph's box is its advance across, and from 0.9 em above the
-/// baseline to 0.3 em below it, which covers the line of text it sits on.
-/// Rotated and skewed groups are measured as if they were not.
-fn nearest_glyph(frame: &Frame, ts: Transform, click: Point, best: &mut Option<GlyphHit>) {
+/// One glyph as placed on a page.
+struct PlacedGlyph {
+    /// The markup its text came from.
+    span: Span,
+    /// Byte offset of its letter in that text's value, and the letter's
+    /// length (a cluster of joined glyphs shares one letter).
+    at: usize,
+    len: usize,
+    /// Its box in points from the page's top left: its advance across, and
+    /// from 0.9 em above the baseline to 0.3 em below it, which covers the
+    /// line of text it sits on.
+    left: f64,
+    right: f64,
+    top: f64,
+    bottom: f64,
+    /// Whether it is set right to left (Arabic).
+    rtl: bool,
+}
+
+/// Calls `visit` for every glyph of the markup in `frame` (placed by `ts`
+/// on the page), in the frame's order: line by line, and left to right on
+/// a line. Rotated and skewed groups are measured as if they were not.
+fn for_each_glyph(frame: &Frame, ts: Transform, visit: &mut impl FnMut(PlacedGlyph)) {
     for (pos, item) in frame.items() {
         match item {
             FrameItem::Group(group) => {
                 let inner = ts
                     .pre_concat(Transform::translate(pos.x, pos.y))
                     .pre_concat(group.transform);
-                nearest_glyph(&group.frame, inner, click, best);
+                for_each_glyph(&group.frame, inner, visit);
             }
             FrameItem::Text(text) => {
                 let scale = ts.sx.get().abs();
                 let size = text.size.to_pt() * scale;
                 let origin = pos.transform(ts);
                 let (top, bottom) = (origin.y.to_pt() - 0.9 * size, origin.y.to_pt() + 0.3 * size);
-                let dy = axis_distance(click.y.to_pt(), top, bottom);
-                if best.as_ref().is_some_and(|b| b.distance <= dy) {
-                    continue;
-                }
+                let rtl = text.lang.dir() == Dir::RTL;
                 let mut left = origin.x.to_pt();
                 for glyph in &text.glyphs {
-                    let width = glyph.x_advance.at(text.size).to_pt() * scale;
-                    let right = left + width;
+                    let right = left + glyph.x_advance.at(text.size).to_pt() * scale;
                     let (span, at) = glyph.span;
                     if !span.is_detached() {
-                        let dx = axis_distance(click.x.to_pt(), left, right);
-                        let distance = dx.hypot(dy);
-                        if best.as_ref().is_none_or(|b| distance < b.distance) {
-                            let far_half = click.x.to_pt() > left + width / 2.0;
-                            let len = glyph.range().len();
-                            *best = Some(GlyphHit {
-                                span,
-                                offset: usize::from(at) + if far_half { len } else { 0 },
-                                distance,
-                            });
-                        }
+                        visit(PlacedGlyph {
+                            span,
+                            at: usize::from(at),
+                            len: glyph.range().len(),
+                            left,
+                            right,
+                            top,
+                            bottom,
+                            rtl,
+                        });
                     }
                     left = right;
                 }
@@ -215,6 +480,44 @@ fn nearest_glyph(frame: &Frame, ts: Transform, click: Point, best: &mut Option<G
             _ => {}
         }
     }
+}
+
+/// Keeps the caret at `x` by glyph `g` on `page` in `slot`. Glyphs of one
+/// letter (a cluster of joined glyphs) widen it: the caret goes to their
+/// leftmost edge when `leftmost`, else to their rightmost.
+fn keep_edge(slot: &mut Option<CaretBox>, page: usize, x: f64, g: &PlacedGlyph, leftmost: bool) {
+    match slot {
+        None => {
+            *slot = Some(CaretBox {
+                page,
+                x,
+                top: g.top,
+                bottom: g.bottom,
+            });
+        }
+        Some(old) if old.page == page && (old.top - g.top).abs() < 0.01 => {
+            old.x = if leftmost { old.x.min(x) } else { old.x.max(x) };
+        }
+        Some(_) => {}
+    }
+}
+
+/// Joins boxes of one page that sit side by side on the same line.
+fn join_boxes(mut boxes: Vec<SelectionBox>) -> Vec<SelectionBox> {
+    boxes.sort_by(|a, b| a.top.total_cmp(&b.top).then(a.left.total_cmp(&b.left)));
+    let mut out: Vec<SelectionBox> = Vec::with_capacity(boxes.len());
+    for b in boxes {
+        if let Some(last) = out.last_mut()
+            && (last.top - b.top).abs() < 0.01
+            && (last.bottom - b.bottom).abs() < 0.01
+            && b.left <= last.right + JOIN_GAP
+        {
+            last.right = last.right.max(b.right);
+            continue;
+        }
+        out.push(b);
+    }
+    out
 }
 
 /// How far `v` lies outside `lo..=hi` (0 inside).

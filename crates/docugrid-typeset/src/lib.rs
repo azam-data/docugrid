@@ -27,6 +27,7 @@ mod merge;
 mod outline;
 pub mod pcfonts;
 pub mod readback;
+pub mod textmap;
 pub mod theme;
 pub mod world;
 
@@ -44,9 +45,10 @@ pub use docugrid_media::ExportPreset;
 pub use figcache::FigureCache;
 pub use job::{Job, JobOutput, LocalRunner, Prepared, Runner, run_job};
 pub use layers::{Layer, LayerOptions, LayerSummary, read_layers};
-pub use live::{Hit, LiveLayout, Update};
+pub use live::{CaretBox, CaretHit, Hit, LiveLayout, SelectionBox, Update};
 pub use outline::{outline_text, rasterize_svg};
 pub use readback::{TaggedBlock, extract_tagged_text};
+pub use textmap::{Caret, Slot, TextMap, TextPlace, TextPos};
 pub use theme::{MasterPage, Theme, ThemeError};
 pub use world::{Cancel, SandboxWorld};
 
@@ -464,19 +466,35 @@ pub fn prepare(
     Ok(into_prepared(compiled, extra_fonts, hidden, true))
 }
 
+/// A document compiled for typing on the pages (see [`prepare_live`]).
+#[derive(Debug, Clone)]
+pub struct LivePrepared {
+    pub prepared: Prepared,
+    /// Where the document's text lies in `prepared.markup`.
+    pub text: TextMap,
+    pub warnings: Vec<String>,
+}
+
 /// Compiles `input` for typing on the pages ([`LiveLayout`]): with the
-/// page-map marks, charts and pictures from `cache` where they were made
-/// before, and no piece-by-piece plan (a live layout is laid out whole).
+/// page-map marks and the map of the document's text, charts and pictures
+/// from `cache` where they were made before, and no piece-by-piece plan (a
+/// live layout is laid out whole).
 ///
 /// # Errors
 /// [`TypesetError::Document`] when the document does not compile.
 pub fn prepare_live(
     input: Input<'_>,
     cache: &mut FigureCache,
-) -> Result<(Prepared, Vec<String>), TypesetError> {
+) -> Result<LivePrepared, TypesetError> {
     let extra_fonts = input.fonts.fonts.clone();
-    let compiled = compile::compile_live(input, cache)?;
-    Ok(into_prepared(compiled, extra_fonts, None, false))
+    let mut compiled = compile::compile_live(input, cache)?;
+    let text = std::mem::take(&mut compiled.text);
+    let (prepared, warnings) = into_prepared(compiled, extra_fonts, None, false);
+    Ok(LivePrepared {
+        prepared,
+        text,
+        warnings,
+    })
 }
 
 /// The markup of `compiled` with the preview's hide rules (`hidden`), its

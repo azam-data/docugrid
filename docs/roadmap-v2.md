@@ -63,6 +63,9 @@ document as today.
   Part 7-1, the speed test, is done: about 34 ms a key on a 33-page report
   on the build machine ([phase-7-1.md](phase-7-1.md)); the owner's PC
   check is in [phase-7-manual-checks.md](phase-7-manual-checks.md).
+  Part 7-2, a click to the right block and letter and selection across
+  pages, is done in the layout engine ([phase-7-2.md](phase-7-2.md)); 7-3
+  puts it in the app.
 - **8 (5):** fast re-layout of only the changed page after each key, with
   the PDF engine's layout as the truth.
 - **9 (5):** typing, deleting and formatting on the page, including the
