@@ -10,7 +10,9 @@ DocuGrid opens your report on its real pages, laid out exactly as the PDF will b
 
 The keyboard works on the pages too:
 
-- The arrow keys move the cursor one letter or one line. On the last line of a page, the down arrow goes on to the next page.
+- The arrow keys move the cursor one letter or one line. On the last line of a page, the down arrow goes on to the next page; at the bottom of a column, to the top of the next column.
+- `Ctrl` with the left or right arrow moves one word.
+- `Page Up` and `Page Down` move the cursor one page up or down, at the same height on the page.
 - `Home` and `End` go to the start and end of the line. `Ctrl+Home` and `Ctrl+End` go to the start and end of the report.
 - Hold `Shift` with any of these keys to select as you move. `Ctrl+A` selects the whole report.
 - `Ctrl+C` copies the selected text, one line for each paragraph, ready to paste into an email or another program.

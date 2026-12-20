@@ -66,7 +66,7 @@ arrow keys, `Home` and `End` move the caret, `Shift` selects as it moves,
 
 ## Next
 
-**7-5:** the phase's loose ends, then the full check (all CI and the
+**7-5** ([phase-7-5.md](phase-7-5.md)): the phase's loose ends, then the full check (all CI and the
 Windows list in [phase-7-manual-checks.md](phase-7-manual-checks.md)).
 
 ## Windows check

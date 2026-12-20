@@ -23088,7 +23088,35 @@
               [
                 {
                   "t": "text",
-                  "v": "The arrow keys move the cursor one letter or one line. On the last line of a page, the down arrow goes on to the next page."
+                  "v": "The arrow keys move the cursor one letter or one line. On the last line of a page, the down arrow goes on to the next page; at the bottom of a column, to the top of the next column."
+                }
+              ],
+              [
+                {
+                  "t": "code",
+                  "v": "Ctrl"
+                },
+                {
+                  "t": "text",
+                  "v": " with the left or right arrow moves one word."
+                }
+              ],
+              [
+                {
+                  "t": "code",
+                  "v": "Page Up"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "code",
+                  "v": "Page Down"
+                },
+                {
+                  "t": "text",
+                  "v": " move the cursor one page up or down, at the same height on the page."
                 }
               ],
               [
@@ -31072,17 +31100,27 @@
   }
   function caretKey(e) {
     if (e.altKey || e.metaKey) return null;
-    const steps = {
+    const plain = {
       ArrowLeft: "left",
       ArrowRight: "right",
       ArrowUp: "up",
       ArrowDown: "down",
-      Home: e.ctrlKey ? "doc_start" : "line_start",
-      End: e.ctrlKey ? "doc_end" : "line_end"
+      Home: "line_start",
+      End: "line_end",
+      PageUp: "page_up",
+      PageDown: "page_down"
     };
-    const step = steps[e.key];
-    if (!step || e.ctrlKey && !step.startsWith("doc_")) return null;
-    return { step, extend: e.shiftKey };
+    const ctrl = {
+      ArrowLeft: "word_left",
+      ArrowRight: "word_right",
+      Home: "doc_start",
+      End: "doc_end"
+    };
+    const step = (e.ctrlKey ? ctrl : plain)[e.key];
+    return step ? { step, extend: e.shiftKey } : null;
+  }
+  function keepsGoal(step) {
+    return step === "up" || step === "down" || step === "page_up" || step === "page_down";
   }
   function isCopyKey(e) {
     if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
@@ -31398,7 +31436,8 @@
   async function moveCaret(step, extend) {
     if (!live.pages.length) return;
     const from = live.focus;
-    const vertical = step === "up" || step === "down";
+    const vertical = keepsGoal(step);
+    const before = caretScreenTop();
     if (from && vertical && live.goal === null) live.goal = from.at ? from.at.x : null;
     const args = from ? { pos: from.pos, at: from.at, step, goal: vertical ? live.goal : null } : { pos: { run: 0, offset: 0 }, at: null, step: "doc_start", goal: null };
     const r = await call("live_move", args);
@@ -31408,9 +31447,18 @@
     if (!extend || !live.anchor) live.anchor = r.caret;
     live.focus = r.caret;
     drawCaret(r.caret.at);
+    const after = caretScreenTop();
+    if ((step === "page_up" || step === "page_down") && before !== null && after !== null) {
+      $("page-editor").scrollTop += after - before;
+    }
     revealCaret();
     if (extend) await select2();
     else drawShade([]);
+  }
+  function caretScreenTop() {
+    const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
+    const caret = p && p.el.querySelector(".live-caret");
+    return caret ? caret.getBoundingClientRect().top : null;
   }
   async function selectAll2() {
     if (!live.pages.length) return;

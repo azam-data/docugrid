@@ -101,3 +101,39 @@ Bangla and an Arabic paragraph (or type them in the classic editor first).
     lines of their own, with no footnote text. Copy a Bangla line and
     paste it into Word: the letters are the same as in DocuGrid (no added
     spaces, unlike copying from a PDF in Foxit).
+
+## Session 7-5: word steps, Page Up / Page Down, columns
+
+Run `DocuGrid.exe` and open the same report as for item 12.
+
+17. **Word steps:** click in an English paragraph. `Ctrl+Right` jumps to
+    the start of the next word (at a paragraph's end it stops once, then
+    goes on into the next paragraph); `Ctrl+Left` jumps back a word. With
+    `Shift` held, the shading grows a word at a time. In the Bangla
+    paragraph the caret stops at the start of each word. In the Arabic
+    paragraph, `Ctrl+Left` moves the caret left on the screen.
+18. **Page Up and Page Down:** click on page 2. `Page Down` moves the
+    caret to the same height on page 3 and the window follows, keeping the
+    caret at about the same height on screen; `Page Up` goes back. On the
+    first page `Page Up` goes to the report's start, and on the last page
+    `Page Down` goes to its end.
+19. **Columns:** in a section set to two columns (Document panel, Page
+    columns), click on the left column's last line and press the down
+    arrow: the caret goes to the top of the right column. The up arrow
+    goes back to the end of the left column. At the bottom of the right
+    column, the down arrow goes on below the columns (or to the next
+    page).
+
+## Running the whole list (after session 7-5)
+
+Phase 7 is complete, so run items 1 to 19 together on the Windows PC.
+
+- **Download:** on GitHub, open the repository's **Actions** tab, pick
+  the latest **CI** run on `main` (the one after "Phase 7-5"), and
+  download the `docugrid-windows-unsigned` artifact at the bottom of the
+  run's page. Unzip it to a folder of its own.
+- **Items 1 to 5** use `target\release\examples\typingcheck.exe` in that
+  folder, from a Command Prompt opened there.
+- **Items 6 to 19** use `DocuGrid.exe` in the same folder.
+- Send the `typingcheck` lines (items 2 and 5), and for the rest a note of
+  any item that did not behave as written, with its number.

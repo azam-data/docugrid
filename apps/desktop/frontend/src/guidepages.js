@@ -1824,7 +1824,35 @@ export const GUIDE = {
       [
        {
         "t": "text",
-        "v": "The arrow keys move the cursor one letter or one line. On the last line of a page, the down arrow goes on to the next page."
+        "v": "The arrow keys move the cursor one letter or one line. On the last line of a page, the down arrow goes on to the next page; at the bottom of a column, to the top of the next column."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "Ctrl"
+       },
+       {
+        "t": "text",
+        "v": " with the left or right arrow moves one word."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "Page Up"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "code",
+        "v": "Page Down"
+       },
+       {
+        "t": "text",
+        "v": " move the cursor one page up or down, at the same height on the page."
        }
       ],
       [

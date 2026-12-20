@@ -85,20 +85,33 @@ export function pagesWanting(pages, wanted, max = MAX_SVGS) {
 /** Where a key moves the caret on the pages: `{ step, extend }`, with the
  * step as the app core names it and `extend` when Shift is held (to grow
  * the selection), or null for any other key. Ctrl with Home or End goes to
- * the document's start or end. */
+ * the document's start or end, Ctrl with Left or Right a word. */
 export function caretKey(e) {
   if (e.altKey || e.metaKey) return null;
-  const steps = {
+  const plain = {
     ArrowLeft: 'left',
     ArrowRight: 'right',
     ArrowUp: 'up',
     ArrowDown: 'down',
-    Home: e.ctrlKey ? 'doc_start' : 'line_start',
-    End: e.ctrlKey ? 'doc_end' : 'line_end',
+    Home: 'line_start',
+    End: 'line_end',
+    PageUp: 'page_up',
+    PageDown: 'page_down',
   };
-  const step = steps[e.key];
-  if (!step || (e.ctrlKey && !step.startsWith('doc_'))) return null;
-  return { step, extend: e.shiftKey };
+  const ctrl = {
+    ArrowLeft: 'word_left',
+    ArrowRight: 'word_right',
+    Home: 'doc_start',
+    End: 'doc_end',
+  };
+  const step = (e.ctrlKey ? ctrl : plain)[e.key];
+  return step ? { step, extend: e.shiftKey } : null;
+}
+
+/** Whether a step keeps the distance across the page that Up and Down aim
+ * for (the keys that go up or down: arrows and Page Up / Page Down). */
+export function keepsGoal(step) {
+  return step === 'up' || step === 'down' || step === 'page_up' || step === 'page_down';
 }
 
 /** Whether a key copies the selection: Ctrl+C or Ctrl+Insert. */
