@@ -50,6 +50,7 @@ export function setEditorMode(mode) {
   $('btn-view-classic').classList.toggle('btn-active', !pages);
   $('btn-view-classic').setAttribute('aria-pressed', String(!pages));
   if (pages) {
+    window.clearTimeout(live.timer);
     relayout();
     $('page-editor').focus({ preventScroll: true });
   } else {
@@ -108,9 +109,10 @@ function showBlank() {
 }
 
 /** Makes one sheet per page at its size and marks changed pages for a new
- * picture. Positions from the layout before no longer hold. */
+ * picture. When a page changed, positions from the layout before no longer
+ * hold, so the caret and selection go. */
 function setPages(sizes, changed) {
-  clearCaret();
+  if (changed.length || sizes.length !== live.pages.length) clearCaret();
   const host = $('live-pages');
   if (host.querySelector('.live-blank')) fill(host);
   while (live.pages.length > sizes.length) {

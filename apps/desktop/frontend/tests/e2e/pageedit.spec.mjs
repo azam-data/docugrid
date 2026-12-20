@@ -26,7 +26,8 @@ async function twoPageReport(page) {
   await expect(page.locator(`${page2} .live-page-img`)).toHaveAttribute('src', /^blob:/, { timeout: 30_000 });
 }
 
-test('the window opens on the pages, with the classic editor under View', async ({ page }) => {
+test('the window opens on the pages, with the classic editor under View', async ({ page, app }) => {
+  expect(app.origin).toBeTruthy();
   await expect(page.locator('#page-editor')).toBeVisible();
   await expect(page.locator('#classic-editor')).toBeHidden();
   await expect(page.locator('.live-blank-text')).toHaveText('This report is empty. Press any key to start writing.');
@@ -38,7 +39,8 @@ test('the window opens on the pages, with the classic editor under View', async 
   await expect(page.locator('#btn-view-classic')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('a click puts a blinking caret on the page and a selection runs across pages', async ({ page }) => {
+test('a click puts a blinking caret on the page and a selection runs across pages', async ({ page, app }) => {
+  expect(app.origin).toBeTruthy();
   await twoPageReport(page);
   const box1 = await page.locator(page1).boundingBox();
   const box2 = await page.locator(page2).boundingBox();
