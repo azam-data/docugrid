@@ -30975,7 +30975,7 @@
     if (e.key === "Enter" || e.key === "Backspace" || e.key === "Delete") return true;
     return typeof e.key === "string" && [...e.key].length === 1;
   }
-  function pagesToFetch(pages, wanted, max = MAX_SVGS) {
+  function pagesWanting(pages, wanted, max = MAX_SVGS) {
     const out = [];
     for (const i2 of wanted) {
       const p = pages[i2];
@@ -31098,7 +31098,7 @@
   }
   async function fetchPictures() {
     const wanted = [...live.visible].sort((a, b) => a - b);
-    const batch = pagesToFetch(live.pages, wanted);
+    const batch = pagesWanting(live.pages, wanted);
     if (!batch.length) return;
     for (const i2 of batch) {
       live.pages[i2].loading = true;

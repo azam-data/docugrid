@@ -71,7 +71,7 @@ export function isTypingKey(e) {
 /** The next pages to fetch: those in `wanted` (in order) that have no
  * picture or an old one, at most `max`. `pages` is the list of page states
  * (`{ url, stale }`). */
-export function pagesToFetch(pages, wanted, max = MAX_SVGS) {
+export function pagesWanting(pages, wanted, max = MAX_SVGS) {
   const out = [];
   for (const i of wanted) {
     const p = pages[i];

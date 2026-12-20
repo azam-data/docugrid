@@ -10,7 +10,7 @@ import { call } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast } from './dom.js';
 import { on } from './store.js';
 import { editorCommands, editorView, focusEditor, documentIsBlank } from './editor.js';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesToFetch } from './pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting } from './pagemath.js';
 
 /** A4 in points, for the empty page of a blank document. */
 const A4 = [595.28, 841.89];
@@ -148,7 +148,7 @@ function sizeSheet(el, [w, ht]) {
 /** Fetches the pictures of pages on or near the screen that need one. */
 async function fetchPictures() {
   const wanted = [...live.visible].sort((a, b) => a - b);
-  const batch = pagesToFetch(live.pages, wanted);
+  const batch = pagesWanting(live.pages, wanted);
   if (!batch.length) return;
   for (const i of batch) {
     live.pages[i].loading = true;

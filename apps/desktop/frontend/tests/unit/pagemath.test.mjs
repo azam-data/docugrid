@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesToFetch } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -29,7 +29,7 @@ test('only keys that type hand over to the classic editor', () => {
 
 test('only missing or old page pictures are fetched, a few at a time', () => {
   const pages = [{ url: 'u' }, { url: null }, { url: 'u', stale: true }, { url: null, loading: true }, { url: null }];
-  assert.deepEqual(pagesToFetch(pages, [0, 1, 2, 3, 4]), [1, 2, 4]);
-  assert.deepEqual(pagesToFetch(pages, [4, 1], 1), [4]);
-  assert.deepEqual(pagesToFetch(pages, [9]), []);
+  assert.deepEqual(pagesWanting(pages, [0, 1, 2, 3, 4]), [1, 2, 4]);
+  assert.deepEqual(pagesWanting(pages, [4, 1], 1), [4]);
+  assert.deepEqual(pagesWanting(pages, [9]), []);
 });
