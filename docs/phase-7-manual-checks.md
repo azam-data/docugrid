@@ -71,3 +71,33 @@ Run `DocuGrid.exe` from the unzipped folder (or the portable zip).
     pages take to show after opening it, and whether clicks and drags feel
     instant. Send the numbers or a rough feel.
 
+
+## Session 7-4: the keyboard on the pages
+
+Run `DocuGrid.exe` as for item 6 and open a report of a few pages with a
+Bangla and an Arabic paragraph (or type them in the classic editor first).
+
+12. **Arrow keys:** click in an English paragraph. The right and left
+    arrows move the caret one letter at a time, on into the next paragraph
+    at a paragraph's end. The up and down arrows move one line, staying
+    near the same distance across the page; on a page's last line, down
+    goes to the next page's first line and the window scrolls to show the
+    caret. Hold the down arrow for a few seconds: the caret keeps up and
+    stops soon after you let go.
+13. **Bangla and Arabic:** in the Bangla paragraph, the right arrow never
+    stops inside a joined letter (a conjunct such as স্থ, or a letter with
+    its vowel sign). In the Arabic paragraph, the right arrow moves the
+    caret to the right on the screen and the left arrow to the left.
+14. **Home, End and the report's ends:** `Home` and `End` go to the start
+    and end of the line the caret is on (in Arabic, `Home` goes to the
+    line's right edge). `Ctrl+Home` and `Ctrl+End` go to the first and
+    last letter of the report.
+15. **Selecting:** hold `Shift` with the arrow keys, `Home` or `End`: the
+    shading grows and shrinks with the caret, also across pages. An arrow
+    key without `Shift` drops the shading. `Ctrl+A` shades the whole
+    report.
+16. **Copy:** select a heading and the paragraph under it, press
+    `Ctrl+C` and paste into Notepad: the heading and the paragraph come on
+    lines of their own, with no footnote text. Copy a Bangla line and
+    paste it into Word: the letters are the same as in DocuGrid (no added
+    spaces, unlike copying from a PDF in Foxit).

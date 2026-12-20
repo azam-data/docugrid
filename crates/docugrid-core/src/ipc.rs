@@ -114,6 +114,21 @@ pub enum Request {
     /// The page editor: the boxes to shade between two places that
     /// `live_caret` gave.
     LiveSelect { from: LivePos, to: LivePos },
+    /// The page editor: where a key moves the caret from `pos` (a place
+    /// `live_caret` or `live_move` gave), drawn at `at` (the box they
+    /// gave). `goal` is the distance across the page that Up and Down aim
+    /// for while pressed in a row.
+    LiveMove {
+        pos: LivePos,
+        #[serde(default)]
+        at: Option<docugrid_typeset::CaretBox>,
+        step: docugrid_typeset::CaretMove,
+        #[serde(default)]
+        goal: Option<f64>,
+    },
+    /// The page editor: the document's text between two places, as plain
+    /// text (to copy).
+    LiveText { from: LivePos, to: LivePos },
     /// The page editor: where a place on the pages is in the old editor
     /// (to carry on typing there).
     LiveEditPlace {
@@ -711,14 +726,19 @@ pub enum Response {
     LiveSvgs {
         svgs: Vec<String>,
     },
-    /// The caret under a click; none when the page has no text of the
-    /// document.
+    /// The caret under a click (none when the page has no text of the
+    /// document), or where a key moved it (none when it can't move that
+    /// way).
     LiveCaret {
         caret: Option<LiveCaretAt>,
     },
     /// The boxes to shade for a selection.
     LiveSelection {
         boxes: Vec<docugrid_typeset::SelectionBox>,
+    },
+    /// The text of a selection on the pages.
+    LiveText {
+        text: String,
     },
     /// Where a place on the pages is in the old editor: the block and,
     /// for a paragraph's or heading's text, the offset in its text (in

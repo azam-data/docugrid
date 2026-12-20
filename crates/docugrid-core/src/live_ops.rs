@@ -1,6 +1,7 @@
 //! Phase 7 part 3: the page editor. The document laid out on its pages
 //! (in the render worker, like every layout), a caret where a click lands
-//! and the shading of a selection, which may run over many pages.
+//! and the shading of a selection, which may run over many pages. Part 4:
+//! the caret moved by the keyboard, and a selection's text to copy.
 
 use std::sync::{Arc, PoisonError};
 
@@ -76,6 +77,7 @@ impl<H: Host> Session<H> {
                     }),
                 },
                 Ok(LiveReply::Selection(boxes)) => Response::LiveSelection { boxes },
+                Ok(LiveReply::Text(text)) => Response::LiveText { text },
                 other => live_failed(other),
             }
         })))

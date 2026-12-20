@@ -667,6 +667,21 @@ impl<H: Host> Session<H> {
                 from: live_ops::text_pos(from),
                 to: live_ops::text_pos(to),
             }),
+            Request::LiveMove {
+                pos,
+                at,
+                step,
+                goal,
+            } => self.live_ask(LiveCall::Move {
+                pos: live_ops::text_pos(pos),
+                at,
+                step,
+                goal,
+            }),
+            Request::LiveText { from, to } => self.live_ask(LiveCall::Text {
+                from: live_ops::text_pos(from),
+                to: live_ops::text_pos(to),
+            }),
             Request::LiveEditPlace {
                 block,
                 slot,

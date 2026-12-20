@@ -108,6 +108,12 @@ impl TextMap {
         self.runs.get(run).map(|r| &r.place.block)
     }
 
+    /// Where a run's text came from.
+    #[must_use]
+    pub fn place(&self, run: usize) -> Option<&TextPlace> {
+        self.runs.get(run).map(|r| &r.place)
+    }
+
     /// Length of a run's text in bytes.
     #[must_use]
     pub fn run_len(&self, run: usize) -> Option<usize> {

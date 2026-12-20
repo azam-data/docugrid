@@ -1814,6 +1814,92 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "The keyboard works on the pages too:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "The arrow keys move the cursor one letter or one line. On the last line of a page, the down arrow goes on to the next page."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "Home"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "code",
+        "v": "End"
+       },
+       {
+        "t": "text",
+        "v": " go to the start and end of the line. "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+Home"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+End"
+       },
+       {
+        "t": "text",
+        "v": " go to the start and end of the report."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Hold "
+       },
+       {
+        "t": "code",
+        "v": "Shift"
+       },
+       {
+        "t": "text",
+        "v": " with any of these keys to select as you move. "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+A"
+       },
+       {
+        "t": "text",
+        "v": " selects the whole report."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "Ctrl+C"
+       },
+       {
+        "t": "text",
+        "v": " copies the selected text, one line for each paragraph, ready to paste into an email or another program."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
        "v": "Typing straight onto the pages comes in a later update. For now, when you start typing, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
       },
       {

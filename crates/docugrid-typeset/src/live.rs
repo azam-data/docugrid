@@ -28,7 +28,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use typst::layout::{Dir, Frame, FrameItem, Transform};
-use typst::syntax::{LinkedNode, Span, SyntaxKind};
+use typst::syntax::{LinkedNode, Span, SyntaxKind, ast};
 use typst::utils::hash128;
 use typst::{World as _, WorldExt as _};
 use typst_layout::PagedDocument;
@@ -37,6 +37,9 @@ use crate::TypesetError;
 use crate::job::Prepared;
 use crate::textmap::{Caret, TextMap, TextPos};
 use crate::world::{Cancel, SandboxWorld};
+
+mod keys;
+pub use keys::{CaretMove, Moved};
 
 /// How many layouts Typst's cache keeps entries for after they were last
 /// used (the number `typst watch` uses). Older entries are dropped after
@@ -70,6 +73,8 @@ struct RunIndex {
     /// the contents list, a caption in the list of figures) has the same
     /// span; only the copy on its block's pages counts.
     pages: Vec<Option<(usize, usize)>>,
+    /// Each run's text, as the markup's literal holds it (for copying).
+    values: Vec<Option<String>>,
 }
 
 impl RunIndex {
@@ -136,6 +141,7 @@ pub struct CaretHit {
 /// Where to draw the caret: a line on page `page` at `x`, from `top` to
 /// `bottom` (points from the page's top left).
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CaretBox {
     pub page: usize,
     pub x: f64,
@@ -350,12 +356,8 @@ impl LiveLayout {
             let mut index = RunIndex::default();
             if let Ok(source) = self.world.source(self.world.main()) {
                 let starts: Vec<usize> = self.text.starts().collect();
-                find_literals(
-                    &LinkedNode::new(source.root()),
-                    &starts,
-                    &mut 0,
-                    &mut index.spans,
-                );
+                index.values = vec![None; starts.len()];
+                find_literals(&LinkedNode::new(source.root()), &starts, &mut 0, &mut index);
             }
             if let Some(document) = &self.document {
                 let blocks: HashMap<String, (usize, usize)> = crate::read_page_map(document)
@@ -403,14 +405,10 @@ impl LiveLayout {
 
 /// Finds the string literals that start at `starts[*next..]` (offsets in
 /// the markup, in order) under `node`, and maps each one's span to its
-/// run (its index in `starts`). Only the children holding a start are
-/// opened, so one pass costs about as much as the top level of the markup.
-fn find_literals(
-    node: &LinkedNode,
-    starts: &[usize],
-    next: &mut usize,
-    out: &mut HashMap<Span, usize>,
-) {
+/// run (its index in `starts`) and keeps its text. Only the children
+/// holding a start are opened, so one pass costs about as much as the top
+/// level of the markup.
+fn find_literals(node: &LinkedNode, starts: &[usize], next: &mut usize, out: &mut RunIndex) {
     for child in node.children() {
         let range = child.range();
         // A start that fell before this child was not a literal; skip it.
@@ -424,7 +422,10 @@ fn find_literals(
             continue;
         }
         if child.kind() == SyntaxKind::Str && range.start == start {
-            out.insert(child.span(), *next);
+            out.spans.insert(child.span(), *next);
+            if let Some(value) = out.values.get_mut(*next) {
+                *value = child.get().cast::<ast::Str>().map(|s| s.get().to_string());
+            }
             *next += 1;
         } else {
             find_literals(&child, starts, next, out);

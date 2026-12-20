@@ -1,6 +1,7 @@
-// The page editor's arithmetic (Phase 7 part 3): points on the laid-out
-// pages to pixels on screen and back, and which keys mean typing. Pure
-// functions, so they can be tested without a page.
+// The page editor's arithmetic (Phase 7 parts 3 and 4): points on the
+// laid-out pages to pixels on screen and back, which keys mean typing and
+// which move the caret. Pure functions, so they can be tested without a
+// page.
 
 /** CSS pixels per point (96 px to the inch, 72 points to the inch). */
 export const PX_PER_PT = 96 / 72;
@@ -79,4 +80,43 @@ export function pagesWanting(pages, wanted, max = MAX_SVGS) {
     if (out.length >= max) break;
   }
   return out;
+}
+
+/** Where a key moves the caret on the pages: `{ step, extend }`, with the
+ * step as the app core names it and `extend` when Shift is held (to grow
+ * the selection), or null for any other key. Ctrl with Home or End goes to
+ * the document's start or end. */
+export function caretKey(e) {
+  if (e.altKey || e.metaKey) return null;
+  const steps = {
+    ArrowLeft: 'left',
+    ArrowRight: 'right',
+    ArrowUp: 'up',
+    ArrowDown: 'down',
+    Home: e.ctrlKey ? 'doc_start' : 'line_start',
+    End: e.ctrlKey ? 'doc_end' : 'line_end',
+  };
+  const step = steps[e.key];
+  if (!step || (e.ctrlKey && !step.startsWith('doc_'))) return null;
+  return { step, extend: e.shiftKey };
+}
+
+/** Whether a key copies the selection: Ctrl+C or Ctrl+Insert. */
+export function isCopyKey(e) {
+  if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
+  return e.key === 'c' || e.key === 'C' || e.key === 'Insert';
+}
+
+/** Whether a key selects the whole document: Ctrl+A. */
+export function isSelectAllKey(e) {
+  return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === 'a' || e.key === 'A');
+}
+
+/** How far to scroll (pixels, + is down) so that `box` (a caret's
+ * `{top, bottom}` on screen) shows inside `view` (the scrolling area's
+ * `{top, bottom}`), with `margin` pixels to spare; 0 when it shows. */
+export function scrollToShow(box, view, margin = 24) {
+  if (box.top < view.top + margin) return box.top - view.top - margin;
+  if (box.bottom > view.bottom - margin) return box.bottom - view.bottom + margin;
+  return 0;
 }

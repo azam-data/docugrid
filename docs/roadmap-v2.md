@@ -67,7 +67,9 @@ document as today.
   pages, is done in the layout engine ([phase-7-2.md](phase-7-2.md)).
   Part 7-3 puts it in the app: the window opens on the laid-out pages,
   with a blinking caret and selection across pages, and the classic
-  editor under View ([phase-7-3.md](phase-7-3.md)).
+  editor under View ([phase-7-3.md](phase-7-3.md)). Part 7-4 adds the
+  keyboard: arrow keys, Home and End (Ctrl for the report's ends), Shift
+  to select, Ctrl+A and Ctrl+C ([phase-7-4.md](phase-7-4.md)).
 - **8 (5):** fast re-layout of only the changed page after each key, with
   the PDF engine's layout as the truth.
 - **9 (5):** typing, deleting and formatting on the page, including the
