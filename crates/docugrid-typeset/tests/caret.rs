@@ -540,3 +540,174 @@ fn a_selection_copies_as_plain_text() {
         assert_eq!(layout.text_between(at(hello, 2), at(hello, 2)), "");
     });
 }
+
+// ---------------------------------------------------- loose ends (part 5)
+
+#[test]
+fn ctrl_arrows_step_a_word() {
+    with_layout(|layout| {
+        let hello = run_of(layout, &place("p1", Slot::Body, &[0]));
+        let world = run_of(layout, &place("p1", Slot::Body, &[1]));
+        let more = run_of(layout, &place("p1", Slot::Body, &[3]));
+        let at = |run, offset| TextPos { run, offset };
+        // "Hello |world| and more.": the bold "world" is a word of its own
+        // (the end of "Hello " is the same place as the start of "world").
+        assert_eq!(
+            key(layout, at(hello, 0), CaretMove::WordRight).pos,
+            at(hello, 6)
+        );
+        // From inside "world", past the footnote, to "and".
+        assert_eq!(
+            key(layout, at(world, 2), CaretMove::WordRight).pos,
+            at(more, 1)
+        );
+        // Then "more.", then the paragraph's end, then the list's first
+        // item.
+        let more_word = key(layout, at(more, 1), CaretMove::WordRight).pos;
+        assert_eq!(more_word, at(more, 5));
+        let end = key(layout, more_word, CaretMove::WordRight).pos;
+        assert_eq!(end, at(more, " and more.".len()));
+        let item = run_of(layout, &place("l1", Slot::Item(vec![0]), &[0]));
+        assert_eq!(key(layout, end, CaretMove::WordRight).pos, at(item, 0));
+
+        // Left: to the start of the word, then the one before.
+        assert_eq!(
+            key(layout, at(more, 3), CaretMove::WordLeft).pos,
+            at(more, 1)
+        );
+        assert_eq!(
+            key(layout, at(more, 1), CaretMove::WordLeft).pos,
+            at(world, 0)
+        );
+        assert_eq!(
+            key(layout, at(world, 0), CaretMove::WordLeft).pos,
+            at(hello, 0)
+        );
+
+        // Bangla: every stop is a word's start, between whole letters.
+        let bn = run_of(layout, &place("bn", Slot::Body, &[0]));
+        let words: Vec<usize> = BANGLA.match_indices(' ').map(|(i, _)| i + 1).collect();
+        let mut pos = at(bn, 0);
+        for want in &words {
+            pos = key(layout, pos, CaretMove::WordRight).pos;
+            assert_eq!(pos, at(bn, *want));
+        }
+        // Arabic: Ctrl+Left moves left on the page, which is on in the
+        // text.
+        let ar = run_of(layout, &place("ar", Slot::Body, &[0]));
+        let next = key(layout, at(ar, 0), CaretMove::WordLeft).pos;
+        assert_eq!(next, at(ar, ARABIC.find(' ').unwrap() + 1));
+    });
+}
+
+#[test]
+fn page_keys_go_a_page_at_the_same_height() {
+    with_layout(|layout| {
+        let long = run_of(layout, &place("long2", Slot::Body, &[0]));
+        let pos = TextPos {
+            run: long,
+            offset: 30,
+        };
+        let shown = layout.caret_box(pos).unwrap();
+        let down = key(layout, pos, CaretMove::PageDown);
+        let at = down.at.unwrap();
+        assert_eq!(at.page, shown.page + 1);
+        assert!(down.pos > pos);
+        assert!((at.top - shown.top).abs() < 30.0, "{at:?} vs {shown:?}");
+        assert!((at.x - shown.x).abs() < 12.0, "{at:?} vs {shown:?}");
+        let up = layout
+            .move_caret(down.pos, down.at, CaretMove::PageUp, Some(shown.x))
+            .unwrap();
+        assert_eq!(up.at.unwrap().page, shown.page);
+        // On the first page, Page Up goes to the document's start; on the
+        // last, Page Down to its end.
+        let h1 = run_of(layout, &place("h1", Slot::Body, &[0]));
+        assert_eq!(
+            key(layout, up.pos, CaretMove::PageUp).pos,
+            TextPos { run: h1, offset: 0 }
+        );
+        let last = run_of(layout, &place("after", Slot::Body, &[0]));
+        let start = TextPos {
+            run: last,
+            offset: 0,
+        };
+        assert_eq!(
+            key(layout, start, CaretMove::PageDown).pos,
+            TextPos {
+                run: last,
+                offset: "After the break".len()
+            }
+        );
+    });
+}
+
+/// Two columns of paragraphs, then a heading across both.
+fn columns_document() -> Document {
+    let mut blocks = Vec::new();
+    for i in 0..6 {
+        blocks.push(para(&format!("c{i}"), json!([t(LONG)])));
+    }
+    blocks.push(json!({"id": "cb", "content": {"type": "column_break"}}));
+    for i in 6..10 {
+        blocks.push(para(&format!("c{i}"), json!([t(LONG)])));
+    }
+    blocks.push(json!({"id": "wide", "span": true, "content": {"type": "heading", "level": 2, "inlines": [t("Wide heading")]}}));
+    let v = json!({"schema_version": 1, "title": "Test", "comments": [], "sections": [{
+        "id": "s1", "master_page": "report-body", "title": "Body",
+        "columns": {"count": 2, "gap_mm": 8},
+        "blocks": blocks
+    }]});
+    Document::from_json(&serde_json::to_vec(&v).unwrap()).expect("valid document")
+}
+
+#[test]
+fn down_at_a_columns_bottom_goes_to_the_next_columns_top() {
+    with_layout_of(columns_document, |layout| {
+        // The last letter of the left column's last paragraph.
+        let c5 = run_of(layout, &place("c5", Slot::Body, &[0]));
+        let end = TextPos {
+            run: c5,
+            offset: LONG.len(),
+        };
+        let bottom = layout.caret_box(end).unwrap();
+        let down = layout
+            .move_caret(end, Some(bottom), CaretMove::Down, None)
+            .expect("moves");
+        let c6 = run_of(layout, &place("c6", Slot::Body, &[0]));
+        assert_eq!(down.pos, TextPos { run: c6, offset: 0 });
+        let top = down.at.unwrap();
+        assert_eq!(top.page, bottom.page);
+        assert!(
+            top.top < bottom.top && top.x > bottom.x,
+            "{top:?} {bottom:?}"
+        );
+        // Up from there goes back to the left column's bottom.
+        let up = layout
+            .move_caret(down.pos, down.at, CaretMove::Up, None)
+            .unwrap();
+        assert_eq!(up.pos, end);
+        assert!((up.at.unwrap().top - bottom.top).abs() < 0.01);
+
+        // Down inside the right column stays in it, though the left
+        // column's lines are at the same heights.
+        let mid = TextPos {
+            run: c6,
+            offset: 20,
+        };
+        let next = key(layout, mid, CaretMove::Down);
+        assert_eq!(next.pos.run, c6);
+        assert!(next.at.unwrap().x > bottom.x, "{next:?}");
+
+        // Down at the right column's bottom goes to the wide heading.
+        let c9 = run_of(layout, &place("c9", Slot::Body, &[0]));
+        let end9 = TextPos {
+            run: c9,
+            offset: LONG.len(),
+        };
+        let wide = run_of(layout, &place("wide", Slot::Body, &[0]));
+        let below = layout
+            .move_caret(end9, layout.caret_box(end9), CaretMove::Down, None)
+            .unwrap();
+        assert_eq!(below.pos.run, wide);
+    });
+}

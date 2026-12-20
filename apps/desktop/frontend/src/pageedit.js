@@ -21,6 +21,7 @@ import {
   isTypingKey,
   pagesWanting,
   caretKey,
+  keepsGoal,
   isCopyKey,
   isSelectAllKey,
   scrollToShow,
@@ -384,7 +385,8 @@ function queueKey(work) {
 async function moveCaret(step, extend) {
   if (!live.pages.length) return;
   const from = live.focus;
-  const vertical = step === 'up' || step === 'down';
+  const vertical = keepsGoal(step);
+  const before = caretScreenTop();
   if (from && vertical && live.goal === null) live.goal = from.at ? from.at.x : null;
   const args = from
     ? { pos: from.pos, at: from.at, step, goal: vertical ? live.goal : null }
@@ -396,9 +398,21 @@ async function moveCaret(step, extend) {
   if (!extend || !live.anchor) live.anchor = r.caret;
   live.focus = r.caret;
   drawCaret(r.caret.at);
+  // Page Up and Page Down keep the caret at the same height on screen.
+  const after = caretScreenTop();
+  if ((step === 'page_up' || step === 'page_down') && before !== null && after !== null) {
+    $('page-editor').scrollTop += after - before;
+  }
   revealCaret();
   if (extend) await select();
   else drawShade([]);
+}
+
+/** The caret's top on screen (pixels), or null when it is not drawn. */
+function caretScreenTop() {
+  const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
+  const caret = p && p.el.querySelector('.live-caret');
+  return caret ? caret.getBoundingClientRect().top : null;
 }
 
 /** Ctrl+A: the whole document's text, from its start to its end. */

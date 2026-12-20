@@ -12,8 +12,16 @@
 //! * Up and Down go to the line above or below at the same distance from
 //!   the page's left edge (the `goal` the app keeps while Up and Down are
 //!   pressed in a row), on to the next or previous page at the end of one.
+//!   At the bottom of a column, Down goes to the top of the next column
+//!   (and Up at a column's top to the bottom of the one before), as the
+//!   text runs on there.
 //! * Home and End go to the start and end of the line; Ctrl+Home and
 //!   Ctrl+End to the start and end of the document.
+//! * Ctrl+Left and Ctrl+Right step a word: to the start of the word before
+//!   or after (Right also stops at the end of a paragraph's text).
+//! * Page Up and Page Down go to the same place on the page before or
+//!   after, in the body's text; on the first or last page, to the
+//!   document's start or end.
 //!
 //! Footnotes are kept apart: the keys move in the body's text past a
 //! footnote's mark, and inside a footnote they stay in that footnote.
@@ -31,6 +39,9 @@ use crate::textmap::TextPos;
 /// Lines whose tops differ by less than this (points) are one line.
 const SAME_LINE: f64 = 0.01;
 
+/// The most letters one word step passes (a long text with no spaces).
+const MAX_WORD: usize = 400;
+
 /// Where a key moves the caret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -44,6 +55,12 @@ pub enum CaretMove {
     LineEnd,
     DocStart,
     DocEnd,
+    /// Ctrl+Left: the start of this word or the one before (on screen).
+    WordLeft,
+    /// Ctrl+Right: the start of the next word (on screen).
+    WordRight,
+    PageUp,
+    PageDown,
 }
 
 /// Where the caret moved to.
@@ -120,6 +137,13 @@ impl LiveLayout {
                     at: self.caret_box(pos),
                 });
             }
+            CaretMove::WordLeft | CaretMove::WordRight => {
+                let forward = (step == CaretMove::WordRight) != self.run_is_rtl(pos.run);
+                return self.step_word(pos, forward).map(|pos| Moved {
+                    pos,
+                    at: self.caret_box(pos),
+                });
+            }
             CaretMove::DocStart | CaretMove::DocEnd => {
                 let pos = self.document_end(step == CaretMove::DocEnd)?;
                 return Some(Moved {
@@ -127,7 +151,12 @@ impl LiveLayout {
                     at: self.caret_box(pos),
                 });
             }
-            CaretMove::Up | CaretMove::Down | CaretMove::LineStart | CaretMove::LineEnd => pos,
+            CaretMove::Up
+            | CaretMove::Down
+            | CaretMove::LineStart
+            | CaretMove::LineEnd
+            | CaretMove::PageUp
+            | CaretMove::PageDown => pos,
         };
         let shown = at.or_else(|| self.caret_box(pos))?;
         match step {
@@ -135,10 +164,22 @@ impl LiveLayout {
             CaretMove::LineEnd => self.line_end(pos, shown, true),
             CaretMove::Up | CaretMove::Down => {
                 let down = step == CaretMove::Down;
-                self.next_line(pos, shown, down, goal.unwrap_or(shown.x))
+                self.next_column(pos, shown, down)
+                    .or_else(|| self.next_line(pos, shown, down, goal.unwrap_or(shown.x)))
                     // On the first or last line, Up and Down go to its
                     // start or end, as in a word processor.
                     .or_else(|| self.line_end(pos, shown, down))
+            }
+            CaretMove::PageUp | CaretMove::PageDown => {
+                let down = step == CaretMove::PageDown;
+                self.next_page(shown, down, goal.unwrap_or(shown.x))
+                    .or_else(|| {
+                        let pos = self.document_end(down)?;
+                        Some(Moved {
+                            pos,
+                            at: self.caret_box(pos),
+                        })
+                    })
             }
             _ => None,
         }
@@ -289,11 +330,17 @@ impl LiveLayout {
     fn next_line(&self, pos: TextPos, shown: CaretBox, down: bool, goal: f64) -> Option<Moved> {
         let flow = self.flow(pos.run);
         let in_flow = |l: &Letter| self.flow(l.run) == flow;
-        // The column the caret is in: its line's width.
+        // The column the caret is in: its line's width, in its own block
+        // (a line in the next column can be at the same height).
+        let block = self.text.block(pos.run).cloned();
         let here: Vec<Letter> = self
             .letters(shown.page)
             .into_iter()
-            .filter(|l| l.on_line(shown.page, shown.top) && in_flow(l))
+            .filter(|l| {
+                l.on_line(shown.page, shown.top)
+                    && in_flow(l)
+                    && self.text.block(l.run).cloned() == block
+            })
             .collect();
         let left = here.iter().map(|l| l.left).fold(shown.x, f64::min);
         let right = here.iter().map(|l| l.right).fold(shown.x, f64::max);
@@ -317,8 +364,17 @@ impl LiveLayout {
                 })
                 .collect();
             let in_column = |l: &&Letter| l.right >= left && l.left <= right;
-            let top = nearest_top(letters.iter().filter(in_column).map(|l| l.top), down)
-                .or_else(|| nearest_top(letters.iter().map(|l| l.top), down));
+            let mut top = nearest_top(letters.iter().filter(in_column).map(|l| l.top), down);
+            if top.is_none() && page == shown.page {
+                // Past the column's last line, the text may run on below
+                // it on this page (a heading across the columns); other
+                // lines below (another column) don't follow on.
+                match self.continuation(pos, shown, down) {
+                    Some((_, at)) if at.page == page => top = Some(at.top),
+                    _ => continue,
+                }
+            }
+            let top = top.or_else(|| nearest_top(letters.iter().map(|l| l.top), down));
             let Some(top) = top else { continue };
             let line: Vec<Letter> = letters
                 .iter()
@@ -328,6 +384,171 @@ impl LiveLayout {
             return closest_on_line(&line, goal);
         }
         None
+    }
+
+    /// One word forward or back from `pos`: on to the next place where a
+    /// word starts (a letter after a space, or the first letter of a
+    /// paragraph's text). Forward also stops at the end of a paragraph's
+    /// text, as in a word processor.
+    fn step_word(&self, pos: TextPos, forward: bool) -> Option<TextPos> {
+        let mut at = pos;
+        for _ in 0..MAX_WORD {
+            let Some(next) = self.step_letter(at, forward) else {
+                return (at != pos).then_some(at);
+            };
+            at = next;
+            let (before, after) = (self.char_before(at), self.char_after(at));
+            let starts_word =
+                after.is_some_and(|c| !c.is_whitespace()) && before.is_none_or(char::is_whitespace);
+            if starts_word || (forward && after.is_none()) {
+                return Some(at);
+            }
+        }
+        Some(at)
+    }
+
+    /// The letter after `pos` in its line of text (`None` at its end).
+    fn char_after(&self, pos: TextPos) -> Option<char> {
+        let value = self.run_text(pos.run)?;
+        match value.get(pos.offset..).and_then(|rest| rest.chars().next()) {
+            Some(c) => Some(c),
+            None => {
+                let next = self.joined_run(pos.run, true)?;
+                self.run_text(next)?.chars().next()
+            }
+        }
+    }
+
+    /// The letter before `pos` in its line of text (`None` at its start).
+    fn char_before(&self, pos: TextPos) -> Option<char> {
+        let value = self.run_text(pos.run)?;
+        match value
+            .get(..pos.offset)
+            .and_then(|head| head.chars().next_back())
+        {
+            Some(c) => Some(c),
+            None => {
+                let prev = self.joined_run(pos.run, false)?;
+                self.run_text(prev)?.chars().next_back()
+            }
+        }
+    }
+
+    /// A run's text, as the document holds it.
+    fn run_text(&self, run: usize) -> Option<&str> {
+        self.runs().values.get(run).and_then(Option::as_deref)
+    }
+
+    /// The next (or previous) run of the same flow, when it carries on the
+    /// same line of text (a bold word after plain text); footnotes between
+    /// are passed over.
+    fn joined_run(&self, run: usize, forward: bool) -> Option<usize> {
+        let flow = self.flow(run)?;
+        let mut other = run;
+        loop {
+            other = if forward {
+                other + 1
+            } else {
+                other.checked_sub(1)?
+            };
+            if other >= self.text.len() {
+                return None;
+            }
+            if self.flow(other).as_ref() == Some(&flow) {
+                return self.same_text_line(run, other).then_some(other);
+            }
+            if matches!(flow, Flow::Note(..)) {
+                return None;
+            }
+        }
+    }
+
+    /// Where the text runs on after the line the caret is shown on (or
+    /// came from before it, when `!down`), and where that place is drawn:
+    /// the next (previous) letter of the same text on another line, or the
+    /// next (previous) block's text. `None` at the end (start) of the
+    /// flow, or when that place is not on a page.
+    fn continuation(
+        &self,
+        pos: TextPos,
+        shown: CaretBox,
+        down: bool,
+    ) -> Option<(TextPos, CaretBox)> {
+        // The place where this line ends (starts): the same place in the
+        // text as where the next (previous) line starts (ends).
+        let edge = self.line_end(pos, shown, down)?.pos;
+        // Within the text: its next (previous) letter. A space at the
+        // line's end has no letter of its own.
+        let flow = self.flow(edge.run);
+        let letters = self
+            .run_pages(edge.run)
+            .flat_map(|page| self.letters(page))
+            .filter(|l| l.run == edge.run && self.flow(l.run) == flow);
+        let near = if down {
+            letters.filter(|l| l.at >= edge.offset).min_by_key(|l| l.at)
+        } else {
+            letters
+                .filter(|l| l.at + l.len <= edge.offset)
+                .max_by_key(|l| l.at + l.len)
+        };
+        if let Some(l) = near {
+            let offset = if down { l.at } else { l.at + l.len };
+            let pos = TextPos {
+                run: edge.run,
+                offset,
+            };
+            return Some((pos, l.edge(!down)));
+        }
+        // At the text's end (start): on into the next (previous) text.
+        let next = self.step_letter(edge, down)?;
+        Some((next, self.caret_box(next)?))
+    }
+
+    /// Down at the bottom of a column (or Up at its top): where the text
+    /// runs on in the next column (or came from in the one before), when
+    /// that is on the same page but higher up (or lower down). Down lands
+    /// at the start of the next column's first line, Up at the end of the
+    /// last line of the column before. `None` when the text runs on below
+    /// (above) as usual.
+    fn next_column(&self, pos: TextPos, shown: CaretBox, down: bool) -> Option<Moved> {
+        let (pos, at) = self.continuation(pos, shown, down)?;
+        let jumped = at.page == shown.page
+            && if down {
+                at.top < shown.top - SAME_LINE
+            } else {
+                at.top > shown.top + SAME_LINE
+            };
+        jumped.then_some(Moved { pos, at: Some(at) })
+    }
+
+    /// Page Up and Page Down: the place in the body's text on the page
+    /// before or after `shown`'s, on the line nearest the caret's height,
+    /// nearest to `goal` across. Pages with no text are passed over.
+    fn next_page(&self, shown: CaretBox, down: bool, goal: f64) -> Option<Moved> {
+        let mut page = shown.page;
+        loop {
+            page = if down { page + 1 } else { page.checked_sub(1)? };
+            if page >= self.page_hashes.len() {
+                return None;
+            }
+            let letters: Vec<Letter> = self
+                .letters(page)
+                .into_iter()
+                .filter(|l| self.flow(l.run) == Some(Flow::Body))
+                .collect();
+            let Some(top) = letters
+                .iter()
+                .map(|l| l.top)
+                .min_by(|a, b| (a - shown.top).abs().total_cmp(&(b - shown.top).abs()))
+            else {
+                continue;
+            };
+            let line: Vec<Letter> = letters
+                .into_iter()
+                .filter(|l| l.on_line(page, top))
+                .collect();
+            return closest_on_line(&line, goal);
+        }
     }
 
     /// The letters of the document's own text on `page`.

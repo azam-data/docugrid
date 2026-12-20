@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, isCopyKey, isSelectAllKey, scrollToShow } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, scrollToShow } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -40,10 +40,15 @@ test('arrow keys, Home and End move the caret; Shift grows the selection', () =>
   assert.deepEqual(k('ArrowDown', { shiftKey: true }), { step: 'down', extend: true });
   assert.deepEqual(k('Home'), { step: 'line_start', extend: false });
   assert.deepEqual(k('End', { ctrlKey: true, shiftKey: true }), { step: 'doc_end', extend: true });
-  assert.equal(k('ArrowLeft', { ctrlKey: true }), null, 'word steps are not on the pages yet');
+  assert.deepEqual(k('ArrowLeft', { ctrlKey: true }), { step: 'word_left', extend: false });
+  assert.deepEqual(k('ArrowRight', { ctrlKey: true, shiftKey: true }), { step: 'word_right', extend: true });
+  assert.equal(k('ArrowUp', { ctrlKey: true }), null, 'no paragraph steps');
   assert.equal(k('ArrowUp', { altKey: true }), null);
   assert.equal(k('a'), null);
-  assert.equal(k('PageDown'), null, 'Page Up and Page Down scroll');
+  assert.deepEqual(k('PageDown'), { step: 'page_down', extend: false });
+  assert.deepEqual(k('PageUp', { shiftKey: true }), { step: 'page_up', extend: true });
+  assert.equal(k('PageDown', { ctrlKey: true }), null);
+  assert.ok(keepsGoal('down') && keepsGoal('page_up') && !keepsGoal('word_left') && !keepsGoal('line_end'));
 });
 
 test('Ctrl+C and Ctrl+Insert copy; Ctrl+A selects all', () => {

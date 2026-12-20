@@ -69,7 +69,10 @@ document as today.
   with a blinking caret and selection across pages, and the classic
   editor under View ([phase-7-3.md](phase-7-3.md)). Part 7-4 adds the
   keyboard: arrow keys, Home and End (Ctrl for the report's ends), Shift
-  to select, Ctrl+A and Ctrl+C ([phase-7-4.md](phase-7-4.md)).
+  to select, Ctrl+A and Ctrl+C ([phase-7-4.md](phase-7-4.md)). Part 7-5
+  closes the phase: Ctrl with the arrows steps a word, Page Up and Page
+  Down move the caret a page, and the down arrow goes from a column's
+  bottom to the next column's top ([phase-7-5.md](phase-7-5.md)).
 - **8 (5):** fast re-layout of only the changed page after each key, with
   the PDF engine's layout as the truth.
 - **9 (5):** typing, deleting and formatting on the page, including the
@@ -111,7 +114,8 @@ right-to-left columns (v1 known limits) close in these phases.
 - **13b (2):** Review Studio keeps its state, more than one sign-back
   round per export, and undo of font changes.
 - **13c (1):** MCP: offer a smaller set of tools for AI apps that cap
-  tools; a contents page in the PDF guide.
+  tools; a contents page in the PDF guide; the app remembers the
+  editor chosen under View (pages or classic) between runs.
 
 ### Phases 14 and 15: Free-layout pages (10 sessions)
 
