@@ -16,9 +16,11 @@ pub mod chunks;
 mod compact;
 pub mod compile;
 pub mod data;
+pub mod figcache;
 pub mod fonts;
 pub mod job;
 pub mod layers;
+pub mod live;
 pub mod marks;
 pub mod math;
 mod merge;
@@ -39,8 +41,10 @@ use typst_pdf::{PdfOptions, PdfStandard, PdfStandards, Timestamp};
 pub use compile::{CompileError, Compiled, Input, compile};
 pub use data::{CellAlign, CellStyle, ColumnAlign, DocumentData, NoData, TableColumn, TableData};
 pub use docugrid_media::ExportPreset;
+pub use figcache::FigureCache;
 pub use job::{Job, JobOutput, LocalRunner, Prepared, Runner, run_job};
 pub use layers::{Layer, LayerOptions, LayerSummary, read_layers};
+pub use live::{Hit, LiveLayout, Update};
 pub use outline::{outline_text, rasterize_svg};
 pub use readback::{TaggedBlock, extract_tagged_text};
 pub use theme::{MasterPage, Theme, ThemeError};
@@ -457,7 +461,37 @@ pub fn prepare(
     } else {
         compile(input)?
     };
-    let mut chunks = chunks::plan(&compiled);
+    Ok(into_prepared(compiled, extra_fonts, hidden, true))
+}
+
+/// Compiles `input` for typing on the pages ([`LiveLayout`]): with the
+/// page-map marks, charts and pictures from `cache` where they were made
+/// before, and no piece-by-piece plan (a live layout is laid out whole).
+///
+/// # Errors
+/// [`TypesetError::Document`] when the document does not compile.
+pub fn prepare_live(
+    input: Input<'_>,
+    cache: &mut FigureCache,
+) -> Result<(Prepared, Vec<String>), TypesetError> {
+    let extra_fonts = input.fonts.fonts.clone();
+    let compiled = compile::compile_live(input, cache)?;
+    Ok(into_prepared(compiled, extra_fonts, None, false))
+}
+
+/// The markup of `compiled` with the preview's hide rules (`hidden`), its
+/// files and fonts, and its piece-by-piece plan when `chunked`.
+fn into_prepared(
+    compiled: Compiled,
+    extra_fonts: Vec<typst::text::Font>,
+    hidden: Option<&BTreeSet<Layer>>,
+    chunked: bool,
+) -> (Prepared, Vec<String>) {
+    let mut chunks = if chunked {
+        chunks::plan(&compiled)
+    } else {
+        None
+    };
     let body_len = compiled.body_len;
     let Compiled {
         mut markup,
@@ -473,7 +507,7 @@ pub fn prepare(
     if let Some(plan) = &mut chunks {
         plan.body_start = markup.len() - body_len;
     }
-    Ok((
+    (
         Prepared {
             markup,
             files,
@@ -482,7 +516,7 @@ pub fn prepare(
             chunks,
         },
         warnings,
-    ))
+    )
 }
 
 /// Compiles `input`, then has `runner` run `job` on it under `timeout`.

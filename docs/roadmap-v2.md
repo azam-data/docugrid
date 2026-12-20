@@ -60,6 +60,9 @@ document as today.
 - **7 (5):** a 1-session speed test first (can the page layout keep up
   with typing on the owner's Windows PC?); then click on a page to place
   the caret in the right block and letter, selection across pages.
+  Part 7-1, the speed test, is done: about 34 ms a key on a 33-page report
+  on the build machine ([phase-7-1.md](phase-7-1.md)); the owner's PC
+  check is in [phase-7-manual-checks.md](phase-7-manual-checks.md).
 - **8 (5):** fast re-layout of only the changed page after each key, with
   the PDF engine's layout as the truth.
 - **9 (5):** typing, deleting and formatting on the page, including the
