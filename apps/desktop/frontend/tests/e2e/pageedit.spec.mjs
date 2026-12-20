@@ -49,9 +49,10 @@ test('a click puts a blinking caret on the page and a selection runs across page
   expect(app.origin).toBeTruthy();
   await twoPageReport(page);
 
-  // A click near the top of page 1 lands in its text.
+  // A click near the start of page 1's first line lands in its text (in
+  // the middle of the page it would land after the short line's end).
   const box1 = await onScreen(page, page1);
-  await page.mouse.click(box1.x + box1.width / 2, box1.y + 110);
+  await page.mouse.click(box1.x + 130, box1.y + 110);
   const caret1 = page.locator(`${page1} .live-caret`);
   await expect(caret1).toBeVisible();
   await expect(caret1).toHaveClass(/blink/);
