@@ -1,7 +1,8 @@
 // Phase 7 part 3: the page editor. The window opens on the real pages; a
 // click puts a blinking caret on them, a selection is shaded across pages,
 // a key carries the caret over to the classic editor, and View switches
-// between the two.
+// between the two. Part 4: the keyboard moves the caret, Shift selects and
+// Ctrl+C copies.
 import { test, expect, coreDocument, blockTexts } from './fixtures.mjs';
 
 test.use({ startEditor: 'pages' });
@@ -94,4 +95,32 @@ test('a key carries the caret over to the classic editor and types there', async
   const second = texts[texts.length - 1];
   expect(second).toContain('XY');
   expect(second.replace('XY', '')).toBe('Second page text');
+});
+
+test('the keyboard moves the caret, Shift selects and Ctrl+C copies', async ({ page, app }) => {
+  await twoPageReport(page);
+  const box1 = await onScreen(page, page1);
+  await page.mouse.click(box1.x + 130, box1.y + 110);
+  const caret1 = page.locator(`${page1} .live-caret`);
+  await expect(caret1).toBeVisible();
+
+  // Home, then Shift+End shades the first line, and Ctrl+C copies it.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await expect(page.locator(`${page1} .live-shade-box`).first()).toBeVisible();
+  await page.keyboard.press('Control+c');
+  await expect
+    .poll(() => app.ipcBodies.some((b) => b.includes('"kind":"live_text"') && b.includes('"text":"Funding stayed stable through the year."')))
+    .toBe(true);
+
+  // Ctrl+End goes to the end of page 2's text; a key without Shift drops
+  // the shading; Ctrl+Home comes back to page 1.
+  await page.keyboard.press('Control+End');
+  await expect(page.locator(`${page2} .live-caret`)).toBeVisible();
+  await expect(caret1).toBeHidden();
+  await expect(page.locator(`${page1} .live-shade-box`)).toHaveCount(0);
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator(`${page2} .live-caret`)).toBeVisible();
+  await page.keyboard.press('Control+Home');
+  await expect(caret1).toBeVisible();
 });

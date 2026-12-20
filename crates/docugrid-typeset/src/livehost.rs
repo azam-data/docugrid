@@ -21,7 +21,7 @@ use typst::utils::hash128;
 
 use crate::TypesetError;
 use crate::job::{Prepared, STACK_SIZE};
-use crate::live::{CaretBox, LiveLayout, SelectionBox};
+use crate::live::{CaretBox, CaretMove, LiveLayout, SelectionBox};
 use crate::textmap::{Caret, TextMap, TextPos};
 
 /// One thing asked of a live layout.
@@ -38,6 +38,17 @@ pub enum LiveCall {
     Caret { page: usize, x: f64, y: f64 },
     /// The boxes to shade between two places.
     Select { from: TextPos, to: TextPos },
+    /// Where a key moves the caret from `pos`, shown at `at`; `goal` is
+    /// the distance across Up and Down aim for (see
+    /// [`LiveLayout::move_caret`]).
+    Move {
+        pos: TextPos,
+        at: Option<CaretBox>,
+        step: CaretMove,
+        goal: Option<f64>,
+    },
+    /// The text between two places, to copy.
+    Text { from: TextPos, to: TextPos },
 }
 
 /// The answer to a [`LiveCall`].
@@ -54,10 +65,13 @@ pub enum LiveReply {
     /// After [`LiveCall::Svgs`]: the pages asked for, in that order.
     Svgs(Vec<String>),
     /// After [`LiveCall::Caret`]: `None` when the page holds none of the
-    /// document's own text.
+    /// document's own text. After [`LiveCall::Move`]: `None` when the
+    /// caret can't move that way.
     Caret(Option<LiveCaret>),
     /// After [`LiveCall::Select`].
     Selection(Vec<SelectionBox>),
+    /// After [`LiveCall::Text`].
+    Text(String),
 }
 
 /// Where a click put the caret.
@@ -136,6 +150,19 @@ impl LiveHost {
                 }))
             }
             LiveCall::Select { from, to } => LiveReply::Selection(layout.selection(from, to)),
+            LiveCall::Move {
+                pos,
+                at,
+                step,
+                goal,
+            } => LiveReply::Caret(layout.move_caret(pos, at, step, goal).and_then(|moved| {
+                Some(LiveCaret {
+                    pos: moved.pos,
+                    caret: layout.text_map().caret(moved.pos)?,
+                    at: moved.at,
+                })
+            })),
+            LiveCall::Text { from, to } => LiveReply::Text(layout.text_between(from, to)),
         })
     }
 }

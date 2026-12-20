@@ -10,8 +10,8 @@ use docugrid_media::AssetStore;
 use docugrid_typeset::job::STACK_SIZE;
 use docugrid_typeset::livehost::NOT_LAID_OUT;
 use docugrid_typeset::{
-    ExportPreset, FigureCache, Input, LiveCall, LivePrepared, LiveReply, LiveRunner, LocalLive,
-    NoData, Slot, Theme, TypesetError, prepare_live,
+    CaretMove, ExportPreset, FigureCache, Input, LiveCall, LivePrepared, LiveReply, LiveRunner,
+    LocalLive, NoData, Slot, TextPos, Theme, TypesetError, prepare_live,
 };
 use serde_json::json;
 
@@ -157,6 +157,45 @@ fn pages_caret_and_selection_come_back_through_the_calls() {
     else {
         panic!("not a selection");
     };
+
+    // Part 4: Ctrl+End from the heading goes to the end of "Second page",
+    // and the text from the heading's start to there copies.
+    let LiveReply::Caret(Some(last)) = live
+        .live(
+            None,
+            LiveCall::Move {
+                pos: first.pos,
+                at: first.at,
+                step: CaretMove::DocEnd,
+                goal: None,
+            },
+            TIMEOUT,
+        )
+        .unwrap()
+    else {
+        panic!("the caret did not move");
+    };
+    assert_eq!(last.caret.place.block.as_str(), "p2");
+    assert_eq!(last.caret.offset, "Second page".len());
+    assert_eq!(last.at.unwrap().page, 1);
+    let start = TextPos {
+        run: first.pos.run,
+        offset: 0,
+    };
+    let LiveReply::Text(text) = live
+        .live(
+            None,
+            LiveCall::Text {
+                from: last.pos,
+                to: start,
+            },
+            TIMEOUT,
+        )
+        .unwrap()
+    else {
+        panic!("no text");
+    };
+    assert_eq!(text, "Quarterly report\nHello there world\nSecond page");
     live.end_live();
     let r = live.live(None, LiveCall::Svgs(vec![0]), TIMEOUT);
     assert!(r.is_err(), "nothing kept after the editor closed");
@@ -174,6 +213,15 @@ fn calls_and_replies_travel_as_json() {
     };
     let back: LiveCall = serde_json::from_str(&serde_json::to_string(&call).unwrap()).unwrap();
     assert_eq!(back, call);
+    let call = LiveCall::Move {
+        pos: TextPos { run: 1, offset: 3 },
+        at: None,
+        step: CaretMove::LineEnd,
+        goal: Some(72.0),
+    };
+    let json = serde_json::to_string(&call).unwrap();
+    assert!(json.contains("\"line_end\""), "{json}");
+    assert_eq!(serde_json::from_str::<LiveCall>(&json).unwrap(), call);
     let p = prepared("Hi");
     let call = LiveCall::Update { text: p.text };
     let back: LiveCall = serde_json::from_str(&serde_json::to_string(&call).unwrap()).unwrap();

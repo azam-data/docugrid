@@ -23078,6 +23078,92 @@
             "c": [
               {
                 "t": "text",
+                "v": "The keyboard works on the pages too:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "The arrow keys move the cursor one letter or one line. On the last line of a page, the down arrow goes on to the next page."
+                }
+              ],
+              [
+                {
+                  "t": "code",
+                  "v": "Home"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "code",
+                  "v": "End"
+                },
+                {
+                  "t": "text",
+                  "v": " go to the start and end of the line. "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+Home"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+End"
+                },
+                {
+                  "t": "text",
+                  "v": " go to the start and end of the report."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Hold "
+                },
+                {
+                  "t": "code",
+                  "v": "Shift"
+                },
+                {
+                  "t": "text",
+                  "v": " with any of these keys to select as you move. "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+A"
+                },
+                {
+                  "t": "text",
+                  "v": " selects the whole report."
+                }
+              ],
+              [
+                {
+                  "t": "code",
+                  "v": "Ctrl+C"
+                },
+                {
+                  "t": "text",
+                  "v": " copies the selected text, one line for each paragraph, ready to paste into an email or another program."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
                 "v": "Typing straight onto the pages comes in a later update. For now, when you start typing, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
               },
               {
@@ -30984,6 +31070,32 @@
     }
     return out;
   }
+  function caretKey(e) {
+    if (e.altKey || e.metaKey) return null;
+    const steps = {
+      ArrowLeft: "left",
+      ArrowRight: "right",
+      ArrowUp: "up",
+      ArrowDown: "down",
+      Home: e.ctrlKey ? "doc_start" : "line_start",
+      End: e.ctrlKey ? "doc_end" : "line_end"
+    };
+    const step = steps[e.key];
+    if (!step || e.ctrlKey && !step.startsWith("doc_")) return null;
+    return { step, extend: e.shiftKey };
+  }
+  function isCopyKey(e) {
+    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
+    return e.key === "c" || e.key === "C" || e.key === "Insert";
+  }
+  function isSelectAllKey(e) {
+    return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === "a" || e.key === "A");
+  }
+  function scrollToShow(box, view2, margin = 24) {
+    if (box.top < view2.top + margin) return box.top - view2.top - margin;
+    if (box.bottom > view2.bottom - margin) return box.bottom - view2.bottom + margin;
+    return 0;
+  }
 
   // src/pageedit.js
   var A4 = [595.28, 841.89];
@@ -30994,9 +31106,17 @@
     busy: false,
     again: false,
     timer: 0,
-    /** Where the selection starts and the caret is (answers of live_caret). */
+    /** Where the selection starts and the caret is (answers of live_caret
+     * and live_move). */
     anchor: null,
     focus: null,
+    /** The distance across (points) that Up and Down aim for while pressed
+     * in a row. */
+    goal: null,
+    /** Keys wait for the one before them; `pendingKeys` counts them, so a
+     * held key can't pile up work. */
+    keys: Promise.resolve(),
+    pendingKeys: 0,
     dragging: false,
     /** The latest point dragged to, and whether a lookup is under way. */
     point: null,
@@ -31135,6 +31255,7 @@
   function clearCaret() {
     live.anchor = null;
     live.focus = null;
+    live.goal = null;
     live.dragging = false;
     drawShade([]);
     for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
@@ -31201,6 +31322,7 @@
       drawShade([]);
     }
     live.focus = hit;
+    live.goal = null;
     drawCaret(hit.at);
     if (extend) select2();
   }
@@ -31242,11 +31364,83 @@
   async function onKeyDown2(e) {
     if (e.key === "Escape") {
       if (live.anchor) drawShade([]);
+      live.anchor = live.focus;
+      return;
+    }
+    const move2 = caretKey(e);
+    if (move2) {
+      e.preventDefault();
+      queueKey(() => moveCaret(move2.step, move2.extend));
+      return;
+    }
+    if (isCopyKey(e)) {
+      e.preventDefault();
+      queueKey(copySelection);
+      return;
+    }
+    if (isSelectAllKey(e)) {
+      e.preventDefault();
+      queueKey(selectAll2);
       return;
     }
     if (!isTypingKey(e)) return;
     e.preventDefault();
+    await live.keys;
     await typeHere(e.key);
+  }
+  function queueKey(work) {
+    if (live.pendingKeys >= 3) return;
+    live.pendingKeys += 1;
+    live.keys = live.keys.then(work).finally(() => {
+      live.pendingKeys -= 1;
+    });
+  }
+  async function moveCaret(step, extend) {
+    if (!live.pages.length) return;
+    const from = live.focus;
+    const vertical = step === "up" || step === "down";
+    if (from && vertical && live.goal === null) live.goal = from.at ? from.at.x : null;
+    const args = from ? { pos: from.pos, at: from.at, step, goal: vertical ? live.goal : null } : { pos: { run: 0, offset: 0 }, at: null, step: "doc_start", goal: null };
+    const r = await call("live_move", args);
+    if (r.kind === "error") relayout();
+    if (r.kind !== "live_caret" || !r.caret || live.focus !== from) return;
+    if (!vertical) live.goal = null;
+    if (!extend || !live.anchor) live.anchor = r.caret;
+    live.focus = r.caret;
+    drawCaret(r.caret.at);
+    revealCaret();
+    if (extend) await select2();
+    else drawShade([]);
+  }
+  async function selectAll2() {
+    if (!live.pages.length) return;
+    const ask = (step) => call("live_move", { pos: { run: 0, offset: 0 }, at: null, step, goal: null });
+    const [start2, end] = [await ask("doc_start"), await ask("doc_end")];
+    if (start2.kind !== "live_caret" || end.kind !== "live_caret" || !start2.caret || !end.caret) return;
+    live.anchor = start2.caret;
+    live.focus = end.caret;
+    live.goal = null;
+    drawCaret(end.caret.at);
+    await select2();
+  }
+  async function copySelection() {
+    const { anchor, focus } = live;
+    if (!anchor || !focus) return;
+    if (anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return;
+    const r = await call("live_text", { from: anchor.pos, to: focus.pos });
+    if (r.kind !== "live_text") return;
+    try {
+      await navigator.clipboard.writeText(r.text);
+    } catch {
+      toast("The text could not be copied. Try again, or copy it in the classic editor (View › Classic editor).");
+    }
+  }
+  function revealCaret() {
+    const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
+    if (!p) return;
+    const caret = p.el.querySelector(".live-caret").getBoundingClientRect();
+    const editor = $("page-editor");
+    editor.scrollTop += scrollToShow(caret, editor.getBoundingClientRect());
   }
   async function typeHere(key) {
     const at = live.focus;

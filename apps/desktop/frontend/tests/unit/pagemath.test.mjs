@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, isCopyKey, isSelectAllKey, scrollToShow } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -32,4 +32,30 @@ test('only missing or old page pictures are fetched, a few at a time', () => {
   assert.deepEqual(pagesWanting(pages, [0, 1, 2, 3, 4]), [1, 2, 4]);
   assert.deepEqual(pagesWanting(pages, [4, 1], 1), [4]);
   assert.deepEqual(pagesWanting(pages, [9]), []);
+});
+
+test('arrow keys, Home and End move the caret; Shift grows the selection', () => {
+  const k = (key, extra = {}) => caretKey({ key, ctrlKey: false, shiftKey: false, metaKey: false, altKey: false, ...extra });
+  assert.deepEqual(k('ArrowLeft'), { step: 'left', extend: false });
+  assert.deepEqual(k('ArrowDown', { shiftKey: true }), { step: 'down', extend: true });
+  assert.deepEqual(k('Home'), { step: 'line_start', extend: false });
+  assert.deepEqual(k('End', { ctrlKey: true, shiftKey: true }), { step: 'doc_end', extend: true });
+  assert.equal(k('ArrowLeft', { ctrlKey: true }), null, 'word steps are not on the pages yet');
+  assert.equal(k('ArrowUp', { altKey: true }), null);
+  assert.equal(k('a'), null);
+  assert.equal(k('PageDown'), null, 'Page Up and Page Down scroll');
+});
+
+test('Ctrl+C and Ctrl+Insert copy; Ctrl+A selects all', () => {
+  const e = (key, extra = {}) => ({ key, ctrlKey: true, shiftKey: false, metaKey: false, altKey: false, ...extra });
+  assert.ok(isCopyKey(e('c')) && isCopyKey(e('C')) && isCopyKey(e('Insert')));
+  assert.ok(!isCopyKey(e('c', { ctrlKey: false })) && !isCopyKey(e('v')) && !isCopyKey(e('c', { shiftKey: true })));
+  assert.ok(isSelectAllKey(e('a')) && !isSelectAllKey(e('a', { ctrlKey: false })));
+});
+
+test('a caret off screen is scrolled into view', () => {
+  const view = { top: 100, bottom: 600 };
+  assert.equal(scrollToShow({ top: 300, bottom: 316 }, view), 0);
+  assert.equal(scrollToShow({ top: 700, bottom: 716 }, view), 140);
+  assert.equal(scrollToShow({ top: 50, bottom: 66 }, view), -74);
 });

@@ -8,6 +8,13 @@ Click anywhere on the page and type. Each paragraph you type is one block. Press
 
 DocuGrid opens your report on its real pages, laid out exactly as the PDF will be. Click on a page to put the blinking cursor there. To select text, drag over it, or click where it starts and hold `Shift` while you click where it ends. A selection can run from one page to the next.
 
+The keyboard works on the pages too:
+
+- The arrow keys move the cursor one letter or one line. On the last line of a page, the down arrow goes on to the next page.
+- `Home` and `End` go to the start and end of the line. `Ctrl+Home` and `Ctrl+End` go to the start and end of the report.
+- Hold `Shift` with any of these keys to select as you move. `Ctrl+A` selects the whole report.
+- `Ctrl+C` copies the selected text, one line for each paragraph, ready to paste into an email or another program.
+
 Typing straight onto the pages comes in a later update. For now, when you start typing, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click **View** › **Pages**. To work in the classic editor from the start, click **View** › **Classic editor**.
 
 ## Pick a style for the paragraph

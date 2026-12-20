@@ -6,8 +6,8 @@ use docugrid_charts::ChartSet;
 use docugrid_media::AssetStore;
 use docugrid_typeset::job::STACK_SIZE;
 use docugrid_typeset::{
-    CaretHit, ExportPreset, FigureCache, Input, LiveLayout, NoData, Slot, TextPlace, TextPos,
-    Theme, prepare_live,
+    CaretHit, CaretMove, ExportPreset, FigureCache, Input, LiveLayout, Moved, NoData, Slot,
+    TextPlace, TextPos, Theme, prepare_live,
 };
 use serde_json::{Value, json};
 
@@ -343,4 +343,200 @@ fn the_contents_page_copy_of_a_heading_is_not_its_text() {
             assert!(whole.iter().all(|b| b.page == caret.page), "{whole:?}");
         },
     );
+}
+
+// ---------------------------------------------------------------- keys (part 4)
+
+/// Where `step` moves the caret from `pos`, with no box shown yet.
+fn key(layout: &LiveLayout, pos: TextPos, step: CaretMove) -> Moved {
+    layout
+        .move_caret(pos, None, step, None)
+        .unwrap_or_else(|| panic!("{step:?} from {pos:?} moved nowhere"))
+}
+
+#[test]
+fn right_and_left_step_one_letter_and_on_into_the_next_text() {
+    with_layout(|layout| {
+        let hello = run_of(layout, &place("p1", Slot::Body, &[0]));
+        let world = run_of(layout, &place("p1", Slot::Body, &[1]));
+        let more = run_of(layout, &place("p1", Slot::Body, &[3]));
+        let at = |run, offset| TextPos { run, offset };
+
+        assert_eq!(
+            key(layout, at(hello, 0), CaretMove::Right).pos,
+            at(hello, 1)
+        );
+        // "Hello " ends where the bold "world" starts: one press goes past
+        // its first letter, not to the same place again.
+        let past = key(layout, at(hello, 6), CaretMove::Right);
+        assert_eq!(past.pos, at(world, 1));
+        assert!(past.at.is_some(), "drawn on the page");
+        assert_eq!(key(layout, at(world, 0), CaretMove::Left).pos, at(hello, 5));
+        // The footnote's text after "world" is skipped.
+        assert_eq!(key(layout, at(world, 5), CaretMove::Right).pos, at(more, 1));
+
+        // From the paragraph's end into the list's first item.
+        let item = run_of(layout, &place("l1", Slot::Item(vec![0]), &[0]));
+        let end = at(more, " and more.".len());
+        assert_eq!(key(layout, end, CaretMove::Right).pos, at(item, 0));
+        assert_eq!(key(layout, at(item, 0), CaretMove::Left).pos, end);
+    });
+}
+
+#[test]
+fn bangla_and_arabic_keys_step_over_whole_letters() {
+    with_layout(|layout| {
+        let bn = run_of(layout, &place("bn", Slot::Body, &[0]));
+        let mut pos = TextPos { run: bn, offset: 0 };
+        let mut presses = 0;
+        while pos.run == bn && pos.offset < BANGLA.len() {
+            let moved = key(layout, pos, CaretMove::Right);
+            assert!(moved.pos > pos, "always forward");
+            if moved.pos.run == bn {
+                assert!(BANGLA.is_char_boundary(moved.pos.offset));
+                assert!(moved.at.is_some(), "every stop is drawn");
+            }
+            pos = moved.pos;
+            presses += 1;
+        }
+        // Conjuncts and vowel signs are one step each, so fewer presses
+        // than characters.
+        assert!(presses < BANGLA.chars().count(), "{presses} presses");
+
+        // In Arabic, Right moves the caret right on the page, which is
+        // back in the text.
+        let ar = run_of(layout, &place("ar", Slot::Body, &[0]));
+        let end = TextPos {
+            run: ar,
+            offset: ARABIC.len(),
+        };
+        let from = layout.caret_box(end).unwrap();
+        let moved = key(layout, end, CaretMove::Right);
+        assert_eq!(moved.pos.run, ar);
+        assert!(moved.pos.offset < ARABIC.len());
+        assert!(ARABIC.is_char_boundary(moved.pos.offset));
+        assert!(
+            moved.at.unwrap().x > from.x,
+            "{:?} after {from:?}",
+            moved.at
+        );
+        assert_eq!(key(layout, moved.pos, CaretMove::Left).pos, end);
+    });
+}
+
+#[test]
+fn up_and_down_keep_to_the_column_and_cross_pages() {
+    with_layout(|layout| {
+        let h1 = run_of(layout, &place("h1", Slot::Body, &[0]));
+        let hello = run_of(layout, &place("p1", Slot::Body, &[0]));
+        let start = TextPos { run: h1, offset: 0 };
+        // Down from the heading's start lands at the start of the line
+        // below (the heading's number may push its text a little right).
+        let down = key(layout, start, CaretMove::Down);
+        assert_eq!(down.pos.run, hello);
+        assert!(down.pos.offset <= 2, "{down:?}");
+        assert_eq!(key(layout, down.pos, CaretMove::Up).pos.run, h1);
+        // Up on the first line goes to its start; Down on the last to its
+        // end.
+        let mid = TextPos { run: h1, offset: 4 };
+        assert_eq!(key(layout, mid, CaretMove::Up).pos, start);
+
+        // Down line by line through the long paragraphs, keeping near the
+        // same distance across, until the next page.
+        let long = run_of(layout, &place("long0", Slot::Body, &[0]));
+        let mut pos = TextPos {
+            run: long,
+            offset: 20,
+        };
+        let first = layout.caret_box(pos).unwrap();
+        let mut shown = first;
+        let mut lines = 0;
+        while shown.page == first.page {
+            let moved = layout
+                .move_caret(pos, Some(shown), CaretMove::Down, Some(first.x))
+                .expect("a line below");
+            let at = moved.at.unwrap();
+            assert!(at.page > shown.page || at.top > shown.top, "moves down");
+            assert!((at.x - first.x).abs() < 12.0, "{at:?} vs {first:?}");
+            assert!(moved.pos > pos, "on in the text");
+            pos = moved.pos;
+            shown = at;
+            lines += 1;
+            assert!(lines < 200, "reached the next page");
+        }
+        assert_eq!(shown.page, first.page + 1);
+    });
+}
+
+#[test]
+fn home_end_and_the_document_ends() {
+    with_layout(|layout| {
+        let long = run_of(layout, &place("long3", Slot::Body, &[0]));
+        let pos = TextPos {
+            run: long,
+            offset: 60,
+        };
+        let shown = layout.caret_box(pos).unwrap();
+        let home = key(layout, pos, CaretMove::LineStart);
+        let end = key(layout, pos, CaretMove::LineEnd);
+        let (h, e) = (home.at.unwrap(), end.at.unwrap());
+        assert!(home.pos < pos && pos < end.pos, "{home:?} {end:?}");
+        assert!((h.top - shown.top).abs() < 0.01 && (e.top - shown.top).abs() < 0.01);
+        assert!(h.x < shown.x && shown.x < e.x);
+        // End shows the caret at the line's end even where the next line
+        // starts at the same place in the text; Home from there stays on
+        // that line.
+        let again = layout
+            .move_caret(end.pos, end.at, CaretMove::LineStart, None)
+            .unwrap();
+        assert_eq!(again.pos, home.pos);
+
+        let first = run_of(layout, &place("h1", Slot::Body, &[0]));
+        let last = run_of(layout, &place("after", Slot::Body, &[0]));
+        assert_eq!(
+            key(layout, pos, CaretMove::DocStart).pos,
+            TextPos {
+                run: first,
+                offset: 0
+            }
+        );
+        assert_eq!(
+            key(layout, pos, CaretMove::DocEnd).pos,
+            TextPos {
+                run: last,
+                offset: "After the break".len()
+            }
+        );
+        let end = TextPos {
+            run: last,
+            offset: "After the break".len(),
+        };
+        assert!(
+            layout
+                .move_caret(end, None, CaretMove::Right, None)
+                .is_none()
+        );
+    });
+}
+
+#[test]
+fn a_selection_copies_as_plain_text() {
+    with_layout(|layout| {
+        let h1 = run_of(layout, &place("h1", Slot::Body, &[0]));
+        let hello = run_of(layout, &place("p1", Slot::Body, &[0]));
+        let more = run_of(layout, &place("p1", Slot::Body, &[3]));
+        let item = run_of(layout, &place("l1", Slot::Item(vec![0]), &[0]));
+        let at = |run, offset| TextPos { run, offset };
+        // The footnote's text is left out; blocks go on lines of their own.
+        assert_eq!(
+            layout.text_between(at(h1, 10), at(more, " and more.".len())),
+            "report\nHello world and more."
+        );
+        // Either order.
+        assert_eq!(
+            layout.text_between(at(item, 5), at(hello, 0)),
+            "Hello world and more.\nFirst"
+        );
+        assert_eq!(layout.text_between(at(hello, 2), at(hello, 2)), "");
+    });
 }
