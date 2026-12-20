@@ -26,6 +26,12 @@ async function twoPageReport(page) {
   await expect(page.locator(`${page2} .live-page-img`)).toHaveAttribute('src', /^blob:/, { timeout: 30_000 });
 }
 
+/** Scrolls a page's top onto the screen and gives its box there. */
+async function onScreen(page, selector) {
+  await page.locator(selector).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  return page.locator(selector).boundingBox();
+}
+
 test('the window opens on the pages, with the classic editor under View', async ({ page, app }) => {
   expect(app.origin).toBeTruthy();
   await expect(page.locator('#page-editor')).toBeVisible();
@@ -42,27 +48,30 @@ test('the window opens on the pages, with the classic editor under View', async 
 test('a click puts a blinking caret on the page and a selection runs across pages', async ({ page, app }) => {
   expect(app.origin).toBeTruthy();
   await twoPageReport(page);
-  const box1 = await page.locator(page1).boundingBox();
-  const box2 = await page.locator(page2).boundingBox();
 
-  // A click near the top of page 2 lands in its text.
-  await page.mouse.click(box2.x + box2.width / 2, box2.y + 110);
-  const caret2 = page.locator(`${page2} .live-caret`);
-  await expect(caret2).toBeVisible();
-  await expect(caret2).toHaveClass(/blink/);
-  await expect(page.locator(`${page1} .live-caret`)).toBeHidden();
-
-  // Shift+click on page 1 shades from there to the caret, on both pages.
-  await page.keyboard.down('Shift');
+  // A click near the top of page 1 lands in its text.
+  const box1 = await onScreen(page, page1);
   await page.mouse.click(box1.x + box1.width / 2, box1.y + 110);
+  const caret1 = page.locator(`${page1} .live-caret`);
+  await expect(caret1).toBeVisible();
+  await expect(caret1).toHaveClass(/blink/);
+
+  // Shift+click on page 2 shades from the caret to there, on both pages,
+  // and moves the caret to page 2.
+  const box2 = await onScreen(page, page2);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(box2.x + box2.width / 2, box2.y + 110);
   await page.keyboard.up('Shift');
+  await expect(page.locator(`${page2} .live-caret`)).toBeVisible();
+  await expect(caret1).toBeHidden();
   await expect(page.locator(`${page1} .live-shade-box`).first()).toBeVisible();
   await expect(page.locator(`${page2} .live-shade-box`).first()).toBeVisible();
 
   // Dragging on page 1 alone starts a new selection there.
-  await page.mouse.move(box1.x + 120, box1.y + 110);
+  const again = await onScreen(page, page1);
+  await page.mouse.move(again.x + 120, again.y + 110);
   await page.mouse.down();
-  await page.mouse.move(box1.x + 300, box1.y + 112, { steps: 5 });
+  await page.mouse.move(again.x + 300, again.y + 112, { steps: 5 });
   await page.mouse.up();
   await expect(page.locator(`${page2} .live-shade-box`)).toHaveCount(0);
   await expect(page.locator(`${page1} .live-shade-box`).first()).toBeVisible();
@@ -70,7 +79,7 @@ test('a click puts a blinking caret on the page and a selection runs across page
 
 test('a key carries the caret over to the classic editor and types there', async ({ page, app }) => {
   await twoPageReport(page);
-  const box2 = await page.locator(page2).boundingBox();
+  const box2 = await onScreen(page, page2);
   await page.mouse.click(box2.x + box2.width / 2, box2.y + 110);
   await expect(page.locator(`${page2} .live-caret`)).toBeVisible();
   await page.keyboard.press('X');
