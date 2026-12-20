@@ -18,8 +18,10 @@ use docugrid_ast::{
 };
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
+use typst::utils::hash128;
 
 use crate::data::{CellAlign, CellStyle, ColumnAlign, DocumentData, TableData};
+use crate::figcache::{CachedFile, FigureCache};
 use crate::fonts::{FAMILIES, MATH_FAMILY};
 use crate::layers::Layer;
 use crate::pcfonts::{DocFonts, Missing};
@@ -405,6 +407,9 @@ enum Target {
 
 struct Ctx<'a> {
     input: Input<'a>,
+    /// Finished charts and pictures from earlier compiles (see
+    /// [`compile_live`]).
+    cache: Option<&'a mut FigureCache>,
     out: String,
     files: BTreeMap<String, Vec<u8>>,
     warnings: Vec<String>,
@@ -433,7 +438,7 @@ struct Ctx<'a> {
 /// [`CompileError`] for broken references, refused equations, charts or
 /// images, or an invalid document or theme.
 pub fn compile(input: Input<'_>) -> Result<Compiled, CompileError> {
-    compile_with(input, false)
+    compile_with(input, false, None)
 }
 
 /// As [`compile`], with invisible marks for the page map (page view part
@@ -444,10 +449,24 @@ pub fn compile(input: Input<'_>) -> Result<Compiled, CompileError> {
 /// # Errors
 /// As [`compile`].
 pub fn compile_marked(input: Input<'_>) -> Result<Compiled, CompileError> {
-    compile_with(input, true)
+    compile_with(input, true, None)
 }
 
-fn compile_with(input: Input<'_>, marks: bool) -> Result<Compiled, CompileError> {
+/// As [`compile_marked`], for typing on the pages: charts and pictures
+/// come from `cache` when they were made before, and the cache keeps only
+/// the ones this document uses.
+///
+/// # Errors
+/// As [`compile`].
+pub fn compile_live(input: Input<'_>, cache: &mut FigureCache) -> Result<Compiled, CompileError> {
+    compile_with(input, true, Some(cache))
+}
+
+fn compile_with<'a>(
+    input: Input<'a>,
+    marks: bool,
+    cache: Option<&'a mut FigureCache>,
+) -> Result<Compiled, CompileError> {
     input
         .document
         .validate()
@@ -458,6 +477,7 @@ fn compile_with(input: Input<'_>, marks: bool) -> Result<Compiled, CompileError>
         .map_err(|e| CompileError::Invalid(e.to_string()))?;
     let mut ctx = Ctx {
         input,
+        cache,
         out: String::new(),
         files: BTreeMap::new(),
         warnings: Vec::new(),
@@ -504,6 +524,9 @@ fn compile_with(input: Input<'_>, marks: bool) -> Result<Compiled, CompileError>
         ));
     }
     let elems = ctx.elems();
+    if let Some(cache) = ctx.cache.as_deref_mut() {
+        cache.sweep();
+    }
     Ok(Compiled {
         markup: ctx.out,
         files: ctx.files,
@@ -519,6 +542,19 @@ fn compile_with(input: Input<'_>, marks: bool) -> Result<Compiled, CompileError>
 impl Ctx<'_> {
     fn data(&self) -> &dyn DocumentData {
         self.input.data
+    }
+
+    /// The chart or picture made from `key`: from the cache when there is
+    /// one and it was made before, else made now.
+    fn figure_file(
+        &mut self,
+        key: u128,
+        make: impl FnOnce() -> Result<CachedFile, CompileError>,
+    ) -> Result<CachedFile, CompileError> {
+        match self.cache.as_deref_mut() {
+            Some(cache) => cache.get_or_make(key, make),
+            None => make(),
+        }
     }
 
     /// Headings, figures, equations and link targets, in order (see
@@ -1437,23 +1473,35 @@ impl Ctx<'_> {
             return Ok(String::new());
         };
         let _ = mp;
-        let Some(spec) = self.input.charts.charts.get(chart) else {
+        let charts = self.input.charts;
+        let Some(spec) = charts.charts.get(chart) else {
             self.broken.insert(format!("chart {chart}"));
             return Ok(String::new());
         };
         let path = if let Some(p) = self.chart_files.get(chart) {
             p.clone()
         } else {
-            let rendered = docugrid_charts::render(spec).map_err(|e| CompileError::Chart {
-                chart: chart.clone(),
-                error: e.to_string(),
-            })?;
-            let svg = crate::outline::outline_text(rendered.svg.as_bytes()).map_err(|error| {
-                CompileError::Chart {
-                    chart: chart.clone(),
-                    error,
-                }
-            })?;
+            let key = hash128(&("chart", serde_json::to_string(spec).unwrap_or_default()));
+            let svg = self
+                .figure_file(key, || {
+                    let rendered =
+                        docugrid_charts::render(spec).map_err(|e| CompileError::Chart {
+                            chart: chart.clone(),
+                            error: e.to_string(),
+                        })?;
+                    let bytes =
+                        crate::outline::outline_text(rendered.svg.as_bytes()).map_err(|error| {
+                            CompileError::Chart {
+                                chart: chart.clone(),
+                                error,
+                            }
+                        })?;
+                    Ok(CachedFile {
+                        name: String::new(),
+                        bytes,
+                    })
+                })?
+                .bytes;
             let path = format!("charts/c{}.svg", self.chart_files.len());
             self.files.insert(path.clone(), svg);
             self.chart_files.insert(chart.clone(), path.clone());
@@ -1485,7 +1533,8 @@ impl Ctx<'_> {
         block: &Block,
         mp: &MasterPage,
     ) -> Result<String, CompileError> {
-        let Some(bytes) = self.input.assets.get(asset) else {
+        let (assets, preset) = (self.input.assets, self.input.preset);
+        let Some(bytes) = assets.get(asset) else {
             self.broken.insert(format!("image {asset}"));
             return Ok(String::new());
         };
@@ -1498,20 +1547,33 @@ impl Ctx<'_> {
             right: c.right,
             bottom: c.bottom,
         });
-        let prepared = docugrid_media::prepare_for_export(bytes, shown, crop, self.input.preset)
-            .map_err(|e| CompileError::Image {
-                asset: asset.to_string(),
-                error: e.to_string(),
+        let key = hash128(&(
+            "image",
+            asset,
+            shown.to_bits(),
+            crop.map(|c| (c.left, c.top, c.right, c.bottom)),
+            format!("{preset:?}"),
+        ));
+        let CachedFile { name, bytes } =
+            self.figure_file(key, || {
+                let prepared = docugrid_media::prepare_for_export(bytes, shown, crop, preset)
+                    .map_err(|e| CompileError::Image {
+                        asset: asset.to_string(),
+                        error: e.to_string(),
+                    })?;
+                let bytes = if prepared.format == Format::Svg {
+                    crate::outline::outline_text(&prepared.bytes).map_err(|error| {
+                        CompileError::Image {
+                            asset: asset.to_string(),
+                            error,
+                        }
+                    })?
+                } else {
+                    prepared.bytes
+                };
+                let name = docugrid_media::asset_name(&bytes, prepared.format);
+                Ok(CachedFile { name, bytes })
             })?;
-        let bytes = if prepared.format == Format::Svg {
-            crate::outline::outline_text(&prepared.bytes).map_err(|error| CompileError::Image {
-                asset: asset.to_string(),
-                error,
-            })?
-        } else {
-            prepared.bytes
-        };
-        let name = docugrid_media::asset_name(&bytes, prepared.format);
         let path = format!("assets/{name}");
         self.files.entry(path.clone()).or_insert(bytes);
         let mut alt = alt.trim().to_string();

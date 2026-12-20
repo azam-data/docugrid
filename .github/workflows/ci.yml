@@ -99,7 +99,7 @@ jobs:
           --example dgd -p dgd-vault
           --example datacheck -p dgd-dataworker --features dgd-dataworker/fixtures
           --example signback_sample -p signback-core
-          --example rendercheck --example benchcheck -p docugrid-renderworker
+          --example rendercheck --example benchcheck --example typingcheck -p docugrid-renderworker
           --example hostilecheck -p docugrid-redteam
 
       - name: Render the multilingual spike PDF
@@ -238,6 +238,7 @@ jobs:
             target/release/examples/rendercheck.exe
             target/release/examples/hostilecheck.exe
             target/release/examples/benchcheck.exe
+            target/release/examples/typingcheck.exe
             target/release/examples/phase3_gate.exe
             target/release/signback.exe
             target/release/dgd.exe

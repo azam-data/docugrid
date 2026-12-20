@@ -101,7 +101,6 @@ impl SandboxWorld {
         &self.fonts
     }
 
-    /// Builds a world whose only file is `markup`, using the bundled fonts.
     /// Swaps the main file for `markup`, keeping the fonts and files (a
     /// long report is laid out one piece at a time in one world).
     pub fn set_main(&mut self, markup: String) {
@@ -109,6 +108,14 @@ impl SandboxWorld {
         self.main = Source::new(id, markup);
     }
 
+    /// Puts `markup` in place of the main file and parses again only the
+    /// part that changed (typing on the pages, see [`crate::live`]).
+    /// Returns the range of the new markup that was parsed again.
+    pub fn edit_main(&mut self, markup: &str) -> std::ops::Range<usize> {
+        self.main.replace(markup)
+    }
+
+    /// Builds a world whose only file is `markup`, using the bundled fonts.
     pub fn new(markup: impl Into<String>) -> Self {
         Self::build(
             markup.into(),
