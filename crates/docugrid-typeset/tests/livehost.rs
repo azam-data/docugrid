@@ -79,6 +79,11 @@ fn questions_before_the_first_layout_are_refused() {
         TIMEOUT,
     );
     assert!(r.is_err(), "an update needs its document");
+    let r = live.live(None, LiveCall::Recheck, TIMEOUT);
+    assert!(
+        matches!(&r, Err(TypesetError::Compile(m)) if m == &[NOT_LAID_OUT.to_owned()]),
+        "{r:?}"
+    );
 }
 
 #[test]
@@ -97,6 +102,18 @@ fn pages_caret_and_selection_come_back_through_the_calls() {
     // the first page.
     assert_eq!(update(&live, "Hello world").1, Vec::<usize>::new());
     assert_eq!(update(&live, "Hello there world").1, vec![0]);
+    // When typing pauses, the pages laid out from nothing (on a thread of
+    // their own; asked again while that runs) are the same.
+    let r = loop {
+        match live.live(None, LiveCall::Recheck, TIMEOUT).unwrap() {
+            LiveReply::Checking => std::thread::sleep(std::time::Duration::from_millis(20)),
+            other => break other,
+        }
+    };
+    assert!(
+        matches!(&r, LiveReply::Laid { pages: 2, changed, .. } if changed.is_empty()),
+        "{r:?}"
+    );
 
     let LiveReply::Svgs(svgs) = live
         .live(None, LiveCall::Svgs(vec![1, 7]), TIMEOUT)

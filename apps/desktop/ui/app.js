@@ -31137,6 +31137,8 @@
 
   // src/pageedit.js
   var A4 = [595.28, 841.89];
+  var RECHECK_AFTER_MS = 1500;
+  var RECHECK_POLL_MS = 250;
   var live = {
     mode: "pages",
     /** One entry per page: { w, h, url, stale, loading, el }. */
@@ -31144,6 +31146,9 @@
     busy: false,
     again: false,
     timer: 0,
+    /** Lays the pages out again from nothing once typing pauses (see
+     * `recheck`). */
+    recheckTimer: 0,
     /** Where the selection starts and the caret is (answers of live_caret
      * and live_move). */
     anchor: null,
@@ -31214,6 +31219,19 @@
     if (live.again) {
       live.again = false;
       relayout();
+    } else if (r.kind === "live_pages") {
+      window.clearTimeout(live.recheckTimer);
+      live.recheckTimer = window.setTimeout(recheck, RECHECK_AFTER_MS);
+    }
+  }
+  async function recheck() {
+    if (live.mode !== "pages" || live.busy || documentIsBlank()) return;
+    const r = await call("live_recheck");
+    if (live.mode !== "pages") return;
+    if (r.kind === "live_checking") {
+      if (!live.busy) live.recheckTimer = window.setTimeout(recheck, RECHECK_POLL_MS);
+    } else if (r.kind === "live_pages" && (r.changed.length || r.sizes.length !== live.pages.length)) {
+      setPages(r.sizes, r.changed);
     }
   }
   function showBlank() {
@@ -31287,6 +31305,7 @@
   }
   function endLive() {
     window.clearTimeout(live.timer);
+    window.clearTimeout(live.recheckTimer);
     forgetPages();
     call("live_end");
   }
@@ -31522,6 +31541,7 @@
     $("btn-view-classic").addEventListener("click", () => setEditorMode("classic"));
     const later = () => {
       window.clearTimeout(live.timer);
+      window.clearTimeout(live.recheckTimer);
       live.timer = window.setTimeout(relayout, 400);
     };
     on("document-changed", later);

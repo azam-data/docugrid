@@ -106,6 +106,12 @@ pub enum Request {
     /// Answers the pages' sizes and which pages changed since the last
     /// layout; their pictures come from `live_svgs`.
     LiveLayout,
+    /// The page editor, when typing pauses: start laying the document out
+    /// again from nothing in the background. Answers `live_checking` while
+    /// that runs (ask again); then like `live_layout` (with no warnings),
+    /// with that layout shown if any page differed (`changed` is usually
+    /// empty).
+    LiveRecheck,
     /// The page editor: these pages (0-based, at most 20) as SVG.
     LiveSvgs { pages: Vec<usize> },
     /// The page editor: where a click at (`x`, `y`) points from the top
@@ -721,6 +727,8 @@ pub enum Response {
         changed: Vec<usize>,
         warnings: Vec<String>,
     },
+    /// After `live_recheck`: the check is still running.
+    LiveChecking,
     /// Page pictures for the page editor, in the order asked for (empty
     /// for a page that is not there).
     LiveSvgs {

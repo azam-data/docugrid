@@ -30,6 +30,12 @@ import {
 /** A4 in points, for the empty page of a blank document. */
 const A4 = [595.28, 841.89];
 
+/** How long typing must pause before the pages are laid out from nothing
+ * again to check them. */
+const RECHECK_AFTER_MS = 1500;
+/** How often to ask whether that check has ended. */
+const RECHECK_POLL_MS = 250;
+
 const live = {
   mode: 'pages',
   /** One entry per page: { w, h, url, stale, loading, el }. */
@@ -37,6 +43,9 @@ const live = {
   busy: false,
   again: false,
   timer: 0,
+  /** Lays the pages out again from nothing once typing pauses (see
+   * `recheck`). */
+  recheckTimer: 0,
   /** Where the selection starts and the caret is (answers of live_caret
    * and live_move). */
   anchor: null,
@@ -120,6 +129,25 @@ async function relayout() {
   if (live.again) {
     live.again = false;
     relayout();
+  } else if (r.kind === 'live_pages') {
+    window.clearTimeout(live.recheckTimer);
+    live.recheckTimer = window.setTimeout(recheck, RECHECK_AFTER_MS);
+  }
+}
+
+/** Each key's layout starts from the one before; once typing pauses, the
+ * render worker lays the pages out from nothing in the background and any
+ * page that differs is drawn again (Phase 8 part 4). Clicks and keys go on
+ * meanwhile; a change stops the check. Nothing happens on screen when the
+ * pages were right, which is nearly always. */
+async function recheck() {
+  if (live.mode !== 'pages' || live.busy || documentIsBlank()) return;
+  const r = await call('live_recheck');
+  if (live.mode !== 'pages') return;
+  if (r.kind === 'live_checking') {
+    if (!live.busy) live.recheckTimer = window.setTimeout(recheck, RECHECK_POLL_MS);
+  } else if (r.kind === 'live_pages' && (r.changed.length || r.sizes.length !== live.pages.length)) {
+    setPages(r.sizes, r.changed);
   }
 }
 
@@ -205,6 +233,7 @@ function forgetPages() {
 
 function endLive() {
   window.clearTimeout(live.timer);
+  window.clearTimeout(live.recheckTimer);
   forgetPages();
   call('live_end');
 }
@@ -488,6 +517,7 @@ export function initPageEditor() {
   $('btn-view-classic').addEventListener('click', () => setEditorMode('classic'));
   const later = () => {
     window.clearTimeout(live.timer);
+    window.clearTimeout(live.recheckTimer);
     live.timer = window.setTimeout(relayout, 400);
   };
   on('document-changed', later);

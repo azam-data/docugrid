@@ -31,6 +31,12 @@ pub enum LiveCall {
     /// Lay the document out again, with the [`Prepared`] document sent
     /// with the call and its map of the text.
     Update { text: TextMap },
+    /// When typing pauses (Phase 8 part 4): start laying the document out
+    /// again from nothing on a thread of its own, unless that runs
+    /// already. Answers [`LiveReply::Checking`] while it runs; once it
+    /// ended, answers like an update, having shown that layout if any page
+    /// differed. No document is sent; an update stops a running check.
+    Recheck,
     /// These pages (0-based) as SVG images.
     Svgs(Vec<usize>),
     /// Where a click at (`x`, `y`) points from the top left of `page` puts
@@ -55,13 +61,15 @@ pub enum LiveCall {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum LiveReply {
-    /// After [`LiveCall::Update`]: the pages now, which of them changed,
+    /// After [`LiveCall::Update`] and [`LiveCall::Recheck`]: the pages now, which of them changed,
     /// and each page's width and height in points.
     Laid {
         pages: usize,
         changed: Vec<usize>,
         sizes: Vec<(f64, f64)>,
     },
+    /// After [`LiveCall::Recheck`]: the check is still running; ask again.
+    Checking,
     /// After [`LiveCall::Svgs`]: the pages asked for, in that order.
     Svgs(Vec<String>),
     /// After [`LiveCall::Caret`]: `None` when the page holds none of the
@@ -129,13 +137,29 @@ impl LiveHost {
                 sizes: layout.page_sizes(),
             });
         }
+        if matches!(call, LiveCall::Recheck) {
+            let layout = self
+                .layout
+                .as_mut()
+                .ok_or_else(|| compile_error(NOT_LAID_OUT))?;
+            layout.start_check()?;
+            let Some(update) = layout.finish_check(false) else {
+                return Ok(LiveReply::Checking);
+            };
+            let update = update?;
+            return Ok(LiveReply::Laid {
+                pages: update.pages,
+                changed: update.changed,
+                sizes: layout.page_sizes(),
+            });
+        }
         let layout = self
             .layout
             .as_ref()
             .filter(|l| l.document().is_some())
             .ok_or_else(|| compile_error(NOT_LAID_OUT))?;
         Ok(match call {
-            LiveCall::Update { .. } => unreachable!("handled above"),
+            LiveCall::Update { .. } | LiveCall::Recheck => unreachable!("handled above"),
             LiveCall::Svgs(pages) => LiveReply::Svgs(
                 pages
                     .into_iter()

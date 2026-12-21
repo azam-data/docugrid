@@ -46,7 +46,9 @@ pub use docugrid_media::ExportPreset;
 pub use figcache::FigureCache;
 pub use job::{Job, JobOutput, LocalRunner, Prepared, Runner, run_job};
 pub use layers::{Layer, LayerOptions, LayerSummary, read_layers};
-pub use live::{CaretBox, CaretHit, CaretMove, Hit, LiveLayout, Moved, SelectionBox, Update};
+pub use live::{
+    CaretBox, CaretHit, CaretMove, Hit, LiveLayout, Moved, SelectionBox, Update, trim_cache,
+};
 pub use livehost::{LiveCall, LiveCaret, LiveHost, LiveReply, LiveRunner, LocalLive};
 pub use outline::{outline_text, rasterize_svg};
 pub use readback::{TaggedBlock, extract_tagged_text};

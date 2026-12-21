@@ -35,3 +35,17 @@ Open a Command Prompt in the unzipped folder.
    108-page block should be lower than in item 3 (about half on the build
    machine), and the "clicks that placed the caret" counts should be the
    same as in item 3. Send all the lines it printed.
+
+## Session 8-4: a check when typing pauses, and a memory limit
+
+5. **Pages stay right after a pause:** open a long report (the 108-page
+   sample from the typing check, or one of your own) on the pages. Change
+   a word in the first section in the classic editor (**View** tab,
+   **Classic editor**), go back with **View**, **Pages**, and wait two
+   seconds without doing anything. The pages should not
+   flicker or redraw a second time, and the changed word, the contents
+   list and the page numbers should be right.
+6. **Memory stays level:** with the same report on the pages, open Task
+   Manager and find `docugrid-renderworker`. Make about 20 small edits,
+   going back to **Pages** after each. The worker's memory (Details tab,
+   "Commit size") should stay under about 1 GB and not keep climbing.

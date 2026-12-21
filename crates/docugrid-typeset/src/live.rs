@@ -15,6 +15,10 @@
 //!   own section's markup again (Phase 8 part 2, `split.rs`), and each
 //!   section is laid out as a piece of its own, so a key lays out again
 //!   only its section's pages (part 3, `warm.rs`).
+//! * [`LiveLayout::start_check`] lays the document out from nothing on a
+//!   thread of its own when typing pauses, and [`LiveLayout::finish_check`]
+//!   shows that layout if any page differs; [`trim_cache`]
+//!   drops Typst's cache when the process nears its memory limit (part 4).
 //! * [`LiveLayout::hit`] turns a click on a page into the text under it:
 //!   the piece of markup the glyph came from and the place in its text
 //!   where the caret goes.
@@ -32,6 +36,7 @@
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::mpsc;
 
 use typst::layout::{Dir, Frame, FrameItem, Transform};
 use typst::syntax::{LinkedNode, Span, SyntaxKind, ast};
@@ -73,6 +78,16 @@ pub struct LiveLayout {
     /// Which run each glyph belongs to; found on first use after each
     /// update (see [`LiveLayout::runs`]).
     runs: OnceCell<RunIndex>,
+    /// The check from nothing running on a thread of its own, if any
+    /// (see [`LiveLayout::start_check`]).
+    check: Option<Check>,
+}
+
+/// A layout from nothing running on a thread of its own, over a copy of
+/// the world as it was when the check started.
+struct Check {
+    cancel: Cancel,
+    done: mpsc::Receiver<Result<warm::Warm, TypesetError>>,
 }
 
 /// How glyphs are told apart by run, for one layout.
@@ -100,6 +115,35 @@ impl RunIndex {
             _ => Some(run),
         }
     }
+}
+
+fn compile_error(message: &str) -> TypesetError {
+    TypesetError::Compile(vec![message.to_owned()])
+}
+
+/// Drops entries older than [`CACHE_AGE`] layouts from Typst's cache and
+/// turns a failed layout into an error.
+fn finish(
+    result: Result<warm::Warm, Vec<typst::diag::SourceDiagnostic>>,
+) -> Result<warm::Warm, TypesetError> {
+    typst::comemo::evict(CACHE_AGE);
+    result
+        .map_err(|errs| TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect()))
+}
+
+/// The memory limit for the kept layout (Phase 8 part 4): when the process
+/// uses more than `limit` bytes now (`memory`, `None` when unknown), the
+/// whole of Typst's cache is dropped, so a long typing session on a long
+/// report can not grow until the render worker runs out of memory. The
+/// laid-out document stays, so clicks and the next key still work; that
+/// key lays every section out again and the cache fills from there.
+/// Returns whether the cache was dropped.
+pub fn trim_cache(memory: Option<u64>, limit: u64) -> bool {
+    let over = memory.is_some_and(|m| m > limit);
+    if over {
+        typst::comemo::evict(0);
+    }
+    over
 }
 
 impl std::fmt::Debug for LiveLayout {
@@ -200,6 +244,7 @@ impl LiveLayout {
             page_hashes: Vec::new(),
             text: TextMap::default(),
             runs: OnceCell::new(),
+            check: None,
         }
     }
 
@@ -216,6 +261,10 @@ impl LiveLayout {
     /// # Errors
     /// [`TypesetError::Compile`] when the markup does not compile.
     pub fn update(&mut self, markup: &str, text: TextMap) -> Result<Update, TypesetError> {
+        // A check started on the markup before is out of date.
+        if let Some(check) = self.check.take() {
+            check.cancel.cancel();
+        }
         let files = split::split(markup, text.section_starts());
         self.world.edit_parts(
             &files.main,
@@ -223,15 +272,114 @@ impl LiveLayout {
         );
         self.parts = files.map;
         let result = warm::compile(&self.world, self.parts.roots(), self.document.as_ref());
+        let warm = finish(result)?;
+        self.text = text;
+        Ok(self.put(warm, true))
+    }
+
+    /// Lays the document out again from nothing, as the first layout was,
+    /// and puts that layout in place of the one shown when any page
+    /// differs (Phase 8 part 4): [`LiveLayout::start_check`], then waits
+    /// for [`LiveLayout::finish_check`].
+    ///
+    /// # Errors
+    /// As [`LiveLayout::start_check`] and [`LiveLayout::finish_check`].
+    pub fn recheck(&mut self) -> Result<Update, TypesetError> {
+        self.start_check()?;
+        self.finish_check(true)
+            .unwrap_or_else(|| Err(compile_error("the check did not run")))
+    }
+
+    /// Starts laying the document out from nothing on a thread of its own,
+    /// over a copy of the markup as it is now, unless a check is running
+    /// already (Phase 8 part 4). Each key's layout starts from the one
+    /// before (see `warm.rs`), so the app starts a check when typing
+    /// pauses: it makes sure the pages shown are the ones the markup gives
+    /// from nothing. The check never holds up a key or a click: an
+    /// [`LiveLayout::update`] stops a check that is running and drops it.
+    /// Typst's cache keeps whatever the keys laid out that still holds.
+    ///
+    /// # Errors
+    /// [`TypesetError::Compile`] when nothing is laid out yet.
+    pub fn start_check(&mut self) -> Result<(), TypesetError> {
+        if self.document.is_none() {
+            return Err(compile_error(crate::livehost::NOT_LAID_OUT));
+        }
+        if self.check.is_some() {
+            return Ok(());
+        }
+        let cancel = Cancel::default();
+        let world = self.world.snapshot(cancel.clone());
+        let roots = self.parts.roots().to_vec();
+        let (tx, done) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("docugrid-live-check".into())
+            .stack_size(crate::job::STACK_SIZE)
+            .spawn(move || {
+                let result = warm::compile(&world, &roots, None).map_err(|errs| {
+                    TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
+                });
+                let _ = tx.send(result);
+            })
+            .map_err(|e| compile_error(&e.to_string()))?;
+        self.check = Some(Check { cancel, done });
+        Ok(())
+    }
+
+    /// The end of the check [`LiveLayout::start_check`] started: `None`
+    /// while it runs (or when none was started), waiting for it first when
+    /// `wait`. When it ended, its layout takes the place of the one shown
+    /// if any page differs; `changed` is empty when the layout shown was
+    /// right.
+    ///
+    /// # Errors
+    /// [`TypesetError::Compile`] when the markup did not compile (the
+    /// layout shown stays).
+    pub fn finish_check(&mut self, wait: bool) -> Option<Result<Update, TypesetError>> {
+        let check = self.check.take()?;
+        let result = if wait {
+            check.done.recv().map_err(|_| ())
+        } else {
+            match check.done.try_recv() {
+                Ok(r) => Ok(r),
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.check = Some(check);
+                    return None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => Err(()),
+            }
+        };
+        let Ok(result) = result else {
+            return Some(Err(compile_error("the check stopped unexpectedly")));
+        };
         typst::comemo::evict(CACHE_AGE);
-        let warm = result.map_err(|errs| {
-            TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
-        })?;
+        Some(result.map(|warm| {
+            let differs = warm.document.pages().len() != self.page_hashes.len()
+                || warm
+                    .document
+                    .pages()
+                    .iter()
+                    .zip(&self.page_hashes)
+                    .any(|(p, h)| hash128(&p.frame) != *h);
+            self.put(warm, differs)
+        }))
+    }
+
+    /// Shows `warm` when `swap`, and says what changed against the layout
+    /// shown before.
+    fn put(&mut self, warm: warm::Warm, swap: bool) -> Update {
         let pieces_laid_out = warm.new_pieces(&self.pieces);
+        let passes = warm.passes;
+        if !swap {
+            return Update {
+                pages: self.page_hashes.len(),
+                changed: Vec::new(),
+                passes,
+                pieces_laid_out,
+            };
+        }
         let warm::Warm {
-            document,
-            passes,
-            pieces,
+            document, pieces, ..
         } = warm;
         let hashes: Vec<u128> = document.pages().iter().map(|p| hash128(&p.frame)).collect();
         let changed = hashes
@@ -243,14 +391,13 @@ impl LiveLayout {
         self.page_hashes = hashes;
         self.document = Some(document);
         self.pieces = pieces;
-        self.text = text;
         self.runs = OnceCell::new();
-        Ok(Update {
+        Update {
             pages: self.page_hashes.len(),
             changed,
             passes,
             pieces_laid_out,
-        })
+        }
     }
 
     /// The document as last laid out, if any update succeeded.

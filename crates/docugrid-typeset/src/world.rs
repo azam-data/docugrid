@@ -152,6 +152,24 @@ impl SandboxWorld {
         )
     }
 
+    /// A copy of this world (the files are shared, not copied) with a
+    /// cancel flag of its own, for a layout on another thread while this
+    /// world goes on being edited (the live layout's check, see
+    /// [`crate::live`]).
+    #[must_use]
+    pub(crate) fn snapshot(&self, cancel: Cancel) -> Self {
+        Self {
+            library: self.library.clone(),
+            book: self.book.clone(),
+            fonts: self.fonts.clone(),
+            main: self.main.clone(),
+            sources: self.sources.clone(),
+            parts: self.parts.clone(),
+            files: self.files.clone(),
+            cancel,
+        }
+    }
+
     /// Builds a world for a compiled document: `markup`, the MiTeX scope and
     /// the given prepared files. Paths must be `assets/<name>` or
     /// `charts/<name>.svg`; any other path is dropped. `extra_fonts` are

@@ -76,6 +76,12 @@ impl<H: Host> Session<H> {
                         at: h.at,
                     }),
                 },
+                Ok(LiveReply::Laid { changed, sizes, .. }) => Response::LivePages {
+                    sizes,
+                    changed,
+                    warnings: Vec::new(),
+                },
+                Ok(LiveReply::Checking) => Response::LiveChecking,
                 Ok(LiveReply::Selection(boxes)) => Response::LiveSelection { boxes },
                 Ok(LiveReply::Text(text)) => Response::LiveText { text },
                 other => live_failed(other),

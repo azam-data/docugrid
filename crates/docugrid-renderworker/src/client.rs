@@ -35,6 +35,11 @@ pub const WORKER_FILE_NAME: &str = if cfg!(windows) {
 /// pictures can need a lot more than a data query.
 pub const RENDER_MEMORY_BYTES: u64 = 1536 * 1024 * 1024;
 
+/// Memory use past which the page editor's worker drops Typst's cache
+/// after a call (two thirds of [`RENDER_MEMORY_BYTES`], so the kept layout
+/// can't grow until the worker is stopped).
+pub const LIVE_MEMORY_BYTES: u64 = RENDER_MEMORY_BYTES / 3 * 2;
+
 /// How long a new worker may take to start and say hello.
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 
