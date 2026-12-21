@@ -83,8 +83,14 @@ impl Worker {
                     None
                 };
                 let out = self.live.handle(document, call);
-                // Keep what the last few layouts used, as for previews.
+                // Keep what the last few layouts used, as for previews,
+                // and drop the whole cache when the worker nears its
+                // memory cap (Phase 8 part 4).
                 typst::comemo::evict(10);
+                docugrid_typeset::trim_cache(
+                    dgd_sandbox::own_memory_bytes(),
+                    crate::client::LIVE_MEMORY_BYTES,
+                );
                 match out {
                     Ok(LiveReply::Svgs(pages)) => (
                         Response::Live(LiveReply::Svgs(Vec::new())),

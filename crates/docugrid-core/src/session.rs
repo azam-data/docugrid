@@ -661,6 +661,7 @@ impl<H: Host> Session<H> {
             } => Ok(self.preview(max_pages, &hidden_layers)),
             Request::PageMap => Ok(self.page_map()),
             Request::LiveLayout => Ok(self.live_layout()),
+            Request::LiveRecheck => self.live_ask(LiveCall::Recheck),
             Request::LiveSvgs { pages } => self.live_ask(LiveCall::Svgs(pages)),
             Request::LiveCaret { page, x, y } => self.live_ask(LiveCall::Caret { page, x, y }),
             Request::LiveSelect { from, to } => self.live_ask(LiveCall::Select {

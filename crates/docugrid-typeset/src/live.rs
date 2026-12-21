@@ -15,6 +15,9 @@
 //!   own section's markup again (Phase 8 part 2, `split.rs`), and each
 //!   section is laid out as a piece of its own, so a key lays out again
 //!   only its section's pages (part 3, `warm.rs`).
+//! * [`LiveLayout::recheck`] lays the document out from nothing when typing
+//!   pauses and shows that layout if any page differs, and [`trim_cache`]
+//!   drops Typst's cache when the process nears its memory limit (part 4).
 //! * [`LiveLayout::hit`] turns a click on a page into the text under it:
 //!   the piece of markup the glyph came from and the place in its text
 //!   where the caret goes.
@@ -100,6 +103,31 @@ impl RunIndex {
             _ => Some(run),
         }
     }
+}
+
+/// Drops entries older than [`CACHE_AGE`] layouts from Typst's cache and
+/// turns a failed layout into an error.
+fn finish(
+    result: Result<warm::Warm, Vec<typst::diag::SourceDiagnostic>>,
+) -> Result<warm::Warm, TypesetError> {
+    typst::comemo::evict(CACHE_AGE);
+    result
+        .map_err(|errs| TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect()))
+}
+
+/// The memory limit for the kept layout (Phase 8 part 4): when the process
+/// uses more than `limit` bytes now (`memory`, `None` when unknown), the
+/// whole of Typst's cache is dropped, so a long typing session on a long
+/// report can not grow until the render worker runs out of memory. The
+/// laid-out document stays, so clicks and the next key still work; that
+/// key lays every section out again and the cache fills from there.
+/// Returns whether the cache was dropped.
+pub fn trim_cache(memory: Option<u64>, limit: u64) -> bool {
+    let over = memory.is_some_and(|m| m > limit);
+    if over {
+        typst::comemo::evict(0);
+    }
+    over
 }
 
 impl std::fmt::Debug for LiveLayout {
@@ -223,15 +251,55 @@ impl LiveLayout {
         );
         self.parts = files.map;
         let result = warm::compile(&self.world, self.parts.roots(), self.document.as_ref());
-        typst::comemo::evict(CACHE_AGE);
-        let warm = result.map_err(|errs| {
-            TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
-        })?;
+        let warm = finish(result)?;
+        self.text = text;
+        Ok(self.put(warm, true))
+    }
+
+    /// Lays the document out again from nothing, as the first layout was,
+    /// and puts that layout in place of the one shown when any page
+    /// differs (Phase 8 part 4). Each key's layout starts from the one
+    /// before (see `warm.rs`), so the app calls this when typing pauses:
+    /// it makes sure the pages shown are the ones the markup gives from
+    /// nothing. Typst's cache keeps whatever the keys laid out that still
+    /// holds, so this is far quicker than the first layout. `changed` is
+    /// empty when the layout shown was right.
+    ///
+    /// # Errors
+    /// [`TypesetError::Compile`] when nothing is laid out yet or the
+    /// markup does not compile (the layout shown stays).
+    pub fn recheck(&mut self) -> Result<Update, TypesetError> {
+        if self.document.is_none() {
+            return Err(TypesetError::Compile(vec![
+                crate::livehost::NOT_LAID_OUT.to_owned(),
+            ]));
+        }
+        let warm = finish(warm::compile(&self.world, self.parts.roots(), None))?;
+        let differs = warm.document.pages().len() != self.page_hashes.len()
+            || warm
+                .document
+                .pages()
+                .iter()
+                .zip(&self.page_hashes)
+                .any(|(p, h)| hash128(&p.frame) != *h);
+        Ok(self.put(warm, differs))
+    }
+
+    /// Shows `warm` when `swap`, and says what changed against the layout
+    /// shown before.
+    fn put(&mut self, warm: warm::Warm, swap: bool) -> Update {
         let pieces_laid_out = warm.new_pieces(&self.pieces);
+        let passes = warm.passes;
+        if !swap {
+            return Update {
+                pages: self.page_hashes.len(),
+                changed: Vec::new(),
+                passes,
+                pieces_laid_out,
+            };
+        }
         let warm::Warm {
-            document,
-            passes,
-            pieces,
+            document, pieces, ..
         } = warm;
         let hashes: Vec<u128> = document.pages().iter().map(|p| hash128(&p.frame)).collect();
         let changed = hashes
@@ -243,14 +311,13 @@ impl LiveLayout {
         self.page_hashes = hashes;
         self.document = Some(document);
         self.pieces = pieces;
-        self.text = text;
         self.runs = OnceCell::new();
-        Ok(Update {
+        Update {
             pages: self.page_hashes.len(),
             changed,
             passes,
             pieces_laid_out,
-        })
+        }
     }
 
     /// The document as last laid out, if any update succeeded.

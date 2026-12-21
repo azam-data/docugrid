@@ -1153,6 +1153,22 @@ pub fn own_peak_memory_bytes() -> Option<u64> {
     (ok != 0).then_some(c.PeakPagefileUsage as u64)
 }
 
+/// Committed memory of this process now, counted the way the Job Object
+/// counts a worker's.
+#[must_use]
+pub fn own_memory_bytes() -> Option<u64> {
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    let mut c = PROCESS_MEMORY_COUNTERS {
+        cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the pseudo handle of this process; a buffer of the size given.
+    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &raw mut c, c.cb) };
+    (ok != 0).then_some(c.PagefileUsage as u64)
+}
+
 // ---------------------------------------------------------------------------
 // Probes run inside the worker.
 

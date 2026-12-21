@@ -31,6 +31,10 @@ pub enum LiveCall {
     /// Lay the document out again, with the [`Prepared`] document sent
     /// with the call and its map of the text.
     Update { text: TextMap },
+    /// Lay the document out again from nothing and show that layout if
+    /// any page differs (when typing pauses, Phase 8 part 4). Answers like
+    /// an update; no document is sent.
+    Recheck,
     /// These pages (0-based) as SVG images.
     Svgs(Vec<usize>),
     /// Where a click at (`x`, `y`) points from the top left of `page` puts
@@ -55,7 +59,7 @@ pub enum LiveCall {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum LiveReply {
-    /// After [`LiveCall::Update`]: the pages now, which of them changed,
+    /// After [`LiveCall::Update`] and [`LiveCall::Recheck`]: the pages now, which of them changed,
     /// and each page's width and height in points.
     Laid {
         pages: usize,
@@ -129,13 +133,25 @@ impl LiveHost {
                 sizes: layout.page_sizes(),
             });
         }
+        if matches!(call, LiveCall::Recheck) {
+            let layout = self
+                .layout
+                .as_mut()
+                .ok_or_else(|| compile_error(NOT_LAID_OUT))?;
+            let update = layout.recheck()?;
+            return Ok(LiveReply::Laid {
+                pages: update.pages,
+                changed: update.changed,
+                sizes: layout.page_sizes(),
+            });
+        }
         let layout = self
             .layout
             .as_ref()
             .filter(|l| l.document().is_some())
             .ok_or_else(|| compile_error(NOT_LAID_OUT))?;
         Ok(match call {
-            LiveCall::Update { .. } => unreachable!("handled above"),
+            LiveCall::Update { .. } | LiveCall::Recheck => unreachable!("handled above"),
             LiveCall::Svgs(pages) => LiveReply::Svgs(
                 pages
                     .into_iter()

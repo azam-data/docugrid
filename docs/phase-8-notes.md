@@ -1,0 +1,70 @@
+# Phase 8 notes (for the next session)
+
+Read this first instead of exploring the code. Keep it short; update it at
+the end of each session.
+
+## Goal and plan
+
+Fast re-layout while typing on the pages (roadmap-v2 Phase 8). 8-1 one
+pass a key, 8-2 one file per section, 8-3 one layout piece per section,
+8-4 check when typing pauses + memory limit, 8-5 speed test through the
+render worker (100 and 300 pages) + the phase's full check.
+
+## Key files
+
+- `crates/docugrid-typeset/src/live.rs`: `LiveLayout` (kept world +
+  document). `update(markup, text)` splits, lays out (`warm::compile`),
+  `put()` hashes pages and lists changed ones. `recheck()` lays out from
+  nothing and swaps only if a page differs. `trim_cache(memory, limit)`.
+  `CACHE_AGE` 10 (comemo evict after each layout).
+- `.../live/split.rs` (8-2, 8-3): markup → `main.typ`,
+  `dg-live-prologue.typ`, `dg-live-section-N.typ`, `dg-live-root-N.typ`
+  (prologue + one include). `Parts::roots()`, `markup_range()` maps spans
+  back. Section starts come from `TextMap::section_starts`.
+- `.../live/warm.rs` (8-1, 8-3): Typst's compile loop seeded with the
+  previous document's introspector (`WARM_PASSES` 3, else cold
+  `COLD_PASSES` 5); each root laid out with
+  `typst_layout::layout_document_for_bundle` in `engine.parallelize`,
+  pages joined. `Warm::new_pieces` = pieces laid out again (pointer
+  compare).
+- `.../livehost.rs`: `LiveCall`/`LiveReply` (Update, Recheck, Svgs, Caret,
+  Select, Move, Text), `LiveHost`, `LocalLive`.
+- `crates/docugrid-renderworker/src/worker.rs`: handles `Request::Live`,
+  evicts, then `trim_cache(own_memory_bytes, LIVE_MEMORY_BYTES)`.
+  `client.rs`: `RenderPool` as `LiveRunner`, `RENDER_MEMORY_BYTES` 1.5 GiB,
+  `LIVE_MEMORY_BYTES` = 2/3 of it.
+- `crates/docugrid-renderworker/examples/typingcheck.rs`: the speed test
+  (33 and 108 pages; prints key p95, layout middle, passes, sections laid
+  out again, peak MB).
+- `crates/docugrid-core/src/live_ops.rs`, `session.rs`, `ipc.rs`: requests
+  `live_layout`, `live_recheck`, `live_svgs`, ... CLI policy list in
+  `crates/docugrid-cli/src/policy.rs` (a test keeps both lists in step).
+- `apps/desktop/frontend/src/pageedit.js`: relayout 400 ms after a change;
+  recheck `RECHECK_AFTER_MS` 1500 after a layout with no change since.
+  Rebuild `apps/desktop/ui/app.js` with `npm run build` in
+  `apps/desktop/frontend` (committed).
+
+## Decisions
+
+- Every section starts a new page, so per-section pieces give the same
+  pages as one document.
+- Cold check reuses Typst's cache (correct by comemo's constraints).
+- Memory limit drops the whole cache; the document stays.
+
+## Numbers (build machine, 60 keys)
+
+- 108 pages: key p95 121 → 83 (8-1) → 68 (8-2) → 38 ms (8-3); peak
+  ~293 MB. 33 pages: key p95 35 → 15.5 ms.
+
+## Session workflow
+
+Own branch + PR, minimum local tests (typeset `live`, `livehost`, lib;
+clippy on changed crates), turn on auto-merge (squash) and end the turn.
+Manual items go in `docs/phase-8-manual-checks.md` (items 1–6 so far).
+Speed test only when typing speed changes, and in 8-5.
+
+## Left for 8-5
+
+Speed test through the render worker on 100- and 300-page reports, then
+all CI checks and the manual list. Introspector rebuild over all pages
+(~4.5 ms on 108 pages) is what remains of per-key layout cost.

@@ -29,12 +29,12 @@ pub mod windows;
 #[cfg(not(windows))]
 pub use unix::{
     Process, app_container, child_process_blocked, documents_write_blocked, in_job,
-    integrity_level, own_peak_memory_bytes, spawn,
+    integrity_level, own_memory_bytes, own_peak_memory_bytes, spawn,
 };
 #[cfg(windows)]
 pub use windows::{
     Process, app_container, child_process_blocked, documents_write_blocked, in_job,
-    integrity_level, own_peak_memory_bytes, spawn,
+    integrity_level, own_memory_bytes, own_peak_memory_bytes, spawn,
 };
 
 /// How the worker process is isolated.

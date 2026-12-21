@@ -10,7 +10,7 @@ use docugrid_ast::BlockContent;
 use docugrid_typeset::compile::{compile_live, compile_marked};
 use docugrid_typeset::job::{Prepared, STACK_SIZE};
 use docugrid_typeset::{
-    ExportPreset, FigureCache, Input, LiveLayout, TextMap, Theme, TypesetError,
+    ExportPreset, FigureCache, Input, LiveLayout, TextMap, Theme, TypesetError, trim_cache,
 };
 use support::report::{assets, charts, fixture, report};
 
@@ -127,6 +127,37 @@ fn a_key_is_laid_out_in_one_pass_from_the_layout_before() {
         let back = layout.update(&after, TextMap::default()).unwrap();
         assert_eq!(back.pages, key.pages);
         assert_same_as_fresh(&layout, &after);
+    });
+}
+
+#[test]
+fn a_recheck_from_nothing_keeps_right_pages_and_a_dropped_cache_still_lays_out() {
+    on_layout_thread(|| {
+        let before = contents_markup("Some words");
+        let mut layout = live(&before);
+        assert!(layout.recheck().is_err(), "nothing laid out yet");
+        layout.update(&before, TextMap::default()).unwrap();
+        let long = contents_markup(&"Many more words here. ".repeat(60));
+        layout.update(&long, TextMap::default()).unwrap();
+        let after = contents_markup("Some words.");
+        let key = layout.update(&after, TextMap::default()).unwrap();
+
+        // Typing pauses: laid out from nothing, nothing differs.
+        let check = layout.recheck().unwrap();
+        assert_eq!(check.passes, 0, "laid out from nothing");
+        assert_eq!(check.pages, key.pages);
+        assert!(check.changed.is_empty(), "{:?}", check.changed);
+        assert_same_as_fresh(&layout, &after);
+
+        // The memory limit drops Typst's whole cache only past the limit;
+        // the kept layout still takes the next key in one pass.
+        assert!(!trim_cache(None, 0), "unknown memory drops nothing");
+        assert!(!trim_cache(Some(1), 1));
+        assert!(trim_cache(Some(2), 1));
+        let more = contents_markup("Some words!");
+        let next = layout.update(&more, TextMap::default()).unwrap();
+        assert_eq!(next.passes, 1);
+        assert_same_as_fresh(&layout, &more);
     });
 }
 
