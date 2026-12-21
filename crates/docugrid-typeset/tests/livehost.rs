@@ -267,3 +267,139 @@ fn calls_and_replies_travel_as_json() {
     let back: LiveCall = serde_json::from_str(&serde_json::to_string(&call).unwrap()).unwrap();
     assert_eq!(back, call);
 }
+
+/// A live layout of `blocks` in one section.
+fn laid_out(blocks: serde_json::Value) -> LocalLive {
+    let p = std::thread::Builder::new()
+        .stack_size(STACK_SIZE)
+        .spawn(move || {
+            let v = json!({"schema_version": 1, "title": "Test", "comments": [], "sections": [
+                {"id": "s1", "master_page": "report-body", "title": "Body", "blocks": blocks}]});
+            let document = Document::from_json(&serde_json::to_vec(&v).unwrap()).unwrap();
+            let theme = Theme::default();
+            let input = Input {
+                document: &document,
+                theme: &theme,
+                data: &NoData,
+                charts: &ChartSet::default(),
+                assets: &AssetStore::new(),
+                preset: ExportPreset::Digital,
+                fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+            };
+            prepare_live(input, &mut FigureCache::new()).unwrap()
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    let live = LocalLive::default();
+    let call = LiveCall::Update { text: p.text };
+    assert!(matches!(
+        live.live(Some(p.prepared), call, TIMEOUT).unwrap(),
+        LiveReply::Laid { .. }
+    ));
+    live
+}
+
+fn place(live: &LocalLive, block: &str, inline: usize) -> Option<docugrid_typeset::LiveCaret> {
+    let caret = docugrid_typeset::Caret {
+        place: docugrid_typeset::TextPlace {
+            block: docugrid_ast::BlockId::new(block).unwrap(),
+            slot: Slot::Body,
+            inlines: vec![inline],
+        },
+        offset: 0,
+    };
+    match live.live(None, LiveCall::Place { caret }, TIMEOUT).unwrap() {
+        LiveReply::Caret(c) => c,
+        other => panic!("not a caret: {other:?}"),
+    }
+}
+
+#[test]
+fn empty_lines_take_a_line_and_hold_the_caret() {
+    // Phase 9 part 2: an empty paragraph, and a paragraph's last line after
+    // a line break, are lines on the page with a place for the caret.
+    let live = laid_out(json!([
+        {"id": "p1", "content": {"type": "paragraph",
+            "inlines": [{"type": "text", "text": "Before"}]}},
+        {"id": "e1", "content": {"type": "paragraph", "inlines": []}},
+        {"id": "p2", "content": {"type": "paragraph",
+            "inlines": [{"type": "text", "text": "After"}, {"type": "line_break"}]}},
+        {"id": "p3", "content": {"type": "paragraph",
+            "inlines": [{"type": "text", "text": "End"}]}},
+    ]));
+    let top = |c: &docugrid_typeset::LiveCaret| c.at.unwrap().top;
+    let before = place(&live, "p1", 0).expect("p1 laid out");
+    let empty = place(&live, "e1", 0).expect("the empty line holds the caret");
+    let after = place(&live, "p2", 0).expect("p2 laid out");
+    let broken = place(&live, "p2", 2).expect("the line after the break");
+    let end = place(&live, "p3", 0).expect("p3 laid out");
+    assert_eq!(empty.caret.offset, 0);
+    assert!(top(&before) < top(&empty) && top(&empty) < top(&after));
+    assert!(top(&after) < top(&broken) && top(&broken) < top(&end));
+    // A line's height apart, about: the empty line is not squeezed.
+    let line = top(&after) - top(&empty);
+    assert!(line > 8.0, "empty line {line} pt high");
+
+    // A click on the empty line puts the caret there.
+    let at = empty.at.unwrap();
+    let LiveReply::Caret(Some(hit)) = live
+        .live(
+            None,
+            LiveCall::Caret {
+                page: at.page,
+                x: at.x + 40.0,
+                y: f64::midpoint(at.top, at.bottom),
+            },
+            TIMEOUT,
+        )
+        .unwrap()
+    else {
+        panic!("no caret");
+    };
+    assert_eq!(hit.caret, empty.caret);
+
+    // Right from the end of "Before" goes onto the empty line, and on into
+    // "After"; the empty line copies as an empty line.
+    let mut pos = TextPos {
+        run: before.pos.run,
+        offset: "Before".len(),
+    };
+    for want in ["e1", "p2"] {
+        let LiveReply::Caret(Some(next)) = live
+            .live(
+                None,
+                LiveCall::Move {
+                    pos,
+                    at: None,
+                    step: CaretMove::Right,
+                    goal: None,
+                },
+                TIMEOUT,
+            )
+            .unwrap()
+        else {
+            panic!("did not move");
+        };
+        assert_eq!(next.caret.place.block.as_str(), want);
+        pos = next.pos;
+    }
+    let LiveReply::Text(text) = live
+        .live(
+            None,
+            LiveCall::Text {
+                from: TextPos {
+                    run: before.pos.run,
+                    offset: 0,
+                },
+                to: end.pos,
+            },
+            TIMEOUT,
+        )
+        .unwrap()
+    else {
+        panic!("no text");
+    };
+    // A line break inside a paragraph copies as nothing (as before).
+    assert_eq!(text, "Before\n\nAfter\n");
+}

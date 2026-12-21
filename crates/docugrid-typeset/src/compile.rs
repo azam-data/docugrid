@@ -330,6 +330,10 @@ pub fn lit(s: &str) -> String {
     out
 }
 
+/// What an empty line holds so that it takes its height (see
+/// `Ctx::empty_line`): a no-break space.
+pub(crate) const EMPTY_LINE: &str = "\u{A0}";
+
 /// Text as markup: `#"text";`.
 pub(crate) fn text(s: &str) -> String {
     format!("#{};", lit(s))
@@ -1193,6 +1197,7 @@ impl Ctx<'_> {
             } => {
                 self.slot = Slot::Body;
                 let mut inner = self.inlines(inlines, &block.id)?;
+                inner.push_str(&self.empty_line(inlines, &block.id));
                 inner = match align {
                     Align::Start => inner,
                     Align::Justify => format!("#set par(justify: true)\n{inner}"),
@@ -1210,7 +1215,8 @@ impl Ctx<'_> {
             }
             BlockContent::Heading { level, inlines } => {
                 self.slot = Slot::Body;
-                let inner = self.inlines(inlines, &block.id)?;
+                let mut inner = self.inlines(inlines, &block.id)?;
+                inner.push_str(&self.empty_line(inlines, &block.id));
                 format!(
                     "#heading(level: {}, ..dg-hx)[{inner}] <{id}>",
                     (*level).clamp(1, 3)
@@ -1362,6 +1368,35 @@ impl Ctx<'_> {
         };
         runs.push((place, t.len()));
         crate::textmap::marked_literal(runs.len() - 1, &lit(t))
+    }
+
+    /// Phase 9 part 2: a paragraph or heading with no text, or whose last
+    /// line is empty (it ends in a line break), would take no line on the
+    /// page, so there would be nowhere to show the caret. A no-break space
+    /// (invisible; a zero-width space leaves no glyph to put the caret by)
+    /// gives that line its height, on the pages and in the PDF alike (the
+    /// pages are laid out as the PDF is). In the live compile it is a run
+    /// of no length at the place just past the last inline, so the caret
+    /// can stand there.
+    fn empty_line(&mut self, inlines: &[Inline], id: &BlockId) -> String {
+        if !inlines
+            .last()
+            .is_none_or(|i| matches!(i, Inline::LineBreak))
+        {
+            return String::new();
+        }
+        let Some(runs) = self.runs.as_mut() else {
+            return text(EMPTY_LINE);
+        };
+        runs.push((
+            TextPlace {
+                block: id.clone(),
+                slot: Slot::Body,
+                inlines: vec![inlines.len()],
+            },
+            0,
+        ));
+        crate::textmap::marked_literal(runs.len() - 1, &lit(EMPTY_LINE))
     }
 
     /// The font list for `family`: it first, then the bundled families, so

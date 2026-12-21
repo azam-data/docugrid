@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, scrollToShow } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -56,6 +56,18 @@ test('Ctrl+C and Ctrl+Insert copy; Ctrl+A selects all', () => {
   assert.ok(isCopyKey(e('c')) && isCopyKey(e('C')) && isCopyKey(e('Insert')));
   assert.ok(!isCopyKey(e('c', { ctrlKey: false })) && !isCopyKey(e('v')) && !isCopyKey(e('c', { shiftKey: true })));
   assert.ok(isSelectAllKey(e('a')) && !isSelectAllKey(e('a', { ctrlKey: false })));
+});
+
+test('cut, undo and redo keys are told apart (Phase 9 part 2)', () => {
+  const k = (key, mods = {}) => ({ key, ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, ...mods });
+  assert.ok(isCutKey(k('x')) && isCutKey(k('X')) && isCutKey(k('Delete', { ctrlKey: false, shiftKey: true })));
+  assert.ok(!isCutKey(k('x', { ctrlKey: false })) && !isCutKey(k('Delete', { ctrlKey: false })) && !isCutKey(k('c')));
+  assert.equal(undoKey(k('z')), 'undo');
+  assert.equal(undoKey(k('Z', { shiftKey: true })), 'redo');
+  assert.equal(undoKey(k('y')), 'redo');
+  assert.equal(undoKey(k('z', { ctrlKey: false })), null);
+  assert.equal(undoKey(k('z', { altKey: true })), null);
+  assert.equal(undoKey(k('v')), null);
 });
 
 test('a caret off screen is scrolled into view', () => {

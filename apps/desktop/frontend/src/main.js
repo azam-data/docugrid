@@ -491,7 +491,7 @@ function shortcuts(e) {
     e.preventDefault();
     if (store.workspace !== 'document') showWorkspace('document');
     togglePreview(true);
-  } else if ((k === 'z' || k === 'y') && store.workspace === 'document' && !e.target.closest('.pm-editor, input, textarea')) {
+  } else if ((k === 'z' || k === 'y') && store.workspace === 'document' && !e.target.closest('.pm-editor, #page-editor, input, textarea')) {
     e.preventDefault();
     if (k === 'y' || e.shiftKey) redo();
     else undo();

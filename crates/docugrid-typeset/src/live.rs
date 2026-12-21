@@ -564,6 +564,15 @@ impl LiveLayout {
                 };
                 find_literals(&LinkedNode::new(source.root()), &local, &mut found);
             }
+            // An empty line's run holds a no-break space that is not the
+            // document's text (see `Ctx::empty_line`): it has no length.
+            for (run, value) in index.values.iter_mut().enumerate() {
+                if let (Some(value), Some(len)) = (value.as_mut(), self.text.run_len(run))
+                    && value.len() > len
+                {
+                    value.truncate(len);
+                }
+            }
             if let Some(document) = &self.document {
                 let blocks: HashMap<String, (usize, usize)> = crate::read_page_map(document)
                     .blocks
@@ -589,12 +598,15 @@ impl LiveLayout {
         mut accept: impl FnMut(Span) -> Option<R>,
     ) -> Option<(R, usize, f64)> {
         let frame = &self.document.as_ref()?.pages().get(page)?.frame;
-        let mut best: Option<(R, usize, f64)> = None;
+        // The nearest line first, then the nearest letter on it: a click
+        // past the end of a short line (or on an empty one) stays on that
+        // line (Phase 9 part 2).
+        let mut best: Option<(R, usize, f64, (f64, f64))> = None;
         for_each_glyph(frame, Transform::identity(), &mut |g| {
             let dx = axis_distance(x, g.left, g.right);
             let dy = axis_distance(y, g.top, g.bottom);
-            let distance = dx.hypot(dy);
-            if best.as_ref().is_some_and(|b| b.2 <= distance) {
+            let rank = (dy, dx);
+            if best.as_ref().is_some_and(|b| b.3 <= rank) {
                 return;
             }
             let Some(value) = accept(g.span) else {
@@ -602,9 +614,14 @@ impl LiveLayout {
             };
             let middle = f64::midpoint(g.left, g.right);
             let after = if g.rtl { x < middle } else { x > middle };
-            best = Some((value, g.at + if after { g.len } else { 0 }, distance));
+            best = Some((
+                value,
+                g.at + if after { g.len } else { 0 },
+                dx.hypot(dy),
+                rank,
+            ));
         });
-        best
+        best.map(|(value, offset, distance, _)| (value, offset, distance))
     }
 }
 

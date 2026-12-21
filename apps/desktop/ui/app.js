@@ -14141,7 +14141,9 @@
     const doc3 = tr.doc;
     let selection;
     if (view && keepSelection) {
-      const pos = Math.min(view.state.selection.from, doc3.content.size - 1);
+      let pos = view.state.selection.from;
+      if (keepSelection === "change") pos = changeEnd(view.state.doc, doc3) ?? pos;
+      pos = Math.min(pos, doc3.content.size - 1);
       selection = TextSelection.near(doc3.resolve(Math.max(1, pos)));
     }
     const state = EditorState.create({ doc: doc3, selection, plugins: view ? view.state.plugins : plugins() });
@@ -14160,19 +14162,27 @@
       setDocument(resp.document, true);
     }
   }
-  async function undo() {
-    const resp = await callInOrder("undo");
-    if (resp.kind === "document") {
-      setState(resp.state);
-      setDocument(resp.document, true);
-    } else if (resp.kind === "error") toast(resp.message, "error");
+  function changeEnd(before, after) {
+    const start2 = before.content.findDiffStart(after.content);
+    if (start2 === null) return null;
+    const end = before.content.findDiffEnd(after.content);
+    return end ? Math.max(start2, end.b) : start2;
   }
-  async function redo() {
-    const resp = await callInOrder("redo");
+  async function undo(atChange = false) {
+    return undoOrRedo("undo", atChange);
+  }
+  async function redo(atChange = false) {
+    return undoOrRedo("redo", atChange);
+  }
+  async function undoOrRedo(kind, atChange) {
+    const resp = await callInOrder(kind);
     if (resp.kind === "document") {
       setState(resp.state);
-      setDocument(resp.document, true);
-    } else if (resp.kind === "error") toast(resp.message, "error");
+      setDocument(resp.document, atChange ? "change" : true);
+      return true;
+    }
+    if (resp.kind === "error") toast(resp.message, "error");
+    return false;
   }
   function schedulePills(delay = 400) {
     window.clearTimeout(pillTimer);
@@ -14680,15 +14690,35 @@
           return true;
         }
       }
-      let tr = null;
-      const command = baseKeymap[back2 ? "Backspace" : "Delete"];
-      if (!command(view.state, (t) => tr = t) || !tr) return true;
-      const after = tr.selection;
-      if (!(after instanceof TextSelection) || !after.empty || !textPlace(after.$head)) return false;
-      view.dispatch(tr);
-      return true;
+      return runInText(baseKeymap[back2 ? "Backspace" : "Delete"]);
+    },
+    /** Enter (Phase 9 part 2): splits the paragraph or heading at the caret
+     * (over the selection); the caret goes to the start of the new one. */
+    split() {
+      return runInText(splitBlock);
+    },
+    /** Shift+Enter: a line break in the same paragraph. */
+    lineBreak() {
+      return runInText((state, dispatch) => {
+        if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()));
+        return true;
+      });
+    },
+    /** Pastes `html` (or, failing that, `text`) at the selection, cleaned as
+     * a paste into this editor is. */
+    paste(html, text) {
+      if (html) view.pasteHTML(html);
+      else view.pasteText(text);
     }
   };
+  function runInText(command) {
+    let tr = null;
+    if (!command(view.state, (t) => tr = t) || !tr) return true;
+    const after = tr.selection;
+    if (!(after instanceof TextSelection) || !after.empty || !textPlace(after.$head)) return false;
+    view.dispatch(tr);
+    return true;
+  }
   function rectOf(c) {
     return { left: c.left, right: c.right, top: c.top, bottom: c.bottom };
   }
@@ -23268,7 +23298,55 @@
               },
               {
                 "t": "text",
-                "v": " remove them, and typing over a selection replaces it."
+                "v": " remove them, and typing over a selection replaces it. "
+              },
+              {
+                "t": "code",
+                "v": "Enter"
+              },
+              {
+                "t": "text",
+                "v": " starts a new paragraph and "
+              },
+              {
+                "t": "code",
+                "v": "Shift+Enter"
+              },
+              {
+                "t": "text",
+                "v": " a new line, and an empty line shows on the page (and in the PDF) with room for the cursor. "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Z"
+              },
+              {
+                "t": "text",
+                "v": " undoes and "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Y"
+              },
+              {
+                "t": "text",
+                "v": " redoes, "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+X"
+              },
+              {
+                "t": "text",
+                "v": " cuts the selected text and "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+V"
+              },
+              {
+                "t": "text",
+                "v": " pastes."
               }
             ]
           },
@@ -23277,15 +23355,7 @@
             "c": [
               {
                 "t": "text",
-                "v": "Some things can't be done on the pages yet: pressing "
-              },
-              {
-                "t": "code",
-                "v": "Enter"
-              },
-              {
-                "t": "text",
-                "v": ", typing with a Bangla or Arabic keyboard (an input method), and typing in lists, tables and captions. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
+                "v": "Some things can't be done on the pages yet: typing with a Bangla or Arabic keyboard (an input method), and typing in lists, tables and captions. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
               },
               {
                 "t": "bold",
@@ -31219,6 +31289,18 @@
     if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
     return e.key === "c" || e.key === "C" || e.key === "Insert";
   }
+  function isCutKey(e) {
+    if (e.altKey || e.metaKey) return false;
+    if (e.ctrlKey && !e.shiftKey) return e.key === "x" || e.key === "X";
+    return e.shiftKey && !e.ctrlKey && e.key === "Delete";
+  }
+  function undoKey(e) {
+    if (!e.ctrlKey || e.altKey || e.metaKey) return null;
+    const k = e.key.toLowerCase();
+    if (k === "z") return e.shiftKey ? "redo" : "undo";
+    if (k === "y" && !e.shiftKey) return "redo";
+    return null;
+  }
   function isSelectAllKey(e) {
     return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === "a" || e.key === "A");
   }
@@ -31568,6 +31650,17 @@
       queueKey(selectAll2);
       return;
     }
+    const history = undoKey(e);
+    if (history) {
+      e.preventDefault();
+      live.keys = live.keys.then(() => undoOnPage(history === "redo"));
+      return;
+    }
+    if (isCutKey(e)) {
+      e.preventDefault();
+      live.keys = live.keys.then(cutSelection);
+      return;
+    }
     if (!isTypingKey(e)) return;
     e.preventDefault();
     const key = e.key;
@@ -31578,8 +31671,17 @@
     if (e.isComposing || e.key === "Process") return null;
     if (e.key === "Backspace") return "back";
     if (e.key === "Delete") return "delete";
-    if (e.key === "Enter") return null;
+    if (e.key === "Enter") return e.shiftKey ? "line" : "enter";
     return "text";
+  }
+  function onPaste(e) {
+    const data2 = e.clipboardData;
+    if (!data2) return;
+    e.preventDefault();
+    const html = data2.getData("text/html");
+    const text = data2.getData("text/plain");
+    if (!html && !text) return;
+    live.keys = live.keys.then(() => editOnPage(() => (pageText.paste(html, text), true), "", () => pageText.paste(html, text)));
   }
   function queueKey(work) {
     if (live.pendingKeys >= 3) return;
@@ -31632,14 +31734,16 @@
   }
   async function copySelection() {
     const { anchor, focus } = live;
-    if (!anchor || !focus) return;
-    if (anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return;
+    if (!anchor || !focus) return false;
+    if (anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return false;
     const r = await call("live_text", { from: anchor.pos, to: focus.pos });
-    if (r.kind !== "live_text") return;
+    if (r.kind !== "live_text") return false;
     try {
       await navigator.clipboard.writeText(r.text);
+      return true;
     } catch {
       toast("The text could not be copied. Try again, or copy it in the classic editor (View › Classic editor).");
+      return false;
     }
   }
   function revealCaret() {
@@ -31650,16 +31754,45 @@
     editor.scrollTop += scrollToShow(caret, editor.getBoundingClientRect());
   }
   async function typeOnPage(kind, key) {
+    const edits = {
+      text: () => (pageText.insert(key), true),
+      back: () => pageText.remove(true),
+      delete: () => pageText.remove(false),
+      enter: () => pageText.split(),
+      line: () => pageText.lineBreak()
+    };
+    return editOnPage(edits[kind], key);
+  }
+  async function editOnPage(edit, key, there = null) {
     if (live.mode !== "pages") return void 0;
-    if (!live.focus || documentIsBlank()) return typeHere(key);
-    if (!live.follow && !await editorTakesCaret()) return typeHere(key);
-    if (kind === "text") pageText.insert(key);
-    else if (!pageText.remove(kind === "back")) return typeHere(key);
+    const handOver = async () => {
+      await typeHere(key);
+      if (there) there();
+    };
+    if (!live.focus || documentIsBlank()) return handOver();
+    if (!live.follow && !await editorTakesCaret()) return handOver();
+    if (!edit()) return handOver();
     live.follow = true;
     live.goal = null;
     drawShade([]);
     relayout();
     return void 0;
+  }
+  async function cutSelection() {
+    await caughtUp();
+    const { anchor, focus } = live;
+    if (!anchor || !focus || anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return;
+    if (!await copySelection()) return;
+    await editOnPage(() => pageText.remove(true), "");
+  }
+  async function undoOnPage(again) {
+    await caughtUp();
+    const done = again ? await redo(true) : await undo(true);
+    if (!done || live.mode !== "pages") return;
+    live.follow = true;
+    live.goal = null;
+    drawShade([]);
+    relayout();
   }
   async function editorTakesCaret() {
     const place2 = async (c) => {
@@ -31677,7 +31810,11 @@
   }
   async function followEditor() {
     const sel = pageText.selection();
-    if (!sel) return;
+    if (!sel) {
+      live.follow = false;
+      placeAgain();
+      return;
+    }
     const token = ++live.placeToken;
     live.placing = true;
     const same = sel.anchor.block === sel.head.block && sel.anchor.offset === sel.head.offset;
@@ -31726,6 +31863,7 @@
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
     editor.addEventListener("keydown", onKeyDown2);
+    editor.addEventListener("paste", onPaste);
     $("btn-view-pages").addEventListener("click", () => setEditorMode("pages"));
     $("btn-view-classic").addEventListener("click", () => setEditorMode("classic"));
     const later = () => {
@@ -32140,7 +32278,7 @@
       e.preventDefault();
       if (store.workspace !== "document") showWorkspace("document");
       togglePreview(true);
-    } else if ((k === "z" || k === "y") && store.workspace === "document" && !e.target.closest(".pm-editor, input, textarea")) {
+    } else if ((k === "z" || k === "y") && store.workspace === "document" && !e.target.closest(".pm-editor, #page-editor, input, textarea")) {
       e.preventDefault();
       if (k === "y" || e.shiftKey) redo();
       else undo();

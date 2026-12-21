@@ -12,10 +12,13 @@
 // selection onto the new pages. Keys the pages can't take yet (Enter, an
 // input method, text in lists, tables and captions) carry the caret over
 // to the classic editor at the same place, so no work waits on them.
+//
+// Part 2: Enter and Shift+Enter, empty lines (they hold a caret), undo and
+// redo (the caret goes to what changed), cut and paste.
 import { call, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast } from './dom.js';
 import { on } from './store.js';
-import { editorCommands, editorView, focusEditor, documentIsBlank, pageText } from './editor.js';
+import { editorCommands, editorView, focusEditor, documentIsBlank, pageText, undo, redo } from './editor.js';
 import {
   PX_PER_PT,
   toPoints,
@@ -28,6 +31,8 @@ import {
   keepsGoal,
   isCopyKey,
   isSelectAllKey,
+  isCutKey,
+  undoKey,
   scrollToShow,
 } from './pagemath.js';
 
@@ -442,6 +447,19 @@ async function onKeyDown(e) {
     queueKey(selectAll);
     return;
   }
+  // Undo, redo and cut change the report: like typed keys, they wait for
+  // the keys before them and are never dropped.
+  const history = undoKey(e);
+  if (history) {
+    e.preventDefault();
+    live.keys = live.keys.then(() => undoOnPage(history === 'redo'));
+    return;
+  }
+  if (isCutKey(e)) {
+    e.preventDefault();
+    live.keys = live.keys.then(cutSelection);
+    return;
+  }
   if (!isTypingKey(e)) return;
   e.preventDefault();
   const key = e.key;
@@ -450,14 +468,28 @@ async function onKeyDown(e) {
   live.keys = live.keys.then(() => (kind ? typeOnPage(kind, key) : typeHere(key)));
 }
 
-/** What a typing key does on the pages: 'text', 'back' or 'delete', or
- * null when it hands over to the classic editor. */
+/** What a typing key does on the pages: 'text', 'back', 'delete',
+ * 'enter' or 'line' (Shift+Enter), or null when it hands over to the
+ * classic editor. */
 function pageEdit(e) {
   if (e.isComposing || e.key === 'Process') return null;
   if (e.key === 'Backspace') return 'back';
   if (e.key === 'Delete') return 'delete';
-  if (e.key === 'Enter') return null;
+  if (e.key === 'Enter') return e.shiftKey ? 'line' : 'enter';
   return 'text';
+}
+
+/** Ctrl+V (or anything else that pastes) on the pages: the clipboard's
+ * text, with its formatting where it has some, goes in at the caret,
+ * cleaned as a paste into the classic editor is. */
+function onPaste(e) {
+  const data = e.clipboardData;
+  if (!data) return;
+  e.preventDefault();
+  const html = data.getData('text/html');
+  const text = data.getData('text/plain');
+  if (!html && !text) return;
+  live.keys = live.keys.then(() => editOnPage(() => (pageText.paste(html, text), true), '', () => pageText.paste(html, text)));
 }
 
 /** Runs a key's work after the keys before it. A key held down repeats
@@ -526,17 +558,20 @@ async function selectAll() {
   await select();
 }
 
-/** Copies the selected text, as plain text, one line per paragraph. */
+/** Copies the selected text, as plain text, one line per paragraph.
+ * True when it was copied. */
 async function copySelection() {
   const { anchor, focus } = live;
-  if (!anchor || !focus) return;
-  if (anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return;
+  if (!anchor || !focus) return false;
+  if (anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return false;
   const r = await call('live_text', { from: anchor.pos, to: focus.pos });
-  if (r.kind !== 'live_text') return;
+  if (r.kind !== 'live_text') return false;
   try {
     await navigator.clipboard.writeText(r.text);
+    return true;
   } catch {
     toast('The text could not be copied. Try again, or copy it in the classic editor (View › Classic editor).');
+    return false;
   }
 }
 
@@ -556,16 +591,55 @@ function revealCaret() {
  * the pages follow when laid out (a layout under way takes every key typed
  * meanwhile with it). Where the pages can't edit, hands over. */
 async function typeOnPage(kind, key) {
+  const edits = {
+    text: () => (pageText.insert(key), true),
+    back: () => pageText.remove(true),
+    delete: () => pageText.remove(false),
+    enter: () => pageText.split(),
+    line: () => pageText.lineBreak(),
+  };
+  return editOnPage(edits[kind], key);
+}
+
+/** Runs `edit` on the classic editor's document at the caret on the
+ * pages; the pages follow. Where the pages can't edit (`edit` answers
+ * false), hands over to the classic editor at the caret, types `key` there
+ * when it is a letter, and runs `there` when given. */
+async function editOnPage(edit, key, there = null) {
   if (live.mode !== 'pages') return undefined;
-  if (!live.focus || documentIsBlank()) return typeHere(key);
-  if (!live.follow && !(await editorTakesCaret())) return typeHere(key);
-  if (kind === 'text') pageText.insert(key);
-  else if (!pageText.remove(kind === 'back')) return typeHere(key);
+  const handOver = async () => {
+    await typeHere(key);
+    if (there) there();
+  };
+  if (!live.focus || documentIsBlank()) return handOver();
+  if (!live.follow && !(await editorTakesCaret())) return handOver();
+  if (!edit()) return handOver();
   live.follow = true;
   live.goal = null;
   drawShade([]);
   relayout();
   return undefined;
+}
+
+/** Ctrl+X: copies the selection and takes it out. */
+async function cutSelection() {
+  await caughtUp();
+  const { anchor, focus } = live;
+  if (!anchor || !focus || (anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset)) return;
+  if (!(await copySelection())) return;
+  await editOnPage(() => pageText.remove(true), '');
+}
+
+/** Ctrl+Z, or Ctrl+Y and Ctrl+Shift+Z (`again`): the report's undo and
+ * redo, as in the classic editor; the caret goes where the change was. */
+async function undoOnPage(again) {
+  await caughtUp();
+  const done = again ? await redo(true) : await undo(true);
+  if (!done || live.mode !== 'pages') return;
+  live.follow = true;
+  live.goal = null;
+  drawShade([]);
+  relayout();
 }
 
 /** Selects in the classic editor what is selected on the pages. False
@@ -591,7 +665,13 @@ async function editorTakesCaret() {
  * the pages (a line left empty), the caret stays where it was drawn. */
 async function followEditor() {
   const sel = pageText.selection();
-  if (!sel) return;
+  if (!sel) {
+    // The edit left the cursor outside text the pages place (undo took
+    // the caret into a table, say): keep the caret where it was drawn.
+    live.follow = false;
+    placeAgain();
+    return;
+  }
   const token = ++live.placeToken;
   live.placing = true;
   const same = sel.anchor.block === sel.head.block && sel.anchor.offset === sel.head.offset;
@@ -651,6 +731,7 @@ export function initPageEditor() {
   window.addEventListener('mousemove', onMouseMove);
   window.addEventListener('mouseup', onMouseUp);
   editor.addEventListener('keydown', onKeyDown);
+  editor.addEventListener('paste', onPaste);
   $('btn-view-pages').addEventListener('click', () => setEditorMode('pages'));
   $('btn-view-classic').addEventListener('click', () => setEditorMode('classic'));
   const later = () => {

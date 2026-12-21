@@ -192,10 +192,11 @@ fn a_click_on_page_furniture_lands_on_document_text() {
             .caret_at(0, page.x.to_pt() / 2.0, page.y.to_pt() - 20.0)
             .unwrap();
         assert!(layout.text_map().caret(hit.pos).is_some());
-        assert!(
-            hit.caret.place.block.as_str().starts_with("long"),
-            "{hit:?}"
-        );
+        // The nearest line of the document's own text: since Phase 9 part 2
+        // a click goes to the nearest line first, here the footnote at the
+        // page's foot.
+        assert_eq!(hit.caret.place.block.as_str(), "p1", "{hit:?}");
+        assert_eq!(hit.caret.place.inlines, vec![2, 0], "the footnote");
         assert!(layout.caret_at(99, 10.0, 10.0).is_none(), "no such page");
     });
 }

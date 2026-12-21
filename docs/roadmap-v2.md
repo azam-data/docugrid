@@ -105,8 +105,8 @@ document as today.
   joined letters ([phase-9-notes.md](phase-9-notes.md)):
   - 9-1 (done): letters, Backspace, Delete and typing over a selection in
     paragraphs and headings ([phase-9-1.md](phase-9-1.md)).
-  - 9-2: Enter and Shift+Enter, empty lines with a caret, undo and redo,
-    cut and paste on the pages.
+  - 9-2 (done): Enter and Shift+Enter, empty lines with a caret, undo
+    and redo, cut and paste on the pages ([phase-9-2.md](phase-9-2.md)).
   - 9-3: formatting on the pages (bold, italic, underline, style, font,
     size); typing in list items and captions.
   - 9-4: the Bangla and Arabic input methods; the caret and Backspace in
