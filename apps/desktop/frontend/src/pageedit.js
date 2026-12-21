@@ -5,13 +5,17 @@
 // keyboard: arrow keys, Home and End move the caret (Shift selects), and
 // Ctrl+C copies the selection.
 //
-// Typing on the pages comes in Phase 9. Until then a key that would type
-// carries the caret over to the classic editor at the same place and types
-// there, so no work waits on it.
+// Phase 9 part 1: typing on the pages. Letters, Backspace and Delete in a
+// paragraph's or heading's text change the classic editor's document (it
+// stays hidden), so they reach the app core, undo and the pages exactly as
+// the classic editor's own edits do; the caret then follows that editor's
+// selection onto the new pages. Keys the pages can't take yet (Enter, an
+// input method, text in lists, tables and captions) carry the caret over
+// to the classic editor at the same place, so no work waits on them.
 import { call, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast } from './dom.js';
 import { on } from './store.js';
-import { editorCommands, editorView, focusEditor, documentIsBlank } from './editor.js';
+import { editorCommands, editorView, focusEditor, documentIsBlank, pageText } from './editor.js';
 import {
   PX_PER_PT,
   toPoints,
@@ -64,6 +68,12 @@ const live = {
   visible: new Set(),
   observer: null,
   scrollTimer: 0,
+  /** After typing on the pages, the caret follows the classic editor's
+   * selection (see `followEditor`) until a click or a key moves it. */
+  follow: false,
+  /** Bumped whenever the caret is placed, so a late answer is dropped. */
+  placeToken: 0,
+  placing: false,
 };
 
 export function editorMode() {
@@ -169,7 +179,11 @@ function showBlank() {
  * (a layout or the check when typing pauses can land just after a click,
  * Phase 8 part 5). */
 function setPages(sizes, changed) {
-  if (changed.length || sizes.length !== live.pages.length) placeAgain();
+  // After typing, the caret goes where the edit left it, once the layout
+  // has every key typed so far.
+  if (live.follow) {
+    if (!live.again) followEditor();
+  } else if (changed.length || sizes.length !== live.pages.length) placeAgain();
   const host = $('live-pages');
   if (host.querySelector('.live-blank')) fill(host);
   while (live.pages.length > sizes.length) {
@@ -247,6 +261,8 @@ function endLive() {
 // ---------------------------------------------------------------- caret and selection
 
 function clearCaret() {
+  live.follow = false;
+  live.placeToken += 1;
   live.anchor = null;
   live.focus = null;
   live.goal = null;
@@ -338,6 +354,8 @@ async function select() {
 async function onMouseDown(e) {
   if (e.button !== 0 || !e.target.closest('.live-page')) return;
   e.preventDefault();
+  live.follow = false;
+  live.placeToken += 1;
   $('page-editor').focus({ preventScroll: true });
   if (e.target.closest('.live-blank')) return;
   const point = pointAt(e.clientX, e.clientY);
@@ -403,6 +421,7 @@ function onMouseUp() {
 
 async function onKeyDown(e) {
   if (e.key === 'Escape') {
+    live.follow = false;
     if (live.anchor) drawShade([]);
     live.anchor = live.focus;
     return;
@@ -425,8 +444,20 @@ async function onKeyDown(e) {
   }
   if (!isTypingKey(e)) return;
   e.preventDefault();
-  await live.keys;
-  await typeHere(e.key);
+  const key = e.key;
+  const kind = pageEdit(e);
+  // Typed keys are never dropped: each waits for the one before it.
+  live.keys = live.keys.then(() => (kind ? typeOnPage(kind, key) : typeHere(key)));
+}
+
+/** What a typing key does on the pages: 'text', 'back' or 'delete', or
+ * null when it hands over to the classic editor. */
+function pageEdit(e) {
+  if (e.isComposing || e.key === 'Process') return null;
+  if (e.key === 'Backspace') return 'back';
+  if (e.key === 'Delete') return 'delete';
+  if (e.key === 'Enter') return null;
+  return 'text';
 }
 
 /** Runs a key's work after the keys before it. A key held down repeats
@@ -435,9 +466,15 @@ async function onKeyDown(e) {
 function queueKey(work) {
   if (live.pendingKeys >= 3) return;
   live.pendingKeys += 1;
-  live.keys = live.keys.then(work).finally(() => {
-    live.pendingKeys -= 1;
-  });
+  live.keys = live.keys
+    .then(async () => {
+      await caughtUp();
+      live.follow = false;
+      return work();
+    })
+    .finally(() => {
+      live.pendingKeys -= 1;
+    });
 }
 
 /** Moves the caret one `step`; with `extend`, the selection grows or
@@ -512,10 +549,79 @@ function revealCaret() {
   editor.scrollTop += scrollToShow(caret, editor.getBoundingClientRect());
 }
 
+// ---------------------------------------------------------------- typing
+
+/** Types `key` (`kind` 'text') or removes ('back', 'delete') at the caret
+ * on the pages. The edit goes into the classic editor's document at once;
+ * the pages follow when laid out (a layout under way takes every key typed
+ * meanwhile with it). Where the pages can't edit, hands over. */
+async function typeOnPage(kind, key) {
+  if (live.mode !== 'pages') return undefined;
+  if (!live.focus || documentIsBlank()) return typeHere(key);
+  if (!live.follow && !(await editorTakesCaret())) return typeHere(key);
+  if (kind === 'text') pageText.insert(key);
+  else if (!pageText.remove(kind === 'back')) return typeHere(key);
+  live.follow = true;
+  live.goal = null;
+  drawShade([]);
+  relayout();
+  return undefined;
+}
+
+/** Selects in the classic editor what is selected on the pages. False
+ * when either end is not in a paragraph's or heading's text. */
+async function editorTakesCaret() {
+  const place = async (c) => {
+    const r = await call('live_edit_place', { block: c.block, slot: c.slot, inlines: c.inlines, offset: c.offset });
+    return r.kind === 'live_edit_place' && r.offset !== null && r.offset !== undefined ? { block: r.block, offset: r.offset } : null;
+  };
+  const { anchor, focus } = live;
+  if (!focus) return false;
+  const head = await place(focus);
+  const tail = anchor && anchor !== focus ? await place(anchor) : head;
+  // A click since then moved the caret: this key goes with the new place.
+  if (live.focus !== focus) return editorTakesCaret();
+  if (!head || !tail || !pageText.select(tail, head)) return false;
+  live.follow = true;
+  return true;
+}
+
+/** Puts the caret (and the selection's start) where the classic editor's
+ * selection is, on the pages as now laid out. When that text is not on
+ * the pages (a line left empty), the caret stays where it was drawn. */
+async function followEditor() {
+  const sel = pageText.selection();
+  if (!sel) return;
+  const token = ++live.placeToken;
+  live.placing = true;
+  const same = sel.anchor.block === sel.head.block && sel.anchor.offset === sel.head.offset;
+  const [h, a] = await Promise.all([call('live_place', sel.head), same ? null : call('live_place', sel.anchor)]);
+  if (token === live.placeToken) live.placing = false;
+  if (token !== live.placeToken || !live.follow) return;
+  const head = h.kind === 'live_caret' ? h.caret : null;
+  if (!head) return;
+  live.focus = head;
+  live.anchor = same ? head : (a && a.kind === 'live_caret' && a.caret) || head;
+  drawCaret(head.at);
+  revealCaret();
+  if (live.anchor !== head) await select();
+  else drawShade([]);
+}
+
+/** Waits until the pages show every key typed so far and the caret is on
+ * them, so a key that moves the caret starts from the right place. */
+async function caughtUp() {
+  for (let i = 0; i < 500 && live.follow && (live.busy || live.again || live.placing); i += 1) {
+    await new Promise((done) => window.setTimeout(done, 10));
+  }
+}
+
 /** Hands over to the classic editor at the caret and types `key` there
  * when it is a letter (Enter, Backspace and the like only hand over). */
 async function typeHere(key) {
-  const at = live.focus;
+  // After typing on the pages, the classic editor's cursor is already at
+  // the caret.
+  const at = live.follow ? null : live.focus;
   setEditorMode('classic');
   if (at) {
     const r = await call('live_edit_place', { block: at.block, slot: at.slot, inlines: at.inlines, offset: at.offset });
@@ -523,7 +629,7 @@ async function typeHere(key) {
   }
   const view = editorView();
   if (view && [...key].length === 1) view.dispatch(view.state.tr.insertText(key).scrollIntoView());
-  toast('Typing on the pages comes in a later update, so this is the classic editor at the same place. View › Pages brings the pages back.');
+  toast('This key or this part of the report can’t be edited on the pages yet, so this is the classic editor at the same place. View › Pages brings the pages back.');
 }
 
 // ---------------------------------------------------------------- start

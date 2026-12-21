@@ -1,8 +1,8 @@
 // Phase 7 part 3: the page editor. The window opens on the real pages; a
 // click puts a blinking caret on them, a selection is shaded across pages,
-// a key carries the caret over to the classic editor, and View switches
-// between the two. Part 4: the keyboard moves the caret, Shift selects and
-// Ctrl+C copies.
+// and View switches between the page editor and the classic one. Part 4:
+// the keyboard moves the caret, Shift selects and Ctrl+C copies. Phase 9
+// part 1: typing and deleting on the pages.
 import { test, expect, coreDocument, blockTexts } from './fixtures.mjs';
 
 test.use({ startEditor: 'pages' });
@@ -79,22 +79,41 @@ test('a click puts a blinking caret on the page and a selection runs across page
   await expect(page.locator(`${page1} .live-shade-box`).first()).toBeVisible();
 });
 
-test('a key carries the caret over to the classic editor and types there', async ({ page, app }) => {
+test('typing on the pages changes the report there (Phase 9 part 1)', async ({ page, app }) => {
   await twoPageReport(page);
   const box2 = await onScreen(page, page2);
   await page.mouse.click(box2.x + box2.width / 2, box2.y + 110);
   await expect(page.locator(`${page2} .live-caret`)).toBeVisible();
-  await page.keyboard.press('X');
-  await expect(page.locator('#classic-editor')).toBeVisible();
-  await expect(page.locator('.toast').last()).toContainText('classic editor at the same place');
-  await page.keyboard.type('Y');
-  await expect.poll(async () => blockTexts(await coreDocument(app)).join('|')).toContain('Y');
-  // Both keys went into the second page's paragraph, where the caret was.
+  const last = async () => blockTexts(await coreDocument(app)).at(-1);
+
+  // Letters go into the second page's paragraph, where the caret was, and
+  // the pages stay on show with the caret on them.
+  await page.keyboard.type('XY');
+  await expect.poll(last).toContain('XY');
+  await expect(page.locator('#page-editor')).toBeVisible();
+  await expect(page.locator('#classic-editor')).toBeHidden();
   const texts = blockTexts(await coreDocument(app));
   expect(texts[0]).toBe('Funding stayed stable through the year.');
   const second = texts[texts.length - 1];
-  expect(second).toContain('XY');
   expect(second.replace('XY', '')).toBe('Second page text');
+  await expect(page.locator(`${page2} .live-caret`)).toBeVisible();
+
+  // Backspace takes the letter before the caret.
+  await page.keyboard.press('Backspace');
+  await expect.poll(last).toBe(second.replace('XY', 'X'));
+
+  // Typing over a selection replaces it.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.type('Q');
+  await expect.poll(last).toBe('Q');
+  await expect(page.locator('#classic-editor')).toBeHidden();
+
+  // Enter is not typed on the pages yet: it carries the caret over to the
+  // classic editor at the same place.
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#classic-editor')).toBeVisible();
+  await expect(page.locator('.toast').last()).toContainText('classic editor at the same place');
 });
 
 test('the keyboard moves the caret, Shift selects and Ctrl+C copies', async ({ page, app }) => {

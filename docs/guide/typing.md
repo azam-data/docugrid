@@ -17,7 +17,9 @@ The keyboard works on the pages too:
 - Hold `Shift` with any of these keys to select as you move. `Ctrl+A` selects the whole report.
 - `Ctrl+C` copies the selected text, one line for each paragraph, ready to paste into an email or another program.
 
-Typing straight onto the pages comes in a later update. For now, when you start typing, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click **View** › **Pages**. To work in the classic editor from the start, click **View** › **Classic editor**.
+You can type straight onto the pages in ordinary paragraphs and headings: letters appear where the cursor is, `Backspace` and `Delete` remove them, and typing over a selection replaces it.
+
+Some things can't be done on the pages yet: pressing `Enter`, typing with a Bangla or Arabic keyboard (an input method), and typing in lists, tables and captions. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click **View** › **Pages**. To work in the classic editor from the start, click **View** › **Classic editor**.
 
 ## Pick a style for the paragraph
 

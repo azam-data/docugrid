@@ -143,6 +143,11 @@ pub enum Request {
         inlines: Vec<usize>,
         offset: usize,
     },
+    /// The page editor (Phase 9 part 1): where `offset` in a paragraph's
+    /// or heading's text, counted as the old editor counts it (UTF-16
+    /// units, each non-text inline 1), is on the pages. Answers like
+    /// `live_caret`, with no caret when that text is not laid out.
+    LivePlace { block: String, offset: usize },
     /// The page editor was closed: give back its layout.
     LiveEnd,
     /// Export to PDF (asks where).

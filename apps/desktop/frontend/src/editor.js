@@ -651,6 +651,83 @@ export const editorCommands = {
   currentBlockId: () => blockIdAt(view.state),
 };
 
+// ---------------------------------------------------------------- typing on the pages
+
+/** A paragraph's or heading's text place, `{ block, offset }`, for a
+ * resolved position in the editor (offset as the editor counts it), or
+ * null outside one. */
+function textPlace($pos) {
+  const node = $pos.parent;
+  if ($pos.depth !== 2 || (node.type !== schema.nodes.paragraph && node.type !== schema.nodes.heading)) return null;
+  return { block: node.attrs.id, offset: $pos.parentOffset };
+}
+
+function textPos(place) {
+  const at = blockPosById(place.block);
+  const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+  if (!node || (node.type !== schema.nodes.paragraph && node.type !== schema.nodes.heading)) return null;
+  if (place.offset === null || place.offset === undefined || place.offset > node.content.size) return null;
+  return at + 1 + place.offset;
+}
+
+/** Phase 9 part 1: the page editor types into this editor's document (it
+ * stays hidden), so every change takes the road the classic editor's do:
+ * to the app core, into undo, onto the pages. Only a paragraph's or a
+ * heading's text so far. */
+export const pageText = {
+  /** Selects from `anchor` to `head` (`{ block, offset }`), without
+   * focus or scrolling; false when either is not in such text. */
+  select(anchor, head) {
+    const a = textPos(anchor);
+    const b = textPos(head);
+    if (a === null || b === null) return false;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, a, b)));
+    return true;
+  },
+  /** The selection's two ends as text places, or null. */
+  selection() {
+    const sel = view.state.selection;
+    if (!(sel instanceof TextSelection)) return null;
+    const anchor = textPlace(sel.$anchor);
+    const head = textPlace(sel.$head);
+    return anchor && head ? { anchor, head } : null;
+  },
+  /** Types `text` over the selection. */
+  insert(text) {
+    view.dispatch(view.state.tr.insertText(text));
+  },
+  /** Backspace (`back`) or Delete, as in the classic editor: a letter, the
+   * selection, or joining with the block next to it. False, with nothing
+   * done, when that would leave the caret outside a paragraph's or
+   * heading's text (next to a table, say). */
+  remove(back) {
+    // One letter inside the text: ProseMirror leaves that to the browser
+    // (its commands only join blocks and delete selections), so do it
+    // here. A letter written with two UTF-16 units goes whole.
+    const sel = view.state.selection;
+    if (sel instanceof TextSelection && sel.empty) {
+      const $c = sel.$head;
+      const inside = back ? $c.parentOffset > 0 : $c.parentOffset < $c.parent.content.size;
+      if (inside) {
+        const near = back
+          ? view.state.doc.textBetween(Math.max($c.start(), $c.pos - 2), $c.pos, null, '\ufffc')
+          : view.state.doc.textBetween($c.pos, Math.min($c.end(), $c.pos + 2), null, '\ufffc');
+        const pair = near.length === 2 && (back ? /^[\ud800-\udbff][\udc00-\udfff]$/.test(near) : /^[\ud800-\udbff][\udc00-\udfff]/.test(near));
+        const size = pair ? 2 : 1;
+        view.dispatch(back ? view.state.tr.delete($c.pos - size, $c.pos) : view.state.tr.delete($c.pos, $c.pos + size));
+        return true;
+      }
+    }
+    let tr = null;
+    const command = baseKeymap[back ? 'Backspace' : 'Delete'];
+    if (!command(view.state, (t) => (tr = t)) || !tr) return true;
+    const after = tr.selection;
+    if (!(after instanceof TextSelection) || !after.empty || !textPlace(after.$head)) return false;
+    view.dispatch(tr);
+    return true;
+  },
+};
+
 function rectOf(c) {
   return { left: c.left, right: c.right, top: c.top, bottom: c.bottom };
 }

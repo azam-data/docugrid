@@ -2,12 +2,14 @@
 //! (in the render worker, like every layout), a caret where a click lands
 //! and the shading of a selection, which may run over many pages. Part 4:
 //! the caret moved by the keyboard, and a selection's text to copy.
+//! Phase 9 part 1: typing on the pages goes through the old editor's
+//! document; `live_place` finds its caret on the pages again.
 
 use std::sync::{Arc, PoisonError};
 
 use docugrid_ast::{BlockContent, BlockId, Inline};
 use docugrid_typeset::{
-    ExportPreset, LiveCall, LiveReply, Slot, TextPos, TypesetError, prepare_live,
+    Caret, ExportPreset, LiveCall, LiveReply, Slot, TextPlace, TextPos, TypesetError, prepare_live,
 };
 
 use super::{Result, Session, Step, typeset_message};
@@ -125,6 +127,88 @@ impl<H: Host> Session<H> {
     }
 }
 
+impl<H: Host> Session<H> {
+    /// Where `offset` (as the old editor counts it) in a paragraph's or
+    /// heading's text is on the pages.
+    pub(super) fn live_place(&self, block: &str, offset: usize) -> Result<Step> {
+        let id = BlockId::new(block).map_err(|e| e.to_string())?;
+        let found = self
+            .doc
+            .document()
+            .block(&id)
+            .ok_or("That block is no longer in the document.")?;
+        let place = match &found.content {
+            BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
+                inline_place(inlines, offset)
+            }
+            _ => None,
+        };
+        let Some((index, byte)) = place else {
+            return Ok(Step::Reply(Response::LiveCaret { caret: None }));
+        };
+        self.live_ask(LiveCall::Place {
+            caret: Caret {
+                place: TextPlace {
+                    block: id,
+                    slot: Slot::Body,
+                    inlines: vec![index],
+                },
+                offset: byte,
+            },
+        })
+    }
+}
+
+/// The text inline and byte offset in it for `offset` in `inlines` as the
+/// old editor counts it (the reverse of [`edit_offset`]). Next to a
+/// non-text inline the caret goes to the end of the text before it, else
+/// the start of the text after it. `None` when the inlines hold no text or
+/// the offset falls inside a letter.
+pub(super) fn inline_place(inlines: &[Inline], offset: usize) -> Option<(usize, usize)> {
+    let mut left = offset;
+    let mut last = None;
+    let mut next_start = false;
+    for (index, inline) in inlines.iter().enumerate() {
+        match inline {
+            Inline::Text { text, .. } => {
+                if next_start {
+                    return Some((index, 0));
+                }
+                let units = text.encode_utf16().count();
+                if left <= units {
+                    return Some((index, byte_at(text, left)?));
+                }
+                left -= units;
+                last = Some((index, text.len()));
+            }
+            _ if left == 0 => {
+                if last.is_some() {
+                    return last;
+                }
+                next_start = true;
+            }
+            _ => left -= 1,
+        }
+    }
+    last
+}
+
+/// The byte offset of UTF-16 unit `units` in `text`; `None` inside a
+/// letter written with two units.
+fn byte_at(text: &str, units: usize) -> Option<usize> {
+    let mut count = 0;
+    for (byte, c) in text.char_indices() {
+        if count == units {
+            return Some(byte);
+        }
+        count += c.len_utf16();
+        if count > units {
+            return None;
+        }
+    }
+    (count == units).then_some(text.len())
+}
+
 /// A position from the UI as a place in the layout.
 pub(super) fn text_pos(p: LivePos) -> TextPos {
     TextPos {
@@ -176,5 +260,44 @@ mod tests {
         assert_eq!(edit_offset(&inlines, 1, 0), None, "not text");
         assert_eq!(edit_offset(&inlines, 2, 1), None, "inside a letter");
         assert_eq!(edit_offset(&inlines, 5, 0), None);
+    }
+
+    #[test]
+    fn editor_offsets_find_their_text() {
+        let inlines = vec![
+            Inline::text("Hi "),
+            Inline::DataPill {
+                reference: "T!A1".into(),
+            },
+            Inline::text("আমি x"),
+        ];
+        assert_eq!(inline_place(&inlines, 0), Some((0, 0)));
+        assert_eq!(inline_place(&inlines, 3), Some((0, 3)), "before the pill");
+        assert_eq!(inline_place(&inlines, 4), Some((2, 0)), "after the pill");
+        assert_eq!(inline_place(&inlines, 8), Some((2, "আমি ".len())));
+        assert_eq!(inline_place(&inlines, 9), Some((2, "আমি x".len())));
+        assert_eq!(
+            inline_place(&inlines, 20),
+            Some((2, "আমি x".len())),
+            "past the end"
+        );
+        // Each offset found maps back to itself.
+        for n in 0..=9 {
+            let back = inline_place(&inlines, n).and_then(|(i, b)| edit_offset(&inlines, i, b));
+            assert_eq!(back, Some(n));
+        }
+        let pill_first = vec![
+            Inline::DataPill {
+                reference: "T!A1".into(),
+            },
+            Inline::text("x"),
+        ];
+        assert_eq!(inline_place(&pill_first, 0), Some((1, 0)));
+        assert_eq!(inline_place(&[], 0), None, "no text");
+        assert_eq!(
+            inline_place(&[Inline::text("😀")], 1),
+            None,
+            "inside a letter"
+        );
     }
 }
