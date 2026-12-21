@@ -49,8 +49,8 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use docugrid_ast::{BlockContent, Document, Inline};
-use docugrid_typeset::job::STACK_SIZE;
 use docugrid_renderworker::client::{PoolOptions, RenderPool, WORKER_FILE_NAME};
+use docugrid_typeset::job::STACK_SIZE;
 use docugrid_typeset::{
     ExportPreset, FigureCache, Input, LiveCall, LiveLayout, LivePrepared, LiveReply, LiveRunner,
     TextPos,
