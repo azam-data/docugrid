@@ -4,7 +4,8 @@ This file is the agreed plan for the work after v1.0. The v1 plan and its
 history stay in [roadmap.md](roadmap.md). As in v1, each part is one pull
 request, and each part starts only on the owner's go.
 
-Last updated: 2026-12-19 (build order changed on the owner's review).
+Last updated: 2026-12-21 (Phase MD, several documents in one file, added
+on the owner's request).
 
 ## How the sizes are counted
 
@@ -17,7 +18,7 @@ bigger is split, as in v1.
 
 | | Phases | Sessions |
 |---|---|---|
-| **v2** | 20 (Phases 7 to 26) | about 107 |
+| **v2** | 21 (Phases 7 to 26, and MD) | about 113 |
 | **v3** (planned, not scheduled) | 2 | about 15 |
 
 | Group, in build order | Phases | Sessions |
@@ -25,6 +26,7 @@ bigger is split, as in v1.
 | Typing straight onto pages (WYSIWYG) | 4 (7 to 10) | 20 |
 | Blueprint v1 items not yet built | 1 (11) | 8 |
 | Templates, second version | 1 (12) | 4 |
+| Several documents in one file | 1 (MD) | 6 |
 | Known limits from v1 | 1 (13) | 5 |
 | Free-layout pages (brochures and covers) | 2 (14, 15) | 10 |
 | Sign-back on any PDF | 1 (16) | 4 |
@@ -36,14 +38,18 @@ bigger is split, as in v1.
 | Encrypted sharing with other people | 1 (24) | 8 |
 | Editable charts in Word, PDF layers from Typst | 1 (25) | 5 |
 | Security, installer, code signing and guide | 1 (26) | 6 |
-| **v2 in all** | **20** | **107** |
+| **v2 in all** | **21** | **113** |
 
 ## Order
 
 The phases are numbered in the order they are built (the owner's order,
 2026-12-19). Typing straight onto pages comes first, so every later feature
 is built for the page editor from the start rather than added to it
-afterwards. The free-layout pages build on that work. Pivots come before
+afterwards. Phase MD (several documents in one file) comes right after
+the templates, so a new document can start from a template, and before the
+free-layout pages and sign-back, so both are built knowing which document
+is open. It has a letter instead of a number so the phases after it keep
+their numbers. The free-layout pages build on that work. Pivots come before
 charts, because many charts read a pivot, and the Word charts come after
 both. Security, the installer and code signing come last, just before the
 v2 release, with the translated guide.
@@ -123,6 +129,69 @@ right-to-left columns (v1 known limits) close in these phases.
   header), and pictures placed left, centre or right.
 - **12c (1):** a list of templates to pick from in **From template**, with
   a small preview; fields that take more than one line.
+
+### Phase MD: Several documents in one file (6 sessions)
+
+The owner's idea (2026-12-21). Like sheets in Calc, a `.dgd` holds several
+documents under the Documents panel. They share the file's data (tables,
+views, pivots, Calc), but each keeps its own text and formatting. Documents
+sit in named groups, such as Quarterly report, Monthly report, Daily report
+or Board memo, and a group can be exported or printed as one.
+
+Decisions (owner, 2026-12-21):
+
+1. Each document has its own settings, such as the period ("Q4 2026"), so a
+   monthly and a quarterly report made from the same data show different
+   numbers.
+2. A group's combined export offers both: page numbers and contents that
+   restart in each document (the default), or that run on through the
+   whole group. An optional cover and contents for the group.
+3. A combined export gets one sign-back mark and one hash for the whole
+   bundle.
+4. One shared house style for the file, with changes per document on top.
+5. A document sits in one group, like a file in a folder. To have it in
+   two groups, the user duplicates it.
+6. A file saved before this phase opens as one document in a default
+   group, so nothing breaks.
+7. Only the open document is laid out; the others wait until export, so
+   Phase 8's typing speed holds.
+
+The plan:
+
+- **MD-1 (1):** the file format: a list of documents and groups in the
+  package, each document's text in a part of its own, and old files opened
+  as one document in the default group. The package checks and the
+  red-team tests learn the new parts.
+- **MD-2 (1):** document settings that live values, tables, charts and
+  pivots read (for example a period that a view filters on), so the same
+  view gives each document its own numbers.
+- **MD-3 (1):** the Documents panel: groups, add, rename, duplicate,
+  delete, move between groups, and a new document from a template;
+  opening a document lays out only that one, and the kept layout of
+  Phase 8 is held per document.
+- **MD-4 (1):** per-document style changes on top of the house style, in
+  the style dialog and the Word copy.
+- **MD-5 (1):** export and print a group as one PDF (and Word), with page
+  numbers and contents that restart (default) or run on, an optional
+  group cover and contents, and one sign-back mark for the bundle.
+- **MD-6 (1):** agent commands and MCP tools for documents and groups,
+  Help pages, the guide, and the phase's full check.
+
+Risks found in the code (2026-12-21), which put the estimate at 6 rather
+than 4:
+
+- The package today holds exactly one `document.json`, and the red-team
+  tests treat a second document part as an attack. MD-1 changes the
+  package layout, so it raises the package format version; builds from
+  before this phase will refuse the new files with a clear message rather
+  than open them wrongly.
+- The document has no settings of its own today: a live value reads a
+  table straight (`Capital[TierTotal]`), and each view is worked out once
+  for the whole file. Per-document settings mean a view that reads a
+  setting is worked out once per document, which is why MD-2 is a session
+  of its own.
+- Comments are kept on the whole document today; they move with each
+  document in MD-1.
 
 ### Phase 13: Known limits from v1 (5 sessions)
 
