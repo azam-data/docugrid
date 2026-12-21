@@ -8,7 +8,7 @@
 // Typing on the pages comes in Phase 9. Until then a key that would type
 // carries the caret over to the classic editor at the same place and types
 // there, so no work waits on it.
-import { call } from './ipc.js';
+import { call, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast } from './dom.js';
 import { on } from './store.js';
 import { editorCommands, editorView, focusEditor, documentIsBlank } from './editor.js';
@@ -114,6 +114,10 @@ async function relayout() {
     return;
   }
   live.busy = true;
+  // Edits from the classic editor go to the app core in order; lay out
+  // only once the last of them is in, or the pages miss what was typed
+  // just before switching to them.
+  await settled();
   const r = await call('live_layout');
   live.busy = false;
   if (live.mode === 'pages') {

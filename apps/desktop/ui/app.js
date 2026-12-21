@@ -31204,6 +31204,7 @@
       return;
     }
     live.busy = true;
+    await settled();
     const r = await call("live_layout");
     live.busy = false;
     if (live.mode === "pages") {

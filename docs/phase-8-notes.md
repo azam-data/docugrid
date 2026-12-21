@@ -75,11 +75,15 @@ Speed test only when typing speed changes, and in 8-5.
 
 ## Caret after a layout (fix after 8-5)
 
-The page-editor click UI tests failed on and off since 8-3: a layout (or
-the pause check) that changed pages landed just after a click and
-`setPages` dropped the caret. Now `placeAgain()` in `pageedit.js` looks
-the caret (and the selection's start) up again at the spot where it was
-drawn, and redraws the selection.
+The page-editor click UI tests failed on and off since 7-4. Cause:
+`relayout()` called `live_layout` without waiting for the classic
+editor's edits, which go through `callInOrder`; switching to the pages
+right after typing laid out the document without its last edits (page 2
+still empty), so a click there found no text. Now `relayout()` awaits
+`settled()` first. Also, a layout that changes pages just after a click
+no longer drops the caret: `placeAgain()` looks it (and the selection's
+start) up again where it was drawn. Checked with a probe in typeset:
+caret lookup is right after cold, warm, recheck and fresh layouts.
 
 ## Phase 8 done (8-5)
 
