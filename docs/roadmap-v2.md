@@ -83,10 +83,10 @@ document as today.
     so a key takes one pass instead of three ([phase-8-1.md](phase-8-1.md)).
   - 8-2 (done): only the changed section's markup is read again (each
     section in a file of its own) ([phase-8-2.md](phase-8-2.md)).
-  - 8-3: only the stretch of pages around the key is laid out again
-    (pieces cut where a page starts anyway, as the long-report export
-    does); later pages are kept while their page numbers and counters
-    hold.
+  - 8-3 (done): only the key's section is laid out again (each section a
+    piece of its own, cut where a page starts anyway); the other sections'
+    pages are kept while their page numbers and counters hold
+    ([phase-8-3.md](phase-8-3.md)).
   - 8-4: when typing pauses, the report is laid out from nothing in the
     background and swapped in if anything differs; a memory limit for the
     kept layout.

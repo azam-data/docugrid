@@ -174,15 +174,20 @@ fn keys_in_the_sample_report_match_a_fresh_layout() {
             let next = prepare(&document);
             let key = layout.update(&next.prepared.markup, next.text).unwrap();
             assert_eq!(key.passes, 1, "a key moves no page number here");
+            // Each section is a piece of its own (part 8-3): only the
+            // typed-in section is laid out again.
+            assert_eq!(key.pieces_laid_out, 1, "only the typed-in section");
         }
         let last = prepare(&document);
         let mut fresh = LiveLayout::new(last.prepared.clone());
         let made = fresh
             .update(&last.prepared.markup, last.text.clone())
             .unwrap();
+        assert_eq!(made.pieces_laid_out, last.text.section_starts().len());
         // The live layout keeps each section in a file of its own (part
-        // 8-2); the export lays the same markup out as one file. A map
-        // with no sections keeps the markup one file.
+        // 8-2) and lays each one out as a piece of its own (part 8-3); the
+        // export lays the same markup out as one file. A map with no
+        // sections keeps the markup one file.
         assert!(last.text.section_starts().len() > 2);
         let mut one_file = LiveLayout::new(last.prepared.clone());
         one_file

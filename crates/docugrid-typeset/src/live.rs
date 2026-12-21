@@ -12,7 +12,9 @@
 //!   Each layout starts from what the one before found, so a key that moves
 //!   no page number or heading is laid out in one pass (Phase 8 part 1).
 //!   Each section's markup is a file of its own, so a key reads only its
-//!   own section's markup again (Phase 8 part 2, `split.rs`).
+//!   own section's markup again (Phase 8 part 2, `split.rs`), and each
+//!   section is laid out as a piece of its own, so a key lays out again
+//!   only its section's pages (part 3, `warm.rs`).
 //! * [`LiveLayout::hit`] turns a click on a page into the text under it:
 //!   the piece of markup the glyph came from and the place in its text
 //!   where the caret goes.
@@ -61,6 +63,9 @@ pub struct LiveLayout {
     /// How the markup is split into files (one per section).
     parts: split::Parts,
     document: Option<PagedDocument>,
+    /// Each piece (section) of the document as laid out, to tell which
+    /// pieces a key laid out again.
+    pieces: Vec<PagedDocument>,
     /// A hash of each page's content, to tell which pages an edit changed.
     page_hashes: Vec<u128>,
     /// Where the document's text lies in the markup laid out.
@@ -119,6 +124,9 @@ pub struct Update {
     /// Layout passes started from the layout before (usually 1 for a key);
     /// 0 when the document was laid out from nothing, as at first.
     pub passes: usize,
+    /// Pieces (sections) laid out again; the others were taken as they
+    /// were (Phase 8 part 3). A key usually lays out only its own section.
+    pub pieces_laid_out: usize,
 }
 
 /// The text under a point on a page.
@@ -188,6 +196,7 @@ impl LiveLayout {
             world: SandboxWorld::for_document(markup, files, fonts, Cancel::default()),
             parts: split::Parts::default(),
             document: None,
+            pieces: Vec::new(),
             page_hashes: Vec::new(),
             text: TextMap::default(),
             runs: OnceCell::new(),
@@ -213,11 +222,17 @@ impl LiveLayout {
             files.parts.iter().map(|(p, m)| (p.as_str(), m.as_str())),
         );
         self.parts = files.map;
-        let result = warm::compile(&self.world, self.document.as_ref());
+        let result = warm::compile(&self.world, self.parts.roots(), self.document.as_ref());
         typst::comemo::evict(CACHE_AGE);
-        let warm::Warm { document, passes } = result.map_err(|errs| {
+        let warm = result.map_err(|errs| {
             TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
         })?;
+        let pieces_laid_out = warm.new_pieces(&self.pieces);
+        let warm::Warm {
+            document,
+            passes,
+            pieces,
+        } = warm;
         let hashes: Vec<u128> = document.pages().iter().map(|p| hash128(&p.frame)).collect();
         let changed = hashes
             .iter()
@@ -227,12 +242,14 @@ impl LiveLayout {
             .collect();
         self.page_hashes = hashes;
         self.document = Some(document);
+        self.pieces = pieces;
         self.text = text;
         self.runs = OnceCell::new();
         Ok(Update {
             pages: self.page_hashes.len(),
             changed,
             passes,
+            pieces_laid_out,
         })
     }
 
