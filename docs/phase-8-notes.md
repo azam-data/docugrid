@@ -73,6 +73,14 @@ clippy on changed crates), turn on auto-merge (squash) and end the turn.
 Manual items: `docs/phase-8-manual-checks.md`, final list of 5 (8-5).
 Speed test only when typing speed changes, and in 8-5.
 
+## Caret after a layout (fix after 8-5)
+
+The page-editor click UI tests failed on and off since 8-3: a layout (or
+the pause check) that changed pages landed just after a click and
+`setPages` dropped the caret. Now `placeAgain()` in `pageedit.js` looks
+the caret (and the selection's start) up again at the spot where it was
+drawn, and redraws the selection.
+
 ## Phase 8 done (8-5)
 
 Left for later: on ~300 pages a key is ~110 ms (p95); per-key cost left is

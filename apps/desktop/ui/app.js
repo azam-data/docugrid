@@ -31242,7 +31242,7 @@
     fill($("live-pages"), sheet);
   }
   function setPages(sizes, changed) {
-    if (changed.length || sizes.length !== live.pages.length) clearCaret();
+    if (changed.length || sizes.length !== live.pages.length) placeAgain();
     const host = $("live-pages");
     if (host.querySelector(".live-blank")) fill(host);
     while (live.pages.length > sizes.length) {
@@ -31316,6 +31316,27 @@
     live.dragging = false;
     drawShade([]);
     for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
+  }
+  async function placeAgain() {
+    const { anchor, focus } = live;
+    const same = anchor === focus;
+    clearCaret();
+    if (!focus || !focus.at) return;
+    live.focus = focus;
+    const spot = (at) => at && { page: at.page, x: at.x, y: (at.top + at.bottom) / 2 };
+    const [newFocus, newAnchor] = await Promise.all([
+      caretAt(spot(focus.at)),
+      same || !anchor || !anchor.at ? null : caretAt(spot(anchor.at))
+    ]);
+    if (live.focus !== focus) return;
+    live.focus = newFocus;
+    live.anchor = same ? newFocus : newAnchor || newFocus;
+    if (!newFocus) {
+      live.anchor = null;
+      return;
+    }
+    drawCaret(newFocus.at);
+    if (live.anchor !== live.focus) await select2();
   }
   function drawCaret(at) {
     for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
