@@ -83,10 +83,12 @@ impl Worker {
                     None
                 };
                 let out = self.live.handle(document, call);
-                // Keep what the last few layouts used, as for previews,
-                // and drop the whole cache when the worker nears its
-                // memory cap (Phase 8 part 4).
-                typst::comemo::evict(10);
+                // The live layout keeps what its last few layouts used
+                // (it ages Typst's cache after each layout, not here: a
+                // click or a page drawn must not age it, and going over
+                // the whole cache took milliseconds a call on long
+                // reports, Phase 8 part 5). Drop the whole cache when the
+                // worker nears its memory cap (part 4).
                 docugrid_typeset::trim_cache(
                     dgd_sandbox::own_memory_bytes(),
                     crate::client::LIVE_MEMORY_BYTES,
