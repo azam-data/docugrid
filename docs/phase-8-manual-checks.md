@@ -26,3 +26,12 @@ Open a Command Prompt in the unzipped folder.
    be lower than in item 1 (about half on the build machine), and the
    "clicks that placed the caret" counts should be the same as in item 1.
    Send all the lines it printed.
+
+## Session 8-3: each section laid out as a piece of its own
+
+4. **Typing speed again:** run `target\release\examples\typingcheck.exe`
+   once more. The new line "sections laid out again a key" should say
+   `1.0 on average` in both blocks. The `layout` line's "middle" on the
+   108-page block should be lower than in item 3 (about half on the build
+   machine), and the "clicks that placed the caret" counts should be the
+   same as in item 3. Send all the lines it printed.

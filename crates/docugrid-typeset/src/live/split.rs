@@ -19,12 +19,17 @@
 //! what it read from them. The files sit next to `main.typ`, so paths in a
 //! section (`assets/…`, `charts/…`) mean what they meant in the one file.
 //!
+//! Since Phase 8 part 3 each section is also laid out as a piece of its own
+//! (see `warm.rs`), so it has a root file too:
+//!
+//! * `dg-live-root-N.typ`: the prologue, then the one `#include` line of
+//!   section N, so the settings apply to it as they do in `main.typ`.
+//!
 //! Places in the markup ([`crate::textmap::TextMap`] offsets and a
 //! [`super::Hit`]'s range) stay offsets in the one markup string the
 //! compile made; [`Parts::markup_range`] turns a range in a part back into
 //! one.
 
-use std::fmt::Write as _;
 use std::ops::Range;
 
 use typst::syntax::FileId;
@@ -47,6 +52,10 @@ struct Part {
     end: usize,
     /// Bytes before the file's own markup (the import line).
     header: usize,
+    /// Whether the file holds only a copy of the prologue's text (the
+    /// imported prologue, a section's root file): no run of the document
+    /// starts there.
+    copy: bool,
 }
 
 /// How the live markup is split into files, for mapping places back.
@@ -55,6 +64,9 @@ pub(super) struct Parts {
     /// The files holding the markup's text, in markup order. One part (the
     /// main file, all of it) when the markup is not split.
     parts: Vec<Part>,
+    /// The files laid out, one per piece, in page order: the main file when
+    /// the markup is not split, else each section's root file.
+    roots: Vec<FileId>,
 }
 
 /// The files to give the world for one update.
@@ -85,31 +97,40 @@ pub(super) fn split(markup: &str, starts: &[usize]) -> Files {
                     base: 0,
                     end: markup.len(),
                     header: 0,
+                    copy: false,
                 }],
+                roots: vec![id(MAIN_FILE)],
             },
         };
     }
     let prologue = &markup[..starts[0]];
     let mut main = String::with_capacity(prologue.len() + 40 * starts.len());
     main.push_str(prologue);
-    let mut parts = Vec::with_capacity(starts.len() + 1);
-    let mut map = Vec::with_capacity(starts.len() + 2);
+    let mut parts = Vec::with_capacity(2 * starts.len() + 1);
+    let mut map = Vec::with_capacity(2 * starts.len() + 2);
+    let mut roots = Vec::with_capacity(starts.len());
     // Text the prologue's own lines lay out (none of the document's runs)
-    // keeps its place: in the main file, or in the imported copy when a
-    // helper made it.
-    for path in [MAIN_FILE, PROLOGUE] {
-        map.push(Part {
-            id: id(path),
-            base: 0,
-            end: prologue.len(),
-            header: 0,
-        });
-    }
+    // keeps its place: in the main file, in a section's root file, or in
+    // the imported copy when a helper made it.
+    let prologue_part = |path: &str, copy: bool| Part {
+        id: id(path),
+        base: 0,
+        end: prologue.len(),
+        header: 0,
+        copy,
+    };
+    map.push(prologue_part(MAIN_FILE, false));
+    map.push(prologue_part(PROLOGUE, true));
     parts.push((PROLOGUE.to_owned(), prologue.to_owned()));
     for (n, &start) in starts.iter().enumerate() {
         let end = starts.get(n + 1).copied().unwrap_or(markup.len());
         let path = format!("dg-live-section-{n}.typ");
-        let _ = writeln!(main, "#include \"{path}\"");
+        let include = format!("#include \"{path}\"\n");
+        main.push_str(&include);
+        let root = format!("dg-live-root-{n}.typ");
+        map.push(prologue_part(&root, true));
+        roots.push(id(&root));
+        parts.push((root, format!("{prologue}{include}")));
         let mut text = String::with_capacity(IMPORT.len() + end - start);
         text.push_str(IMPORT);
         text.push_str(&markup[start..end]);
@@ -118,13 +139,14 @@ pub(super) fn split(markup: &str, starts: &[usize]) -> Files {
             base: start,
             end,
             header: IMPORT.len(),
+            copy: false,
         });
         parts.push((path, text));
     }
     Files {
         main,
         parts,
-        map: Parts { parts: map },
+        map: Parts { parts: map, roots },
     }
 }
 
@@ -143,13 +165,18 @@ impl Parts {
 
     /// Each file holding text of the markup, with the stretch of the one
     /// markup string it holds and how many bytes precede that stretch in
-    /// the file. The prologue's imported copy is left out (it holds the
-    /// same text as the main file's start).
+    /// the file. Copies of the prologue are left out (they hold the same
+    /// text as the main file's start).
     pub(super) fn files(&self) -> impl Iterator<Item = (FileId, Range<usize>, usize)> + '_ {
         self.parts
             .iter()
-            .filter(|p| p.id != id(PROLOGUE))
+            .filter(|p| !p.copy)
             .map(|p| (p.id, p.base..p.end, p.header))
+    }
+
+    /// The files to lay out, one per piece, in page order.
+    pub(super) fn roots(&self) -> &[FileId] {
+        &self.roots
     }
 }
 
@@ -167,17 +194,30 @@ mod tests {
             files.main,
             "#let a = 1\n#include \"dg-live-section-0.typ\"\n#include \"dg-live-section-1.typ\"\n"
         );
-        assert_eq!(files.parts.len(), 3);
+        assert_eq!(files.parts.len(), 5);
         assert_eq!(
             files.parts[0],
             (PROLOGUE.to_owned(), "#let a = 1\n".to_owned())
         );
+        // Each section is laid out from a root file of its own: the
+        // prologue, then its one include line.
         assert_eq!(
-            files.parts[2].1,
+            files.parts[3],
+            (
+                "dg-live-root-1.typ".to_owned(),
+                "#let a = 1\n#include \"dg-live-section-1.typ\"\n".to_owned()
+            )
+        );
+        assert_eq!(
+            files.map.roots(),
+            &[id("dg-live-root-0.typ"), id("dg-live-root-1.typ")]
+        );
+        assert_eq!(
+            files.parts[4].1,
             format!("{IMPORT}#set page(width: 2cm)\nB\n")
         );
         // "B" in section 1's file is "B" in the markup.
-        let b = files.parts[2].1.find('B').expect("in the test markup");
+        let b = files.parts[4].1.find('B').expect("in the test markup");
         let back = files
             .map
             .markup_range(id("dg-live-section-1.typ"), b..b + 1)
@@ -202,6 +242,7 @@ mod tests {
             assert_eq!(files.main, markup);
             assert!(files.parts.is_empty());
             assert_eq!(files.map.markup_range(id(MAIN_FILE), 2..4), Some(2..4));
+            assert_eq!(files.map.roots(), &[id(MAIN_FILE)]);
         }
     }
 }

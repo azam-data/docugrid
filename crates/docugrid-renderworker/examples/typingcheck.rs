@@ -11,9 +11,10 @@
 //! 2. **layout:** the markup is laid out by a live layout that is kept
 //!    between keys, so only what the key changed is laid out again, and
 //!    each layout starts from what the last key's found (Phase 8 part 1),
-//!    so a key usually takes one layout pass, and each section's markup is
-//!    a file of its own, so only the section typed in is read again
-//!    (part 2);
+//!    so a key usually takes one layout pass, each section's markup is a
+//!    file of its own, so only the section typed in is read again (part 2),
+//!    and each section is laid out as a piece of its own, so only the
+//!    section typed in is laid out again (part 3);
 //! 3. **draw:** the pages the key changed are drawn as SVG.
 //!
 //! It also times clicks on the pages (finding the block and letter under
@@ -72,6 +73,8 @@ struct Report {
     pages_drawn: Vec<usize>,
     /// Layout passes for each key (Phase 8 part 1: usually one).
     passes: Vec<usize>,
+    /// Sections laid out again for each key (Phase 8 part 3: usually one).
+    pieces: Vec<usize>,
     clicks: Vec<Duration>,
     clicks_found: usize,
     selects: Vec<Duration>,
@@ -153,6 +156,7 @@ fn measure(chapters: usize, keys: usize) -> Result<Report, String> {
         total: Vec::new(),
         pages_drawn: Vec::new(),
         passes: Vec::new(),
+        pieces: Vec::new(),
         clicks: Vec::new(),
         clicks_found: 0,
         selects: Vec::new(),
@@ -177,6 +181,7 @@ fn measure(chapters: usize, keys: usize) -> Result<Report, String> {
         r.total.push(done - key);
         r.pages_drawn.push(update.changed.len());
         r.passes.push(update.passes);
+        r.pieces.push(update.pieces_laid_out);
         r.pages = update.pages;
     }
 
@@ -305,6 +310,10 @@ fn main() -> ExitCode {
                     "      layout passes a key: {:.1} on average (keys laid out from nothing: {})",
                     passes as f64 / r.passes.len() as f64,
                     r.passes.iter().filter(|&&p| p == 0).count()
+                );
+                println!(
+                    "      sections laid out again a key: {:.1} on average",
+                    r.pieces.iter().sum::<usize>() as f64 / r.pieces.len() as f64
                 );
                 println!(
                     "      pages drawn after a key: {:.1} on average; clicks that placed the caret: {} of {}; boxes in the longest selection: {}; peak memory {} MB",
