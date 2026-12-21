@@ -14668,11 +14668,23 @@
      * done, when that would leave the caret outside a paragraph's or
      * heading's text (next to a table, say). */
     remove(back2) {
+      const sel = view.state.selection;
+      if (sel instanceof TextSelection && sel.empty) {
+        const $c = sel.$head;
+        const inside = back2 ? $c.parentOffset > 0 : $c.parentOffset < $c.parent.content.size;
+        if (inside) {
+          const near = back2 ? view.state.doc.textBetween(Math.max($c.start(), $c.pos - 2), $c.pos, null, "￼") : view.state.doc.textBetween($c.pos, Math.min($c.end(), $c.pos + 2), null, "￼");
+          const pair = near.length === 2 && (back2 ? /^[\ud800-\udbff][\udc00-\udfff]$/.test(near) : /^[\ud800-\udbff][\udc00-\udfff]/.test(near));
+          const size = pair ? 2 : 1;
+          view.dispatch(back2 ? view.state.tr.delete($c.pos - size, $c.pos) : view.state.tr.delete($c.pos, $c.pos + size));
+          return true;
+        }
+      }
       let tr = null;
       const command = baseKeymap[back2 ? "Backspace" : "Delete"];
       if (!command(view.state, (t) => tr = t) || !tr) return true;
-      const sel = tr.selection;
-      if (!(sel instanceof TextSelection) || !sel.empty || !textPlace(sel.$head)) return false;
+      const after = tr.selection;
+      if (!(after instanceof TextSelection) || !after.empty || !textPlace(after.$head)) return false;
       view.dispatch(tr);
       return true;
     }
