@@ -28,11 +28,15 @@
 //! found within 50 ms (smooth while dragging). A 100-page report is
 //! measured too, to show how the time grows with length.
 //!
-//! This runs the layout in this process, not in the sandboxed render
-//! worker; the trip to the worker and back is a small extra cost on top.
+//! By default the layout runs in the sandboxed render worker, as in the
+//! app (Phase 8 part 5), on reports of about 30, 100 and 300 pages, and
+//! after the keys it times the check made when typing pauses (part 4) and
+//! reads the worker's peak memory. `--in-process` lays out in this process
+//! instead, as Phases 7 and 8 measured before, and adds the layout passes
+//! and sections laid out again a key.
 //!
 //! ```text
-//! typingcheck.exe [--chapters N] [--keys N]
+//! typingcheck.exe [--in-process] [--chapters N] [--keys N]
 //! ```
 
 #![allow(clippy::print_stdout, clippy::unwrap_used, clippy::expect_used)]
@@ -40,12 +44,17 @@
 #[path = "../../docugrid-typeset/tests/support/report.rs"]
 mod report;
 
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use docugrid_ast::{BlockContent, Document, Inline};
 use docugrid_typeset::job::STACK_SIZE;
-use docugrid_typeset::{ExportPreset, FigureCache, Input, LiveLayout, LivePrepared, TextPos};
+use docugrid_renderworker::client::{PoolOptions, RenderPool, WORKER_FILE_NAME};
+use docugrid_typeset::{
+    ExportPreset, FigureCache, Input, LiveCall, LiveLayout, LivePrepared, LiveReply, LiveRunner,
+    TextPos,
+};
 
 /// A key shown within this long (95 keys in 100) keeps up with typing.
 const KEY_TARGET: Duration = Duration::from_millis(100);
@@ -58,6 +67,10 @@ const SELECT_TARGET: Duration = Duration::from_millis(50);
 const SELECTIONS: usize = 20;
 /// Chapters for a report of about 30 and about 100 pages.
 const SIZES: [usize; 2] = [8, 28];
+/// Through the render worker, a report of about 300 pages too.
+const WORKER_SIZES: [usize; 3] = [8, 28, 78];
+/// How long one call to the worker may take.
+const CALL_LIMIT: Duration = Duration::from_secs(120);
 /// Typed into an English paragraph, then into a Bangla one.
 const ENGLISH: &str = " Funding stayed stable and well spread across the year.";
 const BANGLA: &str = " তারল্য পরিস্থিতি স্থিতিশীল রয়েছে।";
@@ -80,6 +93,9 @@ struct Report {
     selects: Vec<Duration>,
     select_boxes: usize,
     peak_mb: u64,
+    /// Through the worker: how long the check when typing pauses took,
+    /// and how many pages it changed.
+    check: Option<(Duration, usize)>,
 }
 
 /// Adds `c` to the end of the last run of text in paragraph `block`.
@@ -162,6 +178,7 @@ fn measure(chapters: usize, keys: usize) -> Result<Report, String> {
         selects: Vec::new(),
         select_boxes: 0,
         peak_mb: 0,
+        check: None,
     };
     for (block, c) in keystrokes {
         let key = Instant::now();
@@ -227,6 +244,168 @@ fn measure(chapters: usize, keys: usize) -> Result<Report, String> {
     Ok(r)
 }
 
+/// The render worker: next to this program or one folder up.
+fn worker() -> Option<PathBuf> {
+    let me = std::env::current_exe().ok()?;
+    let here = me.parent()?;
+    [
+        here.join(WORKER_FILE_NAME),
+        here.parent()?.join(WORKER_FILE_NAME),
+    ]
+    .into_iter()
+    .find(|p| p.exists())
+}
+
+/// As [`measure`], with the layout kept in the render worker the way the
+/// app keeps it (the app's own memory limits), each key's changed pages
+/// sent back as SVG, and the check when typing pauses timed at the end.
+fn measure_worker(exe: &Path, chapters: usize, keys: usize) -> Result<Report, String> {
+    let mut opts = PoolOptions::new(exe.to_path_buf());
+    opts.max_workers = 1;
+    let pool = RenderPool::new(opts).map_err(|e| format!("render worker: {e}"))?;
+    let (assets, names) = report::assets();
+    let data = report::fixture();
+    let charts = report::charts();
+    let theme = docugrid_typeset::Theme::default();
+    let mut document = report::report(chapters, &names);
+    let fonts = docugrid_typeset::pcfonts::DocFonts::none();
+    let mut cache = FigureCache::new();
+    let mut prepare = |document: &Document| {
+        let input = Input {
+            document,
+            theme: &theme,
+            data: &data,
+            charts: &charts,
+            assets: &assets,
+            preset: ExportPreset::Digital,
+            fonts,
+        };
+        docugrid_typeset::prepare_live(input, &mut cache).map_err(|e| e.to_string())
+    };
+    let ask = |prepared, call| {
+        pool.live(prepared, call, CALL_LIMIT)
+            .map_err(|e| e.to_string())
+    };
+    let lay_out = |next: LivePrepared| match ask(
+        Some(next.prepared),
+        LiveCall::Update { text: next.text },
+    )? {
+        LiveReply::Laid {
+            pages,
+            changed,
+            sizes,
+        } => Ok((pages, changed, sizes)),
+        _ => Err("the worker did not lay the pages out".to_owned()),
+    };
+
+    // One layout from nothing, in a worker started for it.
+    let started = Instant::now();
+    let first = prepare(&document)?;
+    let mut text = first.text.clone();
+    let (pages, ..) = lay_out(first)?;
+    let cold = started.elapsed();
+
+    let middle = chapters / 2;
+    let english = format!("c{middle}-p5");
+    let bangla = format!("c{middle}-p6");
+    let keystrokes = ENGLISH
+        .chars()
+        .map(|c| (english.as_str(), c))
+        .chain(BANGLA.chars().map(|c| (bangla.as_str(), c)))
+        .cycle()
+        .take(keys);
+    let mut r = Report {
+        chapters,
+        pages,
+        cold,
+        markup: Vec::new(),
+        layout: Vec::new(),
+        draw: Vec::new(),
+        total: Vec::new(),
+        pages_drawn: Vec::new(),
+        passes: Vec::new(),
+        pieces: Vec::new(),
+        clicks: Vec::new(),
+        clicks_found: 0,
+        selects: Vec::new(),
+        select_boxes: 0,
+        peak_mb: 0,
+        check: None,
+    };
+    let mut sizes = Vec::new();
+    for (block, c) in keystrokes {
+        let key = Instant::now();
+        type_char(&mut document, block, c);
+        let next = prepare(&document)?;
+        text = next.text.clone();
+        let after_markup = Instant::now();
+        let (pages, changed, now) = lay_out(next)?;
+        let after_layout = Instant::now();
+        if !changed.is_empty() {
+            let LiveReply::Svgs(svgs) = ask(None, LiveCall::Svgs(changed.clone()))? else {
+                return Err("the worker did not draw the pages".into());
+            };
+            if svgs.iter().any(|s| !s.starts_with("<svg")) {
+                return Err("a changed page is missing".into());
+            }
+        }
+        let done = Instant::now();
+        r.markup.push(after_markup - key);
+        r.layout.push(after_layout - after_markup);
+        r.draw.push(done - after_layout);
+        r.total.push(done - key);
+        r.pages_drawn.push(changed.len());
+        r.pages = pages;
+        sizes = now;
+    }
+
+    // Typing pauses: the check lays the report out from nothing on a
+    // thread of its own; ask until it has ended, as the page editor does.
+    let t = Instant::now();
+    let check_changed = loop {
+        match ask(None, LiveCall::Recheck)? {
+            LiveReply::Laid { changed, .. } => break changed.len(),
+            LiveReply::Checking => std::thread::sleep(Duration::from_millis(20)),
+            _ => return Err("the worker did not answer the check".into()),
+        }
+    };
+    r.check = Some((t.elapsed(), check_changed));
+
+    for (page, (w, h)) in sizes.iter().enumerate() {
+        for row in 0..8 {
+            for col in 0..4 {
+                let x = w * (f64::from(col) + 0.5) / 4.0;
+                let y = h * (f64::from(row) + 0.5) / 8.0;
+                let t = Instant::now();
+                let LiveReply::Caret(hit) = ask(None, LiveCall::Caret { page, x, y })? else {
+                    return Err("the worker did not place the caret".into());
+                };
+                r.clicks.push(t.elapsed());
+                r.clicks_found += usize::from(hit.is_some_and(|h| h.at.is_some()));
+            }
+        }
+    }
+
+    let runs = text.len();
+    let from = TextPos { run: 0, offset: 0 };
+    for i in 1..=SELECTIONS {
+        let run = (runs * i / SELECTIONS).saturating_sub(1);
+        let to = TextPos {
+            run,
+            offset: text.run_len(run).unwrap_or(0),
+        };
+        let t = Instant::now();
+        let LiveReply::Selection(boxes) = ask(None, LiveCall::Select { from, to })? else {
+            return Err("the worker did not answer the selection".into());
+        };
+        r.selects.push(t.elapsed());
+        r.select_boxes = r.select_boxes.max(boxes.len());
+    }
+    r.peak_mb = pool.live_peak_memory_bytes().unwrap_or(0) / 1_000_000;
+    pool.end_live();
+    Ok(r)
+}
+
 /// The value that `share` of the samples (0 to 1) are at or under.
 fn percentile(samples: &[Duration], share: f64) -> Duration {
     let mut sorted = samples.to_vec();
@@ -260,9 +439,28 @@ fn arg(name: &str) -> Option<usize> {
 
 fn main() -> ExitCode {
     let keys = arg("--keys").unwrap_or(60).max(1);
-    let sizes: Vec<usize> = arg("--chapters").map_or(SIZES.to_vec(), |n| vec![n.max(1)]);
+    let in_process = std::env::args().any(|a| a == "--in-process");
+    let exe = if in_process {
+        None
+    } else if let Some(exe) = worker() {
+        Some(exe)
+    } else {
+        println!("FAIL  {WORKER_FILE_NAME} not found next to typingcheck or one folder up");
+        return ExitCode::FAILURE;
+    };
+    let default = if in_process {
+        SIZES.to_vec()
+    } else {
+        WORKER_SIZES.to_vec()
+    };
+    let sizes: Vec<usize> = arg("--chapters").map_or(default, |n| vec![n.max(1)]);
     println!(
-        "DocuGrid typing speed test: {keys} keys typed into each report, a key should show within {}, a click within {} and a selection within {}",
+        "DocuGrid typing speed test ({}): {keys} keys typed into each report, a key should show within {}, a click within {} and a selection within {}",
+        if in_process {
+            "in this process"
+        } else {
+            "through the render worker"
+        },
         ms(KEY_TARGET),
         ms(CLICK_TARGET),
         ms(SELECT_TARGET)
@@ -272,7 +470,13 @@ fn main() -> ExitCode {
         let run = std::thread::Builder::new()
             .name("typingcheck".into())
             .stack_size(STACK_SIZE)
-            .spawn(move || measure(chapters, keys))
+            .spawn({
+                let exe = exe.clone();
+                move || match exe {
+                    Some(exe) => measure_worker(&exe, chapters, keys),
+                    None => measure(chapters, keys),
+                }
+            })
             .expect("thread");
         match run
             .join()
@@ -305,23 +509,36 @@ fn main() -> ExitCode {
                 line("click", &r.clicks);
                 line("select", &r.selects);
                 let drawn: usize = r.pages_drawn.iter().sum();
-                let passes: usize = r.passes.iter().sum();
+                if !r.passes.is_empty() {
+                    let passes: usize = r.passes.iter().sum();
+                    println!(
+                        "      layout passes a key: {:.1} on average (keys laid out from nothing: {})",
+                        passes as f64 / r.passes.len() as f64,
+                        r.passes.iter().filter(|&&p| p == 0).count()
+                    );
+                    println!(
+                        "      sections laid out again a key: {:.1} on average",
+                        r.pieces.iter().sum::<usize>() as f64 / r.pieces.len() as f64
+                    );
+                }
+                if let Some((took, changed)) = r.check {
+                    println!(
+                        "      check when typing pauses: {}, pages it changed: {changed}",
+                        ms(took)
+                    );
+                }
                 println!(
-                    "      layout passes a key: {:.1} on average (keys laid out from nothing: {})",
-                    passes as f64 / r.passes.len() as f64,
-                    r.passes.iter().filter(|&&p| p == 0).count()
-                );
-                println!(
-                    "      sections laid out again a key: {:.1} on average",
-                    r.pieces.iter().sum::<usize>() as f64 / r.pieces.len() as f64
-                );
-                println!(
-                    "      pages drawn after a key: {:.1} on average; clicks that placed the caret: {} of {}; boxes in the longest selection: {}; peak memory {} MB",
+                    "      pages drawn after a key: {:.1} on average; clicks that placed the caret: {} of {}; boxes in the longest selection: {}; peak memory {} MB{}",
                     drawn as f64 / r.pages_drawn.len() as f64,
                     r.clicks_found,
                     r.clicks.len(),
                     r.select_boxes,
-                    r.peak_mb
+                    r.peak_mb,
+                    if r.check.is_some() {
+                        " (render worker)"
+                    } else {
+                        ""
+                    }
                 );
                 if judged && !keeps_up {
                     failed += 1;

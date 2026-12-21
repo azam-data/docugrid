@@ -91,7 +91,8 @@ document as today.
     the background and swapped in if anything differs; a memory limit for
     the kept layout ([phase-8-4.md](phase-8-4.md)).
   - 8-5: the speed test through the render worker on 100- and 300-page
-    reports, then the phase's full check
+    reports, and a fix it showed ([phase-8-5.md](phase-8-5.md)), then the
+    phase's full check
     ([phase-8-manual-checks.md](phase-8-manual-checks.md)).
 - **9 (5):** typing, deleting and formatting on the page, including the
   Bangla and Arabic input methods, right-to-left text and the caret in

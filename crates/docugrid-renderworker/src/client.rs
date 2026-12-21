@@ -180,6 +180,16 @@ impl RenderPool {
             .max()
     }
 
+    /// Peak memory of the worker holding the page editor's live layout
+    /// (for the typing speed test), or `None` when no layout is kept.
+    pub fn live_peak_memory_bytes(&self) -> Option<u64> {
+        self.live
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .and_then(|c| c.process.peak_memory_bytes())
+    }
+
     /// Loads and calculates `xlsx` in a fresh worker of its own, then stops
     /// that worker. A spreadsheet that needs more time or memory than a
     /// worker may use is refused here, before DocuGrid loads it itself.

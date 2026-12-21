@@ -33,11 +33,14 @@ render worker (100 and 300 pages) + the phase's full check.
   Select, Move, Text), `LiveHost`, `LocalLive`.
 - `crates/docugrid-renderworker/src/worker.rs`: handles `Request::Live`,
   evicts, then `trim_cache(own_memory_bytes, LIVE_MEMORY_BYTES)`.
-  `client.rs`: `RenderPool` as `LiveRunner`, `RENDER_MEMORY_BYTES` 1.5 GiB,
+  Since 8-5 the worker does not age the cache itself (the live layout
+  does after each layout). `client.rs`: `RenderPool` as `LiveRunner`, `RENDER_MEMORY_BYTES` 1.5 GiB,
   `LIVE_MEMORY_BYTES` = 2/3 of it.
-- `crates/docugrid-renderworker/examples/typingcheck.rs`: the speed test
-  (33 and 108 pages; prints key p95, layout middle, passes, sections laid
-  out again, peak MB).
+- `crates/docugrid-renderworker/examples/typingcheck.rs`: the speed test.
+  Default: through the render worker (`RenderPool` as `LiveRunner`), 33,
+  108 and 297 pages, plus the pause check's time and the worker's peak
+  (`RenderPool::live_peak_memory_bytes`). `--in-process`: 33 and 108
+  pages with passes and sections laid out again.
 - `crates/docugrid-core/src/live_ops.rs`, `session.rs`, `ipc.rs`: requests
   `live_layout`, `live_recheck`, `live_svgs`, ... CLI policy list in
   `crates/docugrid-cli/src/policy.rs` (a test keeps both lists in step).
@@ -58,18 +61,19 @@ render worker (100 and 300 pages) + the phase's full check.
 
 ## Numbers (build machine, 60 keys)
 
-- 108 pages: key p95 121 → 83 (8-1) → 68 (8-2) → 38 ms (8-3); peak
-  ~293 MB. 33 pages: key p95 35 → 15.5 ms.
+- In process, 108 pages: key p95 121 → 83 (8-1) → 68 (8-2) → 38 ms (8-3);
+  peak ~293 MB. 33 pages: key p95 35 → 15.5 ms.
+- Through the worker (8-5): 33p 22.9 ms, 108p 46.6 ms, 297p 110 ms key p95;
+  pause check 107 / 341 / 901 ms; worker peak 111 / 265 / 637 MB.
 
 ## Session workflow
 
 Own branch + PR, minimum local tests (typeset `live`, `livehost`, lib;
 clippy on changed crates), turn on auto-merge (squash) and end the turn.
-Manual items go in `docs/phase-8-manual-checks.md` (items 1–6 so far).
+Manual items: `docs/phase-8-manual-checks.md`, final list of 5 (8-5).
 Speed test only when typing speed changes, and in 8-5.
 
-## Left for 8-5
+## Phase 8 done (8-5)
 
-Speed test through the render worker on 100- and 300-page reports, then
-all CI checks and the manual list. Introspector rebuild over all pages
-(~4.5 ms on 108 pages) is what remains of per-key layout cost.
+Left for later: on ~300 pages a key is ~110 ms (p95); per-key cost left is
+the markup (~20 ms on 297p) and the introspector rebuild over all pages.
