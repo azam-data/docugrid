@@ -2,7 +2,8 @@
 // click puts a blinking caret on them, a selection is shaded across pages,
 // and View switches between the page editor and the classic one. Part 4:
 // the keyboard moves the caret, Shift selects and Ctrl+C copies. Phase 9
-// part 1: typing and deleting on the pages.
+// part 1: typing and deleting on the pages; part 2: Enter, empty lines,
+// undo, cut and paste.
 import { test, expect, coreDocument, blockTexts } from './fixtures.mjs';
 
 test.use({ startEditor: 'pages' });
@@ -109,11 +110,56 @@ test('typing on the pages changes the report there (Phase 9 part 1)', async ({ p
   await expect.poll(last).toBe('Q');
   await expect(page.locator('#classic-editor')).toBeHidden();
 
-  // Enter is not typed on the pages yet: it carries the caret over to the
-  // classic editor at the same place.
+});
+
+test('Enter, empty lines, undo, cut and paste on the pages (Phase 9 part 2)', async ({ page, app }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await twoPageReport(page);
+  const box2 = await onScreen(page, page2);
+  await page.mouse.click(box2.x + box2.width / 2, box2.y + 110);
+  await expect(page.locator(`${page2} .live-caret`)).toBeVisible();
+  const texts = async () => blockTexts(await coreDocument(app));
+  const last = async () => (await texts()).at(-1);
+
+  // Enter at the end makes a new, empty paragraph; the caret stands on
+  // its empty line, and typing goes there.
+  await page.keyboard.press('End');
   await page.keyboard.press('Enter');
-  await expect(page.locator('#classic-editor')).toBeVisible();
-  await expect(page.locator('.toast').last()).toContainText('classic editor at the same place');
+  await expect.poll(async () => (await texts()).slice(-2)).toEqual(['Second page text', '']);
+  await expect(page.locator(`${page2} .live-caret`)).toBeVisible();
+  await page.keyboard.type('New');
+  await expect.poll(last).toBe('New');
+
+  // Shift+Enter breaks the line inside the same paragraph.
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('Two');
+  await expect.poll(last).toBe('NewTwo');
+  const lastBlock = async () => (await coreDocument(app)).sections.at(-1).blocks.at(-1).content.inlines.map((i) => i.type);
+  await expect.poll(lastBlock).toContain('line_break');
+
+  // Undo and redo, on the pages.
+  await page.keyboard.press('Control+z');
+  await expect.poll(last).not.toBe('NewTwo');
+  await page.keyboard.press('Control+y');
+  await expect.poll(last).toBe('NewTwo');
+  await expect(page.locator('#classic-editor')).toBeHidden();
+
+  // Cut takes the selected line out and copies it.
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Shift+Home');
+  await expect(page.locator(`${page2} .live-shade-box`).first()).toBeVisible();
+  await page.keyboard.press('Control+x');
+  await expect.poll(last).toBe('New');
+  expect(app.ipcBodies.some((b) => b.includes('"kind":"live_text"') && b.includes('"text":"Two"'))).toBe(true);
+
+  // Paste puts the clipboard's text in at the caret.
+  await page.locator('#page-editor').evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', 'Pasted');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await expect.poll(last).toBe('NewPasted');
+  await expect(page.locator('#classic-editor')).toBeHidden();
 });
 
 test('the keyboard moves the caret, Shift selects and Ctrl+C copies', async ({ page, app }) => {

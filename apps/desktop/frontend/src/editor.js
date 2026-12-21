@@ -4,7 +4,7 @@
 import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode } from 'prosemirror-commands';
+import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlock } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
 import { docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
@@ -100,6 +100,9 @@ function isUntouchedPlaceholder(b) {
   return false;
 }
 
+/** Puts the new document `astDoc` in the editor. `keepSelection`: false
+ * (start), true (about where it was), or 'change' (at the end of what
+ * changed, for undo and redo on the pages). */
 export function setDocument(astDoc, keepSelection = false) {
   generation += 1;
   const pmDoc = docToNode(astDoc);
@@ -118,7 +121,9 @@ export function setDocument(astDoc, keepSelection = false) {
   const doc = tr.doc;
   let selection;
   if (view && keepSelection) {
-    const pos = Math.min(view.state.selection.from, doc.content.size - 1);
+    let pos = view.state.selection.from;
+    if (keepSelection === 'change') pos = changeEnd(view.state.doc, doc) ?? pos;
+    pos = Math.min(pos, doc.content.size - 1);
     selection = TextSelection.near(doc.resolve(Math.max(1, pos)));
   }
   const state = EditorState.create({ doc, selection, plugins: view ? view.state.plugins : plugins() });
@@ -139,20 +144,35 @@ export async function reloadDocument() {
   }
 }
 
-export async function undo() {
-  const resp = await callInOrder('undo');
-  if (resp.kind === 'document') {
-    setState(resp.state);
-    setDocument(resp.document, true);
-  } else if (resp.kind === 'error') toast(resp.message, 'error');
+/** Where the change from `before` to `after` ends in `after` (null when
+ * nothing changed). */
+function changeEnd(before, after) {
+  const start = before.content.findDiffStart(after.content);
+  if (start === null) return null;
+  const end = before.content.findDiffEnd(after.content);
+  return end ? Math.max(start, end.b) : start;
 }
 
-export async function redo() {
-  const resp = await callInOrder('redo');
+/** Undoes the last step; `atChange` puts the cursor where it was undone
+ * (on the pages), else it stays about where it was. False when nothing
+ * was undone. */
+export async function undo(atChange = false) {
+  return undoOrRedo('undo', atChange);
+}
+
+export async function redo(atChange = false) {
+  return undoOrRedo('redo', atChange);
+}
+
+async function undoOrRedo(kind, atChange) {
+  const resp = await callInOrder(kind);
   if (resp.kind === 'document') {
     setState(resp.state);
-    setDocument(resp.document, true);
-  } else if (resp.kind === 'error') toast(resp.message, 'error');
+    setDocument(resp.document, atChange ? 'change' : true);
+    return true;
+  }
+  if (resp.kind === 'error') toast(resp.message, 'error');
+  return false;
 }
 
 // ---------------------------------------------------------------- pills
@@ -718,15 +738,39 @@ export const pageText = {
         return true;
       }
     }
-    let tr = null;
-    const command = baseKeymap[back ? 'Backspace' : 'Delete'];
-    if (!command(view.state, (t) => (tr = t)) || !tr) return true;
-    const after = tr.selection;
-    if (!(after instanceof TextSelection) || !after.empty || !textPlace(after.$head)) return false;
-    view.dispatch(tr);
-    return true;
+    return runInText(baseKeymap[back ? 'Backspace' : 'Delete']);
+  },
+  /** Enter (Phase 9 part 2): splits the paragraph or heading at the caret
+   * (over the selection); the caret goes to the start of the new one. */
+  split() {
+    return runInText(splitBlock);
+  },
+  /** Shift+Enter: a line break in the same paragraph. */
+  lineBreak() {
+    return runInText((state, dispatch) => {
+      if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()));
+      return true;
+    });
+  },
+  /** Pastes `html` (or, failing that, `text`) at the selection, cleaned as
+   * a paste into this editor is. */
+  paste(html, text) {
+    if (html) view.pasteHTML(html);
+    else view.pasteText(text);
   },
 };
+
+/** Runs `command` on the editor unless it would leave the caret outside a
+ * paragraph's or heading's text (next to a table, say): then false, with
+ * nothing done. True when it ran or had nothing to do. */
+function runInText(command) {
+  let tr = null;
+  if (!command(view.state, (t) => (tr = t)) || !tr) return true;
+  const after = tr.selection;
+  if (!(after instanceof TextSelection) || !after.empty || !textPlace(after.$head)) return false;
+  view.dispatch(tr);
+  return true;
+}
 
 function rectOf(c) {
   return { left: c.left, right: c.right, top: c.top, bottom: c.bottom };

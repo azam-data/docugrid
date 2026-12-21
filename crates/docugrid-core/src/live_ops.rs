@@ -162,9 +162,15 @@ impl<H: Host> Session<H> {
 /// The text inline and byte offset in it for `offset` in `inlines` as the
 /// old editor counts it (the reverse of [`edit_offset`]). Next to a
 /// non-text inline the caret goes to the end of the text before it, else
-/// the start of the text after it. `None` when the inlines hold no text or
-/// the offset falls inside a letter.
+/// the start of the text after it. On an empty line (no inlines, or after
+/// a last line break) it is the empty line's place, index `inlines.len()`
+/// (Phase 9 part 2). `None` when there is no text to put it in, or the
+/// offset falls inside a letter.
 pub(super) fn inline_place(inlines: &[Inline], offset: usize) -> Option<(usize, usize)> {
+    let total: usize = inlines.iter().map(edit_size).sum();
+    if ends_on_empty_line(inlines) && offset >= total {
+        return Some((inlines.len(), 0));
+    }
     let mut left = offset;
     let mut last = None;
     let mut next_start = false;
@@ -229,16 +235,32 @@ fn live_failed(answer: std::result::Result<LiveReply, TypesetError>) -> Response
 /// it), every other inline as one. `None` when the place is not in a text
 /// inline.
 pub(super) fn edit_offset(inlines: &[Inline], index: usize, offset: usize) -> Option<usize> {
-    let size = |inline: &Inline| match inline {
-        Inline::Text { text, .. } => text.encode_utf16().count(),
-        _ => 1,
-    };
-    let before: usize = inlines.get(..index)?.iter().map(size).sum();
+    if index == inlines.len() && ends_on_empty_line(inlines) {
+        return Some(inlines.iter().map(edit_size).sum());
+    }
+    let before: usize = inlines.get(..index)?.iter().map(edit_size).sum();
     let Inline::Text { text, .. } = inlines.get(index)? else {
         return None;
     };
     let head = text.get(..offset)?;
     Some(before + head.encode_utf16().count())
+}
+
+/// How long an inline is as the old editor counts it: text in UTF-16
+/// units, every other inline as one.
+fn edit_size(inline: &Inline) -> usize {
+    match inline {
+        Inline::Text { text, .. } => text.encode_utf16().count(),
+        _ => 1,
+    }
+}
+
+/// Whether the text's last line is empty (no inlines, or a line break
+/// last): the layout then has an empty line's place past the last inline.
+fn ends_on_empty_line(inlines: &[Inline]) -> bool {
+    inlines
+        .last()
+        .is_none_or(|i| matches!(i, Inline::LineBreak))
 }
 
 #[cfg(test)]
@@ -260,6 +282,20 @@ mod tests {
         assert_eq!(edit_offset(&inlines, 1, 0), None, "not text");
         assert_eq!(edit_offset(&inlines, 2, 1), None, "inside a letter");
         assert_eq!(edit_offset(&inlines, 5, 0), None);
+    }
+
+    #[test]
+    fn a_last_line_break_leaves_an_empty_line() {
+        let inlines = vec![Inline::text("Hi"), Inline::LineBreak];
+        // Before the break: the end of "Hi"; after it: the empty line.
+        assert_eq!(inline_place(&inlines, 2), Some((0, 2)));
+        assert_eq!(inline_place(&inlines, 3), Some((2, 0)));
+        assert_eq!(edit_offset(&inlines, 2, 0), Some(3));
+        assert_eq!(edit_offset(&inlines, 1, 0), None, "the break is no text");
+        // A break with text after it leaves no empty line.
+        let inlines = vec![Inline::text("a"), Inline::LineBreak, Inline::text("b")];
+        assert_eq!(inline_place(&inlines, 2), Some((2, 0)));
+        assert_eq!(edit_offset(&inlines, 3, 0), None);
     }
 
     #[test]
@@ -293,7 +329,9 @@ mod tests {
             Inline::text("x"),
         ];
         assert_eq!(inline_place(&pill_first, 0), Some((1, 0)));
-        assert_eq!(inline_place(&[], 0), None, "no text");
+        assert_eq!(inline_place(&[], 0), Some((0, 0)), "an empty line");
+        assert_eq!(edit_offset(&[], 0, 0), Some(0));
+        assert_eq!(inline_place(&pill_first[..1], 0), None, "no text");
         assert_eq!(
             inline_place(&[Inline::text("😀")], 1),
             None,

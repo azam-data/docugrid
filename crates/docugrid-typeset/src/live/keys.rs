@@ -560,11 +560,14 @@ impl LiveLayout {
         };
         for_each_glyph(&p.frame, Transform::identity(), &mut |g: PlacedGlyph| {
             if let Some(run) = runs.run(g.span, page) {
+                // An empty line's letter is no text: it has no length.
+                let size = self.text.run_len(run).unwrap_or(0);
+                let at = g.at.min(size);
                 out.push(Letter {
                     page,
                     run,
-                    at: g.at,
-                    len: g.len,
+                    at,
+                    len: g.len.min(size - at),
                     left: g.left,
                     right: g.right,
                     top: g.top,

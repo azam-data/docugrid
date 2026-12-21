@@ -23,12 +23,32 @@ download the `docugrid-windows-unsigned` artifact, unzip it and run
    The words should be replaced by that letter.
 4. **Headings:** type a word into a heading on the pages. The heading on
    the page and the Outline should both show it.
-5. **What still goes to the classic editor:** press `Enter`. The classic
-   editor should open with the cursor at the same place and a short note
-   saying so. Then press `Ctrl+Z` there a few times: what you typed on the
-   pages should be undone.
+5. **What still goes to the classic editor:** click in a list item on the
+   pages and type a letter. The classic editor should open with the
+   cursor at the same place and a short note saying so.
 6. **Kept when saved:** type on the pages, save, close DocuGrid and open
    the file again. The text you typed should be there.
+
+## Enter, empty lines, undo, cut and paste (part 2)
+
+7. **Enter and empty lines:** click at the end of a paragraph on the pages
+   and press `Enter` twice. Two empty lines should open below it on the
+   page, with the blinking caret on the second one, and the window should
+   stay on the pages. Type a word: it should appear on that line.
+8. **Shift+Enter:** in the middle of a sentence press `Shift+Enter`. The
+   rest of the sentence should move to a new line in the same paragraph
+   (no extra space above it, as between paragraphs).
+9. **Click on an empty line:** click on one of the empty lines from item 7
+   and type. The letters should appear on that line.
+10. **Undo and redo:** type a few words on the pages, then press `Ctrl+Z`.
+    The words should go and the caret should stand where they were. Press
+    `Ctrl+Y`: they should come back.
+11. **Cut and paste:** select a few words on the pages, press `Ctrl+X`
+    (they should go), click elsewhere and press `Ctrl+V` (they should
+    appear there). Also paste some text copied from Foxit or a web page:
+    it should appear at the caret.
+12. **Empty lines in the PDF:** make a PDF of a report with empty lines.
+    They should show in the PDF as blank lines, as on the pages.
 
 ## What to send back
 

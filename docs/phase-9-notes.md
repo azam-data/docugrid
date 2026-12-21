@@ -12,8 +12,8 @@ input methods, right-to-left text and the caret in joined letters
 
 - 9-1 (done): letters, Backspace, Delete and typing over a selection in a
   paragraph's or heading's text; the caret follows the edit.
-- 9-2: Enter and Shift+Enter, empty lines shown with a caret, undo and
-  redo (Ctrl+Z, Ctrl+Y), cut and paste (Ctrl+X, Ctrl+V) on the pages.
+- 9-2 (done): Enter and Shift+Enter, empty lines shown with a caret, undo
+  and redo (Ctrl+Z, Ctrl+Y), cut and paste (Ctrl+X, Ctrl+V) on the pages.
 - 9-3: formatting on the pages (Ctrl+B/I/U, the Home tab's buttons, style,
   font and size act on the page selection); typing in list items and
   captions.
@@ -44,7 +44,35 @@ A click, Escape or a moving key (`queueKey`, after `caughtUp`) ends
 following; the next key maps the caret again. Typing keys are never
 dropped (own chain on `live.keys`, no cap).
 
-Hands over to the classic editor (`typeHere`, toast): Enter, input-method
+## Enter, empty lines, undo, cut and paste (9-2)
+
+- Every edit goes through `editOnPage(edit, key, there)` in `pageedit.js`
+  (maps the caret, runs `edit` on the editor, relayouts, follows).
+  `pageText.split` (ProseMirror `splitBlock`), `lineBreak`, `paste`
+  (`view.pasteHTML`/`pasteText`, same cleaning as a classic paste); all
+  edits go through `runInText` (refuses one that leaves text).
+- Empty lines: `compile.rs` `Ctx::empty_line` adds a no-break space
+  (`EMPTY_LINE`; a zero-width space leaves no glyph) to a paragraph or heading with no inlines or ending in a
+  line break, in every compile (PDF too, so the pages match it). In the
+  live compile it is a run of length 0 at place `inlines: [len]`.
+  `live.rs` `runs()` cuts run values to the run's length; `keys.rs`
+  `letters()` clamps letters to it. Core `live_ops.rs`: `inline_place`
+  gives `(len, 0)` on the empty line, `edit_offset` maps it back.
+- Undo/redo: `undoKey` in `pagemath.js`; `undo(true)`/`redo(true)` in
+  `editor.js` put the editor's cursor at the end of the change
+  (`setDocument(doc, 'change')`), then the pages follow. `main.js`'s
+  window Ctrl+Z skips `#page-editor`. `followEditor` falls back to
+  `placeAgain` when the cursor is not in paragraph/heading text.
+- Clicks: `live.rs` `nearest` now ranks the nearest line first, then the
+  nearest letter on it (a click right of a short or empty line stays on
+  it; a click in the bottom margin goes to a footnote there).
+- Cut: `isCutKey` (Ctrl+X, Shift+Delete) → `cutSelection` (copy, then
+  remove). Paste: the `paste` event on `#page-editor`.
+- Tests: core `live_ops` (empty line), typeset `tests/livehost.rs`
+  (`empty_lines_take_a_line_and_hold_the_caret`), unit `pagemath`, e2e
+  "Enter, empty lines, undo, cut and paste …".
+
+Hands over to the classic editor (`typeHere`, toast): input-method
 keys, blank report, no caret yet, text outside paragraphs and headings
 (lists, tables, captions), Backspace/Delete that would leave the text
 (next to a table).
@@ -65,11 +93,11 @@ keys, blank report, no caret yet, text outside paragraphs and headings
 
 ## Known limits (open)
 
-- An empty paragraph has no text on the pages, so after deleting a
-  paragraph's last letter the caret stays where it was drawn (9-2 shows
-  empty lines).
-- Ctrl+Z on the pages does nothing yet (9-2); undo in the classic editor
-  undoes page typing.
+- A paragraph with only a value, equation or link (no text) still has no
+  caret place; after such an inline the caret shows at the text before it.
+- Cut hands over to the classic editor when either end of the selection
+  is outside paragraph/heading text; the text is then copied, not removed.
+- Undo puts the caret at the end of what changed (Word selects it).
 - The editor's input rules (`# ` to a heading, `=` value picker) do not run
   on the pages.
 

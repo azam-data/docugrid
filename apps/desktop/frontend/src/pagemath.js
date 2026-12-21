@@ -120,6 +120,22 @@ export function isCopyKey(e) {
   return e.key === 'c' || e.key === 'C' || e.key === 'Insert';
 }
 
+/** Whether a key cuts the selection: Ctrl+X or Shift+Delete. */
+export function isCutKey(e) {
+  if (e.altKey || e.metaKey) return false;
+  if (e.ctrlKey && !e.shiftKey) return e.key === 'x' || e.key === 'X';
+  return e.shiftKey && !e.ctrlKey && e.key === 'Delete';
+}
+
+/** 'undo' for Ctrl+Z, 'redo' for Ctrl+Y and Ctrl+Shift+Z, else null. */
+export function undoKey(e) {
+  if (!e.ctrlKey || e.altKey || e.metaKey) return null;
+  const k = e.key.toLowerCase();
+  if (k === 'z') return e.shiftKey ? 'redo' : 'undo';
+  if (k === 'y' && !e.shiftKey) return 'redo';
+  return null;
+}
+
 /** Whether a key selects the whole document: Ctrl+A. */
 export function isSelectAllKey(e) {
   return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === 'a' || e.key === 'A');

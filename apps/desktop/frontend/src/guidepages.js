@@ -1944,7 +1944,55 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " remove them, and typing over a selection replaces it."
+       "v": " remove them, and typing over a selection replaces it. "
+      },
+      {
+       "t": "code",
+       "v": "Enter"
+      },
+      {
+       "t": "text",
+       "v": " starts a new paragraph and "
+      },
+      {
+       "t": "code",
+       "v": "Shift+Enter"
+      },
+      {
+       "t": "text",
+       "v": " a new line, and an empty line shows on the page (and in the PDF) with room for the cursor. "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Z"
+      },
+      {
+       "t": "text",
+       "v": " undoes and "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Y"
+      },
+      {
+       "t": "text",
+       "v": " redoes, "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+X"
+      },
+      {
+       "t": "text",
+       "v": " cuts the selected text and "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+V"
+      },
+      {
+       "t": "text",
+       "v": " pastes."
       }
      ]
     },
@@ -1953,15 +2001,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "Some things can't be done on the pages yet: pressing "
-      },
-      {
-       "t": "code",
-       "v": "Enter"
-      },
-      {
-       "t": "text",
-       "v": ", typing with a Bangla or Arabic keyboard (an input method), and typing in lists, tables and captions. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
+       "v": "Some things can't be done on the pages yet: typing with a Bangla or Arabic keyboard (an input method), and typing in lists, tables and captions. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
       },
       {
        "t": "bold",
