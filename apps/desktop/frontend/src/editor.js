@@ -16,6 +16,7 @@ import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
+import { firstLetterLength } from './pagemath.js';
 
 let view = null;
 let synced = []; // snapshot of what Rust holds
@@ -767,7 +768,10 @@ export const pageText = {
   remove(back) {
     // One letter inside the text: ProseMirror leaves that to the browser
     // (its commands only join blocks and delete selections), so do it
-    // here. A letter written with two UTF-16 units goes whole.
+    // here. Backspace takes one character (a letter written with two
+    // UTF-16 units goes whole), so a Bangla conjunct comes apart a key at
+    // a time, as it was typed; Delete takes the whole letter after the
+    // caret, joined letters and marks included (Phase 9 part 4).
     const sel = view.state.selection;
     if (sel instanceof TextSelection && sel.empty) {
       const $c = sel.$head;
@@ -775,9 +779,9 @@ export const pageText = {
       if (inside) {
         const near = back
           ? view.state.doc.textBetween(Math.max($c.start(), $c.pos - 2), $c.pos, null, '\ufffc')
-          : view.state.doc.textBetween($c.pos, Math.min($c.end(), $c.pos + 2), null, '\ufffc');
-        const pair = near.length === 2 && (back ? /^[\ud800-\udbff][\udc00-\udfff]$/.test(near) : /^[\ud800-\udbff][\udc00-\udfff]/.test(near));
-        const size = pair ? 2 : 1;
+          : view.state.doc.textBetween($c.pos, Math.min($c.end(), $c.pos + 32), null, '\ufffc');
+        const pair = near.length === 2 && /^[\ud800-\udbff][\udc00-\udfff]$/.test(near);
+        const size = back ? (pair ? 2 : 1) : Math.max(1, firstLetterLength(near));
         view.dispatch(back ? view.state.tr.delete($c.pos - size, $c.pos) : view.state.tr.delete($c.pos, $c.pos + size));
         return true;
       }

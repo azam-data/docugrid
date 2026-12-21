@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -22,7 +22,8 @@ test('caret and shading boxes are drawn at the page scale', () => {
 test('only keys that type hand over to the classic editor', () => {
   const k = (key, extra = {}) => isTypingKey({ key, ctrlKey: false, metaKey: false, altKey: false, ...extra });
   assert.ok(k('a') && k('অ') && k(' ') && k('Enter') && k('Backspace') && k('Delete'));
-  assert.ok(k('Process'), 'an input method composing');
+  assert.ok(!k('Process') && !k('a', { isComposing: true }), 'an input method composing goes to the text box');
+  assert.ok(!k('Unidentified') && !k('ক্ষ'), 'keys that type several letters arrive as text');
   assert.ok(!k('ArrowLeft') && !k('Home') && !k('F1') && !k('Shift') && !k('Escape'));
   assert.ok(!k('c', { ctrlKey: true }) && !k('a', { altKey: true }));
 });
@@ -98,4 +99,20 @@ test('typing in a caption edits its plain text', () => {
   assert.deepEqual(editPlainText('a😀', 3, 3, 'back'), { text: 'a', caret: 1 }, 'two units go whole');
   assert.deepEqual(editPlainText('😀a', 0, 0, 'delete'), { text: 'a', caret: 0 });
   assert.equal(editPlainText('ab', 1, 1, 'enter'), null);
+});
+
+test('Delete takes a whole letter: a conjunct, a vowel sign, an emoji', () => {
+  assert.equal(firstLetterLength(''), 0);
+  assert.equal(firstLetterLength('ab'), 1);
+  assert.equal(firstLetterLength('কি ও'), 2, 'a consonant with its vowel sign');
+  assert.equal(firstLetterLength('e\u0301x'), 2, 'a letter with its accent');
+  assert.equal(firstLetterLength('😀x'), 2, 'two UTF-16 units');
+  assert.equal(firstLetterLength('سلام'), 1, 'Arabic letters one by one');
+});
+
+test('an input method composing is told apart', () => {
+  assert.ok(isInputMethodKey({ key: 'Process' }));
+  assert.ok(isInputMethodKey({ key: 'a', isComposing: true }));
+  assert.ok(isInputMethodKey({ key: 'Unidentified', keyCode: 229 }));
+  assert.ok(!isInputMethodKey({ key: 'a', keyCode: 65 }));
 });

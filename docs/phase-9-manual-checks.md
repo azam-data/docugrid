@@ -69,6 +69,29 @@ download the `docugrid-windows-unsigned` artifact, unzip it and run
     type a word, then `Backspace`. The caption should change on the page
     and in the classic editor's caption box (View › Classic editor).
 
+## Bangla and Arabic input (part 4)
+
+17. **Bangla keyboard:** switch Windows to your Bangla keyboard (Avro, the
+    Windows Bangla keyboard or the one you use) and click at the end of a
+    paragraph on the pages. Type a few words with conjuncts and vowel
+    signs, for example ক্ষমা, স্ত্রী, কিছু. The words should appear on the
+    page as typed, the window should stay on the pages, and the caret
+    should sit after the last letter. With Avro's phonetic mode, the word
+    you are spelling should show in a small box at the caret until Avro
+    puts it in.
+18. **Arabic keyboard:** switch to an Arabic keyboard and type a few words
+    in an Arabic paragraph (for example السيولة مستقرة). The letters
+    should join on the page as you type, and the window should stay on
+    the pages.
+19. **Backspace and Delete in joined letters:** after typing ক্ষ, press
+    `Backspace` once: ক্ should remain (one character goes, as it was
+    typed). Then click just before a letter with a vowel sign, such as কি,
+    and press `Delete`: the whole letter কি should go, not only part of
+    it.
+20. **Undo inside joined letters:** type ক্ষমা, then press `Ctrl+Z` and
+    `Ctrl+Y` a few times. The caret should always be drawn on the page
+    (after the letter it is in), never missing.
+
 
 
 The number of any item that did not behave as described, with what you

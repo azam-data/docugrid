@@ -3,7 +3,8 @@
 // and View switches between the page editor and the classic one. Part 4:
 // the keyboard moves the caret, Shift selects and Ctrl+C copies. Phase 9
 // part 1: typing and deleting on the pages; part 2: Enter, empty lines,
-// undo, cut and paste; part 3: formatting and typing in lists.
+// undo, cut and paste; part 3: formatting and typing in lists; part 4:
+// input methods (Bangla, Arabic) and joined letters.
 import { test, expect, coreDocument, blockTexts } from './fixtures.mjs';
 
 test.use({ startEditor: 'pages' });
@@ -159,6 +160,44 @@ test('Enter, empty lines, undo, cut and paste on the pages (Phase 9 part 2)', as
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   });
   await expect.poll(last).toBe('NewPasted');
+  await expect(page.locator('#classic-editor')).toBeHidden();
+});
+
+test('input methods and joined letters on the pages (Phase 9 part 4)', async ({ page, app }) => {
+  await twoPageReport(page);
+  const box2 = await onScreen(page, page2);
+  await page.mouse.click(box2.x + box2.width / 2, box2.y + 110);
+  await expect(page.locator(`${page2} .live-caret`)).toBeVisible();
+  const last = async () => blockTexts(await coreDocument(app)).at(-1);
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.id)).toBe('page-input');
+
+  // Letters that arrive as text (a key that types several, AltGr) go in.
+  await page.keyboard.insertText('কি');
+  await expect.poll(last).toBe('Second page textকি');
+
+  // An input method's keys stay on the pages; the letters it gives go in.
+  const input = page.locator('#page-input');
+  await input.evaluate((el) => {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Process', keyCode: 229, bubbles: true, cancelable: true }));
+    el.dispatchEvent(new CompositionEvent('compositionstart', { data: '', bubbles: true }));
+  });
+  await expect(input).toHaveClass(/composing/);
+  await input.evaluate((el) => el.dispatchEvent(new CompositionEvent('compositionend', { data: 'ক্ষ', bubbles: true })));
+  await expect.poll(last).toBe('Second page textকিক্ষ');
+  await expect(input).not.toHaveClass(/composing/);
+  await expect(page.locator('#classic-editor')).toBeHidden();
+
+  // Backspace takes one character of a conjunct, as it was typed.
+  await page.keyboard.press('Backspace');
+  await expect.poll(last).toBe('Second page textকিক্');
+
+  // Delete takes a whole letter: a consonant with its vowel sign.
+  await page.keyboard.press('Home');
+  await page.keyboard.insertText('কো');
+  await expect.poll(last).toBe('কোSecond page textকিক্');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Delete');
+  await expect.poll(last).toBe('Second page textকিক্');
   await expect(page.locator('#classic-editor')).toBeHidden();
 });
 

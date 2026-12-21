@@ -58,13 +58,15 @@ export function boxesByPage(boxes) {
   return out;
 }
 
-/** Whether a key press would type, delete or break a line: what the page
- * editor can't do yet, so it hands over to the classic editor. Shortcuts
- * with Ctrl, Alt or the Windows key, moving keys and function keys are
- * not typing. An input method's composing keys count as typing. */
+/** Whether a key press types one letter, deletes or breaks a line, so the
+ * page editor takes it from the keyboard. Shortcuts with Ctrl, Alt or the
+ * Windows key, moving keys and function keys are not typing. Nor are an
+ * input method's keys (Phase 9 part 4): they reach the page editor's text
+ * box, whose text arrives when the input method gives it (see
+ * `isInputMethodKey`), as do keys that type more than one letter. */
 export function isTypingKey(e) {
   if (e.ctrlKey || e.metaKey || e.altKey) return false;
-  if (e.isComposing || e.key === 'Process') return true;
+  if (isInputMethodKey(e)) return false;
   if (e.key === 'Enter' || e.key === 'Backspace' || e.key === 'Delete') return true;
   return typeof e.key === 'string' && [...e.key].length === 1;
 }
@@ -172,4 +174,24 @@ export function scrollToShow(box, view, margin = 24) {
   if (box.top < view.top + margin) return box.top - view.top - margin;
   if (box.bottom > view.bottom - margin) return box.bottom - view.bottom + margin;
   return 0;
+}
+
+/** Whether a key press belongs to an input method that is composing
+ * (Phase 9 part 4): the page editor leaves it alone. */
+export function isInputMethodKey(e) {
+  return Boolean(e.isComposing) || e.key === 'Process' || e.keyCode === 229;
+}
+
+/** The length (UTF-16 units) of the first letter of `text` as a reader
+ * sees it: a Bangla conjunct with its vowel signs, a letter with its
+ * marks, an emoji. Delete takes this much (Phase 9 part 4); Backspace
+ * takes one character, so a conjunct can be undone a key at a time as it
+ * was typed. 0 for empty text. */
+export function firstLetterLength(text) {
+  if (!text) return 0;
+  if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+    const first = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)[Symbol.iterator]().next();
+    if (!first.done) return first.value.segment.length;
+  }
+  return text.codePointAt(0) > 0xffff ? 2 : 1;
 }

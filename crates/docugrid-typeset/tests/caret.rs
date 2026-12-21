@@ -426,6 +426,48 @@ fn bangla_and_arabic_keys_step_over_whole_letters() {
 }
 
 #[test]
+fn a_place_inside_joined_letters_is_drawn_after_them() {
+    with_layout(|layout| {
+        let bn = run_of(layout, &place("bn", Slot::Body, &[0]));
+        // The caret's stops: every edge Right steps to.
+        let mut stops = vec![0];
+        let mut pos = TextPos { run: bn, offset: 0 };
+        while pos.offset < BANGLA.len() {
+            pos = key(layout, pos, CaretMove::Right).pos;
+            assert_eq!(pos.run, bn);
+            stops.push(pos.offset);
+        }
+        let mut inside = 0;
+        for (offset, _) in BANGLA.char_indices() {
+            if stops.contains(&offset) {
+                continue;
+            }
+            inside += 1;
+            let next = *stops.iter().find(|s| **s > offset).unwrap();
+            let at = layout
+                .caret_box(TextPos { run: bn, offset })
+                .expect("drawn inside a conjunct");
+            let after = layout
+                .caret_box(TextPos {
+                    run: bn,
+                    offset: next,
+                })
+                .unwrap();
+            assert!(
+                (at.x - after.x).abs() < 0.01,
+                "{offset}: {at:?} vs {after:?}"
+            );
+            let moved = key(layout, TextPos { run: bn, offset }, CaretMove::Right);
+            assert_eq!(
+                moved.pos.offset, next,
+                "Right from inside goes past the letter"
+            );
+        }
+        assert!(inside > 0, "the text has joined letters");
+    });
+}
+
+#[test]
 fn up_and_down_keep_to_the_column_and_cross_pages() {
     with_layout(|layout| {
         let h1 = run_of(layout, &place("h1", Slot::Body, &[0]));
