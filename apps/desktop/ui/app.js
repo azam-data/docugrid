@@ -14617,10 +14617,17 @@
       view.focus();
       return true;
     },
-    /** Puts the cursor `offset` into a paragraph's or heading's text (from
-     * the page editor), or selects the block when `offset` is null or the
-     * block holds no text; false if it is not there. */
-    placeCaret: (id, offset) => {
+    /** Puts the cursor `offset` into a paragraph's or heading's text, or a
+     * list item's (`slot`, from the page editor), or selects the block when
+     * `offset` is null or the block holds no text; false if it is not
+     * there. */
+    placeCaret: (id, offset, slot2 = "body") => {
+      const there = slot2.item ? textPos({ block: id, slot: slot2, offset }) : null;
+      if (there !== null) {
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, there)).scrollIntoView());
+        view.focus();
+        return true;
+      }
       const found2 = blockPosById(id);
       if (found2 < 0) return false;
       const node = view.state.doc.nodeAt(found2);
@@ -14641,19 +14648,46 @@
   };
   function textPlace($pos) {
     const node = $pos.parent;
-    if ($pos.depth !== 2 || node.type !== schema.nodes.paragraph && node.type !== schema.nodes.heading) return null;
-    return { block: node.attrs.id, offset: $pos.parentOffset };
+    if ($pos.depth === 2 && (node.type === schema.nodes.paragraph || node.type === schema.nodes.heading)) {
+      return { block: node.attrs.id, slot: "body", offset: $pos.parentOffset };
+    }
+    if (node.type !== schema.nodes.item_text || $pos.depth < 4 || $pos.depth % 2 || $pos.node(2).type !== schema.nodes.list) return null;
+    const path = [];
+    for (let d = 2; d < $pos.depth; d += 2) path.push($pos.index(d));
+    return { block: $pos.node(2).attrs.id, slot: { item: path }, offset: $pos.parentOffset };
   }
   function textPos(place2) {
     const at = blockPosById(place2.block);
-    const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
-    if (!node || node.type !== schema.nodes.paragraph && node.type !== schema.nodes.heading) return null;
-    if (place2.offset === null || place2.offset === void 0 || place2.offset > node.content.size) return null;
-    return at + 1 + place2.offset;
+    const block2 = at >= 0 ? view.state.doc.nodeAt(at) : null;
+    if (!block2 || place2.offset === null || place2.offset === void 0) return null;
+    let text = null;
+    let start2 = at + 1;
+    const slot2 = place2.slot || "body";
+    if (slot2 === "body" && (block2.type === schema.nodes.paragraph || block2.type === schema.nodes.heading)) {
+      text = block2;
+    } else if (slot2.item && slot2.item.length && block2.type === schema.nodes.list) {
+      let list = block2;
+      for (const [n, index] of slot2.item.entries()) {
+        if (!list || index >= list.childCount) return null;
+        for (let i2 = 0; i2 < index; i2 += 1) start2 += list.child(i2).nodeSize;
+        const item2 = list.child(index);
+        start2 += 1;
+        if (n === slot2.item.length - 1) {
+          text = item2.firstChild;
+          start2 += 1;
+        } else {
+          list = item2.childCount > 1 ? item2.child(1) : null;
+          start2 += item2.firstChild.nodeSize + 1;
+        }
+      }
+    }
+    if (!text || place2.offset > text.content.size) return null;
+    return start2 + place2.offset;
   }
+  var CAPTIONED = () => [schema.nodes.table_ref, schema.nodes.chart_ref, schema.nodes.image];
   var pageText = {
-    /** Selects from `anchor` to `head` (`{ block, offset }`), without
-     * focus or scrolling; false when either is not in such text. */
+    /** Selects from `anchor` to `head` (text places, see `textPlace`),
+     * without focus or scrolling; false when either is not in such text. */
     select(anchor, head) {
       const a = textPos(anchor);
       const b = textPos(head);
@@ -14693,9 +14727,13 @@
       return runInText(baseKeymap[back2 ? "Backspace" : "Delete"]);
     },
     /** Enter (Phase 9 part 2): splits the paragraph or heading at the caret
-     * (over the selection); the caret goes to the start of the new one. */
+     * (over the selection); the caret goes to the start of the new one. In
+     * a list (part 3) as in the classic editor: a new item, or on an empty
+     * item the end of the list. */
     split() {
-      return runInText(splitBlock);
+      const sel = view.state.selection;
+      if (!sel.empty && sel.$from.parent.type === schema.nodes.item_text && !runInText(deleteSelection)) return false;
+      return runInText(chainCommands(splitListItem, splitBlock));
     },
     /** Shift+Enter: a line break in the same paragraph. */
     lineBreak() {
@@ -14709,8 +14747,33 @@
     paste(html, text) {
       if (html) view.pasteHTML(html);
       else view.pasteText(text);
+    },
+    /** A table's, chart's or picture's caption as plain text (Phase 9 part
+     * 3), or null when the block has none or the caption holds more than
+     * plain text (the pages then leave it to the classic editor). */
+    caption(block2) {
+      const at = blockPosById(block2);
+      const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+      if (!node || !CAPTIONED().includes(node.type)) return null;
+      const caption2 = node.attrs.caption || [];
+      const plain = (i2) => i2.type === "text" && (!i2.marks || Object.keys(i2.marks).length === 0);
+      return caption2.every(plain) ? caption2.map((i2) => i2.text).join("") : null;
+    },
+    /** Sets a caption's text, as the classic editor's caption box does. */
+    setCaption(block2, text) {
+      const at = blockPosById(block2);
+      const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+      if (!node || !CAPTIONED().includes(node.type)) return;
+      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, caption: text ? [{ type: "text", text }] : [] }));
     }
   };
+  var formatRunner = (command) => command();
+  function setFormatRunner(run2) {
+    formatRunner = run2;
+  }
+  function format(command) {
+    formatRunner(command);
+  }
   function runInText(command) {
     let tr = null;
     if (!command(view.state, (t) => tr = t) || !tr) return true;
@@ -14932,7 +14995,7 @@
         noneLabel: kind === "highlight" ? "No highlight" : "Automatic",
         pick: (c) => {
           show(pop, false);
-          applyMark(kind, c && COLOR_RE.test(c) ? { value: c } : null);
+          format(() => applyMark(kind, c && COLOR_RE.test(c) ? { value: c } : null));
         }
       })
     );
@@ -15499,22 +15562,35 @@
       ["ins-break", "pageBreak"],
       ["ins-section", "section"]
     ];
+    const formatting = /* @__PURE__ */ new Set(["bold", "italic", "underline", "strike", "clear", "dir"]);
     for (const [id, cmd] of strip) {
       $(id).addEventListener("mousedown", (e) => e.preventDefault());
-      $(id).addEventListener("click", () => editorCommands[cmd]());
+      $(id).addEventListener("click", () => formatting.has(cmd) ? format(() => editorCommands[cmd]()) : editorCommands[cmd]());
     }
     for (const btn of document.querySelectorAll("[data-align]")) {
       btn.addEventListener("mousedown", (e) => e.preventDefault());
-      btn.addEventListener("click", () => editorCommands.align(btn.dataset.align));
+      btn.addEventListener("click", () => format(() => editorCommands.align(btn.dataset.align)));
     }
     for (const btn of document.querySelectorAll("[data-list]")) {
       btn.addEventListener("mousedown", (e) => e.preventDefault());
-      btn.addEventListener("click", () => editorCommands.list(btn.dataset.list === "ordered"));
+      btn.addEventListener("click", () => format(() => editorCommands.list(btn.dataset.list === "ordered")));
     }
-    $("fmt-style").addEventListener("change", (e) => editorCommands.style(e.target.value));
-    $("fmt-font").addEventListener("change", (e) => editorCommands.font(e.target.value));
-    $("fmt-size").addEventListener("change", (e) => editorCommands.size(e.target.value));
-    $("fmt-lang").addEventListener("change", (e) => editorCommands.lang(e.target.value));
+    $("fmt-style").addEventListener("change", (e) => {
+      const v = e.target.value;
+      format(() => editorCommands.style(v));
+    });
+    $("fmt-font").addEventListener("change", (e) => {
+      const v = e.target.value;
+      format(() => editorCommands.font(v));
+    });
+    $("fmt-size").addEventListener("change", (e) => {
+      const v = e.target.value;
+      format(() => editorCommands.size(v));
+    });
+    $("fmt-lang").addEventListener("change", (e) => {
+      const v = e.target.value;
+      format(() => editorCommands.lang(v));
+    });
     $("fmt-color").addEventListener("click", (e) => showColorPopover(e.currentTarget, "color"));
     $("fmt-highlight").addEventListener("click", (e) => showColorPopover(e.currentTarget, "highlight"));
     $("fmt-outline").addEventListener("click", () => $("doc-outline").classList.toggle("hidden"));
@@ -16689,18 +16765,18 @@
     }
     change("calc_freeze", { sheet: calc.sheet, rows, columns });
   }
-  function format(type, value2) {
+  function format2(type, value2) {
     if (needSel()) change("calc_format", { sheet: calc.sheet, range: selRange(), change: { type, value: value2 } });
   }
   function toggleLook(which) {
     if (!needSel()) return;
     const cell = cellAt(calc.sel.row, calc.sel.col);
-    format(which, !(cell && cell.look && cell.look[which]));
+    format2(which, !(cell && cell.look && cell.look[which]));
   }
   function fillColor() {
     if (!needSel()) return;
     const cell = cellAt(calc.sel.row, calc.sel.col);
-    colorDialog("Fill colour", cell?.look?.fill || "", "No fill", (c) => format("fill", c));
+    colorDialog("Fill colour", cell?.look?.fill || "", "No fill", (c) => format2("fill", c));
   }
   async function goTo(text) {
     const r = await call("calc_locate", { sheet: calc.sheet, text });
@@ -17007,10 +17083,10 @@
     bold: () => toggleLook("bold"),
     italic: () => toggleLook("italic"),
     fill: fillColor,
-    noFill: () => format("fill", null),
-    align: (a) => () => format("align", a),
-    numberFormat: (preset) => () => format("number_format", preset),
-    decimals: (by) => () => format("decimals", by),
+    noFill: () => format2("fill", null),
+    align: (a) => () => format2("align", a),
+    numberFormat: (preset) => () => format2("number_format", preset),
+    decimals: (by) => () => format2("decimals", by),
     newTable: () => newTable(false),
     blankTable: () => newTable(true),
     renameTable,
@@ -19742,8 +19818,8 @@
     data.offset = Math.max(0, data.offset + delta);
     loadPreview();
   }
-  async function addFile(format2) {
-    const r = await callInOrder("data_add_file", { format: format2 });
+  async function addFile(format3) {
+    const r = await callInOrder("data_add_file", { format: format3 });
     if (r.kind === "error") toast(r.message, "error");
     if (r.kind !== "data") return;
     data.view = r;
@@ -31301,6 +31377,21 @@
     if (k === "y" && !e.shiftKey) return "redo";
     return null;
   }
+  function formatKey(e) {
+    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
+    return { b: "bold", i: "italic", u: "underline" }[e.key.toLowerCase()] || null;
+  }
+  function editPlainText(text, anchor, head, kind, key = "") {
+    const from = Math.max(0, Math.min(anchor, head, text.length));
+    const to = Math.min(Math.max(anchor, head), text.length);
+    const cut = (a, b) => ({ text: text.slice(0, a) + text.slice(b), caret: a });
+    if (kind === "text") return { text: text.slice(0, from) + key + text.slice(to), caret: from + key.length };
+    if (kind !== "back" && kind !== "delete") return null;
+    if (from < to) return cut(from, to);
+    const pair = (i2) => /[\ud800-\udbff]/.test(text[i2] || "") && /[\udc00-\udfff]/.test(text[i2 + 1] || "");
+    if (kind === "back") return from === 0 ? { text, caret: 0 } : cut(from - (pair(from - 2) ? 2 : 1), from);
+    return from === text.length ? { text, caret: from } : cut(from, from + (pair(from) ? 2 : 1));
+  }
   function isSelectAllKey(e) {
     return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === "a" || e.key === "A");
   }
@@ -31345,6 +31436,9 @@
     /** After typing on the pages, the caret follows the classic editor's
      * selection (see `followEditor`) until a click or a key moves it. */
     follow: false,
+    /** While typing in a caption (part 3): `{ block, anchor, head }`, the
+     * selection in its text (UTF-16 offsets), which is not editor text. */
+    caption: null,
     /** Bumped whenever the caret is placed, so a late answer is dropped. */
     placeToken: 0,
     placing: false
@@ -31661,6 +31755,12 @@
       live.keys = live.keys.then(cutSelection);
       return;
     }
+    const mark = formatKey(e);
+    if (mark) {
+      e.preventDefault();
+      live.keys = live.keys.then(() => formatOnPage(() => editorCommands[mark]()));
+      return;
+    }
     if (!isTypingKey(e)) return;
     e.preventDefault();
     const key = e.key;
@@ -31681,7 +31781,8 @@
     const html = data2.getData("text/html");
     const text = data2.getData("text/plain");
     if (!html && !text) return;
-    live.keys = live.keys.then(() => editOnPage(() => (pageText.paste(html, text), true), "", () => pageText.paste(html, text)));
+    const edit = (caption2) => caption2 ? captionEdit(caption2, "text", text.replace(/\s+/g, " ")) : (pageText.paste(html, text), true);
+    live.keys = live.keys.then(() => editOnPage(edit, "", () => pageText.paste(html, text)));
   }
   function queueKey(work) {
     if (live.pendingKeys >= 3) return;
@@ -31761,7 +31862,30 @@
       enter: () => pageText.split(),
       line: () => pageText.lineBreak()
     };
-    return editOnPage(edits[kind], key);
+    return editOnPage((caption2) => caption2 ? captionEdit(caption2, kind, key) : edits[kind](), key);
+  }
+  function captionEdit(caption2, kind, key) {
+    const text = pageText.caption(caption2.block);
+    if (text === null) return false;
+    const r = editPlainText(text, caption2.anchor, caption2.head, kind, key);
+    if (!r) return true;
+    if (r.text !== text) pageText.setCaption(caption2.block, r.text);
+    caption2.anchor = r.caret;
+    caption2.head = r.caret;
+    return true;
+  }
+  async function formatOnPage(command) {
+    await caughtUp();
+    await editOnPage(
+      (caption2) => {
+        if (caption2) toast("A caption is plain text, so it takes no formatting.");
+        else command();
+        return true;
+      },
+      "",
+      command
+    );
+    if (live.mode === "pages") $("page-editor").focus({ preventScroll: true });
   }
   async function editOnPage(edit, key, there = null) {
     if (live.mode !== "pages") return void 0;
@@ -31771,7 +31895,7 @@
     };
     if (!live.focus || documentIsBlank()) return handOver();
     if (!live.follow && !await editorTakesCaret()) return handOver();
-    if (!edit()) return handOver();
+    if (!edit(live.caption)) return handOver();
     live.follow = true;
     live.goal = null;
     drawShade([]);
@@ -31783,12 +31907,13 @@
     const { anchor, focus } = live;
     if (!anchor || !focus || anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return;
     if (!await copySelection()) return;
-    await editOnPage(() => pageText.remove(true), "");
+    await editOnPage((caption2) => caption2 ? captionEdit(caption2, "back") : pageText.remove(true), "");
   }
   async function undoOnPage(again) {
     await caughtUp();
     const done = again ? await redo(true) : await undo(true);
     if (!done || live.mode !== "pages") return;
+    live.caption = null;
     live.follow = true;
     live.goal = null;
     drawShade([]);
@@ -31797,19 +31922,28 @@
   async function editorTakesCaret() {
     const place2 = async (c) => {
       const r = await call("live_edit_place", { block: c.block, slot: c.slot, inlines: c.inlines, offset: c.offset });
-      return r.kind === "live_edit_place" && r.offset !== null && r.offset !== void 0 ? { block: r.block, offset: r.offset } : null;
+      return r.kind === "live_edit_place" && r.offset !== null && r.offset !== void 0 ? { block: r.block, slot: r.slot, offset: r.offset } : null;
     };
     const { anchor, focus } = live;
     if (!focus) return false;
     const head = await place2(focus);
     const tail = anchor && anchor !== focus ? await place2(anchor) : head;
     if (live.focus !== focus) return editorTakesCaret();
-    if (!head || !tail || !pageText.select(tail, head)) return false;
+    if (!head || !tail) return false;
+    if (head.slot === "caption" || tail.slot === "caption") {
+      if (head.slot !== tail.slot || head.block !== tail.block || pageText.caption(head.block) === null) return false;
+      live.caption = { block: head.block, anchor: tail.offset, head: head.offset };
+    } else {
+      if (!pageText.select(tail, head)) return false;
+      live.caption = null;
+    }
     live.follow = true;
     return true;
   }
   async function followEditor() {
-    const sel = pageText.selection();
+    const c = live.caption;
+    const inCaption = (offset) => ({ block: c.block, slot: "caption", offset });
+    const sel = c ? { anchor: inCaption(c.anchor), head: inCaption(c.head) } : pageText.selection();
     if (!sel) {
       live.follow = false;
       placeAgain();
@@ -31817,7 +31951,7 @@
     }
     const token = ++live.placeToken;
     live.placing = true;
-    const same = sel.anchor.block === sel.head.block && sel.anchor.offset === sel.head.offset;
+    const same = sel.anchor.block === sel.head.block && JSON.stringify(sel.anchor.slot) === JSON.stringify(sel.head.slot) && sel.anchor.offset === sel.head.offset;
     const [h2, a] = await Promise.all([call("live_place", sel.head), same ? null : call("live_place", sel.anchor)]);
     if (token === live.placeToken) live.placing = false;
     if (token !== live.placeToken || !live.follow) return;
@@ -31840,7 +31974,7 @@
     setEditorMode("classic");
     if (at) {
       const r = await call("live_edit_place", { block: at.block, slot: at.slot, inlines: at.inlines, offset: at.offset });
-      if (r.kind === "live_edit_place") editorCommands.placeCaret(r.block, r.offset);
+      if (r.kind === "live_edit_place") editorCommands.placeCaret(r.block, r.offset, r.slot);
     }
     const view2 = editorView();
     if (view2 && [...key].length === 1) view2.dispatch(view2.state.tr.insertText(key).scrollIntoView());
@@ -31864,6 +31998,11 @@
     window.addEventListener("mouseup", onMouseUp);
     editor.addEventListener("keydown", onKeyDown2);
     editor.addEventListener("paste", onPaste);
+    setFormatRunner((command) => {
+      if (live.mode !== "pages") return command();
+      live.keys = live.keys.then(() => formatOnPage(command));
+      return void 0;
+    });
     $("btn-view-pages").addEventListener("click", () => setEditorMode("pages"));
     $("btn-view-classic").addEventListener("click", () => setEditorMode("classic"));
     const later = () => {

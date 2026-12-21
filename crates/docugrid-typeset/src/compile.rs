@@ -1284,6 +1284,7 @@ impl Ctx<'_> {
             item.push(n);
             self.slot = Slot::Item(item.clone());
             let mut s = self.inlines(&it.inlines, id)?;
+            s.push_str(&self.empty_line(&it.inlines, id));
             if !it.children.is_empty() {
                 s.push(' ');
                 s.push_str(&self.list(ordered, &it.children, id, &item)?);
@@ -1370,7 +1371,8 @@ impl Ctx<'_> {
         crate::textmap::marked_literal(runs.len() - 1, &lit(t))
     }
 
-    /// Phase 9 part 2: a paragraph or heading with no text, or whose last
+    /// Phase 9 part 2 (list items too, part 3): a paragraph, heading or
+    /// list item with no text, or whose last
     /// line is empty (it ends in a line break), would take no line on the
     /// page, so there would be nowhere to show the caret. A no-break space
     /// (invisible; a zero-width space leaves no glyph to put the caret by)
@@ -1391,7 +1393,7 @@ impl Ctx<'_> {
         runs.push((
             TextPlace {
                 block: id.clone(),
-                slot: Slot::Body,
+                slot: self.slot.clone(),
                 inlines: vec![inlines.len()],
             },
             0,

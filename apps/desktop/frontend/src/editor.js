@@ -4,7 +4,7 @@
 import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlock } from 'prosemirror-commands';
+import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlock, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
 import { docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
@@ -648,10 +648,17 @@ export const editorCommands = {
     view.focus();
     return true;
   },
-  /** Puts the cursor `offset` into a paragraph's or heading's text (from
-   * the page editor), or selects the block when `offset` is null or the
-   * block holds no text; false if it is not there. */
-  placeCaret: (id, offset) => {
+  /** Puts the cursor `offset` into a paragraph's or heading's text, or a
+   * list item's (`slot`, from the page editor), or selects the block when
+   * `offset` is null or the block holds no text; false if it is not
+   * there. */
+  placeCaret: (id, offset, slot = 'body') => {
+    const there = slot.item ? textPos({ block: id, slot, offset }) : null;
+    if (there !== null) {
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, there)).scrollIntoView());
+      view.focus();
+      return true;
+    }
     const found = blockPosById(id);
     if (found < 0) return false;
     const node = view.state.doc.nodeAt(found);
@@ -673,30 +680,67 @@ export const editorCommands = {
 
 // ---------------------------------------------------------------- typing on the pages
 
-/** A paragraph's or heading's text place, `{ block, offset }`, for a
- * resolved position in the editor (offset as the editor counts it), or
- * null outside one. */
+/** Where the page editor can type (Phase 9 parts 1 and 3): a place is
+ * `{ block, slot, offset }`, `slot` being 'body' (a paragraph's or
+ * heading's text), `{ item: path }` (a list item's text; `[2, 0]` is the
+ * first item under the third) or 'caption'; `offset` counts as this
+ * editor does. The place for a resolved position, or null outside such
+ * text (captions are not editor text: see `pageText.caption`). */
 function textPlace($pos) {
   const node = $pos.parent;
-  if ($pos.depth !== 2 || (node.type !== schema.nodes.paragraph && node.type !== schema.nodes.heading)) return null;
-  return { block: node.attrs.id, offset: $pos.parentOffset };
+  if ($pos.depth === 2 && (node.type === schema.nodes.paragraph || node.type === schema.nodes.heading)) {
+    return { block: node.attrs.id, slot: 'body', offset: $pos.parentOffset };
+  }
+  // doc > section > list > list_item > item_text, with a sublist >
+  // list_item pair for each level down.
+  if (node.type !== schema.nodes.item_text || $pos.depth < 4 || $pos.depth % 2 || $pos.node(2).type !== schema.nodes.list) return null;
+  const path = [];
+  for (let d = 2; d < $pos.depth; d += 2) path.push($pos.index(d));
+  return { block: $pos.node(2).attrs.id, slot: { item: path }, offset: $pos.parentOffset };
 }
 
+/** The editor position of a text place, or null when it is not there. */
 function textPos(place) {
   const at = blockPosById(place.block);
-  const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
-  if (!node || (node.type !== schema.nodes.paragraph && node.type !== schema.nodes.heading)) return null;
-  if (place.offset === null || place.offset === undefined || place.offset > node.content.size) return null;
-  return at + 1 + place.offset;
+  const block = at >= 0 ? view.state.doc.nodeAt(at) : null;
+  if (!block || place.offset === null || place.offset === undefined) return null;
+  let text = null;
+  let start = at + 1;
+  const slot = place.slot || 'body';
+  if (slot === 'body' && (block.type === schema.nodes.paragraph || block.type === schema.nodes.heading)) {
+    text = block;
+  } else if (slot.item && slot.item.length && block.type === schema.nodes.list) {
+    // Walk the item path: into a list (or sublist), past the items before,
+    // into the item; its first child is the text, its second the sublist.
+    let list = block;
+    for (const [n, index] of slot.item.entries()) {
+      if (!list || index >= list.childCount) return null;
+      for (let i = 0; i < index; i += 1) start += list.child(i).nodeSize;
+      const item = list.child(index);
+      start += 1;
+      if (n === slot.item.length - 1) {
+        text = item.firstChild;
+        start += 1;
+      } else {
+        list = item.childCount > 1 ? item.child(1) : null;
+        start += item.firstChild.nodeSize + 1;
+      }
+    }
+  }
+  if (!text || place.offset > text.content.size) return null;
+  return start + place.offset;
 }
+
+/** The nodes whose caption the page editor can type in. */
+const CAPTIONED = () => [schema.nodes.table_ref, schema.nodes.chart_ref, schema.nodes.image];
 
 /** Phase 9 part 1: the page editor types into this editor's document (it
  * stays hidden), so every change takes the road the classic editor's do:
- * to the app core, into undo, onto the pages. Only a paragraph's or a
- * heading's text so far. */
+ * to the app core, into undo, onto the pages. A paragraph's, heading's or
+ * list item's text, and (part 3) captions. */
 export const pageText = {
-  /** Selects from `anchor` to `head` (`{ block, offset }`), without
-   * focus or scrolling; false when either is not in such text. */
+  /** Selects from `anchor` to `head` (text places, see `textPlace`),
+   * without focus or scrolling; false when either is not in such text. */
   select(anchor, head) {
     const a = textPos(anchor);
     const b = textPos(head);
@@ -741,9 +785,13 @@ export const pageText = {
     return runInText(baseKeymap[back ? 'Backspace' : 'Delete']);
   },
   /** Enter (Phase 9 part 2): splits the paragraph or heading at the caret
-   * (over the selection); the caret goes to the start of the new one. */
+   * (over the selection); the caret goes to the start of the new one. In
+   * a list (part 3) as in the classic editor: a new item, or on an empty
+   * item the end of the list. */
   split() {
-    return runInText(splitBlock);
+    const sel = view.state.selection;
+    if (!sel.empty && sel.$from.parent.type === schema.nodes.item_text && !runInText(deleteSelection)) return false;
+    return runInText(chainCommands(splitListItem, splitBlock));
   },
   /** Shift+Enter: a line break in the same paragraph. */
   lineBreak() {
@@ -758,10 +806,40 @@ export const pageText = {
     if (html) view.pasteHTML(html);
     else view.pasteText(text);
   },
+  /** A table's, chart's or picture's caption as plain text (Phase 9 part
+   * 3), or null when the block has none or the caption holds more than
+   * plain text (the pages then leave it to the classic editor). */
+  caption(block) {
+    const at = blockPosById(block);
+    const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+    if (!node || !CAPTIONED().includes(node.type)) return null;
+    const caption = node.attrs.caption || [];
+    const plain = (i) => i.type === 'text' && (!i.marks || Object.keys(i.marks).length === 0);
+    return caption.every(plain) ? caption.map((i) => i.text).join('') : null;
+  },
+  /** Sets a caption's text, as the classic editor's caption box does. */
+  setCaption(block, text) {
+    const at = blockPosById(block);
+    const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+    if (!node || !CAPTIONED().includes(node.type)) return;
+    view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, caption: text ? [{ type: 'text', text }] : [] }));
+  },
 };
 
-/** Runs `command` on the editor unless it would leave the caret outside a
- * paragraph's or heading's text (next to a table, say): then false, with
+/** The Home tab's formatting (Phase 9 part 3) runs through this, so with
+ * the pages on show it acts on their selection: `pageedit.js` sets it. */
+let formatRunner = (command) => command();
+
+export function setFormatRunner(run) {
+  formatRunner = run;
+}
+
+function format(command) {
+  formatRunner(command);
+}
+
+/** Runs `command` on the editor unless it would leave the caret outside
+ * text the pages can edit (next to a table, say): then false, with
  * nothing done. True when it ran or had nothing to do. */
 function runInText(command) {
   let tr = null;
@@ -1006,7 +1084,7 @@ function showColorPopover(anchor, kind) {
       noneLabel: kind === 'highlight' ? 'No highlight' : 'Automatic',
       pick: (c) => {
         show(pop, false);
-        applyMark(kind, c && COLOR_RE.test(c) ? { value: c } : null);
+        format(() => applyMark(kind, c && COLOR_RE.test(c) ? { value: c } : null));
       },
     }),
   );
@@ -1634,22 +1712,37 @@ export function initEditor() {
     ['ins-break', 'pageBreak'],
     ['ins-section', 'section'],
   ];
+  // Formatting acts on the page selection when the pages show; the rest
+  // (insert, link) on this editor's cursor.
+  const formatting = new Set(['bold', 'italic', 'underline', 'strike', 'clear', 'dir']);
   for (const [id, cmd] of strip) {
     $(id).addEventListener('mousedown', (e) => e.preventDefault());
-    $(id).addEventListener('click', () => editorCommands[cmd]());
+    $(id).addEventListener('click', () => (formatting.has(cmd) ? format(() => editorCommands[cmd]()) : editorCommands[cmd]()));
   }
   for (const btn of document.querySelectorAll('[data-align]')) {
     btn.addEventListener('mousedown', (e) => e.preventDefault());
-    btn.addEventListener('click', () => editorCommands.align(btn.dataset.align));
+    btn.addEventListener('click', () => format(() => editorCommands.align(btn.dataset.align)));
   }
   for (const btn of document.querySelectorAll('[data-list]')) {
     btn.addEventListener('mousedown', (e) => e.preventDefault());
-    btn.addEventListener('click', () => editorCommands.list(btn.dataset.list === 'ordered'));
+    btn.addEventListener('click', () => format(() => editorCommands.list(btn.dataset.list === 'ordered')));
   }
-  $('fmt-style').addEventListener('change', (e) => editorCommands.style(e.target.value));
-  $('fmt-font').addEventListener('change', (e) => editorCommands.font(e.target.value));
-  $('fmt-size').addEventListener('change', (e) => editorCommands.size(e.target.value));
-  $('fmt-lang').addEventListener('change', (e) => editorCommands.lang(e.target.value));
+  $('fmt-style').addEventListener('change', (e) => {
+    const v = e.target.value;
+    format(() => editorCommands.style(v));
+  });
+  $('fmt-font').addEventListener('change', (e) => {
+    const v = e.target.value;
+    format(() => editorCommands.font(v));
+  });
+  $('fmt-size').addEventListener('change', (e) => {
+    const v = e.target.value;
+    format(() => editorCommands.size(v));
+  });
+  $('fmt-lang').addEventListener('change', (e) => {
+    const v = e.target.value;
+    format(() => editorCommands.lang(v));
+  });
   $('fmt-color').addEventListener('click', (e) => showColorPopover(e.currentTarget, 'color'));
   $('fmt-highlight').addEventListener('click', (e) => showColorPopover(e.currentTarget, 'highlight'));
   $('fmt-outline').addEventListener('click', () => $('doc-outline').classList.toggle('hidden'));

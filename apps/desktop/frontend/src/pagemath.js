@@ -136,6 +136,30 @@ export function undoKey(e) {
   return null;
 }
 
+/** The formatting a key applies on the pages (Phase 9 part 3): 'bold'
+ * for Ctrl+B, 'italic' for Ctrl+I, 'underline' for Ctrl+U, else null. */
+export function formatKey(e) {
+  if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
+  return { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()] || null;
+}
+
+/** A typing key applied to plain text such as a caption (Phase 9 part 3):
+ * `kind` 'text' types `key` over the selection `anchor`..`head` (UTF-16
+ * offsets), 'back' and 'delete' remove it or the letter before or after
+ * (a letter written with two units goes whole). The new text and caret,
+ * or null for a key plain text does not take (Enter). */
+export function editPlainText(text, anchor, head, kind, key = '') {
+  const from = Math.max(0, Math.min(anchor, head, text.length));
+  const to = Math.min(Math.max(anchor, head), text.length);
+  const cut = (a, b) => ({ text: text.slice(0, a) + text.slice(b), caret: a });
+  if (kind === 'text') return { text: text.slice(0, from) + key + text.slice(to), caret: from + key.length };
+  if (kind !== 'back' && kind !== 'delete') return null;
+  if (from < to) return cut(from, to);
+  const pair = (i) => /[\ud800-\udbff]/.test(text[i] || '') && /[\udc00-\udfff]/.test(text[i + 1] || '');
+  if (kind === 'back') return from === 0 ? { text, caret: 0 } : cut(from - (pair(from - 2) ? 2 : 1), from);
+  return from === text.length ? { text, caret: from } : cut(from, from + (pair(from) ? 2 : 1));
+}
+
 /** Whether a key selects the whole document: Ctrl+A. */
 export function isSelectAllKey(e) {
   return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === 'a' || e.key === 'A');

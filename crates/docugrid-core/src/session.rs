@@ -689,7 +689,11 @@ impl<H: Host> Session<H> {
                 inlines,
                 offset,
             } => reply(self.live_edit_place(&block, &slot, &inlines, offset)?),
-            Request::LivePlace { block, offset } => self.live_place(&block, offset),
+            Request::LivePlace {
+                block,
+                slot,
+                offset,
+            } => self.live_place(&block, &slot, offset),
             Request::LiveEnd => reply(self.live_end()),
             Request::ExportPdf {
                 preset,

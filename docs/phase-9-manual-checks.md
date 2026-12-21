@@ -50,7 +50,26 @@ download the `docugrid-windows-unsigned` artifact, unzip it and run
 12. **Empty lines in the PDF:** make a PDF of a report with empty lines.
     They should show in the PDF as blank lines, as on the pages.
 
-## What to send back
+## Formatting, lists and captions (part 3)
+
+13. **Bold, italic, underline:** select a few words on the pages and press
+    `Ctrl+B`, then `Ctrl+I`, then `Ctrl+U`. The words should turn bold,
+    italic and underlined on the page, and the window should stay on the
+    pages with the words still selected.
+14. **Home tab on the pages:** with words selected on the pages, pick a
+    font and a size on the Home tab, and a text colour. The words on the
+    page should change. Then click in a paragraph and pick Heading 1 in
+    the style box: the paragraph should become a heading.
+15. **Lists:** click in a paragraph on the pages and press the bullet list
+    button. It should become a list item. Type at its end, press `Enter`
+    and type again: a second item should appear with the caret in it.
+    Press `Enter` on an empty item: the list should end and a normal
+    paragraph start.
+16. **Captions:** click in a table's or chart's caption on the pages and
+    type a word, then `Backspace`. The caption should change on the page
+    and in the classic editor's caption box (View › Classic editor).
+
+
 
 The number of any item that did not behave as described, with what you
 saw.

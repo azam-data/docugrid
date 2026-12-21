@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -75,4 +75,27 @@ test('a caret off screen is scrolled into view', () => {
   assert.equal(scrollToShow({ top: 300, bottom: 316 }, view), 0);
   assert.equal(scrollToShow({ top: 700, bottom: 716 }, view), 140);
   assert.equal(scrollToShow({ top: 50, bottom: 66 }, view), -74);
+});
+
+test('Ctrl+B, Ctrl+I and Ctrl+U format on the pages', () => {
+  const k = (key, more = {}) => ({ key, ctrlKey: true, altKey: false, metaKey: false, shiftKey: false, ...more });
+  assert.equal(formatKey(k('b')), 'bold');
+  assert.equal(formatKey(k('I')), 'italic');
+  assert.equal(formatKey(k('u')), 'underline');
+  assert.equal(formatKey(k('b', { shiftKey: true })), null);
+  assert.equal(formatKey(k('b', { ctrlKey: false })), null);
+  assert.equal(formatKey(k('x')), null);
+});
+
+test('typing in a caption edits its plain text', () => {
+  assert.deepEqual(editPlainText('Deposits', 8, 8, 'text', '!'), { text: 'Deposits!', caret: 9 });
+  assert.deepEqual(editPlainText('Deposits', 0, 3, 'text', 'X'), { text: 'Xosits', caret: 1 });
+  assert.deepEqual(editPlainText('Deposits', 3, 0, 'back'), { text: 'osits', caret: 0 }, 'a selection goes');
+  assert.deepEqual(editPlainText('ab', 1, 1, 'back'), { text: 'b', caret: 0 });
+  assert.deepEqual(editPlainText('ab', 1, 1, 'delete'), { text: 'a', caret: 1 });
+  assert.deepEqual(editPlainText('ab', 0, 0, 'back'), { text: 'ab', caret: 0 }, 'nothing before');
+  assert.deepEqual(editPlainText('ab', 2, 2, 'delete'), { text: 'ab', caret: 2 }, 'nothing after');
+  assert.deepEqual(editPlainText('a😀', 3, 3, 'back'), { text: 'a', caret: 1 }, 'two units go whole');
+  assert.deepEqual(editPlainText('😀a', 0, 0, 'delete'), { text: 'a', caret: 0 });
+  assert.equal(editPlainText('ab', 1, 1, 'enter'), null);
 });

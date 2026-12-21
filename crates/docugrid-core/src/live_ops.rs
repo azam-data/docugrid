@@ -3,11 +3,12 @@
 //! and the shading of a selection, which may run over many pages. Part 4:
 //! the caret moved by the keyboard, and a selection's text to copy.
 //! Phase 9 part 1: typing on the pages goes through the old editor's
-//! document; `live_place` finds its caret on the pages again.
+//! document; `live_place` finds its caret on the pages again. Part 3:
+//! list items' text and captions too (`slot_inlines`).
 
 use std::sync::{Arc, PoisonError};
 
-use docugrid_ast::{BlockContent, BlockId, Inline};
+use docugrid_ast::{BlockContent, BlockId, Inline, ListItem};
 use docugrid_typeset::{
     Caret, ExportPreset, LiveCall, LiveReply, Slot, TextPlace, TextPos, TypesetError, prepare_live,
 };
@@ -111,17 +112,13 @@ impl<H: Host> Session<H> {
             .document()
             .block(&id)
             .ok_or("That block is no longer in the document.")?;
-        let offset = match (&found.content, slot, inlines) {
-            (
-                BlockContent::Paragraph { inlines: list, .. }
-                | BlockContent::Heading { inlines: list, .. },
-                LiveSlot::Body,
-                [index],
-            ) => edit_offset(list, *index, offset),
+        let offset = match (slot_inlines(&found.content, slot), inlines) {
+            (Some(list), [index]) => edit_offset(list, *index, offset),
             _ => None,
         };
         Ok(Response::LiveEditPlace {
             block: block.to_owned(),
+            slot: slot.clone(),
             offset,
         })
     }
@@ -129,33 +126,63 @@ impl<H: Host> Session<H> {
 
 impl<H: Host> Session<H> {
     /// Where `offset` (as the old editor counts it) in a paragraph's or
-    /// heading's text is on the pages.
-    pub(super) fn live_place(&self, block: &str, offset: usize) -> Result<Step> {
+    /// heading's text, a list item's text or a caption (`slot`) is on the
+    /// pages.
+    pub(super) fn live_place(&self, block: &str, slot: &LiveSlot, offset: usize) -> Result<Step> {
         let id = BlockId::new(block).map_err(|e| e.to_string())?;
         let found = self
             .doc
             .document()
             .block(&id)
             .ok_or("That block is no longer in the document.")?;
-        let place = match &found.content {
-            BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
-                inline_place(inlines, offset)
-            }
-            _ => None,
-        };
-        let Some((index, byte)) = place else {
+        let Some((index, byte)) =
+            slot_inlines(&found.content, slot).and_then(|list| inline_place(list, offset))
+        else {
             return Ok(Step::Reply(Response::LiveCaret { caret: None }));
         };
         self.live_ask(LiveCall::Place {
             caret: Caret {
                 place: TextPlace {
                     block: id,
-                    slot: Slot::Body,
+                    slot: match slot {
+                        LiveSlot::Body => Slot::Body,
+                        LiveSlot::Item(path) => Slot::Item(path.clone()),
+                        LiveSlot::Caption => Slot::Caption,
+                    },
                     inlines: vec![index],
                 },
                 offset: byte,
             },
         })
+    }
+}
+
+/// The text the page editor can type in for `slot` of a block: a
+/// paragraph's or heading's text, a list item's (by its path) or a
+/// table's, chart's or picture's caption. `None` when the block has no
+/// such text.
+fn slot_inlines<'a>(content: &'a BlockContent, slot: &LiveSlot) -> Option<&'a [Inline]> {
+    match (content, slot) {
+        (
+            BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. },
+            LiveSlot::Body,
+        ) => Some(inlines),
+        (BlockContent::List { items, .. }, LiveSlot::Item(path)) => {
+            let (first, rest) = path.split_first()?;
+            let item = rest
+                .iter()
+                .try_fold(items.get(*first)?, |item: &ListItem, n| {
+                    item.children.get(*n)
+                })?;
+            Some(&item.inlines)
+        }
+        (
+            BlockContent::Table { caption, .. }
+            | BlockContent::Chart { caption, .. }
+            | BlockContent::Image { caption, .. },
+            LiveSlot::Caption,
+        ) => Some(caption),
+        _ => None,
     }
 }
 
@@ -337,5 +364,36 @@ mod tests {
             None,
             "inside a letter"
         );
+    }
+
+    #[test]
+    fn list_items_and_captions_have_text_to_type_in() {
+        let item = |t: &str, children| ListItem {
+            inlines: vec![Inline::text(t)],
+            children,
+        };
+        let list = BlockContent::List {
+            ordered: false,
+            items: vec![item("a", vec![]), item("b", vec![item("b1", vec![])])],
+        };
+        let text = |slot| slot_inlines(&list, &slot).map(|l| l.to_vec());
+        assert_eq!(text(LiveSlot::Item(vec![1])), Some(vec![Inline::text("b")]));
+        assert_eq!(
+            text(LiveSlot::Item(vec![1, 0])),
+            Some(vec![Inline::text("b1")])
+        );
+        assert_eq!(text(LiveSlot::Item(vec![0, 0])), None, "no such item");
+        assert_eq!(text(LiveSlot::Item(vec![])), None);
+        assert_eq!(text(LiveSlot::Body), None, "a list has no body text");
+        let chart = BlockContent::Chart {
+            chart: "c1".into(),
+            width: Default::default(),
+            caption: vec![Inline::text("Deposits")],
+        };
+        assert_eq!(
+            slot_inlines(&chart, &LiveSlot::Caption),
+            Some(&[Inline::text("Deposits")][..])
+        );
+        assert_eq!(slot_inlines(&chart, &LiveSlot::Body), None);
     }
 }
