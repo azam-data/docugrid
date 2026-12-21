@@ -72,6 +72,118 @@ fn an_edit_changes_only_its_page_and_matches_a_fresh_layout() {
     });
 }
 
+/// A contents list over three headings, with page numbers, and `first` as
+/// the text under the first heading.
+fn contents_markup(first: &str) -> String {
+    format!(
+        "#set page(width: 200pt, height: 150pt, margin: 15pt, numbering: \"1\")\n\
+         #set text(size: 9pt)\n\
+         #outline()\n#pagebreak()\n\
+         = One\n#\"{first}\";\n\
+         = Two\n#\"Text two.\";\n\
+         = Three\n#\"Text three.\";\n"
+    )
+}
+
+/// Every page of `layout` is drawn the same as a layout of `markup` from
+/// nothing.
+fn assert_same_as_fresh(layout: &LiveLayout, markup: &str) {
+    let mut fresh = live(markup);
+    let made = fresh.update(markup, TextMap::default()).unwrap();
+    assert_eq!(made.passes, 0, "a first layout starts from nothing");
+    assert_eq!(layout.page_sizes().len(), made.pages);
+    for page in 0..made.pages {
+        assert_eq!(layout.page_svg(page), fresh.page_svg(page), "page {page}");
+    }
+}
+
+#[test]
+fn a_key_is_laid_out_in_one_pass_from_the_layout_before() {
+    on_layout_thread(|| {
+        let before = contents_markup("Some words");
+        let mut layout = live(&before);
+        assert_eq!(
+            layout.update(&before, TextMap::default()).unwrap().passes,
+            0
+        );
+
+        // A key that moves nothing: one pass, the same pages as from
+        // nothing.
+        let after = contents_markup("Some words.");
+        let key = layout.update(&after, TextMap::default()).unwrap();
+        assert_eq!(key.passes, 1);
+        assert_same_as_fresh(&layout, &after);
+
+        // A long paste pushes the later headings onto new pages, so the
+        // contents list's page numbers change: more passes, and still the
+        // same pages as from nothing.
+        let long = contents_markup(&"Many more words here. ".repeat(60));
+        let paste = layout.update(&long, TextMap::default()).unwrap();
+        assert!(paste.passes >= 2, "{} passes", paste.passes);
+        assert!(paste.pages > key.pages, "{} pages", paste.pages);
+        assert_same_as_fresh(&layout, &long);
+
+        // And back: the headings return to their pages.
+        let back = layout.update(&after, TextMap::default()).unwrap();
+        assert_eq!(back.pages, key.pages);
+        assert_same_as_fresh(&layout, &after);
+    });
+}
+
+#[test]
+fn keys_in_the_sample_report_match_a_fresh_layout() {
+    on_layout_thread(|| {
+        let (assets, names) = assets();
+        let (data, charts, theme) = (fixture(), charts(), Theme::default());
+        let mut document = report(2, &names);
+        let mut cache = FigureCache::new();
+        let mut prepare = |document: &docugrid_ast::Document| {
+            let input = Input {
+                document,
+                theme: &theme,
+                data: &data,
+                charts: &charts,
+                assets: &assets,
+                preset: ExportPreset::Digital,
+                fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+            };
+            docugrid_typeset::prepare_live(input, &mut cache).unwrap()
+        };
+        let first = prepare(&document);
+        let mut layout = LiveLayout::new(first.prepared.clone());
+        layout.update(&first.prepared.markup, first.text).unwrap();
+        // Type into the last run of text of the second chapter's paragraph.
+        for c in " and more".chars() {
+            let block = document
+                .sections
+                .iter_mut()
+                .flat_map(|s| s.blocks.iter_mut())
+                .find(|b| b.id.as_str() == "c1-p5")
+                .unwrap();
+            let BlockContent::Paragraph { inlines, .. } = &mut block.content else {
+                panic!("c1-p5 is a paragraph");
+            };
+            let Some(docugrid_ast::Inline::Text { text, .. }) = inlines
+                .iter_mut()
+                .rev()
+                .find(|i| matches!(i, docugrid_ast::Inline::Text { .. }))
+            else {
+                panic!("c1-p5 has text");
+            };
+            text.push(c);
+            let next = prepare(&document);
+            let key = layout.update(&next.prepared.markup, next.text).unwrap();
+            assert_eq!(key.passes, 1, "a key moves no page number here");
+        }
+        let last = prepare(&document);
+        let mut fresh = LiveLayout::new(last.prepared.clone());
+        let made = fresh.update(&last.prepared.markup, last.text).unwrap();
+        for page in 0..made.pages {
+            assert_eq!(layout.page_svg(page), fresh.page_svg(page), "page {page}");
+        }
+    });
+}
+
 #[test]
 fn a_click_finds_the_text_and_the_caret_place() {
     on_layout_thread(|| {

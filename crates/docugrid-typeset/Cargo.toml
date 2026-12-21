@@ -18,6 +18,7 @@ typst.workspace = true
 typst-layout.workspace = true
 typst-pdf.workspace = true
 typst-svg.workspace = true
+typst-eval.workspace = true
 lopdf.workspace = true
 mitex.workspace = true
 # Only to force the prebuilt LaTeX spec (never run a `typst` CLI at build time).

@@ -9,6 +9,8 @@
 //!   Only the part of the markup that changed is parsed again, and Typst's
 //!   cache reuses the layout of everything the edit did not touch. It
 //!   reports which pages came out different, so only those are drawn again.
+//!   Each layout starts from what the one before found, so a key that moves
+//!   no page number or heading is laid out in one pass (Phase 8 part 1).
 //! * [`LiveLayout::hit`] turns a click on a page into the text under it:
 //!   the piece of markup the glyph came from and the place in its text
 //!   where the caret goes.
@@ -39,6 +41,7 @@ use crate::textmap::{Caret, TextMap, TextPos};
 use crate::world::{Cancel, SandboxWorld};
 
 mod keys;
+mod warm;
 pub use keys::{CaretMove, Moved};
 
 /// How many layouts Typst's cache keeps entries for after they were last
@@ -108,6 +111,9 @@ pub struct Update {
     /// in order. Pages added at the end count as changed; pages removed
     /// from the end are not listed (see `pages`).
     pub changed: Vec<usize>,
+    /// Layout passes started from the layout before (usually 1 for a key);
+    /// 0 when the document was laid out from nothing, as at first.
+    pub passes: usize,
 }
 
 /// The text under a point on a page.
@@ -185,15 +191,18 @@ impl LiveLayout {
     /// Lays the document out again with `markup` in place of the markup
     /// before, and `text` (the map from the same compile, see
     /// [`crate::prepare_live`]) in place of its map. The layout and map
-    /// before stay in place when the new markup does not compile.
+    /// before stay in place when the new markup does not compile. The
+    /// layout starts from what the layout before found (page numbers,
+    /// counters), so a key usually takes one pass instead of three (see
+    /// `warm.rs`).
     ///
     /// # Errors
     /// [`TypesetError::Compile`] when the markup does not compile.
     pub fn update(&mut self, markup: &str, text: TextMap) -> Result<Update, TypesetError> {
         self.world.edit_main(markup);
-        let result = typst::compile::<PagedDocument>(&self.world).output;
+        let result = warm::compile(&self.world, self.document.as_ref());
         typst::comemo::evict(CACHE_AGE);
-        let document = result.map_err(|errs| {
+        let warm::Warm { document, passes } = result.map_err(|errs| {
             TypesetError::Compile(errs.iter().map(|e| e.message.to_string()).collect())
         })?;
         let hashes: Vec<u128> = document.pages().iter().map(|p| hash128(&p.frame)).collect();
@@ -210,6 +219,7 @@ impl LiveLayout {
         Ok(Update {
             pages: self.page_hashes.len(),
             changed,
+            passes,
         })
     }
 

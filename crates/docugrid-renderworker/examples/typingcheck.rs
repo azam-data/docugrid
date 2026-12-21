@@ -9,7 +9,9 @@
 //!    with the page-map marks, reusing the charts and pictures made for
 //!    the key before;
 //! 2. **layout:** the markup is laid out by a live layout that is kept
-//!    between keys, so only what the key changed is laid out again;
+//!    between keys, so only what the key changed is laid out again, and
+//!    each layout starts from what the last key's found (Phase 8 part 1),
+//!    so a key usually takes one layout pass;
 //! 3. **draw:** the pages the key changed are drawn as SVG.
 //!
 //! It also times clicks on the pages (finding the block and letter under
@@ -66,6 +68,8 @@ struct Report {
     draw: Vec<Duration>,
     total: Vec<Duration>,
     pages_drawn: Vec<usize>,
+    /// Layout passes for each key (Phase 8 part 1: usually one).
+    passes: Vec<usize>,
     clicks: Vec<Duration>,
     clicks_found: usize,
     selects: Vec<Duration>,
@@ -146,6 +150,7 @@ fn measure(chapters: usize, keys: usize) -> Result<Report, String> {
         draw: Vec::new(),
         total: Vec::new(),
         pages_drawn: Vec::new(),
+        passes: Vec::new(),
         clicks: Vec::new(),
         clicks_found: 0,
         selects: Vec::new(),
@@ -169,6 +174,7 @@ fn measure(chapters: usize, keys: usize) -> Result<Report, String> {
         r.draw.push(done - after_layout);
         r.total.push(done - key);
         r.pages_drawn.push(update.changed.len());
+        r.passes.push(update.passes);
         r.pages = update.pages;
     }
 
@@ -292,6 +298,12 @@ fn main() -> ExitCode {
                 line("click", &r.clicks);
                 line("select", &r.selects);
                 let drawn: usize = r.pages_drawn.iter().sum();
+                let passes: usize = r.passes.iter().sum();
+                println!(
+                    "      layout passes a key: {:.1} on average (keys laid out from nothing: {})",
+                    passes as f64 / r.passes.len() as f64,
+                    r.passes.iter().filter(|&&p| p == 0).count()
+                );
                 println!(
                     "      pages drawn after a key: {:.1} on average; clicks that placed the caret: {} of {}; boxes in the longest selection: {}; peak memory {} MB",
                     drawn as f64 / r.pages_drawn.len() as f64,

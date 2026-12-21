@@ -74,7 +74,25 @@ document as today.
   Down move the caret a page, and the down arrow goes from a column's
   bottom to the next column's top ([phase-7-5.md](phase-7-5.md)).
 - **8 (5):** fast re-layout of only the changed page after each key, with
-  the PDF engine's layout as the truth.
+  the PDF engine's layout as the truth. Typing on a 108-page report took
+  about 117 ms a key in Phase 7: the layout ran three times a key (Typst
+  starts each layout knowing nothing of the last), the whole report's
+  markup was read again, and every page was laid out again. The five
+  parts take these in turn:
+  - 8-1 (done): each key's layout starts from what the one before found,
+    so a key takes one pass instead of three ([phase-8-1.md](phase-8-1.md)).
+  - 8-2: only the changed section's markup is read again (each section
+    in a file of its own).
+  - 8-3: only the stretch of pages around the key is laid out again
+    (pieces cut where a page starts anyway, as the long-report export
+    does); later pages are kept while their page numbers and counters
+    hold.
+  - 8-4: when typing pauses, the report is laid out from nothing in the
+    background and swapped in if anything differs; a memory limit for the
+    kept layout.
+  - 8-5: the speed test through the render worker on 100- and 300-page
+    reports, then the phase's full check
+    ([phase-8-manual-checks.md](phase-8-manual-checks.md)).
 - **9 (5):** typing, deleting and formatting on the page, including the
   Bangla and Arabic input methods, right-to-left text and the caret in
   joined letters.
