@@ -533,7 +533,8 @@ fn compile_with<'a>(
         ));
     }
     ctx.prologue();
-    let (body, text) = match ctx.runs.take() {
+    let body_start = ctx.out.len();
+    let (body, mut text) = match ctx.runs.take() {
         Some(places) => {
             let (clean, text, shift) = crate::textmap::take_marks(&body, places, ctx.out.len());
             for span in &mut ctx.spans {
@@ -549,6 +550,9 @@ fn compile_with<'a>(
         }
         None => (body, TextMap::default()),
     };
+    if cache_live {
+        text.set_section_starts(ctx.spans.iter().map(|s| body_start + s.start).collect());
+    }
     ctx.out.push_str(&body);
     if ctx.out.len() > MAX_MARKUP_BYTES {
         return Err(CompileError::Invalid(

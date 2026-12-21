@@ -11,7 +11,9 @@
 //! 2. **layout:** the markup is laid out by a live layout that is kept
 //!    between keys, so only what the key changed is laid out again, and
 //!    each layout starts from what the last key's found (Phase 8 part 1),
-//!    so a key usually takes one layout pass;
+//!    so a key usually takes one layout pass, and each section's markup is
+//!    a file of its own, so only the section typed in is read again
+//!    (part 2);
 //! 3. **draw:** the pages the key changed are drawn as SVG.
 //!
 //! It also times clicks on the pages (finding the block and letter under

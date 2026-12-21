@@ -71,10 +71,17 @@ struct Run {
 }
 
 /// The runs of one live compile, in markup order (empty for every other
-/// compile).
+/// compile), and where each of the document's sections starts in the
+/// markup.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TextMap {
     runs: Vec<Run>,
+    /// Where each section's markup starts, in order (the first one ends
+    /// the prologue). The live layout keeps each section in a file of its
+    /// own, so a key reads only its own section's markup again (Phase 8
+    /// part 2).
+    #[serde(default)]
+    sections: Vec<usize>,
 }
 
 impl TextMap {
@@ -95,6 +102,17 @@ impl TextMap {
     #[must_use]
     pub fn run_at(&self, start: usize) -> Option<usize> {
         self.runs.binary_search_by_key(&start, |r| r.start).ok()
+    }
+
+    /// Where each section's markup starts, in order.
+    #[must_use]
+    pub fn section_starts(&self) -> &[usize] {
+        &self.sections
+    }
+
+    /// Records where each section's markup starts.
+    pub(crate) fn set_section_starts(&mut self, starts: Vec<usize>) {
+        self.sections = starts;
     }
 
     /// Where each run's literal starts in the markup, in run order.
@@ -197,7 +215,14 @@ pub(crate) fn take_marks(
         })
         .collect();
     runs.sort_by_key(|r| r.start);
-    (clean, TextMap { runs }, Shift { removed })
+    (
+        clean,
+        TextMap {
+            runs,
+            sections: Vec::new(),
+        },
+        Shift { removed },
+    )
 }
 
 /// Maps offsets in a marked body to the clean body (see [`take_marks`]).

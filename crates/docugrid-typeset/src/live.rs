@@ -11,6 +11,8 @@
 //!   reports which pages came out different, so only those are drawn again.
 //!   Each layout starts from what the one before found, so a key that moves
 //!   no page number or heading is laid out in one pass (Phase 8 part 1).
+//!   Each section's markup is a file of its own, so a key reads only its
+//!   own section's markup again (Phase 8 part 2, `split.rs`).
 //! * [`LiveLayout::hit`] turns a click on a page into the text under it:
 //!   the piece of markup the glyph came from and the place in its text
 //!   where the caret goes.
@@ -41,6 +43,7 @@ use crate::textmap::{Caret, TextMap, TextPos};
 use crate::world::{Cancel, SandboxWorld};
 
 mod keys;
+mod split;
 mod warm;
 pub use keys::{CaretMove, Moved};
 
@@ -55,6 +58,8 @@ const JOIN_GAP: f64 = 0.5;
 /// A document kept laid out while it is edited.
 pub struct LiveLayout {
     world: SandboxWorld,
+    /// How the markup is split into files (one per section).
+    parts: split::Parts,
     document: Option<PagedDocument>,
     /// A hash of each page's content, to tell which pages an edit changed.
     page_hashes: Vec<u128>,
@@ -181,6 +186,7 @@ impl LiveLayout {
         } = prepared;
         Self {
             world: SandboxWorld::for_document(markup, files, fonts, Cancel::default()),
+            parts: split::Parts::default(),
             document: None,
             page_hashes: Vec::new(),
             text: TextMap::default(),
@@ -194,12 +200,19 @@ impl LiveLayout {
     /// before stay in place when the new markup does not compile. The
     /// layout starts from what the layout before found (page numbers,
     /// counters), so a key usually takes one pass instead of three (see
-    /// `warm.rs`).
+    /// `warm.rs`). Each section of the markup (where `text` says they
+    /// start) goes in a file of its own, so only the sections that changed
+    /// are read again (see `split.rs`).
     ///
     /// # Errors
     /// [`TypesetError::Compile`] when the markup does not compile.
     pub fn update(&mut self, markup: &str, text: TextMap) -> Result<Update, TypesetError> {
-        self.world.edit_main(markup);
+        let files = split::split(markup, text.section_starts());
+        self.world.edit_parts(
+            &files.main,
+            files.parts.iter().map(|(p, m)| (p.as_str(), m.as_str())),
+        );
+        self.parts = files.map;
         let result = warm::compile(&self.world, self.document.as_ref());
         typst::comemo::evict(CACHE_AGE);
         let warm::Warm { document, passes } = result.map_err(|errs| {
@@ -259,7 +272,9 @@ impl LiveLayout {
     /// the markup on it.
     #[must_use]
     pub fn hit(&self, page: usize, x: f64, y: f64) -> Option<Hit> {
-        let (node, offset, distance) = self.nearest(page, x, y, |span| self.world.range(span))?;
+        let (node, offset, distance) = self.nearest(page, x, y, |span| {
+            self.parts.markup_range(span.id()?, self.world.range(span)?)
+        })?;
         Some(Hit {
             node,
             offset,
@@ -364,10 +379,26 @@ impl LiveLayout {
     fn runs(&self) -> &RunIndex {
         self.runs.get_or_init(|| {
             let mut index = RunIndex::default();
-            if let Ok(source) = self.world.source(self.world.main()) {
-                let starts: Vec<usize> = self.text.starts().collect();
-                index.values = vec![None; starts.len()];
-                find_literals(&LinkedNode::new(source.root()), &starts, &mut 0, &mut index);
+            let starts: Vec<usize> = self.text.starts().collect();
+            index.values = vec![None; starts.len()];
+            // Each file holds the runs that start in its stretch of the
+            // markup; their places in the file are shifted by its start.
+            for (id, stretch, header) in self.parts.files() {
+                let Ok(source) = self.world.source(id) else {
+                    continue;
+                };
+                let first = starts.partition_point(|&s| s < stretch.start);
+                let last = starts.partition_point(|&s| s < stretch.end);
+                let local: Vec<usize> = starts[first..last]
+                    .iter()
+                    .map(|&s| s - stretch.start + header)
+                    .collect();
+                let mut found = Found {
+                    first,
+                    next: 0,
+                    index: &mut index,
+                };
+                find_literals(&LinkedNode::new(source.root()), &local, &mut found);
             }
             if let Some(document) = &self.document {
                 let blocks: HashMap<String, (usize, usize)> = crate::read_page_map(document)
@@ -413,32 +444,42 @@ impl LiveLayout {
     }
 }
 
-/// Finds the string literals that start at `starts[*next..]` (offsets in
-/// the markup, in order) under `node`, and maps each one's span to its
-/// run (its index in `starts`) and keeps its text. Only the children
-/// holding a start are opened, so one pass costs about as much as the top
-/// level of the markup.
-fn find_literals(node: &LinkedNode, starts: &[usize], next: &mut usize, out: &mut RunIndex) {
+/// Where [`find_literals`] is in one file's runs.
+struct Found<'a> {
+    /// The run number of the file's first run.
+    first: usize,
+    /// The next of the file's runs to find (index in its starts).
+    next: usize,
+    index: &'a mut RunIndex,
+}
+
+/// Finds the string literals that start at `starts[found.next..]` (offsets
+/// in the file, in order) under `node`, and maps each one's span to its
+/// run (`found.first` plus its index in `starts`) and keeps its text. Only
+/// the children holding a start are opened, so one pass costs about as
+/// much as the top level of the markup.
+fn find_literals(node: &LinkedNode, starts: &[usize], found: &mut Found) {
     for child in node.children() {
         let range = child.range();
         // A start that fell before this child was not a literal; skip it.
-        while starts.get(*next).is_some_and(|s| *s < range.start) {
-            *next += 1;
+        while starts.get(found.next).is_some_and(|s| *s < range.start) {
+            found.next += 1;
         }
-        let Some(&start) = starts.get(*next) else {
+        let Some(&start) = starts.get(found.next) else {
             return;
         };
         if start >= range.end {
             continue;
         }
         if child.kind() == SyntaxKind::Str && range.start == start {
-            out.spans.insert(child.span(), *next);
-            if let Some(value) = out.values.get_mut(*next) {
+            let run = found.first + found.next;
+            found.index.spans.insert(child.span(), run);
+            if let Some(value) = found.index.values.get_mut(run) {
                 *value = child.get().cast::<ast::Str>().map(|s| s.get().to_string());
             }
-            *next += 1;
+            found.next += 1;
         } else {
-            find_literals(&child, starts, next, out);
+            find_literals(&child, starts, found);
         }
     }
 }
