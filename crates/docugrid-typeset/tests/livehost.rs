@@ -403,3 +403,33 @@ fn empty_lines_take_a_line_and_hold_the_caret() {
     // A line break inside a paragraph copies as nothing (as before).
     assert_eq!(text, "Before\n\nAfter\n");
 }
+
+#[test]
+fn an_empty_list_item_holds_the_caret() {
+    // Phase 9 part 3: typing in list items; an empty item, like an empty
+    // paragraph, is a line with a place for the caret.
+    let live = laid_out(json!([
+        {"id": "l1", "content": {"type": "list", "ordered": false, "items": [
+            {"inlines": [{"type": "text", "text": "First"}]},
+            {"inlines": []},
+            {"inlines": [{"type": "text", "text": "Third"}]}]}},
+    ]));
+    let item = |path: Vec<usize>, inline| {
+        let caret = docugrid_typeset::Caret {
+            place: docugrid_typeset::TextPlace {
+                block: docugrid_ast::BlockId::new("l1").unwrap(),
+                slot: Slot::Item(path),
+                inlines: vec![inline],
+            },
+            offset: 0,
+        };
+        match live.live(None, LiveCall::Place { caret }, TIMEOUT).unwrap() {
+            LiveReply::Caret(c) => c.and_then(|c| c.at).map(|at| at.top),
+            other => panic!("not a caret: {other:?}"),
+        }
+    };
+    let first = item(vec![0], 0).expect("first item laid out");
+    let empty = item(vec![1], 0).expect("the empty item holds the caret");
+    let third = item(vec![2], 0).expect("third item laid out");
+    assert!(first < empty && empty < third);
+}

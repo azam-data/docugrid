@@ -3,7 +3,7 @@
 // and View switches between the page editor and the classic one. Part 4:
 // the keyboard moves the caret, Shift selects and Ctrl+C copies. Phase 9
 // part 1: typing and deleting on the pages; part 2: Enter, empty lines,
-// undo, cut and paste.
+// undo, cut and paste; part 3: formatting and typing in lists.
 import { test, expect, coreDocument, blockTexts } from './fixtures.mjs';
 
 test.use({ startEditor: 'pages' });
@@ -159,6 +159,38 @@ test('Enter, empty lines, undo, cut and paste on the pages (Phase 9 part 2)', as
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   });
   await expect.poll(last).toBe('NewPasted');
+  await expect(page.locator('#classic-editor')).toBeHidden();
+});
+
+test('formatting and lists on the pages (Phase 9 part 3)', async ({ page, app }) => {
+  await twoPageReport(page);
+  const box2 = await onScreen(page, page2);
+  await page.mouse.click(box2.x + box2.width / 2, box2.y + 110);
+  await expect(page.locator(`${page2} .live-caret`)).toBeVisible();
+  const lastBlock = async () => (await coreDocument(app)).sections.at(-1).blocks.at(-1).content;
+
+  // Ctrl+B bolds the selected text; the pages stay on show.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('Control+b');
+  await expect.poll(async () => (await lastBlock()).inlines.every((i) => i.marks && i.marks.bold)).toBe(true);
+  await expect(page.locator('#classic-editor')).toBeHidden();
+
+  // The Home tab's button acts on the page selection too.
+  await page.click('#rtab-document-home');
+  await page.click('#fmt-italic');
+  await expect.poll(async () => (await lastBlock()).inlines.every((i) => i.marks && i.marks.italic)).toBe(true);
+
+  // A bullet list from the paragraph; typing and Enter work in its items.
+  await page.click('[data-list="bullet"]');
+  await expect.poll(async () => (await lastBlock()).items?.length).toBe(1);
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Two');
+  const items = async () => ((await lastBlock()).items || []).map((it) => it.inlines.map((i) => i.text).join(''));
+  await expect.poll(items).toEqual(['Second page text!', 'Two']);
+  await expect(page.locator(`${page2} .live-caret`)).toBeVisible();
   await expect(page.locator('#classic-editor')).toBeHidden();
 });
 

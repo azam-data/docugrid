@@ -14,7 +14,7 @@ input methods, right-to-left text and the caret in joined letters
   paragraph's or heading's text; the caret follows the edit.
 - 9-2 (done): Enter and Shift+Enter, empty lines shown with a caret, undo
   and redo (Ctrl+Z, Ctrl+Y), cut and paste (Ctrl+X, Ctrl+V) on the pages.
-- 9-3: formatting on the pages (Ctrl+B/I/U, the Home tab's buttons, style,
+- 9-3 (done): formatting on the pages (Ctrl+B/I/U, the Home tab's buttons, style,
   font and size act on the page selection); typing in list items and
   captions.
 - 9-4: the Bangla and Arabic input methods (composition through a hidden
@@ -72,10 +72,30 @@ dropped (own chain on `live.keys`, no cap).
   (`empty_lines_take_a_line_and_hold_the_caret`), unit `pagemath`, e2e
   "Enter, empty lines, undo, cut and paste …".
 
+## Formatting, lists and captions (9-3)
+
+- Places are now `{ block, slot, offset }`; `slot` is `'body'`,
+  `{ item: path }` or `'caption'` (serde `LiveSlot`). Core `live_ops.rs`
+  `slot_inlines` finds the text for a slot; `live_place` takes `slot`
+  (default body); `live_edit_place` answers it back. `compile.rs`
+  `empty_line` uses `self.slot`, so an empty list item holds a caret.
+- `editor.js` `textPlace`/`textPos` walk list items (doc > section >
+  list > list_item > item_text, sublist levels by twos). `pageText.split`
+  uses `splitListItem` then `splitBlock`.
+- Formatting: `setFormatRunner` (editor.js) — the Home tab's format
+  buttons, style/font/size/language boxes and colour picks go through
+  it; `pageedit.js` `formatOnPage` maps the page selection into the
+  editor, runs the command, relayouts and follows. Ctrl+B/I/U:
+  `formatKey` (pagemath.js).
+- Captions are attrs, not editor text: `live.caption = { block, anchor,
+  head }` while typing in one; `captionEdit` → `editPlainText`
+  (pagemath.js) → `pageText.setCaption`. Plain text only (as the classic
+  caption box); a caption with marks or values hands over.
+
 Hands over to the classic editor (`typeHere`, toast): input-method
-keys, blank report, no caret yet, text outside paragraphs and headings
-(lists, tables, captions), Backspace/Delete that would leave the text
-(next to a table).
+keys, blank report, no caret yet, table cells, a caption with more than
+plain text, Backspace/Delete that would leave the text (next to a
+table).
 
 ## Key files
 
@@ -88,8 +108,9 @@ keys, blank report, no caret yet, text outside paragraphs and headings
   Request `LivePlace` in `ipc.rs`, `session.rs`; CLI policy list.
 - `crates/docugrid-typeset/src/livehost.rs`: `LiveCall::Place { caret }`
   → `LiveReply::Caret` via `TextMap::pos` and `caret_box`.
-- Tests: core `live_ops` unit test, typeset `tests/livehost.rs`, e2e
-  `tests/e2e/pageedit.spec.mjs` ("typing on the pages …").
+- Tests: core `live_ops` unit tests, typeset `tests/livehost.rs`, unit
+  `pagemath`, e2e `tests/e2e/pageedit.spec.mjs` ("typing on the pages …",
+  "formatting and lists on the pages …").
 
 ## Known limits (open)
 
@@ -100,6 +121,11 @@ keys, blank report, no caret yet, text outside paragraphs and headings
 - Undo puts the caret at the end of what changed (Word selects it).
 - The editor's input rules (`# ` to a heading, `=` value picker) do not run
   on the pages.
+- A caption emptied on the pages is no longer laid out, so the caret is
+  not shown until a letter is typed again.
+- Tab and Shift+Tab (indent list items) are not on the pages yet.
+- The Home tab's insert buttons (picture, table, link, equation) still
+  act at the classic editor's cursor.
 
 ## Session workflow
 

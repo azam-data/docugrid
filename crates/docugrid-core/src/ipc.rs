@@ -146,8 +146,14 @@ pub enum Request {
     /// The page editor (Phase 9 part 1): where `offset` in a paragraph's
     /// or heading's text, counted as the old editor counts it (UTF-16
     /// units, each non-text inline 1), is on the pages. Answers like
-    /// `live_caret`, with no caret when that text is not laid out.
-    LivePlace { block: String, offset: usize },
+    /// `live_caret`, with no caret when that text is not laid out. Part 3:
+    /// `slot` picks a list item's text or a caption instead.
+    LivePlace {
+        block: String,
+        #[serde(default)]
+        slot: LiveSlot,
+        offset: usize,
+    },
     /// The page editor was closed: give back its layout.
     LiveEnd,
     /// Export to PDF (asks where).
@@ -609,11 +615,12 @@ pub struct LivePos {
 }
 
 /// Which text of a block a place on the pages is in.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum LiveSlot {
     /// A paragraph's or heading's text.
+    #[default]
     Body,
     /// A list item's text, by its path.
     Item(Vec<usize>),
@@ -753,11 +760,12 @@ pub enum Response {
     LiveText {
         text: String,
     },
-    /// Where a place on the pages is in the old editor: the block and,
-    /// for a paragraph's or heading's text, the offset in its text (in
-    /// UTF-16 units, each non-text inline counting 1).
+    /// Where a place on the pages is in the old editor: the block, which
+    /// text of it (`slot`) and, when that is text the pages can edit, the
+    /// offset in it (in UTF-16 units, each non-text inline counting 1).
     LiveEditPlace {
         block: String,
+        slot: LiveSlot,
         offset: Option<usize>,
     },
     /// PDF export refused until these are fixed.
