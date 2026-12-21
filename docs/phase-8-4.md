@@ -14,12 +14,14 @@ pauses, and keeps the kept layout from growing without end.
   `docugrid-typeset/src/live.rs`, the `live_recheck` request): 1.5 seconds
   after the pages were last laid out with no change since, the page
   editor asks the render worker to lay the report out from nothing, as the
-  first layout does. When any page differs from the pages shown, that
+  first layout does, on a thread of its own over a copy of the markup
+  (`start_check` and `finish_check`); the page editor asks every 250 ms
+  whether it has ended. When any page differs from the pages shown, that
   layout takes their place and only the pages that differ are drawn
   again; otherwise nothing changes on screen. Typst's cache keeps the
   layout of every section whose facts still hold, so the check is much
-  quicker than the first layout. A key that comes during the check is
-  laid out when the check ends.
+  quicker than the first layout. Clicks and keys go on while the check
+  runs; a change stops the check and drops it.
 - **A memory limit** (`trim_cache`, called by the render worker after
   every page-editor call): when the worker's committed memory (Windows,
   as its Job Object counts it; resident memory on Linux) is past two
@@ -32,18 +34,16 @@ pauses, and keeps the kept layout from growing without end.
 
 ## Known limits
 
-- The check runs in the render worker, which answers one call at a time:
-  a key pressed during the check waits for it (on the build machine the
-  check takes a fraction of the first layout, as most sections come from
-  the cache).
+- The check shares the worker's processor cores with the keys while it
+  runs, so a key during a check can be a little slower.
 - Dropping the cache costs one slow key (every section laid out again).
 
 ## Tests
 
 | Where | What |
 |---|---|
-| `docugrid-typeset/tests/live.rs` | after keys that move headings to other pages and back, the check from nothing finds no page different and matches a fresh layout; the memory limit drops the cache only past the limit, and the next key still takes one pass and matches a fresh layout |
-| `docugrid-typeset/tests/livehost.rs` | the check before any layout is refused; after keys it answers the same pages, none changed |
+| `docugrid-typeset/tests/live.rs` | after keys that move headings to other pages and back, the check from nothing finds no page different and matches a fresh layout; a key during a check drops it; the memory limit drops the cache only past the limit, and the next key still takes one pass and matches a fresh layout |
+| `docugrid-typeset/tests/livehost.rs` | the check before any layout is refused; after keys it answers "still checking" and then the same pages, none changed |
 
 ## Windows check
 

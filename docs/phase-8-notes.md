@@ -14,8 +14,10 @@ render worker (100 and 300 pages) + the phase's full check.
 
 - `crates/docugrid-typeset/src/live.rs`: `LiveLayout` (kept world +
   document). `update(markup, text)` splits, lays out (`warm::compile`),
-  `put()` hashes pages and lists changed ones. `recheck()` lays out from
-  nothing and swaps only if a page differs. `trim_cache(memory, limit)`.
+  `put()` hashes pages and lists changed ones. `start_check()` lays out
+  from nothing on its own thread over `SandboxWorld::snapshot`;
+  `finish_check(wait)` swaps only if a page differs; `update` cancels a
+  running check. `recheck()` = start + wait (tests). `trim_cache(memory, limit)`.
   `CACHE_AGE` 10 (comemo evict after each layout).
 - `.../live/split.rs` (8-2, 8-3): markup → `main.typ`,
   `dg-live-prologue.typ`, `dg-live-section-N.typ`, `dg-live-root-N.typ`
@@ -40,7 +42,8 @@ render worker (100 and 300 pages) + the phase's full check.
   `live_layout`, `live_recheck`, `live_svgs`, ... CLI policy list in
   `crates/docugrid-cli/src/policy.rs` (a test keeps both lists in step).
 - `apps/desktop/frontend/src/pageedit.js`: relayout 400 ms after a change;
-  recheck `RECHECK_AFTER_MS` 1500 after a layout with no change since.
+  recheck `RECHECK_AFTER_MS` 1500 after a layout with no change since,
+  polled every 250 ms while the reply is `live_checking`.
   Rebuild `apps/desktop/ui/app.js` with `npm run build` in
   `apps/desktop/frontend` (committed).
 
@@ -50,6 +53,8 @@ render worker (100 and 300 pages) + the phase's full check.
   pages as one document.
 - Cold check reuses Typst's cache (correct by comemo's constraints).
 - Memory limit drops the whole cache; the document stays.
+- The check must not block the worker (a blocking version failed the
+  page-editor UI test: a click waited behind it in CI's debug build).
 
 ## Numbers (build machine, 60 keys)
 

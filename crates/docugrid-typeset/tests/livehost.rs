@@ -102,8 +102,14 @@ fn pages_caret_and_selection_come_back_through_the_calls() {
     // the first page.
     assert_eq!(update(&live, "Hello world").1, Vec::<usize>::new());
     assert_eq!(update(&live, "Hello there world").1, vec![0]);
-    // When typing pauses, the pages laid out from nothing are the same.
-    let r = live.live(None, LiveCall::Recheck, TIMEOUT).unwrap();
+    // When typing pauses, the pages laid out from nothing (on a thread of
+    // their own; asked again while that runs) are the same.
+    let r = loop {
+        match live.live(None, LiveCall::Recheck, TIMEOUT).unwrap() {
+            LiveReply::Checking => std::thread::sleep(std::time::Duration::from_millis(20)),
+            other => break other,
+        }
+    };
     assert!(
         matches!(&r, LiveReply::Laid { pages: 2, changed, .. } if changed.is_empty()),
         "{r:?}"

@@ -31138,6 +31138,7 @@
   // src/pageedit.js
   var A4 = [595.28, 841.89];
   var RECHECK_AFTER_MS = 1500;
+  var RECHECK_POLL_MS = 250;
   var live = {
     mode: "pages",
     /** One entry per page: { w, h, url, stale, loading, el }. */
@@ -31225,15 +31226,12 @@
   }
   async function recheck() {
     if (live.mode !== "pages" || live.busy || documentIsBlank()) return;
-    live.busy = true;
     const r = await call("live_recheck");
-    live.busy = false;
-    if (live.mode === "pages" && r.kind === "live_pages" && (r.changed.length || r.sizes.length !== live.pages.length)) {
+    if (live.mode !== "pages") return;
+    if (r.kind === "live_checking") {
+      if (!live.busy) live.recheckTimer = window.setTimeout(recheck, RECHECK_POLL_MS);
+    } else if (r.kind === "live_pages" && (r.changed.length || r.sizes.length !== live.pages.length)) {
       setPages(r.sizes, r.changed);
-    }
-    if (live.again) {
-      live.again = false;
-      relayout();
     }
   }
   function showBlank() {

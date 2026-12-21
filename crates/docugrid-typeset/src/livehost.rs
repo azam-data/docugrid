@@ -31,9 +31,11 @@ pub enum LiveCall {
     /// Lay the document out again, with the [`Prepared`] document sent
     /// with the call and its map of the text.
     Update { text: TextMap },
-    /// Lay the document out again from nothing and show that layout if
-    /// any page differs (when typing pauses, Phase 8 part 4). Answers like
-    /// an update; no document is sent.
+    /// When typing pauses (Phase 8 part 4): start laying the document out
+    /// again from nothing on a thread of its own, unless that runs
+    /// already. Answers [`LiveReply::Checking`] while it runs; once it
+    /// ended, answers like an update, having shown that layout if any page
+    /// differed. No document is sent; an update stops a running check.
     Recheck,
     /// These pages (0-based) as SVG images.
     Svgs(Vec<usize>),
@@ -66,6 +68,8 @@ pub enum LiveReply {
         changed: Vec<usize>,
         sizes: Vec<(f64, f64)>,
     },
+    /// After [`LiveCall::Recheck`]: the check is still running; ask again.
+    Checking,
     /// After [`LiveCall::Svgs`]: the pages asked for, in that order.
     Svgs(Vec<String>),
     /// After [`LiveCall::Caret`]: `None` when the page holds none of the
@@ -138,7 +142,11 @@ impl LiveHost {
                 .layout
                 .as_mut()
                 .ok_or_else(|| compile_error(NOT_LAID_OUT))?;
-            let update = layout.recheck()?;
+            layout.start_check()?;
+            let Some(update) = layout.finish_check(false) else {
+                return Ok(LiveReply::Checking);
+            };
+            let update = update?;
             return Ok(LiveReply::Laid {
                 pages: update.pages,
                 changed: update.changed,

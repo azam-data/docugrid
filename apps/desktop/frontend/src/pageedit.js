@@ -33,6 +33,8 @@ const A4 = [595.28, 841.89];
 /** How long typing must pause before the pages are laid out from nothing
  * again to check them. */
 const RECHECK_AFTER_MS = 1500;
+/** How often to ask whether that check has ended. */
+const RECHECK_POLL_MS = 250;
 
 const live = {
   mode: 'pages',
@@ -134,20 +136,18 @@ async function relayout() {
 }
 
 /** Each key's layout starts from the one before; once typing pauses, the
- * pages are laid out from nothing in the render worker and any page that
- * differs is drawn again (Phase 8 part 4). Nothing happens on screen when
- * the pages were right, which is nearly always. */
+ * render worker lays the pages out from nothing in the background and any
+ * page that differs is drawn again (Phase 8 part 4). Clicks and keys go on
+ * meanwhile; a change stops the check. Nothing happens on screen when the
+ * pages were right, which is nearly always. */
 async function recheck() {
   if (live.mode !== 'pages' || live.busy || documentIsBlank()) return;
-  live.busy = true;
   const r = await call('live_recheck');
-  live.busy = false;
-  if (live.mode === 'pages' && r.kind === 'live_pages' && (r.changed.length || r.sizes.length !== live.pages.length)) {
+  if (live.mode !== 'pages') return;
+  if (r.kind === 'live_checking') {
+    if (!live.busy) live.recheckTimer = window.setTimeout(recheck, RECHECK_POLL_MS);
+  } else if (r.kind === 'live_pages' && (r.changed.length || r.sizes.length !== live.pages.length)) {
     setPages(r.sizes, r.changed);
-  }
-  if (live.again) {
-    live.again = false;
-    relayout();
   }
 }
 

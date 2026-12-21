@@ -81,6 +81,7 @@ impl<H: Host> Session<H> {
                     changed,
                     warnings: Vec::new(),
                 },
+                Ok(LiveReply::Checking) => Response::LiveChecking,
                 Ok(LiveReply::Selection(boxes)) => Response::LiveSelection { boxes },
                 Ok(LiveReply::Text(text)) => Response::LiveText { text },
                 other => live_failed(other),

@@ -149,6 +149,14 @@ fn a_recheck_from_nothing_keeps_right_pages_and_a_dropped_cache_still_lays_out()
         assert!(check.changed.is_empty(), "{:?}", check.changed);
         assert_same_as_fresh(&layout, &after);
 
+        // A key during a check stops it: the check is dropped, and the key's
+        // layout is shown.
+        layout.start_check().unwrap();
+        let typed = contents_markup("Some words?");
+        layout.update(&typed, TextMap::default()).unwrap();
+        assert!(layout.finish_check(true).is_none(), "the check was dropped");
+        assert_same_as_fresh(&layout, &typed);
+
         // The memory limit drops Typst's whole cache only past the limit;
         // the kept layout still takes the next key in one pass.
         assert!(!trim_cache(None, 0), "unknown memory drops nothing");
