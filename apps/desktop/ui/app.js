@@ -7644,8 +7644,8 @@
         return null;
       if (this.node.inlineContent) {
         let text = textNode.nodeValue;
-        let textPos = findTextInFragment(this.node.content, text, from - pos, to - pos);
-        return textPos < 0 ? null : { node: textNode, pos: textPos, text };
+        let textPos2 = findTextInFragment(this.node.content, text, from - pos, to - pos);
+        return textPos2 < 0 ? null : { node: textNode, pos: textPos2, text };
       } else {
         return { node: textNode, pos: -1, text: "" };
       }
@@ -14628,6 +14628,54 @@
     },
     /** The block the cursor is in (where Back to document returns to). */
     currentBlockId: () => blockIdAt(view.state)
+  };
+  function textPlace($pos) {
+    const node = $pos.parent;
+    if ($pos.depth !== 2 || node.type !== schema.nodes.paragraph && node.type !== schema.nodes.heading) return null;
+    return { block: node.attrs.id, offset: $pos.parentOffset };
+  }
+  function textPos(place2) {
+    const at = blockPosById(place2.block);
+    const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+    if (!node || node.type !== schema.nodes.paragraph && node.type !== schema.nodes.heading) return null;
+    if (place2.offset === null || place2.offset === void 0 || place2.offset > node.content.size) return null;
+    return at + 1 + place2.offset;
+  }
+  var pageText = {
+    /** Selects from `anchor` to `head` (`{ block, offset }`), without
+     * focus or scrolling; false when either is not in such text. */
+    select(anchor, head) {
+      const a = textPos(anchor);
+      const b = textPos(head);
+      if (a === null || b === null) return false;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, a, b)));
+      return true;
+    },
+    /** The selection's two ends as text places, or null. */
+    selection() {
+      const sel = view.state.selection;
+      if (!(sel instanceof TextSelection)) return null;
+      const anchor = textPlace(sel.$anchor);
+      const head = textPlace(sel.$head);
+      return anchor && head ? { anchor, head } : null;
+    },
+    /** Types `text` over the selection. */
+    insert(text) {
+      view.dispatch(view.state.tr.insertText(text));
+    },
+    /** Backspace (`back`) or Delete, as in the classic editor: a letter, the
+     * selection, or joining with the block next to it. False, with nothing
+     * done, when that would leave the caret outside a paragraph's or
+     * heading's text (next to a table, say). */
+    remove(back2) {
+      let tr = null;
+      const command = baseKeymap[back2 ? "Backspace" : "Delete"];
+      if (!command(view.state, (t) => tr = t) || !tr) return true;
+      const sel = tr.selection;
+      if (!(sel instanceof TextSelection) || !sel.empty || !textPlace(sel.$head)) return false;
+      view.dispatch(tr);
+      return true;
+    }
   };
   function rectOf(c) {
     return { left: c.left, right: c.right, top: c.top, bottom: c.bottom };
@@ -23192,7 +23240,40 @@
             "c": [
               {
                 "t": "text",
-                "v": "Typing straight onto the pages comes in a later update. For now, when you start typing, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
+                "v": "You can type straight onto the pages in ordinary paragraphs and headings: letters appear where the cursor is, "
+              },
+              {
+                "t": "code",
+                "v": "Backspace"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "code",
+                "v": "Delete"
+              },
+              {
+                "t": "text",
+                "v": " remove them, and typing over a selection replaces it."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Some things can't be done on the pages yet: pressing "
+              },
+              {
+                "t": "code",
+                "v": "Enter"
+              },
+              {
+                "t": "text",
+                "v": ", typing with a Bangla or Arabic keyboard (an input method), and typing in lists, tables and captions. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
               },
               {
                 "t": "bold",
@@ -31166,7 +31247,13 @@
     tracking: false,
     visible: /* @__PURE__ */ new Set(),
     observer: null,
-    scrollTimer: 0
+    scrollTimer: 0,
+    /** After typing on the pages, the caret follows the classic editor's
+     * selection (see `followEditor`) until a click or a key moves it. */
+    follow: false,
+    /** Bumped whenever the caret is placed, so a late answer is dropped. */
+    placeToken: 0,
+    placing: false
   };
   function editorMode() {
     return live.mode;
@@ -31243,7 +31330,9 @@
     fill($("live-pages"), sheet);
   }
   function setPages(sizes, changed) {
-    if (changed.length || sizes.length !== live.pages.length) placeAgain();
+    if (live.follow) {
+      if (!live.again) followEditor();
+    } else if (changed.length || sizes.length !== live.pages.length) placeAgain();
     const host = $("live-pages");
     if (host.querySelector(".live-blank")) fill(host);
     while (live.pages.length > sizes.length) {
@@ -31311,6 +31400,8 @@
     call("live_end");
   }
   function clearCaret() {
+    live.follow = false;
+    live.placeToken += 1;
     live.anchor = null;
     live.focus = null;
     live.goal = null;
@@ -31388,6 +31479,8 @@
   async function onMouseDown(e) {
     if (e.button !== 0 || !e.target.closest(".live-page")) return;
     e.preventDefault();
+    live.follow = false;
+    live.placeToken += 1;
     $("page-editor").focus({ preventScroll: true });
     if (e.target.closest(".live-blank")) return;
     const point = pointAt2(e.clientX, e.clientY);
@@ -31442,6 +31535,7 @@
   }
   async function onKeyDown2(e) {
     if (e.key === "Escape") {
+      live.follow = false;
       if (live.anchor) drawShade([]);
       live.anchor = live.focus;
       return;
@@ -31464,13 +31558,25 @@
     }
     if (!isTypingKey(e)) return;
     e.preventDefault();
-    await live.keys;
-    await typeHere(e.key);
+    const key = e.key;
+    const kind = pageEdit(e);
+    live.keys = live.keys.then(() => kind ? typeOnPage(kind, key) : typeHere(key));
+  }
+  function pageEdit(e) {
+    if (e.isComposing || e.key === "Process") return null;
+    if (e.key === "Backspace") return "back";
+    if (e.key === "Delete") return "delete";
+    if (e.key === "Enter") return null;
+    return "text";
   }
   function queueKey(work) {
     if (live.pendingKeys >= 3) return;
     live.pendingKeys += 1;
-    live.keys = live.keys.then(work).finally(() => {
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      live.follow = false;
+      return work();
+    }).finally(() => {
       live.pendingKeys -= 1;
     });
   }
@@ -31531,8 +31637,57 @@
     const editor = $("page-editor");
     editor.scrollTop += scrollToShow(caret, editor.getBoundingClientRect());
   }
+  async function typeOnPage(kind, key) {
+    if (live.mode !== "pages") return void 0;
+    if (!live.focus || documentIsBlank()) return typeHere(key);
+    if (!live.follow && !await editorTakesCaret()) return typeHere(key);
+    if (kind === "text") pageText.insert(key);
+    else if (!pageText.remove(kind === "back")) return typeHere(key);
+    live.follow = true;
+    live.goal = null;
+    drawShade([]);
+    relayout();
+    return void 0;
+  }
+  async function editorTakesCaret() {
+    const place2 = async (c) => {
+      const r = await call("live_edit_place", { block: c.block, slot: c.slot, inlines: c.inlines, offset: c.offset });
+      return r.kind === "live_edit_place" && r.offset !== null && r.offset !== void 0 ? { block: r.block, offset: r.offset } : null;
+    };
+    const { anchor, focus } = live;
+    if (!focus) return false;
+    const head = await place2(focus);
+    const tail = anchor && anchor !== focus ? await place2(anchor) : head;
+    if (live.focus !== focus) return editorTakesCaret();
+    if (!head || !tail || !pageText.select(tail, head)) return false;
+    live.follow = true;
+    return true;
+  }
+  async function followEditor() {
+    const sel = pageText.selection();
+    if (!sel) return;
+    const token = ++live.placeToken;
+    live.placing = true;
+    const same = sel.anchor.block === sel.head.block && sel.anchor.offset === sel.head.offset;
+    const [h2, a] = await Promise.all([call("live_place", sel.head), same ? null : call("live_place", sel.anchor)]);
+    if (token === live.placeToken) live.placing = false;
+    if (token !== live.placeToken || !live.follow) return;
+    const head = h2.kind === "live_caret" ? h2.caret : null;
+    if (!head) return;
+    live.focus = head;
+    live.anchor = same ? head : a && a.kind === "live_caret" && a.caret || head;
+    drawCaret(head.at);
+    revealCaret();
+    if (live.anchor !== head) await select2();
+    else drawShade([]);
+  }
+  async function caughtUp() {
+    for (let i2 = 0; i2 < 500 && live.follow && (live.busy || live.again || live.placing); i2 += 1) {
+      await new Promise((done) => window.setTimeout(done, 10));
+    }
+  }
   async function typeHere(key) {
-    const at = live.focus;
+    const at = live.follow ? null : live.focus;
     setEditorMode("classic");
     if (at) {
       const r = await call("live_edit_place", { block: at.block, slot: at.slot, inlines: at.inlines, offset: at.offset });
@@ -31540,7 +31695,7 @@
     }
     const view2 = editorView();
     if (view2 && [...key].length === 1) view2.dispatch(view2.state.tr.insertText(key).scrollIntoView());
-    toast("Typing on the pages comes in a later update, so this is the classic editor at the same place. View › Pages brings the pages back.");
+    toast("This key or this part of the report can’t be edited on the pages yet, so this is the classic editor at the same place. View › Pages brings the pages back.");
   }
   function initPageEditor() {
     const editor = $("page-editor");

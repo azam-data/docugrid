@@ -1928,7 +1928,40 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "Typing straight onto the pages comes in a later update. For now, when you start typing, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
+       "v": "You can type straight onto the pages in ordinary paragraphs and headings: letters appear where the cursor is, "
+      },
+      {
+       "t": "code",
+       "v": "Backspace"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "code",
+       "v": "Delete"
+      },
+      {
+       "t": "text",
+       "v": " remove them, and typing over a selection replaces it."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Some things can't be done on the pages yet: pressing "
+      },
+      {
+       "t": "code",
+       "v": "Enter"
+      },
+      {
+       "t": "text",
+       "v": ", typing with a Bangla or Arabic keyboard (an input method), and typing in lists, tables and captions. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
       },
       {
        "t": "bold",

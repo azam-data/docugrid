@@ -213,6 +213,29 @@ fn pages_caret_and_selection_come_back_through_the_calls() {
         panic!("no text");
     };
     assert_eq!(text, "Quarterly report\nHello there world\nSecond page");
+
+    // Phase 9 part 1: a place in the document (as after typing) is found
+    // on the pages again, and a place with no laid-out text is not.
+    let LiveReply::Caret(Some(back)) = live
+        .live(
+            None,
+            LiveCall::Place {
+                caret: last.caret.clone(),
+            },
+            TIMEOUT,
+        )
+        .unwrap()
+    else {
+        panic!("the place was not found");
+    };
+    assert_eq!(back.pos, last.pos);
+    assert_eq!(back.at, last.at);
+    let mut gone = last.caret.clone();
+    gone.place.inlines = vec![9];
+    let r = live
+        .live(None, LiveCall::Place { caret: gone }, TIMEOUT)
+        .unwrap();
+    assert_eq!(r, LiveReply::Caret(None));
     live.end_live();
     let r = live.live(None, LiveCall::Svgs(vec![0]), TIMEOUT);
     assert!(r.is_err(), "nothing kept after the editor closed");

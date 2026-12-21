@@ -55,6 +55,9 @@ pub enum LiveCall {
     },
     /// The text between two places, to copy.
     Text { from: TextPos, to: TextPos },
+    /// Where a place in the document is on the pages (Phase 9 part 1: the
+    /// caret after typing on them).
+    Place { caret: Caret },
 }
 
 /// The answer to a [`LiveCall`].
@@ -74,7 +77,8 @@ pub enum LiveReply {
     Svgs(Vec<String>),
     /// After [`LiveCall::Caret`]: `None` when the page holds none of the
     /// document's own text. After [`LiveCall::Move`]: `None` when the
-    /// caret can't move that way.
+    /// caret can't move that way. After [`LiveCall::Place`]: `None` when
+    /// that text is not laid out.
     Caret(Option<LiveCaret>),
     /// After [`LiveCall::Select`].
     Selection(Vec<SelectionBox>),
@@ -187,6 +191,13 @@ impl LiveHost {
                 })
             })),
             LiveCall::Text { from, to } => LiveReply::Text(layout.text_between(from, to)),
+            LiveCall::Place { caret } => {
+                LiveReply::Caret(layout.text_map().pos(&caret).map(|pos| LiveCaret {
+                    pos,
+                    at: layout.caret_box(pos),
+                    caret,
+                }))
+            }
         })
     }
 }
