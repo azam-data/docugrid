@@ -8,7 +8,7 @@
 // Typing on the pages comes in Phase 9. Until then a key that would type
 // carries the caret over to the classic editor at the same place and types
 // there, so no work waits on it.
-import { call } from './ipc.js';
+import { call, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast } from './dom.js';
 import { on } from './store.js';
 import { editorCommands, editorView, focusEditor, documentIsBlank } from './editor.js';
@@ -114,6 +114,10 @@ async function relayout() {
     return;
   }
   live.busy = true;
+  // Edits from the classic editor go to the app core in order; lay out
+  // only once the last of them is in, or the pages miss what was typed
+  // just before switching to them.
+  await settled();
   const r = await call('live_layout');
   live.busy = false;
   if (live.mode === 'pages') {
@@ -161,9 +165,11 @@ function showBlank() {
 
 /** Makes one sheet per page at its size and marks changed pages for a new
  * picture. When a page changed, positions from the layout before no longer
- * hold, so the caret and selection go. */
+ * hold, so the caret and selection are placed again where they were drawn
+ * (a layout or the check when typing pauses can land just after a click,
+ * Phase 8 part 5). */
 function setPages(sizes, changed) {
-  if (changed.length || sizes.length !== live.pages.length) clearCaret();
+  if (changed.length || sizes.length !== live.pages.length) placeAgain();
   const host = $('live-pages');
   if (host.querySelector('.live-blank')) fill(host);
   while (live.pages.length > sizes.length) {
@@ -247,6 +253,32 @@ function clearCaret() {
   live.dragging = false;
   drawShade([]);
   for (const c of document.querySelectorAll('#live-pages .live-caret')) show(c, false);
+}
+
+/** After the pages changed: looks the caret (and the selection's start)
+ * up again at the spot on the page where it was drawn, or drops it when
+ * that spot no longer holds text. */
+async function placeAgain() {
+  const { anchor, focus } = live;
+  const same = anchor === focus;
+  clearCaret();
+  if (!focus || !focus.at) return;
+  live.focus = focus;
+  const spot = (at) => at && { page: at.page, x: at.x, y: (at.top + at.bottom) / 2 };
+  const [newFocus, newAnchor] = await Promise.all([
+    caretAt(spot(focus.at)),
+    same || !anchor || !anchor.at ? null : caretAt(spot(anchor.at)),
+  ]);
+  // A click or key since then placed the caret itself.
+  if (live.focus !== focus) return;
+  live.focus = newFocus;
+  live.anchor = same ? newFocus : newAnchor || newFocus;
+  if (!newFocus) {
+    live.anchor = null;
+    return;
+  }
+  drawCaret(newFocus.at);
+  if (live.anchor !== live.focus) await select();
 }
 
 function drawCaret(at) {
