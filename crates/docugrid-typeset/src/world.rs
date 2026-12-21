@@ -67,7 +67,7 @@ impl Cancel {
     }
 }
 
-fn file_id(path: &str) -> Option<FileId> {
+pub(crate) fn file_id(path: &str) -> Option<FileId> {
     let vpath = VirtualPath::new(path).ok()?;
     Some(FileId::new(RootedPath::new(VirtualRoot::Project, vpath)))
 }
@@ -79,6 +79,9 @@ pub struct SandboxWorld {
     fonts: Vec<Font>,
     main: Source,
     sources: Vec<Source>,
+    /// Files the main file includes, made by the live layout (one per
+    /// section, see [`SandboxWorld::edit_parts`]).
+    parts: Vec<Source>,
     files: HashMap<FileId, Bytes>,
     cancel: Cancel,
 }
@@ -108,11 +111,34 @@ impl SandboxWorld {
         self.main = Source::new(id, markup);
     }
 
-    /// Puts `markup` in place of the main file and parses again only the
-    /// part that changed (typing on the pages, see [`crate::live`]).
-    /// Returns the range of the new markup that was parsed again.
-    pub fn edit_main(&mut self, markup: &str) -> std::ops::Range<usize> {
-        self.main.replace(markup)
+    /// Puts `main` in place of the main file and `parts` (path and markup)
+    /// in place of the files it includes (typing on the pages, see
+    /// [`crate::live`]). Each file is parsed again only where it changed; a
+    /// file whose markup did not change keeps its parse, so Typst's cache
+    /// reuses what was read from it before. Parts no longer named are
+    /// dropped.
+    ///
+    /// # Panics
+    /// When a path is not a valid file path (the live layout names them).
+    pub fn edit_parts<'a>(
+        &mut self,
+        main: &str,
+        parts: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) {
+        self.main.replace(main);
+        let mut old = std::mem::take(&mut self.parts);
+        for (path, markup) in parts {
+            let id = file_id(path).expect("live part paths are valid");
+            let source = match old.iter().position(|s| s.id() == id) {
+                Some(i) => {
+                    let mut source = old.swap_remove(i);
+                    source.replace(markup);
+                    source
+                }
+                None => Source::new(id, markup.to_owned()),
+            };
+            self.parts.push(source);
+        }
     }
 
     /// Builds a world whose only file is `markup`, using the bundled fonts.
@@ -165,6 +191,7 @@ impl SandboxWorld {
             fonts,
             main: Source::new(id, markup),
             sources,
+            parts: Vec::new(),
             files,
             cancel,
         }
@@ -212,6 +239,7 @@ impl World for SandboxWorld {
         // Packages (`@preview/...`) have a different root and never match.
         self.sources
             .iter()
+            .chain(&self.parts)
             .find(|s| s.id() == id)
             .cloned()
             .ok_or(FileError::AccessDenied)

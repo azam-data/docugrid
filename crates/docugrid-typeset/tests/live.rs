@@ -177,10 +177,35 @@ fn keys_in_the_sample_report_match_a_fresh_layout() {
         }
         let last = prepare(&document);
         let mut fresh = LiveLayout::new(last.prepared.clone());
-        let made = fresh.update(&last.prepared.markup, last.text).unwrap();
+        let made = fresh
+            .update(&last.prepared.markup, last.text.clone())
+            .unwrap();
+        // The live layout keeps each section in a file of its own (part
+        // 8-2); the export lays the same markup out as one file. A map
+        // with no sections keeps the markup one file.
+        assert!(last.text.section_starts().len() > 2);
+        let mut one_file = LiveLayout::new(last.prepared.clone());
+        one_file
+            .update(&last.prepared.markup, TextMap::default())
+            .unwrap();
         for page in 0..made.pages {
             assert_eq!(layout.page_svg(page), fresh.page_svg(page), "page {page}");
+            assert_eq!(
+                layout.page_svg(page),
+                one_file.page_svg(page),
+                "page {page}"
+            );
         }
+        // Clicks still find their place in the one markup string, in a
+        // later section too.
+        let page = made.pages - 2;
+        let (width, height) = layout.page_sizes()[page];
+        let hit = layout.hit(page, width / 2.0, height / 3.0).unwrap();
+        assert!(hit.node.start > last.text.section_starts()[1]);
+        assert!(last.prepared.markup[hit.node.clone()].starts_with('"'));
+        let caret = layout.caret_at(page, width / 2.0, height / 3.0).unwrap();
+        assert_eq!(last.text.pos(&caret.caret), Some(caret.pos));
+        assert!(layout.caret_box(caret.pos).is_some_and(|b| b.page == page));
     });
 }
 

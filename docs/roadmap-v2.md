@@ -81,8 +81,8 @@ document as today.
   parts take these in turn:
   - 8-1 (done): each key's layout starts from what the one before found,
     so a key takes one pass instead of three ([phase-8-1.md](phase-8-1.md)).
-  - 8-2: only the changed section's markup is read again (each section
-    in a file of its own).
+  - 8-2 (done): only the changed section's markup is read again (each
+    section in a file of its own) ([phase-8-2.md](phase-8-2.md)).
   - 8-3: only the stretch of pages around the key is laid out again
     (pieces cut where a page starts anyway, as the long-report export
     does); later pages are kept while their page numbers and counters

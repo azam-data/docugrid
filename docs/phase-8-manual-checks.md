@@ -18,3 +18,11 @@ Open a Command Prompt in the unzipped folder.
 2. **Send the numbers:** copy all the lines it printed and send them, so
    the parts that follow can be judged on this PC as well as on the build
    machine.
+
+## Session 8-2: each section in a file of its own
+
+3. **Typing speed again:** run `target\release\examples\typingcheck.exe`
+   once more. The `layout` line's "middle" on the 108-page block should
+   be lower than in item 1 (about half on the build machine), and the
+   "clicks that placed the caret" counts should be the same as in item 1.
+   Send all the lines it printed.
