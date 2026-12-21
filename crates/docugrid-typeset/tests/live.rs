@@ -177,7 +177,9 @@ fn keys_in_the_sample_report_match_a_fresh_layout() {
         }
         let last = prepare(&document);
         let mut fresh = LiveLayout::new(last.prepared.clone());
-        let made = fresh.update(&last.prepared.markup, last.text.clone()).unwrap();
+        let made = fresh
+            .update(&last.prepared.markup, last.text.clone())
+            .unwrap();
         // The live layout keeps each section in a file of its own (part
         // 8-2); the export lays the same markup out as one file. A map
         // with no sections keeps the markup one file.
@@ -188,7 +190,11 @@ fn keys_in_the_sample_report_match_a_fresh_layout() {
             .unwrap();
         for page in 0..made.pages {
             assert_eq!(layout.page_svg(page), fresh.page_svg(page), "page {page}");
-            assert_eq!(layout.page_svg(page), one_file.page_svg(page), "page {page}");
+            assert_eq!(
+                layout.page_svg(page),
+                one_file.page_svg(page),
+                "page {page}"
+            );
         }
         // Clicks still find their place in the one markup string, in a
         // later section too.
