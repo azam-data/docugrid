@@ -871,6 +871,8 @@ export function initPageEditor() {
     autocapitalize: 'off',
     spellcheck: 'false',
     rows: 1,
+    // Part 5: Arabic being composed reads right to left in the box.
+    dir: 'auto',
   });
   editor.appendChild(box);
   editor.addEventListener('focus', focusPages);

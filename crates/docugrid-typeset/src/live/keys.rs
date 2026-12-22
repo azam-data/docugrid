@@ -5,10 +5,13 @@
 //! letter that the font draws as one (a Bangla conjunct, joined Arabic
 //! letters): its stops are the edges of the laid-out letters.
 //!
-//! * Left and Right step one letter in the text's order; in right-to-left
-//!   text (Arabic) Right steps back, so the caret moves the way the arrow
-//!   points. Past the end of a text the caret goes on into the next one,
-//!   also across blocks and pages.
+//! * Left and Right step over the next letter on the line the way the
+//!   arrow points (Phase 9 part 5): in right-to-left text (Arabic) Right
+//!   steps back in the text, and in a line that mixes directions (an
+//!   English word or a number in Arabic text) the caret still moves one
+//!   letter left or right on the page. Past a line's end the caret goes on
+//!   into the next line in the text's order (past the left end of a
+//!   right-to-left line, into the next one), also across blocks and pages.
 //! * Up and Down go to the line above or below at the same distance from
 //!   the page's left edge (the `goal` the app keeps while Up and Down are
 //!   pressed in a row), on to the next or previous page at the end of one.
@@ -41,6 +44,10 @@ const SAME_LINE: f64 = 0.01;
 
 /// The most letters one word step passes (a long text with no spaces).
 const MAX_WORD: usize = 400;
+
+/// How far (points) the caret may sit from a letter's edge and still be
+/// at that edge.
+const NEAR: f64 = 0.3;
 
 /// Where a key moves the caret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -131,14 +138,22 @@ impl LiveLayout {
         self.text.run_len(pos.run)?;
         let pos = match step {
             CaretMove::Left | CaretMove::Right => {
-                let forward = (step == CaretMove::Right) != self.run_is_rtl(pos.run);
+                let right = step == CaretMove::Right;
+                // A place inside joined letters (undo can leave one) is
+                // drawn after them: the key steps out to their edge.
+                if !self.inside_letter(pos)
+                    && let Some(shown) = at.or_else(|| self.caret_box(pos))
+                {
+                    return self.step_on_line(pos, shown, right);
+                }
+                let forward = right != self.rtl_at(pos);
                 return self.step_letter(pos, forward).map(|pos| Moved {
                     pos,
                     at: self.caret_box(pos),
                 });
             }
             CaretMove::WordLeft | CaretMove::WordRight => {
-                let forward = (step == CaretMove::WordRight) != self.run_is_rtl(pos.run);
+                let forward = (step == CaretMove::WordRight) != self.rtl_at(pos);
                 return self.step_word(pos, forward).map(|pos| Moved {
                     pos,
                     at: self.caret_box(pos),
@@ -221,6 +236,72 @@ impl LiveLayout {
             last = Some(run);
         }
         out
+    }
+
+    /// Left (or Right, when `right`) from `pos`, shown at `shown`: over
+    /// the letter next to the caret on the page that way, whichever
+    /// direction it runs. Past the line's edge that way, on into the next
+    /// (or previous) line in the text's order.
+    fn step_on_line(&self, pos: TextPos, shown: CaretBox, right: bool) -> Option<Moved> {
+        let line: Vec<Letter> = self
+            .letters(shown.page)
+            .into_iter()
+            .filter(|l| l.on_line(shown.page, shown.top) && self.same_text_line(l.run, pos.run))
+            .collect();
+        // One letter is all the glyphs the font draws for it.
+        let mut letters: Vec<Letter> = Vec::new();
+        for l in &line {
+            match letters.iter_mut().find(|c| c.run == l.run && c.at == l.at) {
+                Some(c) => {
+                    c.left = c.left.min(l.left);
+                    c.right = c.right.max(l.right);
+                    c.len = c.len.max(l.len);
+                }
+                None => letters.push(*l),
+            }
+        }
+        // Letters with no width (a space trimmed at a line's end) are not
+        // a step on the page, nor an empty line's sign, which is no text.
+        let wide = letters
+            .iter()
+            .filter(|l| l.right - l.left > NEAR && l.len > 0);
+        let next = if right {
+            wide.filter(|l| l.left >= shown.x - NEAR)
+                .min_by(|a, b| a.left.total_cmp(&b.left))
+        } else {
+            wide.filter(|l| l.right <= shown.x + NEAR)
+                .max_by(|a, b| a.right.total_cmp(&b.right))
+        };
+        if let Some(l) = next {
+            // Over a left-to-right letter going right is to its end; over
+            // a right-to-left one, to its start.
+            let pos = TextPos {
+                run: l.run,
+                offset: l.at + if right == l.rtl { 0 } else { l.len },
+            };
+            let at = CaretBox {
+                page: l.page,
+                x: if right { l.right } else { l.left },
+                top: l.top,
+                bottom: l.bottom,
+            };
+            return Some(Moved { pos, at: Some(at) });
+        }
+        let forward = right != line_is_rtl(&line);
+        if let Some((next, at)) = self.continuation(pos, shown, forward)
+            && next != pos
+        {
+            return Some(Moved {
+                pos: next,
+                at: Some(at),
+            });
+        }
+        // An empty line, or a text that is not on a page (hidden): in the
+        // text's order.
+        self.step_letter(pos, forward).map(|pos| Moved {
+            pos,
+            at: self.caret_box(pos),
+        })
     }
 
     /// One letter forward or back from `pos`, on into the next or
@@ -602,10 +683,27 @@ impl LiveLayout {
         }
     }
 
-    /// Whether a run's letters are set right to left.
-    fn run_is_rtl(&self, run: usize) -> bool {
-        self.run_pages(run)
-            .find_map(|page| self.letters(page).into_iter().find(|l| l.run == run))
+    /// Whether `pos` falls inside a laid-out letter, not at its edge.
+    fn inside_letter(&self, pos: TextPos) -> bool {
+        let stops = self.stops(pos.run);
+        let (Some(&first), Some(&last)) = (stops.first(), stops.last()) else {
+            return false;
+        };
+        first < pos.offset && pos.offset < last && !stops.contains(&pos.offset)
+    }
+
+    /// Whether the letter at `pos` (or, at a text's end, the one before
+    /// it) is set right to left.
+    fn rtl_at(&self, pos: TextPos) -> bool {
+        let letters: Vec<Letter> = self
+            .run_pages(pos.run)
+            .flat_map(|page| self.letters(page))
+            .filter(|l| l.run == pos.run)
+            .collect();
+        letters
+            .iter()
+            .find(|l| l.at <= pos.offset && pos.offset < l.at + l.len)
+            .or_else(|| letters.iter().find(|l| l.at + l.len == pos.offset))
             .is_some_and(|l| l.rtl)
     }
 
@@ -627,6 +725,18 @@ impl LiveLayout {
             }
             _ => false,
         }
+    }
+}
+
+/// Whether a line of text runs right to left: its text starts on the
+/// right (a line of one letter goes by that letter).
+fn line_is_rtl(line: &[Letter]) -> bool {
+    let first = line.iter().min_by_key(|l| (l.run, l.at));
+    let last = line.iter().max_by_key(|l| (l.run, l.at));
+    match (first, last) {
+        (Some(a), Some(b)) if (a.run, a.at) != (b.run, b.at) => a.left > b.left,
+        (Some(a), _) => a.rtl,
+        _ => false,
     }
 }
 

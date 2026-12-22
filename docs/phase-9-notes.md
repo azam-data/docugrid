@@ -20,8 +20,9 @@ input methods, right-to-left text and the caret in joined letters
 - 9-4 (done): the Bangla and Arabic input methods (composition through a
   hidden text box at the caret); the caret and Backspace inside joined
   letters.
-- 9-5: right-to-left text (click, arrows and selection in RTL and mixed
-  lines); speed test while typing; the phase's full check.
+- 9-5 (done): right-to-left and mixed lines (click, arrows, selection,
+  the caret where directions meet); speed test. The full check runs with
+  Phase 10's, after Phase 10 (Human, 2026-12-21).
 
 ## How typing on the pages works (9-1)
 
@@ -119,6 +120,38 @@ dropped (own chain on `live.keys`, no cap).
 - Tests: unit `pagemath` (`isInputMethodKey`, `firstLetterLength`), e2e
   "input methods and joined letters on the pages …".
 
+## Right-to-left and mixed lines (9-5)
+
+- A glyph's direction (`PlacedGlyph::rtl`) now comes from its text item,
+  not the language: `runs_right_to_left` in `live.rs` (glyph places go
+  down in an RTL item; one letter goes by its script, `strong_direction`;
+  a sign alone by the language). An English word or a number in Arabic
+  text is LTR, an Arabic word in English text RTL.
+- Left/Right (`keys.rs` `step_on_line`) are visual: over the next letter
+  on the line the way the arrow points (letters = glyphs merged by run and
+  `at`; zero-width ones skipped); past the line's edge, `continuation` on
+  in the text's order (`line_is_rtl`). A place inside joined letters
+  (`inside_letter`) still steps in the text's order. Ctrl+Left/Right go by
+  the letter at the caret (`rtl_at`).
+- Clicks: `CaretHit::at` is the edge of the letter clicked
+  (`letter_edge`); livehost draws it, falling back to `caret_box`.
+- `caret_box` where the letters on either side differ in direction: drawn
+  by the letter before (where its script goes on), unless that is a space.
+- `#page-input` has `dir="auto"` (Arabic composes right to left).
+- Tests: typeset `tests/caret.rs` (`a_number_or_english_word_in_arabic_…`,
+  `arrows_in_mixed_lines_…`, `a_click_where_directions_meet_…`).
+
+## End of Phase 9 (for Phase 10)
+
+Typing, deleting, Enter, undo/redo, cut/paste, formatting, lists,
+captions, Bangla/Arabic input and RTL lines all work on the pages in
+paragraph, heading, list and caption text. Still handed to the classic
+editor (`typeHere`): table cells, captions with marks or values, edits
+that would leave the text, the Home tab's insert buttons. Phase 10 takes
+tables, columns, headers, footers and pictures; its last session runs the
+one full check (all CI + Phase 9 items 1-25 and Phase 10's list).
+Speed at 9-5 (Linux, render worker): keys 95 in 100 within 18 ms (33 pages), 47 ms (108), 89 ms (297); clicks 0.1 ms; peak 636 MB.
+
 Hands over to the classic editor (`typeHere`, toast): blank report, no caret yet, table cells, a caption with more than
 plain text, Backspace/Delete that would leave the text (next to a
 table).
@@ -157,6 +190,11 @@ table).
   its right; the page shows the letters only once they are given.
 - Undo can leave the caret inside joined letters: it is drawn after them,
   and the next key goes in at the real place (inside).
+- Home and End go to the line's start and end in the text's order; in a
+  mixed line that can be inside the line on the page (as in Word).
+- Where directions meet, one place in the text has two edges; arrows
+  reach one of them (the other by a click or End).
+- RTL columns are not balanced yet (Phase 10 or later).
 
 ## Session workflow
 

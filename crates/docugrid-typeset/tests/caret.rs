@@ -6,8 +6,8 @@ use docugrid_charts::ChartSet;
 use docugrid_media::AssetStore;
 use docugrid_typeset::job::STACK_SIZE;
 use docugrid_typeset::{
-    CaretHit, CaretMove, ExportPreset, FigureCache, Input, LiveLayout, Moved, NoData, Slot,
-    TextPlace, TextPos, Theme, prepare_live,
+    CaretBox, CaretHit, CaretMove, ExportPreset, FigureCache, Input, LiveLayout, Moved, NoData,
+    Slot, TextPlace, TextPos, Theme, prepare_live,
 };
 use serde_json::{Value, json};
 
@@ -752,5 +752,154 @@ fn down_at_a_columns_bottom_goes_to_the_next_columns_top() {
             .move_caret(end9, layout.caret_box(end9), CaretMove::Down, None)
             .unwrap();
         assert_eq!(below.pos.run, wide);
+    });
+}
+
+const MIXED_LTR: &str = "Liquidity ratio السيولة مستقرة today";
+const MIXED_RTL: &str = "نسبة LCR بلغت 135 في المئة";
+
+/// An English paragraph with an Arabic phrase, an Arabic paragraph with an
+/// English word and a number, and a paragraph after them (Phase 9 part 5).
+fn mixed_document() -> Document {
+    let blocks = vec![
+        para("ltr", json!([t(MIXED_LTR)])),
+        json!({"id": "rtl", "lang": "ar", "dir": "rtl", "content": {"type": "paragraph", "inlines": [t(MIXED_RTL)]}}),
+        para("after", json!([t("After them")])),
+    ];
+    let v = json!({"schema_version": 1, "title": "Test", "comments": [],
+        "sections": [{"id": "s1", "master_page": "report-body", "title": "Body", "blocks": blocks}]});
+    Document::from_json(&serde_json::to_vec(&v).unwrap()).expect("valid document")
+}
+
+/// Presses `step` from `pos` (shown where the caret box puts it) until the
+/// caret leaves the line; the places on the line, with where each is drawn.
+fn walk_line(layout: &LiveLayout, pos: TextPos, step: CaretMove) -> Vec<(TextPos, f64)> {
+    let start = layout.caret_box(pos).unwrap();
+    let (mut pos, mut at) = (pos, start);
+    let mut out = vec![(pos, at.x)];
+    for _ in 0..200 {
+        let moved = layout.move_caret(pos, Some(at), step, None).unwrap();
+        let next = moved.at.unwrap();
+        if (next.top - start.top).abs() > 0.01 || moved.pos.run != pos.run {
+            return out;
+        }
+        (pos, at) = (moved.pos, next);
+        out.push((pos, at.x));
+    }
+    panic!("never left the line");
+}
+
+#[test]
+fn a_number_or_english_word_in_arabic_runs_left_to_right() {
+    with_layout_of(mixed_document, |layout| {
+        let rtl = run_of(layout, &place("rtl", Slot::Body, &[0]));
+        let x = |offset| layout.caret_box(TextPos { run: rtl, offset }).unwrap().x;
+        let lcr = MIXED_RTL.find("LCR").unwrap();
+        let num = MIXED_RTL.find("135").unwrap();
+        assert!(x(lcr) < x(lcr + 2), "LCR starts on its left");
+        assert!(x(num) < x(num + 2), "135 starts on its left");
+        assert!(x(0) > x("نسبة".len()), "Arabic starts on the right");
+        // And an Arabic phrase in English text runs right to left.
+        let ltr = run_of(layout, &place("ltr", Slot::Body, &[0]));
+        let ar = MIXED_LTR.find('ا').unwrap();
+        let b = |offset| layout.caret_box(TextPos { run: ltr, offset }).unwrap().x;
+        assert!(
+            b(ar) > b(ar + 'ا'.len_utf8()),
+            "Arabic in English starts on the right"
+        );
+    });
+}
+
+#[test]
+fn arrows_in_mixed_lines_move_the_way_they_point() {
+    with_layout_of(mixed_document, |layout| {
+        for (block, text, step) in [
+            ("ltr", MIXED_LTR, CaretMove::Right),
+            ("rtl", MIXED_RTL, CaretMove::Left),
+        ] {
+            let run = run_of(layout, &place(block, Slot::Body, &[0]));
+            let line = walk_line(layout, TextPos { run, offset: 0 }, step);
+            for pair in line.windows(2) {
+                let ((_, a), (pos, b)) = (pair[0], pair[1]);
+                assert!(text.is_char_boundary(pos.offset), "{block}: {pos:?}");
+                if step == CaretMove::Right {
+                    assert!(b > a + 0.01, "{block}: {b} after {a}");
+                } else {
+                    assert!(b < a - 0.01, "{block}: {b} after {a}");
+                }
+            }
+            let letters = text.chars().filter(|c| !c.is_whitespace()).count();
+            assert!(line.len() > letters / 2, "{block}: {} stops", line.len());
+            // Back the other way retraces the same places on the page.
+            let back = if step == CaretMove::Right {
+                CaretMove::Left
+            } else {
+                CaretMove::Right
+            };
+            let (last, x) = *line.last().unwrap();
+            let shown = layout.caret_box(last).unwrap();
+            let moved = layout
+                .move_caret(last, Some(CaretBox { x, ..shown }), back, None)
+                .unwrap();
+            let (_, before) = line[line.len() - 2];
+            assert!((moved.at.unwrap().x - before).abs() < 0.01, "{block}: back");
+        }
+        // Past the line's end the caret goes on into the next paragraph:
+        // past the left end of the Arabic line, Left goes on to "After".
+        let rtl = run_of(layout, &place("rtl", Slot::Body, &[0]));
+        let after = run_of(layout, &place("after", Slot::Body, &[0]));
+        let line = walk_line(
+            layout,
+            TextPos {
+                run: rtl,
+                offset: 0,
+            },
+            CaretMove::Left,
+        );
+        let (last, x) = *line.last().unwrap();
+        let shown = layout.caret_box(last).unwrap();
+        let moved = layout
+            .move_caret(last, Some(CaretBox { x, ..shown }), CaretMove::Left, None)
+            .unwrap();
+        assert_eq!(moved.pos.run, after);
+    });
+}
+
+#[test]
+fn a_click_where_directions_meet_draws_the_caret_where_clicked() {
+    with_layout_of(mixed_document, |layout| {
+        let ltr = run_of(layout, &place("ltr", Slot::Body, &[0]));
+        let space = "Liquidity ratio".len();
+        // The caret just right of the space before the Arabic phrase.
+        let from = TextPos {
+            run: ltr,
+            offset: space,
+        };
+        let moved = layout
+            .move_caret(from, None, CaretMove::Right, None)
+            .unwrap();
+        assert_eq!(moved.pos.offset, space + 1);
+        let at = moved.at.unwrap();
+        let hit = layout
+            .caret_at(at.page, at.x - 0.3, f64::midpoint(at.top, at.bottom))
+            .unwrap();
+        assert_eq!(hit.pos, moved.pos);
+        assert!((hit.at.unwrap().x - at.x).abs() < 0.01, "{hit:?} {at:?}");
+        // The same place in the text is also the Arabic phrase's start, on
+        // its right: drawn there when not clicked, as the next word starts.
+        let drawn = layout.caret_box(hit.pos).unwrap();
+        assert!(drawn.x > at.x + 20.0, "{drawn:?}");
+
+        // After the phrase's last letter, before " today", the caret is
+        // drawn by that letter (on the phrase's left), where the next
+        // Arabic letter typed goes.
+        let end = MIXED_LTR.find(" today").unwrap();
+        let drawn = layout
+            .caret_box(TextPos {
+                run: ltr,
+                offset: end,
+            })
+            .unwrap();
+        assert!((drawn.x - at.x).abs() < 1.0, "{drawn:?} {at:?}");
     });
 }

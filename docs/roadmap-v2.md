@@ -107,12 +107,14 @@ document as today.
     paragraphs and headings ([phase-9-1.md](phase-9-1.md)).
   - 9-2 (done): Enter and Shift+Enter, empty lines with a caret, undo
     and redo, cut and paste on the pages ([phase-9-2.md](phase-9-2.md)).
-  - 9-3: formatting on the pages (bold, italic, underline, style, font,
-    size); typing in list items and captions.
-  - 9-4: the Bangla and Arabic input methods; the caret and Backspace in
-    joined letters.
-  - 9-5: right-to-left text, the speed test while typing, and the phase's
-    full check ([phase-9-manual-checks.md](phase-9-manual-checks.md)).
+  - 9-3 (done): formatting on the pages (bold, italic, underline, style,
+    font, size); typing in list items and captions.
+  - 9-4 (done): the Bangla and Arabic input methods; the caret and
+    Backspace in joined letters.
+  - 9-5 (done): right-to-left and mixed lines (arrows, clicks, the caret
+    where directions meet) and the speed test. The phase's full check
+    ([phase-9-manual-checks.md](phase-9-manual-checks.md)) runs together
+    with Phase 10's, after Phase 10.
 - **10 (5):** tables, columns, headers, footers and pictures edited in
   place, and a fallback to today's editor for anything the page view can't
   edit yet.
