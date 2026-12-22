@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -135,4 +135,32 @@ test('a caret in a table cell names the cell', () => {
   assert.equal(cellOf({ block: 'p1', slot: 'body' }), null);
   assert.equal(cellOf({ block: 'l1', slot: { item: [0] } }), null);
   assert.equal(cellOf(null), null);
+});
+
+test('Tab in the last cell adds a row (Phase 10 part 2)', () => {
+  const size = { rows: 2, columns: 3 };
+  assert.ok(addsRow({ row: 2, col: 2 }, 'Tab', false, size));
+  assert.ok(!addsRow({ row: 2, col: 2 }, 'Tab', true, size), 'Shift+Tab goes back');
+  assert.ok(!addsRow({ row: 2, col: 2 }, 'Enter', false, size), 'Enter stops in the last row');
+  assert.ok(!addsRow({ row: 1, col: 2 }, 'Tab', false, size));
+  assert.ok(addsRow({ row: 0, col: 1 }, 'Tab', false, { rows: 0, columns: 2 }), 'a table with no data rows');
+});
+
+test('after a row or column edit the caret goes to the matching cell', () => {
+  const size = { rows: 3, columns: 3 };
+  const at = { row: 2, col: 1 };
+  assert.deepEqual(cellAfterEdit(at, 'row_above', size), { row: 2, col: 1 }, 'the new row');
+  assert.deepEqual(cellAfterEdit(at, 'row_below', size), { row: 3, col: 1 });
+  assert.deepEqual(cellAfterEdit(at, 'column_left', size), { row: 2, col: 1 });
+  assert.deepEqual(cellAfterEdit(at, 'column_right', size), { row: 2, col: 2 });
+  assert.deepEqual(cellAfterEdit({ row: 3, col: 1 }, 'delete_row', size), { row: 2, col: 1 }, 'the row above');
+  assert.deepEqual(cellAfterEdit({ row: 1, col: 1 }, 'delete_row', { rows: 1, columns: 3 }), { row: 0, col: 1 }, 'the column names');
+  assert.deepEqual(cellAfterEdit({ row: 1, col: 2 }, 'delete_column', size), { row: 1, col: 1 }, 'the column left of it');
+  assert.deepEqual(cellAfterEdit({ row: 1, col: 0 }, 'delete_column', size), { row: 1, col: 0 });
+});
+
+test('the column names take no row above them and are not deleted', () => {
+  const edits = (cell) => cellMenuEdits(cell).filter(Boolean).map(([e]) => e);
+  assert.deepEqual(edits({ row: 1, col: 0 }), ['row_above', 'row_below', 'delete_row', 'column_left', 'column_right', 'delete_column']);
+  assert.deepEqual(edits({ row: 0, col: 0 }), ['row_below', 'column_left', 'column_right', 'delete_column']);
 });

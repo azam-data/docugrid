@@ -37,6 +37,25 @@ pub enum EditorWindow {
     Steps,
 }
 
+/// A table row or column added or deleted from the pages (Phase 10 part 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum TableEdit {
+    /// A new data row above the cell's row.
+    RowAbove,
+    /// A new data row below the cell's row.
+    RowBelow,
+    /// The cell's data row goes.
+    DeleteRow,
+    /// A new column left of the cell's column.
+    ColumnLeft,
+    /// A new column right of the cell's column.
+    ColumnRight,
+    /// The cell's column goes.
+    DeleteColumn,
+}
+
 /// UI → Rust.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
@@ -299,6 +318,16 @@ pub enum Request {
         table: String,
         rows: i32,
         columns: i32,
+    },
+    /// Add or delete a table's data row or column from the pages, as one
+    /// Calc step. `row` is the data row (1-based; 0, the column names, takes
+    /// column edits and a row below them) and `col` the column (0-based)
+    /// of the cell it is made from.
+    CalcTableEdit {
+        table: String,
+        edit: TableEdit,
+        row: i32,
+        col: usize,
     },
     /// Name a cell or range (`scope` limits it to one sheet).
     CalcDefineName {

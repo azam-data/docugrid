@@ -2068,3 +2068,76 @@ fn live_cell_finds_the_calc_cell_of_a_table_cell() {
     );
     assert_eq!(kind(&r), "error", "not a table");
 }
+
+/// Phase 10 part 2: rows and columns added and deleted from the pages, each
+/// one Calc undo step.
+#[test]
+fn calc_table_edit_adds_and_deletes_rows_and_columns() {
+    let mut s = session();
+    call(&mut s, &json!({"cmd":"calc_add_sheet","name":"Data"}));
+    for (r, a, b) in [(1, "Quarter", "Profit"), (2, "Q1", "10"), (3, "Q2", "20")] {
+        call(
+            &mut s,
+            &json!({"cmd":"calc_set_cell","sheet":"Data","row":r,"col":1,"input":a}),
+        );
+        call(
+            &mut s,
+            &json!({"cmd":"calc_set_cell","sheet":"Data","row":r,"col":2,"input":b}),
+        );
+    }
+    call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","sheet":"Data","name":"Sales",
+                "range":{"top":1,"left":1,"bottom":3,"right":2},"header":true}),
+    );
+    let sec = first_section(&mut s);
+    let id = "b000000000000000000000041";
+    insert(
+        &mut s,
+        &sec,
+        0,
+        json!({"id":id,"content":{"type":"table","table":"Sales"}}),
+    );
+    let edit = |s: &mut Session<FakeHost>, edit: &str, row: i32, col: usize| {
+        call(
+            s,
+            &json!({"cmd":"calc_table_edit","table":"Sales","edit":edit,"row":row,"col":col}),
+        )
+    };
+    let size = |s: &mut Session<FakeHost>| {
+        let r = call(s, &json!({"cmd":"live_cell","block":id,"row":0,"col":0}));
+        (r["rows"].as_u64(), r["columns"].as_u64())
+    };
+    // Below the last row (Tab in the last cell), then above the first.
+    let r = edit(&mut s, "row_below", 2, 1);
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    assert_eq!(size(&mut s), (Some(3), Some(2)));
+    edit(&mut s, "row_above", 1, 0);
+    let first = call(
+        &mut s,
+        &json!({"cmd":"live_cell","block":id,"row":2,"col":0}),
+    );
+    assert_eq!(first["input"], "Q1", "Q1 moved down a row");
+    edit(&mut s, "column_right", 1, 0);
+    assert_eq!(size(&mut s), (Some(4), Some(3)));
+    let name = call(
+        &mut s,
+        &json!({"cmd":"live_cell","block":id,"row":0,"col":1}),
+    );
+    assert_eq!(name["input"], "Column3", "the new column's name");
+    edit(&mut s, "delete_column", 0, 1);
+    edit(&mut s, "delete_row", 1, 0);
+    assert_eq!(size(&mut s), (Some(3), Some(2)));
+    // Each edit is one Calc step: undo walks them back.
+    call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert_eq!(size(&mut s), (Some(4), Some(2)));
+    call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert_eq!(size(&mut s), (Some(4), Some(3)));
+    let r = edit(&mut s, "delete_row", 9, 0);
+    assert_eq!(kind(&r), "error", "{r}");
+    edit(&mut s, "delete_column", 0, 2);
+    let r = edit(&mut s, "delete_column", 0, 1);
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    let r = edit(&mut s, "delete_column", 0, 0);
+    assert_eq!(kind(&r), "error", "the last column stays: {r}");
+}

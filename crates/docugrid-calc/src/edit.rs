@@ -1287,15 +1287,70 @@ impl CalcWorkbook {
     /// Unknown sheet, a count out of range, or a table that would run off
     /// the sheet.
     pub fn insert_rows(&mut self, sheet: &str, row: i32, count: i32) -> Result<()> {
+        self.insert_rows_growing(sheet, row, count, None)
+    }
+
+    /// Inserts `count` data rows into table `name` before its data row `at`
+    /// (1-based; one past the last adds them after it, above a totals
+    /// row). Whole sheet rows move, as with [`Self::insert_rows`]; the rows
+    /// a table on the pages gains (Phase 10 part 2).
+    ///
+    /// # Errors
+    /// Unknown table, a row outside it, or as [`Self::insert_rows`].
+    pub fn insert_table_rows(&mut self, name: &str, at: i32, count: i32) -> Result<()> {
+        let t = self.table_named(name)?;
+        if at < 1 || at > t.rows + 1 {
+            return Err(CalcError::Table(format!(
+                "table {} has no data row {at}",
+                t.name
+            )));
+        }
+        let key = name.to_lowercase();
+        self.insert_rows_growing(&t.sheet, t.header_row + at, count, Some(&key))
+    }
+
+    /// Deletes `count` data rows of table `name` from its data row `at`
+    /// (1-based), as [`Self::delete_rows`] does with their sheet rows.
+    ///
+    /// # Errors
+    /// Unknown table, rows outside its data, or as [`Self::delete_rows`].
+    pub fn delete_table_rows(&mut self, name: &str, at: i32, count: i32) -> Result<()> {
+        let t = self.table_named(name)?;
+        if at < 1 || count < 1 || at + count - 1 > t.rows {
+            return Err(CalcError::Table(format!(
+                "table {} has no data row {at}",
+                t.name
+            )));
+        }
+        self.delete_rows(&t.sheet, t.header_row + at, count)
+    }
+
+    /// A table's geometry by name (a copy).
+    fn table_named(&self, name: &str) -> Result<TableGeometry> {
+        self.table(name)
+            .cloned()
+            .ok_or_else(|| CalcError::Table(format!("there is no table named {name}")))
+    }
+
+    /// [`Self::insert_rows`]; table `grow` (by key) also grows when the
+    /// rows go just below its last data row.
+    fn insert_rows_growing(
+        &mut self,
+        sheet: &str,
+        row: i32,
+        count: i32,
+        grow: Option<&str>,
+    ) -> Result<()> {
         Self::check_count(count)?;
         Self::check_cell(row, 1)?;
         let index = self.sheet_index(sheet)?;
         let mut next = self.tables.clone();
-        for t in next.values_mut().filter(|t| t.sheet == sheet) {
+        for (key, t) in next.iter_mut().filter(|(_, t)| t.sheet == sheet) {
             let (_, last, _, _) = table_bounds(t);
+            let below = grow == Some(key.as_str()) && row == t.header_row + t.rows + 1;
             if row <= t.header_row {
                 t.header_row += count;
-            } else if row <= last {
+            } else if row <= last || below {
                 t.rows += count;
                 if usize::try_from(t.rows).unwrap_or(usize::MAX) > MAX_CALC_ROWS {
                     return Err(CalcError::TooManyRows {
@@ -1373,12 +1428,107 @@ impl CalcWorkbook {
     /// # Errors
     /// Unknown sheet, a count out of range, or a column inside a table.
     pub fn insert_columns(&mut self, sheet: &str, col: i32, count: i32) -> Result<()> {
+        self.insert_columns_growing(sheet, col, count, None)
+    }
+
+    /// Inserts `count` columns into table `name` before its column `at`
+    /// (0-based; the column count adds them at its right end), named
+    /// `Column4` and so on. Whole sheet columns move, as with
+    /// [`Self::insert_columns`] (Phase 10 part 2).
+    ///
+    /// # Errors
+    /// Unknown table, a column outside it, too many columns, another table
+    /// cut through, or a table that would run off the sheet.
+    pub fn insert_table_columns(&mut self, name: &str, at: usize, count: i32) -> Result<()> {
+        let t = self.table_named(name)?;
+        let wanted = usize::try_from(count).unwrap_or(0);
+        if at > t.columns.len() {
+            return Err(CalcError::Table(format!(
+                "table {} has no column {}",
+                t.name,
+                at + 1
+            )));
+        }
+        if t.columns.len() + wanted > MAX_TABLE_COLUMNS {
+            return Err(CalcError::Table(format!(
+                "a table holds at most {MAX_TABLE_COLUMNS} columns"
+            )));
+        }
+        let col = t.left_col + i32::try_from(at).unwrap_or(0);
+        let key = name.to_lowercase();
+        self.insert_columns_growing(&t.sheet, col, count, Some(&key))
+    }
+
+    /// Deletes `count` columns of table `name` from its column `at`
+    /// (0-based), with their sheet columns; one column at least stays.
+    /// Formulas that use a deleted column by name break, as when the
+    /// column is renamed away.
+    ///
+    /// # Errors
+    /// Unknown table, columns outside it, all of its columns, or another
+    /// table cut through.
+    pub fn delete_table_columns(&mut self, name: &str, at: usize, count: i32) -> Result<()> {
+        let t = self.table_named(name)?;
+        let n = usize::try_from(count).unwrap_or(0);
+        if n == 0 || at + n > t.columns.len() {
+            return Err(CalcError::Table(format!(
+                "table {} has no column {}",
+                t.name,
+                at + 1
+            )));
+        }
+        if n == t.columns.len() {
+            return Err(CalcError::Table(format!(
+                "table {} needs one column at least; delete the table instead",
+                t.name
+            )));
+        }
+        let col = t.left_col + i32::try_from(at).unwrap_or(0);
+        let key = name.to_lowercase();
+        self.delete_columns_shrinking(&t.sheet, col, count, Some(&key))
+    }
+
+    /// [`Self::insert_columns`]; inside table `grow` (by key), or just right
+    /// of it, the columns join that table.
+    fn insert_columns_growing(
+        &mut self,
+        sheet: &str,
+        col: i32,
+        count: i32,
+        grow: Option<&str>,
+    ) -> Result<()> {
         Self::check_count(count)?;
         Self::check_cell(1, col)?;
         let index = self.sheet_index(sheet)?;
         let mut next = self.tables.clone();
-        for t in next.values_mut().filter(|t| t.sheet == sheet) {
+        let mut heads = Vec::new();
+        for (key, t) in next.iter_mut().filter(|(_, t)| t.sheet == sheet) {
             let (_, _, left, right) = table_bounds(t);
+            if grow == Some(key.as_str()) && col >= left && col <= right + 1 {
+                let at = usize::try_from(col - left).unwrap_or(0);
+                let mut seen: BTreeSet<String> =
+                    t.columns.iter().map(|c| c.to_lowercase()).collect();
+                let mut n = t.columns.len();
+                for i in 0..count {
+                    let label = loop {
+                        n += 1;
+                        let label = format!("Column{n}");
+                        if seen.insert(label.to_lowercase()) {
+                            break label;
+                        }
+                    };
+                    t.columns
+                        .insert(at + usize::try_from(i).unwrap_or(0), label.clone());
+                    heads.push((t.header_row, col + i, label));
+                }
+                if table_bounds(t).3 > MAX_COLUMN {
+                    return Err(CalcError::Table(format!(
+                        "table {} would run off the sheet",
+                        t.name
+                    )));
+                }
+                continue;
+            }
             if col > left && col <= right {
                 return Err(CalcError::Table(format!(
                     "this column is inside table {}; use Table, Resize to add columns",
@@ -1398,6 +1548,11 @@ impl CalcWorkbook {
         self.model
             .insert_columns(index, col, count)
             .map_err(engine)?;
+        for (row, c, label) in heads {
+            self.model
+                .update_cell_with_text(index, row, c, &label)
+                .map_err(engine)?;
+        }
         self.tables = next;
         self.after_shift(sheet, |a| {
             Some(CellAddress {
@@ -1412,13 +1567,31 @@ impl CalcWorkbook {
     /// # Errors
     /// Unknown sheet, a count out of range, or a table in the way.
     pub fn delete_columns(&mut self, sheet: &str, col: i32, count: i32) -> Result<()> {
+        self.delete_columns_shrinking(sheet, col, count, None)
+    }
+
+    /// [`Self::delete_columns`]; columns inside table `shrink` (by key)
+    /// leave that table.
+    fn delete_columns_shrinking(
+        &mut self,
+        sheet: &str,
+        col: i32,
+        count: i32,
+        shrink: Option<&str>,
+    ) -> Result<()> {
         Self::check_count(count)?;
         Self::check_cell(1, col)?;
         let index = self.sheet_index(sheet)?;
         let end = col + count - 1;
         let mut next = self.tables.clone();
-        for t in next.values_mut().filter(|t| t.sheet == sheet) {
+        for (key, t) in next.iter_mut().filter(|(_, t)| t.sheet == sheet) {
             let (_, _, left, right) = table_bounds(t);
+            if shrink == Some(key.as_str()) && col >= left && end <= right {
+                let from = usize::try_from(col - left).unwrap_or(0);
+                let to = usize::try_from(end - left + 1).unwrap_or(0);
+                t.columns.drain(from..to);
+                continue;
+            }
             if col <= right && end >= left {
                 return Err(CalcError::Table(format!(
                     "these columns include table {}; use Table, Resize or delete the table",
@@ -1924,6 +2097,54 @@ mod tests {
         assert_eq!(b.formula("Sheet1", 2, 1), Some("=SUM(Loans[Principal])"));
         b.set_freeze("Sheet1", 1, 1).unwrap();
         assert_eq!(b.sheet_layout("Sheet1").unwrap().frozen_rows, 1);
+    }
+
+    #[test]
+    fn table_rows_and_columns_from_the_pages() {
+        let mut b = book();
+        // A row after the last data row joins the table.
+        b.insert_table_rows("Loans", 3, 1).unwrap();
+        assert_eq!(b.table("Loans").unwrap().rows, 3);
+        b.set_cell("Data", 5, 3, I::Number(25.0)).unwrap();
+        b.evaluate();
+        assert!((num(&b, "Sheet1", 1, 1) - 175.0).abs() < 1e-9);
+        // Above the first data row: the old first row moves down.
+        b.insert_table_rows("Loans", 1, 1).unwrap();
+        assert_eq!(b.table("Loans").unwrap().rows, 4);
+        assert_eq!(b.formula("Sheet1", 2, 1), Some("=Data!C4*2"));
+        assert!(b.insert_table_rows("Loans", 6, 1).is_err());
+        b.delete_table_rows("Loans", 1, 1).unwrap();
+        assert_eq!(b.table("Loans").unwrap().rows, 3);
+        assert!(b.delete_table_rows("Loans", 4, 1).is_err());
+        // A column between the two: named, and the second moves right.
+        b.insert_table_columns("Loans", 1, 1).unwrap();
+        let t = b.table("Loans").unwrap().clone();
+        assert_eq!(t.columns, ["Branch", "Column3", "Principal"]);
+        assert_eq!(t.left_col, 2);
+        assert_eq!(b.formatted("Data", 2, 3).unwrap(), "Column3");
+        b.evaluate();
+        assert!((num(&b, "Sheet1", 1, 1) - 175.0).abs() < 1e-9);
+        assert_eq!(b.formula("Sheet1", 2, 1), Some("=Data!D3*2"));
+        // At the left edge and the right end.
+        b.insert_table_columns("Loans", 0, 1).unwrap();
+        b.insert_table_columns("Loans", 4, 1).unwrap();
+        let t = b.table("Loans").unwrap().clone();
+        assert_eq!(
+            t.columns,
+            ["Column4", "Branch", "Column3", "Principal", "Column5"]
+        );
+        assert_eq!(t.left_col, 2);
+        assert!(b.insert_table_columns("Loans", 6, 1).is_err());
+        // Deleting columns; the last one stays.
+        b.delete_table_columns("Loans", 0, 1).unwrap();
+        b.delete_table_columns("Loans", 1, 1).unwrap();
+        b.delete_table_columns("Loans", 2, 1).unwrap();
+        let t = b.table("Loans").unwrap().clone();
+        assert_eq!(t.columns, ["Branch", "Principal"]);
+        b.evaluate();
+        assert!((num(&b, "Sheet1", 1, 1) - 175.0).abs() < 1e-9);
+        assert!(b.delete_table_columns("Loans", 0, 2).is_err());
+        assert!(b.insert_table_rows("Nope", 1, 1).is_err());
     }
 
     #[test]

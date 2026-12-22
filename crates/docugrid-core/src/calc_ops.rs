@@ -8,7 +8,7 @@ use docugrid_charts::ChartSet;
 use super::{Result, Session, parse_cell_input};
 use crate::calcdoc;
 use crate::host::Host;
-use crate::ipc::{CalcTarget, CellView, ImpactView, Request, Response};
+use crate::ipc::{CalcTarget, CellView, ImpactView, Request, Response, TableEdit};
 
 /// Most Calc undo steps kept.
 const CALC_UNDO_DEPTH: usize = 50;
@@ -625,6 +625,28 @@ impl<H: Host> Session<H> {
             } => {
                 self.calc_change(&format!("Resize table {table}"), |c| {
                     c.resize_table(&table, rows, columns)
+                })?;
+                self.calc_changed(false, None)
+            }
+            Request::CalcTableEdit {
+                table,
+                edit,
+                row,
+                col,
+            } => {
+                let label = match edit {
+                    TableEdit::RowAbove | TableEdit::RowBelow => "Insert row",
+                    TableEdit::DeleteRow => "Delete row",
+                    TableEdit::ColumnLeft | TableEdit::ColumnRight => "Insert column",
+                    TableEdit::DeleteColumn => "Delete column",
+                };
+                self.calc_change(&format!("{label} in {table}"), |c| match edit {
+                    TableEdit::RowAbove => c.insert_table_rows(&table, row.max(1), 1),
+                    TableEdit::RowBelow => c.insert_table_rows(&table, row + 1, 1),
+                    TableEdit::DeleteRow => c.delete_table_rows(&table, row, 1),
+                    TableEdit::ColumnLeft => c.insert_table_columns(&table, col, 1),
+                    TableEdit::ColumnRight => c.insert_table_columns(&table, col + 1, 1),
+                    TableEdit::DeleteColumn => c.delete_table_columns(&table, col, 1),
                 })?;
                 self.calc_changed(false, None)
             }

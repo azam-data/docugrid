@@ -35,5 +35,37 @@ numbers, one cell with a formula such as `=B2*2`).
    column name (the table's top row) and type: a note should say column
    names are changed in Tables & Calc, and nothing should change.
 
+## Table rows and columns, inserts at the caret (10-2)
+
+Use the same table.
+
+6. **The cell menu:** right-click a number cell on the pages. A menu
+   should open with Insert row above, Insert row below, Delete row, Insert
+   column left, Insert column right, Delete column…, the three table
+   layouts (the current one ticked) and Open in Calc. Right-click a
+   column name: there should be no Insert row above or Delete row.
+7. **Rows:** pick Insert row above, then Insert row below: each time an
+   empty row should appear there on the page and in Tables & Calc, with
+   the caret in it. Pick Delete row on one of them: it should go. A total
+   or formula that adds up the column should stay right throughout.
+   `Ctrl+Z` after each should take that change back.
+8. **Columns:** pick Insert column right: an empty column named like
+   `Column3` should appear right of the cell, on the page and in Tables &
+   Calc. Pick Delete column… on it: a box should ask first, then the
+   column should go. Insert column left should put one left of the cell.
+9. **Tab in the last cell:** click the table's last cell (bottom right)
+   and press `Tab`, also once while typing in its box: a new empty row
+   should be added each time, with the caret in its first cell.
+10. **Layout and Open in Calc:** from the menu pick Landscape when wide,
+    then Fit to margins: the page should change to match each. Pick Open
+    in Calc: Tables & Calc should show the table.
+11. **Inserts at the caret:** click in a paragraph in the middle of the
+    report, then use Insert › Page break: the break should come after that
+    paragraph (not where the classic editor's cursor was). Do the same with
+    Insert › Equation (the box should open at the caret on the page) and
+    Insert › Table. Click in a table cell, then Insert › Page break: the
+    break should come after the table. Select a word on the page and use
+    Link: the link should go on that word.
+
 The number of any item that did not behave as described, with what you
 saw.

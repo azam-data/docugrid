@@ -35,11 +35,18 @@
 // elsewhere puts it into Calc, and the table on the pages follows. Escape
 // leaves the cell as it was; Delete empties it; Tab and Enter step from
 // cell to cell. Column names stay Calc's to change.
+//
+// Part 2: table rows and columns. A right-click on a cell opens a menu
+// (insert a row above or below, delete the row, insert a column left or
+// right, delete the column, the table's layout, Open in Calc); each change
+// is one Calc step, so Ctrl+Z undoes it. Tab in the last cell adds a row.
+// The insert buttons (table, chart, picture, equation, value, link, page
+// break, section) go in at the caret on the pages.
 import { call, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast, columnLetter } from './dom.js';
-import { on } from './store.js';
-import { editorCommands, editorView, focusEditor, documentIsBlank, pageText, undo, redo, setFormatRunner } from './editor.js';
-import { setCellFromPages, calcUndo, calcRedo } from './calc.js';
+import { on, emit } from './store.js';
+import { editorCommands, editorView, focusEditor, documentIsBlank, pageText, undo, redo, setFormatRunner, setInsertRunner } from './editor.js';
+import { setCellFromPages, tableEditFromPages, calcUndo, calcRedo, dialog } from './calc.js';
 import {
   PX_PER_PT,
   toPoints,
@@ -60,6 +67,9 @@ import {
   scrollToShow,
   cellStep,
   cellOf,
+  addsRow,
+  cellAfterEdit,
+  cellMenuEdits,
 } from './pagemath.js';
 
 /** A4 in points, for the empty page of a blank document. */
@@ -966,6 +976,7 @@ async function stepCell(cell, key, shift) {
   if (info.kind !== 'live_cell') return;
   const next = cellStep(cell, key, shift, info);
   if (next) await placeCell({ block: cell.block, ...next });
+  else if (addsRow(cell, key, shift, info)) await tableEdit(cell, info, 'row_below', { row: cell.row + 1, col: 0 });
 }
 
 /** Puts the caret at the start of `cell`'s text; the caret, or null when
@@ -1046,6 +1057,14 @@ function finishCell(step) {
   if (step) focusPages();
   // Left by a click elsewhere: the caret stays where the click put it.
   const next = step && cellStep(open.cell, step.key, step.shift, open.info);
+  // Part 2: Tab in the last cell adds a row, and the caret goes into it.
+  if (step && !next && addsRow(open.cell, step.key, step.shift, open.info)) {
+    live.keys = live.keys.then(async () => {
+      await commitCell(open, value, null);
+      await tableEdit(open.cell, open.info, 'row_below', { row: open.cell.row + 1, col: 0 });
+    });
+    return;
+  }
   const target = !step ? null : next ? { block: open.cell.block, ...next } : open.cell;
   live.keys = live.keys.then(() => commitCell(open, value, target));
 }
@@ -1066,6 +1085,195 @@ async function commitCell(open, value, target) {
   live.cellRedo = 0;
   live.cellTarget = target;
   relayout();
+}
+
+// ---------------------------------------------------------- table rows and columns
+
+/** Adds or deletes a row or column of the table at `cell` (`info`: its
+ * live_cell answer) as one Calc step; the caret goes to `target` (else the
+ * matching cell) once the pages show the change. */
+async function tableEdit(cell, info, edit, target = null) {
+  if (info.source) {
+    toast(`Table ${info.table} is filled by the pipeline ${info.source}, so its rows and columns come from there (Data panel).`);
+    return;
+  }
+  const r = await tableEditFromPages(info.table, edit, cell.row, cell.col);
+  if (!r) return;
+  live.cellUndo += 1;
+  live.cellRedo = 0;
+  live.cellTarget = { block: cell.block, ...(target || cellAfterEdit(cell, edit, info)) };
+  relayout();
+}
+
+/** A right-click on the pages: in a table cell, the cell menu. */
+function onContextMenu(e) {
+  if (!e.target.closest('.live-page')) return;
+  e.preventDefault();
+  const point = pointAt(e.clientX, e.clientY);
+  if (!point) return;
+  const { clientX: x, clientY: y } = e;
+  live.keys = live.keys.then(async () => {
+    await cellsCaughtUp();
+    const hit = await caretAt(point);
+    const cell = cellOf(hit);
+    if (!cell) return;
+    live.follow = false;
+    live.placeToken += 1;
+    live.anchor = hit;
+    live.focus = hit;
+    live.goal = null;
+    drawShade([]);
+    drawCaret(hit.at);
+    const info = await call('live_cell', { block: cell.block, row: cell.row, col: cell.col });
+    if (info.kind === 'live_cell') cellMenu(cell, info, x, y);
+  });
+}
+
+/** The menu for `cell` at screen point (`x`, `y`). */
+function cellMenu(cell, info, x, y) {
+  let menu = $('page-cell-menu');
+  if (!menu) {
+    menu = h('div', { id: 'page-cell-menu', class: 'context-menu hidden', role: 'menu', 'aria-label': 'Table cell' });
+    document.body.append(menu);
+  }
+  const close = () => {
+    show(menu, false);
+    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('keydown', outside, true);
+  };
+  const outside = (ev) => {
+    if (ev.type === 'keydown' ? ev.key === 'Escape' : !menu.contains(ev.target)) {
+      close();
+      if (ev.type === 'keydown') focusPages();
+    }
+  };
+  const item = (label, run, extra = {}) =>
+    h(
+      'button',
+      {
+        class: 'menu-item',
+        type: 'button',
+        role: extra.checked === undefined ? 'menuitem' : 'menuitemradio',
+        'aria-checked': extra.checked === undefined ? null : String(extra.checked),
+        disabled: extra.disabled || null,
+        title: extra.title || null,
+        onclick: () => {
+          close();
+          focusPages();
+          run();
+        },
+      },
+      extra.checked === undefined ? label : `${extra.checked ? '✓ ' : '\u2003'}${label}`,
+    );
+  const fromPipeline = info.source ? `Filled by the pipeline ${info.source}: its rows and columns come from there.` : null;
+  const edits = cellMenuEdits(cell).map((pair) =>
+    pair
+      ? item(pair[1], () => (pair[0] === 'delete_column' ? deleteColumn(cell, info) : (live.keys = live.keys.then(() => tableEdit(cell, info, pair[0])))), {
+          disabled: Boolean(fromPipeline) || (pair[0] === 'delete_column' && info.columns < 2),
+          title: fromPipeline,
+        })
+      : h('div', { class: 'menu-sep', role: 'separator' }),
+  );
+  const current = editorCommands.tableLayout(cell.block);
+  const layouts = [
+    ['fit_margin', 'Fit to margins'],
+    ['auto_landscape', 'Landscape when wide'],
+    ['repeat_header', 'Repeat header on each page'],
+  ].map(([value, label]) => item(label, () => setTableLayout(cell, value), { checked: current === value }));
+  fill(
+    menu,
+    edits,
+    h('div', { class: 'menu-sep', role: 'separator' }),
+    layouts,
+    h('div', { class: 'menu-sep', role: 'separator' }),
+    item(`Open ${info.table} in Calc`, () => emit('open-table', { name: info.table, back: cell.block })),
+  );
+  show(menu, true);
+  menu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth - 4))}px`;
+  menu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - menu.offsetHeight - 4))}px`;
+  const first = menu.querySelector('button:not([disabled])');
+  if (first) first.focus();
+  document.addEventListener('mousedown', outside, true);
+  document.addEventListener('keydown', outside, true);
+}
+
+/** Delete column, after a word on what uses it. */
+function deleteColumn(cell, info) {
+  const name = info.header ? info.input : null;
+  dialog(
+    'Delete column',
+    `The column${name ? ` ${name}` : ''} goes from table ${info.table}, in Tables & Calc too. Formulas, charts and values in the report that use it by name show as broken; Ctrl+Z brings it back.`,
+    [],
+    'Delete',
+    async () => {
+      live.keys = live.keys.then(() => tableEdit(cell, info, 'delete_column'));
+      focusPages();
+      return true;
+    },
+    true,
+  );
+}
+
+/** The table's layout, set from the cell menu: a change to the report. */
+function setTableLayout(cell, layout) {
+  live.keys = live.keys.then(async () => {
+    if (editorCommands.tableLayout(cell.block) === layout) return;
+    editorCommands.tableLayout(cell.block, layout);
+    // The report changed after any cell: Ctrl+Z undoes the report first.
+    live.cellUndo = 0;
+    live.cellRedo = 0;
+    live.cellTarget = cell;
+    relayout();
+  });
+}
+
+// ---------------------------------------------------------- inserts
+
+/** An insert from the ribbon (`kind`: 'block', 'inline' or 'selection',
+ * see `setInsertRunner`) goes in at the caret on the pages: the classic
+ * editor's cursor (or selection) is put there first. A block goes after
+ * the block the caret is in, a table's cell or caption included; a value,
+ * inline equation or link needs the caret in text. */
+function insertAtCaret(command, kind) {
+  if (live.mode !== 'pages' || !live.focus || documentIsBlank()) return command();
+  live.keys = live.keys.then(async () => {
+    await caughtUp();
+    await cellsCaughtUp();
+    if (!live.focus) return;
+    const inCell = Boolean(cellOf(live.focus));
+    let inText = !inCell && (await editorTakesCaret());
+    // A caption is not the classic editor's text.
+    if (inText && live.caption) inText = false;
+    live.caption = null;
+    if (!inText) {
+      if (kind !== 'block') {
+        live.follow = false;
+        toast(inCell ? 'A table cell holds Calc’s text. Put the caret in the report’s text for this.' : 'Put the caret in text on the pages for this.');
+        return;
+      }
+      if (!editorCommands.goToBlock(live.focus.block)) return;
+    }
+    command();
+    live.cellUndo = 0;
+    live.cellRedo = 0;
+    live.follow = true;
+    live.goal = null;
+    drawShade([]);
+    relayout();
+    // A link asks for its address in a box of its own.
+    if (kind !== 'selection') focusPages();
+  });
+  return undefined;
+}
+
+/** Where an insert's popover opens: at the caret on the pages. */
+function insertRect() {
+  if (live.mode !== 'pages' || !live.focus || !live.focus.at) return null;
+  const p = live.pages[live.focus.at.page];
+  const caret = p && p.el.querySelector('.live-caret');
+  if (!caret || caret.classList.contains('hidden')) return null;
+  const r = caret.getBoundingClientRect();
+  return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
 }
 
 /** A double-click in a table cell edits what it holds. */
@@ -1096,6 +1304,7 @@ export function initPageEditor() {
   );
   editor.addEventListener('mousedown', onMouseDown);
   editor.addEventListener('dblclick', onDoubleClick);
+  editor.addEventListener('contextmenu', onContextMenu);
   window.addEventListener('mousemove', onMouseMove);
   window.addEventListener('mouseup', onMouseUp);
   editor.addEventListener('keydown', onKeyDown);
@@ -1123,6 +1332,7 @@ export function initPageEditor() {
     live.keys = live.keys.then(() => formatOnPage(command));
     return undefined;
   });
+  setInsertRunner(insertAtCaret, insertRect);
   $('btn-view-pages').addEventListener('click', () => setEditorMode('pages'));
   $('btn-view-classic').addEventListener('click', () => setEditorMode('classic'));
   const later = () => {

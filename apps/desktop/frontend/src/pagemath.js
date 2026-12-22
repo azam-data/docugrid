@@ -215,3 +215,38 @@ export function cellOf(caret) {
   const cell = caret && caret.slot && caret.slot.cell;
   return cell ? { block: caret.block, row: cell.row, col: cell.col } : null;
 }
+
+/** Whether Tab in `cell` adds a row: it is the table's last cell (Phase 10
+ * part 2). */
+export function addsRow(cell, key, shift, { rows, columns }) {
+  return key === 'Tab' && !shift && cell.row === rows && cell.col === columns - 1;
+}
+
+/** The cell (`{row, col}`) the caret goes to after `edit` made from
+ * `cell` in a table of `rows` data rows and `columns` columns (counted
+ * before the edit). */
+export function cellAfterEdit(cell, edit, { rows, columns }) {
+  const { row, col } = cell;
+  switch (edit) {
+    case 'row_above':
+      return { row: Math.max(1, row), col };
+    case 'row_below':
+      return { row: row + 1, col };
+    case 'delete_row':
+      return { row: Math.max(0, Math.min(row, rows - 1)), col };
+    case 'column_right':
+      return { row, col: col + 1 };
+    case 'delete_column':
+      return { row, col: Math.max(0, Math.min(col, columns - 2)) };
+    default:
+      return { row, col };
+  }
+}
+
+/** The cell menu's row and column items for a cell (Phase 10 part 2):
+ * `[edit, label]` pairs, null between groups. The column names' row takes
+ * no row above it and can't be deleted. */
+export function cellMenuEdits(cell) {
+  const rows = cell.row > 0 ? [['row_above', 'Insert row above'], ['row_below', 'Insert row below'], ['delete_row', 'Delete row']] : [['row_below', 'Insert row below']];
+  return [...rows, null, ['column_left', 'Insert column left'], ['column_right', 'Insert column right'], ['delete_column', 'Delete column…']];
+}

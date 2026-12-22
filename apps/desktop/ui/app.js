@@ -14187,6 +14187,30 @@
     const cell = caret && caret.slot && caret.slot.cell;
     return cell ? { block: caret.block, row: cell.row, col: cell.col } : null;
   }
+  function addsRow(cell, key, shift2, { rows, columns }) {
+    return key === "Tab" && !shift2 && cell.row === rows && cell.col === columns - 1;
+  }
+  function cellAfterEdit(cell, edit, { rows, columns }) {
+    const { row, col: col2 } = cell;
+    switch (edit) {
+      case "row_above":
+        return { row: Math.max(1, row), col: col2 };
+      case "row_below":
+        return { row: row + 1, col: col2 };
+      case "delete_row":
+        return { row: Math.max(0, Math.min(row, rows - 1)), col: col2 };
+      case "column_right":
+        return { row, col: col2 + 1 };
+      case "delete_column":
+        return { row, col: Math.max(0, Math.min(col2, columns - 2)) };
+      default:
+        return { row, col: col2 };
+    }
+  }
+  function cellMenuEdits(cell) {
+    const rows = cell.row > 0 ? [["row_above", "Insert row above"], ["row_below", "Insert row below"], ["delete_row", "Delete row"]] : [["row_below", "Insert row below"]];
+    return [...rows, null, ["column_left", "Insert column left"], ["column_right", "Insert column right"], ["delete_column", "Delete column…"]];
+  }
 
   // src/editor.js
   var view = null;
@@ -14628,7 +14652,19 @@
     if (dispatch) dispatch(state.tr.split($from.pos, 2).scrollIntoView());
     return true;
   }
+  var insertRunner = (command) => command();
+  var insertRect = () => null;
+  function setInsertRunner(run2, rect) {
+    insertRunner = run2;
+    insertRect = rect;
+  }
+  function cursorRect() {
+    return insertRect() || rectOf(view.coordsAtPos(view.state.selection.from));
+  }
   function insertBlockAfter(node) {
+    insertRunner(() => insertBlockAfterNow(node), "block");
+  }
+  function insertBlockAfterNow(node) {
     const { state } = view;
     const b = currentBlock(state);
     let pos;
@@ -14645,9 +14681,10 @@
     view.focus();
   }
   function insertInline(node) {
-    const { state } = view;
-    view.dispatch(state.tr.replaceSelectionWith(node, true).scrollIntoView());
-    view.focus();
+    insertRunner(() => {
+      view.dispatch(view.state.tr.replaceSelectionWith(node, true).scrollIntoView());
+      view.focus();
+    }, "inline");
   }
   function applyMark(type, attrs) {
     const { state } = view;
@@ -14724,14 +14761,8 @@
       setBlockAttrs({ span: next === kind.byDefault ? null : next });
       toast(next ? "This block now spans the columns" : "This block now flows in the columns");
     },
-    equation: () => {
-      const rect = view.coordsAtPos(view.state.selection.from);
-      openMath(rectOf(rect), { inline: false, latex: "" });
-    },
-    inlineMath: () => {
-      const rect = view.coordsAtPos(view.state.selection.from);
-      openMath(rectOf(rect), { inline: true, latex: "" });
-    },
+    equation: () => openMath(cursorRect(), { inline: false, latex: "" }),
+    inlineMath: () => openMath(cursorRect(), { inline: true, latex: "" }),
     value: () => openValuePicker(),
     table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
     chart: (id, caption2) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption2 ? [{ type: "text", text: caption2 }] : [] })),
@@ -14743,8 +14774,18 @@
         absorb(await call("state"));
       } else if (r.kind === "error") toast(r.message, "error");
     },
-    link: () => editLink(),
-    section: () => addSection(),
+    link: () => insertRunner(editLink, "selection"),
+    section: () => insertRunner(addSection, "block"),
+    /** A table block's layout ('fit_margin', 'auto_landscape' or
+     * 'repeat_header'), set when `layout` is given (Phase 10 part 2: the
+     * pages' cell menu); null when the block is not a table. */
+    tableLayout: (id, layout = null) => {
+      const at = blockPosById(id);
+      const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+      if (!node || node.type !== schema.nodes.table_ref) return null;
+      if (layout && layout !== node.attrs.layout) view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, layout }));
+      return layout || node.attrs.layout;
+    },
     newTable: () => emit("new-doc-table"),
     /** Selects a block by ID and scrolls to it; false if it is not there. */
     goToBlock: (id) => {
@@ -15218,8 +15259,7 @@
     const list = $("val-picker-list");
     input.value = "";
     result.textContent = "Type a reference such as Capital[Total] or Summary!C2, or pick a column.";
-    const rect = view ? view.coordsAtPos(view.state.selection.from) : { left: 200, right: 200, top: 200, bottom: 200 };
-    placeNear(pop, rectOf(rect));
+    placeNear(pop, view ? cursorRect() : { left: 200, right: 200, top: 200, bottom: 200 });
     input.focus();
     const ov = await call("calc_overview");
     if (ov.kind === "calc_overview") {
@@ -16656,6 +16696,9 @@
   }
   async function setCellFromPages(sheet, row, col2, input) {
     return change("calc_set_cell", { sheet, row, col: col2, input });
+  }
+  async function tableEditFromPages(table, edit, row, col2) {
+    return change("calc_table_edit", { table, edit, row, col: col2 });
   }
   async function calcUndo() {
     await change("calc_undo");
@@ -32228,6 +32271,7 @@
     if (info.kind !== "live_cell") return;
     const next = cellStep(cell, key, shift2, info);
     if (next) await placeCell({ block: cell.block, ...next });
+    else if (addsRow(cell, key, shift2, info)) await tableEdit(cell, info, "row_below", { row: cell.row + 1, col: 0 });
   }
   async function placeCell(cell) {
     live.cellTarget = null;
@@ -32295,6 +32339,13 @@
     closeCellBox();
     if (step) focusPages();
     const next = step && cellStep(open2.cell, step.key, step.shift, open2.info);
+    if (step && !next && addsRow(open2.cell, step.key, step.shift, open2.info)) {
+      live.keys = live.keys.then(async () => {
+        await commitCell(open2, value2, null);
+        await tableEdit(open2.cell, open2.info, "row_below", { row: open2.cell.row + 1, col: 0 });
+      });
+      return;
+    }
     const target = !step ? null : next ? { block: open2.cell.block, ...next } : open2.cell;
     live.keys = live.keys.then(() => commitCell(open2, value2, target));
   }
@@ -32312,6 +32363,165 @@
     live.cellRedo = 0;
     live.cellTarget = target;
     relayout();
+  }
+  async function tableEdit(cell, info, edit, target = null) {
+    if (info.source) {
+      toast(`Table ${info.table} is filled by the pipeline ${info.source}, so its rows and columns come from there (Data panel).`);
+      return;
+    }
+    const r = await tableEditFromPages(info.table, edit, cell.row, cell.col);
+    if (!r) return;
+    live.cellUndo += 1;
+    live.cellRedo = 0;
+    live.cellTarget = { block: cell.block, ...target || cellAfterEdit(cell, edit, info) };
+    relayout();
+  }
+  function onContextMenu(e) {
+    if (!e.target.closest(".live-page")) return;
+    e.preventDefault();
+    const point = pointAt2(e.clientX, e.clientY);
+    if (!point) return;
+    const { clientX: x, clientY: y } = e;
+    live.keys = live.keys.then(async () => {
+      await cellsCaughtUp();
+      const hit = await caretAt(point);
+      const cell = cellOf(hit);
+      if (!cell) return;
+      live.follow = false;
+      live.placeToken += 1;
+      live.anchor = hit;
+      live.focus = hit;
+      live.goal = null;
+      drawShade([]);
+      drawCaret(hit.at);
+      const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+      if (info.kind === "live_cell") cellMenu(cell, info, x, y);
+    });
+  }
+  function cellMenu(cell, info, x, y) {
+    let menu = $("page-cell-menu");
+    if (!menu) {
+      menu = h("div", { id: "page-cell-menu", class: "context-menu hidden", role: "menu", "aria-label": "Table cell" });
+      document.body.append(menu);
+    }
+    const close3 = () => {
+      show(menu, false);
+      document.removeEventListener("mousedown", outside, true);
+      document.removeEventListener("keydown", outside, true);
+    };
+    const outside = (ev) => {
+      if (ev.type === "keydown" ? ev.key === "Escape" : !menu.contains(ev.target)) {
+        close3();
+        if (ev.type === "keydown") focusPages();
+      }
+    };
+    const item2 = (label2, run2, extra = {}) => h(
+      "button",
+      {
+        class: "menu-item",
+        type: "button",
+        role: extra.checked === void 0 ? "menuitem" : "menuitemradio",
+        "aria-checked": extra.checked === void 0 ? null : String(extra.checked),
+        disabled: extra.disabled || null,
+        title: extra.title || null,
+        onclick: () => {
+          close3();
+          focusPages();
+          run2();
+        }
+      },
+      extra.checked === void 0 ? label2 : `${extra.checked ? "✓ " : " "}${label2}`
+    );
+    const fromPipeline = info.source ? `Filled by the pipeline ${info.source}: its rows and columns come from there.` : null;
+    const edits = cellMenuEdits(cell).map(
+      (pair) => pair ? item2(pair[1], () => pair[0] === "delete_column" ? deleteColumn(cell, info) : live.keys = live.keys.then(() => tableEdit(cell, info, pair[0])), {
+        disabled: Boolean(fromPipeline) || pair[0] === "delete_column" && info.columns < 2,
+        title: fromPipeline
+      }) : h("div", { class: "menu-sep", role: "separator" })
+    );
+    const current3 = editorCommands.tableLayout(cell.block);
+    const layouts = [
+      ["fit_margin", "Fit to margins"],
+      ["auto_landscape", "Landscape when wide"],
+      ["repeat_header", "Repeat header on each page"]
+    ].map(([value2, label2]) => item2(label2, () => setTableLayout(cell, value2), { checked: current3 === value2 }));
+    fill(
+      menu,
+      edits,
+      h("div", { class: "menu-sep", role: "separator" }),
+      layouts,
+      h("div", { class: "menu-sep", role: "separator" }),
+      item2(`Open ${info.table} in Calc`, () => emit("open-table", { name: info.table, back: cell.block }))
+    );
+    show(menu, true);
+    menu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth - 4))}px`;
+    menu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - menu.offsetHeight - 4))}px`;
+    const first = menu.querySelector("button:not([disabled])");
+    if (first) first.focus();
+    document.addEventListener("mousedown", outside, true);
+    document.addEventListener("keydown", outside, true);
+  }
+  function deleteColumn(cell, info) {
+    const name = info.header ? info.input : null;
+    dialog(
+      "Delete column",
+      `The column${name ? ` ${name}` : ""} goes from table ${info.table}, in Tables & Calc too. Formulas, charts and values in the report that use it by name show as broken; Ctrl+Z brings it back.`,
+      [],
+      "Delete",
+      async () => {
+        live.keys = live.keys.then(() => tableEdit(cell, info, "delete_column"));
+        focusPages();
+        return true;
+      },
+      true
+    );
+  }
+  function setTableLayout(cell, layout) {
+    live.keys = live.keys.then(async () => {
+      if (editorCommands.tableLayout(cell.block) === layout) return;
+      editorCommands.tableLayout(cell.block, layout);
+      live.cellUndo = 0;
+      live.cellRedo = 0;
+      live.cellTarget = cell;
+      relayout();
+    });
+  }
+  function insertAtCaret(command, kind) {
+    if (live.mode !== "pages" || !live.focus || documentIsBlank()) return command();
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      await cellsCaughtUp();
+      if (!live.focus) return;
+      const inCell = Boolean(cellOf(live.focus));
+      let inText = !inCell && await editorTakesCaret();
+      if (inText && live.caption) inText = false;
+      live.caption = null;
+      if (!inText) {
+        if (kind !== "block") {
+          live.follow = false;
+          toast(inCell ? "A table cell holds Calc’s text. Put the caret in the report’s text for this." : "Put the caret in text on the pages for this.");
+          return;
+        }
+        if (!editorCommands.goToBlock(live.focus.block)) return;
+      }
+      command();
+      live.cellUndo = 0;
+      live.cellRedo = 0;
+      live.follow = true;
+      live.goal = null;
+      drawShade([]);
+      relayout();
+      if (kind !== "selection") focusPages();
+    });
+    return void 0;
+  }
+  function insertRect2() {
+    if (live.mode !== "pages" || !live.focus || !live.focus.at) return null;
+    const p = live.pages[live.focus.at.page];
+    const caret = p && p.el.querySelector(".live-caret");
+    if (!caret || caret.classList.contains("hidden")) return null;
+    const r = caret.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
   }
   function onDoubleClick(e) {
     if (!e.target.closest(".live-page")) return;
@@ -32336,6 +32546,7 @@
     );
     editor.addEventListener("mousedown", onMouseDown);
     editor.addEventListener("dblclick", onDoubleClick);
+    editor.addEventListener("contextmenu", onContextMenu);
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
     editor.addEventListener("keydown", onKeyDown2);
@@ -32361,6 +32572,7 @@
       live.keys = live.keys.then(() => formatOnPage(command));
       return void 0;
     });
+    setInsertRunner(insertAtCaret, insertRect2);
     $("btn-view-pages").addEventListener("click", () => setEditorMode("pages"));
     $("btn-view-classic").addEventListener("click", () => setEditorMode("classic"));
     const later = () => {
