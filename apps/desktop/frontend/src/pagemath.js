@@ -317,6 +317,20 @@ export function figureAt(figures, point, slack = 0) {
   );
 }
 
+/** The pictures and charts among a page's figures: display equations
+ * (`equation`, Phase 10 part 5) are not selected or resized. */
+export function picturesOf(figures) {
+  return (figures || []).filter((f) => !f.equation);
+}
+
+/** The display equation under point `{ x, y }`, if any. An equation's box
+ * comes with its left edge only (`right` = `left`): it runs across its
+ * column, `columnOf(block)` points wide. */
+export function equationAt(figures, point, columnOf) {
+  const boxes = (figures || []).filter((f) => f.equation).map((f) => ({ ...f, right: f.left + (columnOf(f.block) || 1e6) }));
+  return figureAt(boxes, point);
+}
+
 /** The width (points) of the column a picture's width is a part of: the
  * Master Page's text width over its columns, as the PDF reckons it. */
 export function columnWidthPt(look) {

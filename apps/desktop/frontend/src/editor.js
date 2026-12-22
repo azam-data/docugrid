@@ -298,10 +298,7 @@ const nodeViews = {
     const el = h('sup', { class: 'footnote-mark', title: text || 'Footnote' }, '†');
     el.addEventListener('mousedown', (e) => {
       e.preventDefault();
-      promptText('Footnote', text, (value) => {
-        const pos = getPos();
-        view.dispatch(view.state.tr.setNodeMarkup(pos, null, { inlines: value ? [{ type: 'text', text: value }] : [] }));
-      });
+      editFootnote(getPos(), node);
     });
     return { dom: el };
   },
@@ -1145,7 +1142,88 @@ function showColorPopover(anchor, kind) {
   hideOnOutsideClick(pop);
 }
 
+/** A footnote's text, in a box of its own. */
+function editFootnote(pos, node) {
+  const text = (node.attrs.inlines || []).map((i) => i.text || '').join('');
+  promptText('Footnote', text, (value) => {
+    view.dispatch(view.state.tr.setNodeMarkup(pos, null, { inlines: value ? [{ type: 'text', text: value }] : [] }));
+  });
+}
+
+/** The linked words round `$pos` (from, to), or null when it is not in or
+ * beside a link. */
+function linkRange($pos) {
+  const isLinked = (n) => (n && n.isText ? schema.marks.link.isInSet(n.marks) : null);
+  const mark = isLinked($pos.nodeAfter) || isLinked($pos.nodeBefore);
+  if (!mark) return null;
+  const at = $pos.parentOffset;
+  let run = null;
+  let found = null;
+  $pos.parent.forEach((child, offset) => {
+    if (found) return;
+    const linked = child.isText && mark.isInSet(child.marks);
+    if (linked) run = run ? { from: run.from, to: offset + child.nodeSize } : { from: offset, to: offset + child.nodeSize };
+    else run = null;
+    if (run && at >= run.from && at <= run.to) {
+      const next = $pos.parent.childAfter(run.to).node;
+      if (!next || !next.isText || !mark.isInSet(next.marks)) found = run;
+    }
+  });
+  return found ? { from: $pos.start() + found.from, to: $pos.start() + found.to } : null;
+}
+
+/** Phase 10 part 5: a link round the cursor, or an inline equation, a
+ * value or a footnote right beside it, opens its own editor where the
+ * caret is (on the pages when they are on show). `dx` is how far (points)
+ * from the cursor the click was, right is +: a click on such a thing puts
+ * the cursor at its near edge, a click on a letter within half a letter.
+ * False, with nothing opened, when there is none there. */
+export function openItemAtCursor(dx) {
+  const sel = view.state.selection;
+  if (!(sel instanceof TextSelection) || !sel.empty) return false;
+  const $c = sel.$head;
+  if (linkRange($c)) {
+    editLink();
+    return true;
+  }
+  if (Math.abs(dx) < ITEM_SLACK_PT) return false;
+  const block = $c.depth >= 2 ? $c.node(2).attrs : {};
+  const rtl = block.dir === 'rtl' || (block.dir === 'auto' && block.lang === 'ar');
+  const side = dx > 0 !== rtl ? 1 : -1;
+  const node = side > 0 ? $c.nodeAfter : $c.nodeBefore;
+  const pos = node && side < 0 ? $c.pos - node.nodeSize : $c.pos;
+  if (node && node.type === schema.nodes.math_inline) {
+    openMath(cursorRect(), { inline: true, latex: node.attrs.latex, pos });
+    return true;
+  }
+  if (node && node.type === schema.nodes.data_pill) {
+    openValuePicker({ pos, reference: node.attrs.reference });
+    return true;
+  }
+  if (node && node.type === schema.nodes.footnote) {
+    editFootnote(pos, node);
+    return true;
+  }
+  return false;
+}
+
+/** A click this far (points) or more from the cursor it put down was on
+ * something that is not a letter (half of a wide letter is less). */
+const ITEM_SLACK_PT = 3;
+
+/** A display equation's editor, for block `id` (a double-click on it on
+ * the pages). False when the block is not an equation. */
+export function openEquation(id, rect) {
+  const pos = blockPosById(id);
+  const node = pos >= 0 ? view.state.doc.nodeAt(pos) : null;
+  if (!node || node.type !== schema.nodes.equation) return false;
+  openMath(rect, { inline: false, latex: node.attrs.latex, pos });
+  return true;
+}
+
 function editLink() {
+  const range = view.state.selection.empty ? linkRange(view.state.selection.$head) : null;
+  if (range) view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)));
   const { from, to, empty } = view.state.selection;
   if (empty) {
     toast('Select the words to link first.');
@@ -1220,12 +1298,12 @@ export function promptText(label, value, done) {
 }
 
 // "=" value picker: choose a calc table cell or type a reference.
-export async function openValuePicker() {
+export async function openValuePicker(edit = null) {
   const pop = $('popover-value');
   const input = $('val-ref');
   const result = $('val-result');
   const list = $('val-picker-list');
-  input.value = '';
+  input.value = edit ? edit.reference : '';
   result.textContent = 'Type a reference such as Capital[Total] or Summary!C2, or pick a column.';
   placeNear(pop, view ? cursorRect() : { left: 200, right: 200, top: 200, bottom: 200 });
   input.focus();
@@ -1278,7 +1356,11 @@ export async function openValuePicker() {
     show(pop, false);
     if (!ref) return;
     store.pills.delete(ref);
-    insertInline(schema.nodes.data_pill.create({ reference: ref }));
+    // Phase 10 part 5: an existing value (from the pages) changes its
+    // reference in place.
+    const node = edit ? view.state.doc.nodeAt(edit.pos) : null;
+    if (node && node.type === schema.nodes.data_pill) view.dispatch(view.state.tr.setNodeMarkup(edit.pos, null, { reference: ref }));
+    else if (!edit) insertInline(schema.nodes.data_pill.create({ reference: ref }));
     schedulePills(0);
   };
   $('val-insert').onclick = insert;
@@ -1286,7 +1368,7 @@ export async function openValuePicker() {
     if (e.key === 'Enter') insert();
     if (e.key === 'Escape') {
       show(pop, false);
-      insertInline(schema.text('='));
+      if (!edit) insertInline(schema.text('='));
     }
   };
   hideOnOutsideClick(pop);

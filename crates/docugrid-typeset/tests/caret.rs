@@ -1043,3 +1043,93 @@ fn a_picture_on_the_pages_is_found_with_its_box_and_width() {
     let (mid, gmid) = ((f.left + f.right) / 2.0, (g.left + g.right) / 2.0);
     assert!((mid - gmid).abs() < 1.0, "centred: {mid} vs {gmid}");
 }
+
+/// Phase 10 part 5: a display equation's box on the pages (its top from
+/// its label, its bottom from the mark after it), so a double-click there
+/// opens its editor. It sits between the paragraphs around it and is not
+/// taken for a picture.
+#[test]
+fn a_display_equation_on_the_pages_is_found_between_its_paragraphs() {
+    let make = || {
+        let v = json!({"schema_version": 1, "title": "Test", "comments": [], "sections": [
+            {"id": "s1", "master_page": "report-body", "title": "Body", "blocks": [
+                para("p1", json!([t("Before the equation")])),
+                {"id": "eq", "content": {"type": "equation", "latex": "\\frac{a}{b} = c"}},
+                para("p2", json!([t("After the equation")])),
+            ]},
+        ]});
+        Document::from_json(&serde_json::to_vec(&v).unwrap()).expect("valid document")
+    };
+    let (figures, before, after) = with_layout_of(make, |layout| {
+        let at = |block: &str| {
+            let run = run_of(layout, &place(block, Slot::Body, &[0]));
+            layout
+                .caret_box(TextPos { run, offset: 0 })
+                .expect("caret box")
+        };
+        (layout.figures(0), at("p1"), at("p2"))
+    });
+    assert_eq!(figures.len(), 1, "{figures:?}");
+    let e = &figures[0];
+    assert!(e.equation && e.block == "eq", "{e:?}");
+    assert!(e.top >= before.bottom - 1.0, "{e:?} below {before:?}");
+    assert!(e.bottom > e.top + 5.0, "{e:?} has height");
+    assert!(e.bottom < after.bottom, "{e:?} above {after:?}");
+}
+
+/// Phase 10 part 5: an Arabic run of columns is balanced too. Its last
+/// page used to fill the right column (the first, right to left) to the
+/// bottom and leave the left one empty; now both columns hold text, the
+/// run starts in the right one, and the heading after it stays on that
+/// page.
+#[test]
+fn right_to_left_columns_are_balanced() {
+    const COUNT: usize = 40;
+    let make = || {
+        let mut blocks = vec![
+            json!({"id": "h1", "content": {"type": "heading", "level": 1, "inlines": [t("Overview")]}}),
+        ];
+        for n in 1..=COUNT {
+            blocks.push(json!({"id": format!("p{n}"), "lang": "ar", "content": {"type": "paragraph", "inlines": [t(&format!(
+                "الفقرة {n}. نمت الودائع بينما ظلت القروض ثابتة خلال الربع، وحافظ البنك على السيولة فوق الحد الذي وضعه المنظم بكثير."
+            ))]}}));
+        }
+        blocks.push(json!({"id": "h2", "span": true, "content": {"type": "heading", "level": 2, "inlines": [t("Wide note")]}}));
+        let v = json!({"schema_version": 1, "title": "Test", "comments": [], "sections": [
+            {"id": "s1", "master_page": "report-body", "title": "Body",
+             "columns": {"count": 2, "gap_mm": 8, "line": false}, "blocks": blocks},
+        ]});
+        Document::from_json(&serde_json::to_vec(&v).unwrap()).expect("valid document")
+    };
+    let boxes = with_layout_of(make, |layout| {
+        (1..=COUNT)
+            .map(|n| format!("p{n}"))
+            .chain(["h2".to_string()])
+            .map(|id| {
+                let run = run_of(layout, &place(&id, Slot::Body, &[0]));
+                layout
+                    .caret_box(TextPos { run, offset: 0 })
+                    .expect("caret box")
+            })
+            .collect::<Vec<_>>()
+    });
+    let (last, heading) = (boxes[COUNT - 1], boxes[COUNT]);
+    assert!(last.page >= 1, "the run must cross a page");
+    assert_eq!(
+        heading.page, last.page,
+        "the heading stays on the run's last page"
+    );
+    let on_last: Vec<f64> = boxes[..COUNT]
+        .iter()
+        .filter(|b| b.page == last.page)
+        .map(|b| b.x)
+        .collect();
+    let (min, max) = on_last
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+    assert!(max - min > 100.0, "both columns hold text: {on_last:?}");
+    assert!(
+        on_last[0] > min + 100.0,
+        "the run starts in the right column: {on_last:?}"
+    );
+}

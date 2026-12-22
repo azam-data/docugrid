@@ -436,6 +436,9 @@ select:focus, input:focus { border-color: var(--accent); }
 .live-blank { display: flex; align-items: flex-start; justify-content: center; }
 .live-blank-text { margin-top: 120px; color: var(--paper-muted, #6B7280); font-size: 13px; }
 .live-warning { max-width: 794px; margin: 0 auto 12px; }
+/* Phase 10 part 5: handed over from the pages to the Classic editor. */
+.back-to-pages { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; max-width: 794px; margin: 0 auto 12px; background: var(--amber-bg); border: 1px solid var(--amber-border); color: var(--amber-text); border-radius: var(--radius-sm); padding: 6px 9px; font-size: 12px; }
+.back-to-pages span { flex: 1; }
 
 /* Page view: the editor is a desk of page sheets (one per section). */
 /* flex: none so the page keeps its width when the preview pane narrows the

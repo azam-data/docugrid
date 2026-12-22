@@ -28,7 +28,7 @@ session = one thread = one PR, sized for one day's usage.
 - 10-4 (done): pictures and charts on the pages: click to select (frame
   and handles), drag a handle to resize, Delete removes, arrows step past;
   zoom (Ctrl+wheel, Ctrl+plus/minus/0, a zoom box) for the pages.
-- 10-5: columns: balanced right-to-left columns; the fallback made clean
+- 10-5 (done): columns: balanced right-to-left columns; the fallback made clean
   (an equation, value or link opens its own editor from the page; the rest
   hands over with a "Back to pages" button). Then the speed test, the
   phase's ONE full check (all CI checks), and the combined manual list:
@@ -147,6 +147,40 @@ Phase 7: the pages are the PDF's own layout.
   smaller", "Zoom the pages". Unit tests `tests/unit/pagefigures.test.mjs`;
   typeset `caret.rs` `a_picture_on_the_pages_is_found_with_its_box_and_width`.
 
+## Columns and the hand-over (10-5)
+
+- Typeset `compile.rs`: Arabic runs of columns go through `DG_RUN_FN` too
+  (`dg-run(.., rtl, items)`, with `#set text(dir: rtl)` before the call):
+  `columns` and the balancing grid both fill from the right. The "starts
+  in the first column" test is a column index (`col == n - 1` right to
+  left). A display equation is followed by `#metadata(id) <dg-eq-end>`.
+- Typeset `live.rs`: `FigureBox.equation` (serde default false);
+  `LiveLayout::equations(page)` (inside `figures`) takes the top from the
+  equation's label and the bottom from its `<dg-eq-end>` mark, via the
+  introspector; `right` = `left` (the frontend adds the column's width,
+  `pagemath.js` `equationAt`). `picturesOf` keeps equations out of
+  selecting and resizing.
+- Frontend: `pageedit.js` `onDoubleClick` → `editItemAt` (after headers
+  and cells): a display equation → `editor.js` `openEquation`; else the
+  caret into the classic editor (`editorTakesCaret`) and
+  `openItemAtCursor(dx)`: a link round the cursor → `editLink` (now takes
+  the whole link when nothing is selected, also for Ctrl+K in the classic
+  editor); an inline equation, value (`openValuePicker({ pos, reference })`
+  changes it in place) or footnote (`editFootnote`) on the side the click
+  was (`dx` ≥ 3 pt; right to left reversed). Ctrl+K on the pages →
+  `editorCommands.link()`.
+- Hand-over: `typeHere` shows `#back-to-pages` (note + button, `app.css`
+  `.back-to-pages`, sticky at the top of the classic editor) instead of a
+  toast; `setEditorMode` hides it on any change of view.
+- Tests: typeset `caret.rs` `right_to_left_columns_are_balanced`,
+  `a_display_equation_on_the_pages_is_found_between_its_paragraphs`; unit
+  `pagefigures.test.mjs` (equations).
+
+Speed at 10-5 (Linux, render worker): keys 95 in 100 within 25 ms (33
+pages), 50 ms (108), 119 ms (297); main before 10-5 measured the same on
+this machine (26, 56, 120 ms), so the session added no time; the machine
+was slower than at 9-5 (18, 47, 89 ms).
+
 ## Key files
 
 - `apps/desktop/frontend/src/pageedit.js`, `pagemath.js`, `calc.js`.
@@ -160,6 +194,12 @@ Phase 7: the pages are the PDF's own layout.
   `table_rows_and_columns_from_the_pages`, unit `pagemath.test.mjs`.
 
 ## Known limits (open)
+
+- A cross-reference is changed in the Classic editor (the pages hand
+  over); a footnote holds plain text only, as in the Classic editor.
+- A double-click within 3 points of a value's or inline equation's edge
+  is taken as a click on the letter beside it.
+- After a box opened from the pages closes, click the pages to type again.
 
 - Column names are changed in Tables & Calc, not on the pages.
 - A cell's look (bold, fill, alignment) is set in Tables & Calc.

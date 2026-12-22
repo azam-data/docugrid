@@ -2090,23 +2090,32 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "A few things can't be done on the pages yet, such as editing an equation or a value. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
+       "v": "To change an equation, a live value, a footnote or a link on the pages, double-click it: its own box opens, as in the classic editor. With the caret in a link, "
       },
       {
-       "t": "bold",
-       "v": "View"
-      },
-      {
-       "t": "text",
-       "v": " › "
-      },
-      {
-       "t": "bold",
-       "v": "Pages"
+       "t": "code",
+       "v": "Ctrl+K"
       },
       {
        "t": "text",
-       "v": ". To work in the classic editor from the start, click "
+       "v": " opens the link's box too."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A few things can't be done on the pages yet, such as a cross-reference. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. A note at the top says so; click "
+      },
+      {
+       "t": "bold",
+       "v": "Back to pages"
+      },
+      {
+       "t": "text",
+       "v": " in it to go back. To work in the classic editor from the start, click "
       },
       {
        "t": "bold",
@@ -3567,6 +3576,15 @@ export const GUIDE = {
        }
       ]
      ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "On the last page of a run of columns, the text is shared out so the columns end at about the same height, and a heading after the columns stays on that page. Arabic text fills its columns from the right, and is shared out the same way."
+      }
+     ]
     }
    ]
   },
@@ -3972,6 +3990,15 @@ export const GUIDE = {
       {
        "t": "text",
        "v": " tab."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To change an equation, double-click it on the pages (or click it in the classic editor)."
       }
      ]
     },

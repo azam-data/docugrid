@@ -21,7 +21,9 @@ You can type straight onto the pages in ordinary paragraphs and headings: letter
 
 You can type in a table's cells on the pages too. A table shows a table from Tables & Calc, so the cells are Calc's: click a cell and type, and a small box opens over it; press `Enter` (or `Tab`) to put what you typed into the cell, or `Escape` to leave it as it was. To change what a cell holds rather than start afresh, press `F2` or double-click it: a formula shows with its `=`. `Tab` and `Shift+Tab` step from cell to cell, `Enter` goes down a row, `Delete` empties a cell, and `Ctrl+Z` undoes a cell change. Column names, and a cell's look (bold, fill, alignment), are changed in Tables & Calc.
 
-A few things can't be done on the pages yet, such as editing an equation or a value. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click **View** › **Pages**. To work in the classic editor from the start, click **View** › **Classic editor**.
+To change an equation, a live value, a footnote or a link on the pages, double-click it: its own box opens, as in the classic editor. With the caret in a link, `Ctrl+K` opens the link's box too.
+
+A few things can't be done on the pages yet, such as a cross-reference. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. A note at the top says so; click **Back to pages** in it to go back. To work in the classic editor from the start, click **View** › **Classic editor**.
 
 ## Pick a style for the paragraph
 

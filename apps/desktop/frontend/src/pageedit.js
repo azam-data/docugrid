@@ -52,7 +52,20 @@
 import { call, callInOrder, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast, columnLetter } from './dom.js';
 import { on, emit, store, setState } from './store.js';
-import { blockMoves, editorCommands, editorView, focusEditor, documentIsBlank, pageText, undo, redo, setFormatRunner, setInsertRunner } from './editor.js';
+import {
+  blockMoves,
+  editorCommands,
+  editorView,
+  focusEditor,
+  documentIsBlank,
+  openEquation,
+  openItemAtCursor,
+  pageText,
+  undo,
+  redo,
+  setFormatRunner,
+  setInsertRunner,
+} from './editor.js';
 import { setCellFromPages, tableEditFromPages, calcUndo, calcRedo, dialog } from './calc.js';
 import {
   PX_PER_PT,
@@ -84,6 +97,8 @@ import {
   sameRunning,
   figureAt,
   columnWidthPt,
+  equationAt,
+  picturesOf,
   draggedWidth,
   widthPercent,
   chartWidthFor,
@@ -182,6 +197,8 @@ export function editorMode() {
 export function setEditorMode(mode) {
   live.mode = mode === 'classic' ? 'classic' : 'pages';
   const pages = live.mode === 'pages';
+  // The note of a hand-over (`typeHere`) goes with any change of view.
+  if ($('back-to-pages')) show($('back-to-pages'), false);
   show($('page-editor'), pages);
   show($('classic-editor'), !pages);
   if ($('page-zoom')) show($('page-zoom'), pages);
@@ -510,7 +527,7 @@ async function onMouseDown(e) {
   live.click = caretAt(point);
   // Part 4: a click on a picture or chart selects it.
   const [figures, hit] = await Promise.all([figuresOn(point.page), live.click]);
-  const figure = !extend && figureAt(figures, point);
+  const figure = !extend && figureAt(picturesOf(figures), point);
   if (figure) {
     live.dragging = false;
     selectFigure(figure);
@@ -588,6 +605,13 @@ async function onKeyDown(e) {
     return;
   }
   if (live.figure && figureKey(e)) return;
+  // Ctrl+K: a link on the selected words, or the link at the caret
+  // changed (part 5), as in the classic editor.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    editorCommands.link();
+    return;
+  }
   if (e.key === 'Escape') {
     live.follow = false;
     if (live.anchor) drawShade([]);
@@ -987,7 +1011,8 @@ async function typeHere(key) {
   }
   const view = editorView();
   if (view && [...key].length === 1) view.dispatch(view.state.tr.insertText(key).scrollIntoView());
-  toast('This key or this part of the report can’t be edited on the pages yet, so this is the classic editor at the same place. View › Pages brings the pages back.');
+  // Phase 10 part 5: a note over the classic editor with a button back.
+  show($('back-to-pages'), true);
 }
 
 // ---------------------------------------------------------- table cells
@@ -1370,8 +1395,35 @@ function onDoubleClick(e) {
     await live.click;
     if (point && (await runningAt(point))) return;
     const cell = cellOf(live.focus);
-    if (cell) await editCell(cell, null);
+    if (cell) {
+      await editCell(cell, null);
+      return;
+    }
+    if (point) await editItemAt(point, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY });
   });
+}
+
+/** Phase 10 part 5: a double-click on a display equation, or on an inline
+ * equation, a value, a footnote mark or a link in the text, opens that
+ * thing's own editor (as a click does in the classic editor). True when
+ * one opened. */
+async function editItemAt(point, rect) {
+  const eq = equationAt(await figuresOn(point.page), point, figureColumn);
+  if (eq) {
+    clearSideUndo();
+    return openEquation(eq.block, rect);
+  }
+  const focus = live.focus;
+  if (!focus || !focus.at || documentIsBlank() || !(await editorTakesCaret())) return false;
+  if (live.caption) {
+    live.caption = null;
+    return false;
+  }
+  // Which side of the caret the click was on, in points (the editor reads
+  // it the other way round in right-to-left text).
+  if (!openItemAtCursor(point.x - focus.at.x)) return false;
+  clearSideUndo();
+  return true;
 }
 
 // ---------------------------------------------------------- headers and footers
@@ -1840,6 +1892,7 @@ export function initPageEditor() {
   setInsertRunner(insertAtCaret, insertRect);
   $('btn-view-pages').addEventListener('click', () => setEditorMode('pages'));
   $('btn-view-classic').addEventListener('click', () => setEditorMode('classic'));
+  $('btn-back-to-pages').addEventListener('click', () => setEditorMode('pages'));
   const later = () => {
     window.clearTimeout(live.timer);
     window.clearTimeout(live.recheckTimer);
