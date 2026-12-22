@@ -694,6 +694,7 @@ impl<H: Host> Session<H> {
                 slot,
                 offset,
             } => self.live_place(&block, &slot, offset),
+            Request::LiveCell { block, row, col } => reply(self.live_cell(&block, row, col)?),
             Request::LiveEnd => reply(self.live_end()),
             Request::ExportPdf {
                 preset,

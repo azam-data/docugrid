@@ -14176,6 +14176,17 @@
     }
     return text.codePointAt(0) > 65535 ? 2 : 1;
   }
+  function cellStep(cell, key, shift2, { rows, columns }) {
+    const at = (row, col2) => row >= 0 && row <= rows && col2 >= 0 && col2 < columns ? { row, col: col2 } : null;
+    if (key === "Enter") return at(cell.row + (shift2 ? -1 : 1), cell.col);
+    if (key !== "Tab") return null;
+    if (shift2) return cell.col > 0 ? at(cell.row, cell.col - 1) : at(cell.row - 1, columns - 1);
+    return cell.col < columns - 1 ? at(cell.row, cell.col + 1) : at(cell.row + 1, 0);
+  }
+  function cellOf(caret) {
+    const cell = caret && caret.slot && caret.slot.cell;
+    return cell ? { block: caret.block, row: cell.row, col: cell.col } : null;
+  }
 
   // src/editor.js
   var view = null;
@@ -16642,6 +16653,9 @@
       e.preventDefault();
       editCell(calc.sel.row, calc.sel.col, k);
     }
+  }
+  async function setCellFromPages(sheet, row, col2, input) {
+    return change("calc_set_cell", { sheet, row, col: col2, input });
   }
   async function calcUndo() {
     await change("calc_undo");
@@ -23559,7 +23573,96 @@
             "c": [
               {
                 "t": "text",
-                "v": "Some things can't be done on the pages yet: typing with a Bangla or Arabic keyboard (an input method), and typing in lists, tables and captions. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
+                "v": "You can type in a table's cells on the pages too. A table shows a table from Tables & Calc, so the cells are Calc's: click a cell and type, and a small box opens over it; press "
+              },
+              {
+                "t": "code",
+                "v": "Enter"
+              },
+              {
+                "t": "text",
+                "v": " (or "
+              },
+              {
+                "t": "code",
+                "v": "Tab"
+              },
+              {
+                "t": "text",
+                "v": ") to put what you typed into the cell, or "
+              },
+              {
+                "t": "code",
+                "v": "Escape"
+              },
+              {
+                "t": "text",
+                "v": " to leave it as it was. To change what a cell holds rather than start afresh, press "
+              },
+              {
+                "t": "code",
+                "v": "F2"
+              },
+              {
+                "t": "text",
+                "v": " or double-click it: a formula shows with its "
+              },
+              {
+                "t": "code",
+                "v": "="
+              },
+              {
+                "t": "text",
+                "v": ". "
+              },
+              {
+                "t": "code",
+                "v": "Tab"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "code",
+                "v": "Shift+Tab"
+              },
+              {
+                "t": "text",
+                "v": " step from cell to cell, "
+              },
+              {
+                "t": "code",
+                "v": "Enter"
+              },
+              {
+                "t": "text",
+                "v": " goes down a row, "
+              },
+              {
+                "t": "code",
+                "v": "Delete"
+              },
+              {
+                "t": "text",
+                "v": " empties a cell, and "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Z"
+              },
+              {
+                "t": "text",
+                "v": " undoes a cell change. Column names, and a cell's look (bold, fill, alignment), are changed in Tables & Calc."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A few things can't be done on the pages yet, such as editing an equation or a value. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
               },
               {
                 "t": "bold",
@@ -31452,7 +31555,17 @@
     caption: null,
     /** Bumped whenever the caret is placed, so a late answer is dropped. */
     placeToken: 0,
-    placing: false
+    placing: false,
+    /** Phase 10 part 1: the box open over a table cell `{ box, cell, info }`,
+     * the cell the caret goes to once the pages show a cell's new value,
+     * and how many cell changes Ctrl+Z (and Ctrl+Y) undo in Calc before
+     * the report's own undo. */
+    cellBox: null,
+    cellTarget: null,
+    /** The latest click's caret lookup (a double-click waits for it). */
+    click: null,
+    cellUndo: 0,
+    cellRedo: 0
   };
   function editorMode() {
     return live.mode;
@@ -31529,7 +31642,9 @@
     fill($("live-pages"), sheet);
   }
   function setPages(sizes, changed) {
-    if (live.follow) {
+    if (live.cellTarget) {
+      if (!live.again) placeCell(live.cellTarget);
+    } else if (live.follow) {
       if (!live.again) followEditor();
     } else if (changed.length || sizes.length !== live.pages.length) placeAgain();
     const host = $("live-pages");
@@ -31708,7 +31823,8 @@
     if (!point) return;
     const extend = e.shiftKey && live.anchor;
     live.dragging = true;
-    const hit = await caretAt(point);
+    live.click = caretAt(point);
+    const hit = await live.click;
     if (!hit) return;
     if (!extend) {
       live.anchor = hit;
@@ -31762,6 +31878,8 @@
       live.anchor = live.focus;
       return;
     }
+    const cell = cellOf(live.focus);
+    if (cell && cellKey(e, cell)) return;
     const move2 = caretKey(e);
     if (move2) {
       e.preventDefault();
@@ -31814,6 +31932,11 @@
     const html = data2.getData("text/html");
     const text = data2.getData("text/plain");
     if (!html && !text) return;
+    const cell = cellOf(live.focus);
+    if (cell) {
+      live.keys = live.keys.then(() => editCell2(cell, text.split(/\r?\n/)[0].split("	")[0]));
+      return;
+    }
     const edit = (caption2) => caption2 ? captionEdit(caption2, "text", text.replace(/\s+/g, " ")) : (pageText.paste(html, text), true);
     live.keys = live.keys.then(() => editOnPage(edit, "", () => pageText.paste(html, text)));
   }
@@ -31913,6 +32036,11 @@
     if (e.data) typeText(e.data);
   }
   function typeText(text) {
+    const cell = cellOf(live.focus);
+    if (cell) {
+      live.keys = live.keys.then(() => editCell2(cell, text));
+      return;
+    }
     live.keys = live.keys.then(() => typeOnPage("text", text));
   }
   function captionEdit(caption2, kind, key) {
@@ -31947,6 +32075,8 @@
     if (!live.focus || documentIsBlank()) return handOver();
     if (!live.follow && !await editorTakesCaret()) return handOver();
     if (!edit(live.caption)) return handOver();
+    live.cellUndo = 0;
+    live.cellRedo = 0;
     live.follow = true;
     live.goal = null;
     drawShade([]);
@@ -31961,6 +32091,16 @@
     await editOnPage((caption2) => caption2 ? captionEdit(caption2, "back") : pageText.remove(true), "");
   }
   async function undoOnPage(again) {
+    if (!again && live.cellUndo > 0) {
+      live.cellUndo -= 1;
+      live.cellRedo += 1;
+      return calcUndo();
+    }
+    if (again && live.cellRedo > 0) {
+      live.cellRedo -= 1;
+      live.cellUndo += 1;
+      return calcRedo();
+    }
     await caughtUp();
     const done = again ? await redo(true) : await undo(true);
     if (!done || live.mode !== "pages") return;
@@ -32031,6 +32171,156 @@
     if (view2 && [...key].length === 1) view2.dispatch(view2.state.tr.insertText(key).scrollIntoView());
     toast("This key or this part of the report can’t be edited on the pages yet, so this is the classic editor at the same place. View › Pages brings the pages back.");
   }
+  function cellKey(e, cell) {
+    const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+    if (plain && (e.key === "Tab" || e.key === "Enter")) {
+      e.preventDefault();
+      queueKey(() => stepCell(cell, e.key, e.shiftKey));
+      return true;
+    }
+    if (plain && e.key === "F2") {
+      e.preventDefault();
+      live.keys = live.keys.then(() => editCell2(cell, null));
+      return true;
+    }
+    if (formatKey(e)) {
+      e.preventDefault();
+      toast("A table cell’s look (bold, italic, fill, alignment) is set in Tables & Calc.");
+      return true;
+    }
+    if (!isTypingKey(e)) return false;
+    e.preventDefault();
+    const start2 = e.key === "Backspace" ? "" : e.key;
+    live.keys = live.keys.then(() => e.key === "Delete" ? clearCell(cell) : editCell2(cell, start2));
+    return true;
+  }
+  async function cellsCaughtUp() {
+    for (let i2 = 0; i2 < 500 && (live.busy || live.again || live.cellTarget); i2 += 1) {
+      await new Promise((done) => window.setTimeout(done, 10));
+    }
+  }
+  async function cellInCalc(cell) {
+    const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+    if (info.kind !== "live_cell") {
+      toast(info.message || "This cell can’t be changed here.", "error");
+      return null;
+    }
+    if (info.header) {
+      toast(`Column names are changed in Tables & Calc (table ${info.table}), where the report’s uses of them change too.`);
+      return null;
+    }
+    return info;
+  }
+  async function editCell2(cell, start2) {
+    await cellsCaughtUp();
+    const info = await cellInCalc(cell);
+    if (!info || !await placeCell(cell)) return;
+    if (info.source) toast(`Table ${info.table} is filled by the pipeline ${info.source}, so Refresh All puts its values back.`);
+    openCellBox(cell, info, start2 === null ? info.input : start2);
+  }
+  async function clearCell(cell) {
+    await cellsCaughtUp();
+    const info = await cellInCalc(cell);
+    if (info && info.input !== "") await commitCell({ cell, info }, "", cell);
+  }
+  async function stepCell(cell, key, shift2) {
+    const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+    if (info.kind !== "live_cell") return;
+    const next = cellStep(cell, key, shift2, info);
+    if (next) await placeCell({ block: cell.block, ...next });
+  }
+  async function placeCell(cell) {
+    live.cellTarget = null;
+    live.follow = false;
+    const token = live.placeToken += 1;
+    const r = await call("live_place", { block: cell.block, slot: { cell: { row: cell.row, col: cell.col } }, offset: 0 });
+    const hit = r.kind === "live_caret" ? r.caret : null;
+    if (token !== live.placeToken || !hit) return null;
+    live.anchor = hit;
+    live.focus = hit;
+    live.goal = null;
+    drawShade([]);
+    drawCaret(hit.at);
+    revealCaret();
+    return hit;
+  }
+  function openCellBox(cell, info, value2) {
+    closeCellBox();
+    const editor = $("page-editor");
+    const page3 = live.focus && live.focus.at && live.pages[live.focus.at.page];
+    if (!page3) return;
+    const caret = page3.el.querySelector(".live-caret");
+    const outer = editor.getBoundingClientRect();
+    const r = caret.getBoundingClientRect();
+    const box = h("input", {
+      class: "page-cell-box",
+      type: "text",
+      dir: "auto",
+      spellcheck: "false",
+      autocomplete: "off",
+      "aria-label": `Cell ${columnLetter(info.col)}${info.row} of table ${info.table}`
+    });
+    box.value = value2;
+    box.style.left = `${Math.round(r.left - outer.left + editor.scrollLeft) - 3}px`;
+    box.style.top = `${Math.round(r.top - outer.top + editor.scrollTop) - 3}px`;
+    box.style.fontSize = `${Math.max(11, Math.round(r.height * 0.75))}px`;
+    live.cellBox = { box, cell, info };
+    box.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.isComposing) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeCellBox();
+        focusPages();
+      } else if ((e.key === "Enter" || e.key === "Tab") && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        finishCell({ key: e.key, shift: e.shiftKey });
+      }
+    });
+    box.addEventListener("paste", (e) => e.stopPropagation());
+    box.addEventListener("blur", () => finishCell(null));
+    editor.appendChild(box);
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+  function closeCellBox() {
+    const open2 = live.cellBox;
+    live.cellBox = null;
+    if (open2) open2.box.remove();
+  }
+  function finishCell(step) {
+    const open2 = live.cellBox;
+    if (!open2) return;
+    const value2 = open2.box.value;
+    closeCellBox();
+    if (step) focusPages();
+    const next = step && cellStep(open2.cell, step.key, step.shift, open2.info);
+    const target = !step ? null : next ? { block: open2.cell.block, ...next } : open2.cell;
+    live.keys = live.keys.then(() => commitCell(open2, value2, target));
+  }
+  async function commitCell(open2, value2, target) {
+    if (value2 === open2.info.input) {
+      if (target) await placeCell(target);
+      return;
+    }
+    const r = await setCellFromPages(open2.info.sheet, open2.info.row, open2.info.col, value2);
+    if (!r) {
+      if (target) await placeCell(open2.cell);
+      return;
+    }
+    live.cellUndo += 1;
+    live.cellRedo = 0;
+    live.cellTarget = target;
+    relayout();
+  }
+  function onDoubleClick(e) {
+    if (!e.target.closest(".live-page")) return;
+    live.keys = live.keys.then(async () => {
+      await live.click;
+      const cell = cellOf(live.focus);
+      if (cell) await editCell2(cell, null);
+    });
+  }
   function initPageEditor() {
     const editor = $("page-editor");
     live.observer = new IntersectionObserver(
@@ -32045,6 +32335,7 @@
       { root: editor, rootMargin: "800px 0px" }
     );
     editor.addEventListener("mousedown", onMouseDown);
+    editor.addEventListener("dblclick", onDoubleClick);
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
     editor.addEventListener("keydown", onKeyDown2);

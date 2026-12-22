@@ -9,8 +9,8 @@
 // paragraph's or heading's text change the classic editor's document (it
 // stays hidden), so they reach the app core, undo and the pages exactly as
 // the classic editor's own edits do; the caret then follows that editor's
-// selection onto the new pages. Where the pages can't edit yet (text in
-// tables, say), a key carries the caret over
+// selection onto the new pages. Where the pages can't edit yet (an
+// equation, say), a key carries the caret over
 // to the classic editor at the same place, so no work waits on them.
 //
 // Part 2: Enter and Shift+Enter, empty lines (they hold a caret), undo and
@@ -27,10 +27,19 @@
 // type more than one letter, or with AltGr, arrive the same way. Delete
 // takes a whole letter (a conjunct with its signs); Backspace one
 // character, as it was typed.
+//
+// Phase 10 part 1: table cells. A table shows a Calc table, so a cell's
+// text is Calc's, not the report's. A letter typed in a cell, F2 or a
+// double-click opens a small box over the cell with what it holds (a
+// formula with its =), as Excel's cell editor does; Enter, Tab or a click
+// elsewhere puts it into Calc, and the table on the pages follows. Escape
+// leaves the cell as it was; Delete empties it; Tab and Enter step from
+// cell to cell. Column names stay Calc's to change.
 import { call, settled } from './ipc.js';
-import { $, h, fill, show, svgUrl, toast } from './dom.js';
+import { $, h, fill, show, svgUrl, toast, columnLetter } from './dom.js';
 import { on } from './store.js';
 import { editorCommands, editorView, focusEditor, documentIsBlank, pageText, undo, redo, setFormatRunner } from './editor.js';
+import { setCellFromPages, calcUndo, calcRedo } from './calc.js';
 import {
   PX_PER_PT,
   toPoints,
@@ -49,6 +58,8 @@ import {
   formatKey,
   editPlainText,
   scrollToShow,
+  cellStep,
+  cellOf,
 } from './pagemath.js';
 
 /** A4 in points, for the empty page of a blank document. */
@@ -97,6 +108,16 @@ const live = {
   /** Bumped whenever the caret is placed, so a late answer is dropped. */
   placeToken: 0,
   placing: false,
+  /** Phase 10 part 1: the box open over a table cell `{ box, cell, info }`,
+   * the cell the caret goes to once the pages show a cell's new value,
+   * and how many cell changes Ctrl+Z (and Ctrl+Y) undo in Calc before
+   * the report's own undo. */
+  cellBox: null,
+  cellTarget: null,
+  /** The latest click's caret lookup (a double-click waits for it). */
+  click: null,
+  cellUndo: 0,
+  cellRedo: 0,
 };
 
 export function editorMode() {
@@ -204,7 +225,9 @@ function showBlank() {
 function setPages(sizes, changed) {
   // After typing, the caret goes where the edit left it, once the layout
   // has every key typed so far.
-  if (live.follow) {
+  if (live.cellTarget) {
+    if (!live.again) placeCell(live.cellTarget);
+  } else if (live.follow) {
     if (!live.again) followEditor();
   } else if (changed.length || sizes.length !== live.pages.length) placeAgain();
   const host = $('live-pages');
@@ -415,7 +438,8 @@ async function onMouseDown(e) {
   if (!point) return;
   const extend = e.shiftKey && live.anchor;
   live.dragging = true;
-  const hit = await caretAt(point);
+  live.click = caretAt(point);
+  const hit = await live.click;
   if (!hit) return;
   if (!extend) {
     live.anchor = hit;
@@ -481,6 +505,8 @@ async function onKeyDown(e) {
     live.anchor = live.focus;
     return;
   }
+  const cell = cellOf(live.focus);
+  if (cell && cellKey(e, cell)) return;
   const move = caretKey(e);
   if (move) {
     e.preventDefault();
@@ -544,6 +570,11 @@ function onPaste(e) {
   const html = data.getData('text/html');
   const text = data.getData('text/plain');
   if (!html && !text) return;
+  const cell = cellOf(live.focus);
+  if (cell) {
+    live.keys = live.keys.then(() => editCell(cell, text.split(/\r?\n/)[0].split('\t')[0]));
+    return;
+  }
   const edit = (caption) => (caption ? captionEdit(caption, 'text', text.replace(/\s+/g, ' ')) : (pageText.paste(html, text), true));
   live.keys = live.keys.then(() => editOnPage(edit, '', () => pageText.paste(html, text)));
 }
@@ -683,6 +714,11 @@ function onCompositionEnd(e) {
 
 /** Types `text` at the caret, after the keys before it. */
 function typeText(text) {
+  const cell = cellOf(live.focus);
+  if (cell) {
+    live.keys = live.keys.then(() => editCell(cell, text));
+    return;
+  }
   live.keys = live.keys.then(() => typeOnPage('text', text));
 }
 
@@ -732,6 +768,9 @@ async function editOnPage(edit, key, there = null) {
   if (!live.focus || documentIsBlank()) return handOver();
   if (!live.follow && !(await editorTakesCaret())) return handOver();
   if (!edit(live.caption)) return handOver();
+  // The report changed after any cell: Ctrl+Z undoes the report first.
+  live.cellUndo = 0;
+  live.cellRedo = 0;
   live.follow = true;
   live.goal = null;
   drawShade([]);
@@ -751,6 +790,17 @@ async function cutSelection() {
 /** Ctrl+Z, or Ctrl+Y and Ctrl+Shift+Z (`again`): the report's undo and
  * redo, as in the classic editor; the caret goes where the change was. */
 async function undoOnPage(again) {
+  // A table cell changed on the pages is Calc's change: Calc undoes it.
+  if (!again && live.cellUndo > 0) {
+    live.cellUndo -= 1;
+    live.cellRedo += 1;
+    return calcUndo();
+  }
+  if (again && live.cellRedo > 0) {
+    live.cellRedo -= 1;
+    live.cellUndo += 1;
+    return calcRedo();
+  }
   await caughtUp();
   const done = again ? await redo(true) : await undo(true);
   if (!done || live.mode !== 'pages') return;
@@ -841,6 +891,194 @@ async function typeHere(key) {
   toast('This key or this part of the report can’t be edited on the pages yet, so this is the classic editor at the same place. View › Pages brings the pages back.');
 }
 
+// ---------------------------------------------------------- table cells
+
+/** A key with the caret in table cell `cell` (Phase 10 part 1). True when
+ * the cell took it: Tab steps a cell, Enter a row, F2 edits what the cell
+ * holds, a letter or Backspace starts it afresh, Delete empties it. */
+function cellKey(e, cell) {
+  const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+  if (plain && (e.key === 'Tab' || e.key === 'Enter')) {
+    e.preventDefault();
+    queueKey(() => stepCell(cell, e.key, e.shiftKey));
+    return true;
+  }
+  if (plain && e.key === 'F2') {
+    e.preventDefault();
+    live.keys = live.keys.then(() => editCell(cell, null));
+    return true;
+  }
+  if (formatKey(e)) {
+    e.preventDefault();
+    toast('A table cell’s look (bold, italic, fill, alignment) is set in Tables & Calc.');
+    return true;
+  }
+  if (!isTypingKey(e)) return false;
+  e.preventDefault();
+  const start = e.key === 'Backspace' ? '' : e.key;
+  live.keys = live.keys.then(() => (e.key === 'Delete' ? clearCell(cell) : editCell(cell, start)));
+  return true;
+}
+
+/** Waits until the pages show the last cell change and the caret is in
+ * its cell again. */
+async function cellsCaughtUp() {
+  for (let i = 0; i < 500 && (live.busy || live.again || live.cellTarget); i += 1) {
+    await new Promise((done) => window.setTimeout(done, 10));
+  }
+}
+
+/** What Calc holds behind `cell`, or null (with a note) when the pages
+ * can't change it: a column name, or a table no longer in Calc. */
+async function cellInCalc(cell) {
+  const info = await call('live_cell', { block: cell.block, row: cell.row, col: cell.col });
+  if (info.kind !== 'live_cell') {
+    toast(info.message || 'This cell can’t be changed here.', 'error');
+    return null;
+  }
+  if (info.header) {
+    toast(`Column names are changed in Tables & Calc (table ${info.table}), where the report’s uses of them change too.`);
+    return null;
+  }
+  return info;
+}
+
+/** Opens the box over `cell` with `start` in it (null: what the cell
+ * holds now). */
+async function editCell(cell, start) {
+  await cellsCaughtUp();
+  const info = await cellInCalc(cell);
+  if (!info || !(await placeCell(cell))) return;
+  if (info.source) toast(`Table ${info.table} is filled by the pipeline ${info.source}, so Refresh All puts its values back.`);
+  openCellBox(cell, info, start === null ? info.input : start);
+}
+
+/** Delete in a cell: empties it in Calc. */
+async function clearCell(cell) {
+  await cellsCaughtUp();
+  const info = await cellInCalc(cell);
+  if (info && info.input !== '') await commitCell({ cell, info }, '', cell);
+}
+
+/** Tab or Enter outside the box: the caret goes to the next cell. */
+async function stepCell(cell, key, shift) {
+  const info = await call('live_cell', { block: cell.block, row: cell.row, col: cell.col });
+  if (info.kind !== 'live_cell') return;
+  const next = cellStep(cell, key, shift, info);
+  if (next) await placeCell({ block: cell.block, ...next });
+}
+
+/** Puts the caret at the start of `cell`'s text; the caret, or null when
+ * that cell is not on the pages. */
+async function placeCell(cell) {
+  live.cellTarget = null;
+  live.follow = false;
+  const token = (live.placeToken += 1);
+  const r = await call('live_place', { block: cell.block, slot: { cell: { row: cell.row, col: cell.col } }, offset: 0 });
+  const hit = r.kind === 'live_caret' ? r.caret : null;
+  if (token !== live.placeToken || !hit) return null;
+  live.anchor = hit;
+  live.focus = hit;
+  live.goal = null;
+  drawShade([]);
+  drawCaret(hit.at);
+  revealCaret();
+  return hit;
+}
+
+/** The box over the cell at the caret, holding `value`. Keys typed in it
+ * stay in it; Enter, Tab or leaving it puts its text into Calc. */
+function openCellBox(cell, info, value) {
+  closeCellBox();
+  const editor = $('page-editor');
+  const page = live.focus && live.focus.at && live.pages[live.focus.at.page];
+  if (!page) return;
+  const caret = page.el.querySelector('.live-caret');
+  const outer = editor.getBoundingClientRect();
+  const r = caret.getBoundingClientRect();
+  const box = h('input', {
+    class: 'page-cell-box',
+    type: 'text',
+    dir: 'auto',
+    spellcheck: 'false',
+    autocomplete: 'off',
+    'aria-label': `Cell ${columnLetter(info.col)}${info.row} of table ${info.table}`,
+  });
+  box.value = value;
+  box.style.left = `${Math.round(r.left - outer.left + editor.scrollLeft) - 3}px`;
+  box.style.top = `${Math.round(r.top - outer.top + editor.scrollTop) - 3}px`;
+  box.style.fontSize = `${Math.max(11, Math.round(r.height * 0.75))}px`;
+  live.cellBox = { box, cell, info };
+  box.addEventListener('keydown', (e) => {
+    // The pages' own keys stay out of the box.
+    e.stopPropagation();
+    if (e.isComposing) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeCellBox();
+      focusPages();
+    } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      finishCell({ key: e.key, shift: e.shiftKey });
+    }
+  });
+  box.addEventListener('paste', (e) => e.stopPropagation());
+  box.addEventListener('blur', () => finishCell(null));
+  editor.appendChild(box);
+  box.focus({ preventScroll: true });
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+
+/** Closes the cell box without changing the cell. */
+function closeCellBox() {
+  const open = live.cellBox;
+  live.cellBox = null;
+  if (open) open.box.remove();
+}
+
+/** Puts the box's text into Calc; `step` (`{key, shift}`) moves the caret
+ * on to the next cell, else it stays in this one. */
+function finishCell(step) {
+  const open = live.cellBox;
+  if (!open) return;
+  const value = open.box.value;
+  closeCellBox();
+  if (step) focusPages();
+  // Left by a click elsewhere: the caret stays where the click put it.
+  const next = step && cellStep(open.cell, step.key, step.shift, open.info);
+  const target = !step ? null : next ? { block: open.cell.block, ...next } : open.cell;
+  live.keys = live.keys.then(() => commitCell(open, value, target));
+}
+
+/** Sets the cell to `value` in Calc (unless it holds that already); the
+ * caret goes to `target` (when given) once the pages show the change. */
+async function commitCell(open, value, target) {
+  if (value === open.info.input) {
+    if (target) await placeCell(target);
+    return;
+  }
+  const r = await setCellFromPages(open.info.sheet, open.info.row, open.info.col, value);
+  if (!r) {
+    if (target) await placeCell(open.cell);
+    return;
+  }
+  live.cellUndo += 1;
+  live.cellRedo = 0;
+  live.cellTarget = target;
+  relayout();
+}
+
+/** A double-click in a table cell edits what it holds. */
+function onDoubleClick(e) {
+  if (!e.target.closest('.live-page')) return;
+  live.keys = live.keys.then(async () => {
+    // The second click's caret may still be on its way.
+    await live.click;
+    const cell = cellOf(live.focus);
+    if (cell) await editCell(cell, null);
+  });
+}
+
 // ---------------------------------------------------------------- start
 
 export function initPageEditor() {
@@ -857,6 +1095,7 @@ export function initPageEditor() {
     { root: editor, rootMargin: '800px 0px' },
   );
   editor.addEventListener('mousedown', onMouseDown);
+  editor.addEventListener('dblclick', onDoubleClick);
   window.addEventListener('mousemove', onMouseMove);
   window.addEventListener('mouseup', onMouseUp);
   editor.addEventListener('keydown', onKeyDown);

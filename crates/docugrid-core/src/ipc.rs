@@ -154,6 +154,14 @@ pub enum Request {
         slot: LiveSlot,
         offset: usize,
     },
+    /// The page editor (Phase 10 part 1): the Calc cell behind a table
+    /// cell on the pages (`row` 0 the header row, data rows from 1;
+    /// `col` from 0), with what it holds as it would be typed.
+    LiveCell {
+        block: String,
+        row: usize,
+        col: usize,
+    },
     /// The page editor was closed: give back its layout.
     LiveEnd,
     /// Export to PDF (asks where).
@@ -626,6 +634,9 @@ pub enum LiveSlot {
     Item(Vec<usize>),
     /// A table's, chart's or picture's caption.
     Caption,
+    /// A table cell (Phase 10 part 1): row 0 the header row, data rows
+    /// from 1; columns from 0.
+    Cell { row: usize, col: usize },
 }
 
 /// Where a click put the caret in the page editor.
@@ -767,6 +778,23 @@ pub enum Response {
         block: String,
         slot: LiveSlot,
         offset: Option<usize>,
+    },
+    /// The Calc cell behind a table cell on the pages: its sheet, row and
+    /// column (1-based, as Calc counts), what it holds as typed (a formula
+    /// with its `=`), whether it is a column name (renamed in Calc), and
+    /// the pipeline that fills the table, if one does (Refresh All
+    /// replaces typed values). `rows` (data rows) and `columns` give the
+    /// table's size on the pages, for Tab and Enter to step through it.
+    LiveCell {
+        table: String,
+        rows: usize,
+        columns: usize,
+        sheet: String,
+        row: i32,
+        col: i32,
+        input: String,
+        header: bool,
+        source: Option<String>,
     },
     /// PDF export refused until these are fixed.
     ExportBlocked {

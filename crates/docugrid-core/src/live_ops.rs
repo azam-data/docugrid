@@ -73,6 +73,7 @@ impl<H: Host> Session<H> {
                             Slot::Body => LiveSlot::Body,
                             Slot::Item(path) => LiveSlot::Item(path),
                             Slot::Caption => LiveSlot::Caption,
+                            Slot::Cell { row, col } => LiveSlot::Cell { row, col },
                         },
                         inlines: h.caret.place.inlines,
                         offset: h.caret.offset,
@@ -90,6 +91,49 @@ impl<H: Host> Session<H> {
                 other => live_failed(other),
             }
         })))
+    }
+
+    /// The Calc cell behind cell (`row`, `col`) of table block `block` on
+    /// the pages (Phase 10 part 1).
+    pub(super) fn live_cell(&self, block: &str, row: usize, col: usize) -> Result<Response> {
+        let id = BlockId::new(block).map_err(|e| e.to_string())?;
+        let found = self
+            .doc
+            .document()
+            .block(&id)
+            .ok_or("That block is no longer in the document.")?;
+        let BlockContent::Table { table, .. } = &found.content else {
+            return Err("That block is not a table.".into());
+        };
+        let calc = &self.doc.calc;
+        let t = calc
+            .table(table)
+            .ok_or_else(|| format!("There is no table named {table} in Calc."))?;
+        let (Some(row), Some(col)) = (cell_row(t, row), cell_col(t, col)) else {
+            return Err(format!("Table {} has no such cell.", t.name));
+        };
+        let input = match calc
+            .formula(&t.sheet, row, col)
+            .map(str::to_owned)
+            .or_else(|| calc.engine_formula(&t.sheet, row, col).ok().flatten())
+        {
+            Some(f) => f,
+            None => match calc.value(&t.sheet, row, col) {
+                Ok(docugrid_calc::CalcValue::Empty) => String::new(),
+                _ => calc.formatted(&t.sheet, row, col).unwrap_or_default(),
+            },
+        };
+        Ok(Response::LiveCell {
+            table: t.name.clone(),
+            rows: usize::try_from(t.rows).unwrap_or(0),
+            columns: t.columns.len(),
+            sheet: t.sheet.clone(),
+            row,
+            col,
+            input,
+            header: row == t.header_row,
+            source: t.source.clone(),
+        })
     }
 
     /// The page editor closed.
@@ -135,9 +179,13 @@ impl<H: Host> Session<H> {
             .document()
             .block(&id)
             .ok_or("That block is no longer in the document.")?;
-        let Some((index, byte)) =
-            slot_inlines(&found.content, slot).and_then(|list| inline_place(list, offset))
-        else {
+        let place = match slot {
+            // A cell's text is one run (Calc's text, not the document's):
+            // its start is the only place asked for.
+            LiveSlot::Cell { .. } => Some((0, 0)),
+            _ => slot_inlines(&found.content, slot).and_then(|list| inline_place(list, offset)),
+        };
+        let Some((index, byte)) = place else {
             return Ok(Step::Reply(Response::LiveCaret { caret: None }));
         };
         self.live_ask(LiveCall::Place {
@@ -148,6 +196,10 @@ impl<H: Host> Session<H> {
                         LiveSlot::Body => Slot::Body,
                         LiveSlot::Item(path) => Slot::Item(path.clone()),
                         LiveSlot::Caption => Slot::Caption,
+                        LiveSlot::Cell { row, col } => Slot::Cell {
+                            row: *row,
+                            col: *col,
+                        },
                     },
                     inlines: vec![index],
                 },
@@ -155,6 +207,20 @@ impl<H: Host> Session<H> {
             },
         })
     }
+}
+
+/// The sheet row of table row `row` on the pages (0 the header row).
+fn cell_row(t: &docugrid_calc::TableGeometry, row: usize) -> Option<i32> {
+    let row = i32::try_from(row).ok()?;
+    (row <= t.rows).then(|| t.header_row + row)
+}
+
+/// The sheet column of table column `col` on the pages.
+fn cell_col(t: &docugrid_calc::TableGeometry, col: usize) -> Option<i32> {
+    if col >= t.columns.len() {
+        return None;
+    }
+    Some(t.left_col + i32::try_from(col).ok()?)
 }
 
 /// The text the page editor can type in for `slot` of a block: a
