@@ -174,7 +174,7 @@ impl LiveHost {
                 LiveReply::Caret(layout.caret_at(page, x, y).map(|hit| LiveCaret {
                     pos: hit.pos,
                     caret: hit.caret,
-                    at: layout.caret_box(hit.pos),
+                    at: hit.at.or_else(|| layout.caret_box(hit.pos)),
                 }))
             }
             LiveCall::Select { from, to } => LiveReply::Selection(layout.selection(from, to)),

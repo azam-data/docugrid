@@ -92,6 +92,31 @@ download the `docugrid-windows-unsigned` artifact, unzip it and run
     `Ctrl+Y` a few times. The caret should always be drawn on the page
     (after the letter it is in), never missing.
 
+## Right-to-left and mixed lines (part 5)
+
+21. **Arrows in Arabic:** click at the right end of an Arabic paragraph on
+    the pages and press `Left` a few times, then `Right`. The caret should
+    move one letter the way the arrow points each time, never jump.
+22. **Mixed lines:** in an Arabic paragraph, type a few Arabic words, then
+    switch to English and type `LCR 135`, then Arabic again. The English
+    word and the number should read left to right inside the Arabic line.
+    Press `Left` and `Right` across the whole line: the caret should step
+    one letter at a time the way the arrow points, also across the English
+    word and the number. Do the same in an English paragraph with an
+    Arabic word in it.
+23. **Clicks where directions meet:** in that English paragraph, click
+    just after the space before the Arabic word, then just before the
+    space after it. The caret should be drawn where you clicked each time
+    (not at the Arabic word's other end).
+24. **Selecting in mixed lines:** hold `Shift` and press `Left` or `Right`
+    across the Arabic word and the English word, then drag over part of a
+    mixed line with the mouse. The shading should cover the letters
+    picked, and `Ctrl+C` then a paste into Notepad should give those
+    letters.
+25. **Typing speed:** run `target\release\examples\typingcheck.exe` from
+    the test build with no options. It should end with `PASS`. Send its
+    lines for 33, 108 and 297 pages.
+
 
 
 The number of any item that did not behave as described, with what you

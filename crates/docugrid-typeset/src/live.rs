@@ -199,6 +199,9 @@ pub struct CaretHit {
     /// Distance in points from the click to the nearest letter of the
     /// document's text; 0 on a letter.
     pub distance: f64,
+    /// Where to draw the caret: by the side of the letter clicked. `None`
+    /// on an empty line, where [`LiveLayout::caret_box`] places it.
+    pub at: Option<CaretBox>,
 }
 
 /// Where to draw the caret: a line on page `page` at `x`, from `top` to
@@ -436,7 +439,7 @@ impl LiveLayout {
     /// the markup on it.
     #[must_use]
     pub fn hit(&self, page: usize, x: f64, y: f64) -> Option<Hit> {
-        let (node, offset, distance) = self.nearest(page, x, y, |span| {
+        let (node, offset, distance, _) = self.nearest(page, x, y, |span| {
             self.parts.markup_range(span.id()?, self.world.range(span)?)
         })?;
         Some(Hit {
@@ -453,15 +456,52 @@ impl LiveLayout {
     #[must_use]
     pub fn caret_at(&self, page: usize, x: f64, y: f64) -> Option<CaretHit> {
         let runs = self.runs();
-        let (run, offset, distance) = self.nearest(page, x, y, |span| runs.run(span, page))?;
+        let (run, offset, distance, glyph) =
+            self.nearest(page, x, y, |span| runs.run(span, page))?;
+        let len = self.text.run_len(run)?;
         let pos = TextPos {
             run,
-            offset: offset.min(self.text.run_len(run)?),
+            offset: offset.min(len),
         };
+        // The caret goes by the side of the letter clicked: where the
+        // directions change (an English word in Arabic text) the same
+        // place in the text has another edge too (Phase 9 part 5).
+        let at = (offset <= len && len > 0).then(|| self.letter_edge(page, run, &glyph));
         Some(CaretHit {
             pos,
             caret: self.text.caret(pos)?,
             distance,
+            at,
+        })
+    }
+
+    /// The caret's box at the start (or, when `glyph.after`, the end)
+    /// edge of the letter `glyph` belongs to, on its line: the outer edge
+    /// of all the glyphs a font draws for that letter.
+    fn letter_edge(&self, page: usize, run: usize, glyph: &NearGlyph) -> CaretBox {
+        let runs = self.runs();
+        let mut edge: Option<CaretBox> = None;
+        if let Some(p) = self.document.as_ref().and_then(|d| d.pages().get(page)) {
+            for_each_glyph(&p.frame, Transform::identity(), &mut |g| {
+                if g.at != glyph.at
+                    || (g.top - glyph.top).abs() >= 0.01
+                    || runs.run(g.span, page) != Some(run)
+                {
+                    return;
+                }
+                let x = if glyph.after == g.rtl {
+                    g.left
+                } else {
+                    g.right
+                };
+                keep_edge(&mut edge, page, x, &g, glyph.after == g.rtl);
+            });
+        }
+        edge.unwrap_or(CaretBox {
+            page,
+            x: glyph.x,
+            top: glyph.top,
+            bottom: glyph.bottom,
         })
     }
 
@@ -483,9 +523,15 @@ impl LiveLayout {
         // letter: its outer edge counts. An offset inside such a letter
         // (undo can leave the text's caret there) is drawn after the
         // letter, where the next key typed joins it (Phase 9 part 4).
+        // Where the letters on either side run in different directions
+        // (an Arabic word in English text), the two edges are apart on the
+        // page: the caret is drawn by the letter before, where the next
+        // letter typed in its script goes (Phase 9 part 5). After a space
+        // the next word starts: it is drawn by the letter after.
         let mut before: Option<CaretBox> = None;
         let mut after: Option<CaretBox> = None;
         let mut inside: Option<CaretBox> = None;
+        let (mut before_rtl, mut after_rtl) = (None, None);
         for (page, p) in document.pages().iter().enumerate().skip(first) {
             for_each_glyph(&p.frame, Transform::identity(), &mut |g| {
                 if runs.run(g.span, page) != Some(pos.run) {
@@ -494,9 +540,11 @@ impl LiveLayout {
                 if g.at == pos.offset {
                     let x = if g.rtl { g.right } else { g.left };
                     keep_edge(&mut before, page, x, &g, !g.rtl);
+                    before_rtl.get_or_insert(g.rtl);
                 } else if g.at + g.len == pos.offset {
                     let x = if g.rtl { g.left } else { g.right };
                     keep_edge(&mut after, page, x, &g, g.rtl);
+                    after_rtl.get_or_insert(g.rtl);
                 } else if g.at < pos.offset && pos.offset < g.at + g.len {
                     let x = if g.rtl { g.left } else { g.right };
                     keep_edge(&mut inside, page, x, &g, g.rtl);
@@ -506,7 +554,17 @@ impl LiveLayout {
                 break;
             }
         }
-        before.or(after).or(inside)
+        let after_space = runs
+            .values
+            .get(pos.run)
+            .and_then(Option::as_deref)
+            .and_then(|v| v.get(..pos.offset))
+            .and_then(|head| head.chars().next_back())
+            .is_some_and(char::is_whitespace);
+        match (before_rtl, after_rtl) {
+            (Some(b), Some(a)) if a != b && !after_space => after.or(before),
+            _ => before.or(after).or(inside),
+        }
     }
 
     /// The boxes to shade for the text between `a` and `b` (in either
@@ -602,17 +660,17 @@ impl LiveLayout {
         x: f64,
         y: f64,
         mut accept: impl FnMut(Span) -> Option<R>,
-    ) -> Option<(R, usize, f64)> {
+    ) -> Option<(R, usize, f64, NearGlyph)> {
         let frame = &self.document.as_ref()?.pages().get(page)?.frame;
         // The nearest line first, then the nearest letter on it: a click
         // past the end of a short line (or on an empty one) stays on that
         // line (Phase 9 part 2).
-        let mut best: Option<(R, usize, f64, (f64, f64))> = None;
+        let mut best: Option<(R, usize, f64, NearGlyph)> = None;
         for_each_glyph(frame, Transform::identity(), &mut |g| {
             let dx = axis_distance(x, g.left, g.right);
             let dy = axis_distance(y, g.top, g.bottom);
             let rank = (dy, dx);
-            if best.as_ref().is_some_and(|b| b.3 <= rank) {
+            if best.as_ref().is_some_and(|b| b.3.rank <= rank) {
                 return;
             }
             let Some(value) = accept(g.span) else {
@@ -624,11 +682,31 @@ impl LiveLayout {
                 value,
                 g.at + if after { g.len } else { 0 },
                 dx.hypot(dy),
-                rank,
+                NearGlyph {
+                    rank,
+                    at: g.at,
+                    after,
+                    x: if after == g.rtl { g.left } else { g.right },
+                    top: g.top,
+                    bottom: g.bottom,
+                },
             ));
         });
-        best.map(|(value, offset, distance, _)| (value, offset, distance))
+        best
     }
+}
+
+/// The glyph a click is nearest to, and which side of it the caret goes.
+struct NearGlyph {
+    /// How far the click is from it: down, then across.
+    rank: (f64, f64),
+    at: usize,
+    /// The caret goes after the letter (its far side was clicked).
+    after: bool,
+    /// That side's edge, and the glyph's top and bottom.
+    x: f64,
+    top: f64,
+    bottom: f64,
 }
 
 /// Where [`find_literals`] is in one file's runs.
@@ -707,7 +785,7 @@ fn for_each_glyph(frame: &Frame, ts: Transform, visit: &mut impl FnMut(PlacedGly
                 let size = text.size.to_pt() * scale;
                 let origin = pos.transform(ts);
                 let (top, bottom) = (origin.y.to_pt() - 0.9 * size, origin.y.to_pt() + 0.3 * size);
-                let rtl = text.lang.dir() == Dir::RTL;
+                let rtl = runs_right_to_left(text);
                 let mut left = origin.x.to_pt();
                 for glyph in &text.glyphs {
                     let right = left + glyph.x_advance.at(text.size).to_pt() * scale;
@@ -730,6 +808,39 @@ fn for_each_glyph(frame: &Frame, ts: Transform, visit: &mut impl FnMut(PlacedGly
             _ => {}
         }
     }
+}
+
+/// Whether a text item's glyphs are set right to left. Typst shapes each
+/// stretch of one direction apart (an English word or a number inside
+/// Arabic text is a stretch of its own) and keeps its glyphs in the order
+/// they are drawn, left to right: their places in the text go down in
+/// right-to-left text. A single letter goes by its own script, and only a
+/// sign that has none (a space, a stop) by the text's language (Phase 9
+/// part 5; it went by the language alone before).
+fn runs_right_to_left(text: &typst::text::TextItem) -> bool {
+    if let (Some(first), Some(last)) = (text.glyphs.first(), text.glyphs.last())
+        && first.range.start != last.range.start
+    {
+        return first.range.start > last.range.start;
+    }
+    text.text
+        .chars()
+        .find_map(strong_direction)
+        .unwrap_or(text.lang.dir() == Dir::RTL)
+}
+
+/// `Some(true)` for a letter of a right-to-left script (Hebrew, Arabic,
+/// Syriac, Thaana, N'Ko), `Some(false)` for any other letter, `None` for
+/// digits, spaces and signs, which take their direction from the text
+/// around them.
+fn strong_direction(c: char) -> Option<bool> {
+    if !c.is_alphabetic() {
+        return None;
+    }
+    Some(matches!(
+        u32::from(c),
+        0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF
+    ))
 }
 
 /// Keeps the caret at `x` by glyph `g` on `page` in `slot`. Glyphs of one
