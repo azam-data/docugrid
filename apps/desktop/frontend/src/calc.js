@@ -696,6 +696,15 @@ export async function setCellFromPages(sheet, row, col, input) {
   return change('calc_set_cell', { sheet, row, col, input });
 }
 
+/** Phase 10 part 2: a row or column added to or deleted from a table on
+ * the pages (`edit`: 'row_above', 'row_below', 'delete_row',
+ * 'column_left', 'column_right', 'delete_column'), from the cell at data
+ * row `row` (0: the column names) and column `col` (0-based). One Calc undo
+ * step. The answer, or null on an error (shown). */
+export async function tableEditFromPages(table, edit, row, col) {
+  return change('calc_table_edit', { table, edit, row, col });
+}
+
 export async function calcUndo() {
   await change('calc_undo');
 }

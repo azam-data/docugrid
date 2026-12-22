@@ -515,7 +515,31 @@ function splitListItem(state, dispatch) {
   return true;
 }
 
+/** Inserts (a table, chart, picture, equation, value, link, page break,
+ * section) run through this (Phase 10 part 2), so with the pages on show
+ * they go in at the caret on the pages: `pageedit.js` sets it. `kind` is
+ * 'block' (goes after the caret's block), 'inline' (at the caret, in
+ * text) or 'selection' (acts on the selected words). */
+let insertRunner = (command) => command();
+/** Where a popover for an insert opens (the caret on the pages), or null
+ * for this editor's cursor. */
+let insertRect = () => null;
+
+export function setInsertRunner(run, rect) {
+  insertRunner = run;
+  insertRect = rect;
+}
+
+/** The screen box of the cursor an insert's popover opens at. */
+function cursorRect() {
+  return insertRect() || rectOf(view.coordsAtPos(view.state.selection.from));
+}
+
 function insertBlockAfter(node) {
+  insertRunner(() => insertBlockAfterNow(node), 'block');
+}
+
+function insertBlockAfterNow(node) {
   const { state } = view;
   const b = currentBlock(state);
   let pos;
@@ -534,9 +558,10 @@ function insertBlockAfter(node) {
 }
 
 function insertInline(node) {
-  const { state } = view;
-  view.dispatch(state.tr.replaceSelectionWith(node, true).scrollIntoView());
-  view.focus();
+  insertRunner(() => {
+    view.dispatch(view.state.tr.replaceSelectionWith(node, true).scrollIntoView());
+    view.focus();
+  }, 'inline');
 }
 
 function applyMark(type, attrs) {
@@ -617,14 +642,8 @@ export const editorCommands = {
     setBlockAttrs({ span: next === kind.byDefault ? null : next });
     toast(next ? 'This block now spans the columns' : 'This block now flows in the columns');
   },
-  equation: () => {
-    const rect = view.coordsAtPos(view.state.selection.from);
-    openMath(rectOf(rect), { inline: false, latex: '' });
-  },
-  inlineMath: () => {
-    const rect = view.coordsAtPos(view.state.selection.from);
-    openMath(rectOf(rect), { inline: true, latex: '' });
-  },
+  equation: () => openMath(cursorRect(), { inline: false, latex: '' }),
+  inlineMath: () => openMath(cursorRect(), { inline: true, latex: '' }),
   value: () => openValuePicker(),
   table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
   chart: (id, caption) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption ? [{ type: 'text', text: caption }] : [] })),
@@ -636,8 +655,18 @@ export const editorCommands = {
       absorb(await call('state'));
     } else if (r.kind === 'error') toast(r.message, 'error');
   },
-  link: () => editLink(),
-  section: () => addSection(),
+  link: () => insertRunner(editLink, 'selection'),
+  section: () => insertRunner(addSection, 'block'),
+  /** A table block's layout ('fit_margin', 'auto_landscape' or
+   * 'repeat_header'), set when `layout` is given (Phase 10 part 2: the
+   * pages' cell menu); null when the block is not a table. */
+  tableLayout: (id, layout = null) => {
+    const at = blockPosById(id);
+    const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+    if (!node || node.type !== schema.nodes.table_ref) return null;
+    if (layout && layout !== node.attrs.layout) view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, layout }));
+    return layout || node.attrs.layout;
+  },
   newTable: () => emit('new-doc-table'),
   /** Selects a block by ID and scrolls to it; false if it is not there. */
   goToBlock: (id) => {
@@ -1178,8 +1207,7 @@ export async function openValuePicker() {
   const list = $('val-picker-list');
   input.value = '';
   result.textContent = 'Type a reference such as Capital[Total] or Summary!C2, or pick a column.';
-  const rect = view ? view.coordsAtPos(view.state.selection.from) : { left: 200, right: 200, top: 200, bottom: 200 };
-  placeNear(pop, rectOf(rect));
+  placeNear(pop, view ? cursorRect() : { left: 200, right: 200, top: 200, bottom: 200 });
   input.focus();
   const ov = await call('calc_overview');
   if (ov.kind === 'calc_overview') {

@@ -16,10 +16,11 @@ session = one thread = one PR, sized for one day's usage.
   the cell (as Excel's cell editor) sets the Calc cell; Tab and Enter
   step through the table; Delete empties a cell; Ctrl+Z undoes it in Calc.
   Empty cells hold a no-break space so they can be clicked.
-- 10-2: table rows and columns on the pages: a right-click menu on a cell
-  (insert row above/below, delete row, insert/delete column, Open in
-  Calc, table layout), Tab in the last cell adds a row; the Home tab's
-  insert buttons (table, picture, link, equation) act at the page caret.
+- 10-2 (done): table rows and columns on the pages: a right-click menu on
+  a cell (insert row above/below, delete row, insert/delete column, Open
+  in Calc, table layout), Tab in the last cell adds a row; the insert
+  buttons (table, picture, link, equation, value, page break, section) act
+  at the page caret.
 - 10-3: running headers and footers edited in place: double-click the top
   or bottom margin to edit the section's header or footer (start, centre,
   end; text and page number fields) on the pages; master pages in
@@ -62,6 +63,35 @@ Phase 7: the pages are the PDF's own layout.
   open the box with that text. `pagemath.js` `cellStep`, `cellOf`.
 - Column names (row 0) stay Calc's (renaming changes the report's uses).
 
+## Table rows and columns, inserts (10-2)
+
+- Calc (`docugrid-calc/src/edit.rs`): `insert_table_rows(name, at, n)`
+  (data row 1-based; `rows + 1` adds after the last, above totals),
+  `delete_table_rows`, `insert_table_columns(name, at, n)` (0-based; new
+  columns named `ColumnN`, header cell written), `delete_table_columns`
+  (one column stays). They share `insert_rows_growing`,
+  `insert_columns_growing`, `delete_columns_shrinking` with the sheet-wide
+  versions: whole sheet rows/columns move, as Calc's Insert rows does.
+- Core: request `calc_table_edit { table, edit, row, col }`, `edit` one of
+  `row_above`, `row_below`, `delete_row`, `column_left`, `column_right`,
+  `delete_column` (`ipc::TableEdit`); one `calc_change` = one Calc undo
+  step. CLI policy Change.
+- Frontend `pageedit.js` "table rows and columns": `onContextMenu` →
+  `cellMenu` (`#page-cell-menu`, made on first use, `.context-menu`,
+  `.menu-sep`), `tableEdit` (counts in `live.cellUndo`; caret via
+  `live.cellTarget`, `pagemath.js` `cellAfterEdit`), `deleteColumn`
+  (confirm dialog), `setTableLayout` (`editorCommands.tableLayout`, a
+  report change). Tab in the last cell: `addsRow` in `stepCell` and
+  `finishCell`. Pipeline-filled tables: row/column items disabled.
+- Inserts: `editor.js` `setInsertRunner(run, rect)`; `insertBlockAfter`,
+  `insertInline`, `link` and `section` go through it. `pageedit.js`
+  `insertAtCaret` puts the classic editor's cursor at the page caret
+  (`editorTakesCaret`), or selects the caret's block (a table cell,
+  caption, picture: the block goes after it); inline inserts and links
+  need the caret in text. `insertRect` opens the equation and value
+  popovers at the page caret.
+- `.page-cell-box` CSS (missing from 10-1) is now in `ui/app.css`.
+
 ## Key files
 
 - `apps/desktop/frontend/src/pageedit.js`, `pagemath.js`, `calc.js`.
@@ -69,15 +99,22 @@ Phase 7: the pages are the PDF's own layout.
 - `crates/docugrid-typeset/src/compile.rs` (`table`, `cell_text`),
   `textmap.rs`.
 - Tests: typeset `tests/caret.rs` (`a_click_on_a_table_cell_names_the_cell`),
-  core `tests/session.rs` (`live_cell_finds_the_calc_cell_of_a_table_cell`),
-  unit `pagemath.test.mjs`.
+  core `tests/session.rs` (`live_cell_finds_the_calc_cell_of_a_table_cell`,
+  `calc_table_edit_adds_and_deletes_rows_and_columns`), calc unit
+  `table_rows_and_columns_from_the_pages`, unit `pagemath.test.mjs`.
 
 ## Known limits (open)
 
 - Column names are changed in Tables & Calc, not on the pages.
 - A cell's look (bold, fill, alignment) is set in Tables & Calc.
-- Tab in the last cell and Enter in the last row stop there (10-2 adds a
-  row).
+- Enter in the last row stops there (Tab in the last cell adds a row).
+- Rows and columns are added across the whole sheet, as Calc's Insert
+  rows does: a table beside it on the same sheet grows too when the row is
+  inside it, and a column that would cut through another table on the
+  sheet is refused.
+- Delete column names no counts of what uses the column; formulas and
+  values that use it by name show as broken (Ctrl+Z brings it back).
+- A pipeline-filled table's rows and columns come from its pipeline.
 - A cell holding a formatted number opens with the number as shown
   ("1,250"), as Calc's own cell editor does.
 - Ctrl+Z after a cell change undoes it in Calc; after a later report edit,

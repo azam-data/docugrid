@@ -786,6 +786,7 @@ impl<H: Host> Session<H> {
             | Request::CalcDeleteTable { .. }
             | Request::CalcConvertTable { .. }
             | Request::CalcResizeTable { .. }
+            | Request::CalcTableEdit { .. }
             | Request::CalcImpact { .. }
             | Request::CalcRenameSheet { .. }
             | Request::CalcDeleteSheet { .. }
