@@ -14251,6 +14251,13 @@
       (f) => point.x >= f.left - slack && point.x <= f.right + slack && point.y >= f.top - slack && point.y <= f.bottom + slack
     ) || null;
   }
+  function picturesOf(figures) {
+    return (figures || []).filter((f) => !f.equation);
+  }
+  function equationAt(figures, point, columnOf) {
+    const boxes = (figures || []).filter((f) => f.equation).map((f) => ({ ...f, right: f.left + (columnOf(f.block) || 1e6) }));
+    return figureAt(boxes, point);
+  }
   function columnWidthPt(look) {
     if (!look || !look.margins) return 0;
     const text = Math.max(10, look.width_mm - look.margins.left - look.margins.right);
@@ -14517,10 +14524,7 @@
       const el = h("sup", { class: "footnote-mark", title: text || "Footnote" }, "†");
       el.addEventListener("mousedown", (e) => {
         e.preventDefault();
-        promptText("Footnote", text, (value2) => {
-          const pos = getPos();
-          view.dispatch(view.state.tr.setNodeMarkup(pos, null, { inlines: value2 ? [{ type: "text", text: value2 }] : [] }));
-        });
+        editFootnote(getPos(), node);
       });
       return { dom: el };
     },
@@ -15270,7 +15274,70 @@
     placeNear(pop, anchor.getBoundingClientRect());
     hideOnOutsideClick(pop);
   }
+  function editFootnote(pos, node) {
+    const text = (node.attrs.inlines || []).map((i2) => i2.text || "").join("");
+    promptText("Footnote", text, (value2) => {
+      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { inlines: value2 ? [{ type: "text", text: value2 }] : [] }));
+    });
+  }
+  function linkRange($pos) {
+    const isLinked = (n) => n && n.isText ? schema.marks.link.isInSet(n.marks) : null;
+    const mark = isLinked($pos.nodeAfter) || isLinked($pos.nodeBefore);
+    if (!mark) return null;
+    const at = $pos.parentOffset;
+    let run2 = null;
+    let found2 = null;
+    $pos.parent.forEach((child, offset) => {
+      if (found2) return;
+      const linked = child.isText && mark.isInSet(child.marks);
+      if (linked) run2 = run2 ? { from: run2.from, to: offset + child.nodeSize } : { from: offset, to: offset + child.nodeSize };
+      else run2 = null;
+      if (run2 && at >= run2.from && at <= run2.to) {
+        const next = $pos.parent.childAfter(run2.to).node;
+        if (!next || !next.isText || !mark.isInSet(next.marks)) found2 = run2;
+      }
+    });
+    return found2 ? { from: $pos.start() + found2.from, to: $pos.start() + found2.to } : null;
+  }
+  function openItemAtCursor(dx) {
+    const sel = view.state.selection;
+    if (!(sel instanceof TextSelection) || !sel.empty) return false;
+    const $c = sel.$head;
+    if (linkRange($c)) {
+      editLink();
+      return true;
+    }
+    if (Math.abs(dx) < ITEM_SLACK_PT) return false;
+    const block2 = $c.depth >= 2 ? $c.node(2).attrs : {};
+    const rtl = block2.dir === "rtl" || block2.dir === "auto" && block2.lang === "ar";
+    const side = dx > 0 !== rtl ? 1 : -1;
+    const node = side > 0 ? $c.nodeAfter : $c.nodeBefore;
+    const pos = node && side < 0 ? $c.pos - node.nodeSize : $c.pos;
+    if (node && node.type === schema.nodes.math_inline) {
+      openMath(cursorRect(), { inline: true, latex: node.attrs.latex, pos });
+      return true;
+    }
+    if (node && node.type === schema.nodes.data_pill) {
+      openValuePicker({ pos, reference: node.attrs.reference });
+      return true;
+    }
+    if (node && node.type === schema.nodes.footnote) {
+      editFootnote(pos, node);
+      return true;
+    }
+    return false;
+  }
+  var ITEM_SLACK_PT = 3;
+  function openEquation(id, rect) {
+    const pos = blockPosById(id);
+    const node = pos >= 0 ? view.state.doc.nodeAt(pos) : null;
+    if (!node || node.type !== schema.nodes.equation) return false;
+    openMath(rect, { inline: false, latex: node.attrs.latex, pos });
+    return true;
+  }
   function editLink() {
+    const range = view.state.selection.empty ? linkRange(view.state.selection.$head) : null;
+    if (range) view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)));
     const { from, to, empty: empty2 } = view.state.selection;
     if (empty2) {
       toast("Select the words to link first.");
@@ -15340,12 +15407,12 @@
       if (e.key === "Escape") finish(false);
     };
   }
-  async function openValuePicker() {
+  async function openValuePicker(edit = null) {
     const pop = $("popover-value");
     const input = $("val-ref");
     const result = $("val-result");
     const list = $("val-picker-list");
-    input.value = "";
+    input.value = edit ? edit.reference : "";
     result.textContent = "Type a reference such as Capital[Total] or Summary!C2, or pick a column.";
     placeNear(pop, view ? cursorRect() : { left: 200, right: 200, top: 200, bottom: 200 });
     input.focus();
@@ -15396,7 +15463,9 @@
       show(pop, false);
       if (!ref) return;
       store.pills.delete(ref);
-      insertInline(schema.nodes.data_pill.create({ reference: ref }));
+      const node = edit ? view.state.doc.nodeAt(edit.pos) : null;
+      if (node && node.type === schema.nodes.data_pill) view.dispatch(view.state.tr.setNodeMarkup(edit.pos, null, { reference: ref }));
+      else if (!edit) insertInline(schema.nodes.data_pill.create({ reference: ref }));
       schedulePills(0);
     };
     $("val-insert").onclick = insert2;
@@ -15404,7 +15473,7 @@
       if (e.key === "Enter") insert2();
       if (e.key === "Escape") {
         show(pop, false);
-        insertInline(schema.text("="));
+        if (!edit) insertInline(schema.text("="));
       }
     };
     hideOnOutsideClick(pop);
@@ -23793,23 +23862,32 @@
             "c": [
               {
                 "t": "text",
-                "v": "A few things can't be done on the pages yet, such as editing an equation or a value. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
+                "v": "To change an equation, a live value, a footnote or a link on the pages, double-click it: its own box opens, as in the classic editor. With the caret in a link, "
               },
               {
-                "t": "bold",
-                "v": "View"
-              },
-              {
-                "t": "text",
-                "v": " › "
-              },
-              {
-                "t": "bold",
-                "v": "Pages"
+                "t": "code",
+                "v": "Ctrl+K"
               },
               {
                 "t": "text",
-                "v": ". To work in the classic editor from the start, click "
+                "v": " opens the link's box too."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A few things can't be done on the pages yet, such as a cross-reference. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. A note at the top says so; click "
+              },
+              {
+                "t": "bold",
+                "v": "Back to pages"
+              },
+              {
+                "t": "text",
+                "v": " in it to go back. To work in the classic editor from the start, click "
               },
               {
                 "t": "bold",
@@ -25270,6 +25348,15 @@
                 }
               ]
             ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "On the last page of a run of columns, the text is shared out so the columns end at about the same height, and a heading after the columns stays on that page. Arabic text fills its columns from the right, and is shared out the same way."
+              }
+            ]
           }
         ]
       },
@@ -25675,6 +25762,15 @@
               {
                 "t": "text",
                 "v": " tab."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "To change an equation, double-click it on the pages (or click it in the classic editor)."
               }
             ]
           },
@@ -32023,6 +32119,7 @@
   function setEditorMode(mode) {
     live.mode = mode === "classic" ? "classic" : "pages";
     const pages = live.mode === "pages";
+    if ($("back-to-pages")) show($("back-to-pages"), false);
     show($("page-editor"), pages);
     show($("classic-editor"), !pages);
     if ($("page-zoom")) show($("page-zoom"), pages);
@@ -32290,7 +32387,7 @@
     live.dragging = true;
     live.click = caretAt(point);
     const [figures, hit] = await Promise.all([figuresOn(point.page), live.click]);
-    const figure = !extend && figureAt(figures, point);
+    const figure = !extend && figureAt(picturesOf(figures), point);
     if (figure) {
       live.dragging = false;
       selectFigure(figure);
@@ -32356,6 +32453,11 @@
       return;
     }
     if (live.figure && figureKey(e)) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      editorCommands.link();
+      return;
+    }
     if (e.key === "Escape") {
       live.follow = false;
       if (live.anchor) drawShade([]);
@@ -32658,7 +32760,7 @@
     }
     const view2 = editorView();
     if (view2 && [...key].length === 1) view2.dispatch(view2.state.tr.insertText(key).scrollIntoView());
-    toast("This key or this part of the report can’t be edited on the pages yet, so this is the classic editor at the same place. View › Pages brings the pages back.");
+    show($("back-to-pages"), true);
   }
   function cellKey(e, cell) {
     const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
@@ -32972,8 +33074,28 @@
       await live.click;
       if (point && await runningAt(point)) return;
       const cell = cellOf(live.focus);
-      if (cell) await editCell2(cell, null);
+      if (cell) {
+        await editCell2(cell, null);
+        return;
+      }
+      if (point) await editItemAt(point, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY });
     });
+  }
+  async function editItemAt(point, rect) {
+    const eq = equationAt(await figuresOn(point.page), point, figureColumn);
+    if (eq) {
+      clearSideUndo();
+      return openEquation(eq.block, rect);
+    }
+    const focus = live.focus;
+    if (!focus || !focus.at || documentIsBlank() || !await editorTakesCaret()) return false;
+    if (live.caption) {
+      live.caption = null;
+      return false;
+    }
+    if (!openItemAtCursor(point.x - focus.at.x)) return false;
+    clearSideUndo();
+    return true;
   }
   function sectionOfBlock(id) {
     const view2 = editorView();
@@ -33370,6 +33492,7 @@
     setInsertRunner(insertAtCaret, insertRect2);
     $("btn-view-pages").addEventListener("click", () => setEditorMode("pages"));
     $("btn-view-classic").addEventListener("click", () => setEditorMode("classic"));
+    $("btn-back-to-pages").addEventListener("click", () => setEditorMode("pages"));
     const later = () => {
       window.clearTimeout(live.timer);
       window.clearTimeout(live.recheckTimer);

@@ -54,3 +54,5 @@ A section can flow its text in up to four columns, like a newsletter.
 2. On the **Layout** tab, click **Columns** and pick how many, and the gap between them.
 3. To make one block, such as a heading or a wide table, run across all the columns, click in it and click **Span columns**.
 4. To start the next column early, press `Ctrl+Shift+Enter`.
+
+On the last page of a run of columns, the text is shared out so the columns end at about the same height, and a heading after the columns stays on that page. Arabic text fills its columns from the right, and is shared out the same way.

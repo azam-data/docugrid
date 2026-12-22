@@ -37,6 +37,8 @@ Hold `Ctrl` and turn the mouse wheel, or press `Ctrl` and `+` or `-`, to zoom th
 
 For a small equation inside a sentence, type `$$` in the text, or click **Inline eq.** on the **Insert** tab.
 
+To change an equation, double-click it on the pages (or click it in the classic editor).
+
 ## A page break
 
 To start the next block on a new page, press `Ctrl+Enter` or click **Page break** on the **Insert** tab.

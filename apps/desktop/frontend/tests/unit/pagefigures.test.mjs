@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { figureAt, columnWidthPt, draggedWidth, widthPercent, chartWidthFor, ZOOMS, zoomStep, zoomKey } from '../../src/pagemath.js';
+import { figureAt, columnWidthPt, draggedWidth, widthPercent, chartWidthFor, ZOOMS, zoomStep, zoomKey, picturesOf, equationAt } from '../../src/pagemath.js';
 
 const fig = { block: 'b1', page: 0, left: 100, top: 200, right: 300, bottom: 350 };
 
@@ -47,4 +47,15 @@ test('zoom steps through its levels and stops at the ends', () => {
   assert.equal(zoomKey({ ctrlKey: true, key: '0' }), 'reset');
   assert.equal(zoomKey({ ctrlKey: false, key: '=' }), null);
   assert.equal(zoomKey({ ctrlKey: true, altKey: true, key: '=' }), null);
+});
+
+test('display equations are found across their column and are not pictures', () => {
+  const pic = { block: 'pic', page: 0, left: 100, top: 100, right: 300, bottom: 200 };
+  const eq = { block: 'eq', page: 0, left: 72, top: 220, right: 72, bottom: 260, equation: true };
+  assert.deepEqual(picturesOf([pic, eq]), [pic]);
+  const column = (id) => (id === 'eq' ? 451 : 0);
+  assert.equal(equationAt([pic, eq], { x: 300, y: 240 }, column).block, 'eq');
+  assert.equal(equationAt([pic, eq], { x: 530, y: 240 }, column), null);
+  assert.equal(equationAt([pic, eq], { x: 150, y: 150 }, column), null);
+  assert.equal(equationAt([], { x: 150, y: 150 }, column), null);
 });

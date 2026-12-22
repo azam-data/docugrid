@@ -126,5 +126,42 @@ caption, a paragraph after it, and a chart.
     clicked. Select the photo at 200%: the frame should sit exactly on
     it. The PDF export should be the same at any zoom.
 
+## Columns and the hand-over (10-5)
+
+Use a report with a section in two columns that runs onto a second page
+and ends partway down it, with a heading after the columns set to
+**Span columns**; a second section the same but in Arabic; and a
+paragraph with a live value, an inline equation, a footnote and a link,
+then a display equation.
+
+22. **Balanced columns:** on the last page of the English columns, the
+    two columns should end at about the same height, and the heading
+    after them should sit on that page, not on a new one. Export the PDF:
+    the same.
+23. **Arabic columns:** the Arabic run should start in the right column
+    and, on its last page, fill both columns to about the same height
+    (the left one is no longer empty while the right one runs to the
+    bottom). Its heading after the columns stays on that page. The PDF
+    shows the same.
+24. **Equation on the pages:** double-click the display equation. Its
+    box should open by it with the LaTeX in it; change it and click
+    **Done**: the pages should show the new equation. Double-click the
+    inline equation: its own box opens the same way.
+25. **Value, footnote, link:** double-click the live value: the value box
+    should open with its reference filled in; change it to another cell
+    and press `Enter`: the new value shows in the sentence. Double-click
+    the footnote mark: the footnote box opens with its text. Double-click
+    the linked words (or put the caret in them and press `Ctrl+K`): the
+    link box opens with the address. Double-click a plain word next to
+    the value: nothing opens.
+26. **Back to pages:** put the caret at the very end of the paragraph
+    just before a table and press `Delete` (a step the pages can't do
+    yet): the Classic editor should open at the same place, with a yellow
+    note at the top saying so and a **Back to pages** button. Click it:
+    the pages come back, and the note is gone.
+27. **Typing speed:** run `target\release\examples\typingcheck.exe` from
+    the test build with no options. It should end with `PASS`. Send its
+    lines for 33, 108 and 297 pages.
+
 The number of any item that did not behave as described, with what you
 saw.

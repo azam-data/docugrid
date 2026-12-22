@@ -212,10 +212,13 @@ const COLUMN_RULES_FN: &str = concat!(
 /// binary search on measured heights). It is used only when that block
 /// starts in the first column and the grid fits the space left on the page
 /// (`foot` is the bottom of the text area, measured from the top of the
-/// page); otherwise the blocks flow through `columns` as before. `tw` is the
-/// width of the text area.
+/// page); otherwise the blocks flow through `columns` as before. `x0` is
+/// the left edge of the text area and `tw` its width. With `rtl` (Phase 10 part 5) the run is
+/// Arabic: the text direction is set right to left around the call, so
+/// `columns` and the grid both fill from the right, and the first column
+/// is the rightmost.
 const DG_RUN_FN: &str = concat!(
-    "#let dg-run(key, n, gap, tw, foot, items) = context {\n",
+    "#let dg-run(key, n, gap, x0, tw, foot, rtl, items) = context {\n",
     "  let body(xs) = {\n",
     "    let parts = ()\n",
     "    for it in xs { parts.push(if it.at(1) { colbreak() } else { it.at(0) }) }\n",
@@ -231,7 +234,8 @@ const DG_RUN_FN: &str = concat!(
     "    let first = marks.find(m => m.location().page() == last)\n",
     "    if first != none {\n",
     "      let p = first.location().position()\n",
-    "      if p.x < here().position().x + w / 2 {\n",
+    "      let col = calc.clamp(calc.floor((p.x - x0 + gap / 2).pt() / (w + gap).pt()), 0, n - 1)\n",
+    "      if col == (if rtl { n - 1 } else { 0 }) {\n",
     "        split = first.value.at(1)\n",
     "        y0 = p.y\n",
     "      }\n",
@@ -995,38 +999,31 @@ impl Ctx<'_> {
                     } else {
                         (String::new(), String::new())
                     };
-                    let inner = if rtl {
-                        // Right-to-left runs are not balanced.
-                        let mut inner = String::new();
-                        self.blocks(&blocks[i..j], &mp, &mut inner)?;
-                        format!(
-                            "#set text(dir: rtl)\n#columns({}, gutter: {}mm)[\n{inner}]\n",
-                            cols.count, cols.gap_mm
-                        )
-                    } else {
-                        // The last page of the run is balanced (DG_RUN_FN).
-                        let key = lit(&format!("{}/{run}", section.id));
-                        let items = self.block_items(&blocks[i..j], &mp)?;
-                        let mut list = String::new();
-                        for (k, (markup, brk, _)) in items.into_iter().enumerate() {
-                            if brk {
-                                list.push_str("([], true),\n");
-                            } else {
-                                let _ = write!(
-                                    list,
-                                    "([\n#metadata(({key}, {k})) <dg-ri>\n{markup}], false),\n"
-                                );
-                            }
+                    // The last page of the run is balanced (DG_RUN_FN);
+                    // an Arabic run fills its columns right to left.
+                    let key = lit(&format!("{}/{run}", section.id));
+                    let items = self.block_items(&blocks[i..j], &mp)?;
+                    let mut list = String::new();
+                    for (k, (markup, brk, _)) in items.into_iter().enumerate() {
+                        if brk {
+                            list.push_str("([], true),\n");
+                        } else {
+                            let _ = write!(
+                                list,
+                                "([\n#metadata(({key}, {k})) <dg-ri>\n{markup}], false),\n"
+                            );
                         }
-                        let (width, height) = page_size_mm(&mp);
-                        format!(
-                            "#dg-run({key}, {}, {}mm, {}mm, {}mm, (\n{list}))\n#metadata({key}) <dg-re>\n",
-                            cols.count,
-                            cols.gap_mm,
-                            num(width - m.left - m.right),
-                            num(height - m.bottom),
-                        )
-                    };
+                    }
+                    let (width, height) = page_size_mm(&mp);
+                    let inner = format!(
+                        "{}#dg-run({key}, {}, {}mm, {}mm, {}mm, {}mm, {rtl}, (\n{list}))\n#metadata({key}) <dg-re>\n",
+                        if rtl { "#set text(dir: rtl)\n" } else { "" },
+                        cols.count,
+                        cols.gap_mm,
+                        num(m.left),
+                        num(width - m.left - m.right),
+                        num(height - m.bottom),
+                    );
                     let _ = writeln!(
                         out,
                         "#block(width: 100%)[\n{mark_start}{inner}{mark_end}]\n"
@@ -1227,9 +1224,13 @@ impl Ctx<'_> {
             BlockContent::ColumnBreak => String::new(),
             BlockContent::Equation { latex } => {
                 let math = self.math(latex, &block.id)?;
+                // The mark after it gives the equation's bottom on the
+                // pages (Phase 10 part 5: a double-click there opens its
+                // editor); it takes no room.
                 format!(
-                    "#math.equation(block: true, alt: {}, {math}) <{id}>",
-                    lit(&truncate(latex, 500))
+                    "#math.equation(block: true, alt: {}, {math}) <{id}>\n#metadata({}) <dg-eq-end>",
+                    lit(&truncate(latex, 500)),
+                    lit(id.as_str())
                 )
             }
             BlockContent::Table {

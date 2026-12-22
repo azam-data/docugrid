@@ -237,6 +237,12 @@ pub struct FigureBox {
     pub top: f64,
     pub right: f64,
     pub bottom: f64,
+    /// A display equation (Phase 10 part 5), not a picture: it is not
+    /// selected or resized, a double-click opens its editor. Its box runs
+    /// from the column's left edge (`left` = `right`: the page editor knows
+    /// the column's width) and from its top to the mark after it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub equation: bool,
 }
 
 impl LiveLayout {
@@ -469,10 +475,63 @@ impl LiveLayout {
                         top: t,
                         right: r,
                         bottom: b,
+                        equation: false,
                     });
                 }
             },
         );
+        out.extend(self.equations(page));
+        out
+    }
+
+    /// The display equations on page `page` (0-based): each one's top from
+    /// its own label, its bottom from the `<dg-eq-end>` mark the compiler
+    /// puts after it (Phase 10 part 5).
+    fn equations(&self, page: usize) -> Vec<FigureBox> {
+        use typst::foundations::{Label, Selector, Value};
+        use typst::utils::PicoStr;
+        let Some(doc) = self.document.as_ref() else {
+            return Vec::new();
+        };
+        let intro = doc.introspector();
+        let Some(end) = Label::new(PicoStr::intern("dg-eq-end")) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for mark in intro.elements().query(&Selector::Label(end)) {
+            let Ok(Value::Str(id)) = mark.get_by_name("value") else {
+                continue;
+            };
+            let Some(label) = Label::new(PicoStr::intern(id.as_str())) else {
+                continue;
+            };
+            let Some(eq) = intro
+                .elements()
+                .query_label(label)
+                .ok()
+                .and_then(|c| c.location())
+            else {
+                continue;
+            };
+            let (Some(top), Some(bottom)) = (
+                intro.position(eq),
+                mark.location().and_then(|l| intro.position(l)),
+            ) else {
+                continue;
+            };
+            if top.page.get() != page + 1 || bottom.page != top.page {
+                continue;
+            }
+            out.push(FigureBox {
+                block: id.to_string(),
+                page,
+                left: top.point.x.to_pt(),
+                top: top.point.y.to_pt(),
+                right: top.point.x.to_pt(),
+                bottom: bottom.point.y.to_pt(),
+                equation: true,
+            });
+        }
         out
     }
 
