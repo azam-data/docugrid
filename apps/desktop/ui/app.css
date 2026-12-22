@@ -981,6 +981,9 @@ textarea { font-family: var(--font-mono); resize: vertical; }
 
 /* Calc */
 td.excel-cell-static { display: table-cell; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; cursor: cell; }
+/* Cells copied (or cut) in Calc, until pasted or Escape. */
+td.cell-copied, td.cell-cut { outline: 1px dashed var(--accent); outline-offset: -2px; }
+td.cell-cut { background: var(--accent-soft); }
 td.cell-selected { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--accent-soft); }
 td.cell-pointed { outline: 2px dashed #2563EB; outline-offset: -2px; background: #DBEAFE; }
 .excel-grid td { user-select: none; }

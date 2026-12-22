@@ -240,6 +240,7 @@ const PANELS = {
           items: [
             { label: 'Undo', icon: '↶', tip: 'Undo the last Calc change (Ctrl+Z)', run: press('btn-undo'), mirror: 'btn-undo' },
             { label: 'Redo', icon: '↷', tip: 'Redo (Ctrl+Y)', run: press('btn-redo'), mirror: 'btn-redo' },
+            { label: 'Paste', icon: '⎘', tip: 'Paste the cells copied in Calc: everything, formulas, values only, formatting only, or turned (Ctrl+Alt+V)', run: calcCommands.paste },
             { label: 'Clear', icon: '⌫', tip: 'Clear the selected cells (Delete)', run: calcCommands.clear },
           ],
         },

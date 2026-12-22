@@ -15,7 +15,9 @@
 //! sheet, so Excel opens the file with plain A1 formulas and DocuGrid gets
 //! its structured references back on open.
 
+pub mod clip;
 pub mod edit;
+pub mod moveref;
 pub mod structref;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,6 +28,7 @@ use ironcalc_base::cell::CellValue;
 use ironcalc_base::types::{CellType, SheetState};
 use serde::{Deserialize, Serialize};
 
+pub use clip::{CellClip, PasteMode};
 pub use edit::{
     CalcSnapshot, CellLook, CellRange, FormatChange, Location, NamedRange, SheetLayout,
 };

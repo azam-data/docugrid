@@ -536,6 +536,48 @@ impl<H: Host> Session<H> {
                 self.calc_change("Clear cells", |c| c.clear_range(&sheet, range))?;
                 self.calc_changed(false, None)
             }
+            Request::CalcCopy { sheet, range, cut } => {
+                let clip = self
+                    .doc
+                    .calc
+                    .copy_cells(&sheet, range, cut)
+                    .map_err(|e| e.to_string())?;
+                let (sheet, range) = clip.source();
+                let answer = Response::CalcClip {
+                    text: clip.text().to_owned(),
+                    sheet: sheet.to_owned(),
+                    range,
+                    cut: clip.is_cut(),
+                };
+                self.doc.calc_clip = Some(clip);
+                answer
+            }
+            Request::CalcPaste {
+                sheet,
+                top,
+                left,
+                mode,
+                transpose,
+            } => {
+                let clip = self
+                    .doc
+                    .calc_clip
+                    .clone()
+                    .ok_or("Copy the cells again: nothing copied in Calc is waiting")?;
+                let label = if clip.is_cut() {
+                    "Move cells in Calc"
+                } else {
+                    "Paste in Calc"
+                };
+                self.calc_change(label, |c| {
+                    c.paste_cells(&clip, &sheet, top, left, mode, transpose)
+                })?;
+                // A cut pastes once, as in Excel.
+                if clip.is_cut() {
+                    self.doc.calc_clip = None;
+                }
+                self.calc_changed(false, None)
+            }
             Request::CalcUndo => self.calc_undo()?,
             Request::CalcRedo => self.calc_redo()?,
             Request::CalcCreateTable {

@@ -161,6 +161,8 @@ struct OpenDoc {
     sql_undo: Vec<sql_ops::SqlUndo>,
     /// Calc's own undo steps (session only).
     calc_history: calc_ops::CalcHistory,
+    /// Cells copied or cut in Calc, waiting for a paste (session only).
+    calc_clip: Option<docugrid_calc::CellClip>,
     /// Faces found for each non-bundled family the document names, kept
     /// file first, then this PC (session only; cleared when fonts are
     /// listed again).
@@ -204,6 +206,7 @@ impl OpenDoc {
             snapshots: BTreeMap::new(),
             sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
+            calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log: AgentLog::default(),
         })
@@ -271,6 +274,7 @@ impl OpenDoc {
             snapshots,
             sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
+            calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log,
             package,
@@ -786,6 +790,8 @@ impl<H: Host> Session<H> {
             }
             req @ (Request::CalcSetCells { .. }
             | Request::CalcClear { .. }
+            | Request::CalcCopy { .. }
+            | Request::CalcPaste { .. }
             | Request::CalcUndo
             | Request::CalcRedo
             | Request::CalcCreateTable { .. }

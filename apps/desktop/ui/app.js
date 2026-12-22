@@ -16266,8 +16266,10 @@
     // 'select' or 'point' while the mouse button is down
     point: null,
     // { input, start, end, from } while a formula picks cells
-    holdEdit: false
+    holdEdit: false,
     // a cell edit stays open while the Insert function box is up
+    clip: null
+    // { text, sheet, range, cut }: cells copied in Calc, held in Rust for a paste
   };
   function tableAt(row, col2, sheet = calc.sheet) {
     if (!store.overview) return null;
@@ -16368,34 +16370,29 @@
       names.length ? names.map((n) => navItem(n.name, n.refers_to, false, () => goTo(n.name))) : h("div", { class: "muted" }, "Select cells and type a name in the name box.")
     );
   }
-  function sheetMenu(sheet, x, y) {
+  function popMenu(items, x, y, label2) {
     const menu = $("calc-context-menu");
-    const item2 = (label2, run2) => h(
+    menu.setAttribute("aria-label", label2);
+    const item2 = ([text, run2, title]) => h(
       "button",
       {
         class: "menu-item",
         type: "button",
         role: "menuitem",
+        title: title || null,
+        disabled: !run2,
         onclick: () => {
           show(menu, false);
           run2();
         }
       },
-      label2
+      text
     );
-    fill(
-      menu,
-      item2("Rename…", () => renameSheet(sheet)),
-      item2("Duplicate", () => change("calc_duplicate_sheet", { sheet })),
-      item2("Move up", () => change("calc_move_sheet", { sheet, by: -1 })),
-      item2("Move down", () => change("calc_move_sheet", { sheet, by: 1 })),
-      item2("Tab colour…", () => sheetColor(sheet)),
-      item2("Delete…", () => deleteSheet(sheet))
-    );
+    fill(menu, items.map((i2) => i2 ? item2(i2) : h("div", { class: "menu-sep", role: "separator" })));
     menu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
     menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
     show(menu, true);
-    menu.querySelector("button").focus();
+    menu.querySelector("button:not(:disabled)")?.focus();
     const close3 = (e) => {
       if (e.type === "keydown" ? e.key === "Escape" : !menu.contains(e.target)) {
         show(menu, false);
@@ -16405,6 +16402,21 @@
     };
     document.addEventListener("mousedown", close3, true);
     document.addEventListener("keydown", close3, true);
+  }
+  function sheetMenu(sheet, x, y) {
+    popMenu(
+      [
+        ["Rename…", () => renameSheet(sheet)],
+        ["Duplicate", () => change("calc_duplicate_sheet", { sheet })],
+        ["Move up", () => change("calc_move_sheet", { sheet, by: -1 })],
+        ["Move down", () => change("calc_move_sheet", { sheet, by: 1 })],
+        ["Tab colour…", () => sheetColor(sheet)],
+        ["Delete…", () => deleteSheet(sheet)]
+      ],
+      x,
+      y,
+      "Sheet"
+    );
   }
   function selectSheet(name) {
     calc.sheet = name;
@@ -16480,6 +16492,7 @@
           else if (t) cls.push("cell-in-table");
           if (C <= v.frozen_columns) cls.push("frozen-col");
           if (inRange(R, C)) cls.push("cell-selected");
+          if (inCopied(R, C)) cls.push(calc.clip.cut ? "cell-cut" : "cell-copied");
           const td = h(
             "td",
             {
@@ -16791,6 +16804,99 @@
     const r = selRange();
     await change("calc_set_cells", { sheet: calc.sheet, top: r.top, left: r.left, rows });
   }
+  function inCopied(row, col2) {
+    const c = calc.clip;
+    if (!c || c.sheet !== calc.sheet) return false;
+    const r = c.range;
+    return row >= r.top && row <= r.bottom && col2 >= r.left && col2 <= r.right;
+  }
+  function markCopied() {
+    for (const td of document.querySelectorAll("#calc-grid-container td[data-row]")) {
+      const on2 = inCopied(Number(td.dataset.row), Number(td.dataset.col));
+      td.classList.toggle("cell-copied", on2 && !calc.clip.cut);
+      td.classList.toggle("cell-cut", on2 && calc.clip.cut);
+    }
+  }
+  function forgetCopy() {
+    if (!calc.clip) return;
+    calc.clip = null;
+    markCopied();
+  }
+  function sameText(a, b) {
+    const norm = (t) => String(t).replace(/\r\n?/g, "\n").replace(/\n$/, "");
+    return norm(a) === norm(b);
+  }
+  function copyCells(e, cut) {
+    if (calc.editing || !calc.sel) return;
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", selectionText());
+    holdCopy(cut);
+  }
+  async function holdCopy(cut) {
+    const r = await call("calc_copy", { sheet: calc.sheet, range: selRange(), cut });
+    if (r.kind === "error") {
+      toast(r.message, "error");
+      return;
+    }
+    calc.clip = { text: r.text, sheet: r.sheet, range: r.range, cut: r.cut };
+    markCopied();
+    try {
+      await navigator.clipboard.writeText(r.text);
+    } catch {
+    }
+  }
+  function onPaste(e) {
+    if (calc.editing || !calc.sel) return;
+    e.preventDefault();
+    const text = e.clipboardData.getData("text/plain");
+    if (calc.clip && sameText(text, calc.clip.text)) {
+      pasteCopied("all", false);
+      return;
+    }
+    forgetCopy();
+    pasteText(text);
+  }
+  var NOTHING_COPIED = "Copy cells in Calc first (Ctrl+C). Text from other apps pastes with Ctrl+V.";
+  async function pasteCopied(mode, transpose) {
+    if (!needSel()) return;
+    if (!calc.clip) {
+      toast(NOTHING_COPIED);
+      return;
+    }
+    const r = selRange();
+    const cut = calc.clip.cut;
+    const done = await change("calc_paste", { sheet: calc.sheet, top: r.top, left: r.left, mode, transpose });
+    if (done && cut) forgetCopy();
+  }
+  function pasteMenu(x, y) {
+    if (!needSel()) return;
+    const c = calc.clip;
+    if (!c) {
+      toast(NOTHING_COPIED);
+      return;
+    }
+    const whole = (run2) => c.cut ? null : run2;
+    const why = c.cut ? "Cut cells paste as they are; copy them instead to paste part of them" : null;
+    const from = `${c.cut ? "Cut" : "Copied"}: ${quoteSheet(c.sheet)}!${rangeText(c.range)}`;
+    popMenu(
+      [
+        ["Paste", () => pasteCopied("all", false), `${from}. Formulas, values and formatting (Ctrl+V)`],
+        ["Formulas", whole(() => pasteCopied("formulas", false)), why || "Formulas and values; the formatting here stays"],
+        ["Values only", whole(() => pasteCopied("values", false)), why || "The results, without formulas or formatting"],
+        ["Formatting only", whole(() => pasteCopied("formats", false)), why || "The look only; what the cells hold stays"],
+        null,
+        ["Transpose", whole(() => pasteCopied("all", true)), why || "Rows become columns and columns rows"]
+      ],
+      x,
+      y,
+      `Paste. ${from}`
+    );
+  }
+  function pasteMenuAt(target) {
+    const grid = $("calc-grid-container");
+    const box = (target || grid.querySelector("td.cell-selected") || grid).getBoundingClientRect();
+    pasteMenu(box.left, box.bottom + 2);
+  }
   function gridKeys(e) {
     if (calc.editing || !calc.sheet) return;
     const mod = e.ctrlKey || e.metaKey;
@@ -16823,6 +16929,12 @@
     } else if (k === "F2" && calc.sel) {
       e.preventDefault();
       editCell(calc.sel.row, calc.sel.col);
+    } else if (k === "Escape" && calc.clip) {
+      e.preventDefault();
+      forgetCopy();
+    } else if (mod && e.altKey && k.toLowerCase() === "v" && calc.sel) {
+      e.preventDefault();
+      pasteMenuAt(null);
     } else if ((k === "Delete" || k === "Backspace") && calc.sel) {
       e.preventDefault();
       clearCells();
@@ -17422,6 +17534,7 @@
     undo: calcUndo,
     redo: calcRedo,
     clear: clearCells,
+    paste: (e) => pasteMenuAt(e && e.currentTarget),
     bold: () => toggleLook("bold"),
     italic: () => toggleLook("italic"),
     fill: fillColor,
@@ -17516,21 +17629,11 @@
     document.addEventListener("mouseup", () => {
       calc.dragging = null;
     });
-    grid.addEventListener("copy", (e) => {
-      if (calc.editing || !calc.sel) return;
-      e.preventDefault();
-      e.clipboardData.setData("text/plain", selectionText());
-    });
-    grid.addEventListener("cut", (e) => {
-      if (calc.editing || !calc.sel) return;
-      e.preventDefault();
-      e.clipboardData.setData("text/plain", selectionText());
-      clearCells();
-    });
-    grid.addEventListener("paste", (e) => {
-      if (calc.editing || !calc.sel) return;
-      e.preventDefault();
-      pasteText(e.clipboardData.getData("text/plain"));
+    grid.addEventListener("copy", (e) => copyCells(e, false));
+    grid.addEventListener("cut", (e) => copyCells(e, true));
+    grid.addEventListener("paste", onPaste);
+    on("document-loaded", () => {
+      calc.clip = null;
     });
     const box = $("calc-cell-ref");
     box.addEventListener("keydown", (e) => {
@@ -31339,6 +31442,7 @@
             items: [
               { label: "Undo", icon: "↶", tip: "Undo the last Calc change (Ctrl+Z)", run: press("btn-undo"), mirror: "btn-undo" },
               { label: "Redo", icon: "↷", tip: "Redo (Ctrl+Y)", run: press("btn-redo"), mirror: "btn-redo" },
+              { label: "Paste", icon: "⎘", tip: "Paste the cells copied in Calc: everything, formulas, values only, formatting only, or turned (Ctrl+Alt+V)", run: calcCommands.paste },
               { label: "Clear", icon: "⌫", tip: "Clear the selected cells (Delete)", run: calcCommands.clear }
             ]
           },
@@ -32511,7 +32615,7 @@
     if (e.key === "Enter") return e.shiftKey ? "line" : "enter";
     return "text";
   }
-  function onPaste(e) {
+  function onPaste2(e) {
     const data2 = e.clipboardData;
     if (!data2) return;
     e.preventDefault();
@@ -33467,7 +33571,7 @@
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
     editor.addEventListener("keydown", onKeyDown2);
-    editor.addEventListener("paste", onPaste);
+    editor.addEventListener("paste", onPaste2);
     const box = h("textarea", {
       id: "page-input",
       class: "page-input",

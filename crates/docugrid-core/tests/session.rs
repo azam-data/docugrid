@@ -694,6 +694,62 @@ fn calc_tables_names_renames_and_undo() {
 }
 
 #[test]
+fn calc_copy_and_cut_keep_formulas() {
+    let mut s = session();
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cells","sheet":"Sheet1","top":1,"left":1,
+                "rows":[["2","=A1*10"]]}),
+    );
+    let range = json!({"top":1,"left":1,"bottom":1,"right":2});
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_copy","sheet":"Sheet1","range":range}),
+    );
+    assert_eq!(kind(&r), "calc_clip", "{r}");
+    assert_eq!(r["text"], "2\t20", "{r}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_paste","sheet":"Sheet1","top":3,"left":1}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    assert_eq!(r["state"]["calc_undo_label"], "Paste in Calc");
+    let cells = call(
+        &mut s,
+        &json!({"cmd":"calc_cells","sheet":"Sheet1","top":1,"left":1,"rows":3,"cols":2}),
+    );
+    assert_eq!(cells["cells"][2][1]["formula"], "=A3*10", "{cells}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_paste","sheet":"Sheet1","top":5,"left":1,"mode":"values","transpose":true}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+
+    // A cut moves the formula unchanged and can be pasted once.
+    call(
+        &mut s,
+        &json!({"cmd":"calc_copy","sheet":"Sheet1","range":range,"cut":true}),
+    );
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_paste","sheet":"Sheet1","top":1,"left":4}),
+    );
+    assert_eq!(r["state"]["calc_undo_label"], "Move cells in Calc", "{r}");
+    let cells = call(
+        &mut s,
+        &json!({"cmd":"calc_cells","sheet":"Sheet1","top":1,"left":1,"rows":6,"cols":5}),
+    );
+    assert_eq!(cells["cells"][0][4]["formula"], "=A1*10", "{cells}");
+    assert_eq!(cells["cells"][0][1]["kind"], "empty", "{cells}");
+    assert_eq!(cells["cells"][5][0]["text"], "20", "{cells}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_paste","sheet":"Sheet1","top":9,"left":1}),
+    );
+    assert_eq!(kind(&r), "error", "{r}");
+}
+
+#[test]
 fn calc_tables_feed_the_data_panel_without_loops() {
     if worker_exe().is_none() {
         eprintln!("data worker not built; skipping");

@@ -165,3 +165,69 @@ test('point at cells in a formula, drag to select, fill colour in the report', a
   await expect(td.first()).toHaveCSS('background-color', 'rgb(255, 255, 0)');
   await expect(page.locator('#editor .embed-table td', { hasText: 'Loans' })).toHaveCSS('font-style', 'italic');
 });
+
+// Phase 11 part 1: copy and cut keep formulas; the Paste menu.
+test('copy, cut and paste keep formulas', async ({ page, app }) => {
+  await app.workspace('calc');
+  await typeAt(page, 1, 1, '2');
+  await typeAt(page, 1, 2, '=A1*10');
+  await expect(cell(page, 1, 2)).toHaveText('20');
+
+  const clipEvent = (type, text) =>
+    page.evaluate(
+      ([type, text]) => {
+        const data = new DataTransfer();
+        if (text !== null) data.setData('text/plain', text);
+        document.getElementById('calc-grid-container').dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true }));
+        return data.getData('text/plain');
+      },
+      [type, text],
+    );
+
+  // Copy A1:B1: other apps get the shown text; the cells are marked.
+  await cell(page, 1, 1).click();
+  await cell(page, 1, 2).click({ modifiers: ['Shift'] });
+  expect(await clipEvent('copy', null)).toBe('2\t20');
+  await expect(cell(page, 1, 2)).toHaveClass(/cell-copied/);
+
+  // Ctrl+V with the same text pastes the formula, moved.
+  await cell(page, 3, 1).click();
+  await clipEvent('paste', '2\t20\r\n');
+  await expect(cell(page, 3, 2)).toHaveAttribute('title', '=A3*10');
+  await expect(cell(page, 3, 2)).toHaveText('20');
+
+  // The Paste button: values only, then transposed.
+  await cell(page, 5, 1).click();
+  await page.getByRole('button', { name: 'Paste', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Values only' }).click();
+  await expect(cell(page, 5, 2)).toHaveText('20');
+  await expect(cell(page, 5, 2)).not.toHaveAttribute('title', /=/);
+  await cell(page, 7, 1).click();
+  await page.keyboard.press('Control+Alt+v');
+  await page.getByRole('menuitem', { name: 'Transpose' }).click();
+  await expect(cell(page, 8, 1)).toHaveAttribute('title', '=A7*10');
+
+  // Text from elsewhere still pastes as text.
+  await cell(page, 10, 1).click();
+  await clipEvent('paste', 'x');
+  await expect(cell(page, 10, 1)).toHaveText('x');
+  await expect(cell(page, 1, 2)).not.toHaveClass(/cell-copied/);
+
+  // Cut keeps the cell until the paste, then moves it unchanged.
+  await cell(page, 1, 2).click();
+  await clipEvent('cut', null);
+  await expect(cell(page, 1, 2)).toHaveClass(/cell-cut/);
+  await expect(cell(page, 1, 2)).toHaveText('20');
+  await cell(page, 1, 4).click();
+  await clipEvent('paste', '20');
+  await expect(cell(page, 1, 4)).toHaveAttribute('title', '=A1*10');
+  await expect(cell(page, 1, 2)).toHaveText('');
+  await expect(page.locator('#btn-undo')).toHaveAttribute('title', /Move cells in Calc/);
+
+  // Escape drops a copy.
+  await cell(page, 1, 1).click();
+  await clipEvent('copy', null);
+  await expect(cell(page, 1, 1)).toHaveClass(/cell-copied/);
+  await page.keyboard.press('Escape');
+  await expect(cell(page, 1, 1)).not.toHaveClass(/cell-copied/);
+});

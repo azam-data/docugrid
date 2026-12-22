@@ -98,19 +98,19 @@ impl CellRange {
             right: self.left.max(self.right),
         }
     }
-    fn check(self) -> Result<Self> {
+    pub(crate) fn check(self) -> Result<Self> {
         let r = self.normalised();
         if r.top < 1 || r.left < 1 || r.bottom > MAX_ROW || r.right > MAX_COLUMN {
             return Err(CalcError::Cell("the range is outside the sheet".into()));
         }
         Ok(r)
     }
-    fn cells(self) -> usize {
+    pub(crate) fn cells(self) -> usize {
         let rows = usize::try_from(self.bottom - self.top + 1).unwrap_or(0);
         let cols = usize::try_from(self.right - self.left + 1).unwrap_or(0);
         rows.saturating_mul(cols)
     }
-    fn contains(self, row: i32, col: i32) -> bool {
+    pub(crate) fn contains(self, row: i32, col: i32) -> bool {
         (self.top..=self.bottom).contains(&row) && (self.left..=self.right).contains(&col)
     }
     /// `B2` or `B2:D9`.
@@ -494,7 +494,7 @@ impl CalcWorkbook {
 
     /// What to put back in a cell to recreate it: the source formula, the
     /// engine's formula, or the value.
-    fn cell_input_at(&self, sheet: &str, index: u32, row: i32, col: i32) -> CellInput {
+    pub(crate) fn cell_input_at(&self, sheet: &str, index: u32, row: i32, col: i32) -> CellInput {
         if let Some(f) = self.formula(sheet, row, col) {
             return CellInput::Formula(f.to_owned());
         }

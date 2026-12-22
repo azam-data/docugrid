@@ -6,7 +6,7 @@
 //! file name only, and the user picks files in native dialogs.
 
 use docugrid_ast::{Command, Document};
-use docugrid_calc::{CellLook, CellRange, FormatChange, NamedRange};
+use docugrid_calc::{CellLook, CellRange, FormatChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
 use docugrid_pipeline::Value as PipelineValue;
@@ -292,6 +292,28 @@ pub enum Request {
     },
     /// Clear values and formulas in a range.
     CalcClear { sheet: String, range: CellRange },
+    /// Copy (or, with `cut`, mark for moving) a range of cells for
+    /// `calc_paste`: formulas, values and formatting. Nothing changes yet.
+    /// Answers the shown text for the system clipboard. At most 10,000
+    /// cells.
+    CalcCopy {
+        sheet: String,
+        range: CellRange,
+        #[serde(default)]
+        cut: bool,
+    },
+    /// Paste the cells of the last `calc_copy` with their top-left corner
+    /// at (`top`, `left`). Formulas' A1 references move as in Excel; a cut
+    /// moves the cells and empties where they were, and can be pasted once.
+    CalcPaste {
+        sheet: String,
+        top: i32,
+        left: i32,
+        #[serde(default)]
+        mode: PasteMode,
+        #[serde(default)]
+        transpose: bool,
+    },
     /// Undo the last Calc change (with its document part, if any).
     CalcUndo,
     /// Redo the last undone Calc change.
@@ -926,6 +948,14 @@ pub enum Response {
         frozen_rows: i32,
         frozen_columns: i32,
         cells: Vec<Vec<CellView>>,
+    },
+    /// Cells copied in Calc: the shown text for the system clipboard and
+    /// where they came from.
+    CalcClip {
+        text: String,
+        sheet: String,
+        range: CellRange,
+        cut: bool,
     },
     /// After a Calc change: the chrome state, and whether the document
     /// changed too (a rename or an undo of one).
