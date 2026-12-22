@@ -118,6 +118,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::SetDocumentFont { .. } => ("set_document_font", Policy::Change),
         Request::SetRunning { .. } => ("set_running", Policy::Change),
         Request::InsertImage { .. } => ("insert_image", Policy::Open),
+        Request::AddImage { .. } => ("add_image", Policy::Change),
         Request::Asset { .. } => ("asset", Policy::Read),
         Request::OpenLink { .. } => (
             "open_link",
@@ -291,6 +292,7 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("set_document_font", Policy::Change),
     ("set_running", Policy::Change),
     ("insert_image", Policy::Open),
+    ("add_image", Policy::Change),
     ("asset", Policy::Read),
     (
         "open_link",

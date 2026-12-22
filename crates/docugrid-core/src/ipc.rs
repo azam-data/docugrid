@@ -46,6 +46,36 @@ pub enum RunningPlace {
     Footer,
 }
 
+/// A table pasted into the report (Phase 11): becomes a new Calc table on
+/// the "Document tables" sheet. At most 10,000 cells.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PastedTable {
+    /// A free table name; the `table` blocks in the commands use it.
+    pub name: String,
+    /// Rows of cells; short rows are filled up with empty cells.
+    pub cells: Vec<Vec<PastedCell>>,
+    /// The first row holds the column names.
+    #[serde(default)]
+    pub header: bool,
+}
+
+/// One cell of a pasted table.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PastedCell {
+    /// The text as shown where it was copied. A plain number ("1,250.00",
+    /// "(300)", "12.5%") becomes a number with that format; anything else
+    /// stays text, a leading `=` included: pasted text is never a formula.
+    #[serde(default)]
+    pub text: String,
+    /// Bold, italic, fill and alignment.
+    #[serde(default)]
+    pub look: CellLook,
+}
+
 /// A table row or column added or deleted from the pages (Phase 10 part 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -112,6 +142,11 @@ pub enum Request {
         /// Consecutive edits with the same key merge into one undo step.
         #[serde(default)]
         coalesce: Option<String>,
+        /// New Calc tables that the commands show (a table pasted into the
+        /// report), made on the "Document tables" sheet in the same undo
+        /// step. With tables, `coalesce` is not used.
+        #[serde(default)]
+        tables: Vec<PastedTable>,
     },
     /// End the current typing step (the next edit starts a new one).
     SealStep,
@@ -255,6 +290,10 @@ pub enum Request {
     },
     /// Pick a picture, import it into the document and return it.
     InsertImage,
+    /// Import a picture given as bytes (one pasted into the report) into
+    /// the document and return it: PNG, JPEG or SVG, as base64. An `image`
+    /// block then shows it.
+    AddImage { data_base64: String },
     /// A picture already in the document.
     Asset { name: String },
     /// Open an `https:` or `mailto:` link in the system browser.

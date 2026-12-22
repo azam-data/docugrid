@@ -184,6 +184,7 @@ pub enum FormatChange {
 
 /// How a cell looks, for the grid and the document's tables.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CellLook {
     /// Bold.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -230,6 +231,18 @@ pub fn number_format_preset(name: &str) -> Option<&'static str> {
         "accounting" => "#,##0.00;(#,##0.00);\"-\"",
         "date" => "dd-mmm-yyyy",
         _ => return None,
+    })
+}
+
+/// An alignment word (`general`, `left`, `center`, `right`) as the engine
+/// has it.
+fn alignment(word: &str) -> Result<HorizontalAlignment> {
+    Ok(match word {
+        "general" => HorizontalAlignment::General,
+        "left" => HorizontalAlignment::Left,
+        "center" => HorizontalAlignment::Center,
+        "right" => HorizontalAlignment::Right,
+        _ => return Err(CalcError::Cell(format!("unknown alignment {word}"))),
     })
 }
 
@@ -1754,13 +1767,7 @@ impl CalcWorkbook {
             return Err(CalcError::Cell("colours are written #RRGGBB".into()));
         }
         let align = match change {
-            FormatChange::Align(a) => Some(match a.as_str() {
-                "general" => HorizontalAlignment::General,
-                "left" => HorizontalAlignment::Left,
-                "center" => HorizontalAlignment::Center,
-                "right" => HorizontalAlignment::Right,
-                _ => return Err(CalcError::Cell(format!("unknown alignment {a}"))),
-            }),
+            FormatChange::Align(a) => Some(alignment(a)?),
             _ => None,
         };
         for row in range.top..=range.bottom {
@@ -1799,6 +1806,46 @@ impl CalcWorkbook {
             }
         }
         Ok(())
+    }
+
+    /// Sets a cell's whole look at once (a pasted cell), and its number
+    /// format when given.
+    ///
+    /// # Errors
+    /// Unknown sheet, a cell off the sheet, or a bad colour or alignment.
+    pub fn set_look(
+        &mut self,
+        sheet: &str,
+        row: i32,
+        col: i32,
+        look: &CellLook,
+        number_format: Option<&str>,
+    ) -> Result<()> {
+        let index = self.sheet_index(sheet)?;
+        Self::check_cell(row, col)?;
+        let mut style: Style = self
+            .model
+            .get_style_for_cell(index, row, col)
+            .map_err(engine)?;
+        style.font.b = look.bold;
+        style.font.i = look.italic;
+        if let Some(c) = &look.fill {
+            if !is_hex_colour(c) {
+                return Err(CalcError::Cell("colours are written #RRGGBB".into()));
+            }
+            style.fill.color = Color::Rgb(c.to_uppercase());
+        }
+        if let Some(a) = &look.align {
+            let mut alignment_of = style.alignment.clone().unwrap_or_default();
+            alignment_of.horizontal = alignment(a)?;
+            style.alignment = Some(alignment_of);
+        }
+        if let Some(f) = number_format {
+            f.clone_into(&mut style.num_fmt);
+        }
+        self.model
+            .set_cell_style(index, row, col, &style)
+            .map_err(engine)
     }
 
     /// How a cell looks (bold, italic, fill, alignment).

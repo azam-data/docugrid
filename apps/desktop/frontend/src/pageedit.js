@@ -61,11 +61,13 @@ import {
   openEquation,
   openItemAtCursor,
   pageText,
+  reportPaste,
   undo,
   redo,
   setFormatRunner,
   setInsertRunner,
 } from './editor.js';
+import { pasted, preparePaste, readClip, setPasteRunner, takeMode } from './pasting.js';
 import { setCellFromPages, tableEditFromPages, calcUndo, calcRedo, dialog } from './calc.js';
 import {
   PX_PER_PT,
@@ -673,23 +675,44 @@ function pageEdit(e) {
   return 'text';
 }
 
-/** Ctrl+V (or anything else that pastes) on the pages: the clipboard's
- * text, with its formatting where it has some, goes in at the caret,
- * cleaned as a paste into the classic editor is. */
+/** Ctrl+V (or anything else that pastes) on the pages: goes in at the
+ * caret as a paste into the classic editor does (`pasting.js`). A table
+ * cell takes the first cell's text, and a caption the text on one line. */
 function onPaste(e) {
-  const data = e.clipboardData;
-  if (!data) return;
+  if (!e.clipboardData) return;
   e.preventDefault();
-  const html = data.getData('text/html');
-  const text = data.getData('text/plain');
-  if (!html && !text) return;
+  const clip = readClip(e.clipboardData);
+  const mode = takeMode();
   const cell = cellOf(live.focus);
   if (cell) {
-    live.keys = live.keys.then(() => editCell(cell, text.split(/\r?\n/)[0].split('\t')[0]));
+    if (clip.text) live.keys = live.keys.then(() => editCell(cell, clip.text.split(/\r?\n/)[0].split('\t')[0]));
+    else toast('A table cell takes text only. Click in the text to paste a picture.');
     return;
   }
-  const edit = (caption) => (caption ? captionEdit(caption, 'text', text.replace(/\s+/g, ' ')) : (pageText.paste(html, text), true));
-  live.keys = live.keys.then(() => editOnPage(edit, '', () => pageText.paste(html, text)));
+  live.keys = live.keys.then(async () => {
+    const ready = await preparePaste(clip, mode);
+    if (!ready) return;
+    const insert = () => pasted(clip, mode, reportPaste.insert(ready));
+    await editOnPage((caption) => (caption ? captionEdit(caption, 'text', clip.text.replace(/\s+/g, ' ')) : (insert(), true)), '', insert);
+  });
+}
+
+/** The last paste changed (`pasting.js`): like undo, after the keys before
+ * it, and the pages follow. */
+function pasteRunner(command) {
+  if (live.mode !== 'pages') return command();
+  live.keys = live.keys.then(async () => {
+    await caughtUp();
+    if (!(await command())) return;
+    clearSideUndo();
+    live.caption = null;
+    live.follow = true;
+    live.goal = null;
+    drawShade([]);
+    relayout();
+    focusPages();
+  });
+  return undefined;
 }
 
 /** Runs a key's work after the keys before it. A key held down repeats
@@ -1890,6 +1913,7 @@ export function initPageEditor() {
     return undefined;
   });
   setInsertRunner(insertAtCaret, insertRect);
+  setPasteRunner({ run: pasteRunner, focus: () => (live.mode === 'pages' ? focusPages() : reportPaste.focus()) });
   $('btn-view-pages').addEventListener('click', () => setEditorMode('pages'));
   $('btn-view-classic').addEventListener('click', () => setEditorMode('classic'));
   $('btn-back-to-pages').addEventListener('click', () => setEditorMode('pages'));

@@ -2240,3 +2240,114 @@ fn set_running_changes_a_master_pages_header_and_footer() {
     );
     assert_eq!(kind(&bad), "error", "{bad}");
 }
+
+#[test]
+fn a_pasted_table_and_its_block_are_one_undo_step() {
+    // Phase 11: a table pasted into the report becomes a Calc table.
+    let mut s = session();
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    let section = doc["document"]["sections"][0]["id"].clone();
+    let paste = |s: &mut Session<FakeHost>, name: &str, target: &Value, cells: Value| {
+        call(
+            s,
+            &json!({"cmd":"edit","label":"Paste","commands":[
+                {"op":"insert_block","section":target,"index":0,"block":
+                    {"id":format!("b{name}"),"content":{"type":"table","table":name}}}],
+                "tables":[{"name":name,"header":true,"cells":cells}]}),
+        )
+    };
+    let cells = json!([
+        [{"text":"Item","look":{"bold":true}}, {"text":"2025"}],
+        [{"text":"Deposits"}, {"text":"1,250.50","look":{"align":"right","fill":"#fff2cc"}}],
+        [{"text":"=1+1"}, {"text":"(300)"}],
+        [{"text":"007"}]
+    ]);
+    let r = paste(&mut s, "Table1", &section, cells.clone());
+    assert_eq!(kind(&r), "edited", "{r}");
+
+    let get = |s: &mut Session<FakeHost>| {
+        call(
+            s,
+            &json!({"cmd":"calc_cells","sheet":"Document tables","top":1,"left":1,"rows":5,"cols":2}),
+        )
+    };
+    let shown = get(&mut s);
+    let cell = |row: usize, col: usize| shown["cells"][row - 1][col - 1].clone();
+    assert_eq!(cell(1, 2)["text"], "2025", "{shown}");
+    assert_eq!(cell(2, 2)["text"], "1,250.50");
+    assert_eq!(cell(2, 2)["look"]["align"], "right");
+    assert_eq!(cell(2, 2)["look"]["fill"], "#FFF2CC");
+    assert_eq!(cell(3, 1)["text"], "=1+1", "pasted text is never a formula");
+    assert_eq!(cell(3, 2)["text"], "(300)");
+    assert_eq!(cell(4, 1)["text"], "007");
+
+    // One undo takes both away, one redo brings both back.
+    let tables = |s: &mut Session<FakeHost>| {
+        let ov = call(s, &json!({"cmd":"calc_overview"}));
+        ov["tables"].as_array().unwrap().len()
+    };
+    let blocks = |v: &Value| {
+        v["document"]["sections"][0]["blocks"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    let first = blocks(&doc);
+    let undone = call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!((blocks(&undone), tables(&mut s)), (first, 0));
+    let redone = call(&mut s, &json!({"cmd":"redo"}));
+    assert_eq!((blocks(&redone), tables(&mut s)), (first + 1, 1));
+
+    // A refused edit leaves no table behind, and a bad table no block.
+    let r = paste(&mut s, "Other", &json!("nowhere"), cells.clone());
+    assert_eq!(kind(&r), "error", "{r}");
+    let r = paste(&mut s, "Table1", &section, cells);
+    assert_eq!(kind(&r), "error", "{r}");
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    assert_eq!((blocks(&doc), tables(&mut s)), (first + 1, 1));
+}
+
+#[test]
+fn add_image_takes_picture_bytes_only() {
+    let mut s = session();
+    let svg = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCA1Ij48c2NyaXB0PmFsZXJ0KDEpPC9zY3JpcHQ+PHJlY3Qgd2lkdGg9IjEwIiBoZWlnaHQ9IjUiLz48L3N2Zz4=";
+    let r = call(&mut s, &json!({"cmd":"add_image","data_base64":svg}));
+    assert_eq!(kind(&r), "image", "{r}");
+    let name = r["asset"].as_str().unwrap().to_owned();
+    assert!(name.ends_with(".svg"));
+    let kept = call(&mut s, &json!({"cmd":"asset","name":name}));
+    assert_eq!(kind(&kept), "image", "{kept}");
+    // Not a picture (HTML), and not base64.
+    for bad in ["PGh0bWw+PC9odG1sPg==", "???"] {
+        let r = call(&mut s, &json!({"cmd":"add_image","data_base64":bad}));
+        assert_eq!(kind(&r), "error", "{r}");
+    }
+}
+
+#[test]
+fn a_full_size_pasted_table_is_quick() {
+    let mut s = session();
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    let section = doc["document"]["sections"][0]["id"].clone();
+    let table = |rows: usize| {
+        let row = |r: usize| {
+            (0..20)
+                .map(|c| json!({"text":format!("{},{:03}.50", r + 1, c),"look":{"bold":c == 0}}))
+                .collect::<Vec<_>>()
+        };
+        json!({"cmd":"edit","label":"Paste","commands":[
+            {"op":"insert_block","section":section,"index":0,"block":
+                {"id":"b1","content":{"type":"table","table":"Big"}}}],
+            "tables":[{"name":"Big","cells":(0..rows).map(row).collect::<Vec<_>>()}]})
+    };
+    let r = call(&mut s, &table(501));
+    assert!(
+        r["message"].as_str().unwrap().contains("10020 cells"),
+        "{r}"
+    );
+    let start = std::time::Instant::now();
+    let r = call(&mut s, &table(500));
+    assert_eq!(kind(&r), "edited", "{r}");
+    println!("10,000 cells: {:?}", start.elapsed());
+    assert!(start.elapsed().as_secs() < 30);
+}

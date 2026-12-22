@@ -108,6 +108,34 @@ pub fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// Decodes standard base64 (padding optional, no line breaks); `None` when
+/// the text is not base64.
+#[must_use]
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let text = text.trim_end_matches('=');
+    if text.len() % 4 == 1 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(text.len() / 4 * 3 + 2);
+    for chunk in text.as_bytes().chunks(4) {
+        let mut n = 0u32;
+        for &c in chunk {
+            let v = match c {
+                b'A'..=b'Z' => c - b'A',
+                b'a'..=b'z' => c - b'a' + 26,
+                b'0'..=b'9' => c - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => return None,
+            };
+            n = (n << 6) | u32::from(v);
+        }
+        n <<= 6 * (4 - chunk.len());
+        out.extend_from_slice(&n.to_be_bytes()[1..chunk.len()]);
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,6 +155,16 @@ mod tests {
             "data:text/html,x",
         ] {
             assert!(!is_openable_link(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn base64_decodes_what_it_encodes() {
+        for bytes in [&b""[..], b"f", b"fo", b"foo", b"foob", &[0, 255, 254, 1]] {
+            assert_eq!(base64_decode(&base64(bytes)).as_deref(), Some(bytes));
+        }
+        for bad in ["a", "Zg==Zg", "Zm9v\n", "Zm9v YmFy", "Zm-_"] {
+            assert_eq!(base64_decode(bad), None, "{bad:?}");
         }
     }
 

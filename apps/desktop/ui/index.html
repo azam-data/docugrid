@@ -636,7 +636,13 @@
     <div id="modal-calc-card" class="modal-card modal-small"></div>
   </div>
 
-  <div id="calc-context-menu" class="context-menu hidden" role="menu" aria-label="Sheet"></div>
+  <button id="paste-options" class="paste-note hidden" type="button" title="Change how this came in: with its formatting, in the report's style, text only, or as a picture (Ctrl+Alt+V)">⎘ Paste options ▾</button>
+  <div id="paste-next" class="paste-note hidden" role="status">
+    <span id="paste-next-text"></span>
+    <button id="paste-next-cancel" class="btn-xs" type="button">Cancel</button>
+  </div>
+
+  <div id="pop-menu" class="context-menu hidden" role="menu" aria-label="Menu"></div>
 
   <div id="modal-prompt" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="prompt-label">
     <div class="modal-card modal-small">

@@ -4,7 +4,7 @@
 // Every change goes to Rust as one typed request and comes back as one
 // undo step. The grid keeps only what is on screen.
 import { call, callInOrder } from './ipc.js';
-import { $, h, fill, show, toast, columnLetter, placeNear } from './dom.js';
+import { $, h, fill, show, toast, columnLetter, placeNear, popMenu } from './dom.js';
 import { store, on, emit, absorb } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { promptText, setDocument } from './editor.js';
@@ -156,43 +156,6 @@ function renderNavigator() {
       ? names.map((n) => navItem(n.name, n.refers_to, false, () => goTo(n.name)))
       : h('div', { class: 'muted' }, 'Select cells and type a name in the name box.'),
   );
-}
-
-/** Shows Calc's pop-up menu at (x, y). `items` are [label, run, title],
- * with run null for one that can't be used now; null adds a line. */
-function popMenu(items, x, y, label) {
-  const menu = $('calc-context-menu');
-  menu.setAttribute('aria-label', label);
-  const item = ([text, run, title]) =>
-    h(
-      'button',
-      {
-        class: 'menu-item',
-        type: 'button',
-        role: 'menuitem',
-        title: title || null,
-        disabled: !run,
-        onclick: () => {
-          show(menu, false);
-          run();
-        },
-      },
-      text,
-    );
-  fill(menu, items.map((i) => (i ? item(i) : h('div', { class: 'menu-sep', role: 'separator' }))));
-  menu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
-  menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
-  show(menu, true);
-  menu.querySelector('button:not(:disabled)')?.focus();
-  const close = (e) => {
-    if (e.type === 'keydown' ? e.key === 'Escape' : !menu.contains(e.target)) {
-      show(menu, false);
-      document.removeEventListener('mousedown', close, true);
-      document.removeEventListener('keydown', close, true);
-    }
-  };
-  document.addEventListener('mousedown', close, true);
-  document.addEventListener('keydown', close, true);
 }
 
 function sheetMenu(sheet, x, y) {

@@ -69,6 +69,32 @@ function atom(name, extraAttrs, cls, check = () => true) {
   };
 }
 
+/** `{ attr: value }` when a pasted element's attribute holds one of
+ * `values`, else nothing. */
+function oneOf(dom, name, attr, values) {
+  const v = dom.getAttribute(name);
+  return values.includes(v) ? { [attr]: v } : {};
+}
+
+const pastedDir = (dom) => oneOf(dom, 'dir', 'dir', ['rtl']);
+
+/** How a mark with a value is read from a paste: the cleaner's own span
+ * (`data-color` …), its value checked again. */
+function pastedValue(name, check, read = (v) => v) {
+  return [
+    {
+      tag: `span[data-${name}]`,
+      getAttrs: (dom) => {
+        const value = dom.getAttribute(`data-${name}`);
+        return check(value) ? { value: read(value) } : false;
+      },
+    },
+  ];
+}
+
+const isFontName = (v) => /^[A-Za-z0-9 ]{1,64}$/.test(v);
+const isHalfPoints = (v) => Number.isInteger(Number(v)) && Number(v) >= 2 && Number(v) <= 1638;
+
 function styledSpan(apply) {
   return (mark) => {
     const el = document.createElement('span');
@@ -108,7 +134,8 @@ export const schema = new Schema({
         0,
       ],
       parseDOM: [
-        { tag: 'p' },
+        // The attributes are the paste cleaner's own (paste.js).
+        { tag: 'p', getAttrs: (dom) => ({ ...pastedDir(dom), ...oneOf(dom, 'data-align', 'align', ['center', 'end', 'justify']), ...oneOf(dom, 'data-style', 'style', ['callout', 'quote']) }) },
         { tag: 'blockquote', getAttrs: () => ({ style: 'quote' }) },
         { tag: 'pre' },
         { tag: 'div', priority: 10 },
@@ -120,7 +147,7 @@ export const schema = new Schema({
       defining: true,
       attrs: { ...blockAttrs, level: { default: 1 } },
       toDOM: (node) => [`h${node.attrs.level}`, domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level}` }), 0],
-      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: () => ({ level: Math.min(n, 3) }) })),
+      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedDir(dom), level: Math.min(n, 3) }) })),
     },
     list: {
       group: 'block',
@@ -146,7 +173,7 @@ export const schema = new Schema({
     sublist: {
       content: 'list_item+',
       toDOM: () => ['ul', { class: 'sublist' }, 0],
-      parseDOM: [{ tag: 'ul.sublist' }],
+      parseDOM: [{ tag: 'ul.sublist', priority: 60 }],
     },
     table_ref: atom('table', { table: { default: '' }, layout: { default: 'fit_margin' }, caption: { default: [] } }, 'embed-table-ref'),
     chart_ref: atom('chart', { chart: { default: '' }, width: { default: 'full_margin' }, caption: { default: [] } }, 'embed-chart-ref'),
@@ -232,29 +259,28 @@ export const schema = new Schema({
       toDOM: styledSpan((el, v) => {
         if (COLOR_RE.test(v)) el.style.color = v;
       }),
-      parseDOM: [],
+      parseDOM: pastedValue('color', (v) => COLOR_RE.test(v)),
     },
     highlight: {
       attrs: { value: {} },
       toDOM: styledSpan((el, v) => {
         if (COLOR_RE.test(v)) el.style.backgroundColor = v;
       }),
-      parseDOM: [],
+      parseDOM: pastedValue('highlight', (v) => COLOR_RE.test(v)),
     },
     font: {
       attrs: { value: {} },
       toDOM: styledSpan((el, v) => {
-        if (/^[A-Za-z0-9 ]{1,64}$/.test(v)) el.style.fontFamily = `"${v}"`;
+        if (isFontName(v)) el.style.fontFamily = `"${v}"`;
       }),
-      parseDOM: [],
+      parseDOM: pastedValue('font', isFontName),
     },
     size: {
       attrs: { value: {} },
       toDOM: styledSpan((el, v) => {
-        const n = Number(v);
-        if (Number.isInteger(n) && n >= 2 && n <= 1638) el.style.fontSize = `${n / 2}pt`;
+        if (isHalfPoints(v)) el.style.fontSize = `${Number(v) / 2}pt`;
       }),
-      parseDOM: [],
+      parseDOM: pastedValue('size', isHalfPoints, Number),
     },
     link: {
       attrs: { href: {} },

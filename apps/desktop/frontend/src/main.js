@@ -9,6 +9,7 @@ import { trustBannerText, agentLine } from './trust.js';
 import { initCharts } from './charts.js';
 import { initChartsPanel } from './chartspanel.js';
 import { initDocTables } from './doctables.js';
+import { initPasting } from './pasting.js';
 import { initOutline } from './outline.js';
 import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
@@ -587,6 +588,7 @@ async function start() {
   initCharts();
   initChartsPanel();
   initDocTables();
+  initPasting();
   initOutline();
   initPublish();
   initRibbon();

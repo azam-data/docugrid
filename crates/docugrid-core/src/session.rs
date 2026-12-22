@@ -44,6 +44,8 @@ mod chart_ops;
 mod data_ops;
 #[path = "live_ops.rs"]
 mod live_ops;
+#[path = "paste_ops.rs"]
+mod paste_ops;
 #[path = "signback_ops.rs"]
 mod signback_ops;
 #[path = "sql_ops.rs"]
@@ -602,8 +604,13 @@ impl<H: Host> Session<H> {
                 label,
                 commands,
                 coalesce,
+                tables,
             } => {
                 let label: String = label.chars().filter(|c| !c.is_control()).take(80).collect();
+                if !tables.is_empty() {
+                    self.edit_with_tables(&label, commands, &tables)?;
+                    return reply(Response::Edited(self.state()));
+                }
                 let tx = Transaction {
                     label,
                     commands,
@@ -746,6 +753,7 @@ impl<H: Host> Session<H> {
                 running,
             } => reply(self.set_running(&master_page, part, running)?),
             Request::InsertImage => reply(self.insert_image()?),
+            Request::AddImage { data_base64 } => reply(self.add_image(&data_base64)?),
             Request::Asset { name } => {
                 let bytes = self
                     .doc
@@ -1938,8 +1946,14 @@ impl<H: Host> Session<H> {
             return Ok(Response::Cancelled);
         };
         let bytes = read_limited(&path, 64 * 1024 * 1024).map_err(|e| e.to_string())?;
+        self.import_image(&bytes)
+    }
+
+    /// Brings a picture's bytes into the document through the image
+    /// pipeline (type from the bytes, size limits, re-encoded).
+    fn import_image(&mut self, bytes: &[u8]) -> Result<Response> {
         let asset =
-            docugrid_media::import(&bytes, &ImportOptions::default()).map_err(|e| e.to_string())?;
+            docugrid_media::import(bytes, &ImportOptions::default()).map_err(|e| e.to_string())?;
         let view = image_view(&asset.name, &asset.bytes, asset.width, asset.height);
         let ext = asset.format.ext();
         self.doc

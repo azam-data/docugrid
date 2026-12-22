@@ -149,6 +149,43 @@ impl<H: Host> Session<H> {
         Ok(out)
     }
 
+    /// A Calc change and the document edit that goes with it, as one joint
+    /// undo step; when either fails, neither happens.
+    pub(super) fn calc_and_document_change<T>(
+        &mut self,
+        label: &str,
+        commands: Vec<docugrid_ast::Command>,
+        f: impl FnOnce(&mut CalcWorkbook) -> std::result::Result<T, docugrid_calc::CalcError>,
+    ) -> Result<T> {
+        let mut step = self.calc_step(label);
+        let out = f(&mut self.doc.calc).map_err(|e| e.to_string());
+        let done = out.and_then(|v| {
+            let tx = Transaction {
+                label: label.to_owned(),
+                commands,
+                coalesce: None,
+            };
+            let doc = self.doc.package.document_mut();
+            self.doc
+                .history
+                .apply(doc, tx)
+                .map_err(|e| format!("edit refused: {e}"))?;
+            Ok(v)
+        });
+        match done {
+            Ok(v) => {
+                step.doc_link = Some((label.to_owned(), self.doc.history.undo_depth()));
+                self.doc.calc_history.push(step);
+                self.after_calc_change();
+                Ok(v)
+            }
+            Err(e) => {
+                let _ = self.doc.calc.restore(&step.calc);
+                Err(e)
+            }
+        }
+    }
+
     /// A rename in Calc plus every use in the document and charts, as one
     /// joint undo step.
     fn calc_rename(

@@ -2,7 +2,7 @@
 //! and new Calc tables made from the document.
 
 use docugrid_ast::{BlockContent, Command};
-use docugrid_calc::{CellRange, edit::MAX_PASTE_CELLS};
+use docugrid_calc::{CalcError, CalcWorkbook, CellInput, CellRange, edit::MAX_PASTE_CELLS};
 
 use super::{Result, Session, parse_cell_input};
 use crate::host::Host;
@@ -181,37 +181,17 @@ impl<H: Host> Session<H> {
             }
         }
         let label = format!("New table {name}");
-        self.calc_change(&label, |c| {
-            if !c.sheet_names().iter().any(|s| s == DOC_TABLES_SHEET) {
-                c.add_sheet(DOC_TABLES_SHEET)?;
+        self.calc_change(&label, |c| match cells {
+            None => {
+                let top = next_doc_table_row(c)?;
+                c.create_blank_table(DOC_TABLES_SHEET, top, 1, &name, columns, rows)
             }
-            let last = c.last_used_row(DOC_TABLES_SHEET)?;
-            // One empty row between tables.
-            let top = if last == 0 { 1 } else { last + 2 };
-            match cells {
-                None => c.create_blank_table(DOC_TABLES_SHEET, top, 1, &name, columns, rows),
-                Some(cells) => {
-                    let width = cells.iter().map(Vec::len).max().unwrap_or(1);
-                    let height = cells.len();
-                    let inputs = cells
-                        .iter()
-                        .map(|r| {
-                            let mut row: Vec<_> = r.iter().map(|s| parse_cell_input(s)).collect();
-                            row.resize(width, docugrid_calc::CellInput::Empty);
-                            row
-                        })
-                        .collect();
-                    // A name check first, so a bad name leaves no cells behind.
-                    c.check_free_name(&name, None)?;
-                    c.set_cells(DOC_TABLES_SHEET, top, 1, inputs)?;
-                    let range = CellRange {
-                        top,
-                        left: 1,
-                        bottom: top + i32::try_from(height).unwrap_or(i32::MAX) - 1,
-                        right: i32::try_from(width).unwrap_or(i32::MAX),
-                    };
-                    c.create_table_from_range(DOC_TABLES_SHEET, range, &name, header)
-                }
+            Some(cells) => {
+                let inputs = cells
+                    .iter()
+                    .map(|r| r.iter().map(|s| parse_cell_input(s)).collect())
+                    .collect();
+                place_doc_table(c, &name, inputs, header).map(|_| ())
             }
         })?;
         Ok(Response::DocTable {
@@ -219,4 +199,42 @@ impl<H: Host> Session<H> {
             state: self.state(),
         })
     }
+}
+
+/// The row a new table starts at on the "Document tables" sheet (made the
+/// first time): below the last thing on it, with one empty row between.
+fn next_doc_table_row(c: &mut CalcWorkbook) -> std::result::Result<i32, CalcError> {
+    if !c.sheet_names().iter().any(|s| s == DOC_TABLES_SHEET) {
+        c.add_sheet(DOC_TABLES_SHEET)?;
+    }
+    let last = c.last_used_row(DOC_TABLES_SHEET)?;
+    Ok(if last == 0 { 1 } else { last + 2 })
+}
+
+/// Makes the table `name` from `cells` on the "Document tables" sheet;
+/// short rows are filled up. Answers the table's first row, its column
+/// names (without `header`, a row of `Column1…` is added above the cells).
+pub(super) fn place_doc_table(
+    c: &mut CalcWorkbook,
+    name: &str,
+    mut cells: Vec<Vec<CellInput>>,
+    header: bool,
+) -> std::result::Result<i32, CalcError> {
+    let top = next_doc_table_row(c)?;
+    let width = cells.iter().map(Vec::len).max().unwrap_or(1);
+    let height = cells.len();
+    for row in &mut cells {
+        row.resize(width, CellInput::Empty);
+    }
+    // A name check first, so a bad name leaves no cells behind.
+    c.check_free_name(name, None)?;
+    c.set_cells(DOC_TABLES_SHEET, top, 1, cells)?;
+    let range = CellRange {
+        top,
+        left: 1,
+        bottom: top + i32::try_from(height).unwrap_or(i32::MAX) - 1,
+        right: i32::try_from(width).unwrap_or(i32::MAX),
+    };
+    c.create_table_from_range(DOC_TABLES_SHEET, range, name, header)?;
+    Ok(top)
 }

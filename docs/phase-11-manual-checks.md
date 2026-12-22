@@ -28,3 +28,36 @@ In Tables & Calc, type `2` in A1 and `=A1*10` in B1.
 5. **From Excel:** copy a few cells in Excel and press `Ctrl+V` in Calc.
    They should come in as text, as before.
 6. **Escape:** after a copy, press `Escape`: the dashed line should go.
+
+## Pasting into the report (11-2)
+
+Work on the pages (the default editor), with some text typed first.
+
+7. **From Word:** in Word, make a heading, a centred paragraph with red and
+   highlighted words, a bulleted list with a second level, a small table
+   and a picture. Copy all of it and press `Ctrl+V` in the report. All of
+   it should come in, looking much as in Word, and the picture too.
+8. **The table is Calc's:** double-click a cell of that table, change it
+   and press `Enter`. In **Tables & Calc**, the "Document tables" sheet
+   should hold the table.
+9. **One undo:** go back to the report's text and paste once more, then
+   press `Ctrl+Z` once. The text, table and picture should all go, and the
+   new table should be gone from Tables & Calc.
+10. **Paste options:** paste again and click **Paste options** at the
+    bottom. **Match the report's style** should drop the fonts and
+    colours; **Text only** should leave plain text without the table.
+11. **From Excel:** copy a block of cells with bold names, a fill colour
+    and numbers like `1,250.50`, and press `Ctrl+V` in the report. It
+    should be a table with the same look, and the numbers should add up in
+    Tables & Calc.
+12. **As a picture:** with the same cells copied, choose **Home > Paste >
+    As a picture**. A note should ask for `Ctrl+V`; press it, and a
+    picture of the cells should come in.
+13. **Screenshot:** take one with `Win+Shift+S` and press `Ctrl+V` in the
+    report. It should come in as a picture.
+14. **Text only:** copy something formatted and press `Ctrl+Shift+V`. Only
+    plain text should come in.
+15. **From a web page:** copy text with a picture in it. The text should
+    come in, and a note should say that the picture was left out.
+16. **Classic editor:** repeat items 7 and 10 in **View > Classic
+    editor**.

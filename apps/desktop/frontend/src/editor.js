@@ -16,7 +16,7 @@ import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
-import { firstLetterLength } from './pagemath.js';
+import { columnWidthPt, firstLetterLength } from './pagemath.js';
 
 let view = null;
 let synced = []; // snapshot of what Rust holds
@@ -65,7 +65,9 @@ const idPlugin = new Plugin({
   },
 });
 
-function sendChanges(state, label) {
+/** Sends what changed since `synced` to Rust as one edit; `tables` are new
+ * Calc tables that it shows (a paste), made in the same undo step. */
+function sendChanges(state, label, tables = []) {
   const after = snapshot(state.doc);
   // Placeholders (an empty section's first line) exist only in the editor
   // until something is typed into them.
@@ -78,7 +80,8 @@ function sendChanges(state, label) {
   callInOrder('edit', {
     label: label || (typing ? 'Typing' : 'Edit'),
     commands: cmds,
-    coalesce: typing ? `typing:${cmds[0].block.id}` : null,
+    coalesce: typing && !label ? `typing:${cmds[0].block.id}` : null,
+    ...(tables.length ? { tables } : {}),
   }).then((resp) => {
     if (gen !== generation) return;
     if (resp.kind === 'error') {
@@ -88,6 +91,7 @@ function sendChanges(state, label) {
     }
     absorb(resp);
     emit('document-changed');
+    if (tables.length) emit('calc-changed', 'document');
     schedulePills();
   });
   window.clearTimeout(sealTimer);
@@ -166,10 +170,13 @@ export async function redo(atChange = false) {
 }
 
 async function undoOrRedo(kind, atChange) {
+  const calcStep = store.state && store.state.calc_undo_label;
   const resp = await callInOrder(kind);
   if (resp.kind === 'document') {
     setState(resp.state);
     setDocument(resp.document, atChange ? 'change' : true);
+    // A step made with Calc (a pasted table) changed Calc too.
+    if (resp.state.calc_undo_label !== calcStep) emit('calc-changed', 'document');
     return true;
   }
   if (resp.kind === 'error') toast(resp.message, 'error');
@@ -649,7 +656,7 @@ export const editorCommands = {
   image: async () => {
     const r = await call('insert_image');
     if (r.kind === 'image') {
-      blobUrls.set(`asset:${r.asset}`, base64Url(r.data_base64, r.mime));
+      rememberPicture(r);
       insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: '' }));
       absorb(await call('state'));
     } else if (r.kind === 'error') toast(r.message, 'error');
@@ -850,12 +857,6 @@ export const pageText = {
       return true;
     });
   },
-  /** Pastes `html` (or, failing that, `text`) at the selection, cleaned as
-   * a paste into this editor is. */
-  paste(html, text) {
-    if (html) view.pasteHTML(html);
-    else view.pasteText(text);
-  },
   /** A table's, chart's or picture's caption as plain text (Phase 9 part
    * 3), or null when the block has none or the caption holds more than
    * plain text (the pages then leave it to the classic editor). */
@@ -875,6 +876,77 @@ export const pageText = {
     view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, caption: text ? [{ type: 'text', text }] : [] }));
   },
 };
+
+/** The paste going in: its Calc tables; null between pastes. */
+let pasteUnderWay = null;
+
+/** Phase 11: what `pasting.js` does to the report, whichever editor is on
+ * show. */
+export const reportPaste = {
+  /** Puts clean `html` (paste.js `toHtml`) or plain `text` in at the
+   * selection, as one undo step with the Calc `tables` it shows. Answers
+   * what `takeBack` needs. */
+  insert({ html, text, tables = [] }) {
+    const { from, to } = view.state.selection;
+    pasteUnderWay = { tables };
+    try {
+      if (html) {
+        const roomy = endsWithRoom(html, view.state);
+        takeEmptyLine(html);
+        view.pasteHTML(roomy);
+      }
+      else view.pasteText(text);
+    } finally {
+      pasteUnderWay = null;
+    }
+    return { from, to, doc: view.state.doc };
+  },
+  /** Whether nothing has changed since that paste. */
+  unchanged: (done) => view !== null && view.state.doc === done.doc,
+  /** Undoes that paste and selects what was selected before it. */
+  async takeBack(done) {
+    if (!reportPaste.unchanged(done) || !(await undo())) return false;
+    const { doc, tr } = view.state;
+    const at = (pos) => doc.resolve(Math.min(pos, doc.content.size));
+    view.dispatch(tr.setSelection(TextSelection.between(at(done.from), at(done.to))));
+    return true;
+  },
+  focus: () => view.focus(),
+};
+
+/** On an empty line, a paste that is more than words (`html`) takes the
+ * line's place instead of leaving it empty above. */
+function takeEmptyLine(html) {
+  const { $from, empty } = view.state.selection;
+  const words = /^(?:<p[^>]*>)?(?:(?!<p|<div|<h\d|<[uo]l).)*$/s.test(html);
+  if (!empty || $from.depth !== 2 || $from.parent.content.size || words) return;
+  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, $from.before(2))));
+}
+
+/** A paste that ends with a table or picture at the end of a section gets
+ * an empty paragraph after it, so typing can go on. */
+function endsWithRoom(html, state) {
+  const { $to } = state.selection;
+  const last = $to.depth < 2 || ($to.index(1) === $to.node(1).childCount - 1 && $to.pos >= $to.end(2));
+  return last && /<div [^>]*><\/div>$/.test(html) ? `${html}<p></p>` : html;
+}
+
+/** Where a menu opens for the cursor: on the pages or in this editor. */
+export function caretBox() {
+  return cursorRect();
+}
+
+/** The width of the text column at the cursor, in points (0: unknown). */
+export function columnWidthHere() {
+  const sec = currentSection();
+  const looks = (store.state && store.state.page_looks) || {};
+  return columnWidthPt(sec && looks[sec.node.attrs.master_page]);
+}
+
+/** Keeps an imported picture's data for this editor's own view of it. */
+export function rememberPicture(r) {
+  blobUrls.set(`asset:${r.asset}`, base64Url(r.data_base64, r.mime));
+}
 
 /** The Home tab's formatting (Phase 9 part 3) runs through this, so with
  * the pages on show it acts on their selection: `pageedit.js` sets it. */
@@ -1011,7 +1083,8 @@ function mount(state) {
     state,
     nodeViews,
     attributes: { class: 'pm-editor', spellcheck: 'true', 'aria-label': 'Document' },
-    transformPastedHTML: sanitizeHtml,
+    // A paste comes in clean (pasting.js); this is for a drop.
+    transformPastedHTML: (html) => (pasteUnderWay ? html : sanitizeHtml(html)),
     transformPasted: (slice) => sanitizeSlice(slice, schema),
     // Dropped files never load in the page.
     handleDrop: (v, event) => {
@@ -1046,7 +1119,10 @@ function mount(state) {
     dispatchTransaction(tr) {
       const state = view.state.apply(tr);
       view.updateState(state);
-      if (tr.docChanged && !tr.getMeta('remote')) sendChanges(state, tr.getMeta('label'));
+      if (tr.docChanged && !tr.getMeta('remote')) {
+        if (pasteUnderWay) sendChanges(state, 'Paste', pasteUnderWay.tables);
+        else sendChanges(state, tr.getMeta('label'));
+      }
       const id = blockIdAt(state);
       if (id !== lastBlockId) {
         lastBlockId = id;

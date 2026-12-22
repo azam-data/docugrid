@@ -14,7 +14,11 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   starts no CI. The last session opens the one PR, runs the full checks,
   fixes, merges, and brings the guide pages up to date (`docs/guide`).
 - This machine has no Chromium for Playwright (downloads are blocked), so
-  e2e tests are written but first run in the last session's CI.
+  e2e tests are written but first run in the last session's CI. Next best
+  (11-2): the built `ui/app.js` in jsdom (installed outside the repo), with
+  `__TAURI__.core.invoke` posting to a running `docugrid-harness`
+  (`cargo build -p docugrid-harness`). It has the real app core and both
+  editors, but no layout: clicks on the pages can't be tried, keys can.
 
 ## Calc copy, cut and paste (11-1, done)
 
@@ -47,7 +51,58 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   cells copied in Calc and says so otherwise.
 - Known limits: a cut doesn't update other formulas that point at the
   moved cells (Excel does); error values paste as text with Values only;
-  pasting from Excel still brings text only (11-2 covers richer paste).
+  pasting from Excel into Calc brings text only (11-2 is about the report).
 - Tests: `cargo test -p docugrid-calc` (clip, moveref), core
   `tests/session.rs` `calc_copy_and_cut_keep_formulas`, e2e
   `calc.spec.mjs` "copy, cut and paste keep formulas" (not yet run).
+
+## Pasting into the report (11-2, done)
+
+- The app sees the clipboard only in a paste event, so Ctrl+V keeps the
+  formatting, the **Paste** button (Home > Edit, `Ctrl+Alt+V`) sets how the
+  *next* Ctrl+V comes in (`#paste-next` note), and after a paste with
+  formatting **Paste options** (`#paste-options`) changes the one just made.
+  Modes: `keep`, `match`, `text` (also Ctrl+Shift+V), `picture`.
+- Frontend files: `pasting.js` runs a paste (`readClip`, `takeMode`,
+  `preparePaste`, `pasted`, `setPasteRunner` for the pages); `paste.js`
+  `cleanHtml` builds clean elements anew from an allowlist (still
+  `sanitizeHtml` for drops), Word's `mso-list` paragraphs to lists, tables
+  and pictures out as data with a `slot` each; `pastestyle.js` reads
+  `<style>` rules and style attributes as text; `pastertf.js` finds Word's
+  pictures in the copy's RTF. `editor.js` `reportPaste` (`insert`,
+  `takeBack`, `unchanged`) is the only way in to the document, for both
+  editors. `popMenu` moved from `calc.js` to `dom.js` (`#pop-menu`).
+- The cleaner's own attributes (`data-color`, `data-highlight`,
+  `data-font`, `data-size`, `data-align`, `data-style`, `dir`) are read by
+  `schema.js`, checked again there and in Rust.
+- Core: `edit` takes `tables: [{ name, header, cells: [[{ text, look }]] }]`:
+  the edit and its new Calc tables are one undo step
+  (`calc_ops.rs` `calc_and_document_change`, `paste_ops.rs`
+  `edit_with_tables`). Plain numbers become numbers with the format they
+  showed; codes, long numbers and anything starting with `=` stay text.
+  `add_image { data_base64 }` imports a picture through `docugrid-media`.
+  Both are agent commands too (`dgd`, MCP; policy Change).
+  `docugrid-calc` `set_look` sets a cell's look and number format at once.
+- An edit with a label (a paste, a picture resize) no longer merges into
+  the typing step before it.
+- Security, unchanged: nothing is fetched, no clipboard reading, no file
+  named in the HTML is opened, pasted text is never a formula.
+- Known limits: pictures on the web are left out (with a note); Word's
+  pictures come in only when its RTF holds as many as the HTML names, and
+  drawings (EMF, WMF) don't; **As a picture** needs the other app to give
+  one (Excel does, Word doesn't for text); a table cell keeps bold, italic,
+  fill and alignment, not its text colour or font; merged cells are spread
+  out; lakh grouping (12,34,567) shows as 1,234,567; copying from the pages
+  still gives plain text.
+- For find and replace (11-3): text is found in the classic editor's
+  ProseMirror document (`editor.js` `view`), which the pages edit too;
+  give a replace-all a `label` so that it is an undo step of its own.
+- Tests: core `tests/session.rs` (`a_pasted_table_and_its_block_are_one_undo_step`,
+  `add_image_takes_picture_bytes_only`, `a_full_size_pasted_table_is_quick`),
+  `paste_ops.rs` unit tests, `tests/unit/paste.test.mjs`, e2e
+  `paste.spec.mjs` (not yet run; the same steps passed in jsdom).
+- For the last session: on this machine two font tests in core
+  `tests/session.rs` (`only_the_font_styles_used_are_kept`,
+  `pc_fonts_are_listed_used_kept_or_refused`) fail when run side by side
+  and pass alone; the same on the branch before 11-2, so not from here.
+  The three pivot and relationship tests there need the data engine build.
