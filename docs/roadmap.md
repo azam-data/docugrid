@@ -211,6 +211,7 @@ template back.
 ## After v1.0
 
 The plan for v2 and v3, with every phase, part and session count, is in
-[roadmap-v2.md](roadmap-v2.md): 22 phases and about 131 sessions for v2,
+[roadmap-v2.md](roadmap-v2.md): 24 phases and about 133 sessions for v2,
 including the three items first kept for v2 here (typing straight onto
 laid-out pages, fonts stored as WOFF2, and photos shrunk when added).
+Nothing is planned for v3 now.
