@@ -2141,3 +2141,46 @@ fn calc_table_edit_adds_and_deletes_rows_and_columns() {
     let r = edit(&mut s, "delete_column", 0, 0);
     assert_eq!(kind(&r), "error", "the last column stays: {r}");
 }
+
+#[test]
+fn set_running_changes_a_master_pages_header_and_footer() {
+    // Phase 10 part 3: a header or footer edited on the pages.
+    let mut s = session();
+    let set = call(
+        &mut s,
+        &json!({"cmd":"set_running","master_page":"report-body","part":"header","running":{
+            "start":[{"type":"text","text":"Board memo "},{"type":"document_title"}],
+            "center":[],
+            "end":[{"type":"text","text":"Page "},{"type":"page_number"},{"type":"text","text":" of "},{"type":"page_count"}]
+        }}),
+    );
+    assert_eq!(kind(&set), "document", "{set}");
+    assert_eq!(set["state"]["dirty"], true);
+    let look = &set["state"]["page_looks"]["report-body"];
+    assert_eq!(look["header"]["start"][0]["text"], "Board memo ");
+    assert_eq!(look["header"]["end"][1]["type"], "page_number");
+    // The footer is left as it was.
+    assert_eq!(look["footer"]["center"][0]["type"], "page_number");
+
+    let footer = call(
+        &mut s,
+        &json!({"cmd":"set_running","master_page":"report-body","part":"footer","running":{}}),
+    );
+    assert_eq!(kind(&footer), "document", "{footer}");
+    assert_eq!(
+        footer["state"]["page_looks"]["report-body"]["footer"],
+        json!({"start": [], "center": [], "end": []})
+    );
+
+    let missing = call(
+        &mut s,
+        &json!({"cmd":"set_running","master_page":"nope","part":"header","running":{}}),
+    );
+    assert_eq!(kind(&missing), "error", "{missing}");
+    let bad = call(
+        &mut s,
+        &json!({"cmd":"set_running","master_page":"report-body","part":"header","running":{
+            "start":[{"type":"text","text":"a\u{7}b"}]}}),
+    );
+    assert_eq!(kind(&bad), "error", "{bad}");
+}

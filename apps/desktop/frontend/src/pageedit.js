@@ -42,9 +42,9 @@
 // is one Calc step, so Ctrl+Z undoes it. Tab in the last cell adds a row.
 // The insert buttons (table, chart, picture, equation, value, link, page
 // break, section) go in at the caret on the pages.
-import { call, settled } from './ipc.js';
+import { call, callInOrder, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast, columnLetter } from './dom.js';
-import { on, emit } from './store.js';
+import { on, emit, store, setState } from './store.js';
 import { editorCommands, editorView, focusEditor, documentIsBlank, pageText, undo, redo, setFormatRunner, setInsertRunner } from './editor.js';
 import { setCellFromPages, tableEditFromPages, calcUndo, calcRedo, dialog } from './calc.js';
 import {
@@ -70,6 +70,11 @@ import {
   addsRow,
   cellAfterEdit,
   cellMenuEdits,
+  marginAt,
+  RUNNING_FIELDS,
+  runningToText,
+  textToRunning,
+  sameRunning,
 } from './pagemath.js';
 
 /** A4 in points, for the empty page of a blank document. */
@@ -126,8 +131,15 @@ const live = {
   cellTarget: null,
   /** The latest click's caret lookup (a double-click waits for it). */
   click: null,
-  cellUndo: 0,
-  cellRedo: 0,
+  /** Changes made on the pages outside the report's own undo, newest
+   * last: 'cell' (a Calc change, Calc undoes it) or a header or footer
+   * change `{ master, part, before, after }` (Phase 10 part 3). Ctrl+Z
+   * (and Ctrl+Y) take these back before the report's own undo; a later
+   * report edit clears them. */
+  sideUndo: [],
+  sideRedo: [],
+  /** The header or footer box open on a page (Phase 10 part 3). */
+  running: null,
 };
 
 export function editorMode() {
@@ -308,6 +320,7 @@ function forgetPages() {
 }
 
 function endLive() {
+  closeRunningBox();
   window.clearTimeout(live.timer);
   window.clearTimeout(live.recheckTimer);
   forgetPages();
@@ -779,8 +792,7 @@ async function editOnPage(edit, key, there = null) {
   if (!live.follow && !(await editorTakesCaret())) return handOver();
   if (!edit(live.caption)) return handOver();
   // The report changed after any cell: Ctrl+Z undoes the report first.
-  live.cellUndo = 0;
-  live.cellRedo = 0;
+  clearSideUndo();
   live.follow = true;
   live.goal = null;
   drawShade([]);
@@ -797,19 +809,30 @@ async function cutSelection() {
   await editOnPage((caption) => (caption ? captionEdit(caption, 'back') : pageText.remove(true)), '');
 }
 
+/** A change outside the report's undo (`sideUndo`). */
+function sideChange(side) {
+  live.sideUndo.push(side);
+  live.sideRedo = [];
+}
+
+/** The report changed: Ctrl+Z undoes the report first from now on. */
+function clearSideUndo() {
+  live.sideUndo = [];
+  live.sideRedo = [];
+}
+
 /** Ctrl+Z, or Ctrl+Y and Ctrl+Shift+Z (`again`): the report's undo and
  * redo, as in the classic editor; the caret goes where the change was. */
 async function undoOnPage(again) {
   // A table cell changed on the pages is Calc's change: Calc undoes it.
-  if (!again && live.cellUndo > 0) {
-    live.cellUndo -= 1;
-    live.cellRedo += 1;
-    return calcUndo();
-  }
-  if (again && live.cellRedo > 0) {
-    live.cellRedo -= 1;
-    live.cellUndo += 1;
-    return calcRedo();
+  // A header or footer is the Master Page's: set back as it was.
+  const from = again ? live.sideRedo : live.sideUndo;
+  const to = again ? live.sideUndo : live.sideRedo;
+  if (from.length > 0) {
+    const side = from.pop();
+    to.push(side);
+    if (side === 'cell') return again ? calcRedo() : calcUndo();
+    return setRunning(side.master, side.part, again ? side.after : side.before);
   }
   await caughtUp();
   const done = again ? await redo(true) : await undo(true);
@@ -1081,8 +1104,7 @@ async function commitCell(open, value, target) {
     if (target) await placeCell(open.cell);
     return;
   }
-  live.cellUndo += 1;
-  live.cellRedo = 0;
+  sideChange('cell');
   live.cellTarget = target;
   relayout();
 }
@@ -1099,8 +1121,7 @@ async function tableEdit(cell, info, edit, target = null) {
   }
   const r = await tableEditFromPages(info.table, edit, cell.row, cell.col);
   if (!r) return;
-  live.cellUndo += 1;
-  live.cellRedo = 0;
+  sideChange('cell');
   live.cellTarget = { block: cell.block, ...(target || cellAfterEdit(cell, edit, info)) };
   relayout();
 }
@@ -1220,8 +1241,7 @@ function setTableLayout(cell, layout) {
     if (editorCommands.tableLayout(cell.block) === layout) return;
     editorCommands.tableLayout(cell.block, layout);
     // The report changed after any cell: Ctrl+Z undoes the report first.
-    live.cellUndo = 0;
-    live.cellRedo = 0;
+    clearSideUndo();
     live.cellTarget = cell;
     relayout();
   });
@@ -1254,8 +1274,7 @@ function insertAtCaret(command, kind) {
       if (!editorCommands.goToBlock(live.focus.block)) return;
     }
     command();
-    live.cellUndo = 0;
-    live.cellRedo = 0;
+    clearSideUndo();
     live.follow = true;
     live.goal = null;
     drawShade([]);
@@ -1279,12 +1298,188 @@ function insertRect() {
 /** A double-click in a table cell edits what it holds. */
 function onDoubleClick(e) {
   if (!e.target.closest('.live-page')) return;
+  const point = pointAt(e.clientX, e.clientY);
   live.keys = live.keys.then(async () => {
     // The second click's caret may still be on its way.
     await live.click;
+    if (point && (await runningAt(point))) return;
     const cell = cellOf(live.focus);
     if (cell) await editCell(cell, null);
   });
+}
+
+// ---------------------------------------------------------- headers and footers
+
+/** The section (`{ id, master_page, title }`) that block `id` is in. */
+function sectionOfBlock(id) {
+  const view = editorView();
+  if (!view || !id) return null;
+  let found = null;
+  view.state.doc.forEach((sec) => {
+    if (found) return;
+    sec.forEach((b) => {
+      if (!found && b.attrs.id === id) found = sec.attrs;
+    });
+  });
+  return found;
+}
+
+/** The section on page `page`: the clicked caret's, else that of the
+ * first text on this page or the next few (a page of generated lists
+ * comes before its section's own text). */
+async function sectionOfPage(page) {
+  if (live.focus && live.focus.at && live.focus.at.page === page) {
+    const sec = sectionOfBlock(live.focus.block);
+    if (sec) return sec;
+  }
+  for (let p = page; p < Math.min(live.pages.length, page + 5); p += 1) {
+    const hit = await caretAt({ page: p, x: 0, y: 0 });
+    if (hit && hit.at && hit.at.page === p) {
+      const sec = sectionOfBlock(hit.block);
+      if (sec) return sec;
+    }
+  }
+  return null;
+}
+
+/** A double-click at `point`: in the top or bottom margin, opens that
+ * page's header or footer for editing. True when it did. */
+async function runningAt(point) {
+  const page = live.pages[point.page];
+  if (!page || documentIsBlank()) return false;
+  const looks = (store.state && store.state.page_looks) || {};
+  // Every Master Page's margins are tried first, so a click in the text
+  // area needs no lookup.
+  const near = Object.values(looks).some((l) => marginAt(point.y, page.h, l.margins));
+  if (!near) return false;
+  const sec = await sectionOfPage(point.page);
+  const look = sec && looks[sec.master_page];
+  const part = look && marginAt(point.y, page.h, look.margins);
+  if (!part) return false;
+  openRunningBox(point.page, sec.master_page, look, part);
+  return true;
+}
+
+/** The box for a page's header or footer: its three slots (start, centre,
+ * end) as text with fields such as `{page}`, buttons that put a field in,
+ * and Done and Cancel. It changes the Master Page, so every section on it
+ * shows the change. */
+function openRunningBox(pageIndex, master, look, part) {
+  closeRunningBox();
+  const editor = $('page-editor');
+  const page = live.pages[pageIndex];
+  const before = look[part];
+  const name = part === 'header' ? 'Header' : 'Footer';
+  const inputs = ['start', 'center', 'end'].map((slot) => {
+    const input = h('input', {
+      class: 'page-running-slot',
+      type: 'text',
+      dir: 'auto',
+      spellcheck: 'false',
+      autocomplete: 'off',
+      'data-slot': slot,
+      'aria-label': `${name} ${slot === 'center' ? 'centre' : slot}`,
+    });
+    input.value = runningToText(before[slot]);
+    return input;
+  });
+  let last = inputs[0];
+  const fieldButtons = RUNNING_FIELDS.map(([, token, label]) => {
+    const b = h('button', { type: 'button', class: 'btn-subtle btn-xs', title: `Puts ${token} in: the PDF prints the ${label.toLowerCase()} there` }, label);
+    // Keep the keyboard in the slot it was in.
+    b.addEventListener('mousedown', (ev) => ev.preventDefault());
+    b.addEventListener('click', () => {
+      const start = last.selectionStart ?? last.value.length;
+      const end = last.selectionEnd ?? start;
+      last.setRangeText(token, start, end, 'end');
+      last.focus({ preventScroll: true });
+    });
+    return b;
+  });
+  const done = h('button', { type: 'button', class: 'btn-primary' }, 'Done');
+  const cancel = h('button', { type: 'button', class: 'btn-subtle' }, 'Cancel');
+  const box = h(
+    'div',
+    { class: 'page-running-box', role: 'dialog', 'aria-label': `${name} of ${look.label}` },
+    h('div', { class: 'page-running-head' }, h('strong', {}, `${name} · ${look.label}`), h('span', { class: 'muted' }, ` Every section on this master page shows it.`)),
+    h(
+      'div',
+      { class: 'page-running-slots' },
+      ...inputs.map((input, i) => h('label', {}, h('span', { class: 'muted' }, ['Start', 'Centre', 'End'][i]), input)),
+    ),
+    h('div', { class: 'page-running-foot' }, h('span', { class: 'muted' }, 'Insert:'), ...fieldButtons, h('span', { class: 'page-running-gap' }), cancel, done),
+  );
+  const finish = (keep) => {
+    if (live.running !== open) return;
+    const after = keep ? Object.fromEntries(inputs.map((input) => [input.dataset.slot, textToRunning(input.value)])) : null;
+    closeRunningBox();
+    focusPages();
+    if (after && !sameRunning(after, before)) {
+      live.keys = live.keys.then(async () => {
+        if (await setRunning(master, part, after)) sideChange({ master, part, before, after });
+      });
+    }
+  };
+  for (const input of inputs) {
+    input.addEventListener('focus', () => {
+      last = input;
+    });
+  }
+  box.addEventListener('keydown', (ev) => {
+    // The pages' own keys stay out of the box.
+    ev.stopPropagation();
+    if (ev.isComposing) return;
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      finish(false);
+    } else if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') {
+      ev.preventDefault();
+      finish(true);
+    }
+  });
+  box.addEventListener('paste', (ev) => ev.stopPropagation());
+  done.addEventListener('click', () => finish(true));
+  cancel.addEventListener('click', () => finish(false));
+  // A click elsewhere keeps what was typed, as leaving a cell does.
+  const outside = (ev) => {
+    if (!box.contains(ev.target)) finish(true);
+  };
+  const open = { box, outside };
+  live.running = open;
+  document.addEventListener('mousedown', outside, true);
+  editor.appendChild(box);
+  const outer = editor.getBoundingClientRect();
+  const r = page.el.getBoundingClientRect();
+  const left = r.left - outer.left + editor.scrollLeft;
+  const top = r.top - outer.top + editor.scrollTop;
+  box.style.left = `${Math.round(left + 8)}px`;
+  box.style.width = `${Math.round(Math.max(320, r.width - 16))}px`;
+  box.style.top = part === 'header' ? `${Math.round(top + 6)}px` : `${Math.round(top + r.height - box.offsetHeight - 6)}px`;
+  const slot = before.center.length > 0 && before.start.length === 0 ? inputs[1] : inputs[0];
+  slot.focus({ preventScroll: true });
+  slot.setSelectionRange(slot.value.length, slot.value.length);
+}
+
+/** Closes the header or footer box without changing anything. */
+function closeRunningBox() {
+  const open = live.running;
+  live.running = null;
+  if (!open) return;
+  document.removeEventListener('mousedown', open.outside, true);
+  open.box.remove();
+}
+
+/** Sets Master Page `master`'s header or footer (`part`) to `running`;
+ * the pages and the classic editor's sheets follow. */
+async function setRunning(master, part, running) {
+  const r = await callInOrder('set_running', { master_page: master, part, running });
+  if (r.kind === 'document') {
+    setState(r.state);
+    relayout();
+    return true;
+  }
+  toast(r.kind === 'error' ? r.message : 'The header or footer could not be changed.', 'error');
+  return false;
 }
 
 // ---------------------------------------------------------------- start

@@ -21,7 +21,7 @@ session = one thread = one PR, sized for one day's usage.
   in Calc, table layout), Tab in the last cell adds a row; the insert
   buttons (table, picture, link, equation, value, page break, section) act
   at the page caret.
-- 10-3: running headers and footers edited in place: double-click the top
+- 10-3 (done): running headers and footers edited in place: double-click the top
   or bottom margin to edit the section's header or footer (start, centre,
   end; text and page number fields) on the pages; master pages in
   `docugrid-typeset/src/theme.rs` (`Running`).
@@ -92,6 +92,31 @@ Phase 7: the pages are the PDF's own layout.
   popovers at the page caret.
 - `.page-cell-box` CSS (missing from 10-1) is now in `ui/app.css`.
 
+## Headers and footers (10-3)
+
+- A header or footer belongs to a Master Page (`theme.rs` `Running`:
+  start/centre/end lists of `RunningPart`), not to a section: a change shows
+  in every section on that Master Page (the box says so).
+- Core: request `set_running { master_page, part: header|footer, running }`
+  (`ipc::RunningPlace`), `session.rs` `set_running`: like
+  `set_document_font`, a theme change (validated, marks the file changed,
+  answers the document state with new `page_looks`). Not in the report's
+  undo history. CLI policy Change.
+- Frontend `pageedit.js` "headers and footers": `onDoubleClick` →
+  `runningAt` (`pagemath.js` `marginAt` with the section's Master Page
+  margins; section from the clicked caret's block, `sectionOfBlock`, else
+  the first text on this or the next 4 pages, `sectionOfPage`) →
+  `openRunningBox` (`.page-running-box` in `app.css`; three slots as text
+  with fields `{page}` `{pages}` `{title}` `{section}`,
+  `runningToText`/`textToRunning`; Enter/Done/click elsewhere keeps,
+  Escape/Cancel drops) → `setRunning` (`callInOrder('set_running')`,
+  `setState`, `relayout`).
+- Undo: `live.cellUndo`/`cellRedo` counts became `live.sideUndo`/`sideRedo`
+  stacks: `'cell'` (Calc undoes) or `{ master, part, before, after }`
+  (set back with `set_running`). A later report edit clears them
+  (`clearSideUndo`), as before.
+- Guide: `docs/guide/outline-sections.md` "Change a header or footer".
+
 ## Key files
 
 - `apps/desktop/frontend/src/pageedit.js`, `pagemath.js`, `calc.js`.
@@ -100,7 +125,8 @@ Phase 7: the pages are the PDF's own layout.
   `textmap.rs`.
 - Tests: typeset `tests/caret.rs` (`a_click_on_a_table_cell_names_the_cell`),
   core `tests/session.rs` (`live_cell_finds_the_calc_cell_of_a_table_cell`,
-  `calc_table_edit_adds_and_deletes_rows_and_columns`), calc unit
+  `calc_table_edit_adds_and_deletes_rows_and_columns`,
+  `set_running_changes_a_master_pages_header_and_footer`), calc unit
   `table_rows_and_columns_from_the_pages`, unit `pagemath.test.mjs`.
 
 ## Known limits (open)
@@ -120,6 +146,12 @@ Phase 7: the pages are the PDF's own layout.
 - Ctrl+Z after a cell change undoes it in Calc; after a later report edit,
   the cell change is undone from Tables & Calc.
 - Leaving the cell box by switching windows also puts its text into Calc.
+- A header or footer change is undone with Ctrl+Z on the pages only until
+  the next report edit; after that, edit the header again. The top bar's
+  Undo doesn't undo it.
+- Headers and footers hold text and the four fields only (no pictures,
+  no bold); a page of generated lists finds its section from the text on
+  the next pages.
 
 ## Session workflow
 

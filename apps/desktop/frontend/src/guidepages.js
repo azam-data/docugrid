@@ -3331,6 +3331,165 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "h3",
+     "c": [
+      {
+       "t": "text",
+       "v": "Change a header or footer"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "On the pages, double-click the top margin of a page (for the header) or the bottom margin (for the footer)."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "A box opens with three parts: "
+       },
+       {
+        "t": "bold",
+        "v": "Start"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Centre"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "End"
+       },
+       {
+        "t": "text",
+        "v": " (left, middle and right on a left-to-right page). Type the text you want in each."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "To add the page number, the number of pages, the report title or the section's name, click a button after "
+       },
+       {
+        "t": "bold",
+        "v": "Insert:"
+       },
+       {
+        "t": "text",
+        "v": ". It shows as "
+       },
+       {
+        "t": "code",
+        "v": "{page}"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "{pages}"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "{title}"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "code",
+        "v": "{section}"
+       },
+       {
+        "t": "text",
+        "v": "; the PDF prints the real value there. For example, "
+       },
+       {
+        "t": "code",
+        "v": "Page {page} of {pages}"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Done"
+       },
+       {
+        "t": "text",
+        "v": " or press "
+       },
+       {
+        "t": "bold",
+        "v": "Enter"
+       },
+       {
+        "t": "text",
+        "v": ". "
+       },
+       {
+        "t": "bold",
+        "v": "Escape"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "Cancel"
+       },
+       {
+        "t": "text",
+        "v": " leaves it as it was."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The header and footer belong to the master page, so every section on that master page changes. Press "
+      },
+      {
+       "t": "bold",
+       "v": "Ctrl+Z"
+      },
+      {
+       "t": "text",
+       "v": " straight after to take the change back."
+      }
+     ]
+    },
+    {
      "t": "h2",
      "c": [
       {

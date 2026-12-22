@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, marginAt, runningToText, textToRunning, sameRunning } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -163,4 +163,28 @@ test('the column names take no row above them and are not deleted', () => {
   const edits = (cell) => cellMenuEdits(cell).filter(Boolean).map(([e]) => e);
   assert.deepEqual(edits({ row: 1, col: 0 }), ['row_above', 'row_below', 'delete_row', 'column_left', 'column_right', 'delete_column']);
   assert.deepEqual(edits({ row: 0, col: 0 }), ['row_below', 'column_left', 'column_right', 'delete_column']);
+});
+
+test('marginAt finds the header and footer margins (Phase 10 part 3)', () => {
+  const margins = { top: 25, bottom: 22, left: 22, right: 22 };
+  // A4: 841.89 points tall; 25 mm is 70.87 points, 22 mm 62.36.
+  assert.equal(marginAt(10, 841.89, margins), 'header');
+  assert.equal(marginAt(70, 841.89, margins), 'header');
+  assert.equal(marginAt(72, 841.89, margins), null);
+  assert.equal(marginAt(400, 841.89, margins), null);
+  assert.equal(marginAt(780, 841.89, margins), 'footer');
+  assert.equal(marginAt(10, 841.89, null), null);
+});
+
+test('a header slot reads and writes as text with fields', () => {
+  const parts = [{ type: 'text', text: 'Page ' }, { type: 'page_number' }, { type: 'text', text: ' of ' }, { type: 'page_count' }];
+  assert.equal(runningToText(parts), 'Page {page} of {pages}');
+  assert.deepEqual(textToRunning('Page {page} of {pages}'), parts);
+  assert.deepEqual(textToRunning('{title} — {section}'), [{ type: 'document_title' }, { type: 'text', text: ' — ' }, { type: 'section_title' }]);
+  // Other braces stay text; an empty box is an empty slot.
+  assert.deepEqual(textToRunning('{x} {page'), [{ type: 'text', text: '{x} {page' }]);
+  assert.deepEqual(textToRunning(''), []);
+  assert.equal(runningToText([]), '');
+  assert.deepEqual(textToRunning('পৃষ্ঠা {page}'), [{ type: 'text', text: 'পৃষ্ঠা ' }, { type: 'page_number' }]);
+  assert.ok(sameRunning({ start: parts, center: [], end: [] }, { start: textToRunning(runningToText(parts)), center: [], end: [] }));
 });

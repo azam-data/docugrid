@@ -391,6 +391,17 @@ select:focus, input:focus { border-color: var(--accent); }
   background: #FFFFFF; border: 1px solid #2563EB; border-radius: 2px; outline: none;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18); user-select: text; cursor: text;
 }
+.page-running-box {
+  position: absolute; z-index: 3; box-sizing: border-box; padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 6px; color: var(--text-primary);
+  background: var(--bg-surface); border: 1px solid #2563EB; border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22); user-select: text;
+}
+.page-running-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.page-running-slots label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.page-running-slot { width: 100%; box-sizing: border-box; padding: 3px 5px; font: inherit; }
+.page-running-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12px; }
+.page-running-gap { flex: 1; }
 .live-pages { display: flex; flex-direction: column; align-items: center; gap: 18px; }
 .live-page {
   position: relative; flex: none; background: #FFFFFF;

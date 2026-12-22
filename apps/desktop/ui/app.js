@@ -14211,6 +14211,40 @@
     const rows = cell.row > 0 ? [["row_above", "Insert row above"], ["row_below", "Insert row below"], ["delete_row", "Delete row"]] : [["row_below", "Insert row below"]];
     return [...rows, null, ["column_left", "Insert column left"], ["column_right", "Insert column right"], ["delete_column", "Delete column…"]];
   }
+  var PT_PER_MM = 72 / 25.4;
+  function marginAt(y, height, margins) {
+    if (!margins) return null;
+    if (y < margins.top * PT_PER_MM) return "header";
+    if (y > height - margins.bottom * PT_PER_MM) return "footer";
+    return null;
+  }
+  var RUNNING_FIELDS = [
+    ["page_number", "{page}", "Page number"],
+    ["page_count", "{pages}", "Number of pages"],
+    ["document_title", "{title}", "Report title"],
+    ["section_title", "{section}", "Section title"]
+  ];
+  function runningToText(parts) {
+    return (parts || []).map((p) => {
+      if (p.type === "text") return p.text || "";
+      const f = RUNNING_FIELDS.find(([type]) => type === p.type);
+      return f ? f[1] : "";
+    }).join("");
+  }
+  function textToRunning(text) {
+    const out = [];
+    const tokens = new RegExp(`(${RUNNING_FIELDS.map(([, t]) => t.replace(/[{}]/g, "\\$&")).join("|")})`);
+    for (const piece of String(text || "").split(tokens)) {
+      if (!piece) continue;
+      const f = RUNNING_FIELDS.find(([, t]) => t === piece);
+      if (f) out.push({ type: f[0] });
+      else out.push({ type: "text", text: piece });
+    }
+    return out;
+  }
+  function sameRunning(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
 
   // src/editor.js
   var view = null;
@@ -24946,6 +24980,165 @@
             ]
           },
           {
+            "t": "h3",
+            "c": [
+              {
+                "t": "text",
+                "v": "Change a header or footer"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "On the pages, double-click the top margin of a page (for the header) or the bottom margin (for the footer)."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "A box opens with three parts: "
+                },
+                {
+                  "t": "bold",
+                  "v": "Start"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Centre"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "End"
+                },
+                {
+                  "t": "text",
+                  "v": " (left, middle and right on a left-to-right page). Type the text you want in each."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "To add the page number, the number of pages, the report title or the section's name, click a button after "
+                },
+                {
+                  "t": "bold",
+                  "v": "Insert:"
+                },
+                {
+                  "t": "text",
+                  "v": ". It shows as "
+                },
+                {
+                  "t": "code",
+                  "v": "{page}"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": "{pages}"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": "{title}"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "code",
+                  "v": "{section}"
+                },
+                {
+                  "t": "text",
+                  "v": "; the PDF prints the real value there. For example, "
+                },
+                {
+                  "t": "code",
+                  "v": "Page {page} of {pages}"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Done"
+                },
+                {
+                  "t": "text",
+                  "v": " or press "
+                },
+                {
+                  "t": "bold",
+                  "v": "Enter"
+                },
+                {
+                  "t": "text",
+                  "v": ". "
+                },
+                {
+                  "t": "bold",
+                  "v": "Escape"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Cancel"
+                },
+                {
+                  "t": "text",
+                  "v": " leaves it as it was."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The header and footer belong to the master page, so every section on that master page changes. Press "
+              },
+              {
+                "t": "bold",
+                "v": "Ctrl+Z"
+              },
+              {
+                "t": "text",
+                "v": " straight after to take the change back."
+              }
+            ]
+          },
+          {
             "t": "h2",
             "c": [
               {
@@ -31607,8 +31800,15 @@
     cellTarget: null,
     /** The latest click's caret lookup (a double-click waits for it). */
     click: null,
-    cellUndo: 0,
-    cellRedo: 0
+    /** Changes made on the pages outside the report's own undo, newest
+     * last: 'cell' (a Calc change, Calc undoes it) or a header or footer
+     * change `{ master, part, before, after }` (Phase 10 part 3). Ctrl+Z
+     * (and Ctrl+Y) take these back before the report's own undo; a later
+     * report edit clears them. */
+    sideUndo: [],
+    sideRedo: [],
+    /** The header or footer box open on a page (Phase 10 part 3). */
+    running: null
   };
   function editorMode() {
     return live.mode;
@@ -31751,6 +31951,7 @@
     fill($("live-pages"));
   }
   function endLive() {
+    closeRunningBox();
     window.clearTimeout(live.timer);
     window.clearTimeout(live.recheckTimer);
     forgetPages();
@@ -32118,8 +32319,7 @@
     if (!live.focus || documentIsBlank()) return handOver();
     if (!live.follow && !await editorTakesCaret()) return handOver();
     if (!edit(live.caption)) return handOver();
-    live.cellUndo = 0;
-    live.cellRedo = 0;
+    clearSideUndo();
     live.follow = true;
     live.goal = null;
     drawShade([]);
@@ -32133,16 +32333,22 @@
     if (!await copySelection()) return;
     await editOnPage((caption2) => caption2 ? captionEdit(caption2, "back") : pageText.remove(true), "");
   }
+  function sideChange(side) {
+    live.sideUndo.push(side);
+    live.sideRedo = [];
+  }
+  function clearSideUndo() {
+    live.sideUndo = [];
+    live.sideRedo = [];
+  }
   async function undoOnPage(again) {
-    if (!again && live.cellUndo > 0) {
-      live.cellUndo -= 1;
-      live.cellRedo += 1;
-      return calcUndo();
-    }
-    if (again && live.cellRedo > 0) {
-      live.cellRedo -= 1;
-      live.cellUndo += 1;
-      return calcRedo();
+    const from = again ? live.sideRedo : live.sideUndo;
+    const to = again ? live.sideUndo : live.sideRedo;
+    if (from.length > 0) {
+      const side = from.pop();
+      to.push(side);
+      if (side === "cell") return again ? calcRedo() : calcUndo();
+      return setRunning(side.master, side.part, again ? side.after : side.before);
     }
     await caughtUp();
     const done = again ? await redo(true) : await undo(true);
@@ -32359,8 +32565,7 @@
       if (target) await placeCell(open2.cell);
       return;
     }
-    live.cellUndo += 1;
-    live.cellRedo = 0;
+    sideChange("cell");
     live.cellTarget = target;
     relayout();
   }
@@ -32371,8 +32576,7 @@
     }
     const r = await tableEditFromPages(info.table, edit, cell.row, cell.col);
     if (!r) return;
-    live.cellUndo += 1;
-    live.cellRedo = 0;
+    sideChange("cell");
     live.cellTarget = { block: cell.block, ...target || cellAfterEdit(cell, edit, info) };
     relayout();
   }
@@ -32480,8 +32684,7 @@
     live.keys = live.keys.then(async () => {
       if (editorCommands.tableLayout(cell.block) === layout) return;
       editorCommands.tableLayout(cell.block, layout);
-      live.cellUndo = 0;
-      live.cellRedo = 0;
+      clearSideUndo();
       live.cellTarget = cell;
       relayout();
     });
@@ -32505,8 +32708,7 @@
         if (!editorCommands.goToBlock(live.focus.block)) return;
       }
       command();
-      live.cellUndo = 0;
-      live.cellRedo = 0;
+      clearSideUndo();
       live.follow = true;
       live.goal = null;
       drawShade([]);
@@ -32525,11 +32727,161 @@
   }
   function onDoubleClick(e) {
     if (!e.target.closest(".live-page")) return;
+    const point = pointAt2(e.clientX, e.clientY);
     live.keys = live.keys.then(async () => {
       await live.click;
+      if (point && await runningAt(point)) return;
       const cell = cellOf(live.focus);
       if (cell) await editCell2(cell, null);
     });
+  }
+  function sectionOfBlock(id) {
+    const view2 = editorView();
+    if (!view2 || !id) return null;
+    let found2 = null;
+    view2.state.doc.forEach((sec) => {
+      if (found2) return;
+      sec.forEach((b) => {
+        if (!found2 && b.attrs.id === id) found2 = sec.attrs;
+      });
+    });
+    return found2;
+  }
+  async function sectionOfPage(page3) {
+    if (live.focus && live.focus.at && live.focus.at.page === page3) {
+      const sec = sectionOfBlock(live.focus.block);
+      if (sec) return sec;
+    }
+    for (let p = page3; p < Math.min(live.pages.length, page3 + 5); p += 1) {
+      const hit = await caretAt({ page: p, x: 0, y: 0 });
+      if (hit && hit.at && hit.at.page === p) {
+        const sec = sectionOfBlock(hit.block);
+        if (sec) return sec;
+      }
+    }
+    return null;
+  }
+  async function runningAt(point) {
+    const page3 = live.pages[point.page];
+    if (!page3 || documentIsBlank()) return false;
+    const looks = store.state && store.state.page_looks || {};
+    const near = Object.values(looks).some((l) => marginAt(point.y, page3.h, l.margins));
+    if (!near) return false;
+    const sec = await sectionOfPage(point.page);
+    const look = sec && looks[sec.master_page];
+    const part = look && marginAt(point.y, page3.h, look.margins);
+    if (!part) return false;
+    openRunningBox(point.page, sec.master_page, look, part);
+    return true;
+  }
+  function openRunningBox(pageIndex, master, look, part) {
+    closeRunningBox();
+    const editor = $("page-editor");
+    const page3 = live.pages[pageIndex];
+    const before = look[part];
+    const name = part === "header" ? "Header" : "Footer";
+    const inputs = ["start", "center", "end"].map((slot3) => {
+      const input = h("input", {
+        class: "page-running-slot",
+        type: "text",
+        dir: "auto",
+        spellcheck: "false",
+        autocomplete: "off",
+        "data-slot": slot3,
+        "aria-label": `${name} ${slot3 === "center" ? "centre" : slot3}`
+      });
+      input.value = runningToText(before[slot3]);
+      return input;
+    });
+    let last = inputs[0];
+    const fieldButtons = RUNNING_FIELDS.map(([, token, label2]) => {
+      const b = h("button", { type: "button", class: "btn-subtle btn-xs", title: `Puts ${token} in: the PDF prints the ${label2.toLowerCase()} there` }, label2);
+      b.addEventListener("mousedown", (ev) => ev.preventDefault());
+      b.addEventListener("click", () => {
+        const start2 = last.selectionStart ?? last.value.length;
+        const end = last.selectionEnd ?? start2;
+        last.setRangeText(token, start2, end, "end");
+        last.focus({ preventScroll: true });
+      });
+      return b;
+    });
+    const done = h("button", { type: "button", class: "btn-primary" }, "Done");
+    const cancel = h("button", { type: "button", class: "btn-subtle" }, "Cancel");
+    const box = h(
+      "div",
+      { class: "page-running-box", role: "dialog", "aria-label": `${name} of ${look.label}` },
+      h("div", { class: "page-running-head" }, h("strong", {}, `${name} · ${look.label}`), h("span", { class: "muted" }, ` Every section on this master page shows it.`)),
+      h(
+        "div",
+        { class: "page-running-slots" },
+        ...inputs.map((input, i2) => h("label", {}, h("span", { class: "muted" }, ["Start", "Centre", "End"][i2]), input))
+      ),
+      h("div", { class: "page-running-foot" }, h("span", { class: "muted" }, "Insert:"), ...fieldButtons, h("span", { class: "page-running-gap" }), cancel, done)
+    );
+    const finish = (keep) => {
+      if (live.running !== open2) return;
+      const after = keep ? Object.fromEntries(inputs.map((input) => [input.dataset.slot, textToRunning(input.value)])) : null;
+      closeRunningBox();
+      focusPages();
+      if (after && !sameRunning(after, before)) {
+        live.keys = live.keys.then(async () => {
+          if (await setRunning(master, part, after)) sideChange({ master, part, before, after });
+        });
+      }
+    };
+    for (const input of inputs) {
+      input.addEventListener("focus", () => {
+        last = input;
+      });
+    }
+    box.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      if (ev.isComposing) return;
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        finish(false);
+      } else if (ev.key === "Enter" && ev.target.tagName === "INPUT") {
+        ev.preventDefault();
+        finish(true);
+      }
+    });
+    box.addEventListener("paste", (ev) => ev.stopPropagation());
+    done.addEventListener("click", () => finish(true));
+    cancel.addEventListener("click", () => finish(false));
+    const outside = (ev) => {
+      if (!box.contains(ev.target)) finish(true);
+    };
+    const open2 = { box, outside };
+    live.running = open2;
+    document.addEventListener("mousedown", outside, true);
+    editor.appendChild(box);
+    const outer = editor.getBoundingClientRect();
+    const r = page3.el.getBoundingClientRect();
+    const left = r.left - outer.left + editor.scrollLeft;
+    const top = r.top - outer.top + editor.scrollTop;
+    box.style.left = `${Math.round(left + 8)}px`;
+    box.style.width = `${Math.round(Math.max(320, r.width - 16))}px`;
+    box.style.top = part === "header" ? `${Math.round(top + 6)}px` : `${Math.round(top + r.height - box.offsetHeight - 6)}px`;
+    const slot2 = before.center.length > 0 && before.start.length === 0 ? inputs[1] : inputs[0];
+    slot2.focus({ preventScroll: true });
+    slot2.setSelectionRange(slot2.value.length, slot2.value.length);
+  }
+  function closeRunningBox() {
+    const open2 = live.running;
+    live.running = null;
+    if (!open2) return;
+    document.removeEventListener("mousedown", open2.outside, true);
+    open2.box.remove();
+  }
+  async function setRunning(master, part, running2) {
+    const r = await callInOrder("set_running", { master_page: master, part, running: running2 });
+    if (r.kind === "document") {
+      setState(r.state);
+      relayout();
+      return true;
+    }
+    toast(r.kind === "error" ? r.message : "The header or footer could not be changed.", "error");
+    return false;
   }
   function initPageEditor() {
     const editor = $("page-editor");

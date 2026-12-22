@@ -67,5 +67,31 @@ Use the same table.
     break should come after the table. Select a word on the page and use
     Link: the link should go on that word.
 
+## Headers and footers (10-3)
+
+Use a report with a cover, a front matter section (contents) and a body.
+
+12. **Open the header:** on a body page, double-click the top margin above
+    the text. A box should open over the page titled Header · Report Body,
+    with Start holding `{title}`, Centre empty and End `{section}`.
+    Double-click the bottom margin: the Footer box should open with
+    `{page}` in Centre. Double-click in the text: no box (a table cell
+    still opens its own box).
+13. **Change it:** in the header's Centre type `Board memo `, then click
+    Page number and type ` of `, then Number of pages. Press `Enter`. Every
+    body page should show "Board memo 3 of 12" (its own numbers) in the
+    middle of the header, the classic editor's sheets too, and the file
+    should show as changed.
+14. **Undo and Cancel:** press `Ctrl+Z`: the header should go back as it
+    was; `Ctrl+Y` brings it back. Open the footer, type something, then
+    press `Escape` (or Cancel): nothing should change.
+15. **Other master pages and Bangla:** double-click the bottom margin of a
+    contents page: the box should say Front Matter, and a change shows on
+    the front matter pages only. Type a Bangla word in the footer's End
+    with the Bangla keyboard: it should go in and print on the pages.
+16. **Saved and exported:** save, close and open the file again: the new
+    header should still be there. Export the PDF: it should show the
+    header on every body page, as on the pages.
+
 The number of any item that did not behave as described, with what you
 saw.
