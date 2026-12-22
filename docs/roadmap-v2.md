@@ -4,8 +4,9 @@ This file is the agreed plan for the work after v1.0. The v1 plan and its
 history stay in [roadmap.md](roadmap.md). As in v1, each part is one pull
 request, and each part starts only on the owner's go.
 
-Last updated: 2026-12-21 (Phase MD, several documents in one file, added
-on the owner's request).
+Last updated: 2026-12-22 (Phase WP, word processor basics, added on the
+owner's request, with the other gaps from the word processor review placed
+in Phases 11, 12, 13, MD, 14 and 25, and three small ones listed in v3).
 
 ## How the sizes are counted
 
@@ -18,17 +19,18 @@ bigger is split, as in v1.
 
 | | Phases | Sessions |
 |---|---|---|
-| **v2** | 21 (Phases 7 to 26, and MD) | about 113 |
+| **v2** | 22 (Phases 7 to 26, MD and WP) | about 131 |
 | **v3** (planned, not scheduled) | 2 | about 15 |
 
 | Group, in build order | Phases | Sessions |
 |---|---|---|
 | Typing straight onto pages (WYSIWYG) | 4 (7 to 10) | 20 |
-| Blueprint v1 items not yet built | 1 (11) | 8 |
-| Templates, second version | 1 (12) | 4 |
-| Several documents in one file | 1 (MD) | 6 |
-| Known limits from v1 | 1 (13) | 5 |
-| Free-layout pages (brochures and covers) | 2 (14, 15) | 10 |
+| Blueprint v1 items not yet built, and a grammar check | 1 (11) | 9 |
+| Word processor basics | 1 (WP) | 8 |
+| Templates, second version, own styles and list formats | 1 (12) | 6 |
+| Several documents in one file, and printing | 1 (MD) | 7 |
+| Known limits from v1, and comments on the pages | 1 (13) | 6 |
+| Free-layout pages (brochures and covers), and text wrap | 2 (14, 15) | 11 |
 | Sign-back on any PDF | 1 (16) | 4 |
 | Smaller files | 1 (17) | 4 |
 | Pivots: the full review below | 2 (18, 19) | 12 |
@@ -36,17 +38,19 @@ bigger is split, as in v1.
 | Calc: conditional formatting and merged cells | 1 (22) | 5 |
 | PAdES digital signatures | 1 (23) | 5 |
 | Encrypted sharing with other people | 1 (24) | 8 |
-| Editable charts in Word, PDF layers from Typst | 1 (25) | 5 |
+| Editable charts in Word, PDF layers, opening Word files | 1 (25) | 9 |
 | Security, installer, code signing and guide | 1 (26) | 6 |
-| **v2 in all** | **21** | **113** |
+| **v2 in all** | **22** | **131** |
 
 ## Order
 
 The phases are numbered in the order they are built (the owner's order,
 2026-12-19). Typing straight onto pages comes first, so every later feature
 is built for the page editor from the start rather than added to it
-afterwards. Phase MD (several documents in one file) comes right after
-the templates, so a new document can start from a template, and before the
+afterwards. Phase WP (word processor basics) comes right after Phase 11,
+so the templates of Phase 12 can carry page setup, spacing and the other
+basics. Like Phase MD, it has letters instead of a number. Phase MD
+(several documents in one file) comes right after the templates, so a new document can start from a template, and before the
 free-layout pages and sign-back, so both are built knowing which document
 is open. It has a letter instead of a number so the phases after it keep
 their numbers. The free-layout pages build on that work. Pivots come before
@@ -133,7 +137,7 @@ document as today.
 Exact line breaks, split paragraphs shown on both pages, zoom, and balanced
 right-to-left columns (v1 known limits) close in these phases.
 
-### Phase 11: Blueprint v1 items not yet built (8 sessions)
+### Phase 11: Blueprint v1 items not yet built, and a grammar check (9 sessions)
 
 - **11a (2):** inline sparklines in sentences (the drawing code exists in
   `docugrid-charts`; the editor node and the picker are missing).
@@ -142,8 +146,62 @@ right-to-left columns (v1 known limits) close in these phases.
   list if it is not.
 - **11c (3):** DocuGrid's own spellcheck in the page editor with the bundled
   dictionaries, Bangla included, in place of WebView2's checker.
+- **11d (1):** a grammar check for English on the pages, offline (no
+  network), with the same underline and right-click fixes as the
+  spellcheck. The checker's licence is checked before it is added; Bangla
+  and Arabic stay spelling only. Added from the word processor review
+  (2026-12-22).
 
-### Phase 12: Templates, second version (4 sessions)
+### Phase WP: Word processor basics (8 sessions)
+
+The owner's review of what DocuGrid still lacks as a word processor
+(2026-12-22), compared with Word and LibreOffice Writer. These are the
+basics that every report needs and that no other phase plans. What the
+review found in the code:
+
+- There is no find and replace for the report's text (13a plans one for
+  the SQL editor only).
+- Margins, paper size, orientation, the watermark and the contents lists
+  come only from the four built-in master pages; nothing in the app
+  changes them.
+- Line spacing is one setting for the whole report; there is no space
+  before or after a paragraph, no indent and no tab stop.
+- Footnotes and cross-references work in the file and the PDF, but no
+  button adds them; a contents list comes only with a master page.
+- There is no autosave and no recovery after a crash, and no word or page
+  count.
+- There is no superscript or subscript, and no way to type symbols such as
+  ৳, © or a non-breaking space other than from the keyboard.
+
+The plan:
+
+- **WP-1 (1):** find and replace across the report, on the pages and in
+  the classic editor: match case, whole words, next and previous, replace
+  one or all (all as one undo), with live values, equations and Calc cells
+  left alone and counted.
+- **WP-2 (2):** page setup: a dialog on the Layout tab to change a master
+  page's margins, paper size, orientation, watermark (text, colour, how
+  faint), page number style and contents lists, and to make a new master
+  page from one; saved in the file's theme, in the PDF and the Word copy,
+  with agent commands.
+- **WP-3 (2):** paragraph spacing and indents: space before and after,
+  line spacing per paragraph, left, right, first-line and hanging indents,
+  and tab stops (left, centre, right, decimal) with dot leaders, from the
+  Home tab and a ruler on the pages; in the PDF and the Word copy.
+- **WP-4 (1):** Insert tab buttons for a footnote, a cross-reference (pick a
+  heading, table, figure or equation), and a contents list, list of tables
+  or list of figures anywhere in the report; superscript and subscript
+  (`Ctrl+Shift+=` and `Ctrl+=`) in the marks, the PDF and the Word copy.
+- **WP-5 (1):** autosave: a recovery copy every few minutes while there are
+  unsaved changes, offered back after a crash; a protected file's copy is
+  protected with the same key, never written in the clear. Word, character
+  and page count in the status bar, and for a selection.
+- **WP-6 (1):** a symbol picker (currency signs including ৳, ©, ®, ™, §,
+  dashes, the non-breaking space and non-breaking hyphen, arrows, Bangla
+  and Arabic digits, recent symbols); agent commands and MCP tools for the
+  whole phase, Help and guide pages, and the phase's full check.
+
+### Phase 12: Templates, second version, own styles and list formats (6 sessions)
 
 - **12a (2):** templates that hold tables, charts and live values (with
   sample data that the user replaces), with the chart and pivot options of
@@ -152,8 +210,14 @@ right-to-left columns (v1 known limits) close in these phases.
   header), and pictures placed left, centre or right.
 - **12c (1):** a list of templates to pick from in **From template**, with
   a small preview; fields that take more than one line.
+- **12d (2):** your own styles: make, edit, rename and delete paragraph
+  and character styles (font, size, colour, spacing, indents), Headings 4
+  to 6, and list formats (1, a, i, 1.1, bullets of your choice, start at a
+  number, continue the list above); kept in the file and in templates, in
+  the PDF and the Word copy. MD-4 builds its per-document changes on these
+  styles. Added from the word processor review (2026-12-22).
 
-### Phase MD: Several documents in one file (6 sessions)
+### Phase MD: Several documents in one file, and printing (7 sessions)
 
 The owner's idea (2026-12-21). Like sheets in Calc, a `.dgd` holds several
 documents under the Documents panel. They share the file's data (tables,
@@ -194,9 +258,14 @@ The plan:
   Phase 8 is held per document.
 - **MD-4 (1):** per-document style changes on top of the house style, in
   the style dialog and the Word copy.
-- **MD-5 (1):** export and print a group as one PDF (and Word), with page
+- **MD-5 (2):** export and print a group as one PDF (and Word), with page
   numbers and contents that restart (default) or run on, an optional
   group cover and contents, and one sign-back mark for the bundle.
+  Printing straight from the app (today a PDF is exported and printed
+  from a PDF reader) comes in this part, for one document and for a
+  group: the Windows print dialog, with printer, pages and copies, from
+  the same layout as the PDF. Added from the word processor review
+  (2026-12-22), which is why MD-5 is two sessions.
 - **MD-6 (1):** agent commands and MCP tools for documents and groups,
   Help pages, the guide, and the phase's full check.
 
@@ -216,7 +285,7 @@ than 4:
 - Comments are kept on the whole document today; they move with each
   document in MD-1.
 
-### Phase 13: Known limits from v1 (5 sessions)
+### Phase 13: Known limits from v1, and comments on the pages (6 sessions)
 
 - **13a (2):** the SQL editor: find and replace, suggestions that match
   any part of a name, history kept in the file, Tidy up that can be undone
@@ -227,14 +296,23 @@ than 4:
 - **13c (1):** MCP: offer a smaller set of tools for AI apps that cap
   tools; a contents page in the PDF guide; the app remembers the
   editor chosen under View (pages or classic) between runs.
+- **13d (1):** comments on the pages: add a comment to a selection, see
+  it in the margin, reply, resolve and delete, carried to the Word copy as
+  Word comments (the file already keeps comments; no button adds them
+  today). Track changes in v3 builds on these. Added from the word
+  processor review (2026-12-22).
 
-### Phases 14 and 15: Free-layout pages (10 sessions)
+### Phases 14 and 15: Free-layout pages, and text wrap (11 sessions)
 
 A drag-and-drop canvas for brochures and covers (blueprint v2), with an
 explicit reading order so the PDF stays PDF/UA.
 
-- **14 (5):** the canvas page type: frames for text, pictures, charts and
-  shapes, snapping, layers, and the reading order list.
+- **14 (6):** the canvas page type: frames for text, pictures, charts and
+  shapes, snapping, layers, and the reading order list. One more session
+  (added from the word processor review, 2026-12-22): text wrap on
+  ordinary pages, so a picture or chart placed left or right (12b) has
+  the paragraphs flow beside it, in the PDF (reading order kept) and the
+  Word copy.
 - **15 (5):** frames that link so text flows from one to the next, export
   to PDF and Word, templates for covers and one-page flyers, and agent
   commands.
@@ -392,12 +470,21 @@ full Security-First review before any code.
 - **24c (2):** tamper and red-team tests, the Security and trust pages of
   the guide, and agent rules (agents never see keys).
 
-### Phase 25: Editable charts in Word, PDF layers from Typst (5 sessions)
+### Phase 25: Editable charts in Word, PDF layers, opening Word files (9 sessions)
 
 - **25a (3):** charts in the Word copy as real Word charts that can be
   edited, for every type Word has; the rest stay pictures.
 - **25b (2):** PDF layers written by the PDF engine itself (patched
   `krilla`) instead of the `lopdf` pass after export.
+- **25c (3):** open a Word file (`.docx`) as a new report: paragraphs,
+  headings, styles, lists, tables (as Calc tables), pictures, footnotes,
+  headers and footers, with a list of what could not be brought in;
+  checked against the booby-trapped file tests like a `.dgd`.
+- **25d (1):** a format painter (copy a paragraph's or a selection's look
+  to other text), and document details (author, subject, keywords) set in
+  the app and written to the PDF and the Word copy.
+
+25c and 25d were added from the word processor review (2026-12-22).
 
 ### Phase 26: Security, installer, code signing and guide (6 sessions)
 
@@ -412,10 +499,15 @@ full Security-First review before any code.
 
 ## v3 (planned, not scheduled)
 
-- **Track changes (about 6 sessions):** editorial tracked changes and
-  comments that are accepted or rejected, kept apart from data refreshes.
+- **Track changes (about 6 sessions):** editorial tracked changes that are
+  accepted or rejected, kept apart from data refreshes, built on the
+  comments of 13d.
 - **Live database links and data change tracking (about 9 sessions):**
   PostgreSQL and SQLite sources, and snapshots that show how the numbers
   changed between two refreshes. Live database links break today's rule
   that the data engine has no network, so they need a full security review
   and a new design for the sandbox before any code.
+- **Smaller word processor gaps (not sized):** line numbers in the margin,
+  hyphenation of long words, and mail merge (one letter per row of a
+  table). Found in the word processor review (2026-12-22) and kept for
+  later, as they matter less for reports.
