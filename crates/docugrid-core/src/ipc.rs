@@ -163,6 +163,9 @@ pub enum Request {
     /// The page editor: the document's text between two places, as plain
     /// text (to copy).
     LiveText { from: LivePos, to: LivePos },
+    /// The page editor: the pictures and charts on these pages (0-based),
+    /// to select and resize them (Phase 10 part 4).
+    LiveFigures { pages: Vec<usize> },
     /// The page editor: where a place on the pages is in the old editor
     /// (to carry on typing there).
     LiveEditPlace {
@@ -816,6 +819,11 @@ pub enum Response {
     /// The text of a selection on the pages.
     LiveText {
         text: String,
+    },
+    /// The pictures and charts on the pages asked for: block id and box
+    /// (points from the page's top left).
+    LiveFigures {
+        figures: Vec<docugrid_typeset::FigureBox>,
     },
     /// Where a place on the pages is in the old editor: the block, which
     /// text of it (`slot`) and, when that is text the pages can edit, the

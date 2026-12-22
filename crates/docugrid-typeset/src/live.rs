@@ -226,6 +226,19 @@ pub struct SelectionBox {
     pub bottom: f64,
 }
 
+/// A picture or chart laid out on a page (Phase 10 part 4): the block it
+/// belongs to and its box, in points from the page's top left (the drawing
+/// alone, not its caption).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FigureBox {
+    pub block: String,
+    pub page: usize,
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
 impl LiveLayout {
     /// A live layout for a compiled document. Long reports are laid out
     /// whole here (the piece-by-piece plan of [`crate::chunks`] is for
@@ -432,6 +445,66 @@ impl LiveLayout {
     pub fn page_svg(&self, page: usize) -> Option<String> {
         let page = self.document.as_ref()?.pages().get(page)?;
         Some(typst_svg::svg(page, &typst_svg::SvgOptions::default()))
+    }
+
+    /// The pictures and charts on page `page` (0-based), in the page's
+    /// order. A drawing belongs to the figure whose markup holds it
+    /// (`#figure(..image(..)) <block-id>`); drawings of anything else (a
+    /// cover logo of the theme) are left out.
+    #[must_use]
+    pub fn figures(&self, page: usize) -> Vec<FigureBox> {
+        let Some(frame) = self.document.as_ref().and_then(|d| d.pages().get(page)) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for_each_image(
+            &frame.frame,
+            Transform::identity(),
+            &mut |span, (l, t, r, b)| {
+                if let Some(block) = self.figure_of(span) {
+                    out.push(FigureBox {
+                        block,
+                        page,
+                        left: l,
+                        top: t,
+                        right: r,
+                        bottom: b,
+                    });
+                }
+            },
+        );
+        out
+    }
+
+    /// The block id of the figure whose markup holds the drawing at `span`:
+    /// the label right after the `#figure(..)` call around it.
+    fn figure_of(&self, span: Span) -> Option<String> {
+        let source = self.world.source(span.id()?).ok()?;
+        let mut node = source.find(span)?;
+        loop {
+            if node.kind() == SyntaxKind::FuncCall
+                && node
+                    .children()
+                    .next()
+                    .is_some_and(|callee| callee.get().leaf_text() == "figure")
+            {
+                let mut next = node.next_sibling();
+                while let Some(n) = next {
+                    match n.kind() {
+                        SyntaxKind::Label => {
+                            let label = n.get().leaf_text();
+                            return Some(
+                                label.trim_start_matches('<').trim_end_matches('>').into(),
+                            );
+                        }
+                        SyntaxKind::Space => next = n.next_sibling(),
+                        _ => return None,
+                    }
+                }
+                return None;
+            }
+            node = node.parent()?.clone();
+        }
     }
 
     /// The text nearest to the point (`x`, `y`), in points from the top
@@ -804,6 +877,33 @@ fn for_each_glyph(frame: &Frame, ts: Transform, visit: &mut impl FnMut(PlacedGly
                     }
                     left = right;
                 }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Calls `visit` with the span and box (left, top, right, bottom, points
+/// on the page) of every picture in `frame` placed by `ts`.
+fn for_each_image(
+    frame: &Frame,
+    ts: Transform,
+    visit: &mut impl FnMut(Span, (f64, f64, f64, f64)),
+) {
+    for (pos, item) in frame.items() {
+        match item {
+            FrameItem::Group(group) => {
+                let inner = ts
+                    .pre_concat(Transform::translate(pos.x, pos.y))
+                    .pre_concat(group.transform);
+                for_each_image(&group.frame, inner, visit);
+            }
+            FrameItem::Image(_, size, span) if !span.is_detached() => {
+                let a = pos.transform(ts);
+                let b = (*pos + size.to_point()).transform(ts);
+                let (l, r) = (a.x.to_pt().min(b.x.to_pt()), a.x.to_pt().max(b.x.to_pt()));
+                let (t, bt) = (a.y.to_pt().min(b.y.to_pt()), a.y.to_pt().max(b.y.to_pt()));
+                visit(*span, (l, t, r, bt));
             }
             _ => {}
         }

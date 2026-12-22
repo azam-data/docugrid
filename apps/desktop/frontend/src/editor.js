@@ -368,6 +368,8 @@ const nodeViews = {
   },
   image(node, v, getPos) {
     const img = h('img', { class: 'doc-image', alt: node.attrs.alt });
+    // Phase 10 part 4: a width set on the pages shows here too.
+    if (node.attrs.width) img.style.width = `${node.attrs.width}%`;
     const alt = h('input', { class: 'caption-input', type: 'text', placeholder: 'Alt text (read aloud by screen readers)', value: node.attrs.alt, 'aria-label': 'Alt text' });
     alt.addEventListener('change', () => setAttr(getPos, { alt: alt.value.trim() }));
     const dom = h('div', { class: 'doc-block embed-frame', 'data-id': node.attrs.id }, img, alt, captionInput(node, getPos, 'Picture caption'));
@@ -666,6 +668,24 @@ export const editorCommands = {
     if (!node || node.type !== schema.nodes.table_ref) return null;
     if (layout && layout !== node.attrs.layout) view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, layout }));
     return layout || node.attrs.layout;
+  },
+  /** A picture's or chart's block: `{ kind: 'image' | 'chart', width }`
+   * (a picture's percent of the column or null, a chart's preset); null
+   * for any other block. With `width`, sets it first as one undo step
+   * (Phase 10 part 4: a handle dragged on the pages). */
+  figure: (id, width = undefined) => {
+    const at = blockPosById(id);
+    const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+    if (!node) return null;
+    const kind = node.type === schema.nodes.image ? 'image' : node.type === schema.nodes.chart_ref ? 'chart' : null;
+    if (!kind) return null;
+    if (width !== undefined && width !== node.attrs.width) {
+      const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, width });
+      tr.setMeta('label', kind === 'image' ? 'Resize picture' : 'Resize chart');
+      view.dispatch(tr);
+      return { kind, width };
+    }
+    return { kind, width: node.attrs.width };
   },
   newTable: () => emit('new-doc-table'),
   /** Selects a block by ID and scrolls to it; false if it is not there. */

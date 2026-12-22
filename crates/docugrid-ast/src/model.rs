@@ -373,6 +373,18 @@ pub enum ChartWidth {
     AutoLandscape,
 }
 
+/// The width a picture is shown at, in mm: `width` percent of the column's
+/// text width (`text_mm`) when set, else its own width (`natural_mm`, when
+/// known) no wider than the column; never under 5 mm.
+#[must_use]
+pub fn image_width_mm(width: Option<u8>, natural_mm: Option<f64>, text_mm: f64) -> f64 {
+    let shown = match width {
+        Some(w) => text_mm * f64::from(w.clamp(10, 100)) / 100.0,
+        None => natural_mm.unwrap_or(text_mm).min(text_mm),
+    };
+    shown.max(5.0)
+}
+
 /// Non-destructive crop, in thousandths of the image size from each edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -430,6 +442,11 @@ pub enum BlockContent {
         alt: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         crop: Option<Crop>,
+        /// Width in percent of the column's text width (10 to 100), set by
+        /// dragging a handle on the pages (Phase 10 part 4); `None` shows
+        /// the picture at its own size, no wider than the column.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<u8>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },

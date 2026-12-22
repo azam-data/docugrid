@@ -614,16 +614,15 @@ impl<'a> Writer<'a> {
         asset: &str,
         alt: &str,
         crop: Option<&docugrid_ast::Crop>,
+        width: Option<u8>,
         caption: &[Inline],
     ) -> Result<String, DocxError> {
         let Some(bytes) = self.input.assets.get(asset) else {
             self.broken.insert(format!("image {asset}"));
             return Ok(String::new());
         };
-        let width_mm = natural_width_mm(bytes)
-            .unwrap_or(self.text_width_mm)
-            .min(self.text_width_mm)
-            .max(5.0);
+        let width_mm =
+            docugrid_ast::image_width_mm(width, natural_width_mm(bytes), self.text_width_mm);
         let key = format!("{asset}/{crop:?}");
         let pic = if let Some(p) = self.images.get(&key) {
             p.clone()
@@ -862,8 +861,9 @@ impl<'a> Writer<'a> {
                 alt,
                 crop,
                 caption,
+                width,
             } => {
-                let i = self.image(block, asset.as_str(), alt, crop.as_ref(), caption)?;
+                let i = self.image(block, asset.as_str(), alt, crop.as_ref(), *width, caption)?;
                 out.push_str(&i);
             }
             BlockContent::PageBreak => {

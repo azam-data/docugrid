@@ -232,9 +232,19 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
         }
         BlockContent::Equation { latex } => check_latex(ctx, &format!("{at}.latex"), latex)?,
         BlockContent::Image {
-            alt, crop, caption, ..
+            alt,
+            crop,
+            caption,
+            width,
+            ..
         } => {
             check_short(ctx, &format!("{at}.alt"), alt, true)?;
+            if width.is_some_and(|w| !(10..=100).contains(&w)) {
+                return Err(invalid(
+                    format!("{at}.width"),
+                    "picture width is a percent of the text width, 10 to 100",
+                ));
+            }
             if let Some(c) = crop
                 && (u32::from(c.left) + u32::from(c.right) >= 1000
                     || u32::from(c.top) + u32::from(c.bottom) >= 1000)

@@ -415,6 +415,24 @@ select:focus, input:focus { border-color: var(--accent); }
 @keyframes live-blink { 50% { opacity: 0; } }
 .page-editor:not(:focus-within) .live-caret { animation: none; opacity: 0.35; }
 @media (prefers-reduced-motion: reduce) { .live-caret.blink { animation: none; } }
+/* Phase 10 part 4: a picture or chart selected on the pages, with handles
+   to drag for its width. */
+.live-figure { position: absolute; box-sizing: border-box; border: 1.5px solid #2563EB; cursor: default; z-index: 1; }
+.live-fig-handle {
+  position: absolute; width: 9px; height: 9px; box-sizing: border-box;
+  background: #FFFFFF; border: 1.5px solid #2563EB; border-radius: 1px;
+}
+.live-fig-handle.h-nw { left: -5px; top: -5px; cursor: nwse-resize; }
+.live-fig-handle.h-se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.live-fig-handle.h-ne { right: -5px; top: -5px; cursor: nesw-resize; }
+.live-fig-handle.h-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.live-fig-handle.h-w { left: -5px; top: calc(50% - 4.5px); cursor: ew-resize; }
+.live-fig-handle.h-e { right: -5px; top: calc(50% - 4.5px); cursor: ew-resize; }
+.live-fig-size {
+  position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); padding: 2px 6px;
+  white-space: nowrap; font-size: 11px; color: #FFFFFF; background: #1E3A8A; border-radius: 3px;
+}
+.page-zoom { width: auto; }
 .live-blank { display: flex; align-items: flex-start; justify-content: center; }
 .live-blank-text { margin-top: 120px; color: var(--paper-muted, #6B7280); font-size: 13px; }
 .live-warning { max-width: 794px; margin: 0 auto 12px; }

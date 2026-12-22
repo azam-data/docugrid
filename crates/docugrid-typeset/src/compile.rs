@@ -1250,7 +1250,15 @@ impl Ctx<'_> {
                 alt,
                 crop,
                 caption,
-            } => self.image(asset.as_str(), alt, crop.as_ref(), caption, block, mp)?,
+                width,
+            } => self.image(
+                asset.as_str(),
+                alt,
+                (crop.as_ref(), *width),
+                caption,
+                block,
+                mp,
+            )?,
         };
         let anchor = if matches!(
             block.content,
@@ -1656,7 +1664,7 @@ impl Ctx<'_> {
         &mut self,
         asset: &str,
         alt: &str,
-        crop: Option<&docugrid_ast::Crop>,
+        (crop, width): (Option<&docugrid_ast::Crop>, Option<u8>),
         caption: &[Inline],
         block: &Block,
         mp: &MasterPage,
@@ -1667,8 +1675,7 @@ impl Ctx<'_> {
             return Ok(String::new());
         };
         let text_width = mp.text_width_mm() / f64::from(mp.columns.max(1));
-        let natural_mm = natural_width_mm(bytes).unwrap_or(text_width);
-        let shown = natural_mm.min(text_width).max(5.0);
+        let shown = docugrid_ast::image_width_mm(width, natural_width_mm(bytes), text_width);
         let crop = crop.map(|c| docugrid_media::Crop {
             left: c.left,
             top: c.top,

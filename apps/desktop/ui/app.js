@@ -12832,7 +12832,7 @@
       equation: atom("equation", { latex: { default: "" } }, "math-block"),
       image: atom(
         "image",
-        { asset: { default: "" }, alt: { default: "" }, crop: { default: null }, caption: { default: [] } },
+        { asset: { default: "" }, alt: { default: "" }, crop: { default: null }, width: { default: null }, caption: { default: [] } },
         "embed-image",
         (a) => typeof a.asset === "string" && ASSET_RE.test(a.asset)
       ),
@@ -13029,7 +13029,7 @@
       case "equation":
         return schema.nodes.equation.create({ ...base2, latex: c.latex });
       case "image":
-        return schema.nodes.image.create({ ...base2, asset: c.asset, alt: c.alt, crop: c.crop || null, caption: c.caption || [] });
+        return schema.nodes.image.create({ ...base2, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, caption: c.caption || [] });
       case "page_break":
         return schema.nodes.page_break.create(base2);
       case "column_break":
@@ -13152,6 +13152,7 @@
       case "image":
         block2.content = { type: "image", asset: a.asset, alt: a.alt };
         if (a.crop) block2.content.crop = a.crop;
+        if (a.width) block2.content.width = a.width;
         if (a.caption && a.caption.length) block2.content.caption = a.caption;
         break;
       case "page_break":
@@ -14061,19 +14062,19 @@
   function clamp(v, lo, hi) {
     return Math.min(hi, Math.max(lo, v));
   }
-  function caretStyle(at, scale = PX_PER_PT) {
+  function caretStyle(at, scale2 = PX_PER_PT) {
     return {
-      left: `${round(at.x * scale)}px`,
-      top: `${round(at.top * scale)}px`,
-      height: `${round(Math.max(1, at.bottom - at.top) * scale)}px`
+      left: `${round(at.x * scale2)}px`,
+      top: `${round(at.top * scale2)}px`,
+      height: `${round(Math.max(1, at.bottom - at.top) * scale2)}px`
     };
   }
-  function shadeStyle(box, scale = PX_PER_PT) {
+  function shadeStyle(box, scale2 = PX_PER_PT) {
     return {
-      left: `${round(box.left * scale)}px`,
-      top: `${round(box.top * scale)}px`,
-      width: `${round(Math.max(0, box.right - box.left) * scale)}px`,
-      height: `${round(Math.max(0, box.bottom - box.top) * scale)}px`
+      left: `${round(box.left * scale2)}px`,
+      top: `${round(box.top * scale2)}px`,
+      width: `${round(Math.max(0, box.right - box.left) * scale2)}px`,
+      height: `${round(Math.max(0, box.bottom - box.top) * scale2)}px`
     };
   }
   function round(v) {
@@ -14244,6 +14245,40 @@
   }
   function sameRunning(a, b) {
     return JSON.stringify(a) === JSON.stringify(b);
+  }
+  function figureAt(figures, point, slack = 0) {
+    return (figures || []).find(
+      (f) => point.x >= f.left - slack && point.x <= f.right + slack && point.y >= f.top - slack && point.y <= f.bottom + slack
+    ) || null;
+  }
+  function columnWidthPt(look) {
+    if (!look || !look.margins) return 0;
+    const text = Math.max(10, look.width_mm - look.margins.left - look.margins.right);
+    return text / Math.max(1, look.columns || 1) * PT_PER_MM;
+  }
+  function draggedWidth(width, handle, dx) {
+    const sign = handle.includes("w") ? -1 : 1;
+    return Math.max(1, width + 2 * sign * dx);
+  }
+  function widthPercent(widthPt, columnPt) {
+    if (!(columnPt > 0)) return 100;
+    return Math.min(100, Math.max(10, Math.round(widthPt / columnPt * 100)));
+  }
+  function chartWidthFor(percent, was) {
+    if (percent < 75) return "half";
+    return was === "auto_landscape" ? "auto_landscape" : "full_margin";
+  }
+  var ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+  function zoomStep(zoom, dir) {
+    if (dir > 0) return ZOOMS.find((z) => z > zoom + 1e-6) ?? ZOOMS[ZOOMS.length - 1];
+    return [...ZOOMS].reverse().find((z) => z < zoom - 1e-6) ?? ZOOMS[0];
+  }
+  function zoomKey(e) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+    if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") return "in";
+    if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") return "out";
+    if (e.key === "0" || e.code === "Numpad0") return "reset";
+    return null;
   }
 
   // src/editor.js
@@ -14553,6 +14588,7 @@
     },
     image(node, v, getPos) {
       const img = h("img", { class: "doc-image", alt: node.attrs.alt });
+      if (node.attrs.width) img.style.width = `${node.attrs.width}%`;
       const alt = h("input", { class: "caption-input", type: "text", placeholder: "Alt text (read aloud by screen readers)", value: node.attrs.alt, "aria-label": "Alt text" });
       alt.addEventListener("change", () => setAttr(getPos, { alt: alt.value.trim() }));
       const dom = h("div", { class: "doc-block embed-frame", "data-id": node.attrs.id }, img, alt, captionInput(node, getPos, "Picture caption"));
@@ -14819,6 +14855,24 @@
       if (!node || node.type !== schema.nodes.table_ref) return null;
       if (layout && layout !== node.attrs.layout) view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, layout }));
       return layout || node.attrs.layout;
+    },
+    /** A picture's or chart's block: `{ kind: 'image' | 'chart', width }`
+     * (a picture's percent of the column or null, a chart's preset); null
+     * for any other block. With `width`, sets it first as one undo step
+     * (Phase 10 part 4: a handle dragged on the pages). */
+    figure: (id, width = void 0) => {
+      const at = blockPosById(id);
+      const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+      if (!node) return null;
+      const kind = node.type === schema.nodes.image ? "image" : node.type === schema.nodes.chart_ref ? "chart" : null;
+      if (!kind) return null;
+      if (width !== void 0 && width !== node.attrs.width) {
+        const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, width });
+        tr.setMeta("label", kind === "image" ? "Resize picture" : "Resize chart");
+        view.dispatch(tr);
+        return { kind, width };
+      }
+      return { kind, width: node.attrs.width };
     },
     newTable: () => emit("new-doc-table"),
     /** Selects a block by ID and scrolls to it; false if it is not there. */
@@ -25375,6 +25429,145 @@
             ]
           },
           {
+            "t": "h3",
+            "c": [
+              {
+                "t": "text",
+                "v": "Make a picture or chart bigger or smaller"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "On the pages, click the picture or chart. A blue frame with small squares (handles) shows round it."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Drag a handle. The frame shows the new size and how much of the column it fills. Let go and the pages show the picture at that width, still in the middle of the column."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "A chart is either half or full width: drag it narrower than three quarters of the column for half width."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "With the picture selected, "
+              },
+              {
+                "t": "code",
+                "v": "Delete"
+              },
+              {
+                "t": "text",
+                "v": " removes it, the arrow keys move the cursor past it, and "
+              },
+              {
+                "t": "code",
+                "v": "Escape"
+              },
+              {
+                "t": "text",
+                "v": " lets it go. "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Z"
+              },
+              {
+                "t": "text",
+                "v": " undoes a change in size or a delete."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Zoom the pages"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Hold "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl"
+              },
+              {
+                "t": "text",
+                "v": " and turn the mouse wheel, or press "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "code",
+                "v": "+"
+              },
+              {
+                "t": "text",
+                "v": " or "
+              },
+              {
+                "t": "code",
+                "v": "-"
+              },
+              {
+                "t": "text",
+                "v": ", to zoom the pages in or out. "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+0"
+              },
+              {
+                "t": "text",
+                "v": " goes back to 100%. The zoom box beside "
+              },
+              {
+                "t": "bold",
+                "v": "Classic editor"
+              },
+              {
+                "t": "text",
+                "v": " shows the zoom; pick a level there, or "
+              },
+              {
+                "t": "bold",
+                "v": "Page width"
+              },
+              {
+                "t": "text",
+                "v": " to fit the page across the window. The zoom changes only how the pages look on screen, not the PDF."
+              }
+            ]
+          },
+          {
             "t": "h2",
             "c": [
               {
@@ -31808,8 +32001,22 @@
     sideUndo: [],
     sideRedo: [],
     /** The header or footer box open on a page (Phase 10 part 3). */
-    running: null
+    running: null,
+    /** Phase 10 part 4: the pages' zoom (1 is 100%), the selection's boxes
+     * as last drawn (drawn again at a new zoom), each page's pictures and
+     * charts as last asked for (a Map of page to boxes, dropped when the
+     * page changes), the one selected (`{ block, page, left, top, right,
+     * bottom }`) and a handle being dragged. */
+    zoom: 1,
+    wheel: 0,
+    shade: [],
+    figures: /* @__PURE__ */ new Map(),
+    figure: null,
+    drag: null
   };
+  function scale() {
+    return PX_PER_PT * live.zoom;
+  }
   function editorMode() {
     return live.mode;
   }
@@ -31818,6 +32025,7 @@
     const pages = live.mode === "pages";
     show($("page-editor"), pages);
     show($("classic-editor"), !pages);
+    if ($("page-zoom")) show($("page-zoom"), pages);
     $("btn-view-pages").classList.toggle("btn-active", pages);
     $("btn-view-pages").setAttribute("aria-pressed", String(pages));
     $("btn-view-classic").classList.toggle("btn-active", !pages);
@@ -31885,6 +32093,7 @@
     fill($("live-pages"), sheet);
   }
   function setPages(sizes, changed) {
+    const before = live.pages.length;
     if (live.cellTarget) {
       if (!live.again) placeCell(live.cellTarget);
     } else if (live.follow) {
@@ -31913,11 +32122,14 @@
       sizeSheet(p.el, [w, ht]);
     });
     for (const i2 of changed) if (live.pages[i2]) live.pages[i2].stale = true;
+    if (sizes.length !== before) live.figures.clear();
+    for (const i2 of changed) live.figures.delete(i2);
+    if (live.figure && (changed.length || sizes.length !== before)) refreshFigure();
     fetchPictures();
   }
   function sizeSheet(el, [w, ht]) {
-    el.style.width = `${w * PX_PER_PT}px`;
-    el.style.height = `${ht * PX_PER_PT}px`;
+    el.style.width = `${w * scale()}px`;
+    el.style.height = `${ht * scale()}px`;
   }
   async function fetchPictures() {
     const wanted = [...live.visible].sort((a, b) => a - b);
@@ -31945,6 +32157,9 @@
   function forgetPages() {
     clearCaret();
     for (const p of live.pages) if (p.url) URL.revokeObjectURL(p.url);
+    live.figure = null;
+    live.drag = null;
+    live.figures.clear();
     live.pages = [];
     live.visible.clear();
     if (live.observer) live.observer.disconnect();
@@ -31993,7 +32208,7 @@
     const p = at && live.pages[at.page];
     if (!p) return;
     const caret = p.el.querySelector(".live-caret");
-    Object.assign(caret.style, caretStyle(at));
+    Object.assign(caret.style, caretStyle(at, scale()));
     caret.classList.remove("blink");
     void caret.offsetWidth;
     caret.classList.add("blink");
@@ -32022,6 +32237,7 @@
     }
   }
   function drawShade(boxes) {
+    live.shade = boxes;
     const byPage = boxesByPage(boxes);
     live.pages.forEach((p, i2) => {
       const shade2 = p.el.querySelector(".live-shade");
@@ -32031,7 +32247,7 @@
         shade2,
         list.map((b) => {
           const box = h("div", { class: "live-shade-box" });
-          Object.assign(box.style, shadeStyle(b));
+          Object.assign(box.style, shadeStyle(b, scale()));
           return box;
         })
       );
@@ -32063,12 +32279,24 @@
     live.placeToken += 1;
     focusPages();
     if (e.target.closest(".live-blank")) return;
+    const handle = e.target.closest(".live-fig-handle");
+    if (handle && live.figure) {
+      startResize(handle.dataset.handle, e.clientX);
+      return;
+    }
     const point = pointAt2(e.clientX, e.clientY);
     if (!point) return;
     const extend = e.shiftKey && live.anchor;
     live.dragging = true;
     live.click = caretAt(point);
-    const hit = await live.click;
+    const [figures, hit] = await Promise.all([figuresOn(point.page), live.click]);
+    const figure = !extend && figureAt(figures, point);
+    if (figure) {
+      live.dragging = false;
+      selectFigure(figure);
+      return;
+    }
+    selectFigure(null);
     if (!hit) return;
     if (!extend) {
       live.anchor = hit;
@@ -32080,6 +32308,10 @@
     if (extend) select2();
   }
   function onMouseMove(e) {
+    if (live.drag) {
+      dragResize(e.clientX);
+      return;
+    }
     if (!live.dragging || !live.anchor) return;
     live.point = pointAt2(e.clientX, e.clientY);
     edgeScroll(e.clientY);
@@ -32111,11 +32343,19 @@
     }, 30);
   }
   function onMouseUp() {
+    if (live.drag) endResize();
     live.dragging = false;
     window.clearInterval(live.scrollTimer);
   }
   async function onKeyDown2(e) {
     if (isInputMethodKey(e)) return;
+    const zoom = zoomKey(e);
+    if (zoom) {
+      e.preventDefault();
+      setZoom(zoom === "reset" ? 1 : zoomStep(live.zoom, zoom === "in" ? 1 : -1));
+      return;
+    }
+    if (live.figure && figureKey(e)) return;
     if (e.key === "Escape") {
       live.follow = false;
       if (live.anchor) drawShade([]);
@@ -32883,6 +33123,207 @@
     toast(r.kind === "error" ? r.message : "The header or footer could not be changed.", "error");
     return false;
   }
+  async function figuresOn(page3) {
+    if (live.figures.has(page3)) return live.figures.get(page3);
+    const r = await call("live_figures", { pages: [page3] });
+    const list = r.kind === "live_figures" ? r.figures : [];
+    if (live.pages[page3] && !live.pages[page3].stale) live.figures.set(page3, list);
+    return list;
+  }
+  function selectFigure(figure) {
+    if (!figure && !live.figure) return;
+    live.drag = null;
+    if (figure) {
+      clearCaret();
+      live.caption = null;
+    }
+    live.figure = figure;
+    drawFigure();
+  }
+  var HANDLES = ["nw", "ne", "sw", "se", "w", "e"];
+  function drawFigure(box = live.figure) {
+    for (const el of document.querySelectorAll("#live-pages .live-figure")) el.remove();
+    const p = box && live.pages[box.page];
+    if (!p) return;
+    const info = editorCommands.figure(box.block);
+    const what = info && info.kind === "chart" ? "Chart" : "Picture";
+    const frame = h(
+      "div",
+      { class: "live-figure", title: `${what}: drag a handle to resize, Delete removes it` },
+      HANDLES.map((handle) => h("div", { class: `live-fig-handle h-${handle}`, "data-handle": handle, "aria-hidden": "true" })),
+      h("div", { class: "live-fig-size hidden" })
+    );
+    Object.assign(frame.style, shadeStyle(box, scale()));
+    p.el.append(frame);
+  }
+  async function refreshFigure() {
+    const f = live.figure;
+    if (!f) return;
+    const pages = [f.page, f.page + 1, f.page - 1].filter((i2) => i2 >= 0 && i2 < live.pages.length);
+    for (const page3 of pages) {
+      const found2 = (await figuresOn(page3)).find((g) => g.block === f.block);
+      if (live.figure !== f) return;
+      if (found2) {
+        live.figure = found2;
+        drawFigure();
+        return;
+      }
+    }
+    selectFigure(null);
+  }
+  function startResize(handle, clientX) {
+    const f = live.figure;
+    live.drag = { handle, x: clientX, from: f, width: f.right - f.left, height: f.bottom - f.top, to: f };
+  }
+  function dragResize(clientX) {
+    const d = live.drag;
+    const width = draggedWidth(d.width, d.handle, (clientX - d.x) / scale());
+    const height = d.height * width / d.width;
+    const middle = (d.from.left + d.from.right) / 2;
+    d.to = { ...d.from, left: middle - width / 2, right: middle + width / 2, bottom: d.from.top + height };
+    const frame = document.querySelector("#live-pages .live-figure");
+    if (!frame) return;
+    Object.assign(frame.style, shadeStyle(d.to, scale()));
+    const size = frame.querySelector(".live-fig-size");
+    const column = figureColumn(d.from.block);
+    size.textContent = `${widthPercent(width, column)}% of the column`;
+    show(size, true);
+  }
+  function figureColumn(block2) {
+    const sec = sectionOfBlock(block2);
+    const looks = store.state && store.state.page_looks || {};
+    return columnWidthPt(sec && looks[sec.master_page]);
+  }
+  function endResize() {
+    const d = live.drag;
+    live.drag = null;
+    const width = d.to.right - d.to.left;
+    if (Math.abs(width - d.width) < 1) {
+      drawFigure();
+      return;
+    }
+    const info = editorCommands.figure(d.from.block);
+    if (!info) return;
+    const percent = widthPercent(width, figureColumn(d.from.block));
+    const next = info.kind === "chart" ? chartWidthFor(percent, info.width) : percent;
+    if (next === info.width) {
+      drawFigure();
+      if (info.kind === "chart") toast("A chart is half or full width: drag past three quarters of the column for full width.");
+      return;
+    }
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      editorCommands.figure(d.from.block, next);
+      clearSideUndo();
+      relayout();
+    });
+  }
+  function figureKey(e) {
+    const f = live.figure;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      selectFigure(null);
+      return true;
+    }
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      selectFigure(null);
+      live.keys = live.keys.then(async () => {
+        await caughtUp();
+        if (!blockMoves.remove(f.block)) return;
+        clearSideUndo();
+        focusPages();
+        relayout();
+      });
+      return true;
+    }
+    const after = { ArrowDown: true, ArrowRight: true, ArrowUp: false, ArrowLeft: false }[e.key];
+    if (after !== void 0 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      selectFigure(null);
+      queueKey(async () => {
+        const y = after ? f.bottom + 6 : f.top - 6;
+        const hit = await caretAt({ page: f.page, x: (f.left + f.right) / 2, y });
+        if (!hit) return;
+        live.anchor = hit;
+        live.focus = hit;
+        live.goal = null;
+        drawCaret(hit.at);
+        revealCaret();
+      });
+      return true;
+    }
+    if (undoKey(e) || isCopyKey(e) || e.ctrlKey || e.metaKey || e.altKey) {
+      selectFigure(null);
+      return false;
+    }
+    if (isTypingKey(e)) {
+      e.preventDefault();
+      return true;
+    }
+    return false;
+  }
+  function setZoom(zoom, clientX = null, clientY = null) {
+    const z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(ZOOMS[0], zoom));
+    if (Math.abs(z - live.zoom) < 1e-6) return;
+    const editor = $("page-editor");
+    const box = editor.getBoundingClientRect();
+    const ox = clientX === null ? editor.clientWidth / 2 : clientX - box.left;
+    const oy = clientY === null ? editor.clientHeight / 2 : clientY - box.top;
+    const fx = (editor.scrollLeft + ox) / Math.max(1, editor.scrollWidth);
+    const fy = (editor.scrollTop + oy) / Math.max(1, editor.scrollHeight);
+    closeRunningBox();
+    if (live.cellBox) finishCell(null);
+    live.zoom = z;
+    for (const p of live.pages) sizeSheet(p.el, [p.w, p.h]);
+    const blank = editor.querySelector(".live-blank");
+    if (blank) sizeSheet(blank, A4);
+    editor.scrollLeft = fx * editor.scrollWidth - ox;
+    editor.scrollTop = fy * editor.scrollHeight - oy;
+    if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
+    drawShade(live.shade);
+    drawFigure();
+    showZoom();
+  }
+  function pageWidthZoom() {
+    const widest = Math.max(A4[0], ...live.pages.map((p) => p.w));
+    const room = $("page-editor").clientWidth - 48;
+    return Math.max(ZOOMS[0], Math.min(ZOOMS[ZOOMS.length - 1], room / (widest * PX_PER_PT)));
+  }
+  function onWheel(e) {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    live.wheel += e.deltaY;
+    if (Math.abs(live.wheel) < 40) return;
+    const dir = live.wheel < 0 ? 1 : -1;
+    live.wheel = 0;
+    setZoom(zoomStep(live.zoom, dir), e.clientX, e.clientY);
+  }
+  function showZoom() {
+    const select3 = $("page-zoom");
+    if (!select3) return;
+    const now = String(Math.round(live.zoom * 100));
+    if (![...select3.options].some((o) => o.value === now)) {
+      for (const o of [...select3.options]) if (o.dataset.extra) o.remove();
+      select3.append(h("option", { value: now, "data-extra": "1" }, `${now}%`));
+    }
+    select3.value = now;
+  }
+  function initZoom() {
+    const select3 = $("page-zoom");
+    if (!select3) return;
+    fill(
+      select3,
+      ZOOMS.map((z) => h("option", { value: String(Math.round(z * 100)) }, `${Math.round(z * 100)}%`)),
+      h("option", { value: "width" }, "Page width")
+    );
+    select3.addEventListener("change", () => {
+      setZoom(select3.value === "width" ? pageWidthZoom() : Number(select3.value) / 100);
+      showZoom();
+      focusPages();
+    });
+    showZoom();
+  }
   function initPageEditor() {
     const editor = $("page-editor");
     live.observer = new IntersectionObserver(
@@ -32899,6 +33340,8 @@
     editor.addEventListener("mousedown", onMouseDown);
     editor.addEventListener("dblclick", onDoubleClick);
     editor.addEventListener("contextmenu", onContextMenu);
+    editor.addEventListener("wheel", onWheel, { passive: false });
+    initZoom();
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
     editor.addEventListener("keydown", onKeyDown2);

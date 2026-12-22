@@ -36,6 +36,13 @@
 // leaves the cell as it was; Delete empties it; Tab and Enter step from
 // cell to cell. Column names stay Calc's to change.
 //
+// Part 4: pictures and charts. A click on one selects it: a frame with
+// handles. Dragging a handle sets its width (a picture's percent of the
+// column, a chart's half or full width), Delete removes it, the arrow keys
+// step past it, all through the classic editor's document, so Ctrl+Z
+// undoes them. Zoom: Ctrl+wheel, Ctrl+plus and minus, Ctrl+0, and the zoom
+// box beside the editor buttons.
+
 // Part 2: table rows and columns. A right-click on a cell opens a menu
 // (insert a row above or below, delete the row, insert a column left or
 // right, delete the column, the table's layout, Open in Calc); each change
@@ -45,7 +52,7 @@
 import { call, callInOrder, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast, columnLetter } from './dom.js';
 import { on, emit, store, setState } from './store.js';
-import { editorCommands, editorView, focusEditor, documentIsBlank, pageText, undo, redo, setFormatRunner, setInsertRunner } from './editor.js';
+import { blockMoves, editorCommands, editorView, focusEditor, documentIsBlank, pageText, undo, redo, setFormatRunner, setInsertRunner } from './editor.js';
 import { setCellFromPages, tableEditFromPages, calcUndo, calcRedo, dialog } from './calc.js';
 import {
   PX_PER_PT,
@@ -75,6 +82,14 @@ import {
   runningToText,
   textToRunning,
   sameRunning,
+  figureAt,
+  columnWidthPt,
+  draggedWidth,
+  widthPercent,
+  chartWidthFor,
+  ZOOMS,
+  zoomStep,
+  zoomKey,
 } from './pagemath.js';
 
 /** A4 in points, for the empty page of a blank document. */
@@ -140,7 +155,23 @@ const live = {
   sideRedo: [],
   /** The header or footer box open on a page (Phase 10 part 3). */
   running: null,
+  /** Phase 10 part 4: the pages' zoom (1 is 100%), the selection's boxes
+   * as last drawn (drawn again at a new zoom), each page's pictures and
+   * charts as last asked for (a Map of page to boxes, dropped when the
+   * page changes), the one selected (`{ block, page, left, top, right,
+   * bottom }`) and a handle being dragged. */
+  zoom: 1,
+  wheel: 0,
+  shade: [],
+  figures: new Map(),
+  figure: null,
+  drag: null,
 };
+
+/** CSS pixels per point at the pages' zoom. */
+function scale() {
+  return PX_PER_PT * live.zoom;
+}
 
 export function editorMode() {
   return live.mode;
@@ -153,6 +184,7 @@ export function setEditorMode(mode) {
   const pages = live.mode === 'pages';
   show($('page-editor'), pages);
   show($('classic-editor'), !pages);
+  if ($('page-zoom')) show($('page-zoom'), pages);
   $('btn-view-pages').classList.toggle('btn-active', pages);
   $('btn-view-pages').setAttribute('aria-pressed', String(pages));
   $('btn-view-classic').classList.toggle('btn-active', !pages);
@@ -245,6 +277,7 @@ function showBlank() {
  * (a layout or the check when typing pauses can land just after a click,
  * Phase 8 part 5). */
 function setPages(sizes, changed) {
+  const before = live.pages.length;
   // After typing, the caret goes where the edit left it, once the layout
   // has every key typed so far.
   if (live.cellTarget) {
@@ -275,13 +308,17 @@ function setPages(sizes, changed) {
     sizeSheet(p.el, [w, ht]);
   });
   for (const i of changed) if (live.pages[i]) live.pages[i].stale = true;
+  // The pictures' boxes of changed pages are asked for again on use.
+  if (sizes.length !== before) live.figures.clear();
+  for (const i of changed) live.figures.delete(i);
+  if (live.figure && (changed.length || sizes.length !== before)) refreshFigure();
   fetchPictures();
 }
 
 /** Sizes a page's sheet on screen from its size in points. */
 function sizeSheet(el, [w, ht]) {
-  el.style.width = `${w * PX_PER_PT}px`;
-  el.style.height = `${ht * PX_PER_PT}px`;
+  el.style.width = `${w * scale()}px`;
+  el.style.height = `${ht * scale()}px`;
 }
 
 /** Fetches the pictures of pages on or near the screen that need one. */
@@ -313,6 +350,9 @@ async function fetchPictures() {
 function forgetPages() {
   clearCaret();
   for (const p of live.pages) if (p.url) URL.revokeObjectURL(p.url);
+  live.figure = null;
+  live.drag = null;
+  live.figures.clear();
   live.pages = [];
   live.visible.clear();
   if (live.observer) live.observer.disconnect();
@@ -371,7 +411,7 @@ function drawCaret(at) {
   const p = at && live.pages[at.page];
   if (!p) return;
   const caret = p.el.querySelector('.live-caret');
-  Object.assign(caret.style, caretStyle(at));
+  Object.assign(caret.style, caretStyle(at, scale()));
   // Start the blink again, so the caret shows at once where it moved to.
   caret.classList.remove('blink');
   void caret.offsetWidth;
@@ -410,6 +450,7 @@ function placeInput(caret = null) {
 }
 
 function drawShade(boxes) {
+  live.shade = boxes;
   const byPage = boxesByPage(boxes);
   live.pages.forEach((p, i) => {
     const shade = p.el.querySelector('.live-shade');
@@ -419,7 +460,7 @@ function drawShade(boxes) {
       shade,
       list.map((b) => {
         const box = h('div', { class: 'live-shade-box' });
-        Object.assign(box.style, shadeStyle(b));
+        Object.assign(box.style, shadeStyle(b, scale()));
         return box;
       }),
     );
@@ -457,12 +498,25 @@ async function onMouseDown(e) {
   live.placeToken += 1;
   focusPages();
   if (e.target.closest('.live-blank')) return;
+  const handle = e.target.closest('.live-fig-handle');
+  if (handle && live.figure) {
+    startResize(handle.dataset.handle, e.clientX);
+    return;
+  }
   const point = pointAt(e.clientX, e.clientY);
   if (!point) return;
   const extend = e.shiftKey && live.anchor;
   live.dragging = true;
   live.click = caretAt(point);
-  const hit = await live.click;
+  // Part 4: a click on a picture or chart selects it.
+  const [figures, hit] = await Promise.all([figuresOn(point.page), live.click]);
+  const figure = !extend && figureAt(figures, point);
+  if (figure) {
+    live.dragging = false;
+    selectFigure(figure);
+    return;
+  }
+  selectFigure(null);
   if (!hit) return;
   if (!extend) {
     live.anchor = hit;
@@ -475,6 +529,10 @@ async function onMouseDown(e) {
 }
 
 function onMouseMove(e) {
+  if (live.drag) {
+    dragResize(e.clientX);
+    return;
+  }
   if (!live.dragging || !live.anchor) return;
   live.point = pointAt(e.clientX, e.clientY);
   edgeScroll(e.clientY);
@@ -513,6 +571,7 @@ function edgeScroll(clientY) {
 }
 
 function onMouseUp() {
+  if (live.drag) endResize();
   live.dragging = false;
   window.clearInterval(live.scrollTimer);
 }
@@ -522,6 +581,13 @@ function onMouseUp() {
 async function onKeyDown(e) {
   // An input method composing: its keys go to the text box (part 4).
   if (isInputMethodKey(e)) return;
+  const zoom = zoomKey(e);
+  if (zoom) {
+    e.preventDefault();
+    setZoom(zoom === 'reset' ? 1 : zoomStep(live.zoom, zoom === 'in' ? 1 : -1));
+    return;
+  }
+  if (live.figure && figureKey(e)) return;
   if (e.key === 'Escape') {
     live.follow = false;
     if (live.anchor) drawShade([]);
@@ -1482,6 +1548,248 @@ async function setRunning(master, part, running) {
   return false;
 }
 
+// ---------------------------------------------------------- pictures and charts
+
+/** The pictures and charts on page `page` (asked for once per layout of
+ * the page). */
+async function figuresOn(page) {
+  if (live.figures.has(page)) return live.figures.get(page);
+  const r = await call('live_figures', { pages: [page] });
+  const list = r.kind === 'live_figures' ? r.figures : [];
+  // A page laid out again meanwhile asks again next time.
+  if (live.pages[page] && !live.pages[page].stale) live.figures.set(page, list);
+  return list;
+}
+
+/** Selects a picture or chart on the pages (null drops the selection):
+ * a frame with handles round it, and no caret. */
+function selectFigure(figure) {
+  if (!figure && !live.figure) return;
+  live.drag = null;
+  if (figure) {
+    clearCaret();
+    live.caption = null;
+  }
+  live.figure = figure;
+  drawFigure();
+}
+
+const HANDLES = ['nw', 'ne', 'sw', 'se', 'w', 'e'];
+
+function drawFigure(box = live.figure) {
+  for (const el of document.querySelectorAll('#live-pages .live-figure')) el.remove();
+  const p = box && live.pages[box.page];
+  if (!p) return;
+  const info = editorCommands.figure(box.block);
+  const what = info && info.kind === 'chart' ? 'Chart' : 'Picture';
+  const frame = h(
+    'div',
+    { class: 'live-figure', title: `${what}: drag a handle to resize, Delete removes it` },
+    HANDLES.map((handle) => h('div', { class: `live-fig-handle h-${handle}`, 'data-handle': handle, 'aria-hidden': 'true' })),
+    h('div', { class: 'live-fig-size hidden' }),
+  );
+  Object.assign(frame.style, shadeStyle(box, scale()));
+  p.el.append(frame);
+}
+
+/** After the pages changed: finds the selected figure again on its page
+ * or the ones beside it, or drops the selection. */
+async function refreshFigure() {
+  const f = live.figure;
+  if (!f) return;
+  const pages = [f.page, f.page + 1, f.page - 1].filter((i) => i >= 0 && i < live.pages.length);
+  for (const page of pages) {
+    const found = (await figuresOn(page)).find((g) => g.block === f.block);
+    if (live.figure !== f) return;
+    if (found) {
+      live.figure = found;
+      drawFigure();
+      return;
+    }
+  }
+  selectFigure(null);
+}
+
+function startResize(handle, clientX) {
+  const f = live.figure;
+  live.drag = { handle, x: clientX, from: f, width: f.right - f.left, height: f.bottom - f.top, to: f };
+}
+
+/** Shows the frame at the width a handle is dragged to (the picture
+ * itself changes once the handle is let go). */
+function dragResize(clientX) {
+  const d = live.drag;
+  const width = draggedWidth(d.width, d.handle, (clientX - d.x) / scale());
+  const height = (d.height * width) / d.width;
+  const middle = (d.from.left + d.from.right) / 2;
+  d.to = { ...d.from, left: middle - width / 2, right: middle + width / 2, bottom: d.from.top + height };
+  const frame = document.querySelector('#live-pages .live-figure');
+  if (!frame) return;
+  Object.assign(frame.style, shadeStyle(d.to, scale()));
+  const size = frame.querySelector('.live-fig-size');
+  const column = figureColumn(d.from.block);
+  size.textContent = `${widthPercent(width, column)}% of the column`;
+  show(size, true);
+}
+
+/** The column width (points) a figure's width is reckoned against. */
+function figureColumn(block) {
+  const sec = sectionOfBlock(block);
+  const looks = (store.state && store.state.page_looks) || {};
+  return columnWidthPt(sec && looks[sec.master_page]);
+}
+
+/** A handle let go: the picture's width (or the chart's preset) changes
+ * in the report, as one undo step. */
+function endResize() {
+  const d = live.drag;
+  live.drag = null;
+  const width = d.to.right - d.to.left;
+  if (Math.abs(width - d.width) < 1) {
+    drawFigure();
+    return;
+  }
+  const info = editorCommands.figure(d.from.block);
+  if (!info) return;
+  const percent = widthPercent(width, figureColumn(d.from.block));
+  const next = info.kind === 'chart' ? chartWidthFor(percent, info.width) : percent;
+  if (next === info.width) {
+    drawFigure();
+    if (info.kind === 'chart') toast('A chart is half or full width: drag past three quarters of the column for full width.');
+    return;
+  }
+  live.keys = live.keys.then(async () => {
+    await caughtUp();
+    editorCommands.figure(d.from.block, next);
+    clearSideUndo();
+    relayout();
+  });
+}
+
+/** A key while a picture or chart is selected: Delete or Backspace
+ * removes it, arrows step past it (Up and Left above, Down and Right
+ * below), Escape lets it go; other typing keys do nothing. Undo, copy and
+ * the like carry on as usual. True when the key was handled. */
+function figureKey(e) {
+  const f = live.figure;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    selectFigure(null);
+    return true;
+  }
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    selectFigure(null);
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      if (!blockMoves.remove(f.block)) return;
+      clearSideUndo();
+      focusPages();
+      relayout();
+    });
+    return true;
+  }
+  const after = { ArrowDown: true, ArrowRight: true, ArrowUp: false, ArrowLeft: false }[e.key];
+  if (after !== undefined && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    e.preventDefault();
+    selectFigure(null);
+    queueKey(async () => {
+      const y = after ? f.bottom + 6 : f.top - 6;
+      const hit = await caretAt({ page: f.page, x: (f.left + f.right) / 2, y });
+      if (!hit) return;
+      live.anchor = hit;
+      live.focus = hit;
+      live.goal = null;
+      drawCaret(hit.at);
+      revealCaret();
+    });
+    return true;
+  }
+  if (undoKey(e) || isCopyKey(e) || e.ctrlKey || e.metaKey || e.altKey) {
+    selectFigure(null);
+    return false;
+  }
+  if (isTypingKey(e)) {
+    e.preventDefault();
+    return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------- zoom
+
+/** Sets the pages' zoom, keeping the point under (`clientX`, `clientY`)
+ * (or the middle of the view) where it was. The page pictures are SVG, so
+ * they stay sharp at any zoom. */
+function setZoom(zoom, clientX = null, clientY = null) {
+  const z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(ZOOMS[0], zoom));
+  if (Math.abs(z - live.zoom) < 1e-6) return;
+  const editor = $('page-editor');
+  const box = editor.getBoundingClientRect();
+  const ox = clientX === null ? editor.clientWidth / 2 : clientX - box.left;
+  const oy = clientY === null ? editor.clientHeight / 2 : clientY - box.top;
+  const fx = (editor.scrollLeft + ox) / Math.max(1, editor.scrollWidth);
+  const fy = (editor.scrollTop + oy) / Math.max(1, editor.scrollHeight);
+  closeRunningBox();
+  if (live.cellBox) finishCell(null);
+  live.zoom = z;
+  for (const p of live.pages) sizeSheet(p.el, [p.w, p.h]);
+  const blank = editor.querySelector('.live-blank');
+  if (blank) sizeSheet(blank, A4);
+  editor.scrollLeft = fx * editor.scrollWidth - ox;
+  editor.scrollTop = fy * editor.scrollHeight - oy;
+  if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
+  drawShade(live.shade);
+  drawFigure();
+  showZoom();
+}
+
+/** The zoom that fits the widest page across the editor. */
+function pageWidthZoom() {
+  const widest = Math.max(A4[0], ...live.pages.map((p) => p.w));
+  const room = $('page-editor').clientWidth - 48;
+  return Math.max(ZOOMS[0], Math.min(ZOOMS[ZOOMS.length - 1], room / (widest * PX_PER_PT)));
+}
+
+/** Ctrl+wheel zooms the pages (a trackpad's small steps add up). */
+function onWheel(e) {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  live.wheel += e.deltaY;
+  if (Math.abs(live.wheel) < 40) return;
+  const dir = live.wheel < 0 ? 1 : -1;
+  live.wheel = 0;
+  setZoom(zoomStep(live.zoom, dir), e.clientX, e.clientY);
+}
+
+/** The zoom box: its levels, Page width, and the zoom now. */
+function showZoom() {
+  const select = $('page-zoom');
+  if (!select) return;
+  const now = String(Math.round(live.zoom * 100));
+  if (![...select.options].some((o) => o.value === now)) {
+    for (const o of [...select.options]) if (o.dataset.extra) o.remove();
+    select.append(h('option', { value: now, 'data-extra': '1' }, `${now}%`));
+  }
+  select.value = now;
+}
+
+function initZoom() {
+  const select = $('page-zoom');
+  if (!select) return;
+  fill(
+    select,
+    ZOOMS.map((z) => h('option', { value: String(Math.round(z * 100)) }, `${Math.round(z * 100)}%`)),
+    h('option', { value: 'width' }, 'Page width'),
+  );
+  select.addEventListener('change', () => {
+    setZoom(select.value === 'width' ? pageWidthZoom() : Number(select.value) / 100);
+    showZoom();
+    focusPages();
+  });
+  showZoom();
+}
+
 // ---------------------------------------------------------------- start
 
 export function initPageEditor() {
@@ -1500,6 +1808,8 @@ export function initPageEditor() {
   editor.addEventListener('mousedown', onMouseDown);
   editor.addEventListener('dblclick', onDoubleClick);
   editor.addEventListener('contextmenu', onContextMenu);
+  editor.addEventListener('wheel', onWheel, { passive: false });
+  initZoom();
   window.addEventListener('mousemove', onMouseMove);
   window.addEventListener('mouseup', onMouseUp);
   editor.addEventListener('keydown', onKeyDown);
