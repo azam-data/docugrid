@@ -250,3 +250,56 @@ export function cellMenuEdits(cell) {
   const rows = cell.row > 0 ? [['row_above', 'Insert row above'], ['row_below', 'Insert row below'], ['delete_row', 'Delete row']] : [['row_below', 'Insert row below']];
   return [...rows, null, ['column_left', 'Insert column left'], ['column_right', 'Insert column right'], ['delete_column', 'Delete column…']];
 }
+
+// ---------------------------------------------------------- headers and footers (Phase 10 part 3)
+
+/** Points in a millimetre. */
+const PT_PER_MM = 72 / 25.4;
+
+/** Whether `y` (points from a page's top, on a page `height` points tall
+ * with Master Page `margins` in mm) is in the header's margin ('header'),
+ * the footer's ('footer'), or neither (null). */
+export function marginAt(y, height, margins) {
+  if (!margins) return null;
+  if (y < margins.top * PT_PER_MM) return 'header';
+  if (y > height - margins.bottom * PT_PER_MM) return 'footer';
+  return null;
+}
+
+/** The fields a header or footer slot can hold, as written in its box. */
+export const RUNNING_FIELDS = [
+  ['page_number', '{page}', 'Page number'],
+  ['page_count', '{pages}', 'Number of pages'],
+  ['document_title', '{title}', 'Report title'],
+  ['section_title', '{section}', 'Section title'],
+];
+
+/** A slot's parts as the text in its box: fields as `{page}` and the like. */
+export function runningToText(parts) {
+  return (parts || [])
+    .map((p) => {
+      if (p.type === 'text') return p.text || '';
+      const f = RUNNING_FIELDS.find(([type]) => type === p.type);
+      return f ? f[1] : '';
+    })
+    .join('');
+}
+
+/** The parts of a slot from the text in its box (`runningToText` read
+ * back). Text other than the fields stays text, braces included. */
+export function textToRunning(text) {
+  const out = [];
+  const tokens = new RegExp(`(${RUNNING_FIELDS.map(([, t]) => t.replace(/[{}]/g, '\\$&')).join('|')})`);
+  for (const piece of String(text || '').split(tokens)) {
+    if (!piece) continue;
+    const f = RUNNING_FIELDS.find(([, t]) => t === piece);
+    if (f) out.push({ type: f[0] });
+    else out.push({ type: 'text', text: piece });
+  }
+  return out;
+}
+
+/** True when two headers or footers hold the same parts. */
+export function sameRunning(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}

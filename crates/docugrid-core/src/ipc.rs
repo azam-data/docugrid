@@ -37,6 +37,15 @@ pub enum EditorWindow {
     Steps,
 }
 
+/// Which running text of a Master Page (Phase 10 part 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum RunningPlace {
+    Header,
+    Footer,
+}
+
 /// A table row or column added or deleted from the pages (Phase 10 part 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -233,6 +242,14 @@ pub enum Request {
     /// Set the document font for body text and headings (`None` or empty:
     /// Noto Sans).
     SetDocumentFont { font: Option<String> },
+    /// Replace a Master Page's running header or footer (Phase 10 part 3:
+    /// edited in place on the pages). Every section on that Master Page
+    /// shows it.
+    SetRunning {
+        master_page: String,
+        part: RunningPlace,
+        running: Running,
+    },
     /// Pick a picture, import it into the document and return it.
     InsertImage,
     /// A picture already in the document.

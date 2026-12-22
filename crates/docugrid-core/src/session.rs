@@ -29,6 +29,7 @@ use docugrid_pipeline::{
     Limits as PipelineLimits, Pipeline, Source, SourceKind, TrustGate,
 };
 use docugrid_renderworker::client::{PoolOptions, RenderPool};
+use docugrid_typeset::theme::Running;
 use docugrid_typeset::{
     CompileError, Conformance, DocumentOptions, Input, Layer, LayerOptions, RenderOptions, Theme,
     TypesetError,
@@ -56,8 +57,8 @@ use crate::host::{FileKind, Host};
 use crate::ipc::{
     ColumnSummary, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
     MAX_REQUEST_BYTES, PageLook, PdfLayer, PipelineView, Preset, RelationshipView, Request,
-    Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView, SourceView,
-    TableView, TypeLook,
+    Response, RowsView, RunningPlace, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView,
+    SourceView, TableView, TypeLook,
 };
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 
@@ -734,6 +735,11 @@ impl<H: Host> Session<H> {
             }
             Request::Fonts => reply(self.fonts()),
             Request::SetDocumentFont { font } => reply(self.set_document_font(font)?),
+            Request::SetRunning {
+                master_page,
+                part,
+                running,
+            } => reply(self.set_running(&master_page, part, running)?),
             Request::InsertImage => reply(self.insert_image()?),
             Request::Asset { name } => {
                 let bytes = self
@@ -1526,6 +1532,32 @@ impl<H: Host> Session<H> {
     fn set_document_font(&mut self, font: Option<String>) -> Result<Response> {
         let mut theme = self.doc.theme.clone();
         theme.typography.font = font.filter(|f| !f.is_empty());
+        theme.validate().map_err(|e| e.to_string())?;
+        if theme != self.doc.theme {
+            self.doc.theme = theme;
+            self.doc.dirty = true;
+        }
+        Ok(self.document_response())
+    }
+
+    /// Replaces Master Page `master_page`'s header or footer (Phase 10
+    /// part 3). Like the document font, a theme change: the file is
+    /// changed, and the page editor keeps its own undo for it.
+    fn set_running(
+        &mut self,
+        master_page: &str,
+        part: RunningPlace,
+        running: Running,
+    ) -> Result<Response> {
+        let mut theme = self.doc.theme.clone();
+        let mp = theme
+            .master_pages
+            .get_mut(master_page)
+            .ok_or("That master page is not in this report.")?;
+        match part {
+            RunningPlace::Header => mp.header = running,
+            RunningPlace::Footer => mp.footer = running,
+        }
         theme.validate().map_err(|e| e.to_string())?;
         if theme != self.doc.theme {
             self.doc.theme = theme;
