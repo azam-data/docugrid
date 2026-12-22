@@ -117,7 +117,18 @@ document as today.
     with Phase 10's, after Phase 10.
 - **10 (5):** tables, columns, headers, footers and pictures edited in
   place, and a fallback to today's editor for anything the page view can't
-  edit yet.
+  edit yet ([phase-10-notes.md](phase-10-notes.md)):
+  - 10-1 (done): typing in table cells (a box over the cell sets the Calc
+    cell; Tab, Enter, Delete, undo) ([phase-10-1.md](phase-10-1.md)).
+  - 10-2: table rows and columns from a right-click menu; the Home tab's
+    insert buttons at the page caret.
+  - 10-3: running headers and footers edited in place.
+  - 10-4: pictures and charts selected, resized and deleted on the pages;
+    zoom.
+  - 10-5: balanced right-to-left columns; a clean fallback for what the
+    pages can't edit; speed test; the one full check with Phase 9's and
+    Phase 10's manual lists
+    ([phase-10-manual-checks.md](phase-10-manual-checks.md)).
 
 Exact line breaks, split paragraphs shown on both pages, zoom, and balanced
 right-to-left columns (v1 known limits) close in these phases.

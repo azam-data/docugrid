@@ -1,0 +1,39 @@
+# Phase 10 manual checks (Windows PC)
+
+The checks for Phase 10 that only the owner's Windows PC can do. They run
+after the phase's last session (10-5), together with Phase 9's
+(`phase-9-manual-checks.md`, items 1-25) and every CI check. Each session
+adds its items here.
+
+Get the test build: open the `main` branch's latest CI run on GitHub,
+download the `docugrid-windows-unsigned` artifact, unzip it and run
+`DocuGrid.exe`.
+
+## Table cells on the pages (10-1)
+
+Use a report with a table from Tables & Calc (a few rows, one column of
+numbers, one cell with a formula such as `=B2*2`).
+
+1. **Typing in a cell:** on the pages, click in a table cell and type a
+   word, then press `Enter`. A small box should open over the cell as you
+   type; after `Enter` the table on the page should show the new word, the
+   same cell in Tables & Calc should hold it, and the caret should be in
+   the cell below.
+2. **Formulas:** click the formula cell and press `F2` (or double-click
+   it). The box should show the formula with its `=`. Change it and press
+   `Enter`: the page should show the new result.
+3. **Tab, Escape and Delete:** press `Tab` and `Shift+Tab` in a cell: the
+   caret should step right and left, on to the next row at a row's end.
+   Type in a cell, then press `Escape`: the cell should stay as it was.
+   Press `Delete` in a cell: it should become empty, and you should still
+   be able to click it and type into it.
+4. **Undo:** right after a cell change, press `Ctrl+Z`: the cell should go
+   back to what it was, on the page and in Tables & Calc. `Ctrl+Y` should
+   put the change back.
+5. **Bangla and column names:** type a Bangla word into a cell with the
+   Bangla keyboard: it should go into the box and then the cell. Click a
+   column name (the table's top row) and type: a note should say column
+   names are changed in Tables & Calc, and nothing should change.
+
+The number of any item that did not behave as described, with what you
+saw.

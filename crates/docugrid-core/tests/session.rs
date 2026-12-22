@@ -1993,3 +1993,78 @@ fn headings_out_of_order_are_explained_before_export() {
     );
     assert!(!broken.contains("first heading"), "{broken}");
 }
+
+/// Phase 10 part 1: the Calc cell behind a table cell on the pages.
+#[test]
+fn live_cell_finds_the_calc_cell_of_a_table_cell() {
+    let mut s = session();
+    call(&mut s, &json!({"cmd":"calc_add_sheet","name":"Data"}));
+    for (r, a, b) in [
+        (1, "Quarter", "Profit"),
+        (2, "Q1", "10"),
+        (3, "Q2", "=B2*2"),
+    ] {
+        call(
+            &mut s,
+            &json!({"cmd":"calc_set_cell","sheet":"Data","row":r,"col":1,"input":a}),
+        );
+        call(
+            &mut s,
+            &json!({"cmd":"calc_set_cell","sheet":"Data","row":r,"col":2,"input":b}),
+        );
+    }
+    call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","sheet":"Data","name":"Sales",
+                "range":{"top":1,"left":1,"bottom":3,"right":2},"header":true}),
+    );
+    let sec = first_section(&mut s);
+    let id = "b000000000000000000000031";
+    insert(
+        &mut s,
+        &sec,
+        0,
+        json!({"id":id,"content":{"type":"table","table":"Sales"}}),
+    );
+    let cell = |s: &mut Session<FakeHost>, row: usize, col: usize| {
+        call(
+            s,
+            &json!({"cmd":"live_cell","block":id,"row":row,"col":col}),
+        )
+    };
+    let head = cell(&mut s, 0, 1);
+    assert_eq!(kind(&head), "live_cell", "{head}");
+    assert_eq!(head["sheet"], "Data");
+    assert_eq!(
+        (head["row"].as_i64(), head["col"].as_i64()),
+        (Some(1), Some(2))
+    );
+    assert_eq!(head["input"], "Profit");
+    assert_eq!(head["header"], true);
+    assert_eq!(
+        (head["rows"].as_u64(), head["columns"].as_u64()),
+        (Some(2), Some(2))
+    );
+    let plain = cell(&mut s, 1, 0);
+    assert_eq!(
+        (plain["row"].as_i64(), plain["input"].as_str()),
+        (Some(2), Some("Q1"))
+    );
+    assert_eq!(plain["header"], false);
+    let formula = cell(&mut s, 2, 1);
+    assert_eq!(formula["input"], "=B2*2", "a formula is edited as written");
+    assert_eq!(kind(&cell(&mut s, 3, 0)), "error", "past the last row");
+    assert_eq!(kind(&cell(&mut s, 1, 2)), "error", "past the last column");
+    let para = "b000000000000000000000032";
+    insert(
+        &mut s,
+        &sec,
+        1,
+        paragraph(para, json!([{"type":"text","text":"x"}])),
+    );
+    let r = call(
+        &mut s,
+        &json!({"cmd":"live_cell","block":para,"row":0,"col":0}),
+    );
+    assert_eq!(kind(&r), "error", "not a table");
+}

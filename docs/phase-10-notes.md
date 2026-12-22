@@ -1,0 +1,93 @@
+# Phase 10 notes (for the next session)
+
+Read this first instead of exploring the code. Keep it short; update it at
+the end of each session. `phase-9-notes.md` covers typing on the pages
+(how a key reaches the classic editor's document and the caret follows);
+`phase-8-notes.md` the live layout, the render worker and the speed test.
+
+## Goal and plan
+
+Tables, columns, headers, footers and pictures edited in place on the
+pages, and a clean fallback to the classic editor for what the pages
+can't edit yet (roadmap-v2 Phase 10, the last of "typing on pages"). One
+session = one thread = one PR, sized for one day's usage.
+
+- 10-1 (done): typing in table cells. A cell's text is Calc's: a box over
+  the cell (as Excel's cell editor) sets the Calc cell; Tab and Enter
+  step through the table; Delete empties a cell; Ctrl+Z undoes it in Calc.
+  Empty cells hold a no-break space so they can be clicked.
+- 10-2: table rows and columns on the pages: a right-click menu on a cell
+  (insert row above/below, delete row, insert/delete column, Open in
+  Calc, table layout), Tab in the last cell adds a row; the Home tab's
+  insert buttons (table, picture, link, equation) act at the page caret.
+- 10-3: running headers and footers edited in place: double-click the top
+  or bottom margin to edit the section's header or footer (start, centre,
+  end; text and page number fields) on the pages; master pages in
+  `docugrid-typeset/src/theme.rs` (`Running`).
+- 10-4: pictures and charts on the pages: click to select (frame and
+  handles), drag a handle to resize, Delete removes, arrows step past;
+  zoom (Ctrl+wheel, Ctrl+plus/minus, a zoom box) for the pages.
+- 10-5: columns: balanced right-to-left columns; the fallback made clean
+  (an equation, value or link opens its own editor from the page; the rest
+  hands over with a "Back to pages" button). Then the speed test, the
+  phase's ONE full check (all CI checks), and the combined manual list:
+  Phase 9 items 1-25 (`phase-9-manual-checks.md`) plus Phase 10's
+  (`phase-10-manual-checks.md`) (Human, 2026-12-21). Sessions 10-1 to
+  10-4 run no full check.
+
+Exact line breaks and split paragraphs (v1 page view limits) closed in
+Phase 7: the pages are the PDF's own layout.
+
+## Table cells (10-1)
+
+- `docugrid-typeset/src/textmap.rs`: `Slot::Cell { row, col }` (row 0 the
+  header row, data rows from 1). `compile.rs` `Ctx::cell_text` records each
+  cell's text as one run (inline 0) in the live compile; an empty cell
+  holds `EMPTY_LINE` (no-break space, PDF too) with a run of no length.
+  Clicks, arrows and copy now reach cell text like any run.
+- Core: `LiveSlot::Cell`, request `LiveCell { block, row, col }` →
+  `Response::LiveCell` (table, sheet, Calc row/col 1-based, `input` as
+  typed: formula with `=` or the formatted value, `header`, `source`
+  pipeline, `rows`, `columns`). `live_place` takes a cell slot (offset 0).
+  `live_ops.rs` `live_cell`, `cell_row`, `cell_col`. CLI policy `live_cell`
+  (Read).
+- Frontend `pageedit.js` "table cells" section: `cellKey` (Tab/Enter
+  step, F2 edits, a letter or Backspace starts afresh, Delete empties,
+  Ctrl+B and the like give a note), `editCell` → `openCellBox`
+  (`.page-cell-box` in `app.css`), `finishCell` → `commitCell` →
+  `calc.js` `setCellFromPages` (`calc_set_cell`, emits calc-changed) →
+  `relayout`, then `setPages` places the caret in `live.cellTarget`.
+  `live.cellUndo`/`cellRedo`: Ctrl+Z/Y run Calc's undo for cell changes
+  made since the last report edit. Paste and input-method text in a cell
+  open the box with that text. `pagemath.js` `cellStep`, `cellOf`.
+- Column names (row 0) stay Calc's (renaming changes the report's uses).
+
+## Key files
+
+- `apps/desktop/frontend/src/pageedit.js`, `pagemath.js`, `calc.js`.
+- `crates/docugrid-core/src/live_ops.rs`, `ipc.rs`, `session.rs`.
+- `crates/docugrid-typeset/src/compile.rs` (`table`, `cell_text`),
+  `textmap.rs`.
+- Tests: typeset `tests/caret.rs` (`a_click_on_a_table_cell_names_the_cell`),
+  core `tests/session.rs` (`live_cell_finds_the_calc_cell_of_a_table_cell`),
+  unit `pagemath.test.mjs`.
+
+## Known limits (open)
+
+- Column names are changed in Tables & Calc, not on the pages.
+- A cell's look (bold, fill, alignment) is set in Tables & Calc.
+- Tab in the last cell and Enter in the last row stop there (10-2 adds a
+  row).
+- A cell holding a formatted number opens with the number as shown
+  ("1,250"), as Calc's own cell editor does.
+- Ctrl+Z after a cell change undoes it in Calc; after a later report edit,
+  the cell change is undone from Tables & Calc.
+- Leaving the cell box by switching windows also puts its text into Calc.
+
+## Session workflow
+
+Own branch + PR, minimum local tests for what changed (typeset `caret`,
+core `session` test by name, `npm test`, `npm run build` + `npm run
+check`; clippy on changed crates), auto-merge (squash) on, end the turn.
+Manual items in `docs/phase-10-manual-checks.md`. Speed test only when the
+layout path changes and in 10-5.

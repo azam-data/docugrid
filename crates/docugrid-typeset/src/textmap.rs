@@ -28,6 +28,9 @@ pub enum Slot {
     Item(Vec<usize>),
     /// A table's, chart's or picture's caption.
     Caption,
+    /// A table cell's text (Phase 10 part 1): row 0 is the header row
+    /// (the column names), the data rows count from 1; columns from 0.
+    Cell { row: usize, col: usize },
 }
 
 /// The text a run came from: an [`Inline::Text`](docugrid_ast::Inline::Text)

@@ -690,6 +690,12 @@ function gridKeys(e) {
 
 // ------------------------------------------------------------ undo
 
+/** Phase 10 part 1: one cell set from the pages (a table cell typed in
+ * there), as if typed in the grid. The answer, or null on an error (shown). */
+export async function setCellFromPages(sheet, row, col, input) {
+  return change('calc_set_cell', { sheet, row, col, input });
+}
+
 export async function calcUndo() {
   await change('calc_undo');
 }

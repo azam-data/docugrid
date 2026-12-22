@@ -2001,7 +2001,96 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "Some things can't be done on the pages yet: typing with a Bangla or Arabic keyboard (an input method), and typing in lists, tables and captions. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
+       "v": "You can type in a table's cells on the pages too. A table shows a table from Tables & Calc, so the cells are Calc's: click a cell and type, and a small box opens over it; press "
+      },
+      {
+       "t": "code",
+       "v": "Enter"
+      },
+      {
+       "t": "text",
+       "v": " (or "
+      },
+      {
+       "t": "code",
+       "v": "Tab"
+      },
+      {
+       "t": "text",
+       "v": ") to put what you typed into the cell, or "
+      },
+      {
+       "t": "code",
+       "v": "Escape"
+      },
+      {
+       "t": "text",
+       "v": " to leave it as it was. To change what a cell holds rather than start afresh, press "
+      },
+      {
+       "t": "code",
+       "v": "F2"
+      },
+      {
+       "t": "text",
+       "v": " or double-click it: a formula shows with its "
+      },
+      {
+       "t": "code",
+       "v": "="
+      },
+      {
+       "t": "text",
+       "v": ". "
+      },
+      {
+       "t": "code",
+       "v": "Tab"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "code",
+       "v": "Shift+Tab"
+      },
+      {
+       "t": "text",
+       "v": " step from cell to cell, "
+      },
+      {
+       "t": "code",
+       "v": "Enter"
+      },
+      {
+       "t": "text",
+       "v": " goes down a row, "
+      },
+      {
+       "t": "code",
+       "v": "Delete"
+      },
+      {
+       "t": "text",
+       "v": " empties a cell, and "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Z"
+      },
+      {
+       "t": "text",
+       "v": " undoes a cell change. Column names, and a cell's look (bold, fill, alignment), are changed in Tables & Calc."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A few things can't be done on the pages yet, such as editing an equation or a value. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. To go back to the pages, click "
       },
       {
        "t": "bold",

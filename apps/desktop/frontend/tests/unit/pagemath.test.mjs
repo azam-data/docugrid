@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -115,4 +115,24 @@ test('an input method composing is told apart', () => {
   assert.ok(isInputMethodKey({ key: 'a', isComposing: true }));
   assert.ok(isInputMethodKey({ key: 'Unidentified', keyCode: 229 }));
   assert.ok(!isInputMethodKey({ key: 'a', keyCode: 65 }));
+});
+
+test('Tab and Enter step through a table cell by cell (Phase 10 part 1)', () => {
+  const size = { rows: 2, columns: 3 };
+  assert.deepEqual(cellStep({ row: 1, col: 0 }, 'Tab', false, size), { row: 1, col: 1 });
+  assert.deepEqual(cellStep({ row: 1, col: 2 }, 'Tab', false, size), { row: 2, col: 0 }, 'on to the next row');
+  assert.equal(cellStep({ row: 2, col: 2 }, 'Tab', false, size), null, 'the last cell');
+  assert.deepEqual(cellStep({ row: 1, col: 0 }, 'Tab', true, size), { row: 0, col: 2 }, 'back to the row above');
+  assert.equal(cellStep({ row: 0, col: 0 }, 'Tab', true, size), null, 'the first cell');
+  assert.deepEqual(cellStep({ row: 0, col: 1 }, 'Enter', false, size), { row: 1, col: 1 });
+  assert.deepEqual(cellStep({ row: 2, col: 1 }, 'Enter', true, size), { row: 1, col: 1 });
+  assert.equal(cellStep({ row: 2, col: 1 }, 'Enter', false, size), null, 'below the last row');
+  assert.equal(cellStep({ row: 1, col: 1 }, 'a', false, size), null);
+});
+
+test('a caret in a table cell names the cell', () => {
+  assert.deepEqual(cellOf({ block: 'tb', slot: { cell: { row: 1, col: 2 } } }), { block: 'tb', row: 1, col: 2 });
+  assert.equal(cellOf({ block: 'p1', slot: 'body' }), null);
+  assert.equal(cellOf({ block: 'l1', slot: { item: [0] } }), null);
+  assert.equal(cellOf(null), null);
 });

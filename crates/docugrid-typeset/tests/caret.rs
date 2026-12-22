@@ -6,8 +6,9 @@ use docugrid_charts::ChartSet;
 use docugrid_media::AssetStore;
 use docugrid_typeset::job::STACK_SIZE;
 use docugrid_typeset::{
-    CaretBox, CaretHit, CaretMove, ExportPreset, FigureCache, Input, LiveLayout, Moved, NoData,
-    Slot, TextPlace, TextPos, Theme, prepare_live,
+    CaretBox, CaretHit, CaretMove, ColumnAlign, DocumentData, ExportPreset, FigureCache, Input,
+    LiveLayout, Moved, NoData, Slot, TableColumn, TableData, TextPlace, TextPos, Theme,
+    prepare_live,
 };
 use serde_json::{Value, json};
 
@@ -80,6 +81,15 @@ fn with_layout_of<T: Send + 'static>(
     make: impl FnOnce() -> Document + Send + 'static,
     f: impl FnOnce(&LiveLayout) -> T + Send + 'static,
 ) -> T {
+    with_layout_using(make, NoData, f)
+}
+
+/// As [`with_layout_of`], with Calc's tables and values from `data`.
+fn with_layout_using<T: Send + 'static>(
+    make: impl FnOnce() -> Document + Send + 'static,
+    data: impl DocumentData + Send + 'static,
+    f: impl FnOnce(&LiveLayout) -> T + Send + 'static,
+) -> T {
     std::thread::Builder::new()
         .stack_size(STACK_SIZE)
         .spawn(move || {
@@ -88,7 +98,7 @@ fn with_layout_of<T: Send + 'static>(
             let input = Input {
                 document: &document,
                 theme: &theme,
-                data: &NoData,
+                data: &data,
                 charts: &ChartSet::default(),
                 assets: &AssetStore::new(),
                 preset: ExportPreset::Digital,
@@ -901,5 +911,62 @@ fn a_click_where_directions_meet_draws_the_caret_where_clicked() {
             })
             .unwrap();
         assert!((drawn.x - at.x).abs() < 1.0, "{drawn:?} {at:?}");
+    });
+}
+
+/// One Calc table, "Sales", with a quarter and a profit column.
+struct SalesData;
+
+impl DocumentData for SalesData {
+    fn pill(&self, _reference: &str) -> Option<String> {
+        None
+    }
+
+    fn table(&self, name: &str) -> Option<TableData> {
+        (name == "Sales").then(|| TableData {
+            columns: vec![
+                TableColumn {
+                    header: "Quarter".into(),
+                    align: ColumnAlign::Start,
+                },
+                TableColumn {
+                    header: "Profit".into(),
+                    align: ColumnAlign::End,
+                },
+            ],
+            rows: vec![
+                vec!["Q1".into(), "1,250".into()],
+                vec!["Q2".into(), String::new()],
+            ],
+            styles: Vec::new(),
+            header_styles: Vec::new(),
+        })
+    }
+}
+
+/// Phase 10 part 1: a click on a table cell's text names the cell (row 0
+/// the header row), so the pages can edit it in Calc; an empty cell too.
+#[test]
+fn a_click_on_a_table_cell_names_the_cell() {
+    let make = || {
+        let v = json!({"schema_version": 1, "title": "Test", "comments": [], "sections": [
+            {"id": "s1", "master_page": "report-body", "title": "Body", "blocks": [
+                para("p1", json!([t("Before the table")])),
+                {"id": "tb", "content": {"type": "table", "table": "Sales"}},
+            ]},
+        ]});
+        Document::from_json(&serde_json::to_vec(&v).unwrap()).expect("valid document")
+    };
+    with_layout_using(make, SalesData, |layout| {
+        for (row, col) in [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)] {
+            let place = place("tb", Slot::Cell { row, col }, &[0]);
+            let run = run_of(layout, &place);
+            let hit = click_at(layout, TextPos { run, offset: 0 });
+            assert_eq!(hit.caret.place, place, "cell {row},{col}");
+        }
+        // The paragraph before keeps its own text.
+        let run = run_of(layout, &place("p1", Slot::Body, &[0]));
+        let hit = click_at(layout, TextPos { run, offset: 0 });
+        assert_eq!(hit.caret.place.slot, Slot::Body);
     });
 }

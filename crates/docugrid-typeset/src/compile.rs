@@ -1371,6 +1371,28 @@ impl Ctx<'_> {
         crate::textmap::marked_literal(runs.len() - 1, &lit(t))
     }
 
+    /// A table cell's text as markup, recorded in the live compile as a
+    /// run of the table block's cell (`row` 0 the header row), so a click
+    /// on it finds the cell (Phase 10 part 1). The cell's text is Calc's,
+    /// not the document's: it has one run, inline 0. An empty cell holds
+    /// a no-break space (see `empty_line`), on the pages and in the PDF
+    /// alike, so it can be clicked; its run has no length.
+    fn cell_text(&mut self, t: &str, id: &BlockId, row: usize, col: usize) -> String {
+        let shown = if t.is_empty() { EMPTY_LINE } else { t };
+        let Some(runs) = self.runs.as_mut() else {
+            return text(shown);
+        };
+        runs.push((
+            TextPlace {
+                block: id.clone(),
+                slot: Slot::Cell { row, col },
+                inlines: vec![0],
+            },
+            t.len(),
+        ));
+        crate::textmap::marked_literal(runs.len() - 1, &lit(shown))
+    }
+
     /// Phase 9 part 2 (list items too, part 3): a paragraph, heading or
     /// list item with no text, or whose last
     /// line is empty (it ends in a line break), would take no line on the
@@ -1531,17 +1553,21 @@ impl Ctx<'_> {
         let heads: Vec<String> = columns
             .iter()
             .enumerate()
-            .map(|(k, c)| styled_cell(text(&c.header), header_styles.get(k)))
+            .map(|(k, c)| {
+                let body = self.cell_text(&c.header, &block.id, 0, k);
+                styled_cell(body, header_styles.get(k))
+            })
             .collect();
         t.push_str(&heads.join(", "));
         t.push_str("), ");
         for (r, row) in rows.iter().enumerate() {
             for (k, col) in columns.iter().enumerate() {
                 let cell = row.get(k).map_or("", String::as_str);
+                let cell = self.cell_text(cell, &block.id, r + 1, k);
                 let body = if col.align == ColumnAlign::End {
-                    format!("#text(number-width: \"tabular\")[{}]", text(cell))
+                    format!("#text(number-width: \"tabular\")[{cell}]")
                 } else {
-                    text(cell)
+                    cell
                 };
                 let cell = styled_cell(body, styles.get(r).and_then(|s| s.get(k)));
                 let _ = write!(t, "{cell}, ");

@@ -195,3 +195,23 @@ export function firstLetterLength(text) {
   }
   return text.codePointAt(0) > 0xffff ? 2 : 1;
 }
+
+/** Where a key takes the caret from table cell `cell` (`{row, col}`, row 0
+ * the header row) on the pages (Phase 10 part 1), in a table of `rows`
+ * data rows and `columns` columns: Enter down, Shift+Enter up, Tab right
+ * and on to the next row's first cell, Shift+Tab left and back to the row
+ * above's last cell. Null when the key has nowhere to go in the table. */
+export function cellStep(cell, key, shift, { rows, columns }) {
+  const at = (row, col) => (row >= 0 && row <= rows && col >= 0 && col < columns ? { row, col } : null);
+  if (key === 'Enter') return at(cell.row + (shift ? -1 : 1), cell.col);
+  if (key !== 'Tab') return null;
+  if (shift) return cell.col > 0 ? at(cell.row, cell.col - 1) : at(cell.row - 1, columns - 1);
+  return cell.col < columns - 1 ? at(cell.row, cell.col + 1) : at(cell.row + 1, 0);
+}
+
+/** The table cell (`{block, row, col}`) a caret on the pages is in, or
+ * null when it is in text (Phase 10 part 1). */
+export function cellOf(caret) {
+  const cell = caret && caret.slot && caret.slot.cell;
+  return cell ? { block: caret.block, row: cell.row, col: cell.col } : null;
+}
