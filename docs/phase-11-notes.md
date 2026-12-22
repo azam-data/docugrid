@@ -106,3 +106,47 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   `pc_fonts_are_listed_used_kept_or_refused`) fail when run side by side
   and pass alone; the same on the branch before 11-2, so not from here.
   The three pivot and relationship tests there need the data engine build.
+
+## Find and replace, word count (11-3, UI not built yet)
+
+- **Open:** `ui/app.js` is not rebuilt with this UI, and the UI has only
+  been checked for syntax. Needs `npm ci` in `apps/desktop/frontend`, `npm
+  run build`, `npm test`, `npm run check` and a run in jsdom.
+
+- One search for everything: `docugrid-ast/src/find.rs`. `Finder` searches
+  plain strings (folds letters written in two ways, quotes, spaces, unseen
+  joiners; without match case also capitals and Arabic vowel marks; a match
+  is whole letters, so an accent, a Bangla dot or the rest of a conjunct
+  keeps it from matching, a vowel sign does not). `Document::texts` walks
+  every text in reading order (`TextRef`: block, slot, footnote);
+  `Document::find` and `Document::replace` (makes `ReplaceBlock` commands,
+  new text takes the first replaced letter's marks). `WordCount` counts as
+  Word does. 13-1's SQL editor can use `Finder` on its text.
+- Core `find_ops.rs`: `find { text, match_case, whole_words }` → `found
+  { total, matches: [{ at, context }], left }` (first 2,000 matches; `left`
+  counts live values, equations, table cells, titles with headers and
+  footers that hold the text and are left alone); `replace { .., with, at? }`
+  → `replaced { count, state }`, one undo step ("Replace", "Replace all"),
+  read the new text with `document`; `count_words { text? }` → `words`.
+  `at` (`FindPlace`) counts as the editor does (UTF-16, other inlines 1).
+  All are agent commands and MCP tools (find and count Read, replace Change).
+- Pages: `live_marks { places }` → `live_marks { marks: [{ mark, at }] }`,
+  all boxes in one pass over the pages (`LiveLayout::marks`,
+  `LiveCall::Marks`).
+- UI: `find.js` (the bar, `#find-bar`: Ctrl+F, Ctrl+H, F3, Home > Find),
+  `findmodel.js` (its steps and words, unit tested), `statusbar.js`
+  (`.status-bar`), `editor.js` `reportFind` (`spots`, `mark`; decorations
+  `.found`), `pageedit.js` `pagesFind` (layer `.live-marks`). New store
+  events: `editor-mode`, `selection-changed`, `page-count`. Counts run
+  900 ms after the last change, never on a key, so typing speed is as it
+  was (speed test not run).
+- For 11-4: `page-count` gives the number of pages; `pagesFind.mark` shows
+  how to bring a place on the pages on screen (`scrollToShow`), which the
+  thumbnails panel and `go-to-block` on the pages can use too.
+- Known limits: only the first 2,000 matches are marked and stepped
+  through (Replace all does every one); a replacement does not copy the
+  capitals of the word it replaces; a match can't run over a live value, a
+  line break or two paragraphs; a match in a footnote is marked and
+  replaced on the pages, but not selected for typing; charts' own words
+  are not searched; characters are counted as Word counts them (a Bangla
+  vowel sign is one).

@@ -14,6 +14,7 @@ import { on, emit, store } from './store.js';
 import { editorCommands } from './editor.js';
 import { calcCommands } from './calc.js';
 import { pasteMenu } from './pasting.js';
+import { openFind } from './find.js';
 import { openHelp, contextPage } from './help.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
@@ -87,6 +88,7 @@ const PANELS = {
             { label: 'Undo', icon: '↶', tip: 'Undo (Ctrl+Z)', run: press('btn-undo'), mirror: 'btn-undo' },
             { label: 'Redo', icon: '↷', tip: 'Redo (Ctrl+Y)', run: press('btn-redo'), mirror: 'btn-redo' },
             { label: 'Paste', icon: '⎘', tip: "Choose how the next Ctrl+V comes in: with its formatting, in the report's style, text only, or as a picture (Ctrl+Alt+V)", run: (e) => pasteMenu(e && e.currentTarget) },
+            { label: 'Find', icon: '⌕', tip: 'Find and replace in the whole report (Ctrl+F; Ctrl+H to replace; F3 for the next match)', run: () => openFind() },
           ],
         },
         {

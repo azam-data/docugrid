@@ -1133,3 +1133,43 @@ fn right_to_left_columns_are_balanced() {
         "the run starts in the right column: {on_last:?}"
     );
 }
+
+/// Phase 11: every match of a search is marked at once, each with its own
+/// number: across formatting, in a footnote, in Bangla and on a later page.
+#[test]
+fn many_stretches_are_marked_at_once() {
+    let marks = with_layout(|layout| {
+        let caret = |block: &str, slot: Slot, inlines: &[usize], offset| docugrid_typeset::Caret {
+            place: place(block, slot, inlines),
+            offset,
+        };
+        let within = |n: usize, block: &str, slot: Slot, inlines: &[usize], from, to| {
+            (
+                n,
+                caret(block, slot.clone(), inlines, from),
+                caret(block, slot, inlines, to),
+            )
+        };
+        layout.marks(&[
+            within(0, "after", Slot::Body, &[0], 0, 5),
+            // "lo wor": from plain text into the bold word.
+            (
+                1,
+                caret("p1", Slot::Body, &[0], 3),
+                caret("p1", Slot::Body, &[1], 3),
+            ),
+            within(2, "p1", Slot::Body, &[2, 0], 0, 8),
+            within(3, "gone", Slot::Body, &[0], 0, 1),
+            within(4, "bn", Slot::Body, &[0], 0, "তারল্য".len()),
+        ])
+    });
+    let of = |n: usize| marks.iter().filter(|m| m.mark == n).collect::<Vec<_>>();
+    assert_eq!(of(0).len(), 1);
+    assert!(of(0)[0].at.page > 0, "after the page break");
+    assert!(!of(1).is_empty() && of(1).iter().all(|m| m.at.page == 0));
+    assert_eq!(of(2).len(), 1, "in the footnote");
+    assert!(of(2)[0].at.top > of(1)[0].at.top, "at the foot of the page");
+    assert!(of(3).is_empty(), "no such text");
+    assert_eq!(of(4).len(), 1);
+    assert!(marks.windows(2).all(|m| m[0].at.page <= m[1].at.page));
+}

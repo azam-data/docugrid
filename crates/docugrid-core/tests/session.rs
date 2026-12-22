@@ -2351,3 +2351,127 @@ fn a_full_size_pasted_table_is_quick() {
     println!("10,000 cells: {:?}", start.elapsed());
     assert!(start.elapsed().as_secs() < 30);
 }
+
+// ----- find and replace, word count (Phase 11) --------------------------------
+
+/// A report whose text, live value, equation, table, header and title all
+/// hold "deposits".
+fn report_about_deposits() -> Session<FakeHost> {
+    let mut s = session();
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cells","sheet":"Sheet1","top":1,"left":1,
+                "rows":[["Item","Tk"],["Deposits","10"]]}),
+    );
+    let range = json!({"top": 1, "left": 1, "bottom": 2, "right": 2});
+    call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","name":"Items","sheet":"Sheet1","range":range,"header":true}),
+    );
+    let section = call(&mut s, &json!({"cmd":"document"}))["document"]["sections"][0]["id"].clone();
+    let text = |t: &str| json!({"type":"text","text":t});
+    let blocks = [
+        json!({"type":"paragraph","inlines":[
+            text("Deposits grew. "),
+            {"type":"footnote","inlines":[text("Term deposits only.")]},
+            {"type":"data_pill","reference":"Sheet1!A2"},
+            text(" and dep"),
+            {"type":"text","text":"osits","marks":{"bold":true}},
+        ]}),
+        json!({"type":"equation","latex":"\\text{deposits}"}),
+        json!({"type":"table","table":"Items","caption":[text("Deposits by item")]}),
+    ];
+    let commands: Vec<Value> = blocks
+        .into_iter()
+        .enumerate()
+        .map(|(i, content)| json!({"op":"insert_block","section":section,"index":i,"block":{"id":format!("f{i}"),"content":content}}))
+        .chain([json!({"op":"set_title","title":"Deposits report"})])
+        .collect();
+    call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Fill","commands":commands}),
+    );
+    s
+}
+
+#[test]
+fn find_and_replace_across_the_report_is_one_undo_step() {
+    let mut s = report_about_deposits();
+    let r = call(&mut s, &json!({"cmd":"find","text":"DEPOSITS"}));
+    assert_eq!(r["total"], 4, "{r}");
+    assert_eq!(
+        r["left"],
+        json!({"live_values":1,"equations":1,"table_cells":1,"titles":1})
+    );
+    let at: Vec<&Value> = r["matches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| &m["at"])
+        .collect();
+    assert_eq!(
+        at[0],
+        &json!({"block":"f0","slot":"body","start":0,"end":8})
+    );
+    // Counted as the editor does: the footnote and the live value are one each.
+    assert_eq!(
+        at[1],
+        &json!({"block":"f0","slot":"body","start":22,"end":30})
+    );
+    assert_eq!(
+        at[2],
+        &json!({"block":"f0","slot":"body","footnote":15,"start":5,"end":13})
+    );
+    assert_eq!(
+        at[3],
+        &json!({"block":"f2","slot":"caption","start":0,"end":8})
+    );
+    assert_eq!(r["matches"][2]["context"], "Term deposits only.");
+
+    // One match, by its place; then that place holds no match any more.
+    let one = json!({"cmd":"replace","text":"deposits","with":"savings","at":at[2]});
+    assert_eq!(call(&mut s, &one)["count"], 1);
+    assert_eq!(call(&mut s, &one)["count"], 0);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"replace","text":"deposits","with":"আমানত"}),
+    );
+    assert_eq!(r["count"], 3);
+    assert_eq!(r["state"]["undo_label"], "Replace all");
+    let doc = call(&mut s, &json!({"cmd":"document"}))["document"].clone();
+    let blocks = &doc["sections"][0]["blocks"];
+    let first = &blocks[0]["content"]["inlines"];
+    assert_eq!(first[0]["text"], "আমানত grew. ");
+    assert_eq!(first[1]["inlines"][0]["text"], "Term savings only.");
+    assert_eq!(first[2]["type"], "data_pill");
+    assert_eq!(first[3]["text"], " and আমানত");
+    assert_eq!(blocks[1]["content"]["latex"], "\\text{deposits}");
+    assert_eq!(doc["title"], "Deposits report");
+    // The whole replace is one step, the single one before it another.
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(
+        call(&mut s, &json!({"cmd":"find","text":"deposits"}))["total"],
+        3
+    );
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(
+        call(&mut s, &json!({"cmd":"find","text":"deposits"}))["total"],
+        4
+    );
+    let r = call(&mut s, &json!({"cmd":"find","text":""}));
+    assert_eq!(r["kind"], "error");
+}
+
+#[test]
+fn words_are_counted_with_live_values_captions_and_footnotes() {
+    let mut s = report_about_deposits();
+    let r = call(&mut s, &json!({"cmd":"count_words"}));
+    // "Deposits grew. Deposits and deposits", "Term deposits only.",
+    // "Deposits by item".
+    assert_eq!(
+        (&r["words"], &r["characters"], &r["characters_no_spaces"]),
+        (&json!(11), &json!(71), &json!(63))
+    );
+    let r = call(&mut s, &json!({"cmd":"count_words","text":"ব্যাংকের আমানত"}));
+    assert_eq!(r["words"], 2);
+}

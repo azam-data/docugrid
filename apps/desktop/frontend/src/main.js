@@ -10,6 +10,8 @@ import { initCharts } from './charts.js';
 import { initChartsPanel } from './chartspanel.js';
 import { initDocTables } from './doctables.js';
 import { initPasting } from './pasting.js';
+import { findStep, initFind, openFind } from './find.js';
+import { initStatusBar } from './statusbar.js';
 import { initOutline } from './outline.js';
 import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
@@ -475,6 +477,11 @@ function bind(id, fn) {
 
 function shortcuts(e) {
   const mod = e.ctrlKey || e.metaKey;
+  if (e.key === 'F3' && !mod && !e.altKey && store.workspace === 'document') {
+    e.preventDefault();
+    findStep(e.shiftKey, !e.target.closest('#find-bar'));
+    return;
+  }
   if (!mod) return;
   const k = e.key.toLowerCase();
   if (k === 's') {
@@ -486,6 +493,9 @@ function shortcuts(e) {
   } else if (k === 'n') {
     e.preventDefault();
     newDocument();
+  } else if ((k === 'f' || k === 'h') && !e.shiftKey && !e.altKey && store.workspace === 'document') {
+    e.preventDefault();
+    openFind(k === 'h');
   } else if (k === 'p') {
     // Printing from the web view is not offered: the split preview shows
     // the real pages and Publish makes the PDF.
@@ -593,6 +603,8 @@ async function start() {
   initPublish();
   initRibbon();
   initHelp();
+  initFind();
+  initStatusBar();
   initPageEditor();
 
   const info = await appInfo();

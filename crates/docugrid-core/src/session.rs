@@ -18,8 +18,8 @@ use dgd_vault::{
     read_limited, write_atomic,
 };
 use docugrid_ast::{
-    Block, BlockContent, Command, DEFAULT_HISTORY_LIMIT, Document, History, Inline, ListItem,
-    Transaction,
+    Block, BlockContent, Command, DEFAULT_HISTORY_LIMIT, Document, FindOptions, History, Inline,
+    ListItem, Transaction,
 };
 use docugrid_calc::{CalcWorkbook, CellInput, TableSpec};
 use docugrid_charts::{Axis, ChartBinding, ChartSet, ChartSpec, Series};
@@ -42,6 +42,8 @@ mod calc_ops;
 mod chart_ops;
 #[path = "data_ops.rs"]
 mod data_ops;
+#[path = "find_ops.rs"]
+mod find_ops;
 #[path = "live_ops.rs"]
 mod live_ops;
 #[path = "paste_ops.rs"]
@@ -628,6 +630,31 @@ impl<H: Host> Session<H> {
                 self.doc.history.seal_step();
                 reply(Response::Ok)
             }
+            Request::Find {
+                text,
+                match_case,
+                whole_words,
+            } => {
+                let options = FindOptions {
+                    match_case,
+                    whole_words,
+                };
+                reply(self.find(&text, options)?)
+            }
+            Request::Replace {
+                text,
+                with,
+                match_case,
+                whole_words,
+                at,
+            } => {
+                let options = FindOptions {
+                    match_case,
+                    whole_words,
+                };
+                reply(self.replace(&text, &with, options, at.as_ref())?)
+            }
+            Request::CountWords { text } => reply(self.count_words(text.as_deref())),
             Request::Undo => {
                 match self
                     .doc
@@ -696,6 +723,7 @@ impl<H: Host> Session<H> {
                 to: live_ops::text_pos(to),
             }),
             Request::LiveFigures { pages } => self.live_ask(LiveCall::Figures(pages)),
+            Request::LiveMarks { places } => self.live_marks(&places),
             Request::LiveEditPlace {
                 block,
                 slot,

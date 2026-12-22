@@ -45,7 +45,8 @@ fn instructions(grants: &Grants) -> String {
     let mut text = String::from(
         "DocuGrid makes reports as .dgd documents and exports them to PDF and Word. \
          One document is open at a time; new_document starts one, open_document opens one. \
-         Change it with edit (undo and redo work), check it with document, preview or page_map, \
+         Change it with edit (undo and redo work); find and replace work on its whole text, and \
+         count_words counts it. Check it with document, preview or page_map, \
          then save or save_as, and export_pdf or export_docx. \
          Tools that open or write a file take \"file\": a full path inside these folders:\n",
     );

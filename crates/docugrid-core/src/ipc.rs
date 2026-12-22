@@ -150,6 +150,41 @@ pub enum Request {
     },
     /// End the current typing step (the next edit starts a new one).
     SealStep,
+    /// Find `text` in the report: paragraphs, headings, lists, captions
+    /// and footnotes, in reading order, whatever the formatting. Works for
+    /// English, Bangla and Arabic. Live values, equations, table cells and
+    /// titles are not searched, but `left` counts those that hold it.
+    Find {
+        text: String,
+        /// Tell capital and small letters (and Arabic vowel marks) apart.
+        #[serde(default)]
+        match_case: bool,
+        /// Not as part of a longer word.
+        #[serde(default)]
+        whole_words: bool,
+    },
+    /// Replace what `find` finds with `with` (one line of plain text, may
+    /// be empty): every match, or only the one at `at`. One undo step.
+    /// The new text takes the formatting of the first letter it replaces.
+    /// Table cells are changed with `calc_set_cell`.
+    Replace {
+        text: String,
+        with: String,
+        #[serde(default)]
+        match_case: bool,
+        #[serde(default)]
+        whole_words: bool,
+        /// A match's `at` from `find`; none when it is no longer there.
+        #[serde(default)]
+        at: Option<FindPlace>,
+    },
+    /// Count the words and characters of the report (with its live values,
+    /// captions and footnotes; not table cells, equations or titles), or of
+    /// `text`.
+    CountWords {
+        #[serde(default)]
+        text: Option<String>,
+    },
     /// Undo one step.
     Undo,
     /// Redo one step.
@@ -201,6 +236,9 @@ pub enum Request {
     /// The page editor: the pictures and charts on these pages (0-based),
     /// to select and resize them (Phase 10 part 4).
     LiveFigures { pages: Vec<usize> },
+    /// The page editor (Phase 11): the boxes of these matches of `find`
+    /// on the pages, to mark them. At most 2,000.
+    LiveMarks { places: Vec<FindPlace> },
     /// The page editor: where a place on the pages is in the old editor
     /// (to carry on typing there).
     LiveEditPlace {
@@ -749,6 +787,45 @@ pub enum LiveSlot {
     Cell { row: usize, col: usize },
 }
 
+/// Where a match of `find` is. `start` and `end` count UTF-16 units, and
+/// everything that is not text (a live value, a footnote) as one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FindPlace {
+    pub block: String,
+    #[serde(default)]
+    pub slot: LiveSlot,
+    /// In a footnote: where the footnote is in the slot's text, counted
+    /// the same way; `start` and `end` are then in the footnote's text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footnote: Option<usize>,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// A match of `find`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FoundView {
+    pub at: FindPlace,
+    /// The match with a few words round it.
+    pub context: String,
+}
+
+/// What holds the text searched for but is left alone: change it where it
+/// comes from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct FoundLeft {
+    /// Live values that show it.
+    pub live_values: usize,
+    /// Equations with it in their LaTeX.
+    pub equations: usize,
+    /// Cells and column names of the tables the report shows.
+    pub table_cells: usize,
+    /// The report's title, section names, headers and footers.
+    pub titles: usize,
+}
+
 /// Where a click put the caret in the page editor.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LiveCaretAt {
@@ -885,6 +962,29 @@ pub enum Response {
     /// (points from the page's top left).
     LiveFigures {
         figures: Vec<docugrid_typeset::FigureBox>,
+    },
+    /// The boxes of the matches asked for: which match (its index in the
+    /// request) and its box (points from the page's top left).
+    LiveMarks {
+        marks: Vec<docugrid_typeset::MarkBox>,
+    },
+    /// What `find` found: how many matches, the first 2,000 of them, and
+    /// what else holds the text.
+    Found {
+        total: usize,
+        matches: Vec<FoundView>,
+        left: FoundLeft,
+    },
+    /// How many matches were replaced (`document` gives the new text).
+    Replaced {
+        count: usize,
+        state: DocState,
+    },
+    /// Words and characters, with and without spaces.
+    Words {
+        words: usize,
+        characters: usize,
+        characters_no_spaces: usize,
     },
     /// Where a place on the pages is in the old editor: the block, which
     /// text of it (`slot`) and, when that is text the pages can edit, the

@@ -753,9 +753,9 @@ function textPlace($pos) {
   return { block: $pos.node(2).attrs.id, slot: { item: path }, offset: $pos.parentOffset };
 }
 
-/** The editor position of a text place, or null when it is not there. */
-function textPos(place) {
-  const at = blockPosById(place.block);
+/** The editor position of a text place, or null when it is not there.
+ * `at` is where its block starts, when known. */
+function textPos(place, at = blockPosById(place.block)) {
   const block = at >= 0 ? view.state.doc.nodeAt(at) : null;
   if (!block || place.offset === null || place.offset === undefined) return null;
   let text = null;
@@ -874,6 +874,102 @@ export const pageText = {
     const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
     if (!node || !CAPTIONED().includes(node.type)) return;
     view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, caption: text ? [{ type: 'text', text }] : [] }));
+  },
+};
+
+/** The text from editor position `from` to `to`, one line for each
+ * paragraph, item, caption and footnote, live values as shown: what the
+ * status bar counts, as `count_words` counts the whole report. */
+function rangeText(from, to) {
+  const lines = [];
+  const plain = (inlines) => inlines.map((i) => (i.type === 'text' ? i.text : i.type === 'data_pill' ? store.pills.get(i.reference) || '' : '')).join('');
+  view.state.doc.nodesBetween(from, to, (node, pos) => {
+    if (CAPTIONED().includes(node.type)) lines.push(plain(node.attrs.caption || []));
+    if (!node.isTextblock) return true;
+    let line = '';
+    node.forEach((child, offset) => {
+      const start = pos + 1 + offset;
+      if (start >= to || start + child.nodeSize <= from) return;
+      if (child.isText) line += child.text.slice(Math.max(0, from - start), to - start);
+      else if (child.type === schema.nodes.data_pill) line += store.pills.get(child.attrs.reference) || '';
+      else if (child.type === schema.nodes.line_break) line += '\n';
+      else if (child.type === schema.nodes.footnote) lines.push(plain(child.attrs.inlines));
+    });
+    lines.push(line);
+    return false;
+  });
+  return lines.join('\n');
+}
+
+/** The text selected in this editor, '' for none; or, for the pages, the
+ * text between two text places (null when one is not in this editor's
+ * text). */
+export function selectedText(anchor = null, head = null) {
+  if (!anchor) {
+    const sel = view.state.selection;
+    return sel.empty || sel instanceof NodeSelection ? '' : rangeText(sel.from, sel.to);
+  }
+  const a = textPos(anchor);
+  const b = textPos(head);
+  return a === null || b === null ? null : rangeText(Math.min(a, b), Math.max(a, b));
+}
+
+// ---------------------------------------------------------------- find and replace
+
+/** Marks what a search found (`reportFind.mark`); the marks move with the
+ * text until the next search. */
+const findKey = new PluginKey('find');
+const findPlugin = new Plugin({
+  key: findKey,
+  state: {
+    init: () => DecorationSet.empty,
+    apply: (tr, marks) => tr.getMeta(findKey) || marks.map(tr.mapping, tr.doc),
+  },
+  props: { decorations: (state) => findKey.getState(state) },
+});
+
+/** Phase 11: where matches of the app core's `find` are in this editor. */
+export const reportFind = {
+  /** Each match's `{ from, to, whole }`, or null when it is gone. A match
+   * in a caption or a footnote gives the block or the footnote (`whole`),
+   * as neither is text of its own here. */
+  spots(places) {
+    const blocks = new Map();
+    view.state.doc.forEach((sec, off) => sec.forEach((b, o) => blocks.set(b.attrs.id, off + 1 + o)));
+    return places.map((p) => {
+      const at = blocks.get(p.block);
+      if (at === undefined) return null;
+      if (p.slot === 'caption') return { from: at, to: at + view.state.doc.nodeAt(at).nodeSize, whole: true };
+      const pos = (offset) => textPos({ block: p.block, slot: p.slot, offset }, at);
+      const note = p.footnote !== undefined;
+      const from = pos(note ? p.footnote : p.start);
+      const to = note ? from + 1 : pos(p.end);
+      return from === null || to === null ? null : { from, to, whole: note };
+    });
+  },
+  /** Where the selection starts: a search goes on from there. */
+  start: () => view.state.selection.from,
+  selected() {
+    const sel = view.state.selection;
+    return sel instanceof TextSelection ? view.state.doc.textBetween(sel.from, sel.to, '\n', '\ufffc') : '';
+  },
+  /** Marks the matches, `current` stronger; `go` also selects that one and
+   * scrolls to it. An empty list takes the marks off. */
+  mark(places, current, go) {
+    const spots = reportFind.spots(places);
+    const { doc, tr } = view.state;
+    const marks = spots.flatMap((s, i) => {
+      if (!s) return [];
+      const look = { class: i === current ? 'found found-now' : 'found' };
+      return [s.whole ? Decoration.node(s.from, s.to, look) : Decoration.inline(s.from, s.to, look)];
+    });
+    tr.setMeta(findKey, DecorationSet.create(doc, marks));
+    const now = go && spots[current];
+    if (now) tr.setSelection(now.whole ? NodeSelection.create(doc, now.from) : TextSelection.create(doc, now.from, now.to));
+    view.dispatch(tr);
+    // The keyboard is in the find bar, so the editor won't scroll itself.
+    const el = now && view.dom.querySelector('.found-now');
+    if (el) el.scrollIntoView({ block: 'center' });
   },
 };
 
@@ -1065,6 +1161,7 @@ function plugins() {
     idPlugin,
     columnsPlugin,
     pagesPlugin,
+    findPlugin,
     new Plugin({
       view: () => ({
         update: (v, prev) => {
@@ -1129,6 +1226,7 @@ function mount(state) {
         callInOrder('seal_step');
         renderOutlineActive();
       }
+      emit('selection-changed');
     },
   });
 }
@@ -1740,6 +1838,7 @@ function refreshPageMap() {
     // A newer request is coming: this answer is out of date.
     if (seq !== pageMapSeq || !r || r.kind !== 'page_map' || !view) return;
     setPageMap(r);
+    emit('page-count', r.numbers.length);
     view.dispatch(view.state.tr.setMeta(pagesKey, seq).setMeta('addToHistory', false));
   }, PAGE_MAP_PAUSE_MS);
 }

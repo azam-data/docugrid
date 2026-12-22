@@ -62,8 +62,10 @@ import {
   openItemAtCursor,
   pageText,
   reportPaste,
+  selectedText,
   undo,
   redo,
+  reportFind,
   setFormatRunner,
   setInsertRunner,
 } from './editor.js';
@@ -183,6 +185,9 @@ const live = {
   figures: new Map(),
   figure: null,
   drag: null,
+  /** Phase 11: what the find bar marks: its matches, the current one, the
+   * boxes as last drawn, and whether to bring the current one on screen. */
+  found: { places: [], current: -1, marks: [], go: false },
 };
 
 /** CSS pixels per point at the pages' zoom. */
@@ -216,6 +221,7 @@ export function setEditorMode(mode) {
     endLive();
     focusEditor();
   }
+  emit('editor-mode', live.mode);
 }
 
 /** Puts the keyboard in the editor on show. */
@@ -288,6 +294,7 @@ function showBlank() {
   const sheet = h('div', { class: 'live-page live-blank' }, h('p', { class: 'live-blank-text' }, 'This report is empty. Press any key to start writing.'));
   sizeSheet(sheet, A4);
   fill($('live-pages'), sheet);
+  emit('page-count', 1);
 }
 
 /** Makes one sheet per page at its size and marks changed pages for a new
@@ -316,7 +323,7 @@ function setPages(sizes, changed) {
     let p = live.pages[i];
     if (!p) {
       const img = h('img', { class: 'live-page-img', alt: `Page ${i + 1}`, draggable: 'false' });
-      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
+      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-marks' }), h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
       p = { w, h: ht, url: null, stale: true, loading: false, el, img };
       live.pages.push(p);
       host.append(el);
@@ -331,6 +338,8 @@ function setPages(sizes, changed) {
   if (sizes.length !== before) live.figures.clear();
   for (const i of changed) live.figures.delete(i);
   if (live.figure && (changed.length || sizes.length !== before)) refreshFigure();
+  if (live.found.places.length && !live.again) markFound();
+  emit('page-count', sizes.length);
   fetchPictures();
 }
 
@@ -470,6 +479,7 @@ function placeInput(caret = null) {
 
 function drawShade(boxes) {
   live.shade = boxes;
+  emit('selection-changed');
   const byPage = boxesByPage(boxes);
   live.pages.forEach((p, i) => {
     const shade = p.el.querySelector('.live-shade');
@@ -957,18 +967,20 @@ async function undoOnPage(again) {
   relayout();
 }
 
+/** Where a caret on the pages is in the classic editor's text, or null. */
+async function editPlace(c) {
+  const r = await call('live_edit_place', { block: c.block, slot: c.slot, inlines: c.inlines, offset: c.offset });
+  return r.kind === 'live_edit_place' && r.offset !== null && r.offset !== undefined ? { block: r.block, slot: r.slot, offset: r.offset } : null;
+}
+
 /** Selects in the classic editor what is selected on the pages, or
  * (part 3) takes both ends into `live.caption` when they are in the same
  * caption. False when either end is not in text the pages can edit. */
 async function editorTakesCaret() {
-  const place = async (c) => {
-    const r = await call('live_edit_place', { block: c.block, slot: c.slot, inlines: c.inlines, offset: c.offset });
-    return r.kind === 'live_edit_place' && r.offset !== null && r.offset !== undefined ? { block: r.block, slot: r.slot, offset: r.offset } : null;
-  };
   const { anchor, focus } = live;
   if (!focus) return false;
-  const head = await place(focus);
-  const tail = anchor && anchor !== focus ? await place(anchor) : head;
+  const head = await editPlace(focus);
+  const tail = anchor && anchor !== focus ? await editPlace(anchor) : head;
   // A click since then moved the caret: this key goes with the new place.
   if (live.focus !== focus) return editorTakesCaret();
   if (!head || !tail) return false;
@@ -1791,6 +1803,111 @@ function figureKey(e) {
   return false;
 }
 
+// ---------------------------------------------------------- find and replace
+
+/** Draws the matches' boxes, the current one stronger. */
+function drawFound() {
+  const byPage = new Map();
+  for (const m of live.found.marks) {
+    if (!byPage.has(m.at.page)) byPage.set(m.at.page, []);
+    byPage.get(m.at.page).push(m);
+  }
+  live.pages.forEach((p, i) => {
+    const layer = p.el.querySelector('.live-marks');
+    const list = byPage.get(i) || [];
+    if (!list.length && !layer.firstChild) return;
+    fill(
+      layer,
+      list.map((m) => {
+        const box = h('div', { class: m.mark === live.found.current ? 'live-mark found-now' : 'live-mark' });
+        Object.assign(box.style, shadeStyle(m.at, scale()));
+        return box;
+      }),
+    );
+  });
+}
+
+/** Asks where the matches are on the pages as now laid out. */
+async function markFound() {
+  const { places } = live.found;
+  const r = places.length ? await call('live_marks', { places }) : { kind: 'live_marks', marks: [] };
+  if (r.kind !== 'live_marks' || live.found.places !== places) return;
+  live.found.marks = r.marks;
+  drawFound();
+  if (!live.found.go) return;
+  const now = document.querySelector('#live-pages .live-mark.found-now');
+  if (!now) return;
+  live.found.go = false;
+  const editor = $('page-editor');
+  // Not right at the edge, where the find bar could cover it.
+  editor.scrollTop += scrollToShow(now.getBoundingClientRect(), editor.getBoundingClientRect(), editor.clientHeight / 4);
+}
+
+/** Puts the caret and the selection on a match, so typing goes on there
+ * once the find bar closes. A footnote's text is not typed in on the
+ * pages: it is only marked. */
+function selectFound(place) {
+  if (place.footnote !== undefined) return;
+  live.keys = live.keys.then(async () => {
+    await caughtUp();
+    if (live.mode !== 'pages') return;
+    const end = (offset) => ({ block: place.block, slot: place.slot, offset });
+    if (place.slot === 'caption') {
+      if (pageText.caption(place.block) === null) return;
+      live.caption = { block: place.block, anchor: place.start, head: place.end };
+    } else {
+      if (!pageText.select(end(place.start), end(place.end))) return;
+      live.caption = null;
+    }
+    selectFigure(null);
+    live.follow = true;
+    live.goal = null;
+    followEditor();
+  });
+}
+
+/** Phase 11: what the find bar and the status bar ask of the pages. */
+export const pagesFind = {
+  /** Marks `places` (matches of `find`), the `current` one stronger; `go`
+   * selects that one and brings it on screen. */
+  mark(places, current, go) {
+    live.found = { places, current, marks: places.length ? live.found.marks : [], go };
+    if (go && places[current]) selectFound(places[current]);
+    // A layout under way marks them on the new pages when it is done.
+    if (!places.length) drawFound();
+    else if (!live.busy) markFound();
+  },
+  /** Where the caret (or the selection's start) is, as a position in the
+   * classic editor: a search goes on from there. */
+  async start() {
+    await caughtUp();
+    if (!live.focus) return 0;
+    if (!live.follow && !(await editorTakesCaret())) live.caption = null;
+    else if (!live.caption) return reportFind.start();
+    // In a caption or a table cell: from its block on.
+    const [block] = reportFind.spots([{ block: live.focus.block, slot: 'caption' }]);
+    return block ? block.from : 0;
+  },
+  /** The report's text was replaced: the pages follow at once. */
+  changed() {
+    clearSideUndo();
+    if (live.mode !== 'pages') return;
+    live.follow = false;
+    window.clearTimeout(live.timer);
+    relayout();
+  },
+  /** The selected text, '' for none, a line for each paragraph. */
+  async selected() {
+    const { anchor, focus } = live;
+    if (!anchor || !focus || !live.shade.length) return '';
+    const [a, b] = await Promise.all([editPlace(anchor), editPlace(focus)]);
+    const text = a && b && a.slot !== 'caption' && b.slot !== 'caption' ? selectedText(a, b) : null;
+    if (text !== null) return text;
+    const r = await call('live_text', { from: anchor.pos, to: focus.pos });
+    return r.kind === 'live_text' ? r.text : '';
+  },
+};
+
 // ---------------------------------------------------------- zoom
 
 /** Sets the pages' zoom, keeping the point under (`clientX`, `clientY`)
@@ -1815,6 +1932,7 @@ function setZoom(zoom, clientX = null, clientY = null) {
   editor.scrollTop = fy * editor.scrollHeight - oy;
   if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
   drawShade(live.shade);
+  drawFound();
   drawFigure();
   showZoom();
 }

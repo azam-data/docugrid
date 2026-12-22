@@ -21,7 +21,7 @@ use typst::utils::hash128;
 
 use crate::TypesetError;
 use crate::job::{Prepared, STACK_SIZE};
-use crate::live::{CaretBox, CaretMove, FigureBox, LiveLayout, SelectionBox};
+use crate::live::{CaretBox, CaretMove, FigureBox, LiveLayout, MarkBox, SelectionBox};
 use crate::textmap::{Caret, TextMap, TextPos};
 
 /// One thing asked of a live layout.
@@ -61,6 +61,9 @@ pub enum LiveCall {
     /// The pictures and charts on these pages (0-based) (Phase 10 part 4:
     /// selecting them on the pages).
     Figures(Vec<usize>),
+    /// The boxes of these numbered stretches of the document's text, from
+    /// one place to another (Phase 11: what a search found).
+    Marks(Vec<(usize, Caret, Caret)>),
 }
 
 /// The answer to a [`LiveCall`].
@@ -89,6 +92,8 @@ pub enum LiveReply {
     Text(String),
     /// After [`LiveCall::Figures`]: every page's figures, in page order.
     Figures(Vec<FigureBox>),
+    /// After [`LiveCall::Marks`]: the boxes, in page order.
+    Marks(Vec<MarkBox>),
 }
 
 /// Where a click put the caret.
@@ -199,6 +204,7 @@ impl LiveHost {
             LiveCall::Figures(pages) => {
                 LiveReply::Figures(pages.into_iter().flat_map(|p| layout.figures(p)).collect())
             }
+            LiveCall::Marks(places) => LiveReply::Marks(layout.marks(&places)),
             LiveCall::Place { caret } => {
                 LiveReply::Caret(layout.text_map().pos(&caret).map(|pos| LiveCaret {
                     pos,

@@ -18,12 +18,14 @@
 
 mod command;
 mod error;
+mod find;
 mod history;
 mod model;
 mod validate;
 
 pub use command::Command;
 pub use error::AstError;
+pub use find::{FindOptions, Finder, TextMatch, TextRef, TextSlot, WordCount};
 pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
 pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Color, Comment, CommentId, Crop,

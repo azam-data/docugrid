@@ -34,7 +34,7 @@
 //! stack.
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::mpsc;
 
@@ -224,6 +224,16 @@ pub struct SelectionBox {
     pub top: f64,
     pub right: f64,
     pub bottom: f64,
+}
+
+/// A box of one of the stretches of text marked on the pages (Phase 11:
+/// what a search found).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MarkBox {
+    /// Which stretch, as numbered in the call.
+    pub mark: usize,
+    /// Its page (0-based) and place on it, as in [`SelectionBox`].
+    pub at: SelectionBox,
 }
 
 /// A picture or chart laid out on a page (Phase 10 part 4): the block it
@@ -733,6 +743,48 @@ impl LiveLayout {
             boxes.extend(join_boxes(on_page));
         }
         boxes
+    }
+
+    /// The boxes of many stretches of the document's text at once (Phase
+    /// 11: every match of a search), each numbered, in page order. The
+    /// stretches must not overlap; one that is not laid out has no box.
+    #[must_use]
+    pub fn marks(&self, places: &[(usize, Caret, Caret)]) -> Vec<MarkBox> {
+        let Some(document) = self.document.as_ref() else {
+            return Vec::new();
+        };
+        let stretches = self.text.stretches(places);
+        if stretches.is_empty() {
+            return Vec::new();
+        }
+        let runs = self.runs();
+        let mut out = Vec::new();
+        for (page, p) in document.pages().iter().enumerate() {
+            let mut on_page: BTreeMap<usize, Vec<SelectionBox>> = BTreeMap::new();
+            for_each_glyph(&p.frame, Transform::identity(), &mut |g| {
+                let Some(run) = runs.run(g.span, page) else {
+                    return;
+                };
+                let at = TextPos { run, offset: g.at };
+                let after = stretches.partition_point(|s| s.0 <= at);
+                let Some((_, to, mark)) = after.checked_sub(1).map(|i| stretches[i]) else {
+                    return;
+                };
+                if at < to {
+                    on_page.entry(mark).or_default().push(SelectionBox {
+                        page,
+                        left: g.left,
+                        top: g.top,
+                        right: g.right,
+                        bottom: g.bottom,
+                    });
+                }
+            });
+            for (mark, boxes) in on_page {
+                out.extend(join_boxes(boxes).into_iter().map(|at| MarkBox { mark, at }));
+            }
+        }
+        out
     }
 
     /// How glyphs are told apart by run, for the layout shown.

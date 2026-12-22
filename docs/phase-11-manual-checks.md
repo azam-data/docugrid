@@ -61,3 +61,31 @@ Work on the pages (the default editor), with some text typed first.
     come in, and a note should say that the picture was left out.
 16. **Classic editor:** repeat items 7 and 10 in **View > Classic
     editor**.
+
+## Find and replace, word count (11-3)
+
+Use a report of a few pages with a table, a live value and a footnote.
+
+17. **Find:** on the pages, press `Ctrl+F` and type a word that is there
+    several times, once partly in bold. Every match should turn yellow and
+    the current one orange, with "1 of N" in the bar. `Enter` and
+    `Shift+Enter` should step through them and scroll to each.
+18. **Options:** **Match case** and **Whole words** should each lower the
+    count as you would expect.
+19. **Bangla and Arabic:** find `ব্যাংক` in text with `ব্যাংকের`: it should
+    match, and with **Whole words** it should not. Find an Arabic word typed
+    without vowel marks in text that has them: it should match.
+20. **Replace:** press `Ctrl+H`, type a new word and click **Replace**: only
+    that match should change, keep its formatting, and the next one should
+    be the current one. Click **Replace all**, then press `Ctrl+Z` in the
+    report once: all of them should come back.
+21. **Left alone:** find a word that is also in a table cell or a live
+    value. A line in the bar should say how many, and **Replace all** should
+    not change them.
+22. **Carry on typing:** find a word, press `Escape` and type. The word
+    should be selected, so what you type takes its place.
+23. **Classic editor:** repeat items 17 and 20 in **View > Classic editor**.
+24. **Counts:** the bar at the bottom should show pages, words and
+    characters. Compare the words with Word's count of the same text (table
+    cells are not counted here). Select a few words: it should show, say,
+    "4 of 210 words".

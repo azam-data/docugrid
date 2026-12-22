@@ -183,6 +183,32 @@
               <div id="typst-preview-content" class="typst-scroll"></div>
             </aside>
           </div>
+          <!-- Phase 11: find and replace, and the counts below the report. -->
+          <div id="find-bar" class="find-bar hidden" role="search" aria-label="Find and replace">
+            <div class="find-row">
+              <button id="find-more" class="btn-subtle btn-xs" type="button" aria-expanded="false" aria-controls="find-replace" title="Show or hide Replace (Ctrl+H)" aria-label="Replace">▸</button>
+              <input id="find-text" type="text" dir="auto" spellcheck="false" autocomplete="off" placeholder="Find in the report" aria-label="Find">
+              <span id="find-count" class="find-count" role="status"></span>
+              <button id="find-prev" class="btn-subtle btn-xs" type="button" title="Previous match (Shift+Enter, Shift+F3)" aria-label="Previous match">↑</button>
+              <button id="find-next" class="btn-subtle btn-xs" type="button" title="Next match (Enter, F3)" aria-label="Next match">↓</button>
+              <button id="find-close" class="btn-subtle btn-xs" type="button" title="Close (Escape)" aria-label="Close find">✕</button>
+            </div>
+            <div id="find-replace" class="find-row hidden">
+              <input id="find-with" type="text" dir="auto" spellcheck="false" autocomplete="off" placeholder="Replace with" aria-label="Replace with">
+              <button id="find-one" class="btn-subtle btn-xs" type="button" title="Replace this match and go to the next (Enter)">Replace</button>
+              <button id="find-all" class="btn-subtle btn-xs" type="button" title="Replace every match, as one undo step">Replace all</button>
+            </div>
+            <div class="find-row">
+              <label title="Tell capital and small letters (and Arabic vowel marks) apart"><input id="find-case" type="checkbox"> Match case</label>
+              <label title="Leave out matches inside longer words"><input id="find-words" type="checkbox"> Whole words</label>
+            </div>
+            <div id="find-left" class="find-left hidden" role="status"></div>
+          </div>
+          <footer class="status-bar" aria-label="Pages and words">
+            <span id="status-pages"></span>
+            <span id="status-words" title="Live values, captions and footnotes count; table cells and equations don't"></span>
+            <span id="status-characters"></span>
+          </footer>
         </section>
 
         <!-- 2. Tables & Calc -->
