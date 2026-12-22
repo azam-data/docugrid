@@ -25,9 +25,9 @@ session = one thread = one PR, sized for one day's usage.
   or bottom margin to edit the section's header or footer (start, centre,
   end; text and page number fields) on the pages; master pages in
   `docugrid-typeset/src/theme.rs` (`Running`).
-- 10-4: pictures and charts on the pages: click to select (frame and
-  handles), drag a handle to resize, Delete removes, arrows step past;
-  zoom (Ctrl+wheel, Ctrl+plus/minus, a zoom box) for the pages.
+- 10-4 (done): pictures and charts on the pages: click to select (frame
+  and handles), drag a handle to resize, Delete removes, arrows step past;
+  zoom (Ctrl+wheel, Ctrl+plus/minus/0, a zoom box) for the pages.
 - 10-5: columns: balanced right-to-left columns; the fallback made clean
   (an equation, value or link opens its own editor from the page; the rest
   hands over with a "Back to pages" button). Then the speed test, the
@@ -117,6 +117,36 @@ Phase 7: the pages are the PDF's own layout.
   (`clearSideUndo`), as before.
 - Guide: `docs/guide/outline-sections.md` "Change a header or footer".
 
+## Pictures, charts and zoom (10-4)
+
+- AST: `BlockContent::Image { width: Option<u8> }`, percent of the column
+  (10-100, validated); `docugrid_ast::image_width_mm` is the shown width
+  for typeset `compile.rs` `image` and docx (none = own size, no wider
+  than the column, as before). A chart's width stays its preset
+  (`half`/`full_margin`/`auto_landscape`).
+- Typeset `live.rs`: `LiveLayout::figures(page)` → `FigureBox { block,
+  page, left, top, right, bottom }` (points), from `FrameItem::Image`
+  items whose markup sits in a `#figure(..)` followed by its `<block-id>`
+  label (`figure_of`); theme drawings are left out. `LiveCall::Figures`,
+  core request `live_figures { pages }` → `Response::LiveFigures`. CLI
+  policy Read.
+- Frontend `pageedit.js` "pictures and charts": `figuresOn` (per page,
+  `live.figures` dropped for changed pages in `setPages`), `selectFigure`,
+  `drawFigure` (`.live-figure`, `.live-fig-handle` in `app.css`),
+  `startResize`/`dragResize`/`endResize` (centred: grows both sides,
+  `pagemath.js` `draggedWidth`, `widthPercent`, `columnWidthPt` from the
+  section's Master Page look, `chartWidthFor`), `figureKey` (Delete via
+  `blockMoves.remove`, arrows via a caret lookup just below/above).
+  Width goes through `editorCommands.figure(id, width)` (one undo step).
+  `refreshFigure` finds the selection again after a layout.
+- Zoom: `live.zoom`, `scale()` = PX_PER_PT × zoom for sheets, caret,
+  shade (`live.shade` kept) and frame; `setZoom` keeps the point under the
+  mouse; `onWheel` (Ctrl), `zoomKey`, `#page-zoom` select (`ZOOMS`, Page
+  width). Not saved between runs (the UI keeps nothing in storage).
+- Guide: `docs/guide/inserting.md` "Make a picture or chart bigger or
+  smaller", "Zoom the pages". Unit tests `tests/unit/pagefigures.test.mjs`;
+  typeset `caret.rs` `a_picture_on_the_pages_is_found_with_its_box_and_width`.
+
 ## Key files
 
 - `apps/desktop/frontend/src/pageedit.js`, `pagemath.js`, `calc.js`.
@@ -149,6 +179,12 @@ Phase 7: the pages are the PDF's own layout.
 - A header or footer change is undone with Ctrl+Z on the pages only until
   the next report edit; after that, edit the header again. The top bar's
   Undo doesn't undo it.
+- A picture's width is set on the pages only (no box for it in the
+  Classic editor, which shows it); a chart is half or full width only.
+- Arrows past a picture at the very bottom of a page put the caret on the
+  nearest text of that page, not the next page.
+- A picture's crop is still set where it was (not on the pages).
+- Zoom goes back to 100% when the app starts again.
 - Headers and footers hold text and the four fields only (no pictures,
   no bold); a page of generated lists finds its section from the text on
   the next pages.

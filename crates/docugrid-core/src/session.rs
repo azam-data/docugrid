@@ -684,6 +684,7 @@ impl<H: Host> Session<H> {
                 from: live_ops::text_pos(from),
                 to: live_ops::text_pos(to),
             }),
+            Request::LiveFigures { pages } => self.live_ask(LiveCall::Figures(pages)),
             Request::LiveEditPlace {
                 block,
                 slot,

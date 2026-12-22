@@ -76,7 +76,7 @@ export function blockToNode(b) {
     case 'equation':
       return schema.nodes.equation.create({ ...base, latex: c.latex });
     case 'image':
-      return schema.nodes.image.create({ ...base, asset: c.asset, alt: c.alt, crop: c.crop || null, caption: c.caption || [] });
+      return schema.nodes.image.create({ ...base, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, caption: c.caption || [] });
     case 'page_break':
       return schema.nodes.page_break.create(base);
     case 'column_break':
@@ -206,6 +206,7 @@ export function nodeToBlock(node) {
     case 'image':
       block.content = { type: 'image', asset: a.asset, alt: a.alt };
       if (a.crop) block.content.crop = a.crop;
+      if (a.width) block.content.width = a.width;
       if (a.caption && a.caption.length) block.content.caption = a.caption;
       break;
     case 'page_break':

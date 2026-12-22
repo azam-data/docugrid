@@ -88,6 +88,7 @@ impl<H: Host> Session<H> {
                 Ok(LiveReply::Checking) => Response::LiveChecking,
                 Ok(LiveReply::Selection(boxes)) => Response::LiveSelection { boxes },
                 Ok(LiveReply::Text(text)) => Response::LiveText { text },
+                Ok(LiveReply::Figures(figures)) => Response::LiveFigures { figures },
                 other => live_failed(other),
             }
         })))

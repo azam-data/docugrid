@@ -303,3 +303,65 @@ export function textToRunning(text) {
 export function sameRunning(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
+
+// ---------------------------------------------------------- pictures and zoom (Phase 10 part 4)
+
+/** The figure (`{ block, page, left, top, right, bottom }`, points) under
+ * point `{ x, y }` on its page, if any; `slack` points around each counts,
+ * so a handle just outside the drawing still picks it. */
+export function figureAt(figures, point, slack = 0) {
+  return (
+    (figures || []).find(
+      (f) => point.x >= f.left - slack && point.x <= f.right + slack && point.y >= f.top - slack && point.y <= f.bottom + slack,
+    ) || null
+  );
+}
+
+/** The width (points) of the column a picture's width is a part of: the
+ * Master Page's text width over its columns, as the PDF reckons it. */
+export function columnWidthPt(look) {
+  if (!look || !look.margins) return 0;
+  const text = Math.max(10, look.width_mm - look.margins.left - look.margins.right);
+  return (text / Math.max(1, look.columns || 1)) * PT_PER_MM;
+}
+
+/** A dragged handle's new width (points) for a figure `width` wide: a
+ * figure sits centred, so it grows on both sides by what the handle
+ * moved (`dx`, points, right is +) away from the middle. `handle` is the
+ * corner or side: its name holds 'w' for a left one, 'e' for a right. */
+export function draggedWidth(width, handle, dx) {
+  const sign = handle.includes('w') ? -1 : 1;
+  return Math.max(1, width + 2 * sign * dx);
+}
+
+/** A width in points as a picture's width setting: percent of the column,
+ * 10 to 100 (the report's own limits). */
+export function widthPercent(widthPt, columnPt) {
+  if (!(columnPt > 0)) return 100;
+  return Math.min(100, Math.max(10, Math.round((widthPt / columnPt) * 100)));
+}
+
+/** A chart's width preset after a drag to `percent` of the column: under
+ * three quarters is half width; wider keeps a landscape chart landscape. */
+export function chartWidthFor(percent, was) {
+  if (percent < 75) return 'half';
+  return was === 'auto_landscape' ? 'auto_landscape' : 'full_margin';
+}
+
+/** The zoom levels of the pages, in the zoom box's order. */
+export const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
+/** The next zoom level up (`dir` 1) or down (-1) from `zoom`. */
+export function zoomStep(zoom, dir) {
+  if (dir > 0) return ZOOMS.find((z) => z > zoom + 1e-6) ?? ZOOMS[ZOOMS.length - 1];
+  return [...ZOOMS].reverse().find((z) => z < zoom - 1e-6) ?? ZOOMS[0];
+}
+
+/** What a key means for the zoom: Ctrl with +/=, - or 0 (100%). */
+export function zoomKey(e) {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+  if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') return 'in';
+  if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') return 'out';
+  if (e.key === '0' || e.code === 'Numpad0') return 'reset';
+  return null;
+}

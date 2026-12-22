@@ -90,6 +90,16 @@ fn with_layout_using<T: Send + 'static>(
     data: impl DocumentData + Send + 'static,
     f: impl FnOnce(&LiveLayout) -> T + Send + 'static,
 ) -> T {
+    with_layout_and_assets(make, data, AssetStore::new(), f)
+}
+
+/// As [`with_layout_using`], with pictures from `assets`.
+fn with_layout_and_assets<T: Send + 'static>(
+    make: impl FnOnce() -> Document + Send + 'static,
+    data: impl DocumentData + Send + 'static,
+    assets: AssetStore,
+    f: impl FnOnce(&LiveLayout) -> T + Send + 'static,
+) -> T {
     std::thread::Builder::new()
         .stack_size(STACK_SIZE)
         .spawn(move || {
@@ -100,7 +110,7 @@ fn with_layout_using<T: Send + 'static>(
                 theme: &theme,
                 data: &data,
                 charts: &ChartSet::default(),
-                assets: &AssetStore::new(),
+                assets: &assets,
                 preset: ExportPreset::Digital,
                 fonts: docugrid_typeset::pcfonts::DocFonts::none(),
             };
@@ -969,4 +979,67 @@ fn a_click_on_a_table_cell_names_the_cell() {
         let hit = click_at(layout, TextPos { run, offset: 0 });
         assert_eq!(hit.caret.place.slot, Slot::Body);
     });
+}
+
+/// A photo for the pictures tests: 1200 by 600 pixels, wider than the
+/// column at its own size.
+fn photo_assets() -> (AssetStore, String) {
+    use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+    let img = RgbImage::from_fn(1200, 600, |x, y| {
+        Rgb([(x % 256) as u8, (y % 256) as u8, 90])
+    });
+    let mut bytes = Vec::new();
+    DynamicImage::ImageRgb8(img)
+        .write_to(&mut std::io::Cursor::new(&mut bytes), ImageFormat::Png)
+        .unwrap();
+    let imported =
+        docugrid_media::import(&bytes, &docugrid_media::ImportOptions::default()).unwrap();
+    let mut store = AssetStore::new();
+    let name = store.insert(imported);
+    (store, name)
+}
+
+/// The picture's box on the pages, laid out with `width` (percent of the
+/// column, or none).
+fn picture_box(width: Option<u8>) -> Vec<docugrid_typeset::FigureBox> {
+    let (assets, name) = photo_assets();
+    let make = move || {
+        let mut image = json!({"type": "image", "asset": name, "alt": "Branches", "caption": [t("Branch network")]});
+        if let Some(w) = width {
+            image["width"] = json!(w);
+        }
+        let v = json!({"schema_version": 1, "title": "Test", "comments": [], "sections": [
+            {"id": "s1", "master_page": "report-body", "title": "Body", "blocks": [
+                para("p1", json!([t("Before the picture")])),
+                {"id": "pic", "content": image},
+                para("p2", json!([t("After the picture")])),
+            ]},
+        ]});
+        Document::from_json(&serde_json::to_vec(&v).unwrap()).expect("valid document")
+    };
+    with_layout_and_assets(make, NoData, assets, |layout| {
+        (0..layout.page_sizes().len())
+            .flat_map(|p| layout.figures(p))
+            .collect()
+    })
+}
+
+#[test]
+fn a_picture_on_the_pages_is_found_with_its_box_and_width() {
+    let full = picture_box(None);
+    assert_eq!(full.len(), 1, "one picture: {full:?}");
+    let f = &full[0];
+    assert_eq!(f.block, "pic");
+    assert!(f.right > f.left && f.bottom > f.top, "{f:?}");
+    // Twice as wide as tall, as the photo is.
+    let (w, h) = (f.right - f.left, f.bottom - f.top);
+    assert!((w / h - 2.0).abs() < 0.05, "{w} x {h}");
+    // At half the column's width it is half as wide (it was the column's
+    // width at its own size), and still centred.
+    let half = picture_box(Some(50));
+    let g = &half[0];
+    let gw = g.right - g.left;
+    assert!((gw / w - 0.5).abs() < 0.02, "{gw} vs {w}");
+    let (mid, gmid) = ((f.left + f.right) / 2.0, (g.left + g.right) / 2.0);
+    assert!((mid - gmid).abs() < 1.0, "centred: {mid} vs {gmid}");
 }

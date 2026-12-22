@@ -93,5 +93,38 @@ Use a report with a cover, a front matter section (contents) and a body.
     header should still be there. Export the PDF: it should show the
     header on every body page, as on the pages.
 
+## Pictures, charts and zoom (10-4)
+
+Use a report with a wide photo (wider than the text column) with a
+caption, a paragraph after it, and a chart.
+
+17. **Select a picture:** click the photo on the pages. A blue frame with
+    six square handles should show round it, and no caret. Click in the
+    text: the frame should go and the caret show there. Click the chart:
+    it should get the frame too (not its caption, which takes a caret).
+18. **Resize a picture:** select the photo and drag its right-bottom
+    handle towards the middle. The frame should shrink on both sides and
+    show "NN% of the column"; let go at about 50%. The photo on the page
+    should show at half the column's width, centred, with its caption
+    under it, and the file should show as changed. Switch to the Classic
+    editor: the photo there should show at the same part of the width.
+19. **Resize a chart:** drag the chart's left handle in past a quarter of
+    the column: it should become half width. Drag it out again past
+    three quarters: full width again.
+20. **Undo, Delete, arrows:** after item 18, press `Ctrl+Z`: the photo
+    should go back to its own size; `Ctrl+Y` brings the half size back.
+    Select the photo and press `Down`: the caret should go below it
+    (its caption or the paragraph after). Select it and press `Delete`:
+    it should be removed; `Ctrl+Z` brings it back. `Escape` with a
+    picture selected drops the frame.
+21. **Zoom:** hold `Ctrl` and turn the wheel over a page: the pages
+    should zoom in and out around the mouse, sharp at every level, and
+    the zoom box beside Classic editor should show the level. Press
+    `Ctrl+0`: 100%. Pick Page width in the box: the page should fill the
+    window's width. At 200%, click in the text, type a word and select a
+    word: the caret, typing and the selection should land where you
+    clicked. Select the photo at 200%: the frame should sit exactly on
+    it. The PDF export should be the same at any zoom.
+
 The number of any item that did not behave as described, with what you
 saw.

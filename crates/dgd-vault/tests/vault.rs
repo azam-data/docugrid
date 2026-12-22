@@ -74,6 +74,7 @@ fn package() -> Package {
             asset,
             alt: "logo".into(),
             crop: None,
+            width: None,
             caption: vec![],
         },
     });

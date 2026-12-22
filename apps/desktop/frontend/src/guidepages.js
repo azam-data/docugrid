@@ -3726,6 +3726,145 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "h3",
+     "c": [
+      {
+       "t": "text",
+       "v": "Make a picture or chart bigger or smaller"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "On the pages, click the picture or chart. A blue frame with small squares (handles) shows round it."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Drag a handle. The frame shows the new size and how much of the column it fills. Let go and the pages show the picture at that width, still in the middle of the column."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "A chart is either half or full width: drag it narrower than three quarters of the column for half width."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "With the picture selected, "
+      },
+      {
+       "t": "code",
+       "v": "Delete"
+      },
+      {
+       "t": "text",
+       "v": " removes it, the arrow keys move the cursor past it, and "
+      },
+      {
+       "t": "code",
+       "v": "Escape"
+      },
+      {
+       "t": "text",
+       "v": " lets it go. "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Z"
+      },
+      {
+       "t": "text",
+       "v": " undoes a change in size or a delete."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Zoom the pages"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Hold "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl"
+      },
+      {
+       "t": "text",
+       "v": " and turn the mouse wheel, or press "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "code",
+       "v": "+"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "code",
+       "v": "-"
+      },
+      {
+       "t": "text",
+       "v": ", to zoom the pages in or out. "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+0"
+      },
+      {
+       "t": "text",
+       "v": " goes back to 100%. The zoom box beside "
+      },
+      {
+       "t": "bold",
+       "v": "Classic editor"
+      },
+      {
+       "t": "text",
+       "v": " shows the zoom; pick a level there, or "
+      },
+      {
+       "t": "bold",
+       "v": "Page width"
+      },
+      {
+       "t": "text",
+       "v": " to fit the page across the window. The zoom changes only how the pages look on screen, not the PDF."
+      }
+     ]
+    },
+    {
      "t": "h2",
      "c": [
       {

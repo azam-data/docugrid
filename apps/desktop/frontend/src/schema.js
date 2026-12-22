@@ -153,7 +153,7 @@ export const schema = new Schema({
     equation: atom('equation', { latex: { default: '' } }, 'math-block'),
     image: atom(
       'image',
-      { asset: { default: '' }, alt: { default: '' }, crop: { default: null }, caption: { default: [] } },
+      { asset: { default: '' }, alt: { default: '' }, crop: { default: null }, width: { default: null }, caption: { default: [] } },
       'embed-image',
       (a) => typeof a.asset === 'string' && ASSET_RE.test(a.asset),
     ),

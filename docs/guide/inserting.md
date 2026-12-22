@@ -16,6 +16,18 @@ The **Insert** tab of the ribbon adds things to the report. Each one goes in aft
 
 A copy of the picture is saved inside the report, so it does not matter if the original file is moved later.
 
+### Make a picture or chart bigger or smaller
+
+1. On the pages, click the picture or chart. A blue frame with small squares (handles) shows round it.
+2. Drag a handle. The frame shows the new size and how much of the column it fills. Let go and the pages show the picture at that width, still in the middle of the column.
+3. A chart is either half or full width: drag it narrower than three quarters of the column for half width.
+
+With the picture selected, `Delete` removes it, the arrow keys move the cursor past it, and `Escape` lets it go. `Ctrl+Z` undoes a change in size or a delete.
+
+## Zoom the pages
+
+Hold `Ctrl` and turn the mouse wheel, or press `Ctrl` and `+` or `-`, to zoom the pages in or out. `Ctrl+0` goes back to 100%. The zoom box beside **Classic editor** shows the zoom; pick a level there, or **Page width** to fit the page across the window. The zoom changes only how the pages look on screen, not the PDF.
+
 ## An equation
 
 1. Click where the equation should go.
