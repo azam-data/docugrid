@@ -14049,6 +14049,134 @@
     el.classList.toggle("numbered-headings", !!(t && t.number_headings));
   }
 
+  // src/pagemath.js
+  var PX_PER_PT = 96 / 72;
+  var MAX_SVGS = 20;
+  function toPoints(rect, size, clientX, clientY) {
+    const [w, h2] = size;
+    const x = (clientX - rect.left) / (rect.width || 1) * w;
+    const y = (clientY - rect.top) / (rect.height || 1) * h2;
+    return { x: clamp(x, 0, w), y: clamp(y, 0, h2) };
+  }
+  function clamp(v, lo, hi) {
+    return Math.min(hi, Math.max(lo, v));
+  }
+  function caretStyle(at, scale = PX_PER_PT) {
+    return {
+      left: `${round(at.x * scale)}px`,
+      top: `${round(at.top * scale)}px`,
+      height: `${round(Math.max(1, at.bottom - at.top) * scale)}px`
+    };
+  }
+  function shadeStyle(box, scale = PX_PER_PT) {
+    return {
+      left: `${round(box.left * scale)}px`,
+      top: `${round(box.top * scale)}px`,
+      width: `${round(Math.max(0, box.right - box.left) * scale)}px`,
+      height: `${round(Math.max(0, box.bottom - box.top) * scale)}px`
+    };
+  }
+  function round(v) {
+    return Math.round(v * 100) / 100;
+  }
+  function boxesByPage(boxes) {
+    const out = /* @__PURE__ */ new Map();
+    for (const b of boxes || []) {
+      if (!out.has(b.page)) out.set(b.page, []);
+      out.get(b.page).push(b);
+    }
+    return out;
+  }
+  function isTypingKey(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (isInputMethodKey(e)) return false;
+    if (e.key === "Enter" || e.key === "Backspace" || e.key === "Delete") return true;
+    return typeof e.key === "string" && [...e.key].length === 1;
+  }
+  function pagesWanting(pages, wanted, max = MAX_SVGS) {
+    const out = [];
+    for (const i2 of wanted) {
+      const p = pages[i2];
+      if (p && (!p.url || p.stale) && !p.loading) out.push(i2);
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+  function caretKey(e) {
+    if (e.altKey || e.metaKey) return null;
+    const plain = {
+      ArrowLeft: "left",
+      ArrowRight: "right",
+      ArrowUp: "up",
+      ArrowDown: "down",
+      Home: "line_start",
+      End: "line_end",
+      PageUp: "page_up",
+      PageDown: "page_down"
+    };
+    const ctrl = {
+      ArrowLeft: "word_left",
+      ArrowRight: "word_right",
+      Home: "doc_start",
+      End: "doc_end"
+    };
+    const step = (e.ctrlKey ? ctrl : plain)[e.key];
+    return step ? { step, extend: e.shiftKey } : null;
+  }
+  function keepsGoal(step) {
+    return step === "up" || step === "down" || step === "page_up" || step === "page_down";
+  }
+  function isCopyKey(e) {
+    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
+    return e.key === "c" || e.key === "C" || e.key === "Insert";
+  }
+  function isCutKey(e) {
+    if (e.altKey || e.metaKey) return false;
+    if (e.ctrlKey && !e.shiftKey) return e.key === "x" || e.key === "X";
+    return e.shiftKey && !e.ctrlKey && e.key === "Delete";
+  }
+  function undoKey(e) {
+    if (!e.ctrlKey || e.altKey || e.metaKey) return null;
+    const k = e.key.toLowerCase();
+    if (k === "z") return e.shiftKey ? "redo" : "undo";
+    if (k === "y" && !e.shiftKey) return "redo";
+    return null;
+  }
+  function formatKey(e) {
+    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
+    return { b: "bold", i: "italic", u: "underline" }[e.key.toLowerCase()] || null;
+  }
+  function editPlainText(text, anchor, head, kind, key = "") {
+    const from = Math.max(0, Math.min(anchor, head, text.length));
+    const to = Math.min(Math.max(anchor, head), text.length);
+    const cut = (a, b) => ({ text: text.slice(0, a) + text.slice(b), caret: a });
+    if (kind === "text") return { text: text.slice(0, from) + key + text.slice(to), caret: from + key.length };
+    if (kind !== "back" && kind !== "delete") return null;
+    if (from < to) return cut(from, to);
+    const pair = (i2) => /[\ud800-\udbff]/.test(text[i2] || "") && /[\udc00-\udfff]/.test(text[i2 + 1] || "");
+    if (kind === "back") return from === 0 ? { text, caret: 0 } : cut(from - (pair(from - 2) ? 2 : 1), from);
+    return from === text.length ? { text, caret: from } : cut(from, from + (pair(from) ? 2 : 1));
+  }
+  function isSelectAllKey(e) {
+    return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === "a" || e.key === "A");
+  }
+  function scrollToShow(box, view2, margin = 24) {
+    if (box.top < view2.top + margin) return box.top - view2.top - margin;
+    if (box.bottom > view2.bottom - margin) return box.bottom - view2.bottom + margin;
+    return 0;
+  }
+  function isInputMethodKey(e) {
+    return Boolean(e.isComposing) || e.key === "Process" || e.keyCode === 229;
+  }
+  function firstLetterLength(text) {
+    if (!text) return 0;
+    if (typeof Intl !== "undefined" && Intl.Segmenter) {
+      const first = new Intl.Segmenter(void 0, { granularity: "grapheme" }).segment(text)[Symbol.iterator]().next();
+      if (!first.done) return first.value.segment.length;
+    }
+    return text.codePointAt(0) > 65535 ? 2 : 1;
+  }
+
   // src/editor.js
   var view = null;
   var synced = [];
@@ -14717,9 +14845,9 @@
         const $c = sel.$head;
         const inside = back2 ? $c.parentOffset > 0 : $c.parentOffset < $c.parent.content.size;
         if (inside) {
-          const near = back2 ? view.state.doc.textBetween(Math.max($c.start(), $c.pos - 2), $c.pos, null, "￼") : view.state.doc.textBetween($c.pos, Math.min($c.end(), $c.pos + 2), null, "￼");
-          const pair = near.length === 2 && (back2 ? /^[\ud800-\udbff][\udc00-\udfff]$/.test(near) : /^[\ud800-\udbff][\udc00-\udfff]/.test(near));
-          const size = pair ? 2 : 1;
+          const near = back2 ? view.state.doc.textBetween(Math.max($c.start(), $c.pos - 2), $c.pos, null, "￼") : view.state.doc.textBetween($c.pos, Math.min($c.end(), $c.pos + 32), null, "￼");
+          const pair = near.length === 2 && /^[\ud800-\udbff][\udc00-\udfff]$/.test(near);
+          const size = back2 ? pair ? 2 : 1 : Math.max(1, firstLetterLength(near));
           view.dispatch(back2 ? view.state.tr.delete($c.pos - size, $c.pos) : view.state.tr.delete($c.pos, $c.pos + size));
           return true;
         }
@@ -31284,123 +31412,6 @@
     showPanel(store.workspace || "document");
   }
 
-  // src/pagemath.js
-  var PX_PER_PT = 96 / 72;
-  var MAX_SVGS = 20;
-  function toPoints(rect, size, clientX, clientY) {
-    const [w, h2] = size;
-    const x = (clientX - rect.left) / (rect.width || 1) * w;
-    const y = (clientY - rect.top) / (rect.height || 1) * h2;
-    return { x: clamp(x, 0, w), y: clamp(y, 0, h2) };
-  }
-  function clamp(v, lo, hi) {
-    return Math.min(hi, Math.max(lo, v));
-  }
-  function caretStyle(at, scale = PX_PER_PT) {
-    return {
-      left: `${round(at.x * scale)}px`,
-      top: `${round(at.top * scale)}px`,
-      height: `${round(Math.max(1, at.bottom - at.top) * scale)}px`
-    };
-  }
-  function shadeStyle(box, scale = PX_PER_PT) {
-    return {
-      left: `${round(box.left * scale)}px`,
-      top: `${round(box.top * scale)}px`,
-      width: `${round(Math.max(0, box.right - box.left) * scale)}px`,
-      height: `${round(Math.max(0, box.bottom - box.top) * scale)}px`
-    };
-  }
-  function round(v) {
-    return Math.round(v * 100) / 100;
-  }
-  function boxesByPage(boxes) {
-    const out = /* @__PURE__ */ new Map();
-    for (const b of boxes || []) {
-      if (!out.has(b.page)) out.set(b.page, []);
-      out.get(b.page).push(b);
-    }
-    return out;
-  }
-  function isTypingKey(e) {
-    if (e.ctrlKey || e.metaKey || e.altKey) return false;
-    if (e.isComposing || e.key === "Process") return true;
-    if (e.key === "Enter" || e.key === "Backspace" || e.key === "Delete") return true;
-    return typeof e.key === "string" && [...e.key].length === 1;
-  }
-  function pagesWanting(pages, wanted, max = MAX_SVGS) {
-    const out = [];
-    for (const i2 of wanted) {
-      const p = pages[i2];
-      if (p && (!p.url || p.stale) && !p.loading) out.push(i2);
-      if (out.length >= max) break;
-    }
-    return out;
-  }
-  function caretKey(e) {
-    if (e.altKey || e.metaKey) return null;
-    const plain = {
-      ArrowLeft: "left",
-      ArrowRight: "right",
-      ArrowUp: "up",
-      ArrowDown: "down",
-      Home: "line_start",
-      End: "line_end",
-      PageUp: "page_up",
-      PageDown: "page_down"
-    };
-    const ctrl = {
-      ArrowLeft: "word_left",
-      ArrowRight: "word_right",
-      Home: "doc_start",
-      End: "doc_end"
-    };
-    const step = (e.ctrlKey ? ctrl : plain)[e.key];
-    return step ? { step, extend: e.shiftKey } : null;
-  }
-  function keepsGoal(step) {
-    return step === "up" || step === "down" || step === "page_up" || step === "page_down";
-  }
-  function isCopyKey(e) {
-    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
-    return e.key === "c" || e.key === "C" || e.key === "Insert";
-  }
-  function isCutKey(e) {
-    if (e.altKey || e.metaKey) return false;
-    if (e.ctrlKey && !e.shiftKey) return e.key === "x" || e.key === "X";
-    return e.shiftKey && !e.ctrlKey && e.key === "Delete";
-  }
-  function undoKey(e) {
-    if (!e.ctrlKey || e.altKey || e.metaKey) return null;
-    const k = e.key.toLowerCase();
-    if (k === "z") return e.shiftKey ? "redo" : "undo";
-    if (k === "y" && !e.shiftKey) return "redo";
-    return null;
-  }
-  function formatKey(e) {
-    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
-    return { b: "bold", i: "italic", u: "underline" }[e.key.toLowerCase()] || null;
-  }
-  function editPlainText(text, anchor, head, kind, key = "") {
-    const from = Math.max(0, Math.min(anchor, head, text.length));
-    const to = Math.min(Math.max(anchor, head), text.length);
-    const cut = (a, b) => ({ text: text.slice(0, a) + text.slice(b), caret: a });
-    if (kind === "text") return { text: text.slice(0, from) + key + text.slice(to), caret: from + key.length };
-    if (kind !== "back" && kind !== "delete") return null;
-    if (from < to) return cut(from, to);
-    const pair = (i2) => /[\ud800-\udbff]/.test(text[i2] || "") && /[\udc00-\udfff]/.test(text[i2 + 1] || "");
-    if (kind === "back") return from === 0 ? { text, caret: 0 } : cut(from - (pair(from - 2) ? 2 : 1), from);
-    return from === text.length ? { text, caret: from } : cut(from, from + (pair(from) ? 2 : 1));
-  }
-  function isSelectAllKey(e) {
-    return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === "a" || e.key === "A");
-  }
-  function scrollToShow(box, view2, margin = 24) {
-    if (box.top < view2.top + margin) return box.top - view2.top - margin;
-    if (box.bottom > view2.bottom - margin) return box.bottom - view2.bottom + margin;
-    return 0;
-  }
-
   // src/pageedit.js
   var A4 = [595.28, 841.89];
   var RECHECK_AFTER_MS = 1500;
@@ -31458,14 +31469,14 @@
     if (pages) {
       window.clearTimeout(live.timer);
       relayout();
-      $("page-editor").focus({ preventScroll: true });
+      focusPages();
     } else {
       endLive();
       focusEditor();
     }
   }
   function focusDocument() {
-    if (live.mode === "pages") $("page-editor").focus({ preventScroll: true });
+    if (live.mode === "pages") focusPages();
     else focusEditor();
   }
   async function relayout() {
@@ -31628,6 +31639,28 @@
     void caret.offsetWidth;
     caret.classList.add("blink");
     show(caret, true);
+    placeInput(caret);
+  }
+  function pageInput() {
+    return $("page-input");
+  }
+  function focusPages() {
+    pageInput().focus({ preventScroll: true });
+  }
+  function placeInput(caret = null) {
+    const box = pageInput();
+    const editor = $("page-editor");
+    const outer = editor.getBoundingClientRect();
+    if (caret) {
+      const r = caret.getBoundingClientRect();
+      box.style.left = `${Math.round(r.left - outer.left + editor.scrollLeft)}px`;
+      box.style.top = `${Math.round(r.top - outer.top + editor.scrollTop)}px`;
+      box.style.height = `${Math.max(12, Math.round(r.height))}px`;
+      box.style.fontSize = `${Math.max(10, Math.round(r.height * 0.75))}px`;
+    } else {
+      box.style.left = `${Math.round(editor.scrollLeft)}px`;
+      box.style.top = `${Math.round(editor.scrollTop)}px`;
+    }
   }
   function drawShade(boxes) {
     const byPage = boxesByPage(boxes);
@@ -31669,7 +31702,7 @@
     e.preventDefault();
     live.follow = false;
     live.placeToken += 1;
-    $("page-editor").focus({ preventScroll: true });
+    focusPages();
     if (e.target.closest(".live-blank")) return;
     const point = pointAt2(e.clientX, e.clientY);
     if (!point) return;
@@ -31722,6 +31755,7 @@
     window.clearInterval(live.scrollTimer);
   }
   async function onKeyDown2(e) {
+    if (isInputMethodKey(e)) return;
     if (e.key === "Escape") {
       live.follow = false;
       if (live.anchor) drawShade([]);
@@ -31768,7 +31802,6 @@
     live.keys = live.keys.then(() => kind ? typeOnPage(kind, key) : typeHere(key));
   }
   function pageEdit(e) {
-    if (e.isComposing || e.key === "Process") return null;
     if (e.key === "Backspace") return "back";
     if (e.key === "Delete") return "delete";
     if (e.key === "Enter") return e.shiftKey ? "line" : "enter";
@@ -31862,7 +31895,25 @@
       enter: () => pageText.split(),
       line: () => pageText.lineBreak()
     };
-    return editOnPage((caption2) => caption2 ? captionEdit(caption2, kind, key) : edits[kind](), key);
+    const text = kind === "text";
+    return editOnPage((caption2) => caption2 ? captionEdit(caption2, kind, key) : edits[kind](), text ? "" : key, text ? () => pageText.insert(key) : null);
+  }
+  function onBeforeInput(e) {
+    if (e.isComposing || e.inputType === "insertCompositionText") return;
+    e.preventDefault();
+    const text = (e.inputType === "insertText" || e.inputType === "insertReplacementText") && e.data;
+    if (text) typeText(text);
+  }
+  function onCompositionEnd(e) {
+    const box = pageInput();
+    box.classList.remove("composing");
+    window.setTimeout(() => {
+      box.value = "";
+    }, 0);
+    if (e.data) typeText(e.data);
+  }
+  function typeText(text) {
+    live.keys = live.keys.then(() => typeOnPage("text", text));
   }
   function captionEdit(caption2, kind, key) {
     const text = pageText.caption(caption2.block);
@@ -31885,7 +31936,7 @@
       "",
       command
     );
-    if (live.mode === "pages") $("page-editor").focus({ preventScroll: true });
+    if (live.mode === "pages") focusPages();
   }
   async function editOnPage(edit, key, there = null) {
     if (live.mode !== "pages") return void 0;
@@ -31998,6 +32049,20 @@
     window.addEventListener("mouseup", onMouseUp);
     editor.addEventListener("keydown", onKeyDown2);
     editor.addEventListener("paste", onPaste);
+    const box = h("textarea", {
+      id: "page-input",
+      class: "page-input",
+      "aria-label": "Type on the pages",
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: "false",
+      rows: 1
+    });
+    editor.appendChild(box);
+    editor.addEventListener("focus", focusPages);
+    box.addEventListener("beforeinput", onBeforeInput);
+    box.addEventListener("compositionstart", () => box.classList.add("composing"));
+    box.addEventListener("compositionend", onCompositionEnd);
     setFormatRunner((command) => {
       if (live.mode !== "pages") return command();
       live.keys = live.keys.then(() => formatOnPage(command));

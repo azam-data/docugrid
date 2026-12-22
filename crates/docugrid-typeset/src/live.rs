@@ -480,9 +480,12 @@ impl LiveLayout {
         // The caret sits before the letter starting at the offset or,
         // failing that, after the letter ending there (end of a line or of
         // the text). A cluster of several glyphs (joined letters) is one
-        // letter: its outer edge counts.
+        // letter: its outer edge counts. An offset inside such a letter
+        // (undo can leave the text's caret there) is drawn after the
+        // letter, where the next key typed joins it (Phase 9 part 4).
         let mut before: Option<CaretBox> = None;
         let mut after: Option<CaretBox> = None;
+        let mut inside: Option<CaretBox> = None;
         for (page, p) in document.pages().iter().enumerate().skip(first) {
             for_each_glyph(&p.frame, Transform::identity(), &mut |g| {
                 if runs.run(g.span, page) != Some(pos.run) {
@@ -494,13 +497,16 @@ impl LiveLayout {
                 } else if g.at + g.len == pos.offset {
                     let x = if g.rtl { g.left } else { g.right };
                     keep_edge(&mut after, page, x, &g, g.rtl);
+                } else if g.at < pos.offset && pos.offset < g.at + g.len {
+                    let x = if g.rtl { g.left } else { g.right };
+                    keep_edge(&mut inside, page, x, &g, g.rtl);
                 }
             });
             if before.is_some() {
                 break;
             }
         }
-        before.or(after)
+        before.or(after).or(inside)
     }
 
     /// The boxes to shade for the text between `a` and `b` (in either

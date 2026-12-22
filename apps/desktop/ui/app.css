@@ -368,7 +368,20 @@ select:focus, input:focus { border-color: var(--accent); }
    caret and selection shading drawn over them. */
 .page-editor {
   flex: 1; overflow: auto; padding: 20px 24px 70px; outline: none;
-  background: var(--bg-chrome); cursor: text; user-select: none;
+  background: var(--bg-chrome); cursor: text; user-select: none; position: relative;
+}
+/* Phase 9 part 4: the text box at the caret that has the keyboard, so input
+   methods work on the pages. Unseen, except while an input method composes:
+   then its letters show there until it gives them. */
+.page-input {
+  position: absolute; left: 0; top: 0; width: 2px; height: 16px; margin: 0; padding: 0;
+  border: 0; outline: none; resize: none; overflow: hidden; white-space: pre;
+  font: inherit; line-height: 1; color: transparent; caret-color: transparent;
+  background: transparent; opacity: 0; pointer-events: none; user-select: text; z-index: 2;
+}
+.page-input.composing {
+  opacity: 1; color: #111827; background: #FFFFFF; field-sizing: content;
+  min-width: 1em; width: auto; max-width: 24em; box-shadow: 0 2px 0 #2563EB;
 }
 .live-pages { display: flex; flex-direction: column; align-items: center; gap: 18px; }
 .live-page {
@@ -381,7 +394,7 @@ select:focus, input:focus { border-color: var(--accent); }
 .live-caret { position: absolute; width: 1.5px; margin-left: -0.75px; background: #111827; pointer-events: none; }
 .live-caret.blink { animation: live-blink 1.06s steps(1, end) infinite; }
 @keyframes live-blink { 50% { opacity: 0; } }
-.page-editor:not(:focus) .live-caret { animation: none; opacity: 0.35; }
+.page-editor:not(:focus-within) .live-caret { animation: none; opacity: 0.35; }
 @media (prefers-reduced-motion: reduce) { .live-caret.blink { animation: none; } }
 .live-blank { display: flex; align-items: flex-start; justify-content: center; }
 .live-blank-text { margin-top: 120px; color: var(--paper-muted, #6B7280); font-size: 13px; }

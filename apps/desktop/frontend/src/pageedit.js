@@ -9,8 +9,8 @@
 // paragraph's or heading's text change the classic editor's document (it
 // stays hidden), so they reach the app core, undo and the pages exactly as
 // the classic editor's own edits do; the caret then follows that editor's
-// selection onto the new pages. Keys the pages can't take yet (Enter, an
-// input method, text in tables) carry the caret over
+// selection onto the new pages. Where the pages can't edit yet (text in
+// tables, say), a key carries the caret over
 // to the classic editor at the same place, so no work waits on them.
 //
 // Part 2: Enter and Shift+Enter, empty lines (they hold a caret), undo and
@@ -19,6 +19,14 @@
 // Part 3: formatting (Ctrl+B, I, U and the Home tab) acts on the page
 // selection; typing in list items and in captions (plain text, as the
 // classic editor's caption box takes it).
+//
+// Part 4: the Bangla and Arabic input methods. The keyboard's focus is a
+// small text box kept at the caret (`#page-input`), so an input method
+// works there as in any text box: what it composes shows in the box at
+// the caret, and the letters it gives go in when it gives them. Keys that
+// type more than one letter, or with AltGr, arrive the same way. Delete
+// takes a whole letter (a conjunct with its signs); Backspace one
+// character, as it was typed.
 import { call, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast } from './dom.js';
 import { on } from './store.js';
@@ -30,6 +38,7 @@ import {
   shadeStyle,
   boxesByPage,
   isTypingKey,
+  isInputMethodKey,
   pagesWanting,
   caretKey,
   keepsGoal,
@@ -108,7 +117,7 @@ export function setEditorMode(mode) {
   if (pages) {
     window.clearTimeout(live.timer);
     relayout();
-    $('page-editor').focus({ preventScroll: true });
+    focusPages();
   } else {
     endLive();
     focusEditor();
@@ -117,7 +126,7 @@ export function setEditorMode(mode) {
 
 /** Puts the keyboard in the editor on show. */
 export function focusDocument() {
-  if (live.mode === 'pages') $('page-editor').focus({ preventScroll: true });
+  if (live.mode === 'pages') focusPages();
   else focusEditor();
 }
 
@@ -322,6 +331,36 @@ function drawCaret(at) {
   void caret.offsetWidth;
   caret.classList.add('blink');
   show(caret, true);
+  placeInput(caret);
+}
+
+/** The text box that has the keyboard while the pages show (part 4). */
+function pageInput() {
+  return $('page-input');
+}
+
+/** Gives the pages the keyboard: their text box, so input methods work. */
+function focusPages() {
+  pageInput().focus({ preventScroll: true });
+}
+
+/** Moves the text box to the caret (`caret`, the drawn caret), so an input
+ * method shows what it composes and its list of choices there. Without a
+ * caret, the box waits at the top of what is on screen. */
+function placeInput(caret = null) {
+  const box = pageInput();
+  const editor = $('page-editor');
+  const outer = editor.getBoundingClientRect();
+  if (caret) {
+    const r = caret.getBoundingClientRect();
+    box.style.left = `${Math.round(r.left - outer.left + editor.scrollLeft)}px`;
+    box.style.top = `${Math.round(r.top - outer.top + editor.scrollTop)}px`;
+    box.style.height = `${Math.max(12, Math.round(r.height))}px`;
+    box.style.fontSize = `${Math.max(10, Math.round(r.height * 0.75))}px`;
+  } else {
+    box.style.left = `${Math.round(editor.scrollLeft)}px`;
+    box.style.top = `${Math.round(editor.scrollTop)}px`;
+  }
 }
 
 function drawShade(boxes) {
@@ -370,7 +409,7 @@ async function onMouseDown(e) {
   e.preventDefault();
   live.follow = false;
   live.placeToken += 1;
-  $('page-editor').focus({ preventScroll: true });
+  focusPages();
   if (e.target.closest('.live-blank')) return;
   const point = pointAt(e.clientX, e.clientY);
   if (!point) return;
@@ -434,6 +473,8 @@ function onMouseUp() {
 // ---------------------------------------------------------------- keys
 
 async function onKeyDown(e) {
+  // An input method composing: its keys go to the text box (part 4).
+  if (isInputMethodKey(e)) return;
   if (e.key === 'Escape') {
     live.follow = false;
     if (live.anchor) drawShade([]);
@@ -487,7 +528,6 @@ async function onKeyDown(e) {
  * 'enter' or 'line' (Shift+Enter), or null when it hands over to the
  * classic editor. */
 function pageEdit(e) {
-  if (e.isComposing || e.key === 'Process') return null;
   if (e.key === 'Backspace') return 'back';
   if (e.key === 'Delete') return 'delete';
   if (e.key === 'Enter') return e.shiftKey ? 'line' : 'enter';
@@ -614,7 +654,36 @@ async function typeOnPage(kind, key) {
     enter: () => pageText.split(),
     line: () => pageText.lineBreak(),
   };
-  return editOnPage((caption) => (caption ? captionEdit(caption, kind, key) : edits[kind]()), key);
+  // Text from an input method can be more than one letter: if the pages
+  // hand over, it goes in at the classic editor's cursor whole.
+  const text = kind === 'text';
+  return editOnPage((caption) => (caption ? captionEdit(caption, kind, key) : edits[kind]()), text ? '' : key, text ? () => pageText.insert(key) : null);
+}
+
+/** Text that reached the pages' text box rather than as a key (part 4):
+ * a key that types several letters or uses AltGr goes in at once; what an
+ * input method composes stays in the box until it gives the letters. */
+function onBeforeInput(e) {
+  if (e.isComposing || e.inputType === 'insertCompositionText') return;
+  e.preventDefault();
+  const text = (e.inputType === 'insertText' || e.inputType === 'insertReplacementText') && e.data;
+  if (text) typeText(text);
+}
+
+/** An input method gave its letters: they go in at the caret, and the box
+ * is emptied for the next word. */
+function onCompositionEnd(e) {
+  const box = pageInput();
+  box.classList.remove('composing');
+  window.setTimeout(() => {
+    box.value = '';
+  }, 0);
+  if (e.data) typeText(e.data);
+}
+
+/** Types `text` at the caret, after the keys before it. */
+function typeText(text) {
+  live.keys = live.keys.then(() => typeOnPage('text', text));
 }
 
 /** A key in a caption: its plain text changes as in the classic editor's
@@ -646,7 +715,7 @@ async function formatOnPage(command) {
     '',
     command,
   );
-  if (live.mode === 'pages') $('page-editor').focus({ preventScroll: true });
+  if (live.mode === 'pages') focusPages();
 }
 
 /** Runs `edit` on the classic editor's document at the caret on the
@@ -792,6 +861,22 @@ export function initPageEditor() {
   window.addEventListener('mouseup', onMouseUp);
   editor.addEventListener('keydown', onKeyDown);
   editor.addEventListener('paste', onPaste);
+  // Part 4: the keyboard goes to the text box at the caret, also when the
+  // pages themselves are focused (Tab, a click beside the pages).
+  const box = h('textarea', {
+    id: 'page-input',
+    class: 'page-input',
+    'aria-label': 'Type on the pages',
+    autocomplete: 'off',
+    autocapitalize: 'off',
+    spellcheck: 'false',
+    rows: 1,
+  });
+  editor.appendChild(box);
+  editor.addEventListener('focus', focusPages);
+  box.addEventListener('beforeinput', onBeforeInput);
+  box.addEventListener('compositionstart', () => box.classList.add('composing'));
+  box.addEventListener('compositionend', onCompositionEnd);
   setFormatRunner((command) => {
     if (live.mode !== 'pages') return command();
     live.keys = live.keys.then(() => formatOnPage(command));

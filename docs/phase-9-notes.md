@@ -17,8 +17,9 @@ input methods, right-to-left text and the caret in joined letters
 - 9-3 (done): formatting on the pages (Ctrl+B/I/U, the Home tab's buttons, style,
   font and size act on the page selection); typing in list items and
   captions.
-- 9-4: the Bangla and Arabic input methods (composition through a hidden
-  text box at the caret); the caret and Backspace inside joined letters.
+- 9-4 (done): the Bangla and Arabic input methods (composition through a
+  hidden text box at the caret); the caret and Backspace inside joined
+  letters.
 - 9-5: right-to-left text (click, arrows and selection in RTL and mixed
   lines); speed test while typing; the phase's full check.
 
@@ -92,8 +93,33 @@ dropped (own chain on `live.keys`, no cap).
   (pagemath.js) → `pageText.setCaption`. Plain text only (as the classic
   caption box); a caption with marks or values hands over.
 
-Hands over to the classic editor (`typeHere`, toast): input-method
-keys, blank report, no caret yet, table cells, a caption with more than
+## Input methods and joined letters (9-4)
+
+- The keyboard's focus on the pages is `#page-input`, a textarea inside
+  `#page-editor` (made in `initPageEditor`, styled `.page-input` in
+  `ui/app.css`). `focusPages()` focuses it; a focus on `#page-editor`
+  itself (now `tabindex="-1"`) bounces to it. `drawCaret` calls
+  `placeInput` to keep it at the caret, so an input method's composing
+  text and choices show there (`.composing` makes it visible).
+- Keys: `onKeyDown` ignores input-method keys (`isInputMethodKey`:
+  `isComposing`, `Process`, keyCode 229). Single letters still come
+  through `keydown` (prevented, so the box stays empty). Text that comes
+  as input instead (several letters, AltGr, Avro) is taken in
+  `onBeforeInput` (`insertText`); `compositionend` types the composed
+  letters (`typeText`), then empties the box. A handover with such text
+  inserts it whole at the classic editor's cursor.
+- Backspace takes one character (a conjunct comes apart as typed);
+  Delete takes a whole letter (`firstLetterLength`, `Intl.Segmenter`
+  graphemes) in `pageText.remove`.
+- `LiveLayout::caret_box`: an offset inside a cluster (undo can leave it
+  there) is drawn at the cluster's trailing edge (`inside`), so the caret
+  never goes missing. Test `a_place_inside_joined_letters_is_drawn_after_them`
+  (typeset `tests/caret.rs`).
+- `.page-editor:not(:focus-within)` dims the caret (was `:focus`).
+- Tests: unit `pagemath` (`isInputMethodKey`, `firstLetterLength`), e2e
+  "input methods and joined letters on the pages …".
+
+Hands over to the classic editor (`typeHere`, toast): blank report, no caret yet, table cells, a caption with more than
 plain text, Backspace/Delete that would leave the text (next to a
 table).
 
@@ -108,7 +134,8 @@ table).
   Request `LivePlace` in `ipc.rs`, `session.rs`; CLI policy list.
 - `crates/docugrid-typeset/src/livehost.rs`: `LiveCall::Place { caret }`
   → `LiveReply::Caret` via `TextMap::pos` and `caret_box`.
-- Tests: core `live_ops` unit tests, typeset `tests/livehost.rs`, unit
+- Tests: core `live_ops` unit tests, typeset `tests/livehost.rs` and
+  `tests/caret.rs`, unit
   `pagemath`, e2e `tests/e2e/pageedit.spec.mjs` ("typing on the pages …",
   "formatting and lists on the pages …").
 
@@ -126,6 +153,10 @@ table).
 - Tab and Shift+Tab (indent list items) are not on the pages yet.
 - The Home tab's insert buttons (picture, table, link, equation) still
   act at the classic editor's cursor.
+- While an input method composes, its box at the caret covers the text to
+  its right; the page shows the letters only once they are given.
+- Undo can leave the caret inside joined letters: it is drawn after them,
+  and the next key goes in at the real place (inside).
 
 ## Session workflow
 
