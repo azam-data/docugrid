@@ -14906,6 +14906,7 @@
     if (view && keepSelection) {
       let pos = view.state.selection.from;
       if (keepSelection === "change") pos = changeEnd(view.state.doc, doc3) ?? pos;
+      else if (keepSelection !== true) pos = keepSelection;
       pos = Math.min(pos, doc3.content.size - 1);
       selection = TextSelection.near(doc3.resolve(Math.max(1, pos)));
     }
@@ -14939,10 +14940,11 @@
   }
   async function undoOrRedo(kind, atChange) {
     const calcStep = store.state && store.state.calc_undo_label;
+    const corrected = kind === "undo" && lastCorrection?.after === view.state.doc ? lastCorrection.caret : null;
     const resp = await callInOrder(kind);
     if (resp.kind === "document") {
       setState(resp.state);
-      setDocument(resp.document, atChange ? "change" : true);
+      setDocument(resp.document, corrected ?? (atChange ? "change" : true));
       if (resp.state.calc_undo_label !== calcStep) emit("calc-changed", "document");
       return true;
     }
@@ -15528,12 +15530,14 @@
      * a list (part 3) as in the classic editor: a new item, or on an empty
      * item the end of the list. */
     split() {
+      wordEnds();
       const sel = view.state.selection;
       if (!sel.empty && sel.$from.parent.type === schema.nodes.item_text && !runInText(deleteSelection)) return false;
       return runInText(chainCommands(splitListItem, splitBlock));
     },
     /** Shift+Enter: a line break in the same paragraph. */
     lineBreak() {
+      wordEnds();
       return runInText((state, dispatch) => {
         if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()));
         return true;
@@ -15644,6 +15648,34 @@
     typedAt = v.state.selection.head;
     emit("typed", text2);
   }
+  function wordEnds() {
+    if (view.state.selection instanceof TextSelection && view.state.selection.empty) emit("typed", "\n");
+  }
+  var lastCorrection = null;
+  var reportTyping = {
+    /** The text before the cursor in its paragraph, at most `most` letters
+     * (anything that is not text is U+FFFC, a line break a line end), and
+     * whether the paragraph is set to Arabic. */
+    before(most) {
+      const { $head } = view.state.selection;
+      const { lang, dir } = $head.node(2).attrs;
+      const at = $head.parentOffset;
+      return {
+        text: $head.parent.textBetween(Math.max(0, at - most), at, null, (leaf) => leaf.type === schema.nodes.line_break ? "\n" : "￼"),
+        arabic: lang ? lang === "ar" : dir === "rtl"
+      };
+    },
+    /** Makes `changes`, `{ back, length, put }` in reading order: `length`
+     * letters, from `back` before the cursor, become `put`. One undo step. */
+    correct(changes, label2) {
+      const caret = view.state.selection.head;
+      const { tr } = view.state;
+      for (const { back: back2, length, put } of [...changes].reverse()) tr.insertText(put, caret - back2, caret - back2 + length);
+      view.dispatch(tr.setMeta("label", label2));
+      typedAt = view.state.selection.head;
+      lastCorrection = { after: view.state.doc, caret };
+    }
+  };
   var proofKey = new PluginKey("proof");
   var proofPlugin = new Plugin({
     key: proofKey,
@@ -15859,11 +15891,13 @@
           editorCommands.columnBreak();
           return true;
         },
-        "Shift-Enter": chainCommands(exitCode, (state, dispatch) => {
-          if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()).scrollIntoView());
-          return true;
-        }),
-        Enter: splitListItem
+        "Shift-Enter": afterWord(
+          chainCommands(exitCode, (state, dispatch) => {
+            if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()).scrollIntoView());
+            return true;
+          })
+        ),
+        Enter: afterWord(splitListItem)
       }),
       keymap(baseKeymap),
       idPlugin,
@@ -15881,6 +15915,12 @@
         })
       })
     ];
+  }
+  function afterWord(command) {
+    return (_state, dispatch, v) => {
+      wordEnds();
+      return command(v.state, dispatch, v);
+    };
   }
   function mount(state) {
     const target = $("editor");
@@ -24103,6 +24143,138 @@
     });
   }
 
+  // src/writing.js
+  async function askWriting(cmd, args) {
+    const r = await call(cmd, args);
+    if (r.kind !== "writing_settings") {
+      toast(r.message || "The writing settings could not be changed.", "error");
+      return false;
+    }
+    emit("writing-settings", r);
+    return true;
+  }
+
+  // src/autocorrectmodel.js
+  var LOOK_BACK = 200;
+  var ENDS_WORD = /[\s.,;:!?)\]}"'”’»…।॥،؛؟]/;
+  var OPENS = /[\s([{<«\-–—]/;
+  var QUOTES = { '"': ["“", "”"], "'": ["‘", "’"] };
+  var OUTER = { '"': "'", "'": '"' };
+  var ARABIC = /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufefc]/;
+  function isArabic(text2, arabic) {
+    const last = text2.match(new RegExp("\\p{L}(?=\\P{L}*$)", "u"));
+    return last ? ARABIC.test(last[0]) : arabic;
+  }
+  function curly(before, quote, arabic) {
+    const pair = (q) => isArabic(before, arabic) ? [...QUOTES[q]].reverse() : QUOTES[q];
+    const prev = before.at(-1);
+    const opens = prev === void 0 || OPENS.test(prev) || prev === pair(OUTER[quote])[0] && !isClosing(before, prev);
+    return pair(quote)[opens ? 0 : 1];
+  }
+  var isClosing = (before, quote) => {
+    const prev = before.slice(0, -quote.length).at(-1);
+    return prev !== void 0 && !OPENS.test(prev);
+  };
+  function ownReplacement(text2, replacements) {
+    let best = null;
+    for (const { typed, put } of replacements) {
+      const start2 = text2.length - typed.length;
+      if (start2 < 0 || best && start2 >= best[0]) continue;
+      const prev = text2[start2 - 1];
+      if (prev !== void 0 && !OPENS.test(prev) && !/[“”‘’"'\ufffc]/.test(prev)) continue;
+      const found2 = text2.slice(start2);
+      if (found2 === typed) best = [start2, put];
+      else if (typed === typed.toLowerCase() && found2 === capital(typed)) best = [start2, capital(put)];
+    }
+    return best;
+  }
+  function capital(text2) {
+    const [first = ""] = text2;
+    return first.toUpperCase() + text2.slice(first.length);
+  }
+  function dash(text2, last) {
+    const spaced = last === " " && text2.match(/\S (--?)$/);
+    if (spaced) return [text2.length - spaced[1].length, "–"];
+    const joined = /[\p{L}\p{N}]/u.test(last) && text2.match(/([\p{L}\p{M}\p{N}”’)\]])--$/u);
+    if (!joined) return null;
+    return [text2.length - 2, new RegExp("\\p{N}", "u").test(last) && new RegExp("\\p{N}", "u").test(joined[1]) ? "–" : "—"];
+  }
+  function corrections(text2, { quotes, dashes, replacements }, arabic = false) {
+    const last = [...text2.slice(-2)].at(-1);
+    if (!last) return [];
+    const end = text2.length - last.length;
+    const before = text2.slice(0, end);
+    const changes = [];
+    const own = ENDS_WORD.test(last) && ownReplacement(before, replacements);
+    const hyphens = !own && dashes && dash(before, last);
+    const change2 = own || hyphens;
+    if (change2) changes.push({ start: change2[0], end, put: change2[1] });
+    if (quotes && QUOTES[last]) changes.push({ start: end, end: text2.length, put: curly(before, last, arabic) });
+    return changes;
+  }
+  var replacementLines = (replacements) => replacements.map(({ typed, put }) => `${typed} = ${put}`).join("\n");
+  function replacementsFrom(text2) {
+    const replacements = [];
+    for (const line of text2.split("\n").filter((l) => l.trim())) {
+      const [, typed, put] = line.match(/^\s*([^=]*?)\s*=\s*(.*?)\s*$/) || [];
+      if (!typed || !put) return { bad: line.trim() };
+      replacements.push({ typed, put });
+    }
+    return { replacements };
+  }
+
+  // src/autocorrect.js
+  var settings = { quotes: false, dashes: false, replacements: [] };
+  function correct(typed) {
+    const { text: text2, arabic } = reportTyping.before(LOOK_BACK);
+    const seen = typed === "\n" ? `${text2}
+` : text2;
+    const changes = corrections(seen, settings, arabic);
+    if (!changes.length) return;
+    reportTyping.correct(
+      changes.map(({ start: start2, end, put }) => ({ back: text2.length - start2, length: end - start2, put })),
+      "AutoCorrect"
+    );
+  }
+  async function editAutoCorrect(add = null) {
+    const now = await call("writing_settings");
+    if (now.kind !== "writing_settings") return;
+    const lines = replacementLines(add ? [...now.replacements, add] : now.replacements);
+    dialog(
+      "AutoCorrect",
+      "Changes made while you type in the text of a report, in every report. Press Ctrl+Z right after one to take it back.",
+      [
+        { id: "quotes", label: 'Curly quotes: "rate" becomes “rate”', type: "checkbox", value: now.quotes },
+        { id: "dashes", label: "Dashes: a - b becomes a – b, and a--b becomes a—b", type: "checkbox", value: now.dashes },
+        {
+          id: "replacements",
+          label: "My replacements, one on each line: what you type = what to put in its place",
+          type: "textarea",
+          value: lines,
+          placeholder: "bb = Bangladesh Bank"
+        }
+      ],
+      "Save",
+      ({ quotes, dashes, replacements }) => {
+        const read = replacementsFrom(replacements);
+        if (read.bad) {
+          toast(`This line needs text on both sides of an = sign: ${read.bad}`, "error");
+          return false;
+        }
+        return askWriting("set_writing_settings", { quotes, dashes, replacements: read.replacements });
+      }
+    );
+    const box = $("cd-replacements");
+    if (add) box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+  function initAutoCorrect() {
+    on("writing-settings", ({ quotes, dashes, replacements }) => {
+      settings = { quotes, dashes, replacements };
+    });
+    on("typed", correct);
+  }
+
   // src/proofmodel.js
   var NEAR = 2;
   function issueUnder(issues, marks, point) {
@@ -24159,9 +24331,10 @@
         const r = await call("spelling_suggestions", { word: issue.text });
         return r.kind === "suggestions" ? r.words : [];
       },
-      more: (issue) => [
+      more: (issue, [first = ""]) => [
         ["Ignore all", () => learn(issue.text, false), "Accept this word until DocuGrid closes"],
-        ["Add to my dictionary", () => learn(issue.text, true), "Accept this word in all your reports"]
+        ["Add to my dictionary", () => learn(issue.text, true), "Accept this word in all your reports"],
+        ["AutoCorrect…", () => editAutoCorrect({ typed: issue.text, put: first }), "Change this word by itself whenever you type it"]
       ]
     }
   };
@@ -24215,17 +24388,12 @@
     checkSoon(0);
   }
   function takeSettings(r) {
-    if (r.kind !== "writing_settings") {
-      toast(r.message || "The writing settings could not be changed.", "error");
-      return false;
-    }
     proof.on = r.spelling;
     $("btn-spelling").classList.toggle("btn-active", proof.on);
     $("btn-spelling").setAttribute("aria-pressed", String(proof.on));
     startOver();
-    return true;
   }
-  var learn = async (word, keep) => takeSettings(await call("learn_word", { word, keep }));
+  var learn = (word, keep) => askWriting("learn_word", { word, keep });
   async function editWords() {
     const r = await call("writing_settings");
     if (r.kind !== "writing_settings") return;
@@ -24234,7 +24402,7 @@
       "Words DocuGrid accepts in all your reports, one on each line. A word in small letters is also accepted with capitals.",
       [{ id: "words", label: "Words", type: "textarea", value: r.words.join("\n") }],
       "Save",
-      async ({ words }) => takeSettings(await call("set_writing_settings", { words: wordsFrom(words) }))
+      ({ words }) => askWriting("set_writing_settings", { words: wordsFrom(words) })
     );
     const box = $("cd-words");
     box.setSelectionRange(box.value.length, box.value.length);
@@ -24257,7 +24425,7 @@
     const kind = KINDS2[issue.kind];
     const fixes = await kind.fixes(issue);
     const lines = fixes.length ? fixes.map((text2) => [text2, () => fix(issue, text2), `Change to ${text2}`]) : [["No suggestions", null]];
-    popMenu([...lines, null, ...kind.more(issue)], x, y, `${kind.title}: ${issue.text}`, () => {
+    popMenu([...lines, null, ...kind.more(issue, fixes)], x, y, `${kind.title}: ${issue.text}`, () => {
       closed();
       focusDocument();
     });
@@ -24300,8 +24468,9 @@
     const box = await shownMark();
     openMenu(issues[next], box.left, box.bottom + 4, () => marker.mark([], -1, false));
   }
-  async function initProofing() {
-    $("btn-spelling").addEventListener("click", async () => takeSettings(await call("set_writing_settings", { spelling: !proof.on })));
+  function initProofing() {
+    on("writing-settings", takeSettings);
+    $("btn-spelling").addEventListener("click", () => askWriting("set_writing_settings", { spelling: !proof.on }));
     on("page-count", () => checkSoon(PAGES_AFTER_MS));
     on("pages-on-screen", () => checkSoon(PAGES_AFTER_MS));
     on("document-changed", () => {
@@ -24324,7 +24493,6 @@
       e.preventDefault();
       openMenu(issue, e.clientX, e.clientY);
     });
-    takeSettings(await call("writing_settings"));
   }
 
   // src/outline.js
@@ -34629,7 +34797,8 @@
             items: [
               { label: "Next mistake", icon: "✓", tip: "Go to the next misspelled word, with spellings to choose from (F7)", run: () => nextIssue() },
               { adopt: "btn-spelling", label: "Check typing", icon: "﹏", tip: "Underline misspelled words while you type, in English, Bangla and Arabic. Right-click one to fix it." },
-              { label: "My dictionary", icon: "☰", tip: "See and change the words you added: names and terms DocuGrid accepts in all your reports", run: () => editWords() }
+              { label: "My dictionary", icon: "☰", tip: "See and change the words you added: names and terms DocuGrid accepts in all your reports", run: () => editWords() },
+              { label: "AutoCorrect", icon: "“”", tip: "Curly quotes, dashes and your own replacements, made while you type. Ctrl+Z right after one takes it back.", run: () => editAutoCorrect() }
             ]
           },
           {
@@ -36051,6 +36220,8 @@
     initPageEditor();
     initThumbs();
     initProofing();
+    initAutoCorrect();
+    askWriting("writing_settings");
     initRecent();
     const info = await appInfo();
     if (info) $("app-version").textContent = `v${info.version}`;

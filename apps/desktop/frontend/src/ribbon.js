@@ -16,6 +16,7 @@ import { calcCommands } from './calc.js';
 import { pasteMenu } from './pasting.js';
 import { openFind } from './find.js';
 import { editWords, nextIssue } from './proofing.js';
+import { editAutoCorrect } from './autocorrect.js';
 import { openHelp, contextPage } from './help.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
@@ -205,6 +206,7 @@ const PANELS = {
             { label: 'Next mistake', icon: '✓', tip: 'Go to the next misspelled word, with spellings to choose from (F7)', run: () => nextIssue() },
             { adopt: 'btn-spelling', label: 'Check typing', icon: '﹏', tip: 'Underline misspelled words while you type, in English, Bangla and Arabic. Right-click one to fix it.' },
             { label: 'My dictionary', icon: '☰', tip: 'See and change the words you added: names and terms DocuGrid accepts in all your reports', run: () => editWords() },
+            { label: 'AutoCorrect', icon: '“”', tip: 'Curly quotes, dashes and your own replacements, made while you type. Ctrl+Z right after one takes it back.', run: () => editAutoCorrect() },
           ],
         },
         {

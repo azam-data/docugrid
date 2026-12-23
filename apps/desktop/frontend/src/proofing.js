@@ -8,6 +8,8 @@
 // each kind is in `KINDS`, and how it looks is the class `proof-<kind>`.
 import { $, popMenu, toast } from './dom.js';
 import { emit, on, setState, store } from './store.js';
+import { askWriting } from './writing.js';
+import { editAutoCorrect } from './autocorrect.js';
 import { call, callInOrder, settled } from './ipc.js';
 import { reloadDocument, reportFind, reportProof } from './editor.js';
 import { editorMode, focusDocument, pagesFind, pagesProof, setTextMenu } from './pageedit.js';
@@ -38,7 +40,7 @@ const proof = {
 };
 
 /** Each kind of issue: spellings to use instead, and the menu's other
- * lines (`[label, run, title]`). */
+ * lines (`[label, run, title]`), given those. */
 const KINDS = {
   spelling: {
     title: 'Spelling',
@@ -46,9 +48,10 @@ const KINDS = {
       const r = await call('spelling_suggestions', { word: issue.text });
       return r.kind === 'suggestions' ? r.words : [];
     },
-    more: (issue) => [
+    more: (issue, [first = '']) => [
       ['Ignore all', () => learn(issue.text, false), 'Accept this word until DocuGrid closes'],
       ['Add to my dictionary', () => learn(issue.text, true), 'Accept this word in all your reports'],
+      ['AutoCorrect…', () => editAutoCorrect({ typed: issue.text, put: first }), 'Change this word by itself whenever you type it'],
     ],
   },
 };
@@ -118,18 +121,13 @@ function startOver() {
 // ---------------------------------------------------------------- settings
 
 function takeSettings(r) {
-  if (r.kind !== 'writing_settings') {
-    toast(r.message || 'The writing settings could not be changed.', 'error');
-    return false;
-  }
   proof.on = r.spelling;
   $('btn-spelling').classList.toggle('btn-active', proof.on);
   $('btn-spelling').setAttribute('aria-pressed', String(proof.on));
   startOver();
-  return true;
 }
 
-const learn = async (word, keep) => takeSettings(await call('learn_word', { word, keep }));
+const learn = (word, keep) => askWriting('learn_word', { word, keep });
 
 /** The user's own words, to look through, add to and take out. */
 export async function editWords() {
@@ -140,7 +138,7 @@ export async function editWords() {
     'Words DocuGrid accepts in all your reports, one on each line. A word in small letters is also accepted with capitals.',
     [{ id: 'words', label: 'Words', type: 'textarea', value: r.words.join('\n') }],
     'Save',
-    async ({ words }) => takeSettings(await call('set_writing_settings', { words: wordsFrom(words) })),
+    ({ words }) => askWriting('set_writing_settings', { words: wordsFrom(words) }),
   );
   // The dialog selects its first box whole; the next key would clear it.
   const box = $('cd-words');
@@ -171,7 +169,7 @@ async function openMenu(issue, x, y, closed = () => {}) {
   const kind = KINDS[issue.kind];
   const fixes = await kind.fixes(issue);
   const lines = fixes.length ? fixes.map((text) => [text, () => fix(issue, text), `Change to ${text}`]) : [['No suggestions', null]];
-  popMenu([...lines, null, ...kind.more(issue)], x, y, `${kind.title}: ${issue.text}`, () => {
+  popMenu([...lines, null, ...kind.more(issue, fixes)], x, y, `${kind.title}: ${issue.text}`, () => {
     closed();
     focusDocument();
   });
@@ -227,8 +225,9 @@ export async function nextIssue() {
 
 // ---------------------------------------------------------------- start
 
-export async function initProofing() {
-  $('btn-spelling').addEventListener('click', async () => takeSettings(await call('set_writing_settings', { spelling: !proof.on })));
+export function initProofing() {
+  on('writing-settings', takeSettings);
+  $('btn-spelling').addEventListener('click', () => askWriting('set_writing_settings', { spelling: !proof.on }));
   on('page-count', () => checkSoon(PAGES_AFTER_MS));
   on('pages-on-screen', () => checkSoon(PAGES_AFTER_MS));
   on('document-changed', () => {
@@ -252,5 +251,4 @@ export async function initProofing() {
     e.preventDefault();
     openMenu(issue, e.clientX, e.clientY);
   });
-  takeSettings(await call('writing_settings'));
 }

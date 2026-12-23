@@ -214,16 +214,24 @@ pub enum Request {
     /// `writing_settings`.
     LearnWord { word: String, keep: bool },
     /// The user's writing settings: whether spelling is checked while
-    /// typing, and their own dictionary (Phase 11 part 5). They belong to
-    /// the user, not to the report.
+    /// typing, their own dictionary, and AutoCorrect (Phase 11 part 5).
+    /// They belong to the user, not to the report. AutoCorrect works on
+    /// typed letters only: text that a command puts in stays as given.
     WritingSettings,
-    /// Change the writing settings given; `words` is the whole dictionary.
-    /// Answers like `writing_settings`.
+    /// Change the writing settings given; `words` is the whole dictionary
+    /// and `replacements` all of the user's own. Answers like
+    /// `writing_settings`.
     SetWritingSettings {
         #[serde(default)]
         spelling: Option<bool>,
         #[serde(default)]
         words: Option<Vec<String>>,
+        #[serde(default)]
+        quotes: Option<bool>,
+        #[serde(default)]
+        dashes: Option<bool>,
+        #[serde(default)]
+        replacements: Option<Vec<Replacement>>,
     },
     /// Undo one step.
     Undo,
@@ -863,6 +871,15 @@ pub enum IssueKind {
     Spelling,
 }
 
+/// One of the user's own AutoCorrect replacements: `typed`, once it is a
+/// word by itself, becomes `put`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Replacement {
+    pub typed: String,
+    pub put: String,
+}
+
 /// Something `proofread` found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IssueView {
@@ -1082,6 +1099,10 @@ pub enum Response {
     WritingSettings {
         spelling: bool,
         words: Vec<String>,
+        /// AutoCorrect: curly quotes, dashes, the user's own replacements.
+        quotes: bool,
+        dashes: bool,
+        replacements: Vec<Replacement>,
     },
     /// Where a place on the pages is in the old editor: the block, which
     /// text of it (`slot`) and, when that is text the pages can edit, the

@@ -13,6 +13,8 @@ import { initPasting } from './pasting.js';
 import { findStep, initFind, openFind } from './find.js';
 import { initStatusBar } from './statusbar.js';
 import { initProofing, nextIssue } from './proofing.js';
+import { initAutoCorrect } from './autocorrect.js';
+import { askWriting } from './writing.js';
 import { initOutline } from './outline.js';
 import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
@@ -620,6 +622,8 @@ async function start() {
   initPageEditor();
   initThumbs();
   initProofing();
+  initAutoCorrect();
+  askWriting('writing_settings');
   initRecent();
 
   const info = await appInfo();

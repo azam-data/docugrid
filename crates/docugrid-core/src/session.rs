@@ -68,7 +68,7 @@ use crate::ipc::{
 };
 use crate::recent::RecentFiles;
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
-use crate::writing::Writing;
+use crate::writing::{Writing, WritingChange};
 
 /// Longest a file's spreadsheet may take to load and calculate when it is
 /// opened (it is tried in a render worker first).
@@ -690,9 +690,19 @@ impl<H: Host> Session<H> {
             Request::SpellingSuggestions { word } => Ok(self.spelling_suggestions(word)),
             Request::LearnWord { word, keep } => reply(self.learn_word(&word, keep)?),
             Request::WritingSettings => reply(self.writing_settings()),
-            Request::SetWritingSettings { spelling, words } => {
-                reply(self.set_writing_settings(spelling, words)?)
-            }
+            Request::SetWritingSettings {
+                spelling,
+                words,
+                quotes,
+                dashes,
+                replacements,
+            } => reply(self.set_writing_settings(WritingChange {
+                spelling,
+                words,
+                quotes,
+                dashes,
+                replacements,
+            })?),
             Request::Undo => {
                 match self
                     .doc

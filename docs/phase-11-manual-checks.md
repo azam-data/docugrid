@@ -144,3 +144,25 @@ Use a report of ten pages or more, one of them landscape if you have it.
     WebView2's own red lines and menu should not show as well.
 40. **Long report:** open your longest report, scroll through it and type
     in it. The lines should come in as you stop, with no wait.
+
+## AutoCorrect (11-5, last part)
+
+41. **Quotes and dashes:** on the pages, type `The "base" rate isn't fixed`,
+    then `Total - net` and `the rate--as before`. The quotes should turn
+    curly, the ` - ` into a longer dash and the `--` into a long one, as in
+    Word. Typing should feel as quick as before.
+42. **Taking one back:** type `a--b` and press `Ctrl+Z` once: the two
+    hyphens should come back, and stay when you type on.
+43. **Your own:** in **Review > AutoCorrect**, add the line
+    `bb = Bangladesh Bank` and save. Type `bb` and a space, `bb.` and `bb`
+    with Enter: each should change. `info@bb` should not. Close DocuGrid and
+    start it again: the line should still be there and work.
+44. **Bangla and Arabic:** add a Bangla shortcut and try it with your usual
+    keyboard (Avro or Bijoy too). Type a quoted word in Bangla and one in an
+    Arabic paragraph, and look whether the quotes face the right way.
+45. **From the spelling menu:** right-click an underlined word and pick
+    **AutoCorrect…**. The box should open with that word and its first
+    suggestion on the last line. Save, and type the wrong spelling again.
+46. **Off:** clear both boxes at the top of **Review > AutoCorrect**: quotes
+    and hyphens should stay as typed. Your own lines still work.
+47. **Classic editor:** items 41 to 43 again in **View > Classic editor**.

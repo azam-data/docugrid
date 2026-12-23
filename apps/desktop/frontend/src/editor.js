@@ -106,8 +106,8 @@ function isUntouchedPlaceholder(b) {
 }
 
 /** Puts the new document `astDoc` in the editor. `keepSelection`: false
- * (start), true (about where it was), or 'change' (at the end of what
- * changed, for undo and redo on the pages). */
+ * (start), true (about where it was), 'change' (at the end of what
+ * changed, for undo and redo on the pages), or an editor position. */
 export function setDocument(astDoc, keepSelection = false) {
   generation += 1;
   const pmDoc = docToNode(astDoc);
@@ -128,6 +128,7 @@ export function setDocument(astDoc, keepSelection = false) {
   if (view && keepSelection) {
     let pos = view.state.selection.from;
     if (keepSelection === 'change') pos = changeEnd(view.state.doc, doc) ?? pos;
+    else if (keepSelection !== true) pos = keepSelection;
     pos = Math.min(pos, doc.content.size - 1);
     selection = TextSelection.near(doc.resolve(Math.max(1, pos)));
   }
@@ -171,10 +172,12 @@ export async function redo(atChange = false) {
 
 async function undoOrRedo(kind, atChange) {
   const calcStep = store.state && store.state.calc_undo_label;
+  // Undoing a correction just made: typing goes on where it was.
+  const corrected = kind === 'undo' && lastCorrection?.after === view.state.doc ? lastCorrection.caret : null;
   const resp = await callInOrder(kind);
   if (resp.kind === 'document') {
     setState(resp.state);
-    setDocument(resp.document, atChange ? 'change' : true);
+    setDocument(resp.document, corrected ?? (atChange ? 'change' : true));
     // A step made with Calc (a pasted table) changed Calc too.
     if (resp.state.calc_undo_label !== calcStep) emit('calc-changed', 'document');
     return true;
@@ -846,12 +849,14 @@ export const pageText = {
    * a list (part 3) as in the classic editor: a new item, or on an empty
    * item the end of the list. */
   split() {
+    wordEnds();
     const sel = view.state.selection;
     if (!sel.empty && sel.$from.parent.type === schema.nodes.item_text && !runInText(deleteSelection)) return false;
     return runInText(chainCommands(splitListItem, splitBlock));
   },
   /** Shift+Enter: a line break in the same paragraph. */
   lineBreak() {
+    wordEnds();
     return runInText((state, dispatch) => {
       if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()));
       return true;
@@ -981,13 +986,49 @@ let typedAt = null;
 
 /** The one road for typed letters, from the keyboard here or on the pages
  * (not a paste, a caption or a table cell): `tr` puts `text` in. The store
- * event 'typed' then tells whoever acts on typing (AutoCorrect); a change
- * they make is an undo step of its own when it has a `label`. */
+ * event 'typed' then tells whoever acts on typing (`autocorrect.js`); a
+ * change they make is an undo step of its own when it has a `label`. */
 function typeIn(v, tr, text) {
   v.dispatch(tr);
   typedAt = v.state.selection.head;
   emit('typed', text);
 }
+
+/** Enter comes next: a word before the cursor has ended ('typed' with a
+ * line end). */
+function wordEnds() {
+  if (view.state.selection instanceof TextSelection && view.state.selection.empty) emit('typed', '\n');
+}
+
+/** AutoCorrect's last change: the document after it, and where the cursor
+ * was before it. */
+let lastCorrection = null;
+
+/** Phase 11 part 5: what `autocorrect.js` does to the text being typed. */
+export const reportTyping = {
+  /** The text before the cursor in its paragraph, at most `most` letters
+   * (anything that is not text is U+FFFC, a line break a line end), and
+   * whether the paragraph is set to Arabic. */
+  before(most) {
+    const { $head } = view.state.selection;
+    const { lang, dir } = $head.node(2).attrs;
+    const at = $head.parentOffset;
+    return {
+      text: $head.parent.textBetween(Math.max(0, at - most), at, null, (leaf) => (leaf.type === schema.nodes.line_break ? '\n' : '\ufffc')),
+      arabic: lang ? lang === 'ar' : dir === 'rtl',
+    };
+  },
+  /** Makes `changes`, `{ back, length, put }` in reading order: `length`
+   * letters, from `back` before the cursor, become `put`. One undo step. */
+  correct(changes, label) {
+    const caret = view.state.selection.head;
+    const { tr } = view.state;
+    for (const { back, length, put } of [...changes].reverse()) tr.insertText(put, caret - back, caret - back + length);
+    view.dispatch(tr.setMeta('label', label));
+    typedAt = view.state.selection.head;
+    lastCorrection = { after: view.state.doc, caret };
+  },
+};
 
 /** The underlines of the checks (`reportProof.mark`). They move with the
  * text; the word being typed waits for its own. */
@@ -1246,11 +1287,13 @@ function plugins() {
         editorCommands.columnBreak();
         return true;
       },
-      'Shift-Enter': chainCommands(exitCode, (state, dispatch) => {
-        if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()).scrollIntoView());
-        return true;
-      }),
-      Enter: splitListItem,
+      'Shift-Enter': afterWord(
+        chainCommands(exitCode, (state, dispatch) => {
+          if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()).scrollIntoView());
+          return true;
+        }),
+      ),
+      Enter: afterWord(splitListItem),
     }),
     keymap(baseKeymap),
     idPlugin,
@@ -1268,6 +1311,14 @@ function plugins() {
       }),
     }),
   ];
+}
+
+/** Runs a key's `command` once AutoCorrect has seen the word before it. */
+function afterWord(command) {
+  return (_state, dispatch, v) => {
+    wordEnds();
+    return command(v.state, dispatch, v);
+  };
 }
 
 function mount(state) {

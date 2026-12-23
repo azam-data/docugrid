@@ -1,21 +1,49 @@
-//! What the user set for writing (Phase 11 part 5): their own dictionary
-//! and whether spelling is checked while typing. The grammar check's and
-//! AutoCorrect's settings belong here too.
+//! What the user set for writing (Phase 11 part 5): their own dictionary,
+//! whether spelling is checked while typing, and AutoCorrect. The grammar
+//! check's settings belong here too.
 //!
 //! Kept in one small JSON file in the app's local data folder, never in a
 //! document. It is read again before each use, so two windows share it.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ipc::Replacement;
 use crate::util::{read_json, write_json};
 
 /// Most words the user's dictionary holds.
 pub(crate) const MAX_WORDS: usize = 20_000;
+/// Most of the user's own AutoCorrect replacements.
+pub(crate) const MAX_REPLACEMENTS: usize = 2_000;
+/// Longest text a replacement is made for, and longest it puts in
+/// (characters).
+const MAX_TYPED_CHARS: usize = 60;
+const MAX_PUT_CHARS: usize = 1_000;
 /// Longest settings file read.
 const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
 const VERSION: u32 = 1;
+
+/// A replacement as kept: no spaces around either text, both on one line.
+fn tidied(r: &Replacement) -> Result<Replacement, String> {
+    let (typed, put) = (r.typed.trim(), r.put.trim());
+    if typed.is_empty() || put.is_empty() {
+        return Err("A replacement needs what you type and what to put in its place.".into());
+    }
+    if typed.chars().count() > MAX_TYPED_CHARS || put.chars().count() > MAX_PUT_CHARS {
+        return Err(format!(
+            "A replacement can stand for {MAX_TYPED_CHARS} typed characters at most, and put in {MAX_PUT_CHARS}."
+        ));
+    }
+    if typed.chars().chain(put.chars()).any(char::is_control) {
+        return Err("A replacement is one line of text.".into());
+    }
+    Ok(Replacement {
+        typed: typed.to_owned(),
+        put: put.to_owned(),
+    })
+}
 
 /// The settings as kept. Every field has a default, so a file written
 /// before a setting existed still reads.
@@ -27,6 +55,12 @@ pub(crate) struct WritingSettings {
     pub(crate) spelling: bool,
     /// The user's own dictionary, in alphabetical order.
     pub(crate) words: Vec<String>,
+    /// AutoCorrect: curly quotes, and dashes for typed hyphens.
+    pub(crate) quotes: bool,
+    pub(crate) dashes: bool,
+    /// The user's own replacements, in alphabetical order, one for each
+    /// `typed`.
+    pub(crate) replacements: Vec<Replacement>,
 }
 
 impl Default for WritingSettings {
@@ -35,6 +69,33 @@ impl Default for WritingSettings {
             version: VERSION,
             spelling: true,
             words: Vec::new(),
+            quotes: true,
+            dashes: true,
+            replacements: Vec::new(),
+        }
+    }
+}
+
+/// What the user changes of the settings; what is `None` stays.
+#[derive(Debug, Default)]
+pub(crate) struct WritingChange {
+    pub(crate) spelling: Option<bool>,
+    pub(crate) words: Option<Vec<String>>,
+    pub(crate) quotes: Option<bool>,
+    pub(crate) dashes: Option<bool>,
+    pub(crate) replacements: Option<Vec<Replacement>>,
+}
+
+impl WritingSettings {
+    pub(crate) fn take(&mut self, new: WritingChange) {
+        self.spelling = new.spelling.unwrap_or(self.spelling);
+        self.quotes = new.quotes.unwrap_or(self.quotes);
+        self.dashes = new.dashes.unwrap_or(self.dashes);
+        if let Some(words) = new.words {
+            self.words = words;
+        }
+        if let Some(replacements) = new.replacements {
+            self.replacements = replacements;
         }
     }
 }
@@ -72,8 +133,9 @@ impl Writing {
     /// Changes the settings and writes them down.
     ///
     /// # Errors
-    /// The dictionary would grow past [`MAX_WORDS`], or the file can't be
-    /// written; the settings then stay as they were.
+    /// The dictionary would grow past [`MAX_WORDS`], a replacement is not
+    /// one that can be kept, or the file can't be written; the settings then
+    /// stay as they were.
     pub(crate) fn change(
         &mut self,
         change: impl FnOnce(&mut WritingSettings),
@@ -89,6 +151,18 @@ impl Writing {
         if new.words.len() > MAX_WORDS {
             return Err(format!("Your dictionary can hold {MAX_WORDS} words."));
         }
+        // Of two for the same `typed`, the later one counts.
+        let mut replacements = BTreeMap::new();
+        for r in &new.replacements {
+            let r = tidied(r)?;
+            replacements.insert(r.typed.clone(), r);
+        }
+        new.replacements = replacements.into_values().collect();
+        if new.replacements.len() > MAX_REPLACEMENTS {
+            return Err(format!(
+                "AutoCorrect can hold {MAX_REPLACEMENTS} replacements of your own."
+            ));
+        }
         if let Some(store) = &self.store {
             // A file that no longer reads may still hold the user's words:
             // it is put aside, not written over.
@@ -96,7 +170,7 @@ impl Writing {
                 let _ = std::fs::rename(store, store.with_extension("damaged.json"));
             }
             write_json(store, &new)
-                .map_err(|e| format!("Your dictionary could not be saved: {e}"))?;
+                .map_err(|e| format!("Your writing settings could not be saved: {e}"))?;
         }
         self.settings = new;
         Ok(())
@@ -146,7 +220,40 @@ mod tests {
         assert_eq!(aside, "{ my words");
         // A file from before a setting existed.
         std::fs::write(&store, r#"{"version":1,"words":["taka"]}"#).unwrap();
-        assert!(writing.settings().spelling);
+        let settings = writing.settings();
+        assert!(settings.spelling && settings.quotes && settings.dashes);
+    }
+
+    #[test]
+    fn replacements_are_tidied_and_one_for_each_text() {
+        let mut writing = Writing::new(None);
+        let r = |typed: &str, put: &str| Replacement {
+            typed: typed.to_owned(),
+            put: put.to_owned(),
+        };
+        writing
+            .change(|s| {
+                s.replacements = vec![
+                    r(" bb ", "Bank"),
+                    r("বিবি", "বাংলাদেশ ব্যাংক"),
+                    r("bb", "Bangladesh Bank "),
+                ]
+            })
+            .unwrap();
+        let kept = [r("bb", "Bangladesh Bank"), r("বিবি", "বাংলাদেশ ব্যাংক")];
+        assert_eq!(writing.settings().replacements, kept);
+        let long = "x".repeat(MAX_TYPED_CHARS + 1);
+        for bad in [r("", "x"), r("x", " "), r("x", "a\nb"), r(&long, "x")] {
+            assert!(
+                writing
+                    .change(|s| s.replacements.push(bad.clone()))
+                    .is_err(),
+                "{bad:?}"
+            );
+        }
+        let many = (0..=MAX_REPLACEMENTS).map(|n| r(&format!("w{n}"), "x"));
+        assert!(writing.change(|s| s.replacements.extend(many)).is_err());
+        assert_eq!(writing.settings().replacements, kept);
     }
 
     #[test]

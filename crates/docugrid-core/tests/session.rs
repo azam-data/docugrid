@@ -2625,6 +2625,33 @@ fn spelling_is_checked_everywhere_and_fixed_in_place() {
 }
 
 #[test]
+fn autocorrect_settings_are_the_users() {
+    let mut s = report_with_misspellings();
+    let bank = json!([{"typed":"bb","put":"Bangladesh Bank"}]);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"set_writing_settings","dashes":false,"replacements":bank}),
+    );
+    let now = json!({"kind":"writing_settings","spelling":true,"words":[],
+                     "quotes":true,"dashes":false,"replacements":bank});
+    assert_eq!(r, now);
+    // One that can't be kept changes nothing.
+    let bad = json!({"cmd":"set_writing_settings","quotes":false,
+                     "replacements":[{"typed":"x","put":""}]});
+    assert_eq!(kind(&call(&mut s, &bad)), "error");
+    assert_eq!(call(&mut s, &json!({"cmd":"writing_settings"})), now);
+    // A command's text stays as given.
+    let straight = "He said \"bb\" -- once.";
+    call(
+        &mut s,
+        &json!({"cmd":"edit","label":"t","commands":[{"op":"replace_block","block":
+            {"id":"s0","content":{"type":"paragraph","inlines":[{"type":"text","text":straight}]}}}]}),
+    );
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    assert!(doc.to_string().contains(&json!(straight).to_string()));
+}
+
+#[test]
 fn words_are_learned_ignored_and_taken_back() {
     if dictionaries().is_none() {
         return;
@@ -2637,7 +2664,8 @@ fn words_are_learned_ignored_and_taken_back() {
     );
     assert_eq!(
         r,
-        json!({"kind":"writing_settings","spelling":true,"words":["liqudity"]})
+        json!({"kind":"writing_settings","spelling":true,"words":["liqudity"],
+               "quotes":true,"dashes":true,"replacements":[]})
     );
     assert_eq!(left(&mut s), 4);
     // Ignored: not in the dictionary, but no longer an issue.

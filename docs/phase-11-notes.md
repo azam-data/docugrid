@@ -210,7 +210,7 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   steps passed in jsdom with a stand-in layout). The Windows shell
   (`apps/desktop/src/lib.rs`) was not built here.
 
-## Spellcheck, and what the other checks share (11-5, session 1 of 3, done)
+## Spellcheck, and what the grammar check shares (11-5, session 1 of 3, done)
 
 - **Checker** (`docugrid-spell`, there since Phase 3, now in the app): each
   word goes by its script; `set_personal` takes the user's words; left
@@ -256,11 +256,6 @@ For the grammar check (session 2):
   `cargo deny`, its size in the zip and its speed on a long paragraph, and
   turn its own spelling rule off. `nlprule` (0.6.4) is no longer kept up.
 
-For AutoCorrect (session 3): act on the `typed` event (the letters are in;
-`pageText.selection()` gives the place); a transaction with a `label` is an
-undo step of its own. Captions and table cells don't send it. Its
-replacements go in `writing.rs`.
-
 - Known limits: the English dictionary is US English only, so British
   spellings (organisation, programme) are underlined until added; table
   cells, live values, titles, headers and chart words are not checked; a
@@ -279,3 +274,44 @@ replacements go in `writing.rs`.
   41 ms (108), 100 ms (297), against 25, 50 and 119 at 10-5 on another
   machine: no slower. Finding the underlines of four pages takes 1 to 3 ms
   at 297 pages, after the pause.
+
+## AutoCorrect (11-5, session 3 of 3, done; the grammar check, session 2, is not)
+
+- **What it does:** curly quotes (Arabic's the other way round, `”نعم“`, by
+  the last letter's script, else the paragraph's language); `a - b` and
+  `a -- b` to an en dash, `a--b` to an em dash, `10--20` to an en dash; the
+  user's own replacements once the word ends (space, stop, closing mark,
+  Enter, Shift+Enter). `bb` also fits `Bb` (then with a capital), not `BB`.
+- **UI:** `autocorrectmodel.js` `corrections(text, settings, arabic)` works
+  out the changes on plain text (unit tested); `autocorrect.js` listens to
+  `typed` and has the dialog (Review > AutoCorrect, `editAutoCorrect`; the
+  spelling menu's **AutoCorrect…** opens it with the word filled in);
+  `editor.js` `reportTyping` (`before`, `correct`) reads and changes the
+  text. Each correction is an undo step ("AutoCorrect"), and undoing the
+  last one puts the cursor back where it was (`lastCorrection`). The event
+  `typed` now also comes with `'\n'` just before Enter (`wordEnds`).
+- **Settings:** `writing.rs` `quotes`, `dashes`, `replacements: [{ typed,
+  put }]` (2,000 at most), in `writing_settings` / `set_writing_settings`
+  (people only). New `writing.js` `askWriting` sends every settings request
+  and passes the answer on as the store event `writing-settings`; the
+  grammar setting can use it too.
+- **Agents:** nothing new to call: the settings are the user's, and text
+  from a command stays as given (the MCP instructions say so). Nothing in
+  the template format.
+- **Known limits:** captions, footnotes, table cells and titles are not
+  corrected (they don't send `typed`); pasted text isn't either; `'90s`
+  gets an opening quote; an Arabic paragraph's very first quote goes by the
+  paragraph's language, so set that first; letters an input method gives
+  several at a time are looked at only at their end.
+- **Tests:** unit `autocorrectmodel.test.mjs`, core `writing.rs` and
+  `tests/session.rs` (`autocorrect_settings_are_the_users`), e2e
+  `autocorrect.spec.mjs` (not yet run; the same steps and more passed in
+  jsdom in both editors).
+- **Speed test** (Linux, render worker): keys 95 in 100 within 23 ms (33
+  pages), 43 ms (108), 102 ms (297), against 19, 41 and 100 in session 1.
+  It times the pages' layout, which this session leaves as it was, so the
+  difference is most likely the machine's. Working out a correction adds at most
+  0.15 ms to a key (2,000 replacements); a corrected key sends two edits
+  and is laid out once.
+- A jsdom script (`autocorrect.mjs`) with typing in both editors is in the
+  project folder's `.task-notes`.

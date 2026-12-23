@@ -20,6 +20,7 @@ use super::live_ops::{MAX_LIVE_SVGS, edit_size, live_failed};
 use super::{Result, Session, Step};
 use crate::host::Host;
 use crate::ipc::{FindPlace, IssueKind, IssueView, Response};
+use crate::writing::WritingChange;
 
 /// Most issues one answer lists.
 const MAX_ISSUES: usize = 5_000;
@@ -292,20 +293,14 @@ impl<H: Host> Session<H> {
         Response::WritingSettings {
             spelling: settings.spelling,
             words: settings.words.clone(),
+            quotes: settings.quotes,
+            dashes: settings.dashes,
+            replacements: settings.replacements.clone(),
         }
     }
 
-    pub(super) fn set_writing_settings(
-        &mut self,
-        spelling: Option<bool>,
-        words: Option<Vec<String>>,
-    ) -> Result<Response> {
-        self.writing.change(|s| {
-            s.spelling = spelling.unwrap_or(s.spelling);
-            if let Some(words) = words {
-                s.words = words;
-            }
-        })?;
+    pub(super) fn set_writing_settings(&mut self, new: WritingChange) -> Result<Response> {
+        self.writing.change(|s| s.take(new))?;
         Ok(self.writing_settings())
     }
 }
