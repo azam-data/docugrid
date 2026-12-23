@@ -318,7 +318,7 @@ pub(super) fn text_pos(p: LivePos) -> TextPos {
     }
 }
 
-fn live_failed(answer: std::result::Result<LiveReply, TypesetError>) -> Response {
+pub(super) fn live_failed(answer: std::result::Result<LiveReply, TypesetError>) -> Response {
     match answer {
         Err(e) => Response::error(typeset_message(&e)),
         Ok(_) => Response::error("the page layout sent an unexpected answer"),

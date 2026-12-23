@@ -66,6 +66,7 @@ import {
   undo,
   redo,
   reportFind,
+  reportProof,
   setFormatRunner,
   setInsertRunner,
 } from './editor.js';
@@ -194,6 +195,8 @@ const live = {
   /** Phase 11: what the find bar marks: its matches, the current one, the
    * boxes as last drawn, and whether to bring the current one on screen. */
   found: { places: [], current: -1, marks: [], go: false },
+  /** Phase 11 part 5: the underlines as last drawn, `{ marks, look }`. */
+  proof: { marks: [], look: null },
   /** Phase 11 part 4: two pages side by side, and then the zoom before it
    * and the one it set (`{ before, set }`), to go back to. */
   two: null,
@@ -336,7 +339,7 @@ function setPages(sizes, changed) {
     let p = live.pages[i];
     if (!p) {
       const img = h('img', { class: 'live-page-img', alt: `Page ${i + 1}`, draggable: 'false' });
-      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-marks' }), h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
+      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-marks' }), h('div', { class: 'live-proofs' }), h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
       p = { w, h: ht, url: null, stale: true, loading: false, el, img };
       live.pages.push(p);
       host.append(el);
@@ -1277,13 +1280,15 @@ async function tableEdit(cell, info, edit, target = null) {
   relayout();
 }
 
-/** A right-click on the pages: in a table cell, the cell menu. */
+/** A right-click on the pages: on something underlined, its menu; in a
+ * table cell, the cell menu. */
 function onContextMenu(e) {
   if (!e.target.closest('.live-page')) return;
   e.preventDefault();
   const point = pointAt(e.clientX, e.clientY);
   if (!point) return;
   const { clientX: x, clientY: y } = e;
+  if (textMenu(point, x, y)) return;
   live.keys = live.keys.then(async () => {
     await cellsCaughtUp();
     const hit = await caretAt(point);
@@ -1830,26 +1835,32 @@ function figureKey(e) {
 
 // ---------------------------------------------------------- find and replace
 
-/** Draws the matches' boxes, the current one stronger. */
-function drawFound() {
+/** Draws `marks` (answers of `live_marks`) in every page's `layer`, each
+ * with the class `look(mark)` gives. */
+function drawMarks(layer, marks, look) {
   const byPage = new Map();
-  for (const m of live.found.marks) {
+  for (const m of marks) {
     if (!byPage.has(m.at.page)) byPage.set(m.at.page, []);
     byPage.get(m.at.page).push(m);
   }
   live.pages.forEach((p, i) => {
-    const layer = p.el.querySelector('.live-marks');
+    const host = p.el.querySelector(layer);
     const list = byPage.get(i) || [];
-    if (!list.length && !layer.firstChild) return;
+    if (!list.length && !host.firstChild) return;
     fill(
-      layer,
+      host,
       list.map((m) => {
-        const box = h('div', { class: m.mark === live.found.current ? 'live-mark found-now' : 'live-mark' });
+        const box = h('div', { class: look(m) });
         Object.assign(box.style, shadeStyle(m.at, scale()));
         return box;
       }),
     );
   });
+}
+
+/** Draws the matches' boxes, the current one stronger. */
+function drawFound() {
+  drawMarks('.live-marks', live.found.marks, (m) => (m.mark === live.found.current ? 'live-mark found-now' : 'live-mark'));
 }
 
 /** Asks where the matches are on the pages as now laid out. */
@@ -1936,6 +1947,28 @@ export const pagesFind = {
   },
 };
 
+/** Phase 11 part 5: what `proofing.js` asks of the pages. */
+export const pagesProof = {
+  /** The pages on or near the screen (0-based). */
+  pages: () => [...live.visible].filter((i) => live.pages[i]).sort((a, b) => a - b),
+  /** Where letters were just typed on the pages, or null. */
+  typedAt: () => (live.follow ? reportProof.typedAt() : null),
+  /** Underlines `marks`, in place of those before; `look(mark)` gives the
+   * class. */
+  draw(marks, look) {
+    live.proof = { marks, look };
+    drawMarks('.live-proofs', marks, look);
+  },
+};
+
+/** A right-click on the pages asks this first; true when it opened a menu
+ * for the text there. */
+let textMenu = () => false;
+
+export function setTextMenu(open) {
+  textMenu = open;
+}
+
 // ---------------------------------------------------------- thumbnails, two pages
 
 /** Phase 11 part 4: what the thumbnails panel asks of the pages. */
@@ -2017,6 +2050,7 @@ function setZoom(zoom, clientX = null, clientY = null) {
   if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
   drawShade(live.shade);
   drawFound();
+  drawMarks('.live-proofs', live.proof.marks, live.proof.look);
   drawFigure();
   showZoom();
 }
@@ -2078,6 +2112,7 @@ export function initPageEditor() {
         else live.visible.delete(i);
       }
       fetchPictures();
+      emit('pages-on-screen');
     },
     { root: editor, rootMargin: '800px 0px' },
   );

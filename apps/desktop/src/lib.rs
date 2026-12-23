@@ -279,7 +279,9 @@ pub fn run() {
                     .filter(|p| p.exists()),
                 view_key,
                 font_dirs: pc_font_dirs(),
-                recent_list: data_dir.map(|dir| dir.join("recent-files.json")),
+                recent_list: data_dir.as_ref().map(|dir| dir.join("recent-files.json")),
+                dictionaries: docugrid_core::default_dictionaries(),
+                writing_file: data_dir.map(|dir| dir.join("writing.json")),
                 ..SessionConfig::default()
             };
             let session = Session::new(DesktopHost::new(window), config)?;

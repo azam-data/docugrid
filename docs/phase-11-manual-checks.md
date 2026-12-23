@@ -115,3 +115,32 @@ Use a report of ten pages or more, one of them landscape if you have it.
     Explorer and click it in the list: a note should say it can't be found.
 31. **Taking off:** the ✕ beside a report should take it off the list and
     leave the file. **Recent > Clear this list** should empty it.
+
+## Spellcheck (11-5, first part)
+
+32. **Underlines:** on the pages, type `The liqudity repotr was recieved`
+    and a space. Each misspelled word should get a red dotted line a moment
+    after you stop typing. A word you are still typing should have none
+    until you go on. Typing should feel as quick as before.
+33. **Bangla and Arabic:** type a few lines of real Bangla report text with
+    one mistake in it. Only the mistake should be underlined. Do the same
+    in Arabic. Note any correct word that is underlined often.
+34. **Right-click:** on an underlined word, right-click. Pick a spelling
+    from the menu: the word should change, and one `Ctrl+Z` should bring it
+    back.
+35. **Your own words:** right-click a name and pick **Add to my
+    dictionary**: its underline should go everywhere. Close DocuGrid, start
+    it again and type the name: no underline. **Review > My dictionary**
+    should list it; take it out there and it should be underlined again.
+36. **Ignore all:** on another word, pick **Ignore all**. It should stay
+    without an underline until you close DocuGrid.
+37. **F7:** press it several times. It should go from one mistake to the
+    next through the report, bring each on screen and open its menu, also
+    for a word in a footnote and in a table's caption.
+38. **Off and on:** **Review > Check typing** should take every underline
+    away, and still be off after a restart. Turn it on again.
+39. **Classic editor:** in **View > Classic editor**, the same words should
+    have wavy red lines, right-click should open the same menu, and
+    WebView2's own red lines and menu should not show as well.
+40. **Long report:** open your longest report, scroll through it and type
+    in it. The lines should come in as you stop, with no wait.

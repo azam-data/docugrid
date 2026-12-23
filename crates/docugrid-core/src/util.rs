@@ -4,6 +4,24 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use docugrid_typeset::PdfDate;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+/// Reads one of the app's own small JSON files; `None` when it isn't there
+/// or doesn't read.
+pub(crate) fn read_json<T: DeserializeOwned>(path: &Path, max_bytes: usize) -> Option<T> {
+    let bytes = dgd_vault::read_limited(path, max_bytes).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Writes one of the app's own small JSON files, whole or not at all.
+pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
+    let json = serde_json::to_vec(value)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    dgd_vault::write_atomic(path, &json)
+}
 
 /// The current UTC time as a PDF timestamp.
 #[must_use]

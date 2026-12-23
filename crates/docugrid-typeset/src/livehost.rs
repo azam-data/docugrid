@@ -64,6 +64,9 @@ pub enum LiveCall {
     /// The boxes of these numbered stretches of the document's text, from
     /// one place to another (Phase 11: what a search found).
     Marks(Vec<(usize, Caret, Caret)>),
+    /// The blocks with text on these pages (0-based) (Phase 11: the
+    /// spellcheck looks only at what is on screen).
+    Blocks(Vec<usize>),
 }
 
 /// The answer to a [`LiveCall`].
@@ -94,6 +97,8 @@ pub enum LiveReply {
     Figures(Vec<FigureBox>),
     /// After [`LiveCall::Marks`]: the boxes, in page order.
     Marks(Vec<MarkBox>),
+    /// After [`LiveCall::Blocks`]: their ids, in reading order.
+    Blocks(Vec<String>),
 }
 
 /// Where a click put the caret.
@@ -205,6 +210,7 @@ impl LiveHost {
                 LiveReply::Figures(pages.into_iter().flat_map(|p| layout.figures(p)).collect())
             }
             LiveCall::Marks(places) => LiveReply::Marks(layout.marks(&places)),
+            LiveCall::Blocks(pages) => LiveReply::Blocks(layout.blocks_on(&pages)),
             LiveCall::Place { caret } => {
                 LiveReply::Caret(layout.text_map().pos(&caret).map(|pos| LiveCaret {
                     pos,

@@ -107,7 +107,8 @@
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
   }
-  function popMenu(items2, x, y, label2) {
+  function popMenu(items2, x, y, label2, closed = () => {
+  }) {
     const menu = $("pop-menu");
     menu.setAttribute("aria-label", label2);
     const item2 = ([text2, run2, title]) => h(
@@ -119,7 +120,7 @@
         title: title || null,
         disabled: !run2,
         onclick: () => {
-          show(menu, false);
+          shut();
           run2();
         }
       },
@@ -130,15 +131,17 @@
     menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
     show(menu, true);
     menu.querySelector("button:not(:disabled)")?.focus();
-    const close3 = (e) => {
-      if (e.type === "keydown" ? e.key === "Escape" : !menu.contains(e.target)) {
-        show(menu, false);
-        document.removeEventListener("mousedown", close3, true);
-        document.removeEventListener("keydown", close3, true);
-      }
+    const outside = (e) => {
+      if (e.type === "keydown" ? e.key === "Escape" : !menu.contains(e.target)) shut();
     };
-    document.addEventListener("mousedown", close3, true);
-    document.addEventListener("keydown", close3, true);
+    const shut = () => {
+      show(menu, false);
+      document.removeEventListener("mousedown", outside, true);
+      document.removeEventListener("keydown", outside, true);
+      closed();
+    };
+    document.addEventListener("mousedown", outside, true);
+    document.addEventListener("keydown", outside, true);
   }
   function hideOnOutsideClick(pop, onHide) {
     const handler = (e) => {
@@ -13922,7 +13925,7 @@
     return alt.replace(/\s*(?:Description automatically generated|AI-generated content may be incorrect\.?)$/i, "").slice(0, MAX_ALT);
   }
   function sanitizeSlice(slice, schema2) {
-    const fix = (fragment) => {
+    const fix2 = (fragment) => {
       const nodes = [];
       fragment.forEach((node) => {
         let n = node;
@@ -13930,7 +13933,7 @@
           const marks = n.marks.filter((m) => m.type !== schema2.marks.link || isSafeLink(m.attrs.href));
           n = n.mark(marks);
         } else if (n.content.size) {
-          n = n.copy(fix(n.content));
+          n = n.copy(fix2(n.content));
         }
         if (n.type.spec.attrs && "id" in n.type.spec.attrs && n.type.name !== "section") {
           n = n.type.create({ ...n.attrs, id: null }, n.content, n.marks);
@@ -13939,7 +13942,7 @@
       });
       return Fragment.from(nodes);
     };
-    return new Slice(fix(slice.content), slice.openStart, slice.openEnd);
+    return new Slice(fix2(slice.content), slice.openStart, slice.openEnd);
   }
 
   // src/colors.js
@@ -15499,7 +15502,7 @@
     },
     /** Types `text` over the selection. */
     insert(text2) {
-      view.dispatch(view.state.tr.insertText(text2));
+      typeIn(view, view.state.tr.insertText(text2), text2);
     },
     /** Backspace (`back`) or Delete, as in the classic editor: a letter, the
      * selection, or joining with the block next to it. False, with nothing
@@ -15634,6 +15637,82 @@
       const el = now && view.dom.querySelector(".found-now");
       if (el) el.scrollIntoView({ block: "center" });
     }
+  };
+  var typedAt = null;
+  function typeIn(v, tr, text2) {
+    v.dispatch(tr);
+    typedAt = v.state.selection.head;
+    emit("typed", text2);
+  }
+  var proofKey = new PluginKey("proof");
+  var proofPlugin = new Plugin({
+    key: proofKey,
+    state: {
+      init: () => DecorationSet.empty,
+      apply: (tr, marks) => tr.getMeta(proofKey) || marks.map(tr.mapping, tr.doc)
+    },
+    props: {
+      decorations(state) {
+        const marks = proofKey.getState(state);
+        const { head } = state.selection;
+        return head === typedAt ? marks.remove(marks.find(head, head).filter((d) => d.to === head)) : marks;
+      },
+      handleTextInput(v, from, to, text2, insert2) {
+        typeIn(v, insert2(), text2);
+        return true;
+      }
+    }
+  });
+  var reportProof = {
+    /** The blocks that differ from those in `checked` (a Map of block id to
+     * `{ node }`), as `{ id, node }`; those gone from the report are taken
+     * out of it. */
+    changed(checked) {
+      const out = [];
+      const here = /* @__PURE__ */ new Set();
+      view.state.doc.forEach(
+        (sec) => sec.forEach((node) => {
+          const { id } = node.attrs;
+          here.add(id);
+          const before = checked.get(id);
+          if (!before || before.node !== node && !before.node.eq(node)) out.push({ id, node });
+        })
+      );
+      for (const id of checked.keys()) if (!here.has(id)) checked.delete(id);
+      return out;
+    },
+    /** Underlines `issues`, in place of those before. */
+    mark(issues) {
+      const { doc: doc3, tr } = view.state;
+      const spots = reportFind.spots(issues.map((i2) => i2.at));
+      const marks = spots.flatMap((s, i2) => {
+        if (!s) return [];
+        const issue = issues[i2];
+        const look = { class: `proof proof-${issue.kind}${s.whole ? " proof-whole" : ""}` };
+        return [s.whole ? Decoration.node(s.from, s.to, look, { issue }) : Decoration.inline(s.from, s.to, look, { issue })];
+      });
+      view.dispatch(tr.setMeta(proofKey, DecorationSet.create(doc3, marks)));
+    },
+    /** The issue at a point on screen, with its place as the text is now, or
+     * null. */
+    at(clientX, clientY) {
+      const hit = view.posAtCoords({ left: clientX, top: clientY });
+      const mark3 = hit && proofKey.getState(view.state).find(hit.pos, hit.pos)[0];
+      if (!mark3) return null;
+      const { issue } = mark3.spec;
+      const place2 = textPlace(view.state.doc.resolve(mark3.from));
+      return place2 && issue.at.footnote === void 0 ? { ...issue, at: { block: place2.block, slot: place2.slot, start: place2.offset, end: place2.offset + mark3.to - mark3.from } } : issue;
+    },
+    /** Puts `text` in place of the issue's; false, with nothing done, when
+     * its text is not (or no longer) there. */
+    put(issue, text2, label2) {
+      const [s] = reportFind.spots([issue.at]);
+      if (!s || s.whole || view.state.doc.textBetween(s.from, s.to, "\n", "￼") !== issue.text) return false;
+      view.dispatch(view.state.tr.insertText(text2, s.from, s.to).setMeta("label", label2));
+      return true;
+    },
+    /** Where letters were just typed, as a text place, or null. */
+    typedAt: () => typedAt === null ? null : textPlace(view.state.doc.resolve(typedAt))
   };
   var pasteUnderWay = null;
   var reportPaste = {
@@ -15791,6 +15870,7 @@
       columnsPlugin,
       pagesPlugin,
       findPlugin,
+      proofPlugin,
       new Plugin({
         view: () => ({
           update: (v, prev) => {
@@ -15807,7 +15887,7 @@
     return new EditorView(target, {
       state,
       nodeViews,
-      attributes: { class: "pm-editor", spellcheck: "true", "aria-label": "Document" },
+      attributes: { class: "pm-editor", spellcheck: "false", "aria-label": "Document" },
       // A paste comes in clean (pasting.js); this is for a drop.
       transformPastedHTML: (html) => pasteUnderWay ? html : sanitizeHtml(html),
       transformPasted: (slice) => sanitizeSlice(slice, schema),
@@ -15842,6 +15922,7 @@
         return false;
       },
       dispatchTransaction(tr) {
+        if (tr.docChanged || tr.selectionSet) typedAt = null;
         const state2 = view.state.apply(tr);
         view.updateState(state2);
         if (tr.docChanged && !tr.getMeta("remote")) {
@@ -22159,6 +22240,8 @@
     /** Phase 11: what the find bar marks: its matches, the current one, the
      * boxes as last drawn, and whether to bring the current one on screen. */
     found: { places: [], current: -1, marks: [], go: false },
+    /** Phase 11 part 5: the underlines as last drawn, `{ marks, look }`. */
+    proof: { marks: [], look: null },
     /** Phase 11 part 4: two pages side by side, and then the zoom before it
      * and the one it set (`{ before, set }`), to go back to. */
     two: null,
@@ -22267,7 +22350,7 @@
       let p = live.pages[i2];
       if (!p) {
         const img = h("img", { class: "live-page-img", alt: `Page ${i2 + 1}`, draggable: "false" });
-        const el = h("div", { class: "live-page", "data-page": String(i2) }, img, h("div", { class: "live-marks" }), h("div", { class: "live-shade" }), h("div", { class: "live-caret hidden" }));
+        const el = h("div", { class: "live-page", "data-page": String(i2) }, img, h("div", { class: "live-marks" }), h("div", { class: "live-proofs" }), h("div", { class: "live-shade" }), h("div", { class: "live-caret hidden" }));
         p = { w, h: ht, url: null, stale: true, loading: false, el, img };
         live.pages.push(p);
         host.append(el);
@@ -23015,6 +23098,7 @@
     const point = pointAt2(e.clientX, e.clientY);
     if (!point) return;
     const { clientX: x, clientY: y } = e;
+    if (textMenu(point, x, y)) return;
     live.keys = live.keys.then(async () => {
       await cellsCaughtUp();
       const hit = await caretAt(point);
@@ -23472,25 +23556,28 @@
     }
     return false;
   }
-  function drawFound() {
+  function drawMarks(layer, marks, look) {
     const byPage = /* @__PURE__ */ new Map();
-    for (const m of live.found.marks) {
+    for (const m of marks) {
       if (!byPage.has(m.at.page)) byPage.set(m.at.page, []);
       byPage.get(m.at.page).push(m);
     }
     live.pages.forEach((p, i2) => {
-      const layer = p.el.querySelector(".live-marks");
+      const host = p.el.querySelector(layer);
       const list2 = byPage.get(i2) || [];
-      if (!list2.length && !layer.firstChild) return;
+      if (!list2.length && !host.firstChild) return;
       fill(
-        layer,
+        host,
         list2.map((m) => {
-          const box = h("div", { class: m.mark === live.found.current ? "live-mark found-now" : "live-mark" });
+          const box = h("div", { class: look(m) });
           Object.assign(box.style, shadeStyle(m.at, scale()));
           return box;
         })
       );
     });
+  }
+  function drawFound() {
+    drawMarks(".live-marks", live.found.marks, (m) => m.mark === live.found.current ? "live-mark found-now" : "live-mark");
   }
   async function markFound() {
     const { places } = live.found;
@@ -23565,6 +23652,22 @@
       return r.kind === "live_text" ? r.text : "";
     }
   };
+  var pagesProof = {
+    /** The pages on or near the screen (0-based). */
+    pages: () => [...live.visible].filter((i2) => live.pages[i2]).sort((a, b) => a - b),
+    /** Where letters were just typed on the pages, or null. */
+    typedAt: () => live.follow ? reportProof.typedAt() : null,
+    /** Underlines `marks`, in place of those before; `look(mark)` gives the
+     * class. */
+    draw(marks, look) {
+      live.proof = { marks, look };
+      drawMarks(".live-proofs", marks, look);
+    }
+  };
+  var textMenu = () => false;
+  function setTextMenu(open3) {
+    textMenu = open3;
+  }
   var pagesView = {
     /** Each page's size in points; an empty report shows one blank page. */
     sizes: () => live.pages.length ? live.pages.map((p) => [p.w, p.h]) : [A4],
@@ -23633,6 +23736,7 @@
     if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
     drawShade(live.shade);
     drawFound();
+    drawMarks(".live-proofs", live.proof.marks, live.proof.look);
     drawFigure();
     showZoom();
   }
@@ -23683,6 +23787,7 @@
           else live.visible.delete(i2);
         }
         fetchPictures();
+        emit("pages-on-screen");
       },
       { root: editor, rootMargin: "800px 0px" }
     );
@@ -23996,6 +24101,230 @@
       bar2.pages = pages;
       paint3();
     });
+  }
+
+  // src/proofmodel.js
+  var NEAR = 2;
+  function issueUnder(issues, marks, point) {
+    const hit = marks.find(
+      ({ at }) => at.page === point.page && point.x >= at.left - NEAR && point.x <= at.right + NEAR && point.y >= at.top - NEAR && point.y <= at.bottom + NEAR
+    );
+    return hit ? issues[hit.mark] : null;
+  }
+  function isBeingTyped({ at }, caret) {
+    return Boolean(caret) && at.footnote === void 0 && at.block === caret.block && at.end === caret.offset && JSON.stringify(at.slot) === JSON.stringify(caret.slot);
+  }
+  function nextIssueIndex(spots, keys2, caret, last) {
+    const goesOn = Boolean(last) && last.caret === caret;
+    const before = goesOn ? keys2.indexOf(last.key) : -1;
+    return before >= 0 ? stepFrom(before, spots.length, false) : firstFrom(spots, goesOn ? last.spot : caret);
+  }
+  var LANGUAGES = { en: "English", bn: "Bangla", ar: "Arabic" };
+  function missingNote(missing) {
+    if (!missing.length) return "";
+    const names = missing.map((l) => LANGUAGES[l] || l);
+    const last = names.pop();
+    const list2 = names.length ? `${names.join(", ")} and ${last}` : last;
+    const [is, dictionary] = names.length ? ["are", "dictionaries are"] : ["is", "dictionary is"];
+    return `${list2} spelling ${is} not checked: the ${dictionary} missing from DocuGrid's "dictionaries" folder, or damaged.`;
+  }
+  function wordsFrom(text2) {
+    return text2.split("\n").map((w) => w.trim()).filter(Boolean);
+  }
+
+  // src/proofing.js
+  var PAGES_AFTER_MS = 150;
+  var CLASSIC_AFTER_MS = 600;
+  var proof = {
+    /** Checks while typing (the user's setting, kept by the app core). */
+    on: false,
+    timer: 0,
+    /** Bumped by each check, so a late answer is dropped. */
+    seq: 0,
+    /** On the pages: what was found on those on screen, and its boxes. */
+    issues: [],
+    marks: [],
+    /** Whether the last drawing left out the word being typed. */
+    heldBack: false,
+    /** In the classic editor: each block as last checked, `{ node, issues }`. */
+    blocks: /* @__PURE__ */ new Map(),
+    /** Where F7 went last (see `nextIssueIndex`). */
+    last: null,
+    noted: false
+  };
+  var KINDS2 = {
+    spelling: {
+      title: "Spelling",
+      async fixes(issue) {
+        const r = await call("spelling_suggestions", { word: issue.text });
+        return r.kind === "suggestions" ? r.words : [];
+      },
+      more: (issue) => [
+        ["Ignore all", () => learn(issue.text, false), "Accept this word until DocuGrid closes"],
+        ["Add to my dictionary", () => learn(issue.text, true), "Accept this word in all your reports"]
+      ]
+    }
+  };
+  function noteMissing(missing) {
+    const note = missingNote(missing);
+    if (!note || proof.noted) return;
+    proof.noted = true;
+    toast(note, "error");
+  }
+  async function checkPages(seq) {
+    const r = await call("live_proof", { pages: pagesProof.pages() });
+    if (seq !== proof.seq || r.kind !== "live_proof") return;
+    proof.issues = r.issues;
+    proof.marks = r.marks;
+    drawPages();
+    noteMissing(r.missing);
+  }
+  function drawPages() {
+    const caret = pagesProof.typedAt();
+    const held = proof.issues.map((issue) => isBeingTyped(issue, caret));
+    proof.heldBack = held.includes(true);
+    pagesProof.draw(
+      proof.marks.filter((m) => !held[m.mark]),
+      (m) => `live-proof proof-${proof.issues[m.mark].kind}`
+    );
+  }
+  async function checkClassic(seq) {
+    await settled();
+    const changed = reportProof.changed(proof.blocks);
+    if (changed.length) {
+      const r = await call("proofread", { blocks: changed.map((b) => b.id) });
+      if (r.kind !== "proofread") return;
+      for (const { id, node } of changed) proof.blocks.set(id, { node, issues: [] });
+      for (const issue of r.issues) proof.blocks.get(issue.at.block)?.issues.push(issue);
+      noteMissing(r.missing);
+    }
+    if (seq === proof.seq) reportProof.mark([...proof.blocks.values()].flatMap((b) => b.issues));
+  }
+  function checkSoon(delay) {
+    window.clearTimeout(proof.timer);
+    proof.seq += 1;
+    const { seq } = proof;
+    if (proof.on) proof.timer = window.setTimeout(() => editorMode() === "pages" ? checkPages(seq) : checkClassic(seq), delay);
+  }
+  function startOver() {
+    Object.assign(proof, { issues: [], marks: [], blocks: /* @__PURE__ */ new Map() });
+    if (!proof.on) {
+      drawPages();
+      reportProof.mark([]);
+    }
+    checkSoon(0);
+  }
+  function takeSettings(r) {
+    if (r.kind !== "writing_settings") {
+      toast(r.message || "The writing settings could not be changed.", "error");
+      return false;
+    }
+    proof.on = r.spelling;
+    $("btn-spelling").classList.toggle("btn-active", proof.on);
+    $("btn-spelling").setAttribute("aria-pressed", String(proof.on));
+    startOver();
+    return true;
+  }
+  var learn = async (word, keep) => takeSettings(await call("learn_word", { word, keep }));
+  async function editWords() {
+    const r = await call("writing_settings");
+    if (r.kind !== "writing_settings") return;
+    dialog(
+      "My dictionary",
+      "Words DocuGrid accepts in all your reports, one on each line. A word in small letters is also accepted with capitals.",
+      [{ id: "words", label: "Words", type: "textarea", value: r.words.join("\n") }],
+      "Save",
+      async ({ words }) => takeSettings(await call("set_writing_settings", { words: wordsFrom(words) }))
+    );
+    const box = $("cd-words");
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+  async function fix(issue, text2) {
+    const label2 = `${KINDS2[issue.kind].title} change`;
+    if (!reportProof.put(issue, text2, label2)) {
+      const r = await callInOrder("replace", { text: issue.text, with: text2, match_case: true, at: issue.at });
+      if (r.kind !== "replaced" || !r.count) {
+        toast(r.message || "That text has changed since it was checked.");
+        return;
+      }
+      setState(r.state);
+      await reloadDocument();
+    }
+    pagesFind.changed();
+  }
+  async function openMenu(issue, x, y, closed = () => {
+  }) {
+    const kind = KINDS2[issue.kind];
+    const fixes = await kind.fixes(issue);
+    const lines = fixes.length ? fixes.map((text2) => [text2, () => fix(issue, text2), `Change to ${text2}`]) : [["No suggestions", null]];
+    popMenu([...lines, null, ...kind.more(issue)], x, y, `${kind.title}: ${issue.text}`, () => {
+      closed();
+      focusDocument();
+    });
+  }
+  async function allIssues() {
+    await settled();
+    const r = await call("proofread");
+    if (r.kind !== "proofread") return [];
+    proof.noted = false;
+    noteMissing(r.missing);
+    return r.issues;
+  }
+  async function shownMark() {
+    for (let i2 = 0; i2 < 50; i2 += 1) {
+      const el = document.querySelector("#live-pages .live-mark.found-now, #editor .found-now");
+      if (el) return el.getBoundingClientRect();
+      await new Promise((done) => window.setTimeout(done, 20));
+    }
+    const { left, top } = $("page-editor").getBoundingClientRect();
+    return { left, bottom: top };
+  }
+  async function nextIssue() {
+    if (store.workspace !== "document") emit("show-workspace", "document");
+    closeFind();
+    const issues = await allIssues();
+    if (!issues.length) {
+      toast("No spelling mistakes found.");
+      return;
+    }
+    const pages = editorMode() === "pages";
+    const caret = pages ? await pagesFind.start() : reportFind.start();
+    const spots = reportFind.spots(issues.map((i2) => i2.at));
+    const keys2 = issues.map((i2) => JSON.stringify(i2.at));
+    const next = nextIssueIndex(spots, keys2, caret, proof.last);
+    const { at } = issues[next];
+    const spot = spots[next]?.from ?? caret;
+    proof.last = { key: keys2[next], spot, caret: pages && at.footnote !== void 0 ? caret : spot };
+    const marker = pages ? pagesFind : reportFind;
+    marker.mark([at], 0, true);
+    const box = await shownMark();
+    openMenu(issues[next], box.left, box.bottom + 4, () => marker.mark([], -1, false));
+  }
+  async function initProofing() {
+    $("btn-spelling").addEventListener("click", async () => takeSettings(await call("set_writing_settings", { spelling: !proof.on })));
+    on("page-count", () => checkSoon(PAGES_AFTER_MS));
+    on("pages-on-screen", () => checkSoon(PAGES_AFTER_MS));
+    on("document-changed", () => {
+      if (editorMode() === "classic") checkSoon(CLASSIC_AFTER_MS);
+    });
+    on("editor-mode", (mode) => {
+      if (mode === "classic") checkSoon(0);
+    });
+    on("selection-changed", () => {
+      if (proof.heldBack && editorMode() === "pages") drawPages();
+    });
+    setTextMenu((point, x, y) => {
+      const issue = issueUnder(proof.issues, proof.marks, point);
+      if (issue) openMenu(issue, x, y);
+      return Boolean(issue);
+    });
+    $("editor").addEventListener("contextmenu", (e) => {
+      const issue = reportProof.at(e.clientX, e.clientY);
+      if (!issue) return;
+      e.preventDefault();
+      openMenu(issue, e.clientX, e.clientY);
+    });
+    takeSettings(await call("writing_settings"));
   }
 
   // src/outline.js
@@ -34295,6 +34624,15 @@
         key: "R",
         groups: [
           {
+            name: "Spelling",
+            pri: 3,
+            items: [
+              { label: "Next mistake", icon: "✓", tip: "Go to the next misspelled word, with spellings to choose from (F7)", run: () => nextIssue() },
+              { adopt: "btn-spelling", label: "Check typing", icon: "﹏", tip: "Underline misspelled words while you type, in English, Bangla and Arabic. Right-click one to fix it." },
+              { label: "My dictionary", icon: "☰", tip: "See and change the words you added: names and terms DocuGrid accepts in all your reports", run: () => editWords() }
+            ]
+          },
+          {
             name: "Data",
             pri: 2,
             items: [
@@ -35588,6 +35926,11 @@
       findStep(e.shiftKey, !e.target.closest("#find-bar"));
       return;
     }
+    if (e.key === "F7" && !mod && !e.altKey && !e.shiftKey && store.workspace === "document") {
+      e.preventDefault();
+      nextIssue();
+      return;
+    }
     if (!mod) return;
     const k = e.key.toLowerCase();
     if (k === "s") {
@@ -35707,6 +36050,7 @@
     initStatusBar();
     initPageEditor();
     initThumbs();
+    initProofing();
     initRecent();
     const info = await appInfo();
     if (info) $("app-version").textContent = `v${info.version}`;

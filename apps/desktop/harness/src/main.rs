@@ -100,6 +100,14 @@ fn config() -> SessionConfig {
             .collect(),
         // The recent list lasts as long as the test's server.
         recent_list: None,
+        // As fetched by scripts/fetch-dictionaries, two folders above the
+        // UI's; a build folder has none beside the program.
+        dictionaries: std::env::var_os("DOCUGRID_DICTIONARIES")
+            .map(PathBuf::from)
+            .or_else(|| {
+                Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../dictionaries"))
+            }),
+        writing_file: None,
     }
 }
 

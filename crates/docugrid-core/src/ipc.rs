@@ -196,6 +196,35 @@ pub enum Request {
         #[serde(default)]
         text: Option<String>,
     },
+    /// Check the spelling of the report's text (paragraphs, headings,
+    /// lists, captions and footnotes), or only of these `blocks`, against
+    /// the English, Bangla and Arabic dictionaries that come with
+    /// DocuGrid; each word goes by its script. Numbers, acronyms,
+    /// addresses and the user's own words are left alone, and live values,
+    /// table cells and titles are not checked. Fix a word with `replace`:
+    /// the issue's `text`, `match_case` true and its `at`.
+    Proofread {
+        #[serde(default)]
+        blocks: Option<Vec<String>>,
+    },
+    /// Up to 8 spellings to use instead of `word`, the likeliest first.
+    SpellingSuggestions { word: String },
+    /// Accept a word as spelled: with `keep` it goes into the user's own
+    /// dictionary, else only until the app closes. Answers like
+    /// `writing_settings`.
+    LearnWord { word: String, keep: bool },
+    /// The user's writing settings: whether spelling is checked while
+    /// typing, and their own dictionary (Phase 11 part 5). They belong to
+    /// the user, not to the report.
+    WritingSettings,
+    /// Change the writing settings given; `words` is the whole dictionary.
+    /// Answers like `writing_settings`.
+    SetWritingSettings {
+        #[serde(default)]
+        spelling: Option<bool>,
+        #[serde(default)]
+        words: Option<Vec<String>>,
+    },
     /// Undo one step.
     Undo,
     /// Redo one step.
@@ -250,6 +279,9 @@ pub enum Request {
     /// The page editor (Phase 11): the boxes of these matches of `find`
     /// on the pages, to mark them. At most 2,000.
     LiveMarks { places: Vec<FindPlace> },
+    /// The page editor (Phase 11): check the text on these pages
+    /// (0-based), as `proofread` does, and where to underline it.
+    LiveProof { pages: Vec<usize> },
     /// The page editor: where a place on the pages is in the old editor
     /// (to carry on typing there).
     LiveEditPlace {
@@ -823,6 +855,23 @@ pub struct FoundView {
     pub context: String,
 }
 
+/// What is wrong with a piece of text (Phase 11 part 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueKind {
+    /// The word is in no dictionary.
+    Spelling,
+}
+
+/// Something `proofread` found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IssueView {
+    pub at: FindPlace,
+    pub kind: IssueKind,
+    /// The text it is about, as it stands in the report.
+    pub text: String,
+}
+
 /// What holds the text searched for but is left alone: change it where it
 /// comes from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -1009,6 +1058,30 @@ pub enum Response {
         words: usize,
         characters: usize,
         characters_no_spaces: usize,
+    },
+    /// What `proofread` found: how many issues, and the first 5,000 in
+    /// reading order. `missing` are the languages (`en`, `bn`, `ar`) in the
+    /// text whose dictionary is not there or damaged: not checked.
+    Proofread {
+        total: usize,
+        issues: Vec<IssueView>,
+        missing: Vec<&'static str>,
+    },
+    /// The same for the pages asked for, with the boxes to underline
+    /// (`mark`: which issue, by its index).
+    LiveProof {
+        issues: Vec<IssueView>,
+        marks: Vec<docugrid_typeset::MarkBox>,
+        missing: Vec<&'static str>,
+    },
+    /// Spellings to use instead of a word.
+    Suggestions {
+        words: Vec<String>,
+    },
+    /// The user's writing settings.
+    WritingSettings {
+        spelling: bool,
+        words: Vec<String>,
     },
     /// Where a place on the pages is in the old editor: the block, which
     /// text of it (`slot`) and, when that is text the pages can edit, the

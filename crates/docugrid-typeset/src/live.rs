@@ -758,8 +758,27 @@ impl LiveLayout {
             return Vec::new();
         }
         let runs = self.runs();
+        // Only the pages that a marked block is on.
+        let mut marked = vec![false; document.pages().len()];
+        for (from, to, _) in &stretches {
+            for run in from.run..=to.run {
+                // Text whose pages aren't known is looked for on all.
+                let (first, last) = runs
+                    .pages
+                    .get(run)
+                    .copied()
+                    .flatten()
+                    .unwrap_or((0, usize::MAX));
+                for on in marked.iter_mut().take(last.saturating_add(1)).skip(first) {
+                    *on = true;
+                }
+            }
+        }
         let mut out = Vec::new();
         for (page, p) in document.pages().iter().enumerate() {
+            if !marked[page] {
+                continue;
+            }
             let mut on_page: BTreeMap<usize, Vec<SelectionBox>> = BTreeMap::new();
             for_each_glyph(&p.frame, Transform::identity(), &mut |g| {
                 let Some(run) = runs.run(g.span, page) else {
@@ -782,6 +801,28 @@ impl LiveLayout {
             });
             for (mark, boxes) in on_page {
                 out.extend(join_boxes(boxes).into_iter().map(|at| MarkBox { mark, at }));
+            }
+        }
+        out
+    }
+
+    /// The ids of the blocks with text on `pages` (0-based), in reading
+    /// order.
+    #[must_use]
+    pub fn blocks_on(&self, pages: &[usize]) -> Vec<String> {
+        if self.document.is_none() {
+            return Vec::new();
+        }
+        let mut out: Vec<String> = Vec::new();
+        for (run, on) in self.runs().pages.iter().enumerate() {
+            let Some((first, last)) = on else { continue };
+            if !pages.iter().any(|p| (first..=last).contains(&p)) {
+                continue;
+            }
+            if let Some(id) = self.text.block(run)
+                && out.last().map(String::as_str) != Some(id.as_str())
+            {
+                out.push(id.as_str().to_owned());
             }
         }
         out

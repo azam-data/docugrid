@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::ipc::RecentView;
-use crate::util::file_name;
+use crate::util::{file_name, read_json, write_json};
 
 /// Reports kept on the list.
 const MAX_RECENT: usize = 10;
@@ -76,9 +76,7 @@ impl RecentFiles {
         let Some(store) = &self.store else {
             return;
         };
-        self.files = dgd_vault::read_limited(store, MAX_LIST_BYTES)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<ListFile>(&bytes).ok())
+        self.files = read_json::<ListFile>(store, MAX_LIST_BYTES)
             .filter(|list| list.version == LIST_VERSION)
             .map(|list| list.files)
             .unwrap_or_default();
@@ -94,13 +92,7 @@ impl RecentFiles {
             version: LIST_VERSION,
             files: self.files.clone(),
         };
-        let Ok(json) = serde_json::to_vec(&list) else {
-            return;
-        };
-        if let Some(dir) = store.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = dgd_vault::write_atomic(store, &json);
+        let _ = write_json(store, &list);
     }
 
     /// Puts a report just opened or saved at the top.

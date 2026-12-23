@@ -63,6 +63,10 @@ impl Policy {
 const RECENT: &str =
     "the list of recent reports is for people; agents open files with open_document";
 
+/// Why agents don't see the writing settings: they are one person's, for
+/// all their reports.
+const WRITING: &str = "the writing settings and the user's own dictionary are for people";
+
 /// The command's name and what agents may do with it.
 #[must_use]
 // `{ .. }` on every arm, unit variants too, so a variant that gains fields
@@ -98,6 +102,11 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::Find { .. } => ("find", Policy::Read),
         Request::Replace { .. } => ("replace", Policy::Change),
         Request::CountWords { .. } => ("count_words", Policy::Read),
+        Request::Proofread { .. } => ("proofread", Policy::Read),
+        Request::SpellingSuggestions { .. } => ("spelling_suggestions", Policy::Read),
+        Request::LearnWord { .. } => ("learn_word", Policy::PeopleOnly(WRITING)),
+        Request::WritingSettings { .. } => ("writing_settings", Policy::PeopleOnly(WRITING)),
+        Request::SetWritingSettings { .. } => ("set_writing_settings", Policy::PeopleOnly(WRITING)),
         Request::Undo { .. } => ("undo", Policy::Change),
         Request::Redo { .. } => ("redo", Policy::Change),
         Request::Preview { .. } => ("preview", Policy::Read),
@@ -111,6 +120,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::LiveText { .. } => ("live_text", Policy::Read),
         Request::LiveFigures { .. } => ("live_figures", Policy::Read),
         Request::LiveMarks { .. } => ("live_marks", Policy::Read),
+        Request::LiveProof { .. } => ("live_proof", Policy::Read),
         Request::LiveEditPlace { .. } => ("live_edit_place", Policy::Read),
         Request::LivePlace { .. } => ("live_place", Policy::Read),
         Request::LiveCell { .. } => ("live_cell", Policy::Read),
@@ -279,6 +289,11 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("find", Policy::Read),
     ("replace", Policy::Change),
     ("count_words", Policy::Read),
+    ("proofread", Policy::Read),
+    ("spelling_suggestions", Policy::Read),
+    ("learn_word", Policy::PeopleOnly(WRITING)),
+    ("writing_settings", Policy::PeopleOnly(WRITING)),
+    ("set_writing_settings", Policy::PeopleOnly(WRITING)),
     ("undo", Policy::Change),
     ("redo", Policy::Change),
     ("preview", Policy::Read),
@@ -292,6 +307,7 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("live_text", Policy::Read),
     ("live_figures", Policy::Read),
     ("live_marks", Policy::Read),
+    ("live_proof", Policy::Read),
     ("live_edit_place", Policy::Read),
     ("live_place", Policy::Read),
     ("live_cell", Policy::Read),

@@ -20,6 +20,24 @@ const MAX_MATCHES: usize = 2_000;
 /// Letters shown on either side of a match.
 const CONTEXT: usize = 30;
 
+/// A text of a block as the UI names it.
+pub(super) fn live_slot(slot: &TextSlot) -> LiveSlot {
+    match slot {
+        TextSlot::Body => LiveSlot::Body,
+        TextSlot::Item(path) => LiveSlot::Item(path.clone()),
+        TextSlot::Caption => LiveSlot::Caption,
+    }
+}
+
+/// A text of a block as the page layout names it.
+pub(super) fn laid_slot(slot: &TextSlot) -> Slot {
+    match slot {
+        TextSlot::Body => Slot::Body,
+        TextSlot::Item(path) => Slot::Item(path.clone()),
+        TextSlot::Caption => Slot::Caption,
+    }
+}
+
 fn finder(text: &str, options: FindOptions) -> Result<Finder> {
     Finder::new(text, options).ok_or_else(|| "Type the text to find.".into())
 }
@@ -230,11 +248,7 @@ impl<H: Host> Session<H> {
             Some(Caret {
                 place: TextPlace {
                     block: m.text.block.clone(),
-                    slot: match &m.text.slot {
-                        TextSlot::Body => Slot::Body,
-                        TextSlot::Item(path) => Slot::Item(path.clone()),
-                        TextSlot::Caption => Slot::Caption,
-                    },
+                    slot: laid_slot(&m.text.slot),
                     inlines: m.text.footnote.into_iter().chain([index]).collect(),
                 },
                 offset: byte,
@@ -245,11 +259,7 @@ impl<H: Host> Session<H> {
 
     /// A match as the UI names its place.
     fn find_place(&self, m: &TextMatch) -> Option<FindPlace> {
-        let slot = match &m.text.slot {
-            TextSlot::Body => LiveSlot::Body,
-            TextSlot::Item(path) => LiveSlot::Item(path.clone()),
-            TextSlot::Caption => LiveSlot::Caption,
-        };
+        let slot = live_slot(&m.text.slot);
         let footnote = match m.text.footnote {
             None => None,
             Some(index) => {

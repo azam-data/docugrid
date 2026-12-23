@@ -48,6 +48,8 @@ mod find_ops;
 mod live_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
+#[path = "proof_ops.rs"]
+mod proof_ops;
 #[path = "signback_ops.rs"]
 mod signback_ops;
 #[path = "sql_ops.rs"]
@@ -66,6 +68,7 @@ use crate::ipc::{
 };
 use crate::recent::RecentFiles;
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
+use crate::writing::Writing;
 
 /// Longest a file's spreadsheet may take to load and calculate when it is
 /// opened (it is tried in a render worker first).
@@ -105,6 +108,12 @@ pub struct SessionConfig {
     /// The file that keeps the list of recent reports (Phase 11), in the
     /// app's own data folder. `None`: the list lasts for the session.
     pub recent_list: Option<PathBuf>,
+    /// The folder with the spellcheck dictionaries (Phase 11 part 5).
+    /// `None`: spelling is not checked.
+    pub dictionaries: Option<PathBuf>,
+    /// The file that keeps the user's own dictionary and writing settings,
+    /// in the app's data folder. `None`: they last for the session.
+    pub writing_file: Option<PathBuf>,
 }
 
 impl Default for SessionConfig {
@@ -120,6 +129,8 @@ impl Default for SessionConfig {
             view_key: None,
             font_dirs: Vec::new(),
             recent_list: None,
+            dictionaries: None,
+            writing_file: None,
         }
     }
 }
@@ -419,6 +430,10 @@ pub struct Session<H: Host> {
     pending_template: Option<crate::template::Built>,
     /// The reports opened or saved lately.
     recent: RecentFiles,
+    /// The user's own dictionary and writing settings.
+    writing: Writing,
+    /// The spellchecker and the words ignored until the app closes.
+    speller: proof_ops::Speller,
 }
 
 impl<H: Host> std::fmt::Debug for Session<H> {
@@ -459,6 +474,8 @@ impl<H: Host> Session<H> {
             crash_guard: config.crash_guard.then(CrashDumpGuard::engage),
             host,
             recent: RecentFiles::new(config.recent_list.clone()),
+            writing: Writing::new(config.writing_file.clone()),
+            speller: proof_ops::Speller::new(config.dictionaries.as_deref()),
             config,
             doc: OpenDoc::new()?,
             locked: None,
@@ -669,6 +686,13 @@ impl<H: Host> Session<H> {
                 reply(self.replace(&text, &with, options, at.as_ref())?)
             }
             Request::CountWords { text } => reply(self.count_words(text.as_deref())),
+            Request::Proofread { blocks } => Ok(self.proofread(blocks.as_deref())),
+            Request::SpellingSuggestions { word } => Ok(self.spelling_suggestions(word)),
+            Request::LearnWord { word, keep } => reply(self.learn_word(&word, keep)?),
+            Request::WritingSettings => reply(self.writing_settings()),
+            Request::SetWritingSettings { spelling, words } => {
+                reply(self.set_writing_settings(spelling, words)?)
+            }
             Request::Undo => {
                 match self
                     .doc
@@ -738,6 +762,7 @@ impl<H: Host> Session<H> {
             }),
             Request::LiveFigures { pages } => self.live_ask(LiveCall::Figures(pages)),
             Request::LiveMarks { places } => self.live_marks(&places),
+            Request::LiveProof { pages } => Ok(self.live_proof(pages)),
             Request::LiveEditPlace {
                 block,
                 slot,

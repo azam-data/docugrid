@@ -94,8 +94,10 @@ export function placeNear(pop, rect) {
 }
 
 /** Shows the pop-up menu at (x, y). `items` are [label, run, title],
- * with run null for one that can't be used now; null adds a line. */
-export function popMenu(items, x, y, label) {
+ * with run null for one that can't be used now; null adds a line.
+ * `closed` runs when the menu goes: before the item chosen, or on Escape
+ * or a click elsewhere. */
+export function popMenu(items, x, y, label, closed = () => {}) {
   const menu = $('pop-menu');
   menu.setAttribute('aria-label', label);
   const item = ([text, run, title]) =>
@@ -108,7 +110,7 @@ export function popMenu(items, x, y, label) {
         title: title || null,
         disabled: !run,
         onclick: () => {
-          show(menu, false);
+          shut();
           run();
         },
       },
@@ -119,15 +121,17 @@ export function popMenu(items, x, y, label) {
   menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
   show(menu, true);
   menu.querySelector('button:not(:disabled)')?.focus();
-  const close = (e) => {
-    if (e.type === 'keydown' ? e.key === 'Escape' : !menu.contains(e.target)) {
-      show(menu, false);
-      document.removeEventListener('mousedown', close, true);
-      document.removeEventListener('keydown', close, true);
-    }
+  const outside = (e) => {
+    if (e.type === 'keydown' ? e.key === 'Escape' : !menu.contains(e.target)) shut();
   };
-  document.addEventListener('mousedown', close, true);
-  document.addEventListener('keydown', close, true);
+  const shut = () => {
+    show(menu, false);
+    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('keydown', outside, true);
+    closed();
+  };
+  document.addEventListener('mousedown', outside, true);
+  document.addEventListener('keydown', outside, true);
 }
 
 export function hideOnOutsideClick(pop, onHide) {

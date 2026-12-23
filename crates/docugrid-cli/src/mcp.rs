@@ -46,7 +46,7 @@ fn instructions(grants: &Grants) -> String {
         "DocuGrid makes reports as .dgd documents and exports them to PDF and Word. \
          One document is open at a time; new_document starts one, open_document opens one. \
          Change it with edit (undo and redo work); find and replace work on its whole text, and \
-         count_words counts it. Check it with document, preview (the first pages) or page_map \
+         count_words counts it; proofread checks its spelling. Check it with document, preview (the first pages) or page_map \
          (where each block lands); live_layout, then live_svgs, draws any pages. \
          Then save or save_as, and export_pdf or export_docx. \
          Tools that open or write a file take \"file\": a full path inside these folders:\n",

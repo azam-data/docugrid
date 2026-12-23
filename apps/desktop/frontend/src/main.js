@@ -12,6 +12,7 @@ import { initDocTables } from './doctables.js';
 import { initPasting } from './pasting.js';
 import { findStep, initFind, openFind } from './find.js';
 import { initStatusBar } from './statusbar.js';
+import { initProofing, nextIssue } from './proofing.js';
 import { initOutline } from './outline.js';
 import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
@@ -488,6 +489,11 @@ function shortcuts(e) {
     findStep(e.shiftKey, !e.target.closest('#find-bar'));
     return;
   }
+  if (e.key === 'F7' && !mod && !e.altKey && !e.shiftKey && store.workspace === 'document') {
+    e.preventDefault();
+    nextIssue();
+    return;
+  }
   if (!mod) return;
   const k = e.key.toLowerCase();
   if (k === 's') {
@@ -613,6 +619,7 @@ async function start() {
   initStatusBar();
   initPageEditor();
   initThumbs();
+  initProofing();
   initRecent();
 
   const info = await appInfo();

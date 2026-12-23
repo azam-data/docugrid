@@ -812,7 +812,7 @@ export const pageText = {
   },
   /** Types `text` over the selection. */
   insert(text) {
-    view.dispatch(view.state.tr.insertText(text));
+    typeIn(view, view.state.tr.insertText(text), text);
   },
   /** Backspace (`back`) or Delete, as in the classic editor: a letter, the
    * selection, or joining with the block next to it. False, with nothing
@@ -971,6 +971,101 @@ export const reportFind = {
     const el = now && view.dom.querySelector('.found-now');
     if (el) el.scrollIntoView({ block: 'center' });
   },
+};
+
+// ---------------------------------------------------------------- typing and what checks it
+
+/** Phase 11 part 5: where letters were just typed (the cursor after them);
+ * null once the cursor moves or anything else changes. */
+let typedAt = null;
+
+/** The one road for typed letters, from the keyboard here or on the pages
+ * (not a paste, a caption or a table cell): `tr` puts `text` in. The store
+ * event 'typed' then tells whoever acts on typing (AutoCorrect); a change
+ * they make is an undo step of its own when it has a `label`. */
+function typeIn(v, tr, text) {
+  v.dispatch(tr);
+  typedAt = v.state.selection.head;
+  emit('typed', text);
+}
+
+/** The underlines of the checks (`reportProof.mark`). They move with the
+ * text; the word being typed waits for its own. */
+const proofKey = new PluginKey('proof');
+const proofPlugin = new Plugin({
+  key: proofKey,
+  state: {
+    init: () => DecorationSet.empty,
+    apply: (tr, marks) => tr.getMeta(proofKey) || marks.map(tr.mapping, tr.doc),
+  },
+  props: {
+    decorations(state) {
+      const marks = proofKey.getState(state);
+      const { head } = state.selection;
+      return head === typedAt ? marks.remove(marks.find(head, head).filter((d) => d.to === head)) : marks;
+    },
+    handleTextInput(v, from, to, text, insert) {
+      typeIn(v, insert(), text);
+      return true;
+    },
+  },
+});
+
+/** Phase 11 part 5: what `proofing.js` asks of this editor's document.
+ * Issues are the app core's (`proofread`). */
+export const reportProof = {
+  /** The blocks that differ from those in `checked` (a Map of block id to
+   * `{ node }`), as `{ id, node }`; those gone from the report are taken
+   * out of it. */
+  changed(checked) {
+    const out = [];
+    const here = new Set();
+    view.state.doc.forEach((sec) =>
+      sec.forEach((node) => {
+        const { id } = node.attrs;
+        here.add(id);
+        const before = checked.get(id);
+        if (!before || (before.node !== node && !before.node.eq(node))) out.push({ id, node });
+      }),
+    );
+    for (const id of checked.keys()) if (!here.has(id)) checked.delete(id);
+    return out;
+  },
+  /** Underlines `issues`, in place of those before. */
+  mark(issues) {
+    const { doc, tr } = view.state;
+    const spots = reportFind.spots(issues.map((i) => i.at));
+    const marks = spots.flatMap((s, i) => {
+      if (!s) return [];
+      const issue = issues[i];
+      const look = { class: `proof proof-${issue.kind}${s.whole ? ' proof-whole' : ''}` };
+      return [s.whole ? Decoration.node(s.from, s.to, look, { issue }) : Decoration.inline(s.from, s.to, look, { issue })];
+    });
+    view.dispatch(tr.setMeta(proofKey, DecorationSet.create(doc, marks)));
+  },
+  /** The issue at a point on screen, with its place as the text is now, or
+   * null. */
+  at(clientX, clientY) {
+    const hit = view.posAtCoords({ left: clientX, top: clientY });
+    const mark = hit && proofKey.getState(view.state).find(hit.pos, hit.pos)[0];
+    if (!mark) return null;
+    const { issue } = mark.spec;
+    const place = textPlace(view.state.doc.resolve(mark.from));
+    // A caption or a footnote is marked whole: its issue names the place.
+    return place && issue.at.footnote === undefined
+      ? { ...issue, at: { block: place.block, slot: place.slot, start: place.offset, end: place.offset + mark.to - mark.from } }
+      : issue;
+  },
+  /** Puts `text` in place of the issue's; false, with nothing done, when
+   * its text is not (or no longer) there. */
+  put(issue, text, label) {
+    const [s] = reportFind.spots([issue.at]);
+    if (!s || s.whole || view.state.doc.textBetween(s.from, s.to, '\n', '\ufffc') !== issue.text) return false;
+    view.dispatch(view.state.tr.insertText(text, s.from, s.to).setMeta('label', label));
+    return true;
+  },
+  /** Where letters were just typed, as a text place, or null. */
+  typedAt: () => (typedAt === null ? null : textPlace(view.state.doc.resolve(typedAt))),
 };
 
 /** The paste going in: its Calc tables; null between pastes. */
@@ -1162,6 +1257,7 @@ function plugins() {
     columnsPlugin,
     pagesPlugin,
     findPlugin,
+    proofPlugin,
     new Plugin({
       view: () => ({
         update: (v, prev) => {
@@ -1179,7 +1275,7 @@ function mount(state) {
   return new EditorView(target, {
     state,
     nodeViews,
-    attributes: { class: 'pm-editor', spellcheck: 'true', 'aria-label': 'Document' },
+    attributes: { class: 'pm-editor', spellcheck: 'false', 'aria-label': 'Document' },
     // A paste comes in clean (pasting.js); this is for a drop.
     transformPastedHTML: (html) => (pasteUnderWay ? html : sanitizeHtml(html)),
     transformPasted: (slice) => sanitizeSlice(slice, schema),
@@ -1214,6 +1310,7 @@ function mount(state) {
       return false;
     },
     dispatchTransaction(tr) {
+      if (tr.docChanged || tr.selectionSet) typedAt = null;
       const state = view.state.apply(tr);
       view.updateState(state);
       if (tr.docChanged && !tr.getMeta('remote')) {

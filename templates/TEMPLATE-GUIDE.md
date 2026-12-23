@@ -229,7 +229,7 @@ Besides `content`, a block may have:
 | Key | Allowed | What it is |
 |---|---|---|
 | `dir` | `"auto"`, `"ltr"`, `"rtl"` | text direction. Use `"rtl"` for Arabic |
-| `lang` | `"en"`, `"bn"`, `"ar"` | the block's language, for spelling and PDF readers |
+| `lang` | `"en"`, `"bn"`, `"ar"` | the block's language, for letter shapes and PDF readers (spelling goes by the letters used) |
 | `span` | `true`, `false` | in a section with columns: `true` runs across all columns |
 
 The kinds of `content`:

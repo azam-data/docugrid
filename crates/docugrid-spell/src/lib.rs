@@ -13,12 +13,17 @@
 //! A language is loaded the first time a word in its script is checked (the
 //! Arabic dictionary alone is 7 MB), so English-only documents never pay
 //! for the others.
+//!
+//! What is left alone, besides words the user accepted: numbers and words
+//! with digits, short words in capitals (`IFRS`, `NPLs`), single letters,
+//! words of two scripts, and web, mail and file addresses.
 
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeMap, HashSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use sha2::{Digest, Sha256};
 use spellbook::Dictionary;
@@ -29,6 +34,11 @@ use unicode_segmentation::UnicodeSegmentation;
 pub const MAX_WORD_CHARS: usize = 64;
 /// Most suggestions returned for one word.
 pub const MAX_SUGGESTIONS: usize = 8;
+/// Everyday words of South Asian banking that the US English dictionary
+/// lacks. Accepted in every form [`forms`] gives.
+const EXTRA_WORDS: [&str; 11] = [
+    "Tk", "crore", "crores", "fintech", "lakh", "lakhs", "poisha", "repo", "repos", "sukuk", "taka",
+];
 /// Largest dictionary file accepted, in bytes.
 pub const MAX_DICTIONARY_BYTES: u64 = 32 * 1024 * 1024;
 
@@ -167,6 +177,17 @@ impl Language {
     }
 }
 
+/// Where the app and `dgd` look for the dictionaries: the `dictionaries`
+/// folder beside the program (or `DOCUGRID_DICTIONARIES`, for development).
+#[must_use]
+pub fn default_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("DOCUGRID_DICTIONARIES") {
+        return Some(dir.into());
+    }
+    let exe = std::env::current_exe().ok()?;
+    Some(exe.parent()?.join("dictionaries"))
+}
+
 /// Spellcheck errors.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum SpellError {
@@ -253,28 +274,28 @@ impl SpellChecker {
             .clone()
     }
 
-    /// Adds words the user accepted ("Add to dictionary"). They count as
-    /// correct in every language.
-    pub fn add_personal<I, S>(&self, words: I)
+    /// Sets the words the user accepted ("Add to my dictionary"), in place
+    /// of those before. They count as correct in every language: a word in
+    /// small letters also with capitals, any of them with `'s`.
+    pub fn set_personal<I, S>(&self, words: I)
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        if let Ok(mut set) = self.personal.lock() {
-            for w in words {
-                let w = w.as_ref().trim();
-                if !w.is_empty() && w.chars().count() <= MAX_WORD_CHARS {
-                    set.insert(w.to_string());
-                }
-            }
-        }
+        let words = words
+            .into_iter()
+            .map(|w| tidy(w.as_ref().trim()))
+            .filter(|w| !w.is_empty() && w.chars().count() <= MAX_WORD_CHARS)
+            .collect();
+        *self.personal.lock().unwrap_or_else(PoisonError::into_inner) = words;
     }
 
+    /// Whether `word` is one the user accepted, or one of [`EXTRA_WORDS`].
     fn is_personal(&self, word: &str) -> bool {
-        self.personal
-            .lock()
-            .map(|s| s.contains(word))
-            .unwrap_or(false)
+        let set = self.personal.lock().unwrap_or_else(PoisonError::into_inner);
+        forms(word)
+            .iter()
+            .any(|w| set.contains(w) || EXTRA_WORDS.contains(&w.as_str()))
     }
 
     /// Checks one word. Words without a dictionary (numbers, other scripts,
@@ -286,10 +307,7 @@ impl SpellChecker {
         let Some(lang) = checkable(word) else {
             return Ok(true);
         };
-        if self.is_personal(word) {
-            return Ok(true);
-        }
-        Ok(self.load(lang)?.check(word))
+        Ok(is_known(&*self.load(lang)?, word) || self.is_personal(word))
     }
 
     /// Up to [`MAX_SUGGESTIONS`] replacements for a word.
@@ -314,16 +332,21 @@ impl SpellChecker {
     pub fn check_text(&self, text: &str) -> (Vec<Misspelling>, BTreeMap<Language, SpellError>) {
         let mut found = Vec::new();
         let mut errors = BTreeMap::new();
+        let mut addresses = addresses(text).into_iter().peekable();
         for (start, word) in text.unicode_word_indices() {
+            while addresses.next_if(|a| a.end <= start).is_some() {}
+            if addresses.peek().is_some_and(|a| a.contains(&start)) {
+                continue;
+            }
             let Some(lang) = checkable(word) else {
                 continue;
             };
-            if errors.contains_key(&lang) || self.is_personal(word) {
+            if errors.contains_key(&lang) {
                 continue;
             }
             match self.load(lang) {
                 Ok(dict) => {
-                    if !dict.check(word) {
+                    if !is_known(&dict, word) && !self.is_personal(word) {
                         found.push(Misspelling {
                             start,
                             end: start + word.len(),
@@ -344,15 +367,96 @@ impl SpellChecker {
 /// Language of a word worth checking.
 fn checkable(word: &str) -> Option<Language> {
     let n = word.chars().count();
-    if n == 0 || n > MAX_WORD_CHARS {
+    if !(2..=MAX_WORD_CHARS).contains(&n) {
         return None;
     }
     let lang = Language::of_word(word)?;
-    // Skip acronyms such as "VAT" or "IFRS": dictionaries do not list them.
-    if lang == Language::En && n <= 6 && word.chars().all(|c| c.is_ascii_uppercase()) {
-        return None;
+    // Skip acronyms such as "VAT" or "IFRS", and "NPLs" or "ALCO's":
+    // dictionaries do not list them.
+    let stem = without_possessive(word);
+    let stem = stem.strip_suffix('s').unwrap_or(stem);
+    let is_acronym = (2..=6).contains(&stem.len()) && stem.bytes().all(|b| b.is_ascii_uppercase());
+    (lang != Language::En || !is_acronym).then_some(lang)
+}
+
+fn without_possessive(word: &str) -> &str {
+    word.strip_suffix("'s")
+        .or_else(|| word.strip_suffix("’s"))
+        .unwrap_or(word)
+}
+
+/// The byte ranges of web, mail and file addresses in `text`.
+fn addresses(text: &str) -> Vec<Range<usize>> {
+    text.split_whitespace()
+        .filter(|t| t.contains("://") || t.contains('\\') || t.contains('@') || t.contains("www."))
+        .map(|t| {
+            // `t` is a piece of `text`, so this is where it starts there.
+            let start = t.as_ptr() as usize - text.as_ptr() as usize;
+            start..start + t.len()
+        })
+        .collect()
+}
+
+/// `word` as the dictionaries and the user's words are kept: straight
+/// apostrophes, no unseen joiners, and each Bangla letter as one character
+/// (`য` with a dot is `য়`, the two halves of `ো` are one sign).
+fn tidy(word: &str) -> String {
+    let mut out = String::with_capacity(word.len());
+    for c in word.chars() {
+        let pair = match (out.chars().next_back(), c) {
+            (Some('\u{09AF}'), '\u{09BC}') => '\u{09DF}',
+            (Some('\u{09A1}'), '\u{09BC}') => '\u{09DC}',
+            (Some('\u{09A2}'), '\u{09BC}') => '\u{09DD}',
+            (Some('\u{09C7}'), '\u{09BE}') => '\u{09CB}',
+            (Some('\u{09C7}'), '\u{09D7}') => '\u{09CC}',
+            (_, '\u{200C}' | '\u{200D}') => continue,
+            (_, '’') => {
+                out.push('\'');
+                continue;
+            }
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        out.pop();
+        out.push(pair);
     }
-    Some(lang)
+    out
+}
+
+/// The forms of `word` that make it one of the user's words: as it is, in
+/// small letters, and (all in capitals) with only the first one capital;
+/// each without `'s` too.
+fn forms(word: &str) -> Vec<String> {
+    let word = tidy(word);
+    let stem = without_possessive(&word);
+    let mut out = Vec::with_capacity(6);
+    for w in [word.as_str(), stem] {
+        let small = w.to_lowercase();
+        if w.to_uppercase() == w {
+            let mut letters = small.chars();
+            out.extend(
+                letters
+                    .next()
+                    .map(|first| first.to_uppercase().chain(letters).collect::<String>()),
+            );
+        }
+        out.push(w.to_owned());
+        out.push(small);
+    }
+    out
+}
+
+/// Whether the dictionary has `word`: as typed, or (Bangla letters written
+/// in two parts, joiners) as it keeps its words, or without its `'s`.
+fn is_known(dict: &Dictionary, word: &str) -> bool {
+    if dict.check(word) {
+        return true;
+    }
+    let tidy = tidy(word);
+    let stem = without_possessive(&tidy);
+    (tidy != word && dict.check(&tidy)) || (stem.len() < tidy.len() && dict.check(stem))
 }
 
 fn read_pinned(dir: &Path, lang: Language, file: DictionaryFile) -> Result<String, SpellError> {

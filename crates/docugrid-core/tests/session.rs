@@ -50,6 +50,22 @@ fn built_exe(stem: &str) -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
+/// The spellcheck dictionaries, once `scripts/fetch-dictionaries` has run
+/// (CI always runs it).
+fn dictionaries() -> Option<PathBuf> {
+    let dir = docugrid_spell::default_dir()
+        .filter(|d| d.is_dir())
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dictionaries"));
+    if !dir.is_dir() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "run scripts/fetch-dictionaries"
+        );
+        return None;
+    }
+    Some(dir)
+}
+
 fn session() -> Session<FakeHost> {
     session_with_key([7; 32])
 }
@@ -74,6 +90,8 @@ fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<Fa
         view_key: Some(key),
         font_dirs,
         recent_list: None,
+        dictionaries: dictionaries(),
+        writing_file: None,
     };
     Session::new(FakeHost::default(), config).unwrap()
 }
@@ -2528,4 +2546,157 @@ fn words_are_counted_with_live_values_captions_and_footnotes() {
     );
     let r = call(&mut s, &json!({"cmd":"count_words","text":"ব্যাংকের আমানত"}));
     assert_eq!(r["words"], 2);
+}
+
+/// Three languages, a word split by formatting, a list, a caption and a
+/// footnote, with one misspelling in each, and things to leave alone.
+fn report_with_misspellings() -> Session<FakeHost> {
+    let mut s = report_about_deposits();
+    let section = call(&mut s, &json!({"cmd":"document"}))["document"]["sections"][0]["id"].clone();
+    let text = |t: &str| json!({"type":"text","text":t});
+    let blocks = [
+        json!({"type":"heading","level":1,"inlines":[text("The Bank’s NPLs and liqudity")]}),
+        json!({"type":"paragraph","inlines":[
+            text("💰 Reve"),
+            {"type":"text","text":"neu","marks":{"bold":true}},
+            {"type":"footnote","inlines":[text("See https://exampel.com, a sorce.")]},
+            text(" grew to "),
+            {"type":"data_pill","reference":"Sheet1!B2"},
+            text("bn. বাংলাাা ভাষা"),
+        ]}),
+        json!({"type":"list","ordered":false,"items":[
+            {"inlines":[text("Fine")],"children":[{"inlines":[text("كتابببب")],"children":[]}]},
+        ]}),
+    ];
+    let commands: Vec<Value> = blocks
+        .into_iter()
+        .enumerate()
+        .map(|(i, content)| json!({"op":"insert_block","section":section,"index":i,"block":{"id":format!("s{i}"),"content":content}}))
+        .collect();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Fill","commands":commands}),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+    s
+}
+
+fn issue_words(r: &Value) -> Vec<&str> {
+    let issues = r["issues"].as_array().unwrap();
+    issues.iter().map(|i| i["text"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn spelling_is_checked_everywhere_and_fixed_in_place() {
+    if dictionaries().is_none() {
+        return;
+    }
+    let mut s = report_with_misspellings();
+    let r = call(&mut s, &json!({"cmd":"proofread"}));
+    let words = ["liqudity", "Reveneu", "বাংলাাা", "sorce", "كتابببب"];
+    assert_eq!(issue_words(&r), words, "{r}");
+    assert_eq!((&r["total"], &r["missing"]), (&json!(5), &json!([])));
+    // UTF-16 units: the coin sign counts two.
+    assert_eq!(
+        r["issues"][1],
+        json!({"at":{"block":"s1","slot":"body","start":3,"end":10},"kind":"spelling","text":"Reveneu"})
+    );
+    assert_eq!(r["issues"][3]["at"]["footnote"], 10);
+    assert_eq!(r["issues"][4]["at"]["slot"], json!({"item":[0, 0]}));
+
+    // Only the blocks asked for.
+    let one = call(&mut s, &json!({"cmd":"proofread","blocks":["s0", "gone"]}));
+    assert_eq!(issue_words(&one), ["liqudity"]);
+
+    // Every issue is a place `replace` takes, whatever text it is in.
+    let better = call(
+        &mut s,
+        &json!({"cmd":"spelling_suggestions","word":"Reveneu"}),
+    );
+    assert_eq!(better["words"][0], "Revenue", "{better}");
+    for issue in r["issues"].as_array().unwrap().iter().rev() {
+        let fixed = call(
+            &mut s,
+            &json!({"cmd":"replace","text":issue["text"],"with":"fine","match_case":true,"at":issue["at"]}),
+        );
+        assert_eq!(fixed["count"], 1, "{issue}");
+    }
+    assert_eq!(call(&mut s, &json!({"cmd":"proofread"}))["total"], 0);
+}
+
+#[test]
+fn words_are_learned_ignored_and_taken_back() {
+    if dictionaries().is_none() {
+        return;
+    }
+    let mut s = report_with_misspellings();
+    let left = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"proofread"}))["total"].clone();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"learn_word","word":"liqudity","keep":true}),
+    );
+    assert_eq!(
+        r,
+        json!({"kind":"writing_settings","spelling":true,"words":["liqudity"]})
+    );
+    assert_eq!(left(&mut s), 4);
+    // Ignored: not in the dictionary, but no longer an issue.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"learn_word","word":"sorce","keep":false}),
+    );
+    assert_eq!(r["words"], json!(["liqudity"]));
+    assert_eq!(left(&mut s), 3);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"set_writing_settings","spelling":false,"words":["বাংলাাা"]}),
+    );
+    assert_eq!(
+        (&r["spelling"], &r["words"]),
+        (&json!(false), &json!(["বাংলাাা"]))
+    );
+    assert_eq!(left(&mut s), 3, "liqudity again, বাংলাাা no more");
+    assert_eq!(
+        kind(&call(
+            &mut s,
+            &json!({"cmd":"learn_word","word":" ","keep":true})
+        )),
+        "error"
+    );
+}
+
+#[test]
+fn without_dictionaries_nothing_is_underlined() {
+    let config = SessionConfig {
+        crash_guard: false,
+        ..SessionConfig::default()
+    };
+    let mut s = Session::new(FakeHost::default(), config).unwrap();
+    let r = call(&mut s, &json!({"cmd":"proofread"}));
+    assert_eq!(
+        (&r["total"], &r["missing"]),
+        (&json!(0), &json!(["en", "bn", "ar"]))
+    );
+}
+
+#[test]
+fn misspellings_on_the_pages_have_boxes() {
+    if dictionaries().is_none() {
+        return;
+    }
+    let mut s = report_with_misspellings();
+    let laid = call(&mut s, &json!({"cmd":"live_layout"}));
+    assert_eq!(kind(&laid), "live_pages", "{laid}");
+    let r = call(&mut s, &json!({"cmd":"live_proof","pages":[0]}));
+    assert_eq!(kind(&r), "live_proof", "{r}");
+    assert_eq!(issue_words(&r).len(), 5);
+    let marked: std::collections::BTreeSet<u64> = r["marks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["mark"].as_u64().unwrap())
+        .collect();
+    assert_eq!(marked.len(), 5, "each one has a box: {r}");
+    let none = call(&mut s, &json!({"cmd":"live_proof","pages":[7]}));
+    assert_eq!((&none["issues"], &none["marks"]), (&json!([]), &json!([])));
 }

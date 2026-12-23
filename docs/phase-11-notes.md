@@ -209,3 +209,73 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   `recentmodel.test.mjs`, e2e `thumbs.spec.mjs` (not yet run; most of its
   steps passed in jsdom with a stand-in layout). The Windows shell
   (`apps/desktop/src/lib.rs`) was not built here.
+
+## Spellcheck, and what the other checks share (11-5, session 1 of 3, done)
+
+- **Checker** (`docugrid-spell`, there since Phase 3, now in the app): each
+  word goes by its script; `set_personal` takes the user's words; left
+  alone: numbers, acronyms (`NPLs`, `ALCO's`), addresses, single letters,
+  Bangla letters written in two parts, eleven banking words the US
+  dictionary lacks (`EXTRA_WORDS`). `default_dir()` is the `dictionaries`
+  folder beside the program (`DOCUGRID_DICTIONARIES` for development).
+- **Core** `proof_ops.rs`: `proofread { blocks? }` → `{ total, issues: [{ at,
+  kind, text }], missing }`, `live_proof { pages }` → the same for the blocks
+  on those pages with `marks` (boxes), `spelling_suggestions { word }`,
+  `learn_word { word, keep }`, `writing_settings`, `set_writing_settings`.
+  `at` is find's `FindPlace`, so `replace` with `at` fixes an issue. All
+  checking runs in a `Step::Later` job on copied text (`ProofText`), never
+  under the session lock; nothing about issues is kept.
+  Agents have the first three (Read); the rest are people only.
+- **Settings** `writing.rs`: `writing.json` in the app's data folder
+  (`SessionConfig.writing_file`): the user's words, spelling on or off. New
+  settings are new fields with a default (`#[serde(default)]`).
+  `util.rs` `read_json` / `write_json` are shared with `recent.rs`.
+- **Typeset**: `LiveCall::Blocks(pages)` (block ids on pages); `marks` now
+  walks only the pages a marked block is on (find gains too).
+- **UI** `proofing.js` (checks, menu, F7, settings), `proofmodel.js` (unit
+  tested), `editor.js` `reportProof` and `typeIn`, `pageedit.js` `pagesProof`,
+  `setTextMenu`, `drawMarks` (layer `.live-proofs`). New store events: `typed`,
+  `pages-on-screen`. Review > Spelling group; F7. WebView2's checker is off
+  in the classic editor.
+- **When it checks:** never on a key. Pages: 150 ms after a layout or a
+  scroll, only the pages on screen. Classic: 600 ms after a change, only
+  changed blocks. The word being typed waits (`typedAt`).
+
+For the grammar check (session 2):
+- Add `IssueKind::Grammar`, a checker field and its issues in
+  `Checker::issues` (sorted in reading order with the spelling ones, a
+  `message` in `IssueView`), an entry in `proofing.js` `KINDS` (`title`,
+  `fixes`, `more`), the colour `.proof-grammar` in `app.css` beside
+  `.proof-spelling`, and a setting in `writing.rs`. The toast in `nextIssue`
+  ("No spelling mistakes found.") needs new words then.
+- Text given to the check has `0` for a live value or equation and U+FFFC
+  for a footnote or cross-reference (`ProofText`).
+- Library that fits (looked up, not added): `harper-core` 3.2.0,
+  Apache-2.0 (already allowed in `deny.toml`), pure Rust, offline, English
+  only, 2 MB with its own word list. Check its dependencies with
+  `cargo deny`, its size in the zip and its speed on a long paragraph, and
+  turn its own spelling rule off. `nlprule` (0.6.4) is no longer kept up.
+
+For AutoCorrect (session 3): act on the `typed` event (the letters are in;
+`pageText.selection()` gives the place); a transaction with a `label` is an
+undo step of its own. Captions and table cells don't send it. Its
+replacements go in `writing.rs`.
+
+- Known limits: the English dictionary is US English only, so British
+  spellings (organisation, programme) are underlined until added; table
+  cells, live values, titles, headers and chart words are not checked; a
+  repeated word ("the the") is not noticed; the block's language setting
+  plays no part; the first 5,000 issues are listed; F7 checks the whole
+  report each time; `dgd` doesn't know the user's own words.
+- Tests: spell `tests/spell.rs`, core `writing.rs` and `tests/session.rs`
+  (`spelling_is_checked_everywhere_and_fixed_in_place`,
+  `words_are_learned_ignored_and_taken_back`,
+  `misspellings_on_the_pages_have_boxes`), unit `proofmodel.test.mjs`, e2e
+  `proof.spec.mjs` (not yet run). In jsdom, both editors: underlines, F7,
+  the menu, fixes in text, footnote and caption, undo, own words, on and
+  off. Not tried: how it looks, a right-click in the classic editor. The
+  Linux core job in `ci.yml` now fetches the dictionaries.
+- Speed test (Linux, render worker): keys 95 in 100 within 19 ms (33 pages),
+  41 ms (108), 100 ms (297), against 25, 50 and 119 at 10-5 on another
+  machine: no slower. Finding the underlines of four pages takes 1 to 3 ms
+  at 297 pages, after the pause.

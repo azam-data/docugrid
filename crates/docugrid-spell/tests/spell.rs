@@ -78,7 +78,7 @@ fn mixed_paragraph() {
         assert_eq!(&text[m.start..m.end], m.word);
     }
     // Personal dictionary.
-    sc.add_personal(["Recieved"]);
+    sc.set_personal(["Recieved"]);
     let (bad, _) = sc.check_text(text);
     assert!(!bad.iter().any(|m| m.word == "Recieved"));
 }
@@ -119,4 +119,56 @@ fn script_detection() {
     assert_eq!(Language::of_word("১২৩"), None);
     assert_eq!(Language::of_word("٢٠٢٦"), None);
     assert_eq!(Language::of_word("中文"), None);
+}
+
+#[test]
+fn everyday_text_is_left_alone() {
+    let Some(dir) = dir() else { return };
+    let sc = SpellChecker::new(dir);
+    let bad = |text: &str| -> Vec<String> {
+        let (bad, errors) = sc.check_text(text);
+        assert!(errors.is_empty(), "{errors:?}");
+        bad.into_iter().map(|m| m.word).collect()
+    };
+    // Acronyms with an ending, possessives, curly quotes, amounts.
+    let fine = "The Bank’s NPLs and ALCO's SMEs don’t need Tk 5bn (or 12 lakh taka) in repo. FINTECH’s x-axis.";
+    assert_eq!(bad(fine), Vec::<String>::new());
+    // Addresses, with a mistake after them that still shows.
+    let addresses =
+        "See https://exampel.com/repotr, mail trezury@exampel.com or C:\\Repotrs\\x now. Repotr";
+    assert_eq!(bad(addresses), ["Repotr"]);
+    // One Bangla word written both ways, and with a joiner.
+    for w in [
+        "হয়েছে",
+        "হ\u{9af}\u{9bc}েছে",
+        "ব\u{9a1}\u{9bc}",
+        "র\u{200d}্যাব",
+    ] {
+        assert!(sc.check(w).expect("load"), "{w}");
+    }
+}
+
+#[test]
+fn personal_words_match_in_every_form() {
+    let Some(dir) = dir() else { return };
+    let sc = SpellChecker::new(dir);
+    let ok = |w: &str| sc.check(w).expect("load");
+    assert!(!ok("mudarib") && !ok("Azamco"));
+    sc.set_personal(["mudarib", " Azamco ", "", "পর্যাপ্ততা"]);
+    for w in [
+        "mudarib",
+        "Mudarib",
+        "MUDARIB",
+        "mudarib’s",
+        "Azamco",
+        "AZAMCO",
+        "Azamco's",
+        "পর্যাপ্ততা",
+    ] {
+        assert!(ok(w), "{w}");
+    }
+    assert!(!ok("azamco"), "a name keeps its capital");
+    // Set again: the words before are gone.
+    sc.set_personal(["Azamco"]);
+    assert!(!ok("mudarib") && ok("Azamco"));
 }

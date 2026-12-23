@@ -1435,6 +1435,7 @@ dependencies = [
  "docugrid-media",
  "docugrid-pipeline",
  "docugrid-renderworker",
+ "docugrid-spell",
  "docugrid-typeset",
  "schemars 1.2.3",
  "serde",
