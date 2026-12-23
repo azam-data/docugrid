@@ -553,3 +553,9 @@ opens the pull request.
 - PC checks 82-90.
 
 ## Phase end (11-8, part 2)
+
+- **Speed test** (Linux, render worker, release build): keys 95 in 100
+  within 18 ms (33 pages), 37 ms (108) and 90 ms (297), against 25, 50 and
+  119 at the end of Phase 10 on another machine: no slower.
+- Clippy is clean over the workspace (the desktop shell is built only on
+  Windows, in CI).
