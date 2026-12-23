@@ -115,6 +115,9 @@ pub struct RenderPool {
     /// the pool and counts as busy until the editor closes, so the pool
     /// never runs more than `max_workers` workers in all.
     live: Mutex<Option<Conn>>,
+    /// The worker that checks grammar, once it was asked for. It is one more
+    /// than the pool's, so a long check never holds up a layout or export.
+    grammar: Mutex<Option<Conn>>,
 }
 
 #[derive(Debug, Default)]
@@ -140,6 +143,7 @@ impl RenderPool {
             status: Mutex::new(None),
             hashes: Mutex::new(HashMap::new()),
             live: Mutex::new(None),
+            grammar: Mutex::new(None),
         })
     }
 
@@ -212,6 +216,48 @@ impl RenderPool {
             )),
         }
         // `conn` is dropped here, which ends the worker.
+    }
+
+    /// What the grammar check finds in each of `texts`. The worker is kept,
+    /// with its rules, for the next check; one that takes too long or fails
+    /// is stopped, and the next check starts another.
+    ///
+    /// # Errors
+    /// Why the check could not run, as a message for the user.
+    pub fn check_grammar(
+        &self,
+        texts: &[&str],
+        options: &docugrid_grammar::Options,
+        timeout: Duration,
+    ) -> Result<Vec<Vec<docugrid_grammar::Issue>>, String> {
+        let mut slot = self.grammar.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut conn = match slot.take() {
+            Some(conn) => conn,
+            None => self.start().map_err(|e| e.to_string())?,
+        };
+        let request = Request::CheckGrammar {
+            options: options.clone(),
+        };
+        let blobs: Vec<&[u8]> = texts.iter().map(|t| t.as_bytes()).collect();
+        match conn.call(&request, &blobs, timeout) {
+            Ok((Response::Grammar(found), _)) if found.len() == texts.len() => {
+                *slot = Some(conn);
+                Ok(found)
+            }
+            Ok(_) => Err("the render worker sent an unexpected answer".into()),
+            // Dropping `conn` ends the worker.
+            Err(e) => Err(e.describe(&mut conn)),
+        }
+    }
+
+    /// Peak memory of the worker that checks grammar, or `None` when none
+    /// runs.
+    pub fn grammar_peak_memory_bytes(&self) -> Option<u64> {
+        self.grammar
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .and_then(|c| c.process.peak_memory_bytes())
     }
 
     /// Takes an idle worker, or starts one, waiting while all are busy.
@@ -523,13 +569,11 @@ fn live_reply(resp: Response, blobs: Vec<Vec<u8>>) -> Result<LiveReply, TypesetE
 
 impl Drop for RenderPool {
     fn drop(&mut self) {
-        if let Some(mut c) = self
-            .live
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
-            let _ = c.call(&Request::Shutdown, &[], Duration::from_secs(2));
+        for kept in [&mut self.live, &mut self.grammar] {
+            let kept = kept.get_mut().unwrap_or_else(PoisonError::into_inner);
+            if let Some(mut c) = kept.take() {
+                let _ = c.call(&Request::Shutdown, &[], Duration::from_secs(2));
+            }
         }
         let st = self.state.get_mut().unwrap_or_else(PoisonError::into_inner);
         for mut c in st.idle.drain(..) {

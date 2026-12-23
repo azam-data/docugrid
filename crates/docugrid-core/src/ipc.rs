@@ -11,6 +11,7 @@ use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
 use docugrid_pipeline::Value as PipelineValue;
 use docugrid_pipeline::{Cardinality, PivotLayout};
+use docugrid_spell::English;
 use docugrid_typeset::theme::{
     Generated, Margins, MasterPage, Numbering, Orientation, Running, Typography, Watermark,
 };
@@ -196,16 +197,22 @@ pub enum Request {
         #[serde(default)]
         text: Option<String>,
     },
-    /// Check the spelling of the report's text (paragraphs, headings,
-    /// lists, captions and footnotes), or only of these `blocks`, against
-    /// the English, Bangla and Arabic dictionaries that come with
-    /// DocuGrid; each word goes by its script. Numbers, acronyms,
-    /// addresses and the user's own words are left alone, and live values,
-    /// table cells and titles are not checked. Fix a word with `replace`:
-    /// the issue's `text`, `match_case` true and its `at`.
+    /// Check the spelling and the English grammar of the report's text
+    /// (paragraphs, headings, lists, captions and footnotes), or only of
+    /// these `blocks`. Spelling goes by the English (American and British),
+    /// Bangla and Arabic dictionaries that come with DocuGrid, each word by
+    /// its script; Bangla and Arabic grammar is not checked. Numbers,
+    /// acronyms, addresses and the user's own words are left alone, and live
+    /// values, table cells and titles are not checked. Fix an issue with
+    /// `replace`: its `text`, `match_case` true, its `at`, and `with` one of
+    /// its `fixes` (grammar) or of `spelling_suggestions` (spelling). A
+    /// grammar rule can be wrong about a sentence: read it before a change.
     Proofread {
         #[serde(default)]
         blocks: Option<Vec<String>>,
+        /// Leave the grammar out, which takes longer.
+        #[serde(default)]
+        spelling_only: bool,
     },
     /// Up to 8 spellings to use instead of `word`, the likeliest first.
     SpellingSuggestions { word: String },
@@ -213,17 +220,27 @@ pub enum Request {
     /// dictionary, else only until the app closes. Answers like
     /// `writing_settings`.
     LearnWord { word: String, keep: bool },
-    /// The user's writing settings: whether spelling is checked while
-    /// typing, their own dictionary, and AutoCorrect (Phase 11 part 5).
+    /// Leave `text` alone where the grammar `rule` finds it, until the app
+    /// closes. Answers like `writing_settings`.
+    IgnoreGrammar { rule: String, text: String },
+    /// The user's writing settings: whether the text is checked while
+    /// typing, for grammar too, which English is right, their own
+    /// dictionary, and AutoCorrect (Phase 11 part 5).
     /// They belong to the user, not to the report. AutoCorrect works on
     /// typed letters only: text that a command puts in stays as given.
     WritingSettings,
-    /// Change the writing settings given; `words` is the whole dictionary
-    /// and `replacements` all of the user's own. Answers like
-    /// `writing_settings`.
+    /// Change the writing settings given; `words` is the whole dictionary,
+    /// `replacements` all of the user's own and `rules_off` every grammar
+    /// rule that is off. Answers like `writing_settings`.
     SetWritingSettings {
         #[serde(default)]
         spelling: Option<bool>,
+        #[serde(default)]
+        grammar: Option<bool>,
+        #[serde(default)]
+        english: Option<English>,
+        #[serde(default)]
+        rules_off: Option<Vec<String>>,
         #[serde(default)]
         words: Option<Vec<String>>,
         #[serde(default)]
@@ -289,7 +306,11 @@ pub enum Request {
     LiveMarks { places: Vec<FindPlace> },
     /// The page editor (Phase 11): check the text on these pages
     /// (0-based), as `proofread` does, and where to underline it.
-    LiveProof { pages: Vec<usize> },
+    LiveProof {
+        pages: Vec<usize>,
+        #[serde(default)]
+        spelling_only: bool,
+    },
     /// The page editor: where a place on the pages is in the old editor
     /// (to carry on typing there).
     LiveEditPlace {
@@ -869,6 +890,8 @@ pub struct FoundView {
 pub enum IssueKind {
     /// The word is in no dictionary.
     Spelling,
+    /// A rule of English grammar, punctuation or usage.
+    Grammar,
 }
 
 /// One of the user's own AutoCorrect replacements: `typed`, once it is a
@@ -887,6 +910,20 @@ pub struct IssueView {
     pub kind: IssueKind,
     /// The text it is about, as it stands in the report.
     pub text: String,
+    /// More about a grammar issue.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub grammar: Option<GrammarView>,
+}
+
+/// What the grammar check says about an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GrammarView {
+    /// The rule that found it, such as `RepeatedWords`.
+    pub rule: String,
+    /// What is wrong, in a sentence or two.
+    pub message: String,
+    /// What to put in place of `text`; an empty one takes it out.
+    pub fixes: Vec<String>,
 }
 
 /// What holds the text searched for but is left alone: change it where it
@@ -1077,8 +1114,9 @@ pub enum Response {
         characters_no_spaces: usize,
     },
     /// What `proofread` found: how many issues, and the first 5,000 in
-    /// reading order. `missing` are the languages (`en`, `bn`, `ar`) in the
-    /// text whose dictionary is not there or damaged: not checked.
+    /// reading order. `missing` is what could not be checked: the languages
+    /// (`en`, `en-GB`, `bn`, `ar`) in the text whose dictionary is not there
+    /// or damaged, and `grammar`.
     Proofread {
         total: usize,
         issues: Vec<IssueView>,
@@ -1097,7 +1135,14 @@ pub enum Response {
     },
     /// The user's writing settings.
     WritingSettings {
+        /// The text is checked while typing.
         spelling: bool,
+        /// For grammar too, there and in `proofread`.
+        grammar: bool,
+        /// Which English is right.
+        english: English,
+        /// The grammar rules the user turned off.
+        rules_off: Vec<String>,
         words: Vec<String>,
         /// AutoCorrect: curly quotes, dashes, the user's own replacements.
         quotes: bool,

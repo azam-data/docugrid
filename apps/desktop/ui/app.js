@@ -126,7 +126,8 @@
       },
       text2
     );
-    fill(menu, items2.map((i2) => i2 ? item2(i2) : h("div", { class: "menu-sep", role: "separator" })));
+    const line = (i2) => typeof i2 === "string" ? h("p", { class: "menu-note" }, i2) : item2(i2);
+    fill(menu, items2.map((i2) => i2 ? line(i2) : h("div", { class: "menu-sep", role: "separator" })));
     menu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
     menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
     show(menu, true);
@@ -15713,6 +15714,16 @@
       for (const id of checked.keys()) if (!here.has(id)) checked.delete(id);
       return out;
     },
+    /** Every block's id, from the one at editor position `from` on, round the
+     * end of the report. */
+    blocksFrom(from) {
+      const before = [];
+      const after = [];
+      view.state.doc.forEach(
+        (sec, off) => sec.forEach((node, o) => (off + 1 + o + node.nodeSize > from ? after : before).push(node.attrs.id))
+      );
+      return [...after, ...before];
+    },
     /** Underlines `issues`, in place of those before. */
     mark(issues) {
       const { doc: doc3, tr } = view.state;
@@ -17729,6 +17740,9 @@
       } else if (f.type === "textarea") {
         input = h("textarea", { id: `cd-${f.id}`, rows: 5, spellcheck: "false", placeholder: f.placeholder || "" });
         input.value = f.value ?? "";
+      } else if (f.type === "select") {
+        input = h("select", { id: `cd-${f.id}` }, f.options.map(([value2, label2]) => h("option", { value: value2 }, label2)));
+        input.value = f.value;
       } else {
         input = h("input", { id: `cd-${f.id}`, type: f.type || "text", min: f.min, max: f.max });
         input.value = f.value ?? "";
@@ -24286,20 +24300,30 @@
   function isBeingTyped({ at }, caret) {
     return Boolean(caret) && at.footnote === void 0 && at.block === caret.block && at.end === caret.offset && JSON.stringify(at.slot) === JSON.stringify(caret.slot);
   }
-  function nextIssueIndex(spots, keys2, caret, last) {
-    const goesOn = Boolean(last) && last.caret === caret;
-    const before = goesOn ? keys2.indexOf(last.key) : -1;
-    return before >= 0 ? stepFrom(before, spots.length, false) : firstFrom(spots, goesOn ? last.spot : caret);
+  function inOrderOf(blocks, issues) {
+    const place2 = new Map(blocks.map((id, i2) => [id, i2]));
+    return [...issues].sort((a, b) => place2.get(a.at.block) - place2.get(b.at.block));
   }
-  var LANGUAGES = { en: "English", bn: "Bangla", ar: "Arabic" };
+  function nextInBlock(spots, keys2, from, lastKey) {
+    const last = lastKey ? keys2.indexOf(lastKey) : -1;
+    if (last >= 0) return last + 1 < keys2.length ? last + 1 : -1;
+    return spots.findIndex((s) => s && s.from >= from);
+  }
+  var LANGUAGES = { en: "American English", "en-GB": "British English", bn: "Bangla", ar: "Arabic" };
   function missingNote(missing) {
-    if (!missing.length) return "";
-    const names = missing.map((l) => LANGUAGES[l] || l);
+    const names = missing.filter((l) => l !== "grammar").map((l) => LANGUAGES[l] || l);
+    const grammar = missing.includes("grammar") ? "The grammar check could not run. Spelling is still checked." : "";
+    if (!names.length) return grammar;
     const last = names.pop();
     const list2 = names.length ? `${names.join(", ")} and ${last}` : last;
     const [is, dictionary] = names.length ? ["are", "dictionaries are"] : ["is", "dictionary is"];
     return `${list2} spelling ${is} not checked: the ${dictionary} missing from DocuGrid's "dictionaries" folder, or damaged.`;
   }
+  function ruleLabel(rule) {
+    const words = rule.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
+    return words.charAt(0) + words.slice(1).toLowerCase();
+  }
+  var fixLabel = (text2) => text2 ? text2 : "Take it out";
   function wordsFrom(text2) {
     return text2.split("\n").map((w) => w.trim()).filter(Boolean);
   }
@@ -24307,6 +24331,8 @@
   // src/proofing.js
   var PAGES_AFTER_MS = 150;
   var CLASSIC_AFTER_MS = 600;
+  var FIRST_BLOCKS = 10;
+  var PATIENCE_MS = 1500;
   var proof = {
     /** Checks while typing (the user's setting, kept by the app core). */
     on: false,
@@ -24320,8 +24346,16 @@
     heldBack: false,
     /** In the classic editor: each block as last checked, `{ node, issues }`. */
     blocks: /* @__PURE__ */ new Map(),
-    /** Where F7 went last (see `nextIssueIndex`). */
+    /** The grammar rules the user turned off. */
+    rulesOff: [],
+    /** The grammar check has answered. The first time it takes a while to
+     * start, so the spelling is shown before it. */
+    grammarRuns: false,
+    /** Where F7 went last, `{ key, spot, caret }`: the issue, where it is, and
+     * where the caret was left. */
     last: null,
+    /** F7 is looking for the next issue. */
+    looking: false,
     noted: false
   };
   var KINDS2 = {
@@ -24336,6 +24370,19 @@
         ["Add to my dictionary", () => learn(issue.text, true), "Accept this word in all your reports"],
         ["AutoCorrect…", () => editAutoCorrect({ typed: issue.text, put: first }), "Change this word by itself whenever you type it"]
       ]
+    },
+    grammar: {
+      title: "Grammar",
+      fixes: async (issue) => issue.fixes,
+      note: (issue) => issue.message,
+      more: ({ rule, text: text2 }) => [
+        ["Ignore", () => askWriting("ignore_grammar", { rule, text: text2 }), "Leave these words alone until DocuGrid closes"],
+        [
+          "Stop checking for this",
+          () => askWriting("set_writing_settings", { rules_off: [...proof.rulesOff, rule] }),
+          `Turn off "${ruleLabel(rule)}" in all your reports. Review > Checking options turns it on again.`
+        ]
+      ]
     }
   };
   function noteMissing(missing) {
@@ -24345,7 +24392,12 @@
     toast(note, "error");
   }
   async function checkPages(seq) {
-    const r = await call("live_proof", { pages: pagesProof.pages() });
+    if (!proof.grammarRuns) await askPages(seq, true);
+    if (seq === proof.seq) await askPages(seq, false);
+  }
+  async function askPages(seq, spellingOnly) {
+    const r = await call("live_proof", { pages: pagesProof.pages(), spelling_only: spellingOnly });
+    if (r.kind === "live_proof" && !spellingOnly) proof.grammarRuns = true;
     if (seq !== proof.seq || r.kind !== "live_proof") return;
     proof.issues = r.issues;
     proof.marks = r.marks;
@@ -24365,14 +24417,20 @@
     await settled();
     const changed = reportProof.changed(proof.blocks);
     if (changed.length) {
-      const r = await call("proofread", { blocks: changed.map((b) => b.id) });
-      if (r.kind !== "proofread") return;
-      for (const { id, node } of changed) proof.blocks.set(id, { node, issues: [] });
-      for (const issue of r.issues) proof.blocks.get(issue.at.block)?.issues.push(issue);
-      noteMissing(r.missing);
-    }
-    if (seq === proof.seq) reportProof.mark([...proof.blocks.values()].flatMap((b) => b.issues));
+      if (!proof.grammarRuns) await askBlocks(changed, seq, true);
+      await askBlocks(changed, seq, false);
+    } else if (seq === proof.seq) markBlocks();
   }
+  async function askBlocks(changed, seq, spellingOnly) {
+    const r = await call("proofread", { blocks: changed.map((b) => b.id), spelling_only: spellingOnly });
+    if (r.kind !== "proofread") return;
+    if (!spellingOnly) proof.grammarRuns = true;
+    for (const { id, node } of changed) proof.blocks.set(id, { node, issues: [] });
+    for (const issue of r.issues) proof.blocks.get(issue.at.block)?.issues.push(issue);
+    noteMissing(r.missing);
+    if (seq === proof.seq) markBlocks();
+  }
+  var markBlocks = () => reportProof.mark([...proof.blocks.values()].flatMap((b) => b.issues));
   function checkSoon(delay) {
     window.clearTimeout(proof.timer);
     proof.seq += 1;
@@ -24389,6 +24447,7 @@
   }
   function takeSettings(r) {
     proof.on = r.spelling;
+    proof.rulesOff = r.rules_off;
     $("btn-spelling").classList.toggle("btn-active", proof.on);
     $("btn-spelling").setAttribute("aria-pressed", String(proof.on));
     startOver();
@@ -24407,6 +24466,35 @@
     const box = $("cd-words");
     box.setSelectionRange(box.value.length, box.value.length);
   }
+  async function editChecking() {
+    const now = await call("writing_settings");
+    if (now.kind !== "writing_settings") return;
+    dialog(
+      "Checking options",
+      "What DocuGrid checks in all your reports. Grammar is checked in English only.",
+      [
+        {
+          id: "english",
+          label: "English spelling",
+          type: "select",
+          value: now.english,
+          options: [
+            ["both", "British and American"],
+            ["british", "British only (organisation, colour)"],
+            ["american", "American only (organization, color)"]
+          ]
+        },
+        { id: "grammar", label: "Check grammar", type: "checkbox", value: now.grammar },
+        ...now.rules_off.map((rule, i2) => ({ id: `rule-${i2}`, label: `Check again for: ${ruleLabel(rule)}`, type: "checkbox", value: false }))
+      ],
+      "Save",
+      (values) => askWriting("set_writing_settings", {
+        english: values.english,
+        grammar: values.grammar,
+        rules_off: now.rules_off.filter((_, i2) => !values[`rule-${i2}`])
+      })
+    );
+  }
   async function fix(issue, text2) {
     const label2 = `${KINDS2[issue.kind].title} change`;
     if (!reportProof.put(issue, text2, label2)) {
@@ -24424,20 +24512,33 @@
   }) {
     const kind = KINDS2[issue.kind];
     const fixes = await kind.fixes(issue);
-    const lines = fixes.length ? fixes.map((text2) => [text2, () => fix(issue, text2), `Change to ${text2}`]) : [["No suggestions", null]];
-    popMenu([...lines, null, ...kind.more(issue, fixes)], x, y, `${kind.title}: ${issue.text}`, () => {
+    const lines = fixes.map((text2) => [fixLabel(text2), () => fix(issue, text2), text2 ? `Change to ${text2}` : "Delete the underlined text"]);
+    const note = kind.note ? [kind.note(issue)] : [];
+    if (!lines.length && !note.length) lines.push(["No suggestions", null]);
+    popMenu([...note, ...lines, null, ...kind.more(issue, fixes)], x, y, `${kind.title}: ${issue.text}`, () => {
       closed();
       focusDocument();
     });
   }
-  async function allIssues() {
-    await settled();
-    const r = await call("proofread");
+  async function issuesIn(blocks) {
+    const r = await call("proofread", { blocks });
     if (r.kind !== "proofread") return [];
-    proof.noted = false;
     noteMissing(r.missing);
-    return r.issues;
+    return inOrderOf(blocks, r.issues);
   }
+  async function issueAfter(from, lastKey) {
+    const [here, ...others] = reportProof.blocksFrom(from);
+    if (!here) return null;
+    const first = await issuesIn([here]);
+    const next = nextInBlock(reportFind.spots(first.map((i2) => i2.at)), first.map(keyOf), from, lastKey);
+    if (next >= 0) return first[next];
+    for (let many = FIRST_BLOCKS; others.length; many *= 2) {
+      const [issue] = await issuesIn(others.splice(0, many));
+      if (issue) return issue;
+    }
+    return first[0] ?? null;
+  }
+  var keyOf = (issue) => JSON.stringify([issue.at, issue.rule]);
   async function shownMark() {
     for (let i2 = 0; i2 < 50; i2 += 1) {
       const el = document.querySelector("#live-pages .live-mark.found-now, #editor .found-now");
@@ -24448,25 +24549,36 @@
     return { left, bottom: top };
   }
   async function nextIssue() {
+    if (proof.looking) return;
+    proof.looking = true;
+    const slow = window.setTimeout(() => toast("Checking the report…"), PATIENCE_MS);
+    try {
+      await goToNext();
+    } finally {
+      window.clearTimeout(slow);
+      proof.looking = false;
+    }
+  }
+  async function goToNext() {
     if (store.workspace !== "document") emit("show-workspace", "document");
     closeFind();
-    const issues = await allIssues();
-    if (!issues.length) {
-      toast("No spelling mistakes found.");
-      return;
-    }
+    await settled();
+    proof.noted = false;
     const pages = editorMode() === "pages";
     const caret = pages ? await pagesFind.start() : reportFind.start();
-    const spots = reportFind.spots(issues.map((i2) => i2.at));
-    const keys2 = issues.map((i2) => JSON.stringify(i2.at));
-    const next = nextIssueIndex(spots, keys2, caret, proof.last);
-    const { at } = issues[next];
-    const spot = spots[next]?.from ?? caret;
-    proof.last = { key: keys2[next], spot, caret: pages && at.footnote !== void 0 ? caret : spot };
+    const last = proof.last?.caret === caret ? proof.last : null;
+    const issue = await issueAfter(last ? last.spot : caret, last?.key);
+    if (!issue) {
+      toast("No mistakes found.");
+      return;
+    }
+    const { at } = issue;
+    const spot = reportFind.spots([at])[0]?.from ?? caret;
+    proof.last = { key: keyOf(issue), spot, caret: pages && at.footnote !== void 0 ? caret : spot };
     const marker = pages ? pagesFind : reportFind;
     marker.mark([at], 0, true);
     const box = await shownMark();
-    openMenu(issues[next], box.left, box.bottom + 4, () => marker.mark([], -1, false));
+    openMenu(issue, box.left, box.bottom + 4, () => marker.mark([], -1, false));
   }
   function initProofing() {
     on("writing-settings", takeSettings);
@@ -34792,11 +34904,12 @@
         key: "R",
         groups: [
           {
-            name: "Spelling",
+            name: "Spelling and grammar",
             pri: 3,
             items: [
-              { label: "Next mistake", icon: "✓", tip: "Go to the next misspelled word, with spellings to choose from (F7)", run: () => nextIssue() },
-              { adopt: "btn-spelling", label: "Check typing", icon: "﹏", tip: "Underline misspelled words while you type, in English, Bangla and Arabic. Right-click one to fix it." },
+              { label: "Next mistake", icon: "✓", tip: "Go to the next spelling or grammar mistake, with changes to choose from (F7)", run: () => nextIssue() },
+              { adopt: "btn-spelling", label: "Check typing", icon: "﹏", tip: "Underline mistakes while you type: spelling in English, Bangla and Arabic, and English grammar. Right-click one to fix it." },
+              { label: "Checking options", icon: "⚙", tip: "British or American spelling, the grammar check, and the checks you turned off", run: () => editChecking() },
               { label: "My dictionary", icon: "☰", tip: "See and change the words you added: names and terms DocuGrid accepts in all your reports", run: () => editWords() },
               { label: "AutoCorrect", icon: "“”", tip: "Curly quotes, dashes and your own replacements, made while you type. Ctrl+Z right after one takes it back.", run: () => editAutoCorrect() }
             ]

@@ -1,6 +1,5 @@
 //! What the user set for writing (Phase 11 part 5): their own dictionary,
-//! whether spelling is checked while typing, and AutoCorrect. The grammar
-//! check's settings belong here too.
+//! what is checked while typing, which English is right, and AutoCorrect.
 //!
 //! Kept in one small JSON file in the app's local data folder, never in a
 //! document. It is read again before each use, so two windows share it.
@@ -8,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use docugrid_spell::English;
 use serde::{Deserialize, Serialize};
 
 use crate::ipc::Replacement;
@@ -21,6 +21,9 @@ pub(crate) const MAX_REPLACEMENTS: usize = 2_000;
 /// (characters).
 const MAX_TYPED_CHARS: usize = 60;
 const MAX_PUT_CHARS: usize = 1_000;
+/// Most grammar rules turned off, and the longest name of one (bytes).
+const MAX_RULES_OFF: usize = 2_000;
+const MAX_RULE_BYTES: usize = 100;
 /// Longest settings file read.
 const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
 const VERSION: u32 = 1;
@@ -51,8 +54,13 @@ fn tidied(r: &Replacement) -> Result<Replacement, String> {
 #[serde(default)]
 pub(crate) struct WritingSettings {
     version: u32,
-    /// Underline misspelled words while typing.
+    /// Check the text while typing.
     pub(crate) spelling: bool,
+    /// Check its grammar too, there and with F7.
+    pub(crate) grammar: bool,
+    pub(crate) english: English,
+    /// The grammar rules turned off, in alphabetical order.
+    pub(crate) rules_off: Vec<String>,
     /// The user's own dictionary, in alphabetical order.
     pub(crate) words: Vec<String>,
     /// AutoCorrect: curly quotes, and dashes for typed hyphens.
@@ -68,6 +76,9 @@ impl Default for WritingSettings {
         Self {
             version: VERSION,
             spelling: true,
+            grammar: true,
+            english: English::default(),
+            rules_off: Vec::new(),
             words: Vec::new(),
             quotes: true,
             dashes: true,
@@ -80,6 +91,9 @@ impl Default for WritingSettings {
 #[derive(Debug, Default)]
 pub(crate) struct WritingChange {
     pub(crate) spelling: Option<bool>,
+    pub(crate) grammar: Option<bool>,
+    pub(crate) english: Option<English>,
+    pub(crate) rules_off: Option<Vec<String>>,
     pub(crate) words: Option<Vec<String>>,
     pub(crate) quotes: Option<bool>,
     pub(crate) dashes: Option<bool>,
@@ -89,8 +103,13 @@ pub(crate) struct WritingChange {
 impl WritingSettings {
     pub(crate) fn take(&mut self, new: WritingChange) {
         self.spelling = new.spelling.unwrap_or(self.spelling);
+        self.grammar = new.grammar.unwrap_or(self.grammar);
+        self.english = new.english.unwrap_or(self.english);
         self.quotes = new.quotes.unwrap_or(self.quotes);
         self.dashes = new.dashes.unwrap_or(self.dashes);
+        if let Some(rules) = new.rules_off {
+            self.rules_off = rules;
+        }
         if let Some(words) = new.words {
             self.words = words;
         }
@@ -150,6 +169,13 @@ impl Writing {
         new.words.dedup();
         if new.words.len() > MAX_WORDS {
             return Err(format!("Your dictionary can hold {MAX_WORDS} words."));
+        }
+        new.rules_off.sort_unstable();
+        new.rules_off.dedup();
+        if new.rules_off.len() > MAX_RULES_OFF
+            || new.rules_off.iter().any(|r| r.len() > MAX_RULE_BYTES)
+        {
+            return Err("Those are not grammar rules DocuGrid has.".into());
         }
         // Of two for the same `typed`, the later one counts.
         let mut replacements = BTreeMap::new();
@@ -221,7 +247,8 @@ mod tests {
         // A file from before a setting existed.
         std::fs::write(&store, r#"{"version":1,"words":["taka"]}"#).unwrap();
         let settings = writing.settings();
-        assert!(settings.spelling && settings.quotes && settings.dashes);
+        assert!(settings.spelling && settings.grammar && settings.quotes && settings.dashes);
+        assert_eq!(settings.english, English::Both);
     }
 
     #[test]

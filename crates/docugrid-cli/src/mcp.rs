@@ -48,7 +48,7 @@ fn instructions(grants: &Grants) -> String {
          Change it with edit (undo and redo work); text goes in as given, so send curly quotes and \
          dashes where you want them (AutoCorrect is only for typing). \
          find and replace work on its whole text, and \
-         count_words counts it; proofread checks its spelling. Check it with document, preview (the first pages) or page_map \
+         count_words counts it; proofread checks its spelling and English grammar. Check it with document, preview (the first pages) or page_map \
          (where each block lands); live_layout, then live_svgs, draws any pages. \
          Then save or save_as, and export_pdf or export_docx. \
          Tools that open or write a file take \"file\": a full path inside these folders:\n",

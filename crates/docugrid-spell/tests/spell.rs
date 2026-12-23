@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use docugrid_spell::{Language, SpellChecker, SpellError};
+use docugrid_spell::{English, Language, SpellChecker, SpellError};
 
 fn dir() -> Option<PathBuf> {
     let dir = std::env::var_os("DOCUGRID_DICTIONARIES").map_or_else(
@@ -39,6 +39,33 @@ fn english() {
     // Acronyms and numbers are not flagged.
     assert!(sc.check("IFRS").expect("acronym"));
     assert!(sc.check("2026").expect("number"));
+}
+
+#[test]
+fn either_english_or_only_one() {
+    let Some(dir) = dir() else { return };
+    let sc = SpellChecker::new(dir);
+    let ok = |w: &str| sc.check(w).expect("load");
+    let british = [
+        "organisation",
+        "programme",
+        "colour",
+        "centralised",
+        "Labour’s",
+    ];
+    let american = ["color", "centralized", "favor"];
+    // Unless told otherwise, both are right.
+    assert!(british.iter().chain(&american).all(|w| ok(w)));
+    assert!(!ok("organisatoin"));
+    let better = sc.suggest("organisatoin").expect("load");
+    assert!(better.iter().any(|w| w == "organisation"), "{better:?}");
+    sc.set_english(English::American);
+    assert!(british.iter().all(|w| !ok(w)) && american.iter().all(|w| ok(w)));
+    sc.set_english(English::British);
+    assert!(british.iter().all(|w| ok(w)) && american.iter().all(|w| !ok(w)));
+    let better = sc.suggest("color").expect("load");
+    assert!(better.iter().any(|w| w == "colour"), "{better:?}");
+    assert!(ok("crore") && ok("বাংলা"), "the rest stays");
 }
 
 #[test]
@@ -106,7 +133,8 @@ fn altered_or_missing_dictionary_is_refused() {
     // Words in that language are skipped, not flagged, and the error is reported once.
     let (bad, errors) = sc.check_text("Teh quick brwn fox");
     assert!(bad.is_empty());
-    assert_eq!(errors.len(), 1);
+    let missing: Vec<_> = errors.keys().copied().collect();
+    assert_eq!(missing, [Language::En, Language::EnGb]);
     let _ = std::fs::remove_dir_all(&tmp);
 }
 

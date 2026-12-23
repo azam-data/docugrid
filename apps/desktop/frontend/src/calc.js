@@ -834,6 +834,9 @@ export function dialog(title, intro, fields, okLabel, done, danger = false) {
     } else if (f.type === 'textarea') {
       input = h('textarea', { id: `cd-${f.id}`, rows: 5, spellcheck: 'false', placeholder: f.placeholder || '' });
       input.value = f.value ?? '';
+    } else if (f.type === 'select') {
+      input = h('select', { id: `cd-${f.id}` }, f.options.map(([value, label]) => h('option', { value }, label)));
+      input.value = f.value;
     } else {
       input = h('input', { id: `cd-${f.id}`, type: f.type || 'text', min: f.min, max: f.max });
       input.value = f.value ?? '';

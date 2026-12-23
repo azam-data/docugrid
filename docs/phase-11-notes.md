@@ -210,7 +210,7 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   steps passed in jsdom with a stand-in layout). The Windows shell
   (`apps/desktop/src/lib.rs`) was not built here.
 
-## Spellcheck, and what the grammar check shares (11-5, session 1 of 3, done)
+## Spellcheck (11-5, session 1 of 3, done)
 
 - **Checker** (`docugrid-spell`, there since Phase 3, now in the app): each
   word goes by its script; `set_personal` takes the user's words; left
@@ -241,27 +241,9 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   scroll, only the pages on screen. Classic: 600 ms after a change, only
   changed blocks. The word being typed waits (`typedAt`).
 
-For the grammar check (session 2):
-- Add `IssueKind::Grammar`, a checker field and its issues in
-  `Checker::issues` (sorted in reading order with the spelling ones, a
-  `message` in `IssueView`), an entry in `proofing.js` `KINDS` (`title`,
-  `fixes`, `more`), the colour `.proof-grammar` in `app.css` beside
-  `.proof-spelling`, and a setting in `writing.rs`. The toast in `nextIssue`
-  ("No spelling mistakes found.") needs new words then.
-- Text given to the check has `0` for a live value or equation and U+FFFC
-  for a footnote or cross-reference (`ProofText`).
-- Library that fits (looked up, not added): `harper-core` 3.2.0,
-  Apache-2.0 (already allowed in `deny.toml`), pure Rust, offline, English
-  only, 2 MB with its own word list. Check its dependencies with
-  `cargo deny`, its size in the zip and its speed on a long paragraph, and
-  turn its own spelling rule off. `nlprule` (0.6.4) is no longer kept up.
-
-- Known limits: the English dictionary is US English only, so British
-  spellings (organisation, programme) are underlined until added; table
-  cells, live values, titles, headers and chart words are not checked; a
-  repeated word ("the the") is not noticed; the block's language setting
-  plays no part; the first 5,000 issues are listed; F7 checks the whole
-  report each time; `dgd` doesn't know the user's own words.
+- Known limits: table cells, live values, titles, headers and chart words
+  are not checked; the block's language setting plays no part; the first
+  5,000 issues are listed; `dgd` doesn't know the user's own words.
 - Tests: spell `tests/spell.rs`, core `writing.rs` and `tests/session.rs`
   (`spelling_is_checked_everywhere_and_fixed_in_place`,
   `words_are_learned_ignored_and_taken_back`,
@@ -275,7 +257,67 @@ For the grammar check (session 2):
   machine: no slower. Finding the underlines of four pages takes 1 to 3 ms
   at 297 pages, after the pause.
 
-## AutoCorrect (11-5, session 3 of 3, done; the grammar check, session 2, is not)
+## Grammar check and British English (11-5, session 2 of 3, done last)
+
+- **British English:** `Language::EnGb`, LibreOffice's `en_GB` from the same
+  pinned commit (LGPL, used under 2.1; the notice and licence text go in the
+  zip's `dictionaries` folder). `docugrid_spell::English` (`Both`, the
+  default, `American`, `British`) says which count; `SpellChecker::
+  set_english`. A dictionary that is missing is named and the other still
+  works.
+- **Grammar:** new crate `docugrid-grammar` round `harper-core` 3.2.0 (pinned:
+  its rules change with each release). `Checker::check_all(texts, options)`
+  → `Issue { start, end, rule, message, fixes }`. `RULES_LEFT_OUT` lists the
+  rules that mark good business English or repeat the spellcheck or
+  AutoCorrect: add to it when the owner reports a false alarm (PC check 53).
+  Bangla and Arabic text never reaches it (`is_english`).
+- **Where it runs:** in a render worker of its own (`RenderPool::
+  check_grammar`, `Request::CheckGrammar`), so the app's memory stays as it
+  was, a layout never waits for it, and a text that breaks it ends that
+  worker only (the release build ends the process on a panic). The worker
+  starts with the first English text checked and remembers what it found.
+- **Core:** `proof_ops.rs` `GrammarCheck`; `IssueView` has `rule`, `message`,
+  `fixes` for `kind: "grammar"`; `missing` can hold `grammar`. An issue that
+  has or touches a live value, equation, footnote or cross-reference is
+  dropped (`touches_a_hole`). New `ignore_grammar { rule, text }`; settings
+  `grammar`, `english`, `rules_off` in `writing.rs`. For agents, `proofread`
+  gives both kinds; the rest is people only. Nothing in the template format.
+- **UI:** `KINDS.grammar` in `proofing.js` (the menu starts with what is
+  wrong: a string in `popMenu`'s items is a note), Review > **Checking
+  options** (`editChecking`; `dialog` in `calc.js` now takes `select`), blue
+  `.proof-grammar`. F7 (`issueAfter`) asks for blocks from the caret on, a
+  few and then more (`inOrderOf` puts them in the order asked), in place
+  of the whole report.
+- **Supply chain:** about 95 more crates are built (a small neural network
+  library, `burn`, among them). `cargo deny check` and `cargo audit` pass,
+  with two licence exceptions in `deny.toml` (`colored` MPL-2.0;
+  `tiny-keccak` CC0, build only) and two empty stand-ins in `vendor`
+  (`zip-stub`, `burn-candle-stub`; each has a `DOCUGRID-PATCH.md`) that keep
+  `zip` 7 and 8, with open advisories, out. The first build takes some
+  minutes longer: look at the 90-minute limit of the Windows CI jobs.
+- **Size and speed** (release build, Linux): the render worker grows by
+  about 8 MB, the zip by about 4 MB (dictionary included). The worker that
+  checks holds 170 MB, 430 MB after checking 110,000 words at once. It
+  starts in about 1.3 s, so until its first answer the UI asks for the
+  spelling alone first (`spelling_only`, `grammarRuns`); a changed
+  paragraph of 80 words then takes about 10 ms, 28 new paragraphs (900
+  words) half a second, 110,000 words 19 s on two threads.
+- **Known limits:** it finds common slips (could of, an loan, the the, it's
+  for its), not every wrong verb ("The Division are" passes); words beside a
+  live value are left alone; **Ignore** lasts until the app closes and goes
+  by the words, wherever they are; issues in captions and footnotes are
+  fixed through `replace`, as spelling is.
+- **Tests:** grammar `tests/grammar.rs`, spell `either_english_or_only_one`,
+  render worker `grammar_is_checked_beside_the_layouts`, core
+  `grammar_is_checked_fixed_ignored_and_turned_off`, unit
+  `proofmodel.test.mjs`, e2e `proof.spec.mjs` (not yet run;
+  the same steps and more passed in jsdom in both editors). A jsdom
+  script (`grammar.mjs`) is in the project folder's `.task-notes`.
+- For 11-6: `popMenu` takes notes and `dialog` takes lists to pick from; a
+  change made to the text that should not be underlined at once can wait for
+  `typed` as the checks do.
+
+## AutoCorrect (11-5, session 3 of 3, done)
 
 - **What it does:** curly quotes (Arabic's the other way round, `”نعم“`, by
   the last letter's script, else the paragraph's language); `a - b` and

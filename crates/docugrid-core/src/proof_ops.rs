@@ -1,6 +1,5 @@
-//! Checking the report's writing (Phase 11 part 5): spelling now; a
-//! grammar check adds its issues in [`Checker::issues`], and its kind to
-//! [`IssueKind`].
+//! Checking the report's writing (Phase 11 part 5): the spelling, here, and
+//! the English grammar, in a render worker of its own.
 //!
 //! The texts are copied out and checked without holding the session
 //! ([`Step::Later`]), so a long report, or a dictionary loading, never
@@ -10,8 +9,11 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use docugrid_ast::{BlockId, Inline, TextSlot};
+use docugrid_grammar::is_english;
+use docugrid_renderworker::client::RenderPool;
 use docugrid_spell::{Language, SpellChecker};
 use docugrid_typeset::{Caret, LiveCall, LiveReply, TextPlace};
 
@@ -19,11 +21,16 @@ use super::find_ops::{laid_slot, live_slot};
 use super::live_ops::{MAX_LIVE_SVGS, edit_size, live_failed};
 use super::{Result, Session, Step};
 use crate::host::Host;
-use crate::ipc::{FindPlace, IssueKind, IssueView, Response};
-use crate::writing::WritingChange;
+use crate::ipc::{FindPlace, GrammarView, IssueKind, IssueView, Response};
+use crate::writing::{WritingChange, WritingSettings};
 
 /// Most issues one answer lists.
 const MAX_ISSUES: usize = 5_000;
+/// About how much text the grammar check gets at once, each time with the
+/// whole time limit: some seconds' work.
+const GRAMMAR_BYTES: usize = 128 * 1024;
+/// What `missing` says when the grammar check could not run.
+const GRAMMAR: &str = "grammar";
 
 /// The spellchecker and the words it accepts besides its dictionaries.
 pub(super) struct Speller {
@@ -33,6 +40,8 @@ pub(super) struct Speller {
     ignored: BTreeSet<String>,
     /// The words the checker was last given.
     given: Vec<String>,
+    /// Grammar left alone until the app closes: the rule and the text.
+    ignored_grammar: HashSet<(String, String)>,
 }
 
 impl Speller {
@@ -41,15 +50,18 @@ impl Speller {
             checker: dictionaries.map(|dir| Arc::new(SpellChecker::new(dir))),
             ignored: BTreeSet::new(),
             given: Vec::new(),
+            ignored_grammar: HashSet::new(),
         }
     }
 
-    /// Has the checker accept the user's `words` and the ignored ones.
-    fn accept(&mut self, words: &[String]) {
-        let all: Vec<String> = words.iter().chain(&self.ignored).cloned().collect();
-        if let Some(checker) = &self.checker
-            && all != self.given
-        {
+    /// Has the checker go by the user's settings, and accept the ignored
+    /// words too.
+    fn follow(&mut self, settings: &WritingSettings) {
+        let Some(checker) = &self.checker else { return };
+        checker.set_english(settings.english);
+        let words = settings.words.iter().chain(&self.ignored);
+        let all: Vec<String> = words.cloned().collect();
+        if all != self.given {
             checker.set_personal(&all);
             self.given = all;
         }
@@ -70,6 +82,8 @@ struct ProofText {
     text: String,
     /// Where each inline starts in `text`.
     starts: Vec<usize>,
+    /// Where the inlines that are not text are, line breaks aside.
+    holes: Vec<usize>,
 }
 
 impl ProofText {
@@ -81,8 +95,12 @@ impl ProofText {
     ) -> Self {
         let mut text = String::new();
         let mut starts = Vec::with_capacity(inlines.len());
+        let mut holes = Vec::new();
         for i in inlines {
             starts.push(text.len());
+            if !matches!(i, Inline::Text { .. } | Inline::LineBreak) {
+                holes.push(text.len());
+            }
             match i {
                 Inline::Text { text: t, .. } => text.push_str(t),
                 Inline::LineBreak => text.push('\n'),
@@ -96,7 +114,21 @@ impl ProofText {
             footnote,
             text,
             starts,
+            holes,
         }
+    }
+
+    /// Whether something that is not text is in bytes `start..end`, or next
+    /// to them. The check doesn't know what that says ("a 8%" or "a 5%"),
+    /// and a fix would take it out.
+    fn touches_a_hole(&self, start: usize, end: usize) -> bool {
+        let before = self.text[..start].trim_end();
+        let after = self.text[end..].trim_start();
+        self.holes.iter().any(|h| {
+            // The hole is a character of `text`: `0` or U+FFFC.
+            let just_before = self.text[*h..].chars().next().map_or(0, char::len_utf8);
+            *h + just_before >= before.len() && *h <= self.text.len() - after.len()
+        })
     }
 
     /// Bytes `start..end` as the UI names a place.
@@ -139,41 +171,122 @@ impl ProofText {
 #[derive(Default)]
 struct Found {
     issues: Vec<(IssueView, (Caret, Caret))>,
-    missing: BTreeSet<Language>,
+    /// Dictionaries, by [`Language::code`], and [`GRAMMAR`].
+    missing: BTreeSet<&'static str>,
 }
 
-impl Found {
-    fn missing(&self) -> Vec<&'static str> {
-        self.missing.iter().map(|l| l.code()).collect()
+/// The grammar check as set up now.
+struct GrammarCheck {
+    /// The render workers, one of which checks. `None`: it can't run.
+    pool: Option<Arc<RenderPool>>,
+    options: docugrid_grammar::Options,
+    ignored: HashSet<(String, String)>,
+    timeout: Duration,
+}
+
+impl GrammarCheck {
+    /// What is wrong in each of `texts`; `None` when it could not run.
+    fn check(&self, texts: &[&ProofText]) -> Option<Vec<Vec<docugrid_grammar::Issue>>> {
+        let mut found = vec![Vec::new(); texts.len()];
+        let mut left: Vec<usize> = (0..texts.len())
+            .filter(|i| is_english(&texts[*i].text))
+            .collect();
+        let mut checked = Vec::with_capacity(left.len());
+        while !left.is_empty() {
+            let mut bytes = 0;
+            let many = left
+                .iter()
+                .take_while(|i| {
+                    let fits = bytes < GRAMMAR_BYTES;
+                    bytes += texts[**i].text.len();
+                    fits
+                })
+                .count();
+            let some: Vec<usize> = left.drain(..many).collect();
+            let asked: Vec<&str> = some.iter().map(|i| texts[*i].text.as_str()).collect();
+            let pool = self.pool.as_ref()?;
+            let answer = pool.check_grammar(&asked, &self.options, self.timeout);
+            checked.extend(some.into_iter().zip(answer.ok()?));
+        }
+        for (i, mut issues) in checked {
+            let t = texts[i];
+            issues.retain(|g| {
+                t.text.get(g.start..g.end).is_some_and(|piece| {
+                    !t.touches_a_hole(g.start, g.end)
+                        && !self.ignored.contains(&(g.rule.clone(), piece.to_owned()))
+                })
+            });
+            found[i] = issues;
+        }
+        Some(found)
     }
 }
 
 /// The checks to run on texts copied out of the report.
 struct Checker {
     spelling: Option<Arc<SpellChecker>>,
+    /// `None` when the user turned it off.
+    grammar: Option<GrammarCheck>,
 }
 
 impl Checker {
     /// Everything found in `texts`, in reading order.
     fn issues<'a>(&self, texts: impl IntoIterator<Item = &'a ProofText>) -> Found {
+        let texts: Vec<&ProofText> = texts.into_iter().collect();
         let mut found = Found::default();
-        let Some(spelling) = &self.spelling else {
-            found.missing.extend(Language::ALL);
-            return found;
-        };
+        let grammar = self.grammar.as_ref().and_then(|g| g.check(&texts));
+        if self.grammar.is_some() && grammar.is_none() {
+            found.missing.insert(GRAMMAR);
+        }
+        let mut grammar = grammar.unwrap_or_default().into_iter();
         for t in texts {
-            let (words, errors) = spelling.check_text(&t.text);
-            found.missing.extend(errors.into_keys());
-            found.issues.extend(words.into_iter().map(|w| {
-                let issue = IssueView {
-                    at: t.place(w.start, w.end),
-                    kind: IssueKind::Spelling,
-                    text: w.word,
-                };
-                (issue, t.stretch(w.start, w.end))
-            }));
+            let words = self.misspelled(t, &mut found.missing);
+            let mut issues: Vec<(usize, usize, IssueKind, Option<GrammarView>)> = words
+                .into_iter()
+                .map(|(start, end)| (start, end, IssueKind::Spelling, None))
+                .collect();
+            let misspelled = issues.len();
+            for g in grammar.next().unwrap_or_default() {
+                // A misspelled word is that first.
+                let word = |w: &(usize, usize, _, _)| w.0 < g.end && g.start < w.1;
+                if !issues[..misspelled].iter().any(word) {
+                    let view = GrammarView {
+                        rule: g.rule,
+                        message: g.message,
+                        fixes: g.fixes,
+                    };
+                    issues.push((g.start, g.end, IssueKind::Grammar, Some(view)));
+                }
+            }
+            issues.sort_by_key(|i| i.0);
+            found
+                .issues
+                .extend(issues.into_iter().map(|(start, end, kind, grammar)| {
+                    let issue = IssueView {
+                        at: t.place(start, end),
+                        kind,
+                        text: t.text[start..end].to_owned(),
+                        grammar,
+                    };
+                    (issue, t.stretch(start, end))
+                }));
         }
         found
+    }
+
+    /// The misspelled words of `t`; dictionaries it lacks go into `missing`.
+    fn misspelled(
+        &self,
+        t: &ProofText,
+        missing: &mut BTreeSet<&'static str>,
+    ) -> Vec<(usize, usize)> {
+        let Some(spelling) = &self.spelling else {
+            missing.extend(Language::ALL.map(Language::code));
+            return Vec::new();
+        };
+        let (words, errors) = spelling.check_text(&t.text);
+        missing.extend(errors.into_keys().map(Language::code));
+        words.into_iter().map(|w| (w.start, w.end)).collect()
     }
 }
 
@@ -200,21 +313,31 @@ impl<H: Host> Session<H> {
     }
 
     /// The checks as set up now.
-    fn checker(&mut self) -> Checker {
-        self.speller.accept(&self.writing.settings().words);
+    fn checker(&mut self, spelling_only: bool) -> Checker {
+        let settings = self.writing.settings();
+        self.speller.follow(settings);
         Checker {
             spelling: self.speller.checker.clone(),
+            grammar: (settings.grammar && !spelling_only).then(|| GrammarCheck {
+                pool: self.render_pool.clone(),
+                options: docugrid_grammar::Options {
+                    english: settings.english,
+                    off: settings.rules_off.clone(),
+                },
+                ignored: self.speller.ignored_grammar.clone(),
+                timeout: self.config.preview_timeout,
+            }),
         }
     }
 
-    pub(super) fn proofread(&mut self, blocks: Option<&[String]>) -> Step {
+    pub(super) fn proofread(&mut self, blocks: Option<&[String]>, spelling_only: bool) -> Step {
         let texts = self.proof_texts(blocks);
-        let checker = self.checker();
+        let checker = self.checker(spelling_only);
         Step::Later(Box::new(move || {
             let found = checker.issues(&texts);
             Response::Proofread {
                 total: found.issues.len(),
-                missing: found.missing(),
+                missing: found.missing.into_iter().collect(),
                 issues: found
                     .issues
                     .into_iter()
@@ -226,10 +349,10 @@ impl<H: Host> Session<H> {
     }
 
     /// Checks the blocks on `pages` and finds the boxes to underline.
-    pub(super) fn live_proof(&mut self, mut pages: Vec<usize>) -> Step {
+    pub(super) fn live_proof(&mut self, mut pages: Vec<usize>, spelling_only: bool) -> Step {
         pages.truncate(MAX_LIVE_SVGS);
         let texts = self.proof_texts(None);
-        let checker = self.checker();
+        let checker = self.checker(spelling_only);
         let timeout = self.config.preview_timeout;
         let live = Arc::clone(&self.live);
         Step::Later(Box::new(move || {
@@ -256,7 +379,7 @@ impl<H: Host> Session<H> {
             }
             marks.retain(|m| pages.contains(&m.at.page));
             Response::LiveProof {
-                missing: found.missing(),
+                missing: found.missing.into_iter().collect(),
                 issues: found.issues.into_iter().map(|(issue, _)| issue).collect(),
                 marks,
             }
@@ -288,10 +411,18 @@ impl<H: Host> Session<H> {
         Ok(self.writing_settings())
     }
 
+    pub(super) fn ignore_grammar(&mut self, rule: String, text: String) -> Response {
+        self.speller.ignored_grammar.insert((rule, text));
+        self.writing_settings()
+    }
+
     pub(super) fn writing_settings(&mut self) -> Response {
         let settings = self.writing.settings();
         Response::WritingSettings {
             spelling: settings.spelling,
+            grammar: settings.grammar,
+            english: settings.english,
+            rules_off: settings.rules_off.clone(),
             words: settings.words.clone(),
             quotes: settings.quotes,
             dashes: settings.dashes,

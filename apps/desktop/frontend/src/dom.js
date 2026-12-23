@@ -94,7 +94,8 @@ export function placeNear(pop, rect) {
 }
 
 /** Shows the pop-up menu at (x, y). `items` are [label, run, title],
- * with run null for one that can't be used now; null adds a line.
+ * with run null for one that can't be used now; null adds a line and a
+ * string a note.
  * `closed` runs when the menu goes: before the item chosen, or on Escape
  * or a click elsewhere. */
 export function popMenu(items, x, y, label, closed = () => {}) {
@@ -116,7 +117,8 @@ export function popMenu(items, x, y, label, closed = () => {}) {
       },
       text,
     );
-  fill(menu, items.map((i) => (i ? item(i) : h('div', { class: 'menu-sep', role: 'separator' }))));
+  const line = (i) => (typeof i === 'string' ? h('p', { class: 'menu-note' }, i) : item(i));
+  fill(menu, items.map((i) => (i ? line(i) : h('div', { class: 'menu-sep', role: 'separator' }))));
   menu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
   menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
   show(menu, true);

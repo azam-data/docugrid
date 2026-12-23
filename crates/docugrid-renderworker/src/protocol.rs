@@ -97,6 +97,9 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         figures: Vec<Layer>,
     },
+    /// Check the grammar of the texts in the blobs (UTF-8). The worker keeps
+    /// its rules for the next time.
+    CheckGrammar { options: docugrid_grammar::Options },
     /// Stop.
     Shutdown,
 }
@@ -146,6 +149,8 @@ pub enum Response {
     /// Answer to [`Request::CheckWorkbook`]: the spreadsheet loaded and
     /// calculated.
     WorkbookOk,
+    /// Answer to [`Request::CheckGrammar`]: what was found in each text.
+    Grammar(Vec<Vec<docugrid_grammar::Issue>>),
     /// The live layout's answer. Pages drawn as SVG come as blobs, one per
     /// page asked for, with an empty [`LiveReply::Svgs`].
     Live(LiveReply),

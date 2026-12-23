@@ -1,0 +1,16 @@
+# Stands in for burn's optional Candle backend. See DOCUGRID-PATCH.md.
+[package]
+name = "burn-candle"
+version = "0.19.1"
+edition = "2024"
+description = "Not the burn-candle crate: an empty stand-in for a backend DocuGrid never builds"
+license = "MIT"
+publish = false
+
+[features]
+accelerate = []
+cuda = []
+default = ["std"]
+doc = ["default"]
+metal = []
+std = []

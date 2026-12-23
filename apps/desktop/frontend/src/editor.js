@@ -1072,6 +1072,16 @@ export const reportProof = {
     for (const id of checked.keys()) if (!here.has(id)) checked.delete(id);
     return out;
   },
+  /** Every block's id, from the one at editor position `from` on, round the
+   * end of the report. */
+  blocksFrom(from) {
+    const before = [];
+    const after = [];
+    view.state.doc.forEach((sec, off) =>
+      sec.forEach((node, o) => (off + 1 + o + node.nodeSize > from ? after : before).push(node.attrs.id)),
+    );
+    return [...after, ...before];
+  },
   /** Underlines `issues`, in place of those before. */
   mark(issues) {
     const { doc, tr } = view.state;

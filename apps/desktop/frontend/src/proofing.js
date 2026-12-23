@@ -4,8 +4,9 @@
 // The app core finds the issues; nothing is checked on a key, only once
 // typing pauses. On the pages it checks what is on screen, as laid out
 // (`live_proof`); in the classic editor the blocks that changed
-// (`proofread`). An issue is `{ at, kind, text }`; what the menu offers for
-// each kind is in `KINDS`, and how it looks is the class `proof-<kind>`.
+// (`proofread`). An issue is `{ at, kind, text }`, a grammar one with
+// `{ rule, message, fixes }` too; what the menu offers for each kind is in
+// `KINDS`, and how it looks is the class `proof-<kind>`.
 import { $, popMenu, toast } from './dom.js';
 import { emit, on, setState, store } from './store.js';
 import { askWriting } from './writing.js';
@@ -15,11 +16,16 @@ import { reloadDocument, reportFind, reportProof } from './editor.js';
 import { editorMode, focusDocument, pagesFind, pagesProof, setTextMenu } from './pageedit.js';
 import { closeFind } from './find.js';
 import { dialog } from './calc.js';
-import { isBeingTyped, issueUnder, missingNote, nextIssueIndex, wordsFrom } from './proofmodel.js';
+import { fixLabel, inOrderOf, isBeingTyped, issueUnder, missingNote, nextInBlock, ruleLabel, wordsFrom } from './proofmodel.js';
 
 /** How long typing must pause before the text is checked. */
 const PAGES_AFTER_MS = 150;
 const CLASSIC_AFTER_MS = 600;
+/** F7 looks through the report from the caret on, this many blocks first,
+ * then twice as many each time. */
+const FIRST_BLOCKS = 10;
+/** How long F7 may look before it says so. */
+const PATIENCE_MS = 1500;
 
 const proof = {
   /** Checks while typing (the user's setting, kept by the app core). */
@@ -34,13 +40,21 @@ const proof = {
   heldBack: false,
   /** In the classic editor: each block as last checked, `{ node, issues }`. */
   blocks: new Map(),
-  /** Where F7 went last (see `nextIssueIndex`). */
+  /** The grammar rules the user turned off. */
+  rulesOff: [],
+  /** The grammar check has answered. The first time it takes a while to
+   * start, so the spelling is shown before it. */
+  grammarRuns: false,
+  /** Where F7 went last, `{ key, spot, caret }`: the issue, where it is, and
+   * where the caret was left. */
   last: null,
+  /** F7 is looking for the next issue. */
+  looking: false,
   noted: false,
 };
 
-/** Each kind of issue: spellings to use instead, and the menu's other
- * lines (`[label, run, title]`), given those. */
+/** Each kind of issue: what to put instead, what to say about it, and the
+ * menu's other lines (`[label, run, title]`), given the first. */
 const KINDS = {
   spelling: {
     title: 'Spelling',
@@ -54,11 +68,24 @@ const KINDS = {
       ['AutoCorrect…', () => editAutoCorrect({ typed: issue.text, put: first }), 'Change this word by itself whenever you type it'],
     ],
   },
+  grammar: {
+    title: 'Grammar',
+    fixes: async (issue) => issue.fixes,
+    note: (issue) => issue.message,
+    more: ({ rule, text }) => [
+      ['Ignore', () => askWriting('ignore_grammar', { rule, text }), 'Leave these words alone until DocuGrid closes'],
+      [
+        'Stop checking for this',
+        () => askWriting('set_writing_settings', { rules_off: [...proof.rulesOff, rule] }),
+        `Turn off "${ruleLabel(rule)}" in all your reports. Review > Checking options turns it on again.`,
+      ],
+    ],
+  },
 };
 
 // ---------------------------------------------------------------- checking
 
-/** Says once when a dictionary is not there. */
+/** Says once when something could not be checked. */
 function noteMissing(missing) {
   const note = missingNote(missing);
   if (!note || proof.noted) return;
@@ -67,7 +94,13 @@ function noteMissing(missing) {
 }
 
 async function checkPages(seq) {
-  const r = await call('live_proof', { pages: pagesProof.pages() });
+  if (!proof.grammarRuns) await askPages(seq, true);
+  if (seq === proof.seq) await askPages(seq, false);
+}
+
+async function askPages(seq, spellingOnly) {
+  const r = await call('live_proof', { pages: pagesProof.pages(), spelling_only: spellingOnly });
+  if (r.kind === 'live_proof' && !spellingOnly) proof.grammarRuns = true;
   // No layout yet, or one that was stopped: the next one asks again.
   if (seq !== proof.seq || r.kind !== 'live_proof') return;
   proof.issues = r.issues;
@@ -91,14 +124,22 @@ async function checkClassic(seq) {
   await settled();
   const changed = reportProof.changed(proof.blocks);
   if (changed.length) {
-    const r = await call('proofread', { blocks: changed.map((b) => b.id) });
-    if (r.kind !== 'proofread') return;
-    for (const { id, node } of changed) proof.blocks.set(id, { node, issues: [] });
-    for (const issue of r.issues) proof.blocks.get(issue.at.block)?.issues.push(issue);
-    noteMissing(r.missing);
-  }
-  if (seq === proof.seq) reportProof.mark([...proof.blocks.values()].flatMap((b) => b.issues));
+    if (!proof.grammarRuns) await askBlocks(changed, seq, true);
+    await askBlocks(changed, seq, false);
+  } else if (seq === proof.seq) markBlocks();
 }
+
+async function askBlocks(changed, seq, spellingOnly) {
+  const r = await call('proofread', { blocks: changed.map((b) => b.id), spelling_only: spellingOnly });
+  if (r.kind !== 'proofread') return;
+  if (!spellingOnly) proof.grammarRuns = true;
+  for (const { id, node } of changed) proof.blocks.set(id, { node, issues: [] });
+  for (const issue of r.issues) proof.blocks.get(issue.at.block)?.issues.push(issue);
+  noteMissing(r.missing);
+  if (seq === proof.seq) markBlocks();
+}
+
+const markBlocks = () => reportProof.mark([...proof.blocks.values()].flatMap((b) => b.issues));
 
 /** Checks what is on show once nothing has changed for `delay`. */
 function checkSoon(delay) {
@@ -122,6 +163,7 @@ function startOver() {
 
 function takeSettings(r) {
   proof.on = r.spelling;
+  proof.rulesOff = r.rules_off;
   $('btn-spelling').classList.toggle('btn-active', proof.on);
   $('btn-spelling').setAttribute('aria-pressed', String(proof.on));
   startOver();
@@ -143,6 +185,38 @@ export async function editWords() {
   // The dialog selects its first box whole; the next key would clear it.
   const box = $('cd-words');
   box.setSelectionRange(box.value.length, box.value.length);
+}
+
+/** Which English is right, the grammar check, and the rules turned off. */
+export async function editChecking() {
+  const now = await call('writing_settings');
+  if (now.kind !== 'writing_settings') return;
+  dialog(
+    'Checking options',
+    'What DocuGrid checks in all your reports. Grammar is checked in English only.',
+    [
+      {
+        id: 'english',
+        label: 'English spelling',
+        type: 'select',
+        value: now.english,
+        options: [
+          ['both', 'British and American'],
+          ['british', 'British only (organisation, colour)'],
+          ['american', 'American only (organization, color)'],
+        ],
+      },
+      { id: 'grammar', label: 'Check grammar', type: 'checkbox', value: now.grammar },
+      ...now.rules_off.map((rule, i) => ({ id: `rule-${i}`, label: `Check again for: ${ruleLabel(rule)}`, type: 'checkbox', value: false })),
+    ],
+    'Save',
+    (values) =>
+      askWriting('set_writing_settings', {
+        english: values.english,
+        grammar: values.grammar,
+        rules_off: now.rules_off.filter((_, i) => !values[`rule-${i}`]),
+      }),
+  );
 }
 
 // ---------------------------------------------------------------- fixing
@@ -168,22 +242,40 @@ async function fix(issue, text) {
 async function openMenu(issue, x, y, closed = () => {}) {
   const kind = KINDS[issue.kind];
   const fixes = await kind.fixes(issue);
-  const lines = fixes.length ? fixes.map((text) => [text, () => fix(issue, text), `Change to ${text}`]) : [['No suggestions', null]];
-  popMenu([...lines, null, ...kind.more(issue, fixes)], x, y, `${kind.title}: ${issue.text}`, () => {
+  const lines = fixes.map((text) => [fixLabel(text), () => fix(issue, text), text ? `Change to ${text}` : 'Delete the underlined text']);
+  const note = kind.note ? [kind.note(issue)] : [];
+  if (!lines.length && !note.length) lines.push(['No suggestions', null]);
+  popMenu([...note, ...lines, null, ...kind.more(issue, fixes)], x, y, `${kind.title}: ${issue.text}`, () => {
     closed();
     focusDocument();
   });
 }
 
-/** Every issue in the report, whatever the setting. */
-async function allIssues() {
-  await settled();
-  const r = await call('proofread');
+/** The issues in these blocks, in their order, underlined or not. */
+async function issuesIn(blocks) {
+  const r = await call('proofread', { blocks });
   if (r.kind !== 'proofread') return [];
-  proof.noted = false;
   noteMissing(r.missing);
-  return r.issues;
+  return inOrderOf(blocks, r.issues);
 }
+
+/** The first issue after editor position `from` (or after the one named
+ * `lastKey` there), round the end of the report, or null. It looks no
+ * further than it must: grammar takes a while on a long report. */
+async function issueAfter(from, lastKey) {
+  const [here, ...others] = reportProof.blocksFrom(from);
+  if (!here) return null;
+  const first = await issuesIn([here]);
+  const next = nextInBlock(reportFind.spots(first.map((i) => i.at)), first.map(keyOf), from, lastKey);
+  if (next >= 0) return first[next];
+  for (let many = FIRST_BLOCKS; others.length; many *= 2) {
+    const [issue] = await issuesIn(others.splice(0, many));
+    if (issue) return issue;
+  }
+  return first[0] ?? null;
+}
+
+const keyOf = (issue) => JSON.stringify([issue.at, issue.rule]);
 
 /** Where the mark of the issue gone to is on screen. The pages may be laid
  * out first; pages that can't be laid out (a broken value, say) show no
@@ -201,26 +293,39 @@ async function shownMark() {
 /** F7: goes to the next issue after the caret, round the end of the
  * report, and opens its menu. */
 export async function nextIssue() {
+  if (proof.looking) return;
+  proof.looking = true;
+  const slow = window.setTimeout(() => toast('Checking the report…'), PATIENCE_MS);
+  try {
+    await goToNext();
+  } finally {
+    window.clearTimeout(slow);
+    proof.looking = false;
+  }
+}
+
+async function goToNext() {
   if (store.workspace !== 'document') emit('show-workspace', 'document');
   closeFind();
-  const issues = await allIssues();
-  if (!issues.length) {
-    toast('No spelling mistakes found.');
-    return;
-  }
+  await settled();
+  proof.noted = false;
   const pages = editorMode() === 'pages';
   const caret = pages ? await pagesFind.start() : reportFind.start();
-  const spots = reportFind.spots(issues.map((i) => i.at));
-  const keys = issues.map((i) => JSON.stringify(i.at));
-  const next = nextIssueIndex(spots, keys, caret, proof.last);
-  const { at } = issues[next];
-  const spot = spots[next]?.from ?? caret;
+  // The caret is still where the last one left it: go on from that one.
+  const last = proof.last?.caret === caret ? proof.last : null;
+  const issue = await issueAfter(last ? last.spot : caret, last?.key);
+  if (!issue) {
+    toast('No mistakes found.');
+    return;
+  }
+  const { at } = issue;
+  const spot = reportFind.spots([at])[0]?.from ?? caret;
   // On the pages, a footnote is only marked: the caret stays.
-  proof.last = { key: keys[next], spot, caret: pages && at.footnote !== undefined ? caret : spot };
+  proof.last = { key: keyOf(issue), spot, caret: pages && at.footnote !== undefined ? caret : spot };
   const marker = pages ? pagesFind : reportFind;
   marker.mark([at], 0, true);
   const box = await shownMark();
-  openMenu(issues[next], box.left, box.bottom + 4, () => marker.mark([], -1, false));
+  openMenu(issue, box.left, box.bottom + 4, () => marker.mark([], -1, false));
 }
 
 // ---------------------------------------------------------------- start

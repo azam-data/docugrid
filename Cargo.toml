@@ -15,6 +15,7 @@ members = [
     "crates/docugrid-charts",
     "crates/docugrid-media",
     "crates/docugrid-spell",
+    "crates/docugrid-grammar",
     "crates/docugrid-core",
     "crates/docugrid-docx",
     "crates/signback-core",
@@ -40,6 +41,7 @@ default-members = [
     "crates/docugrid-charts",
     "crates/docugrid-media",
     "crates/docugrid-spell",
+    "crates/docugrid-grammar",
     "crates/docugrid-core",
     "crates/docugrid-docx",
     "crates/signback-core",
@@ -115,6 +117,9 @@ oxipng = { version = "10.2", default-features = false }
 vtracer = { version = "1.0", default-features = false }
 # Offline spellcheck (MPL-2.0, see deny.toml).
 spellbook = "0.4"
+# Offline English grammar check (Apache-2.0). Pinned: its rules, and so what
+# is underlined, change with each release. No thesaurus.
+harper-core = { version = "=3.2.0", default-features = false, features = ["concurrent"] }
 unicode-segmentation = "1.12"
 # Test-only
 proptest = { version = "1.12", default-features = false, features = ["std"] }
@@ -160,3 +165,10 @@ typst-pdf = { path = "vendor/typst-pdf" }
 # long report laid out in pieces holds the biggest piece's cache memory to
 # the end (vendor/comemo/DOCUGRID-PATCH.md).
 comemo = { path = "vendor/comemo" }
+# harper-core (the grammar check) reads its rule packs with zip 8, which has
+# open security advisories; DocuGrid never uses rule packs, so it gets an
+# empty stand-in (vendor/zip-stub/DOCUGRID-PATCH.md). DocuGrid's own zip is 9.
+zip = { path = "vendor/zip-stub" }
+# The same for a backend of burn (under harper-core) that is never built but
+# would bring zip 7 into Cargo.lock (vendor/burn-candle-stub/DOCUGRID-PATCH.md).
+burn-candle = { path = "vendor/burn-candle-stub" }

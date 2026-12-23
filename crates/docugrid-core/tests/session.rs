@@ -2632,7 +2632,7 @@ fn autocorrect_settings_are_the_users() {
         &mut s,
         &json!({"cmd":"set_writing_settings","dashes":false,"replacements":bank}),
     );
-    let now = json!({"kind":"writing_settings","spelling":true,"words":[],
+    let now = json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":[],
                      "quotes":true,"dashes":false,"replacements":bank});
     assert_eq!(r, now);
     // One that can't be kept changes nothing.
@@ -2664,7 +2664,7 @@ fn words_are_learned_ignored_and_taken_back() {
     );
     assert_eq!(
         r,
-        json!({"kind":"writing_settings","spelling":true,"words":["liqudity"],
+        json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":["liqudity"],
                "quotes":true,"dashes":true,"replacements":[]})
     );
     assert_eq!(left(&mut s), 4);
@@ -2703,8 +2703,87 @@ fn without_dictionaries_nothing_is_underlined() {
     let r = call(&mut s, &json!({"cmd":"proofread"}));
     assert_eq!(
         (&r["total"], &r["missing"]),
-        (&json!(0), &json!(["en", "bn", "ar"]))
+        (&json!(0), &json!(["ar", "bn", "en", "en-GB"]))
     );
+}
+
+/// A report with grammar mistakes beside a live value, a misspelled word and
+/// Bangla text.
+#[test]
+fn grammar_is_checked_fixed_ignored_and_turned_off() {
+    if dictionaries().is_none() || render_worker_exe().is_none() {
+        return;
+    }
+    let mut s = session();
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    let section = doc["document"]["sections"][0]["id"].clone();
+    let text = |t: &str| json!({"type":"text","text":t});
+    let paragraphs = [
+        json!([text("The Board could "), {"type":"text","text":"of","marks":{"bold":true}}, text(" agreed on on it.")]),
+        // Next to an equation: what it says is not known.
+        json!([text("Growth was a "), {"type":"math","latex":"8%"}, text(" rise.")]),
+        json!([text("ব্যাংকের আমানত বেড়েছে the the.")]),
+        json!([text("The organisation has an liqudity plan.")]),
+    ];
+    let commands: Vec<Value> = paragraphs
+        .iter()
+        .enumerate()
+        .map(|(i, inlines)| {
+            json!({"op":"insert_block","section":section,"index":i,"block":
+                {"id":format!("g{i}"),"content":{"type":"paragraph","inlines":inlines}}})
+        })
+        .collect();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"t","commands":commands}),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+
+    let proof = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"proofread"}));
+    let r = proof(&mut s);
+    assert_eq!(
+        issue_words(&r),
+        ["could of", "on on", "an", "liqudity"],
+        "{r}"
+    );
+    assert_eq!(r["missing"], json!([]));
+    let first = &r["issues"][0];
+    assert_eq!(
+        (&first["kind"], &first["fixes"][0]),
+        (&json!("grammar"), &json!("could have"))
+    );
+    assert!(
+        first["message"].as_str().unwrap().contains("have"),
+        "{first}"
+    );
+
+    // A fix goes through `replace`, across formatting.
+    let fixed = call(
+        &mut s,
+        &json!({"cmd":"replace","text":first["text"],"with":first["fixes"][0],"match_case":true,"at":first["at"]}),
+    );
+    assert_eq!(fixed["count"], 1, "{fixed}");
+    call(
+        &mut s,
+        &json!({"cmd":"ignore_grammar","rule":"RepeatedWords","text":"on on"}),
+    );
+    let r = proof(&mut s);
+    assert_eq!(issue_words(&r), ["an", "liqudity"], "{r}");
+
+    // A rule turned off, one kind of English, and no grammar at all.
+    let rule = &r["issues"][0]["rule"];
+    let set = json!({"cmd":"set_writing_settings","rules_off":[rule],"english":"american"});
+    let now = call(&mut s, &set);
+    assert_eq!(
+        (&now["rules_off"], &now["english"]),
+        (&json!([rule]), &json!("american"))
+    );
+    assert_eq!(issue_words(&proof(&mut s)), ["organisation", "liqudity"]);
+    call(
+        &mut s,
+        &json!({"cmd":"set_writing_settings","rules_off":[],"english":"british","grammar":false}),
+    );
+    assert_eq!(issue_words(&proof(&mut s)), ["liqudity"]);
 }
 
 #[test]

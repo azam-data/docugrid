@@ -686,18 +686,28 @@ impl<H: Host> Session<H> {
                 reply(self.replace(&text, &with, options, at.as_ref())?)
             }
             Request::CountWords { text } => reply(self.count_words(text.as_deref())),
-            Request::Proofread { blocks } => Ok(self.proofread(blocks.as_deref())),
+            Request::Proofread {
+                blocks,
+                spelling_only,
+            } => Ok(self.proofread(blocks.as_deref(), spelling_only)),
             Request::SpellingSuggestions { word } => Ok(self.spelling_suggestions(word)),
             Request::LearnWord { word, keep } => reply(self.learn_word(&word, keep)?),
+            Request::IgnoreGrammar { rule, text } => reply(self.ignore_grammar(rule, text)),
             Request::WritingSettings => reply(self.writing_settings()),
             Request::SetWritingSettings {
                 spelling,
+                grammar,
+                english,
+                rules_off,
                 words,
                 quotes,
                 dashes,
                 replacements,
             } => reply(self.set_writing_settings(WritingChange {
                 spelling,
+                grammar,
+                english,
+                rules_off,
                 words,
                 quotes,
                 dashes,
@@ -772,7 +782,10 @@ impl<H: Host> Session<H> {
             }),
             Request::LiveFigures { pages } => self.live_ask(LiveCall::Figures(pages)),
             Request::LiveMarks { places } => self.live_marks(&places),
-            Request::LiveProof { pages } => Ok(self.live_proof(pages)),
+            Request::LiveProof {
+                pages,
+                spelling_only,
+            } => Ok(self.live_proof(pages, spelling_only)),
             Request::LiveEditPlace {
                 block,
                 slot,

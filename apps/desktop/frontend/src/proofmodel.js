@@ -1,7 +1,5 @@
 // Checking the writing (Phase 11 part 5): the parts that need no page,
 // tested by themselves (tests/unit/proofmodel.test.mjs).
-import { firstFrom, stepFrom } from './findmodel.js';
-
 /** How far beside its underline (points) a right-click still means a word. */
 const NEAR = 2;
 
@@ -27,30 +25,47 @@ export function isBeingTyped({ at }, caret) {
   );
 }
 
-/** Which issue F7 goes to, by its index. `spots` are the issues' editor
- * positions (null for one that is gone) and `keys` name them; `last` is
- * where F7 went before, `{ key, spot, caret }`. While the caret is still
- * where that left it, the search goes on from there: a footnote's words
- * can't take the caret on the pages, and a caption can hold several
- * issues at one position. */
-export function nextIssueIndex(spots, keys, caret, last) {
-  const goesOn = Boolean(last) && last.caret === caret;
-  const before = goesOn ? keys.indexOf(last.key) : -1;
-  return before >= 0 ? stepFrom(before, spots.length, false) : firstFrom(spots, goesOn ? last.spot : caret);
+/** `issues` in the order of `blocks` (ids): F7 goes round the end of the
+ * report, and the app core gives them in reading order. */
+export function inOrderOf(blocks, issues) {
+  const place = new Map(blocks.map((id, i) => [id, i]));
+  return [...issues].sort((a, b) => place.get(a.at.block) - place.get(b.at.block));
 }
 
-const LANGUAGES = { en: 'English', bn: 'Bangla', ar: 'Arabic' };
+/** Which issue of a block F7 goes to, by its index; -1 when the rest of the
+ * report comes first. `spots` are the issues' editor positions (null for
+ * one that is gone) and `keys` name them. `from` is where to go on, and
+ * `lastKey` the issue F7 was at there, if any: a footnote's words can't take
+ * the caret on the pages, and a caption can hold several issues at one
+ * position. */
+export function nextInBlock(spots, keys, from, lastKey) {
+  const last = lastKey ? keys.indexOf(lastKey) : -1;
+  if (last >= 0) return last + 1 < keys.length ? last + 1 : -1;
+  return spots.findIndex((s) => s && s.from >= from);
+}
 
-/** What to say when dictionaries (`missing`, language codes) are not there;
- * '' when none is missing. */
+const LANGUAGES = { en: 'American English', 'en-GB': 'British English', bn: 'Bangla', ar: 'Arabic' };
+
+/** What to say when dictionaries (`missing`, language codes) are not there,
+ * or the grammar check could not run (`grammar`); '' when all is well. */
 export function missingNote(missing) {
-  if (!missing.length) return '';
-  const names = missing.map((l) => LANGUAGES[l] || l);
+  const names = missing.filter((l) => l !== 'grammar').map((l) => LANGUAGES[l] || l);
+  const grammar = missing.includes('grammar') ? 'The grammar check could not run. Spelling is still checked.' : '';
+  if (!names.length) return grammar;
   const last = names.pop();
   const list = names.length ? `${names.join(', ')} and ${last}` : last;
   const [is, dictionary] = names.length ? ['are', 'dictionaries are'] : ['is', 'dictionary is'];
   return `${list} spelling ${is} not checked: the ${dictionary} missing from DocuGrid's "dictionaries" folder, or damaged.`;
 }
+
+/** A grammar rule's name in words: "RepeatedWords" is "Repeated words". */
+export function ruleLabel(rule) {
+  const words = rule.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2');
+  return words.charAt(0) + words.slice(1).toLowerCase();
+}
+
+/** How the menu words a grammar fix. */
+export const fixLabel = (text) => (text ? text : 'Take it out');
 
 /** The words in the "My dictionary" box, one on each line. */
 export function wordsFrom(text) {

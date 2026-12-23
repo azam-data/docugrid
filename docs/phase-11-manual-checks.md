@@ -166,3 +166,29 @@ Use a report of ten pages or more, one of them landscape if you have it.
 46. **Off:** clear both boxes at the top of **Review > AutoCorrect**: quotes
     and hyphens should stay as typed. Your own lines still work.
 47. **Classic editor:** items 41 to 43 again in **View > Classic editor**.
+
+## Grammar and British English (11-5, middle part)
+
+48. **Grammar:** on the pages, type `The Board could of approved an loan for
+    the the client.` and stop. `could of`, `an` and `the the` should get blue
+    dotted lines (spelling stays red). The first one may take a second or two
+    after DocuGrid starts.
+49. **Fixing:** right-click `an`: the menu should say what is wrong and offer
+    `a`. Pick it, and press `Ctrl+Z` once: it should come back.
+50. **F7** should now stop at spelling and grammar mistakes in reading order.
+    On your longest report it may say **Checking the report…** first.
+51. **Ignore and stop:** pick **Ignore** on `the the`: its line should go
+    until you close DocuGrid. Pick **Stop checking for this** on `could of`,
+    restart, and type it again: no line. **Review > Checking options** should
+    list it, to turn it on again.
+52. **British and American:** type `organisation`, `organization`, `programme`
+    and `color`: none should be underlined. In **Review > Checking options**
+    choose **British only**: `organization` and `color` should be. Choose
+    what you want to keep.
+53. **Your own reports:** open two or three real ones and look at the blue
+    lines. Note any that are wrong about good business English, with the
+    sentence, so that those checks can be left out for everyone.
+54. **Bangla and Arabic** paragraphs should have no blue lines.
+55. **Classic editor:** items 48 and 49 again in **View > Classic editor**.
+56. **Off:** clear **Check grammar** in **Review > Checking options**: the
+    blue lines should go and the red ones stay.

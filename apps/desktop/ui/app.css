@@ -422,11 +422,14 @@ select:focus, input:focus { border-color: var(--accent); }
 /* Phase 11 part 5: what the checks found, a class for each kind. */
 .live-proof { position: absolute; border-bottom: 2px dotted; }
 .live-proof.proof-spelling { border-color: #DC2626; }
+.live-proof.proof-grammar { border-color: #2563EB; }
 .pm-editor .proof { text-decoration: underline wavy 1px; text-decoration-skip-ink: none; text-underline-offset: 3px; }
 .pm-editor .proof-spelling { text-decoration-color: #DC2626; }
+.pm-editor .proof-grammar { text-decoration-color: #2563EB; }
 /* A caption or a footnote's sign: a line under it that takes no room. */
 .pm-editor .proof-whole { text-decoration: none; }
 .pm-editor .proof-whole.proof-spelling { box-shadow: 0 2px 0 #DC2626; }
+.pm-editor .proof-whole.proof-grammar { box-shadow: 0 2px 0 #2563EB; }
 .live-shade-box { position: absolute; background: rgba(37, 99, 235, 0.28); }
 .live-caret { position: absolute; width: 1.5px; margin-left: -0.75px; background: #111827; pointer-events: none; }
 .live-caret.blink { animation: live-blink 1.06s steps(1, end) infinite; }
@@ -1093,10 +1096,12 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .menu-item { text-align: start; padding: 6px 10px; background: none; border: 0; border-radius: var(--radius-sm); font-size: 12px; color: var(--text-primary); }
 .menu-item:hover, .menu-item:focus-visible { background: var(--accent-soft); }
 .menu-item:disabled { color: var(--text-muted); background: none; cursor: default; }
+/* What a menu is about: a grammar mistake, in a sentence. */
+.menu-note { max-width: 280px; margin: 0; padding: 6px 10px; font-size: 12px; color: var(--text-secondary); }
 /* Phase 10 part 2: a line between groups in a menu. */
 .menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 #modal-calc-card .field { display: block; margin: 8px 0; }
-#modal-calc-card .field input { width: 100%; }
+#modal-calc-card .field input, #modal-calc-card .field select { width: 100%; }
 .name-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .btn-danger { background: var(--crimson-text); color: #fff; border: 0; border-radius: var(--radius-sm); padding: 6px 12px; font-weight: 600; }
 
