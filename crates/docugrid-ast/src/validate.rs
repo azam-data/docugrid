@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use crate::AstError;
 use crate::model::{
     Block, BlockContent, Comment, Document, Inline, ListItem, SCHEMA_VERSION, SavedText, Section,
-    SectionColumns,
+    SectionColumns, Sparkline,
 };
 
 /// Size and count limits for one document.
@@ -151,7 +151,7 @@ fn check_inlines(
                     ));
                 }
             }
-            Inline::DataPill { reference } => {
+            Inline::DataPill { reference } | Inline::Sparkline(Sparkline { reference, .. }) => {
                 if !is_data_reference(reference) {
                     return Err(invalid(at, "data reference has disallowed characters"));
                 }

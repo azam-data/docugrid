@@ -143,6 +143,38 @@ fn broken_references_stop_the_export() {
 }
 
 #[test]
+fn sparklines_are_pictures_in_the_line() {
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "b1", "content": {"type": "paragraph", "inlines": [
+                {"type": "text", "text": "Capital "},
+                {"type": "sparkline", "reference": "Capital[Quarters]"},
+                {"type": "text", "text": " and again "},
+                {"type": "sparkline", "reference": "Capital[Quarters]"}
+            ]}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let (store, _) = assets();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    let parts = unzip(&out.bytes);
+    let xml = String::from_utf8(parts["word/document.xml"].clone()).unwrap();
+    assert_eq!(xml.matches("<wp:inline").count(), 2);
+    assert!(xml.contains("descr=\"Sparkline of Capital[Quarters]: 6 values"));
+    let svgs = parts.keys().filter(|k| k.ends_with(".svg")).count();
+    assert_eq!(svgs, 1, "one file for both");
+}
+
+#[test]
 fn text_is_escaped() {
     assert_eq!(
         docugrid_docx::esc("a<b & \"c\"\u{1}"),

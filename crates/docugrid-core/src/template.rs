@@ -487,6 +487,12 @@ fn check_words(at: String, b: &Block, report: &mut Report) {
             "a template can't hold a live value (data_pill), because it needs data. Use a field, e.g. {{total_deposits}}",
         );
     }
+    if found.contains(&"sparkline") {
+        report.error(
+            at.clone(),
+            "a template can't hold a sparkline, because it needs data",
+        );
+    }
     if let Some(font) = font_names(&b.content)
         .into_iter()
         .find(|f| !FAMILIES.contains(&f.as_str()))
@@ -590,6 +596,7 @@ fn find_inline_kinds(content: &BlockContent, out: &mut Vec<&'static str>) {
         for i in list {
             match i {
                 Inline::DataPill { .. } => out.push("data_pill"),
+                Inline::Sparkline(_) => out.push("sparkline"),
                 Inline::Footnote { inlines } => walk(inlines, out),
                 _ => {}
             }

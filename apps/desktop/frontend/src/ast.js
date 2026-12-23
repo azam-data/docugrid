@@ -1,4 +1,5 @@
 // AST (Rust) <-> editor document, and editor changes -> AST commands.
+import { toAst } from './sparklinemodel.js';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
 import { randomHex } from './dom.js';
 
@@ -31,6 +32,9 @@ export function inlinesToNodes(inlines) {
         break;
       case 'data_pill':
         out.push(schema.nodes.data_pill.create({ reference: i.reference }));
+        break;
+      case 'sparkline':
+        out.push(schema.nodes.sparkline.create({ reference: i.reference, style: i.style || 'line', color: i.color || null }));
         break;
       case 'math':
         out.push(schema.nodes.math_inline.create({ latex: i.latex }));
@@ -146,6 +150,9 @@ export function nodesToInlines(node) {
     switch (child.type.name) {
       case 'data_pill':
         out.push({ type: 'data_pill', reference: child.attrs.reference });
+        break;
+      case 'sparkline':
+        out.push({ type: 'sparkline', ...toAst(child.attrs) });
         break;
       case 'math_inline':
         out.push({ type: 'math', latex: child.attrs.latex });

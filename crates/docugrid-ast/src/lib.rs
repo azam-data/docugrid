@@ -30,6 +30,7 @@ pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
 pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Color, Comment, CommentId, Crop,
     Direction, Document, Inline, Lang, Link, ListItem, Marks, ParagraphStyle, SCHEMA_VERSION,
-    SavedText, Section, SectionColumns, SectionId, TableLayout, image_width_mm,
+    SavedText, Section, SectionColumns, SectionId, Sparkline, SparklineStyle, TableLayout,
+    image_width_mm,
 };
 pub use validate::Limits;

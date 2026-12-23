@@ -5,7 +5,7 @@
 //! refused. No answer ever carries a file-system path: files are shown by
 //! file name only, and the user picks files in native dialogs.
 
-use docugrid_ast::{Command, Document, SavedText};
+use docugrid_ast::{Command, Document, SavedText, Sparkline};
 use docugrid_calc::{CellLook, CellRange, FormatChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
@@ -398,6 +398,8 @@ pub enum Request {
     SignbackVerify,
     /// Current values of Data Pill references.
     ResolvePills { references: Vec<String> },
+    /// Inline sparklines drawn from what Calc holds now, as SVG.
+    DrawSparklines { sparklines: Vec<Sparkline> },
     /// Check a LaTeX equation (and its `{{pill}}` placeholders).
     CheckEquation { latex: String },
     /// Fonts the typesetter has: bundled, and installed on this PC.
@@ -1241,6 +1243,11 @@ pub enum Response {
     },
     Pills {
         values: Vec<Option<String>>,
+    },
+    Sparklines {
+        /// One for each asked for; `None` when its reference is not one row
+        /// or column with at least two numbers.
+        svgs: Vec<Option<String>>,
     },
     Equation {
         ok: bool,

@@ -15,6 +15,8 @@ import { call, callInOrder } from './ipc.js';
 import { h, $, fill, show, svgUrl, base64Url, toast, placeNear, hideOnOutsideClick } from './dom.js';
 import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
+import { columnList } from './columnlist.js';
+import { openSparkline, sparklineView } from './sparklines.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
 import { columnWidthPt, firstLetterLength } from './pagemath.js';
@@ -293,6 +295,7 @@ const nodeViews = {
     });
     return { dom: el, destroy: () => pillEls.delete(p) };
   },
+  sparkline: (node, v, getPos) => sparklineView(node.attrs, () => editSparkline(getPos())),
   math_inline(node, v, getPos) {
     const el = h('span', { class: 'math-inline', title: 'Equation (click to edit)' }, node.attrs.latex);
     el.addEventListener('mousedown', (e) => {
@@ -675,6 +678,7 @@ export const editorCommands = {
   equation: () => openMath(cursorRect(), { inline: false, latex: '' }),
   inlineMath: () => openMath(cursorRect(), { inline: true, latex: '' }),
   value: () => openValuePicker(),
+  sparkline: () => openSparkline(null, (attrs) => insertInline(schema.nodes.sparkline.create(attrs))),
   table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
   chart: (id, caption) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption ? [{ type: 'text', text: caption }] : [] })),
   image: async () => {
@@ -1624,6 +1628,10 @@ export function openItemAtCursor(dx) {
     openValuePicker({ pos, reference: node.attrs.reference });
     return true;
   }
+  if (node && node.type === schema.nodes.sparkline) {
+    editSparkline(pos);
+    return true;
+  }
   if (node && node.type === schema.nodes.footnote) {
     editFootnote(pos, node);
     return true;
@@ -1643,6 +1651,14 @@ export function openEquation(id, rect) {
   if (!node || node.type !== schema.nodes.equation) return false;
   openMath(rect, { inline: false, latex: node.attrs.latex, pos });
   return true;
+}
+
+/** The window to change the sparkline at `pos`. */
+function editSparkline(pos) {
+  openSparkline(view.state.doc.nodeAt(pos).attrs, (attrs) => {
+    const node = view.state.doc.nodeAt(pos);
+    if (node && node.type === schema.nodes.sparkline) view.dispatch(view.state.tr.setNodeMarkup(pos, null, attrs));
+  });
 }
 
 function editLink() {
@@ -1736,29 +1752,10 @@ export async function openValuePicker(edit = null) {
     store.overview = ov;
     fill(
       list,
-      ov.tables.length
-        ? ov.tables.map((t) =>
-            h(
-              'div',
-              { class: 'picker-group' },
-              h('div', { class: 'picker-title' }, t.name),
-              t.columns.map((c) =>
-                h(
-                  'button',
-                  {
-                    class: 'picker-item',
-                    type: 'button',
-                    onclick: () => {
-                      input.value = `${t.name}[${c}]`;
-                      check();
-                    },
-                  },
-                  c,
-                ),
-              ),
-            ),
-          )
-        : h('div', { class: 'muted' }, 'No tables yet. Make one in Tables & Calc or send data from the Data Panel.'),
+      columnList(ov.tables, (reference) => {
+        input.value = reference;
+        check();
+      }),
     );
   }
   let timer = 0;

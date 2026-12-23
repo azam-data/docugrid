@@ -19,7 +19,7 @@ use dgd_vault::{
 };
 use docugrid_ast::{
     Block, BlockContent, Command, DEFAULT_HISTORY_LIMIT, Document, FindOptions, History, Inline,
-    ListItem, Transaction,
+    ListItem, Sparkline, Transaction,
 };
 use docugrid_calc::{CalcWorkbook, CellInput, TableSpec};
 use docugrid_charts::{Axis, ChartBinding, ChartSet, ChartSpec, Series};
@@ -831,6 +831,18 @@ impl<H: Host> Session<H> {
                     values: self.doc.calc.resolve_references(&list),
                 })
             }
+            Request::DrawSparklines { sparklines } => {
+                if sparklines.len() > 10_000 {
+                    return Err("too many sparklines".into());
+                }
+                let draw = |s: &Sparkline| {
+                    let values = self.doc.calc.series(&s.reference)?;
+                    Some(docugrid_typeset::draw_sparkline(s, &values).ok()?.svg)
+                };
+                reply(Response::Sparklines {
+                    svgs: sparklines.iter().map(draw).collect(),
+                })
+            }
             Request::CheckEquation { latex } => {
                 let data = self.doc.resolved();
                 let resolve = |r: &str| {
@@ -1331,6 +1343,11 @@ impl<H: Host> Session<H> {
             .into_iter()
             .map(|r| format!("Data Pill {r}"))
             .collect();
+        out.extend(
+            data.broken_series()
+                .into_iter()
+                .map(|r| format!("sparkline {r}")),
+        );
         let doc = self.doc.document();
         for id in doc.broken_references() {
             out.push(format!("cross-reference to {}", id.as_str()));
@@ -2162,8 +2179,14 @@ impl<H: Host> Session<H> {
                     }
                     _ => {}
                 }
-                if block_pills(b).iter().any(|r| mentions(r)) {
-                    uses.push(format!("Data Pill in block {}", b.id.as_str()));
+                let mut kinds: Vec<_> = block_references(b)
+                    .into_iter()
+                    .filter_map(|(kind, r)| mentions(&r).then_some(kind))
+                    .collect();
+                kinds.sort_unstable();
+                kinds.dedup();
+                for kind in kinds {
+                    uses.push(format!("{kind} in block {}", b.id.as_str()));
                 }
             }
         }
@@ -3193,17 +3216,21 @@ fn used_assets(doc: &Document) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-fn block_pills(b: &Block) -> Vec<String> {
-    fn walk(list: &[Inline], out: &mut Vec<String>) {
+/// What a block's text takes from Calc: its kind, for people, and the
+/// reference.
+fn block_references(b: &Block) -> Vec<(&'static str, String)> {
+    type Found = Vec<(&'static str, String)>;
+    fn walk(list: &[Inline], out: &mut Found) {
         for i in list {
             match i {
-                Inline::DataPill { reference } => out.push(reference.clone()),
+                Inline::DataPill { reference } => out.push(("Data Pill", reference.clone())),
+                Inline::Sparkline(s) => out.push(("Sparkline", s.reference.clone())),
                 Inline::Footnote { inlines } => walk(inlines, out),
                 _ => {}
             }
         }
     }
-    fn items(list: &[ListItem], out: &mut Vec<String>) {
+    fn items(list: &[ListItem], out: &mut Found) {
         for it in list {
             walk(&it.inlines, out);
             items(&it.children, out);

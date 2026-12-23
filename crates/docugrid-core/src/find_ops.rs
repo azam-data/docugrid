@@ -202,8 +202,10 @@ impl<H: Host> Session<H> {
                             line.push_str(&values.next().flatten().unwrap_or_default());
                         }
                         Inline::LineBreak => line.push('\n'),
-                        Inline::Math { .. } | Inline::CrossRef { .. } | Inline::Footnote { .. } => {
-                        }
+                        Inline::Math { .. }
+                        | Inline::CrossRef { .. }
+                        | Inline::Footnote { .. }
+                        | Inline::Sparkline(_) => {}
                     }
                 }
                 count.add(&line);

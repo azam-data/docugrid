@@ -575,6 +575,8 @@ pub enum Inline {
     DataPill {
         reference: String,
     },
+    /// A small chart in the line of text (Phase 11).
+    Sparkline(Sparkline),
     /// Inline LaTeX math.
     Math {
         latex: String,
@@ -598,6 +600,40 @@ impl Inline {
             text: s.into(),
             marks: Marks::default(),
         }
+    }
+}
+
+/// A small chart, as high as a capital letter, of the numbers in one row or
+/// column in Calc.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Sparkline {
+    /// The numbers, in order: a table's column (`Loans[Balance]`), or part
+    /// of one row or column (`Summary!B2:M2`). At least two numbers; empty
+    /// cells and text are skipped.
+    pub reference: String,
+    #[serde(default, skip_serializing_if = "SparklineStyle::is_line")]
+    pub style: SparklineStyle,
+    /// `None` is DocuGrid's blue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+}
+
+/// How a [`Sparkline`] is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum SparklineStyle {
+    #[default]
+    Line,
+    Bars,
+}
+
+impl SparklineStyle {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+    fn is_line(&self) -> bool {
+        *self == Self::Line
     }
 }
 

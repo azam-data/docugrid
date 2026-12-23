@@ -126,6 +126,7 @@ const PANELS = {
             { adopt: 'ins-table', label: 'Table', icon: '▦', tip: 'Insert a Calc table' },
             { adopt: 'ins-new-table', label: 'New table', icon: '⊞', tip: 'Make a new table here (kept in Tables & Calc)' },
             { adopt: 'ins-chart', label: 'Chart', icon: '▥', tip: 'Insert a chart' },
+            { label: 'Sparkline', icon: '∿', tip: 'Insert a small chart in the line of text, from a row or column in Calc', run: () => editorCommands.sparkline() },
           ],
         },
         {

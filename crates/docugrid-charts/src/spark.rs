@@ -11,6 +11,28 @@ use crate::{ChartError, spec::is_color};
 /// Most values in one sparkline.
 pub const MAX_SPARK_POINTS: usize = 500;
 
+/// `values` as a sparkline can hold them: when there are more than
+/// [`MAX_SPARK_POINTS`], the lowest and highest of each stretch, in the
+/// order they come, so that no peak is lost.
+#[must_use]
+pub fn thin_out(values: &[f64]) -> Vec<f64> {
+    if values.len() <= MAX_SPARK_POINTS {
+        return values.to_vec();
+    }
+    let stretch = values.len().div_ceil(MAX_SPARK_POINTS / 2);
+    values
+        .chunks(stretch)
+        .flat_map(|part| {
+            let by_value = |a: &(usize, &f64), b: &(usize, &f64)| a.1.total_cmp(b.1);
+            let low = part.iter().enumerate().min_by(by_value);
+            let high = part.iter().enumerate().max_by(by_value);
+            let mut ends: Vec<(usize, &f64)> = low.into_iter().chain(high).collect();
+            ends.sort_by_key(|&(at, _)| at);
+            ends.into_iter().map(|(_, v)| *v)
+        })
+        .collect()
+}
+
 /// Sparkline style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -64,10 +86,15 @@ impl Sparkline {
         let mut body = String::new();
         match self.kind {
             SparklineKind::Line => {
-                let step = if n > 1 { w / (n - 1) as f64 } else { 0.0 };
+                // Clear of the edges by the half of the line that is outside.
+                let step = if n > 1 {
+                    (w - 2.0) / (n - 1) as f64
+                } else {
+                    0.0
+                };
                 let mut pts = String::new();
                 for (i, v) in self.values.iter().enumerate() {
-                    let x = i as f64 * step;
+                    let x = 1.0 + i as f64 * step;
                     let y = 1.0 + (h - 2.0) * (1.0 - (v - min) / span);
                     let _ = write!(pts, "{x:.2},{y:.2} ");
                 }

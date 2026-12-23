@@ -1,6 +1,6 @@
 //! Data Pills and calculation tables, resolved for the typesetter.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use docugrid_ast::{BlockContent, Document, Inline, ListItem};
 use docugrid_calc::{CalcValue, CalcWorkbook};
@@ -8,9 +8,11 @@ use docugrid_typeset::{CellAlign, CellStyle, ColumnAlign, DocumentData, TableCol
 
 /// Pill values and table contents taken from the workbook at one moment,
 /// so rendering can run without holding the session.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ResolvedData {
     pills: BTreeMap<String, Option<String>>,
+    /// The numbers behind the sparklines.
+    series: BTreeMap<String, Option<Vec<f64>>>,
     tables: BTreeMap<String, TableData>,
     /// For the live preview: show `#REF!` and an empty table instead of
     /// failing on a broken reference. Export never sets this.
@@ -20,7 +22,14 @@ pub struct ResolvedData {
 impl ResolvedData {
     /// Resolves every pill the document uses and copies every table.
     pub fn from_workbook(document: &Document, calc: &mut CalcWorkbook) -> Self {
-        let refs = collect_references(document);
+        let (refs, series) = references(document);
+        let series = series
+            .into_iter()
+            .map(|r| {
+                let numbers = calc.series(&r);
+                (r, numbers)
+            })
+            .collect();
         let list: Vec<&str> = refs.iter().map(String::as_str).collect();
         let values = calc.resolve_references(&list);
         let pills = refs.into_iter().zip(values).collect();
@@ -86,6 +95,7 @@ impl ResolvedData {
         }
         Self {
             pills,
+            series,
             tables,
             lenient: false,
         }
@@ -102,6 +112,16 @@ impl ResolvedData {
     #[must_use]
     pub fn broken_pills(&self) -> Vec<String> {
         self.pills
+            .iter()
+            .filter(|(_, v)| v.is_none())
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+
+    /// Sparkline references that are not one row or column of numbers.
+    #[must_use]
+    pub fn broken_series(&self) -> Vec<String> {
+        self.series
             .iter()
             .filter(|(_, v)| v.is_none())
             .map(|(k, _)| k.clone())
@@ -145,30 +165,52 @@ impl DocumentData for ResolvedData {
             None => None,
         }
     }
+
+    fn series(&self, reference: &str) -> Option<Vec<f64>> {
+        match self.series.get(reference.trim()) {
+            Some(Some(numbers)) => Some(numbers.clone()),
+            _ if self.lenient => Some(Vec::new()),
+            _ => None,
+        }
+    }
 }
 
 /// Every Data Pill reference in the document: pill inlines and `{{...}}`
 /// placeholders inside equations and inline math. Sorted, without repeats.
 #[must_use]
 pub fn collect_references(document: &Document) -> Vec<String> {
-    let mut out = std::collections::BTreeSet::new();
-    fn latex(s: &str, out: &mut std::collections::BTreeSet<String>) {
+    references(document).0
+}
+
+/// What the document's text takes from Calc: Data Pill references (see
+/// [`collect_references`]) and sparkline references.
+fn references(document: &Document) -> (Vec<String>, Vec<String>) {
+    #[derive(Default)]
+    struct Found {
+        pills: BTreeSet<String>,
+        series: BTreeSet<String>,
+    }
+    let mut out = Found::default();
+    fn latex(s: &str, out: &mut Found) {
         let mut rest = s;
         while let Some(start) = rest.find("{{") {
             let after = &rest[start + 2..];
             let Some(end) = after.find("}}") else { break };
             let r = after[..end].trim();
             if !r.is_empty() {
-                out.insert(r.to_owned());
+                out.pills.insert(r.to_owned());
             }
             rest = &after[end + 2..];
         }
     }
-    fn inlines(list: &[Inline], out: &mut std::collections::BTreeSet<String>) {
+    fn inlines(list: &[Inline], out: &mut Found) {
         for i in list {
             match i {
                 Inline::DataPill { reference } => {
-                    out.insert(reference.trim().to_owned());
+                    out.pills.insert(reference.trim().to_owned());
+                }
+                Inline::Sparkline(s) => {
+                    out.series.insert(s.reference.trim().to_owned());
                 }
                 Inline::Math { latex: l } => latex(l, out),
                 Inline::Footnote { inlines: inner } => inlines(inner, out),
@@ -176,7 +218,7 @@ pub fn collect_references(document: &Document) -> Vec<String> {
             }
         }
     }
-    fn items(list: &[ListItem], out: &mut std::collections::BTreeSet<String>) {
+    fn items(list: &[ListItem], out: &mut Found) {
         for it in list {
             inlines(&it.inlines, out);
             items(&it.children, out);
@@ -196,7 +238,10 @@ pub fn collect_references(document: &Document) -> Vec<String> {
             }
         }
     }
-    out.into_iter().collect()
+    (
+        out.pills.into_iter().collect(),
+        out.series.into_iter().collect(),
+    )
 }
 
 /// A Calc cell look as the typesetter takes it.

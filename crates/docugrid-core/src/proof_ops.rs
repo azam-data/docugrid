@@ -105,7 +105,9 @@ impl ProofText {
                 Inline::Text { text: t, .. } => text.push_str(t),
                 Inline::LineBreak => text.push('\n'),
                 Inline::DataPill { .. } | Inline::Math { .. } => text.push('0'),
-                Inline::CrossRef { .. } | Inline::Footnote { .. } => text.push('\u{fffc}'),
+                Inline::CrossRef { .. } | Inline::Footnote { .. } | Inline::Sparkline(_) => {
+                    text.push('\u{fffc}');
+                }
             }
         }
         Self {

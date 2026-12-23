@@ -28,6 +28,7 @@ mod merge;
 mod outline;
 pub mod pcfonts;
 pub mod readback;
+mod sparkline;
 pub mod textmap;
 pub mod theme;
 pub mod world;
@@ -53,6 +54,7 @@ pub use live::{
 pub use livehost::{LiveCall, LiveCaret, LiveHost, LiveReply, LiveRunner, LocalLive};
 pub use outline::{outline_text, rasterize_svg};
 pub use readback::{TaggedBlock, extract_tagged_text};
+pub use sparkline::{DrawnSparkline, WIDTH_EM as SPARKLINE_WIDTH_EM, draw_sparkline};
 pub use textmap::{Caret, Slot, TextMap, TextPlace, TextPos};
 pub use theme::{MasterPage, Theme, ThemeError};
 pub use world::{Cancel, SandboxWorld};

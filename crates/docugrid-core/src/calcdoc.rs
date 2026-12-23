@@ -2,7 +2,7 @@
 //! equations, and table blocks. Used for the impact check before a rename or
 //! delete, and to carry a rename into the document.
 
-use docugrid_ast::{Block, BlockContent, Inline, ListItem, SavedText};
+use docugrid_ast::{Block, BlockContent, Inline, ListItem, SavedText, Sparkline};
 
 /// Every reference a block uses: Data Pills and `{{...}}` in equations.
 pub(crate) fn block_refs(b: &Block) -> Vec<String> {
@@ -93,6 +93,10 @@ fn map_inlines(list: &[Inline], f: &mut dyn FnMut(&str) -> String) -> Vec<Inline
                     },
                 }
             }
+            Inline::Sparkline(s) => Inline::Sparkline(Sparkline {
+                reference: f(s.reference.trim()),
+                ..s.clone()
+            }),
             Inline::Math { latex } => Inline::Math {
                 latex: map_latex(latex, f),
             },

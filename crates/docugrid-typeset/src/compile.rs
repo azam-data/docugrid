@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 use docugrid_ast::{
     Align, Block, BlockContent, BlockId, ChartWidth, Direction, Document, Inline, Lang, ListItem,
-    Marks, ParagraphStyle, Section, TableLayout,
+    Marks, ParagraphStyle, Section, Sparkline, TableLayout,
 };
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
@@ -25,6 +25,7 @@ use crate::figcache::{CachedFile, FigureCache};
 use crate::fonts::{FAMILIES, MATH_FAMILY};
 use crate::layers::Layer;
 use crate::pcfonts::{DocFonts, Missing};
+use crate::sparkline::{HEIGHT_EM, draw_sparkline};
 use crate::textmap::{Slot, TextMap, TextPlace};
 use crate::theme::{Generated, MasterPage, Orientation, Running, RunningPart, Theme};
 
@@ -401,7 +402,7 @@ fn plain(inlines: &[Inline], data: &dyn DocumentData) -> String {
             }
             Inline::Math { latex } => s.push_str(latex),
             Inline::LineBreak => s.push(' '),
-            Inline::CrossRef { .. } | Inline::Footnote { .. } => {}
+            Inline::CrossRef { .. } | Inline::Footnote { .. } | Inline::Sparkline(_) => {}
         }
     }
     s.trim().to_string()
@@ -1334,6 +1335,7 @@ impl Ctx<'_> {
                         self.broken.insert(format!("data pill {reference}"));
                     }
                 },
+                Inline::Sparkline(sparkline) => s.push_str(&self.sparkline(sparkline)?),
                 Inline::Math { latex } => {
                     let m = self.math(latex, id)?;
                     let _ = write!(
@@ -1363,6 +1365,33 @@ impl Ctx<'_> {
             self.inline_path.pop();
         }
         Ok(s)
+    }
+
+    /// A small chart in the line, standing on the baseline.
+    fn sparkline(&mut self, sparkline: &Sparkline) -> Result<String, CompileError> {
+        let Some(values) = self.data().series(&sparkline.reference) else {
+            self.broken
+                .insert(format!("sparkline {}", sparkline.reference));
+            return Ok(String::new());
+        };
+        if values.is_empty() {
+            return Ok(text("#REF!"));
+        }
+        let bad = |error| CompileError::Chart {
+            chart: sparkline.reference.clone(),
+            error,
+        };
+        let drawn = draw_sparkline(sparkline, &values).map_err(bad)?;
+        // Named by what it shows, so the same one twice is one file.
+        let path = format!("charts/s{:032x}.svg", hash128(&drawn.svg));
+        self.files
+            .entry(path.clone())
+            .or_insert_with(|| drawn.svg.into_bytes());
+        Ok(format!(
+            "#box(image({}, height: {HEIGHT_EM}em, alt: {}));",
+            lit(&path),
+            lit(&drawn.alt)
+        ))
     }
 
     /// The document's text `t` as markup (`#"t";`), recorded as a run of

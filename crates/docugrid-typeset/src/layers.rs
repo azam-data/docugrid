@@ -12,7 +12,9 @@
 //!   and pictures the same way, so the compiler lists the document's
 //!   figures in order ([`crate::Compiled::figures`]) and the n-th `Figure`
 //!   in the structure tree takes the n-th entry. A figure's caption goes
-//!   with its figure.
+//!   with its figure. A `Figure` inside a paragraph, heading, list or
+//!   caption is an inline sparkline: it is not counted, and stays in the
+//!   layer of its text.
 //! * **Master Pages:** running headers, footers and watermarks
 //!   (`/Artifact` with `/Type /Pagination` and a `/Header`, `/Footer` or
 //!   `/Watermark` subtype).
@@ -450,6 +452,9 @@ impl Tree<'_> {
                 // Figures inside figures belong to the outer one.
                 continue;
             }
+            if is_text_role(&self.role(dict)) {
+                continue;
+            }
             if let Ok(child) = dict.get(b"K") {
                 self.collect_figures(child, depth + 1, seen, out);
             }
@@ -493,6 +498,27 @@ impl Tree<'_> {
             }
         }
     }
+}
+
+/// Whether an element holds a run of text. Charts and pictures stand between
+/// these; a `Figure` inside one is a sparkline and stays with its sentence.
+fn is_text_role(role: &[u8]) -> bool {
+    matches!(
+        role,
+        b"P" | b"H"
+            | b"H1"
+            | b"H2"
+            | b"H3"
+            | b"H4"
+            | b"H5"
+            | b"H6"
+            | b"LI"
+            | b"TOC"
+            | b"TOCI"
+            | b"Note"
+            | b"Caption"
+            | b"Table"
+    )
 }
 
 fn read_number_tree(

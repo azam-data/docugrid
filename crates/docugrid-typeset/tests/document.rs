@@ -761,3 +761,78 @@ fn column_line_is_drawn_on_every_page_of_the_run() {
     );
     assert!(a < b && b < c, "{text}");
 }
+
+/// Phase 11 part 7: a sparkline is a tagged picture in its line. It stays
+/// on the Text layer wherever it stands, and the charts and pictures of the
+/// report keep theirs.
+#[test]
+fn sparklines_stand_in_the_line() {
+    let (store, names) = assets();
+    let data = fixture();
+    let charts = charts();
+    let theme = Theme::default();
+    let mut document = report(1, &names);
+    let line = |id: &str| {
+        json!([
+            {"type": "text", "text": format!("Capital {id} rose ")},
+            {"type": "sparkline", "reference": "Capital[Quarters]", "style": "bars", "color": "#B91C1C"},
+            {"type": "text", "text": " over the year."}
+        ])
+    };
+    let extra = body(json!([
+        {"id": "sp1", "content": {"type": "heading", "level": 1, "inlines": line("one")}},
+        {"id": "sp2", "content": {"type": "paragraph", "inlines": line("two")}},
+        {"id": "sp3", "content": {"type": "list", "ordered": false, "items": [{"inlines": line("three")}]}},
+        {"id": "sp4", "content": {"type": "table", "table": "Balances", "caption": line("four")}},
+        {"id": "sp5", "content": {"type": "paragraph", "inlines": [
+            {"type": "text", "text": "A note"}, {"type": "footnote", "inlines": line("five")}
+        ]}},
+        {"id": "sp6", "content": {"type": "paragraph", "inlines": [
+            {"type": "sparkline", "reference": "Capital[Quarters]"}
+        ]}}
+    ]));
+    // First in the report, so a miscount would shift every chart's layer.
+    let blocks = extra.sections[0].blocks.clone();
+    let last = document.sections.len() - 1;
+    document.sections[last].blocks.splice(0..0, blocks);
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &data,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    };
+    let out = render_document(input, &options(Duration::from_secs(300))).expect("export");
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let summary = read_layers(&out.pdf).expect("read layers");
+    let figures = |l: Layer| {
+        let roles = summary.tagged.get(&l).cloned().unwrap_or_default();
+        roles.get("Figure").copied().unwrap_or(0)
+    };
+    assert!(figures(Layer::Text) >= 5, "{:?}", summary.tagged);
+    assert!(figures(Layer::Charts) > 0 && figures(Layer::Images) > 0);
+
+    let mut broken = document.clone();
+    broken.sections[last].blocks = body(json!([
+        {"id": "sp1", "content": {"type": "paragraph", "inlines": [
+            {"type": "sparkline", "reference": "Nope[Column]"}
+        ]}}
+    ]))
+    .sections[0]
+        .blocks
+        .clone();
+    match compile(Input {
+        document: &broken,
+        ..input
+    }) {
+        Err(CompileError::BrokenReferences(list)) => {
+            assert!(
+                list.iter().any(|b| b == "sparkline Nope[Column]"),
+                "{list:?}"
+            );
+        }
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+}

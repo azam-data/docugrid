@@ -195,6 +195,26 @@ export const schema = new Schema({
       toDOM: (node) => ['span', { class: 'data-pill', 'data-ref': node.attrs.reference }, node.attrs.reference],
       parseDOM: [{ tag: 'span.data-pill[data-ref]', getAttrs: (dom) => ({ reference: dom.getAttribute('data-ref') }) }],
     },
+    sparkline: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      attrs: { reference: { default: '' }, style: { default: 'line' }, color: { default: null } },
+      toDOM: ({ attrs }) => ['span', { class: 'inline-sparkline', 'data-spark': attrs.reference, 'data-spark-style': attrs.style, 'data-spark-color': attrs.color }],
+      parseDOM: [
+        {
+          tag: 'span.inline-sparkline[data-spark]',
+          getAttrs: (dom) => {
+            const color = dom.getAttribute('data-spark-color');
+            return {
+              reference: dom.getAttribute('data-spark'),
+              style: dom.getAttribute('data-spark-style') === 'bars' ? 'bars' : 'line',
+              color: COLOR_RE.test(color || '') ? color : null,
+            };
+          },
+        },
+      ],
+    },
     math_inline: {
       group: 'inline',
       inline: true,

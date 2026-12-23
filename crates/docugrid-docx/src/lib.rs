@@ -28,13 +28,15 @@ use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
     Align, Block, BlockContent, BlockId, ChartWidth, Direction, Inline, Lang, ListItem, Marks,
-    ParagraphStyle, Section, TableLayout,
+    ParagraphStyle, Section, Sparkline, TableLayout,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
 use docugrid_typeset::compile::needs_landscape;
 use docugrid_typeset::theme::{MasterPage, Numbering, Orientation, Running, RunningPart};
-use docugrid_typeset::{ColumnAlign, TableData, theme::Generated};
+use docugrid_typeset::{
+    ColumnAlign, SPARKLINE_WIDTH_EM, TableData, draw_sparkline, theme::Generated,
+};
 
 pub use omml::{Converted, to_omml};
 
@@ -157,6 +159,8 @@ struct Writer<'a> {
     parts: Vec<(String, String)>,
     content_overrides: Vec<(String, &'static str)>,
     charts: BTreeMap<String, Picture>,
+    /// By their SVG.
+    sparklines: BTreeMap<String, Picture>,
     images: BTreeMap<String, Picture>,
     footnotes: Vec<String>,
     /// Ordered flag of each list instance (`w:num`), in order.
@@ -191,6 +195,7 @@ impl<'a> Writer<'a> {
             parts: Vec::new(),
             content_overrides: Vec::new(),
             charts: BTreeMap::new(),
+            sparklines: BTreeMap::new(),
             images: BTreeMap::new(),
             footnotes: Vec::new(),
             lists: Vec::new(),
@@ -410,6 +415,7 @@ impl<'a> Writer<'a> {
                         self.broken.insert(format!("data pill {reference}"));
                     }
                 },
+                Inline::Sparkline(sparkline) => s.push_str(&self.sparkline(sparkline)),
                 Inline::Math { latex } => match to_omml(latex, &|r| data.pill(r)) {
                     Ok(c) => {
                         if !c.exact {
@@ -559,6 +565,29 @@ impl<'a> Writer<'a> {
             png: png_rel,
             svg: Some(svg_rel),
             aspect: f64::from(h) / f64::from(w),
+        })
+    }
+
+    /// A small chart in the line, in the size of the body text.
+    fn sparkline(&mut self, sparkline: &Sparkline) -> String {
+        let reference = &sparkline.reference;
+        let Some(values) = self.input.data.series(reference) else {
+            self.broken.insert(format!("sparkline {reference}"));
+            return String::new();
+        };
+        let width_mm = SPARKLINE_WIDTH_EM * self.input.theme.typography.body_size_pt * 25.4 / 72.0;
+        let made = draw_sparkline(sparkline, &values).and_then(|drawn| {
+            let pic = match self.sparklines.get(&drawn.svg) {
+                Some(p) => p.clone(),
+                None => self.svg_picture(drawn.svg.as_bytes(), width_mm)?,
+            };
+            self.sparklines.insert(drawn.svg, pic.clone());
+            Ok(self.picture_xml(&pic, width_mm, &drawn.alt))
+        });
+        made.unwrap_or_else(|error| {
+            self.broken
+                .insert(format!("sparkline {reference} ({error})"));
+            String::new()
         })
     }
 
@@ -1135,7 +1164,7 @@ fn plain(inlines: &[Inline], data: &dyn docugrid_typeset::DocumentData) -> Strin
             Inline::DataPill { reference } => s.push_str(&data.pill(reference).unwrap_or_default()),
             Inline::Math { latex } => s.push_str(latex),
             Inline::LineBreak => s.push(' '),
-            Inline::CrossRef { .. } | Inline::Footnote { .. } => {}
+            Inline::CrossRef { .. } | Inline::Footnote { .. } | Inline::Sparkline(_) => {}
         }
     }
     s.trim().to_string()

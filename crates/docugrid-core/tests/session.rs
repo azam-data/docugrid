@@ -2810,6 +2810,78 @@ fn misspellings_on_the_pages_have_boxes() {
 
 /// Phase 11: standard texts kept with the report: put in, renamed with
 /// Calc, undone, and still there after the file is opened again.
+/// Phase 11 part 7.
+#[test]
+fn sparklines_follow_calc() {
+    let mut s = session();
+    let cells = json!({"cmd":"calc_set_cells","sheet":"Sheet1","top":1,"left":1,
+                       "rows":[["Month","Amount"],["Jan","10"],["Feb","30"],["Mar","20"]]});
+    call(&mut s, &cells);
+    let table = json!({"cmd":"calc_create_table","sheet":"Sheet1","name":"Sales","header":true,
+                       "range":{"top":1,"left":1,"bottom":4,"right":2}});
+    assert_eq!(kind(&call(&mut s, &table)), "calc_changed");
+    let sec = first_section(&mut s);
+    let line =
+        json!([{"type":"text","text":"Sales "},{"type":"sparkline","reference":"Sales[Amount]"}]);
+    insert(&mut s, &sec, 0, paragraph("b1", line));
+
+    let drawn = |s: &mut Session<FakeHost>, reference: &str| {
+        let req =
+            json!({"cmd":"draw_sparklines","sparklines":[{"reference":reference,"style":"bars"}]});
+        call(s, &req)["svgs"][0].clone()
+    };
+    let before = drawn(&mut s, "Sales[Amount]");
+    assert!(before.as_str().unwrap().starts_with("<svg"));
+    assert_eq!(drawn(&mut s, "Sales[Month]"), Value::Null, "no numbers");
+
+    // A change in Calc changes the drawing; a renamed table is followed.
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":3,"col":2,"input":"5"}),
+    );
+    assert_ne!(drawn(&mut s, "Sales[Amount]"), before);
+    let uses = call(&mut s, &json!({"cmd":"calc_referenced_by","table":"Sales"}));
+    assert!(uses.to_string().contains("Sparkline in block b1"), "{uses}");
+    call(
+        &mut s,
+        &json!({"cmd":"calc_rename_table","table":"Sales","name":"Income"}),
+    );
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    let inline = &doc["document"]["sections"][0]["blocks"][0]["content"]["inlines"][1];
+    assert_eq!(
+        *inline,
+        json!({"type":"sparkline","reference":"Income[Amount]"}),
+        "{doc}"
+    );
+    let state = call(&mut s, &json!({"cmd":"state"}));
+    assert_eq!(state["broken"], json!([]));
+
+    // A reference that is lost stops the export, not the preview.
+    let lost = paragraph(
+        "b2",
+        json!([{"type":"sparkline","reference":"Gone[Amount]"}]),
+    );
+    insert(&mut s, &sec, 1, lost);
+    let state = call(&mut s, &json!({"cmd":"state"}));
+    assert!(
+        state["broken"]
+            .to_string()
+            .contains("sparkline Gone[Amount]")
+    );
+    let preview = call(&mut s, &json!({"cmd":"preview","max_pages":1}));
+    assert_eq!(kind(&preview), "preview", "{preview}");
+    let bad = paragraph(
+        "b3",
+        json!([{"type":"sparkline","reference":"A","color":"red"}]),
+    );
+    let req = json!({"cmd":"edit","label":"x","commands":[
+        {"op":"insert_block","section":sec,"index":0,"block":bad}]});
+    assert!(
+        call(&mut s, &req)["kind"] != "edited",
+        "a colour is #RRGGBB"
+    );
+}
+
 #[test]
 fn saved_texts_are_kept_put_in_and_follow_calc() {
     let mut s = session();
