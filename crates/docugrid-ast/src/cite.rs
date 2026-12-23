@@ -395,6 +395,7 @@ fn author_date_labels(sources: &[Source]) -> Vec<String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use crate::model::{Block, BlockId, ParagraphStyle, Section, SectionId, SourceId};

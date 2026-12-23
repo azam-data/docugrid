@@ -168,6 +168,7 @@ fn for_each_mark(block: &Block, f: &mut dyn FnMut(&IndexTerm, IndexPlace)) {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
