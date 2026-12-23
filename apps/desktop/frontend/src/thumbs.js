@@ -20,7 +20,7 @@ const thumbs = {
   /** The page marked as the one on show in the editor. */
   current: -1,
   /** A jump scrolls the pages itself: that scroll marks no page. */
-  jumped: false,
+  jumped: null,
   frame: 0,
 };
 
@@ -103,9 +103,11 @@ function mark(i) {
   }
 }
 
+const scrollPlace = () => `${$('page-editor').scrollTop} ${$('page-editor').scrollLeft}`;
+
 function jump(i) {
   if (!thumbs.items[i]) return;
-  thumbs.jumped = pagesView.go(i);
+  thumbs.jumped = pagesView.go(i) ? scrollPlace() : null;
   mark(i);
   thumbs.items[i].el.focus({ preventScroll: true });
 }
@@ -114,8 +116,10 @@ function onScroll() {
   if (!active() || thumbs.frame) return;
   thumbs.frame = window.requestAnimationFrame(() => {
     thumbs.frame = 0;
-    if (thumbs.jumped) thumbs.jumped = false;
-    else mark(pagesView.shown());
+    // A jump marked its page itself; a scroll that went on from there,
+    // even in the same frame, marks the page it shows.
+    if (thumbs.jumped !== scrollPlace()) mark(pagesView.shown());
+    thumbs.jumped = null;
   });
 }
 

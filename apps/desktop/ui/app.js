@@ -17139,7 +17139,7 @@
     sparkline: (node, v, getPos) => sparklineView(node.attrs, () => editSparkline(getPos())),
     citation: (node, v, getPos) => citationView(node.attrs, () => editCitation(getPos())),
     index: (node) => indexView(node),
-    bibliography: (node, v, getPos) => bibliographyView(node, () => editAtom(getPos(), openBibliography)),
+    bibliography: (node, v, getPos) => bibliographyView(node, () => editAtom(getPos(), openBibliography, "Change reference list")),
     math_inline(node, v, getPos) {
       const el = h("span", { class: "math-inline", title: "Equation (click to edit)" }, node.attrs.latex);
       el.addEventListener("mousedown", (e) => {
@@ -18307,20 +18307,17 @@
     return true;
   }
   function editCitation(pos) {
-    editAtom(pos, openCitation);
+    editAtom(pos, openCitation, "Change citation");
   }
-  function editAtom(pos, open3) {
+  function editAtom(pos, open3, label2) {
     const type = view.state.doc.nodeAt(pos).type;
     open3(view.state.doc.nodeAt(pos).attrs, (attrs) => {
       const node = view.state.doc.nodeAt(pos);
-      if (node && node.type === type) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, ...attrs }));
+      if (node && node.type === type) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, ...attrs }).setMeta("label", label2));
     });
   }
   function editSparkline(pos) {
-    openSparkline(view.state.doc.nodeAt(pos).attrs, (attrs) => {
-      const node = view.state.doc.nodeAt(pos);
-      if (node && node.type === schema.nodes.sparkline) view.dispatch(view.state.tr.setNodeMarkup(pos, null, attrs));
-    });
+    editAtom(pos, openSparkline, "Change sparkline");
   }
   function markIndex() {
     const type = schema.marks.index_term;
@@ -37948,7 +37945,7 @@
     /** The page marked as the one on show in the editor. */
     current: -1,
     /** A jump scrolls the pages itself: that scroll marks no page. */
-    jumped: false,
+    jumped: null,
     frame: 0
   };
   var active = () => thumbs.open && editorMode() === "pages";
@@ -38020,9 +38017,10 @@
       if (on2) item2.el.scrollIntoView({ block: "nearest" });
     }
   }
+  var scrollPlace = () => `${$("page-editor").scrollTop} ${$("page-editor").scrollLeft}`;
   function jump(i2) {
     if (!thumbs.items[i2]) return;
-    thumbs.jumped = pagesView.go(i2);
+    thumbs.jumped = pagesView.go(i2) ? scrollPlace() : null;
     mark2(i2);
     thumbs.items[i2].el.focus({ preventScroll: true });
   }
@@ -38030,8 +38028,8 @@
     if (!active() || thumbs.frame) return;
     thumbs.frame = window.requestAnimationFrame(() => {
       thumbs.frame = 0;
-      if (thumbs.jumped) thumbs.jumped = false;
-      else mark2(pagesView.shown());
+      if (thumbs.jumped !== scrollPlace()) mark2(pagesView.shown());
+      thumbs.jumped = null;
     });
   }
   function onKey3(e) {

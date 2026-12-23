@@ -114,6 +114,18 @@ export async function coreDocument(app) {
   return r.document;
 }
 
+/** Puts `blocks` in front of the report through the app core, as one edit,
+ * and has the window read the document again. */
+export async function fillReport(app, page, blocks) {
+  const section = (await coreDocument(app)).sections[0].id;
+  const commands = blocks.map((block, index) => ({ op: 'insert_block', section, index, block }));
+  expect((await app.ipc({ cmd: 'edit', label: 'Fill', commands })).kind).toBe('edited');
+  await page.evaluate(() => {
+    document.getElementById('btn-redo').disabled = false;
+  });
+  await page.click('#btn-redo');
+}
+
 /** All plain text in the core's document, block by block. */
 export function blockTexts(doc) {
   const out = [];

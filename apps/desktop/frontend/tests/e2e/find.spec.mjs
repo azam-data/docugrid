@@ -1,30 +1,22 @@
 // Phase 11 part 3: find and replace on the pages and in the classic editor,
 // and the word, character and page counts in the status bar.
-import { test, expect, coreDocument, blockTexts } from './fixtures.mjs';
+import { test, expect, coreDocument, blockTexts, fillReport } from './fixtures.mjs';
 
 /** Two paragraphs and a caption about deposits; "deposits" also runs into
  * bold text, in Bangla and in a footnote. */
-async function fill(app) {
-  const doc = await coreDocument(app);
-  const section = doc.sections[0].id;
+async function fill(app, page) {
+  // A caption needs a table that is there, or the pages can't be laid out.
+  await app.ipc({ cmd: 'calc_set_cells', sheet: 'Sheet1', top: 1, left: 1, rows: [['Month', 'Amount'], ['Jan', '10']] });
+  const range = { top: 1, left: 1, bottom: 2, right: 2 };
+  expect((await app.ipc({ cmd: 'calc_create_table', sheet: 'Sheet1', name: 'Months', header: true, range })).kind).toBe('calc_changed');
   const text = (t, marks) => ({ type: 'text', text: t, ...(marks ? { marks } : {}) });
   const paragraph = (id, inlines) => ({ id, content: { type: 'paragraph', inlines } });
   const blocks = [
     paragraph('f1', [text('Deposits grew and dep'), text('osits', { bold: true }), text(' stayed.'), { type: 'footnote', inlines: [text('Term deposits.')] }]),
     paragraph('f2', [text('ব্যাংকের আমানত বেড়েছে')]),
-    { id: 'f3', content: { type: 'chart', chart: 'none', caption: [text('Deposits by month')] } },
+    { id: 'f3', content: { type: 'table', table: 'Months', caption: [text('Deposits by month')] } },
   ];
-  const commands = blocks.map((block, index) => ({ op: 'insert_block', section, index, block }));
-  const r = await app.ipc({ cmd: 'edit', label: 'Fill', commands });
-  expect(r.kind).toBe('edited');
-}
-
-/** Reads the core's document into the window again. */
-async function reload(page) {
-  await page.evaluate(() => {
-    document.getElementById('btn-redo').disabled = false;
-  });
-  await page.click('#btn-redo');
+  await fillReport(app, page, blocks);
 }
 
 const count = (page) => page.locator('#find-count');
@@ -34,8 +26,7 @@ for (const editor of ['classic', 'pages']) {
     test.use({ startEditor: editor });
 
     test(`find, next, replace and replace all (${editor})`, async ({ page, app }) => {
-      await fill(app);
-      await reload(page);
+      await fill(app, page);
       const marks = page.locator(editor === 'pages' ? '#live-pages .live-mark' : '#editor .found');
       const now = page.locator(editor === 'pages' ? '#live-pages .live-mark.found-now' : '#editor .found-now');
       if (editor === 'pages') await expect(page.locator('.live-page-img').first()).toBeVisible();
@@ -61,11 +52,12 @@ for (const editor of ['classic', 'pages']) {
       await page.uncheck('#find-words');
 
       await page.fill('#find-text', 'deposits');
+      await expect(count(page)).toContainText('of 4');
       await page.keyboard.press('Control+h');
       await page.fill('#find-with', 'savings');
       await page.click('#find-all');
       await expect(count(page)).toHaveText('No matches');
-      expect(blockTexts(await coreDocument(app))[0]).toBe('savings grew and savings stayed.');
+      await expect.poll(async () => blockTexts(await coreDocument(app))[0]).toBe('savings grew and savings stayed.');
       await page.click('#btn-undo');
       await expect.poll(async () => blockTexts(await coreDocument(app))[0]).toBe('Deposits grew and deposits stayed.');
 
@@ -78,8 +70,7 @@ for (const editor of ['classic', 'pages']) {
     });
 
     test(`the status bar counts the report and the selection (${editor})`, async ({ page, app }) => {
-      await fill(app);
-      await reload(page);
+      await fill(app, page);
       // 5 words, 2 in the footnote, 3 in Bangla, 3 in the caption.
       await expect(page.locator('#status-words')).toHaveText('13 words');
       await expect(page.locator('#status-pages')).toHaveText('1 page');

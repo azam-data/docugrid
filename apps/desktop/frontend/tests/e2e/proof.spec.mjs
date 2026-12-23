@@ -1,7 +1,7 @@
 // Phase 11 part 5: the spelling and grammar checks on the pages and in the
 // classic editor: underlines, F7, the right-click menu, fixes and the
 // user's own words.
-import { test, expect, coreDocument, blockTexts } from './fixtures.mjs';
+import { test, expect, coreDocument, blockTexts, fillReport } from './fixtures.mjs';
 
 const text = (t, marks) => ({ type: 'text', text: t, ...(marks ? { marks } : {}) });
 const paragraph = (id, inlines) => ({ id, content: { type: 'paragraph', inlines } });
@@ -10,17 +10,7 @@ const MISSPELLED = [
   paragraph('p2', [text('বাংলাাা ভাষা')]),
 ];
 
-async function fill(app, page, blocks = MISSPELLED) {
-  const doc = await coreDocument(app);
-  const section = doc.sections[0].id;
-  const commands = blocks.map((block, index) => ({ op: 'insert_block', section, index, block }));
-  expect((await app.ipc({ cmd: 'edit', label: 'Fill', commands })).kind).toBe('edited');
-  // The window reads the core's document again.
-  await page.evaluate(() => {
-    document.getElementById('btn-redo').disabled = false;
-  });
-  await page.click('#btn-redo');
-}
+const fill = (app, page, blocks = MISSPELLED) => fillReport(app, page, blocks);
 
 const firstText = async (app) => blockTexts(await coreDocument(app))[0];
 
@@ -91,11 +81,16 @@ for (const editor of ['classic', 'pages']) {
 test.describe('typing', () => {
   test.use({ startEditor: 'pages' });
 
-  test('a word is underlined once it is typed to its end', async ({ page }) => {
-    await page.locator('.live-blank').click();
-    await page.keyboard.type('The repotr');
-    const under = page.locator('#live-pages .live-proof');
+  test('a word is underlined once it is typed to its end', async ({ page, app }) => {
+    // An empty report hands the first key to the classic editor.
+    await fill(app, page, [paragraph('p1', [text('Fine.')])]);
     await expect(page.locator('.live-page-img').first()).toBeVisible();
+    await page.locator('#page-editor').focus();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' The repotr');
+    const under = page.locator('#live-pages .live-proof');
+    await expect.poll(() => firstText(app)).toBe('Fine. The repotr');
     await page.waitForTimeout(800);
     await expect(under).toHaveCount(0);
     await page.keyboard.type(' ');

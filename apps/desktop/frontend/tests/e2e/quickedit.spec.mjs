@@ -1,19 +1,13 @@
 // Phase 11 part 6: quicker editing: dragging text, change case, the format
 // painter, hidden marks and saved texts.
-import { test, expect, coreDocument, blockTexts } from './fixtures.mjs';
+import { test, expect, coreDocument, blockTexts, fillReport } from './fixtures.mjs';
 
 const text = (t, marks) => ({ type: 'text', text: t, ...(marks ? { marks } : {}) });
 const paragraph = (id, inlines, more = {}) => ({ id, content: { type: 'paragraph', inlines, ...more } });
 
 async function fill(app, page) {
-  const section = (await coreDocument(app)).sections[0].id;
   const blocks = [paragraph('q1', [text('the quick brown fox. ok')]), paragraph('q2', [text('bold', { bold: true }), text(' look')], { align: 'center' })];
-  const commands = blocks.map((block, index) => ({ op: 'insert_block', section, index, block }));
-  expect((await app.ipc({ cmd: 'edit', label: 'Fill', commands })).kind).toBe('edited');
-  await page.evaluate(() => {
-    document.getElementById('btn-redo').disabled = false;
-  });
-  await page.click('#btn-redo');
+  await fillReport(app, page, blocks);
 }
 
 const firstText = async (app) => blockTexts(await coreDocument(app))[0];

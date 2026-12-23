@@ -300,7 +300,7 @@ const nodeViews = {
   sparkline: (node, v, getPos) => sparklineView(node.attrs, () => editSparkline(getPos())),
   citation: (node, v, getPos) => citationView(node.attrs, () => editCitation(getPos())),
   index: (node) => indexView(node),
-  bibliography: (node, v, getPos) => bibliographyView(node, () => editAtom(getPos(), openBibliography)),
+  bibliography: (node, v, getPos) => bibliographyView(node, () => editAtom(getPos(), openBibliography, 'Change reference list')),
   math_inline(node, v, getPos) {
     const el = h('span', { class: 'math-inline', title: 'Equation (click to edit)' }, node.attrs.latex);
     el.addEventListener('mousedown', (e) => {
@@ -1668,25 +1668,23 @@ export function openEquation(id, rect) {
 
 /** The window to change the citation at `pos`. */
 function editCitation(pos) {
-  editAtom(pos, openCitation);
+  editAtom(pos, openCitation, 'Change citation');
 }
 
 /** Opens `open(attrs, change)` for the inline or block at `pos`; `change`
- * sets the attributes it gives, if the node is still there. */
-function editAtom(pos, open) {
+ * sets the attributes it gives, if the node is still there, as an undo
+ * step of its own named `label`. */
+function editAtom(pos, open, label) {
   const type = view.state.doc.nodeAt(pos).type;
   open(view.state.doc.nodeAt(pos).attrs, (attrs) => {
     const node = view.state.doc.nodeAt(pos);
-    if (node && node.type === type) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, ...attrs }));
+    if (node && node.type === type) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, ...attrs }).setMeta('label', label));
   });
 }
 
 /** The window to change the sparkline at `pos`. */
 function editSparkline(pos) {
-  openSparkline(view.state.doc.nodeAt(pos).attrs, (attrs) => {
-    const node = view.state.doc.nodeAt(pos);
-    if (node && node.type === schema.nodes.sparkline) view.dispatch(view.state.tr.setNodeMarkup(pos, null, attrs));
-  });
+  editAtom(pos, openSparkline, 'Change sparkline');
 }
 
 /** Insert > Mark for index: the selected words, or the marked ones round

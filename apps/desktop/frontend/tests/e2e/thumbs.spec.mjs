@@ -1,25 +1,18 @@
 // Phase 11 part 4: the page thumbnails panel, two pages side by side and
 // the recent reports.
 import path from 'node:path';
-import { test, expect, coreDocument } from './fixtures.mjs';
+import { test, expect, coreDocument, fillReport } from './fixtures.mjs';
 
 test.use({ startEditor: 'pages' });
 
 /** Five pages of one paragraph each, shown on the pages. */
 async function fivePages(page, app) {
-  const section = (await coreDocument(app)).sections[0].id;
   const blocks = [];
   for (let n = 1; n <= 5; n += 1) {
     blocks.push({ id: `p${n}`, content: { type: 'paragraph', inlines: [{ type: 'text', text: `Page number ${n}` }] } });
     if (n < 5) blocks.push({ id: `b${n}`, content: { type: 'page_break' } });
   }
-  const commands = blocks.map((block, index) => ({ op: 'insert_block', section, index, block }));
-  const r = await app.ipc({ cmd: 'edit', label: 'Fill', commands });
-  expect(r.kind).toBe('edited');
-  await page.evaluate(() => {
-    document.getElementById('btn-redo').disabled = false;
-  });
-  await page.click('#btn-redo');
+  await fillReport(app, page, blocks);
   await expect(page.locator('.live-page-img')).toHaveCount(5);
 }
 
