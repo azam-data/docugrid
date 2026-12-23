@@ -44,12 +44,16 @@ mod chart_ops;
 mod data_ops;
 #[path = "find_ops.rs"]
 mod find_ops;
+#[path = "hidden_ops.rs"]
+mod hidden_ops;
 #[path = "live_ops.rs"]
 mod live_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
 #[path = "proof_ops.rs"]
 mod proof_ops;
+#[path = "saved_ops.rs"]
+mod saved_ops;
 #[path = "signback_ops.rs"]
 mod signback_ops;
 #[path = "sql_ops.rs"]
@@ -661,6 +665,10 @@ impl<H: Host> Session<H> {
                 self.doc.history.seal_step();
                 reply(Response::Ok)
             }
+            Request::SavedTexts => reply(self.saved_texts()),
+            Request::InsertSavedText { name, after } => {
+                reply(self.insert_saved_text(&name, after.as_deref())?)
+            }
             Request::Find {
                 text,
                 match_case,
@@ -782,6 +790,7 @@ impl<H: Host> Session<H> {
             }),
             Request::LiveFigures { pages } => self.live_ask(LiveCall::Figures(pages)),
             Request::LiveMarks { places } => self.live_marks(&places),
+            Request::LiveHidden { pages } => Ok(self.live_hidden(pages)),
             Request::LiveProof {
                 pages,
                 spelling_only,

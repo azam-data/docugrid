@@ -2807,3 +2807,103 @@ fn misspellings_on_the_pages_have_boxes() {
     let none = call(&mut s, &json!({"cmd":"live_proof","pages":[7]}));
     assert_eq!((&none["issues"], &none["marks"]), (&json!([]), &json!([])));
 }
+
+/// Phase 11: standard texts kept with the report: put in, renamed with
+/// Calc, undone, and still there after the file is opened again.
+#[test]
+fn saved_texts_are_kept_put_in_and_follow_calc() {
+    let mut s = session();
+    let table = json!({"cmd":"calc_set_cells","sheet":"Sheet1","top":1,"left":1,
+                       "rows":[["Item","Amount"],["Cash","10"]]});
+    call(&mut s, &table);
+    let table = json!({"cmd":"calc_create_table","sheet":"Sheet1","name":"Sales","header":true,
+                       "range":{"top":1,"left":1,"bottom":2,"right":2}});
+    assert_eq!(kind(&call(&mut s, &table)), "calc_changed");
+    let sec = first_section(&mut s);
+    let first = paragraph("b1", json!([{"type":"text","text":"First"}]));
+    insert(&mut s, &sec, 0, first);
+    let text = json!({"name":"Disclaimer","blocks":[
+        paragraph("x1", json!([{"type":"text","text":"Total "},{"type":"data_pill","reference":"Sales[Amount]"}])),
+        paragraph("x2", json!([{"type":"text","text":"Unaudited."}])),
+    ]});
+    let save =
+        json!({"cmd":"edit","label":"Save text","commands":[{"op":"save_text","text":text}]});
+    assert_eq!(kind(&call(&mut s, &save)), "edited");
+    let texts = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"saved_texts"}))["texts"].clone();
+    assert_eq!(texts(&mut s)[0]["name"], "Disclaimer");
+
+    let blocks = |s: &mut Session<FakeHost>| {
+        call(s, &json!({"cmd":"document"}))["document"]["sections"][0]["blocks"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let before = blocks(&mut s).len();
+    let put = |s: &mut Session<FakeHost>, req: Value| kind(&call(s, &req)).to_owned();
+    let req = json!({"cmd":"insert_saved_text","name":"disclaimer","after":"b1"});
+    assert_eq!(put(&mut s, req), "edited");
+    assert_eq!(
+        put(
+            &mut s,
+            json!({"cmd":"insert_saved_text","name":"Disclaimer"})
+        ),
+        "edited"
+    );
+    assert_eq!(
+        put(&mut s, json!({"cmd":"insert_saved_text","name":"None"})),
+        "error"
+    );
+    let now = blocks(&mut s);
+    assert_eq!(now.len(), before + 4);
+    assert_eq!(now[2]["content"]["inlines"][0]["text"], "Unaudited.");
+    assert_ne!(now[1]["id"], "x1", "a copy has ids of its own");
+    assert_eq!(now[1]["content"], now[before + 2]["content"]);
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(blocks(&mut s).len(), before + 2, "one undo step");
+
+    // A renamed table is followed in the saved text too.
+    call(
+        &mut s,
+        &json!({"cmd":"calc_rename_table","table":"Sales","name":"Revenue"}),
+    );
+    assert!(texts(&mut s).to_string().contains("Revenue[Amount]"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Texts.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(put(&mut s, json!({"cmd":"save"})), "saved");
+    let mut t = session();
+    t.host_mut().open.push_back(file);
+    assert_eq!(put(&mut t, json!({"cmd":"open_document"})), "document");
+    assert_eq!(texts(&mut t), texts(&mut s));
+}
+
+#[test]
+fn hidden_marks_of_the_pages_are_found() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let inlines = json!([{"type":"text","text":"One two"},{"type":"line_break"},{"type":"text","text":"three"}]);
+    insert(&mut s, &sec, 0, paragraph("b1", inlines));
+    let page_break = json!({"id":"b2","content":{"type":"page_break"}});
+    insert(&mut s, &sec, 1, page_break);
+    assert_eq!(
+        kind(&call(&mut s, &json!({"cmd":"live_layout"}))),
+        "live_pages"
+    );
+    let kinds = |s: &mut Session<FakeHost>, page: usize| -> Vec<String> {
+        let r = call(s, &json!({"cmd":"live_hidden","pages":[page]}));
+        assert_eq!(kind(&r), "live_hidden", "{r}");
+        let marks = r["marks"].as_array().unwrap().iter();
+        marks
+            .map(|m| m["kind"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let mut first = kinds(&mut s, 0);
+    first.sort();
+    assert_eq!(first, ["line", "page_break", "paragraph", "space"]);
+    assert_eq!(
+        kinds(&mut s, 1),
+        ["paragraph"],
+        "the empty line it starts with"
+    );
+}

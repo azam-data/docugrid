@@ -47,8 +47,8 @@ pub use figcache::FigureCache;
 pub use job::{Job, JobOutput, LocalRunner, Prepared, Runner, run_job};
 pub use layers::{Layer, LayerOptions, LayerSummary, read_layers};
 pub use live::{
-    CaretBox, CaretHit, CaretMove, FigureBox, Hit, LiveLayout, MarkBox, Moved, SelectionBox,
-    Update, trim_cache,
+    CaretBox, CaretHit, CaretMove, FigureBox, HiddenAt, HiddenCall, HiddenEnd, HiddenKind,
+    HiddenMark, Hit, LiveLayout, MarkBox, Moved, SelectionBox, Update, trim_cache,
 };
 pub use livehost::{LiveCall, LiveCaret, LiveHost, LiveReply, LiveRunner, LocalLive};
 pub use outline::{outline_text, rasterize_svg};

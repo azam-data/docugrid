@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use docugrid_ast::{BlockContent, Document, Inline, ListItem, SCHEMA_VERSION};
+use docugrid_ast::{Block, BlockContent, Document, Inline, ListItem, SCHEMA_VERSION};
 use docugrid_media::{Asset, ImportOptions};
 use docugrid_typeset::fonts::FAMILIES;
 use docugrid_typeset::theme::{MasterPage, RunningPart, Theme};
@@ -217,47 +217,76 @@ fn complete_document(doc: &mut Value, name: &str) {
     obj.entry("schema_version")
         .or_insert_with(|| Value::from(SCHEMA_VERSION));
     obj.entry("title").or_insert_with(|| Value::from(name));
-    let Some(Value::Array(sections)) = obj.get_mut("sections") else {
-        return;
-    };
     let mut taken = BTreeSet::new();
-    for s in sections.iter() {
-        if let Some(Value::String(id)) = s.get("id") {
-            taken.insert(id.clone());
-        }
-        if let Some(Value::Array(blocks)) = s.get("blocks") {
-            for b in blocks {
-                if let Some(Value::String(id)) = b.get("id") {
-                    taken.insert(id.clone());
-                }
-            }
+    if let Some(Value::Array(sections)) = obj.get("sections") {
+        for s in sections {
+            taken.extend(id_of(s));
+            taken.extend(blocks_of(s).iter().filter_map(id_of));
         }
     }
     let mut next = 0usize;
-    let mut fresh = |prefix: &str| loop {
-        next += 1;
-        let id = format!("{prefix}{next}");
-        if taken.insert(id.clone()) {
-            return id;
+    let mut fill_in = |v: &mut Value, prefix: &str| {
+        let Some(o) = v.as_object_mut().filter(|o| !o.contains_key("id")) else {
+            return;
+        };
+        loop {
+            next += 1;
+            let id = format!("{prefix}{next}");
+            if taken.insert(id.clone()) {
+                o.insert("id".into(), Value::from(id));
+                return;
+            }
         }
     };
-    for s in sections.iter_mut() {
-        let Some(so) = s.as_object_mut() else {
-            continue;
-        };
-        if !so.contains_key("id") {
-            so.insert("id".into(), Value::from(fresh("s")));
-        }
-        if let Some(Value::Array(blocks)) = so.get_mut("blocks") {
-            for b in blocks.iter_mut() {
-                if let Some(bo) = b.as_object_mut()
-                    && !bo.contains_key("id")
-                {
-                    bo.insert("id".into(), Value::from(fresh("b")));
-                }
+    if let Some(Value::Array(sections)) = obj.get_mut("sections") {
+        for s in sections {
+            fill_in(s, "s");
+            if let Some(Value::Array(blocks)) = s.get_mut("blocks") {
+                blocks.iter_mut().for_each(|b| fill_in(b, "b"));
             }
         }
     }
+    if let Some(Value::Array(texts)) = obj.get_mut("saved_texts") {
+        for t in texts {
+            if let Some(Value::Array(blocks)) = t.get_mut("blocks") {
+                blocks.iter_mut().for_each(|b| fill_in(b, "b"));
+            }
+        }
+    }
+}
+
+fn id_of(v: &Value) -> Option<String> {
+    v.get("id").and_then(Value::as_str).map(str::to_owned)
+}
+
+/// The `blocks` of a section or a saved text.
+fn blocks_of(v: &Value) -> &[Value] {
+    v.get("blocks")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// Reads the blocks of the section or saved text at `at` one by one, so
+/// each mistake names its block, then the rest of it as a `T`. Whether all
+/// of it is right.
+fn check_parts<T: serde::de::DeserializeOwned>(v: &Value, at: &str, report: &mut Report) -> bool {
+    let mut ok = true;
+    for (bi, b) in blocks_of(v).iter().enumerate() {
+        if let Err(e) = serde_json::from_value::<Block>(b.clone()) {
+            report.error(format!("{at}.blocks[{bi}]{}", block_hint(b)), plain(&e));
+            ok = false;
+        }
+    }
+    let mut bare = v.clone();
+    if let Some(o) = bare.as_object_mut() {
+        // A missing "blocks" is still told, by the document read whole.
+        o.insert("blocks".into(), Value::Array(Vec::new()));
+    }
+    if let Err(e) = serde_json::from_value::<T>(bare) {
+        report.error(at, plain(&e));
+        ok = false;
+    }
+    ok
 }
 
 /// The theme, with DocuGrid's Master Pages where the template names none.
@@ -393,28 +422,36 @@ fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Vec<(String, &'
             items(&here, &mut item.children, out);
         }
     }
+    fn blocks<'a>(at: &str, list: &'a mut [Block], out: &mut Vec<(String, &'a mut String)>) {
+        for (bi, b) in list.iter_mut().enumerate() {
+            let at = format!("{at}.blocks[{bi}]");
+            match &mut b.content {
+                BlockContent::Paragraph { inlines: l, .. }
+                | BlockContent::Heading { inlines: l, .. } => inlines(&at, l, out),
+                BlockContent::List { items: l, .. } => items(&at, l, out),
+                BlockContent::Image { caption, .. }
+                | BlockContent::Table { caption, .. }
+                | BlockContent::Chart { caption, .. } => {
+                    inlines(&format!("{at}.caption"), caption, out);
+                }
+                _ => {}
+            }
+        }
+    }
     let mut out = Vec::new();
     out.push(("document.title".to_owned(), &mut doc.title));
     for (si, s) in doc.sections.iter_mut().enumerate() {
         if let Some(t) = s.title.as_mut() {
             out.push((format!("document.sections[{si}].title"), t));
         }
-        for (bi, b) in s.blocks.iter_mut().enumerate() {
-            let at = format!("document.sections[{si}].blocks[{bi}]");
-            match &mut b.content {
-                BlockContent::Paragraph { inlines: l, .. }
-                | BlockContent::Heading { inlines: l, .. } => {
-                    inlines(&at, l, &mut out);
-                }
-                BlockContent::List { items: l, .. } => items(&at, l, &mut out),
-                BlockContent::Image { caption, .. }
-                | BlockContent::Table { caption, .. }
-                | BlockContent::Chart { caption, .. } => {
-                    inlines(&format!("{at}.caption"), caption, &mut out)
-                }
-                _ => {}
-            }
-        }
+        blocks(&format!("document.sections[{si}]"), &mut s.blocks, &mut out);
+    }
+    for (ti, t) in doc.saved_texts.iter_mut().enumerate() {
+        blocks(
+            &format!("document.saved_texts[{ti}]"),
+            &mut t.blocks,
+            &mut out,
+        );
     }
     for (key, page) in &mut theme.master_pages {
         for (part, run) in [("header", &mut page.header), ("footer", &mut page.footer)] {
@@ -438,6 +475,24 @@ fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Vec<(String, &'
         }
     }
     out
+}
+
+/// Checks what a block's text uses: no live values, and the fonts.
+fn check_words(at: String, b: &Block, report: &mut Report) {
+    let mut found = Vec::new();
+    find_inline_kinds(&b.content, &mut found);
+    if found.contains(&"data_pill") {
+        report.error(
+            at.clone(),
+            "a template can't hold a live value (data_pill), because it needs data. Use a field, e.g. {{total_deposits}}",
+        );
+    }
+    if let Some(font) = font_names(&b.content)
+        .into_iter()
+        .find(|f| !FAMILIES.contains(&f.as_str()))
+    {
+        report.warn(at, unbundled_font(&font));
+    }
 }
 
 /// Checks the parsed document against the theme and the template's rules.
@@ -477,20 +532,13 @@ fn check_document(doc: &mut Document, theme: &mut Theme, fields: &[Field], repor
                 ),
                 _ => {}
             }
-            let mut found = Vec::new();
-            find_inline_kinds(&b.content, &mut found);
-            if found.contains(&"data_pill") {
-                report.error(
-                    at.clone(),
-                    "a template can't hold a live value (data_pill), because it needs data. Use a field, e.g. {{total_deposits}}",
-                );
-            }
-            if let Some(font) = font_names(&b.content)
-                .into_iter()
-                .find(|f| !FAMILIES.contains(&f.as_str()))
-            {
-                report.warn(at, unbundled_font(&font));
-            }
+            check_words(at, b, report);
+        }
+    }
+    for (ti, t) in doc.saved_texts.iter().enumerate() {
+        for (bi, b) in t.blocks.iter().enumerate() {
+            let at = format!("document.saved_texts[{ti}].blocks[{bi}]");
+            check_words(at, b, report);
         }
     }
     if let Some(font) = &theme.typography.font
@@ -749,30 +797,19 @@ pub fn check(
     match doc.get("sections") {
         Some(Value::Array(sections)) if !sections.is_empty() => {
             for (si, s) in sections.iter().enumerate() {
-                if let Some(Value::Array(blocks)) = s.get("blocks") {
-                    for (bi, b) in blocks.iter().enumerate() {
-                        if let Err(e) = serde_json::from_value::<docugrid_ast::Block>(b.clone()) {
-                            report.error(
-                                format!("document.sections[{si}].blocks[{bi}]{}", block_hint(b)),
-                                plain(&e),
-                            );
-                            parts_ok = false;
-                        }
-                    }
-                }
-                let mut bare = s.clone();
-                if let Some(o) = bare.as_object_mut() {
-                    o.insert("blocks".into(), Value::Array(Vec::new()));
-                }
-                if let Err(e) = serde_json::from_value::<docugrid_ast::Section>(bare) {
-                    report.error(format!("document.sections[{si}]"), plain(&e));
-                    parts_ok = false;
-                }
+                let at = format!("document.sections[{si}]");
+                parts_ok &= check_parts::<docugrid_ast::Section>(s, &at, &mut report);
             }
         }
         _ => {
             report.error("document.sections", "needs at least one section: \"sections\": [{\"master_page\": \"report-body\", \"blocks\": [...]}]");
             parts_ok = false;
+        }
+    }
+    if let Some(Value::Array(texts)) = doc.get("saved_texts") {
+        for (ti, t) in texts.iter().enumerate() {
+            let at = format!("document.saved_texts[{ti}]");
+            parts_ok &= check_parts::<docugrid_ast::SavedText>(t, &at, &mut report);
         }
     }
     let document = if parts_ok {

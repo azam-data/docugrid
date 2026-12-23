@@ -25,6 +25,9 @@ pub enum AstError {
     /// A command names a comment that does not exist.
     #[error("no comment with id {0}")]
     UnknownComment(String),
+    /// A command names a saved text that does not exist.
+    #[error("no saved text called {0}")]
+    UnknownSavedText(String),
     /// A command's position is out of range.
     #[error("position {index} is out of range (length {len})")]
     OutOfRange { index: usize, len: usize },

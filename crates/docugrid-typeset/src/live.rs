@@ -49,9 +49,11 @@ use crate::job::Prepared;
 use crate::textmap::{Caret, TextMap, TextPos};
 use crate::world::{Cancel, SandboxWorld};
 
+mod hidden;
 mod keys;
 mod split;
 mod warm;
+pub use hidden::{HiddenAt, HiddenCall, HiddenEnd, HiddenKind, HiddenMark};
 pub use keys::{CaretMove, Moved};
 
 /// How many layouts Typst's cache keeps entries for after they were last
@@ -976,7 +978,8 @@ fn find_literals(node: &LinkedNode, starts: &[usize], found: &mut Found) {
 
 /// One glyph as placed on a page.
 struct PlacedGlyph {
-    /// The markup its text came from.
+    /// The markup its text came from; detached for what the layout adds (a
+    /// footnote's number).
     span: Span,
     /// Byte offset of its letter in that text's value, and the letter's
     /// length (a cluster of joined glyphs shares one letter).
@@ -993,7 +996,7 @@ struct PlacedGlyph {
     rtl: bool,
 }
 
-/// Calls `visit` for every glyph of the markup in `frame` (placed by `ts`
+/// Calls `visit` for every glyph in `frame` (placed by `ts`
 /// on the page), in the frame's order: line by line, and left to right on
 /// a line. Rotated and skewed groups are measured as if they were not.
 fn for_each_glyph(frame: &Frame, ts: Transform, visit: &mut impl FnMut(PlacedGlyph)) {
@@ -1015,18 +1018,16 @@ fn for_each_glyph(frame: &Frame, ts: Transform, visit: &mut impl FnMut(PlacedGly
                 for glyph in &text.glyphs {
                     let right = left + glyph.x_advance.at(text.size).to_pt() * scale;
                     let (span, at) = glyph.span;
-                    if !span.is_detached() {
-                        visit(PlacedGlyph {
-                            span,
-                            at: usize::from(at),
-                            len: glyph.range().len(),
-                            left,
-                            right,
-                            top,
-                            bottom,
-                            rtl,
-                        });
-                    }
+                    visit(PlacedGlyph {
+                        span,
+                        at: usize::from(at),
+                        len: glyph.range().len(),
+                        left,
+                        right,
+                        top,
+                        bottom,
+                        rtl,
+                    });
                     left = right;
                 }
             }

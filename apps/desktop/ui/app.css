@@ -413,7 +413,7 @@ select:focus, input:focus { border-color: var(--accent); }
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18), 0 6px 18px rgba(15, 23, 42, 0.08);
 }
 .live-page-img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.live-shade, .live-marks, .live-proofs { position: absolute; inset: 0; pointer-events: none; }
+.live-shade, .live-marks, .live-proofs, .live-hidden { position: absolute; inset: 0; pointer-events: none; }
 /* Phase 11: what a search found, on the pages and in the classic editor. */
 .live-mark { position: absolute; background: rgba(250, 204, 21, 0.4); }
 .live-mark.found-now { background: rgba(249, 115, 22, 0.45); }
@@ -430,6 +430,29 @@ select:focus, input:focus { border-color: var(--accent); }
 .pm-editor .proof-whole { text-decoration: none; }
 .pm-editor .proof-whole.proof-spelling { box-shadow: 0 2px 0 #DC2626; }
 .pm-editor .proof-whole.proof-grammar { box-shadow: 0 2px 0 #2563EB; }
+/* Phase 11 part 6: what does not print, shown with the ¶ button. On the
+   pages a picture in points; in the classic editor the paragraph ends are
+   drawn here, after the text (an empty line and one that ends with a line
+   break end with a br that would push the sign down a line). */
+.live-hidden svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.live-hidden text { fill: #2563EB; opacity: 0.75; font-family: "Noto Sans", sans-serif; }
+.live-hidden path { fill: none; stroke: #2563EB; opacity: 0.75; }
+.live-hidden .hidden-space { stroke-width: 1.4; stroke-linecap: round; }
+.live-hidden .hidden-space.fixed { stroke-width: 2.6; }
+.live-hidden .hidden-break { stroke-width: 0.75; stroke-dasharray: 3 2; }
+.live-hidden .hidden-label { paint-order: stroke; stroke: #FFFFFF; stroke-width: 4; opacity: 1; }
+.show-hidden .pm-editor .hidden-space { background: radial-gradient(circle at 50% 60%, #2563EB 0.9px, transparent 1.3px) no-repeat; }
+.show-hidden .pm-editor .hidden-space.fixed { background: radial-gradient(circle at 50% 60%, transparent 1.2px, #2563EB 1.4px, #2563EB 2px, transparent 2.3px) no-repeat; }
+.pm-editor .hidden-line { color: #2563EB; opacity: 0.75; user-select: none; }
+.show-hidden .pm-editor :is(p.doc-p, .doc-heading, .li-text)::after,
+.show-hidden .pm-editor :is(p.doc-p, .doc-heading, .li-text):has(> br.ProseMirror-trailingBreak:only-child)::before { content: "¶"; color: #2563EB; opacity: 0.75; font-weight: 400; }
+.show-hidden .pm-editor :is(p.doc-p, .doc-heading, .li-text):has(> br.ProseMirror-trailingBreak)::after { content: none; }
+/* Text being dragged on the pages, and the format painter. */
+.live-drop { position: absolute; width: 2px; margin-left: -1px; background: #DC2626; pointer-events: none; }
+.page-editor.over-shade { cursor: default; }
+.page-editor.carrying { cursor: move; }
+.page-editor.carrying.copying { cursor: copy; }
+.painting .page-editor, .painting .pm-editor { cursor: crosshair; }
 .live-shade-box { position: absolute; background: rgba(37, 99, 235, 0.28); }
 .live-caret { position: absolute; width: 1.5px; margin-left: -0.75px; background: #111827; pointer-events: none; }
 .live-caret.blink { animation: live-blink 1.06s steps(1, end) infinite; }
@@ -1096,6 +1119,8 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .menu-item { text-align: start; padding: 6px 10px; background: none; border: 0; border-radius: var(--radius-sm); font-size: 12px; color: var(--text-primary); }
 .menu-item:hover, .menu-item:focus-visible { background: var(--accent-soft); }
 .menu-item:disabled { color: var(--text-muted); background: none; cursor: default; }
+/* A long list (saved texts) scrolls. */
+#pop-menu { max-width: 340px; max-height: 60vh; overflow-y: auto; }
 /* What a menu is about: a grammar mistake, in a sentence. */
 .menu-note { max-width: 280px; margin: 0; padding: 6px 10px; font-size: 12px; color: var(--text-secondary); }
 /* Phase 10 part 2: a line between groups in a menu. */

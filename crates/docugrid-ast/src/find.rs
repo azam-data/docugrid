@@ -561,6 +561,7 @@ mod tests {
                     .collect(),
             }],
             comments: vec![],
+            saved_texts: vec![],
         }
     }
 

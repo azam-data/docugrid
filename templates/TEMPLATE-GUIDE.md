@@ -208,6 +208,8 @@ fields. They can't hold pictures.
 - `id`s and `schema_version` may be left out everywhere; they are filled
   in. If you give ids, they are 1 to 64 letters, digits, `_` or `-`, each
   used once.
+- `saved_texts`: standard texts to go with the report (see
+  [Saved texts](#saved-texts)). May be left out.
 
 ### A section
 
@@ -264,6 +266,22 @@ The kinds of `content`:
 | `font` | a font name (see `typography.font`) |
 | `size_half_pt` | size in half-points: 22 is 11 pt; 2 to 1638 |
 | `link` | `"https://..."`, `"mailto:..."` or `"#block-id"` |
+
+### Saved texts
+
+Standard paragraphs, such as a disclaimer, that whoever writes the report
+can put in from **Insert > Saved text**. They are not on the pages until
+then.
+
+```json
+"saved_texts": [
+  { "name": "Disclaimer", "blocks": [ { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "For {{client}} only." } ] } } ] }
+]
+```
+
+- `name`: 1 to 80 characters, each name once (capitals make no difference).
+- `blocks`: 1 to 200 paragraphs, headings, lists and equations, written as
+  in a section. Fields are filled in here too.
 
 ## What a template can't hold yet
 

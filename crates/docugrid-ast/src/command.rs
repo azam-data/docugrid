@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::AstError;
 use crate::model::{
-    Block, BlockId, Comment, CommentId, Document, Section, SectionColumns, SectionId,
+    Block, BlockId, Comment, CommentId, Document, SavedText, Section, SectionColumns, SectionId,
 };
 use crate::validate::{self, Limits, is_object_name};
 
@@ -68,6 +68,19 @@ pub enum Command {
     },
     ReplaceComment {
         comment: Comment,
+    },
+    /// Keeps standard text (a disclaimer, say) with the report under a
+    /// name, to put in again; one already kept under that name is
+    /// replaced where it is.
+    SaveText {
+        text: SavedText,
+        /// Where a new one goes in the list; `None` adds it at the end.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<usize>,
+    },
+    /// Drops a saved text; what was put in the report from it stays.
+    RemoveSavedText {
+        name: String,
     },
 }
 
@@ -292,6 +305,34 @@ impl Command {
                 }
                 let old = std::mem::replace(&mut doc.comments[ci], comment);
                 Ok(vec![Command::ReplaceComment { comment: old }])
+            }
+            Command::SaveText { text, index } => {
+                validate::validate_saved_text(&text, "text")?;
+                let name = text.name.clone();
+                let texts = &mut doc.saved_texts;
+                if let Some(old) = texts.iter_mut().find(|t| t.is_called(&name)) {
+                    let text = std::mem::replace(old, text);
+                    return Ok(vec![Command::SaveText { text, index: None }]);
+                }
+                if texts.len() >= limits.max_saved_texts {
+                    return Err(AstError::Limit("too many saved texts"));
+                }
+                let index = index.unwrap_or(texts.len());
+                check_index(index, texts.len())?;
+                texts.insert(index, text);
+                Ok(vec![Command::RemoveSavedText { name }])
+            }
+            Command::RemoveSavedText { name } => {
+                let index = doc
+                    .saved_texts
+                    .iter()
+                    .position(|t| t.is_called(&name))
+                    .ok_or(AstError::UnknownSavedText(name))?;
+                let text = doc.saved_texts.remove(index);
+                Ok(vec![Command::SaveText {
+                    text,
+                    index: Some(index),
+                }])
             }
         }
     }

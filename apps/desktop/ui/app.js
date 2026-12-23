@@ -73,8 +73,8 @@
   function show(el, visible2 = true) {
     el.classList.toggle("hidden", !visible2);
   }
-  function svgUrl(svg) {
-    return URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  function svgUrl(svg2) {
+    return URL.createObjectURL(new Blob([svg2], { type: "image/svg+xml" }));
   }
   function base64Url(data2, mime) {
     const bin = atob(data2);
@@ -11001,16 +11001,16 @@
       preferredSide = "start";
     }
     view2.input.lastKeyCode = null;
-    let change2 = findDiff(compare.content, parse.doc.content, parse.from, preferredPos, preferredSide);
-    if (change2)
+    let change3 = findDiff(compare.content, parse.doc.content, parse.from, preferredPos, preferredSide);
+    if (change3)
       view2.input.domChangeCount++;
-    if ((ios && view2.input.lastIOSEnter > Date.now() - 225 || android) && addedNodes.some((n) => isElt(n) && !isInline.test(n.nodeName)) && (!change2 || change2.endA >= change2.endB) && dispatchKey(view2, "Enter")) {
+    if ((ios && view2.input.lastIOSEnter > Date.now() - 225 || android) && addedNodes.some((n) => isElt(n) && !isInline.test(n.nodeName)) && (!change3 || change3.endA >= change3.endB) && dispatchKey(view2, "Enter")) {
       view2.input.lastIOSEnter = 0;
       return;
     }
-    if (!change2) {
+    if (!change3) {
       if (typeOver && sel instanceof TextSelection && !sel.empty && sel.$head.sameParent(sel.$anchor) && !view2.composing && !(parse.sel && parse.sel.anchor != parse.sel.head)) {
-        change2 = { start: sel.from, endA: sel.to, endB: sel.to };
+        change3 = { start: sel.from, endA: sel.to, endB: sel.to };
       } else {
         if (parse.sel) {
           let sel2 = resolveSelection(view2, view2.state.doc, parse.sel);
@@ -11024,40 +11024,40 @@
         return;
       }
     }
-    if (view2.state.selection.from < view2.state.selection.to && change2.start == change2.endB && view2.state.selection instanceof TextSelection) {
-      if (change2.start > view2.state.selection.from && change2.start <= view2.state.selection.from + 2 && view2.state.selection.from >= parse.from) {
-        change2.start = view2.state.selection.from;
-      } else if (change2.endA < view2.state.selection.to && change2.endA >= view2.state.selection.to - 2 && view2.state.selection.to <= parse.to) {
-        change2.endB += view2.state.selection.to - change2.endA;
-        change2.endA = view2.state.selection.to;
+    if (view2.state.selection.from < view2.state.selection.to && change3.start == change3.endB && view2.state.selection instanceof TextSelection) {
+      if (change3.start > view2.state.selection.from && change3.start <= view2.state.selection.from + 2 && view2.state.selection.from >= parse.from) {
+        change3.start = view2.state.selection.from;
+      } else if (change3.endA < view2.state.selection.to && change3.endA >= view2.state.selection.to - 2 && view2.state.selection.to <= parse.to) {
+        change3.endB += view2.state.selection.to - change3.endA;
+        change3.endA = view2.state.selection.to;
       }
     }
-    let $from = parse.doc.resolveNoCache(change2.start - parse.from);
-    let $to = parse.doc.resolveNoCache(change2.endB - parse.from);
-    let $fromA = doc3.resolve(change2.start);
-    let inlineChange = $from.sameParent($to) && $from.parent.inlineContent && $fromA.end() >= change2.endA;
+    let $from = parse.doc.resolveNoCache(change3.start - parse.from);
+    let $to = parse.doc.resolveNoCache(change3.endB - parse.from);
+    let $fromA = doc3.resolve(change3.start);
+    let inlineChange = $from.sameParent($to) && $from.parent.inlineContent && $fromA.end() >= change3.endA;
     if ((ios && view2.input.lastIOSEnter > Date.now() - 225 && (!inlineChange || addedNodes.some((n) => n.nodeName == "DIV" || n.nodeName == "P")) || !inlineChange && looksLikeEnter(parse.doc, $from.pos, $to.pos)) && dispatchKey(view2, "Enter")) {
       view2.input.lastIOSEnter = 0;
       return;
     }
-    if (view2.state.selection.anchor > change2.start && (inlineChange ? change2.endA > change2.start && change2.endB == change2.start : looksLikeBlockJoin(doc3, change2.start, change2.endA, $from, $to)) && dispatchKey(view2, "Backspace")) {
+    if (view2.state.selection.anchor > change3.start && (inlineChange ? change3.endA > change3.start && change3.endB == change3.start : looksLikeBlockJoin(doc3, change3.start, change3.endA, $from, $to)) && dispatchKey(view2, "Backspace")) {
       if (android && chrome)
         view2.domSel.suppressChanges();
       return;
     }
-    if (chrome && change2.endB == change2.start)
+    if (chrome && change3.endB == change3.start)
       view2.input.lastChromeDelete = Date.now();
-    if (android && !inlineChange && $from.start() != $to.start() && $to.parentOffset == 0 && $from.depth == $to.depth && parse.sel && parse.sel.anchor == parse.sel.head && parse.sel.head == change2.endA) {
-      change2.endB -= 2;
-      $to = parse.doc.resolveNoCache(change2.endB - parse.from);
+    if (android && !inlineChange && $from.start() != $to.start() && $to.parentOffset == 0 && $from.depth == $to.depth && parse.sel && parse.sel.anchor == parse.sel.head && parse.sel.head == change3.endA) {
+      change3.endB -= 2;
+      $to = parse.doc.resolveNoCache(change3.endB - parse.from);
       setTimeout(() => dispatchKey(view2, "Enter"), 20);
     }
-    let chFrom = change2.start, chTo = change2.endA;
+    let chFrom = change3.start, chTo = change3.endA;
     let mkTr = (base2) => {
-      let tr = base2 || view2.state.tr.replace(chFrom, chTo, parse.doc.slice(change2.start - parse.from, change2.endB - parse.from));
+      let tr = base2 || view2.state.tr.replace(chFrom, chTo, parse.doc.slice(change3.start - parse.from, change3.endB - parse.from));
       if (parse.sel) {
         let sel2 = resolveSelection(view2, tr.doc, parse.sel);
-        if (sel2 && !(chrome && view2.composing && sel2.empty && (change2.start != change2.endB || view2.input.lastChromeDelete < Date.now() - 100) && (sel2.head == chFrom || sel2.head == tr.mapping.map(chTo) - 1)))
+        if (sel2 && !(chrome && view2.composing && sel2.empty && (change3.start != change3.endB || view2.input.lastChromeDelete < Date.now() - 100) && (sel2.head == chFrom || sel2.head == tr.mapping.map(chTo) - 1)))
           tr.setSelection(sel2);
       }
       if (compositionID)
@@ -11068,13 +11068,13 @@
     if (inlineChange) {
       if ($from.pos == $to.pos) {
         let tr = mkTr(view2.state.tr.delete(chFrom, chTo));
-        let marks = doc3.resolve(change2.start).marksAcross(doc3.resolve(change2.endA));
+        let marks = doc3.resolve(change3.start).marksAcross(doc3.resolve(change3.endA));
         if (marks)
           tr.ensureMarks(marks);
         view2.dispatch(tr);
       } else if (
         // Adding or removing a mark
-        change2.endA == change2.endB && (markChange = isMarkChange($from.parent.content.cut($from.parentOffset, $to.parentOffset), $fromA.parent.content.cut($fromA.parentOffset, change2.endA - $fromA.start())))
+        change3.endA == change3.endB && (markChange = isMarkChange($from.parent.content.cut($from.parentOffset, $to.parentOffset), $fromA.parent.content.cut($fromA.parentOffset, change3.endA - $fromA.start())))
       ) {
         let tr = mkTr(view2.state.tr);
         if (markChange.type == "add")
@@ -15283,6 +15283,23 @@
     view.dispatch(tr.scrollIntoView());
     view.focus();
   }
+  function insertBlocks(blocks, label2) {
+    const nodes = Fragment.from(blocks.map((b) => blockToNode({ ...b, id: null })));
+    insertRunner(() => {
+      const { doc: doc3, tr } = view.state;
+      const b = currentBlock(view.state);
+      let from = doc3.firstChild.nodeSize - 1;
+      let to = from;
+      if (b) {
+        to = b.pos + b.node.nodeSize;
+        from = b.node.type === schema.nodes.paragraph && !b.node.content.size ? b.pos : to;
+      }
+      tr.replaceWith(from, to, nodes);
+      tr.setSelection(TextSelection.near(tr.doc.resolve(from + nodes.size), -1));
+      view.dispatch(tr.setMeta("label", label2).scrollIntoView());
+      view.focus();
+    }, "block");
+  }
   function insertInline(node) {
     insertRunner(() => {
       view.dispatch(view.state.tr.replaceSelectionWith(node, true).scrollIntoView());
@@ -15592,15 +15609,18 @@
     const b = textPos(head);
     return a === null || b === null ? null : rangeText(Math.min(a, b), Math.max(a, b));
   }
+  function marksPlugin(key) {
+    return new Plugin({
+      key,
+      state: {
+        init: () => DecorationSet.empty,
+        apply: (tr, marks) => tr.getMeta(key) || marks.map(tr.mapping, tr.doc)
+      },
+      props: { decorations: (state) => key.getState(state) }
+    });
+  }
   var findKey = new PluginKey("find");
-  var findPlugin = new Plugin({
-    key: findKey,
-    state: {
-      init: () => DecorationSet.empty,
-      apply: (tr, marks) => tr.getMeta(findKey) || marks.map(tr.mapping, tr.doc)
-    },
-    props: { decorations: (state) => findKey.getState(state) }
-  });
+  var findPlugin = marksPlugin(findKey);
   var reportFind = {
     /** Each match's `{ from, to, whole }`, or null when it is gone. A match
      * in a caption or a footnote gives the block or the footnote (`whole`),
@@ -15757,6 +15777,40 @@
     /** Where letters were just typed, as a text place, or null. */
     typedAt: () => typedAt === null ? null : textPlace(view.state.doc.resolve(typedAt))
   };
+  var hiddenKey = new PluginKey("hidden");
+  var hiddenPlugin = marksPlugin(hiddenKey);
+  function blocksOnScreen() {
+    const screen = $("classic-editor").getBoundingClientRect();
+    const near = screen.height;
+    const out = [];
+    view.state.doc.forEach(
+      (sec, off) => sec.forEach((node, o) => {
+        const pos = off + 1 + o;
+        const box = view.nodeDOM(pos)?.getBoundingClientRect?.();
+        if (box && box.bottom >= screen.top - near && box.top <= screen.bottom + near) out.push({ node, pos });
+      })
+    );
+    return out;
+  }
+  var lineBreakSign = () => h("span", { class: "hidden-line", "aria-hidden": "true" }, "↵");
+  var reportHidden = {
+    /** Marks those in `blocks` (`blocksOnScreen`), in place of those before. */
+    mark(blocks) {
+      const marks = [];
+      for (const { node, pos } of blocks) {
+        node.descendants((child, offset) => {
+          const at = pos + 1 + offset;
+          if (child.type === schema.nodes.line_break) marks.push(Decoration.widget(at, lineBreakSign, { side: -1, ignoreSelection: true, key: "line" }));
+          if (!child.isText) return;
+          for (const { index, 0: c } of child.text.matchAll(/[ \u00a0]/g)) {
+            marks.push(Decoration.inline(at + index, at + index + 1, { class: c === " " ? "hidden-space" : "hidden-space fixed" }));
+          }
+        });
+      }
+      const { doc: doc3, tr } = view.state;
+      view.dispatch(tr.setMeta(hiddenKey, DecorationSet.create(doc3, marks)));
+    }
+  };
   var pasteUnderWay = null;
   var reportPaste = {
     /** Puts clean `html` (paste.js `toHtml`) or plain `text` in at the
@@ -15790,8 +15844,8 @@
   };
   function takeEmptyLine(html) {
     const { $from, empty: empty2 } = view.state.selection;
-    const words = /^(?:<p[^>]*>)?(?:(?!<p|<div|<h\d|<[uo]l).)*$/s.test(html);
-    if (!empty2 || $from.depth !== 2 || $from.parent.content.size || words) return;
+    const words2 = /^(?:<p[^>]*>)?(?:(?!<p|<div|<h\d|<[uo]l).)*$/s.test(html);
+    if (!empty2 || $from.depth !== 2 || $from.parent.content.size || words2) return;
     view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, $from.before(2))));
   }
   function endsWithRoom(html, state) {
@@ -15816,6 +15870,15 @@
   }
   function format(command) {
     formatRunner(command);
+  }
+  var formatSelection = format;
+  var dropRunner = () => false;
+  function setDropRunner(run2) {
+    dropRunner = run2;
+  }
+  function dropAt(place2, copy2) {
+    const at = textPos(place2);
+    return at !== null && dropRunner(view, at, copy2);
   }
   function runInText(command) {
     let tr = null;
@@ -15916,6 +15979,7 @@
       pagesPlugin,
       findPlugin,
       proofPlugin,
+      hiddenPlugin,
       new Plugin({
         view: () => ({
           update: (v, prev) => {
@@ -15943,13 +16007,17 @@
       transformPastedHTML: (html) => pasteUnderWay ? html : sanitizeHtml(html),
       transformPasted: (slice) => sanitizeSlice(slice, schema),
       // Dropped files never load in the page.
-      handleDrop: (v, event) => {
+      handleDrop: (v, event, _slice, moved) => {
         if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
           event.preventDefault();
           toast("Use + Image to add pictures; dropped files are not read.");
           return true;
         }
-        return false;
+        if (!v.dragging || !(v.state.selection instanceof TextSelection)) return false;
+        const at = v.posAtCoords({ left: event.clientX, top: event.clientY });
+        if (at) dropRunner(v, at.pos, !moved);
+        event.preventDefault();
+        return true;
       },
       handleTextInput: (v, from, to, text2) => {
         const before = v.state.doc.textBetween(Math.max(0, from - 1), from, "\n", "\n");
@@ -16748,6 +16816,7 @@
         else editorCommands[what]();
       });
     }
+    $("editor").addEventListener("mouseup", () => window.setTimeout(() => emit("mouse-selected"), 0));
     $("paper-title").addEventListener("change", (e) => {
       const title = e.target.value.trim() || "Untitled report";
       callInOrder("edit", { label: "Rename", commands: [{ op: "set_title", title }] }).then((r) => {
@@ -17957,12 +18026,12 @@
       )
     );
   }
-  function setHidden(columns, hidden) {
+  function setHidden(columns, hidden2) {
     if (!needSel()) return;
     const r = selRange();
     const from = columns ? r.left : r.top;
     const to = columns ? r.right : r.bottom;
-    change("calc_set_hidden", { sheet: calc.sheet, columns, from, to, hidden });
+    change("calc_set_hidden", { sheet: calc.sheet, columns, from, to, hidden: hidden2 });
   }
   function freeze(kind) {
     if (!calc.sheet) return;
@@ -18768,7 +18837,7 @@
   }
   function formatSql(text2) {
     const tokens = tokenize(text2.trim());
-    const words = tokens.map((t) => t.kind === "word" ? t.text.toLowerCase() : null);
+    const words2 = tokens.map((t) => t.kind === "word" ? t.text.toLowerCase() : null);
     let out = "";
     let depth = 0;
     const solid = [];
@@ -18779,7 +18848,7 @@
       if (tokens[k].kind !== "word") return 0;
       const pos = solid.indexOf(k);
       for (const c of CLAUSES) {
-        if (c.every((w, j) => pos + j < solid.length && words[solid[pos + j]] === w)) return c.length;
+        if (c.every((w, j) => pos + j < solid.length && words2[solid[pos + j]] === w)) return c.length;
       }
       return 0;
     };
@@ -18843,9 +18912,9 @@
     box.setAttribute("aria-autocomplete", "list");
     box.setAttribute("aria-controls", "dd-sql-complete");
     box.setAttribute("wrap", "off");
-    const paint5 = h("pre", { class: "sql-hl", "aria-hidden": "true" });
+    const paint6 = h("pre", { class: "sql-hl", "aria-hidden": "true" });
     const gutter = h("pre", { class: "sql-gutter", "aria-hidden": "true" });
-    const el = h("div", { class: "sql-editor" }, gutter, paint5, box);
+    const el = h("div", { class: "sql-editor" }, gutter, paint6, box);
     const strip = h("div", { id: "dd-sql-complete", class: "sql-complete", role: "listbox", "aria-label": "Suggestions" });
     const hint = "Suggestions show here as you type. Tab picks one; Ctrl+Space asks for them.";
     let errorAt = null;
@@ -18863,7 +18932,7 @@
         const cls = [t.cls ? `sq-${t.cls}` : "", bad ? "sq-err" : ""].filter(Boolean).join(" ");
         return cls ? h("span", { class: cls }, t.text) : t.text;
       });
-      fill(paint5, parts, box.value.endsWith("\n") || !box.value ? " " : null);
+      fill(paint6, parts, box.value.endsWith("\n") || !box.value ? " " : null);
       const lines = box.value.split("\n").length;
       const errLine = errorAt === null ? 0 : box.value.slice(0, errorAt).split("\n").length;
       const numbers = [];
@@ -18874,8 +18943,8 @@
       sync2();
     };
     const sync2 = () => {
-      paint5.scrollTop = box.scrollTop;
-      paint5.scrollLeft = box.scrollLeft;
+      paint6.scrollTop = box.scrollTop;
+      paint6.scrollLeft = box.scrollLeft;
       gutter.scrollTop = box.scrollTop;
     };
     const close3 = () => {
@@ -22269,8 +22338,14 @@
      * the report's own undo. */
     cellBox: null,
     cellTarget: null,
-    /** The latest click's caret lookup (a double-click waits for it). */
+    /** The latest click's caret lookup (a double-click waits for it), and
+     * all that a press of the mouse on the pages set off. */
     click: null,
+    press: null,
+    /** Phase 11 part 6: the mouse went down on the selected text: `{ x, y,
+     * on, hit }`, `on` once it moved (the text is being dragged) and `hit`
+     * the place under it. */
+    carry: null,
     /** Changes made on the pages outside the report's own undo, newest
      * last: 'cell' (a Calc change, Calc undoes it) or a header or footer
      * change `{ master, part, before, after }` (Phase 10 part 3). Ctrl+Z
@@ -22404,7 +22479,7 @@
       let p = live.pages[i2];
       if (!p) {
         const img = h("img", { class: "live-page-img", alt: `Page ${i2 + 1}`, draggable: "false" });
-        const el = h("div", { class: "live-page", "data-page": String(i2) }, img, h("div", { class: "live-marks" }), h("div", { class: "live-proofs" }), h("div", { class: "live-shade" }), h("div", { class: "live-caret hidden" }));
+        const el = h("div", { class: "live-page", "data-page": String(i2) }, img, h("div", { class: "live-marks" }), h("div", { class: "live-proofs" }), h("div", { class: "live-hidden" }), h("div", { class: "live-shade" }), h("div", { class: "live-caret hidden" }));
         p = { w, h: ht, url: null, stale: true, loading: false, el, img };
         live.pages.push(p);
         host.append(el);
@@ -22584,6 +22659,10 @@
     const point = pointAt2(e.clientX, e.clientY);
     if (!point) return;
     const extend = e.shiftKey && live.anchor;
+    if (!extend && e.detail < 2 && onShade(point)) {
+      live.carry = { x: e.clientX, y: e.clientY, on: false, hit: null };
+      return;
+    }
     live.dragging = true;
     live.click = caretAt(point);
     const [figures, hit] = await Promise.all([figuresOn(point.page), live.click]);
@@ -22609,6 +22688,14 @@
       dragResize(e.clientX);
       return;
     }
+    if (live.carry) {
+      carryTo(e);
+      return;
+    }
+    if (!live.dragging && live.shade.length) {
+      const point = pointAt2(e.clientX, e.clientY);
+      $("page-editor").classList.toggle("over-shade", Boolean(point) && onShade(point));
+    }
     if (!live.dragging || !live.anchor) return;
     live.point = pointAt2(e.clientX, e.clientY);
     edgeScroll(e.clientY);
@@ -22620,7 +22707,8 @@
     const point = live.point;
     live.point = null;
     const hit = await caretAt(point);
-    if (hit && live.anchor) {
+    if (live.carry) showDrop(hit);
+    else if (hit && live.anchor && live.dragging) {
       live.focus = hit;
       drawCaret(hit.at);
       await select();
@@ -22633,16 +22721,95 @@
     const edge = 40;
     const step = clientY < box.top + edge ? -24 : clientY > box.bottom - edge ? 24 : 0;
     window.clearInterval(live.scrollTimer);
-    if (!step || !live.dragging) return;
+    const moving = () => live.dragging || live.carry;
+    if (!step || !moving()) return;
     live.scrollTimer = window.setInterval(() => {
-      if (!live.dragging) return window.clearInterval(live.scrollTimer);
+      if (!moving()) return window.clearInterval(live.scrollTimer);
       $("page-editor").scrollTop += step;
     }, 30);
   }
-  function onMouseUp() {
+  function onMouseUp(e) {
     if (live.drag) endResize();
     live.dragging = false;
     window.clearInterval(live.scrollTimer);
+    const { press: press2, carry } = live;
+    live.press = null;
+    if (carry) endCarry(e);
+    else if (press2) {
+      press2.then(async () => {
+        while (live.tracking) await pause();
+        if (live.focus) emit("mouse-selected");
+      });
+    }
+  }
+  var pause = () => new Promise((done) => window.setTimeout(done, 10));
+  var DRAG_FROM = 4;
+  function onShade({ page: page3, x, y }) {
+    return live.shade.some((b) => b.page === page3 && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom);
+  }
+  function carryTo(e) {
+    const { carry } = live;
+    carry.on = carry.on || Math.hypot(e.clientX - carry.x, e.clientY - carry.y) >= DRAG_FROM;
+    if (!carry.on) return;
+    $("page-editor").classList.add("carrying");
+    $("page-editor").classList.toggle("copying", e.ctrlKey);
+    live.point = pointAt2(e.clientX, e.clientY);
+    edgeScroll(e.clientY);
+    track();
+  }
+  function showDrop(hit) {
+    if (live.carry) live.carry.hit = hit;
+    for (const el of document.querySelectorAll("#live-pages .live-drop")) el.remove();
+    const p = hit && hit.at && live.pages[hit.at.page];
+    if (!p) return;
+    const line = h("div", { class: "live-drop" });
+    Object.assign(line.style, caretStyle(hit.at, scale()));
+    p.el.append(line);
+  }
+  function dropCarry() {
+    live.carry = null;
+    live.point = null;
+    showDrop(null);
+    $("page-editor").classList.remove("carrying", "copying", "over-shade");
+  }
+  async function endCarry(e) {
+    const { carry } = live;
+    const { clientX, clientY, ctrlKey: copy2 } = e;
+    if (!carry.on) {
+      dropCarry();
+      const point = pointAt2(clientX, clientY);
+      live.click = point ? caretAt(point) : null;
+      const hit = await live.click;
+      if (!hit) return;
+      live.anchor = hit;
+      live.focus = hit;
+      live.goal = null;
+      drawShade([]);
+      drawCaret(hit.at);
+      emit("mouse-selected");
+      return;
+    }
+    while (live.tracking && live.carry === carry) await pause();
+    if (live.carry !== carry) return;
+    dropCarry();
+    if (carry.hit) live.keys = live.keys.then(() => dropOnPage(carry.hit, copy2));
+  }
+  async function dropOnPage(hit, copy2) {
+    await caughtUp();
+    const at = await editPlace(hit);
+    if (!at || at.slot === "caption" || !await editorTakesCaret() || live.caption) {
+      live.caption = null;
+      live.follow = false;
+      toast("Text can be dragged within paragraphs, headings and lists. Use Ctrl+X and Ctrl+V for captions.");
+      return;
+    }
+    if (!dropAt(at, copy2)) return;
+    clearSideUndo();
+    live.follow = true;
+    live.goal = null;
+    drawShade([]);
+    relayout();
+    focusPages();
   }
   async function onKeyDown2(e) {
     if (isInputMethodKey(e)) return;
@@ -22659,6 +22826,10 @@
       return;
     }
     if (e.key === "Escape") {
+      if (live.carry) {
+        dropCarry();
+        return;
+      }
       live.follow = false;
       if (live.anchor) drawShade([]);
       live.anchor = live.focus;
@@ -23718,6 +23889,36 @@
       drawMarks(".live-proofs", marks, look);
     }
   };
+  var pagesText = {
+    /** Runs `read` on the classic editor's document with what is selected on
+     * the pages selected in it, after the keys before it, and gives its
+     * answer; null when that is not in text the pages can edit. Nothing
+     * changes. */
+    async read(read) {
+      if (live.mode !== "pages") return read();
+      let answer = null;
+      live.keys = live.keys.then(async () => {
+        await caughtUp();
+        if (live.follow || await editorTakesCaret()) answer = live.caption ? null : read();
+      });
+      await live.keys;
+      return answer;
+    },
+    /** Whether the caret is in a table cell on the pages: Calc's text. */
+    inCell: () => live.mode === "pages" && Boolean(cellOf(live.focus))
+  };
+  var pagesHidden = {
+    pages: pagesProof.pages,
+    /** Shows `marks` (`live_hidden`'s) in place of those before;
+     * `drawing(marks, w, h)` makes one page's picture, in points. */
+    draw(marks, drawing2) {
+      live.pages.forEach((p, page3) => {
+        const layer = p.el.querySelector(".live-hidden");
+        const own = marks.filter((m) => m.page === page3);
+        if (own.length || layer.firstChild) fill(layer, own.length ? drawing2(own, p.w, p.h) : null);
+      });
+    }
+  };
   var textMenu = () => false;
   function setTextMenu(open3) {
     textMenu = open3;
@@ -23845,7 +24046,9 @@
       },
       { root: editor, rootMargin: "800px 0px" }
     );
-    editor.addEventListener("mousedown", onMouseDown);
+    editor.addEventListener("mousedown", (e) => {
+      live.press = onMouseDown(e);
+    });
     editor.addEventListener("dblclick", onDoubleClick);
     editor.addEventListener("contextmenu", onContextMenu);
     editor.addEventListener("wheel", onWheel, { passive: false });
@@ -24221,8 +24424,8 @@
     const changes = [];
     const own = ENDS_WORD.test(last) && ownReplacement(before, replacements);
     const hyphens = !own && dashes && dash(before, last);
-    const change2 = own || hyphens;
-    if (change2) changes.push({ start: change2[0], end, put: change2[1] });
+    const change3 = own || hyphens;
+    if (change3) changes.push({ start: change3[0], end, put: change3[1] });
     if (quotes && QUOTES[last]) changes.push({ start: end, end: text2.length, put: curly(before, last, arabic) });
     return changes;
   }
@@ -24320,8 +24523,8 @@
     return `${list2} spelling ${is} not checked: the ${dictionary} missing from DocuGrid's "dictionaries" folder, or damaged.`;
   }
   function ruleLabel(rule) {
-    const words = rule.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
-    return words.charAt(0) + words.slice(1).toLowerCase();
+    const words2 = rule.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
+    return words2.charAt(0) + words2.slice(1).toLowerCase();
   }
   var fixLabel = (text2) => text2 ? text2 : "Take it out";
   function wordsFrom(text2) {
@@ -24461,7 +24664,7 @@
       "Words DocuGrid accepts in all your reports, one on each line. A word in small letters is also accepted with capitals.",
       [{ id: "words", label: "Words", type: "textarea", value: r.words.join("\n") }],
       "Save",
-      ({ words }) => askWriting("set_writing_settings", { words: wordsFrom(words) })
+      ({ words: words2 }) => askWriting("set_writing_settings", { words: wordsFrom(words2) })
     );
     const box = $("cd-words");
     box.setSelectionRange(box.value.length, box.value.length);
@@ -24605,6 +24808,372 @@
       e.preventDefault();
       openMenu(issue, e.clientX, e.clientY);
     });
+  }
+
+  // src/quickmodel.js
+  var LETTER = /[\p{L}\p{M}]/u;
+  var IN_WORD = /[\p{L}\p{M}\p{N}'’]/u;
+  var STOP = /[.!?।؟]/u;
+  var CASES = [
+    ["sentence", "Sentence case."],
+    ["lower", "lowercase"],
+    ["upper", "UPPERCASE"],
+    ["title", "Capitalize Each Word"]
+  ];
+  function capital2(c) {
+    const up = c.toUpperCase();
+    return [...up].length === 1 ? up : c;
+  }
+  function caseUnits(text2, how) {
+    const out = [];
+    const letters = [...text2];
+    let start2 = true;
+    let stopped = false;
+    letters.forEach((c, i2) => {
+      let put = c;
+      if (how === "upper") put = c.toUpperCase();
+      else {
+        put = c.toLowerCase();
+        const alone = c === "I" && !IN_WORD.test(letters[i2 - 1] ?? " ") && !/[\p{L}\p{M}\p{N}]/u.test(letters[i2 + 1] ?? " ");
+        if (LETTER.test(c) && how !== "lower" && (start2 || how === "sentence" && alone)) put = capital2(c);
+      }
+      if (how === "title") start2 = !IN_WORD.test(c);
+      else if (/\s/.test(c)) start2 = start2 || stopped;
+      else if (STOP.test(c)) stopped = true;
+      else if (IN_WORD.test(c)) start2 = stopped = false;
+      out.push(put, ...Array(c.length - 1).fill(""));
+    });
+    return out;
+  }
+  function nextCase(text2) {
+    const lower = text2.toLowerCase();
+    const upper = text2.toUpperCase();
+    if (lower === upper) return null;
+    if (text2 === upper) return "lower";
+    if (text2 !== lower) return "upper";
+    return /[.!?](\s|$)/.test(text2) ? "sentence" : "title";
+  }
+  function wordAt2(text2, at) {
+    let from = at;
+    let to = at;
+    while (from > 0 && IN_WORD.test(text2[from - 1])) from -= 1;
+    while (to < text2.length && IN_WORD.test(text2[to])) to += 1;
+    return { from, to };
+  }
+  var isWord = (c) => c !== "" && IN_WORD.test(c);
+  function moveSpaces(text2, { before, after }, { left, right }) {
+    const none2 = { takeBefore: false, takeAfter: false, lead: "", trail: "" };
+    if (!isWord(text2[0] ?? "") || !isWord(text2[text2.length - 1]) || isWord(before) || isWord(after)) return none2;
+    const inside = isWord(left) && isWord(right);
+    const takeAfter = after === " " && (before === " " || before === "");
+    return {
+      takeBefore: !takeAfter && before === " ",
+      takeAfter,
+      lead: !inside && (isWord(left) || /[.,;:!?)\]%”।]/.test(left)) ? " " : "",
+      trail: !inside && (isWord(right) || /[([“]/.test(right)) ? " " : ""
+    };
+  }
+  var sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+  function previewOf(blocks, most = 60) {
+    const words2 = [];
+    const inlines = (list2) => words2.push((list2 || []).map((i2) => i2.text ?? (i2.type === "line_break" ? " " : "…")).join(""));
+    const items2 = (list2) => list2.forEach((it) => {
+      inlines(it.inlines);
+      items2(it.children || []);
+    });
+    for (const { content: c } of blocks) {
+      if (c.type === "list") items2(c.items);
+      else if (c.type === "equation") words2.push(c.latex);
+      else inlines(c.inlines);
+    }
+    const text2 = words2.join(" ").replace(/\s+/g, " ").trim();
+    return text2.length > most ? `${text2.slice(0, most).trimEnd()}…` : text2;
+  }
+  var hasText = (texts, name) => texts.some((t) => sameName(t.name, name));
+  function renameCommands(texts, names) {
+    const kept = names.filter(Boolean);
+    const twice = kept.find((n, i2) => kept.slice(0, i2).some((m) => sameName(n, m)));
+    if (twice) return { twice };
+    const changed = texts.filter((t, i2) => names[i2] !== t.name);
+    const commands = changed.map(({ name }) => ({ op: "remove_saved_text", name }));
+    texts.map((t, i2) => ({ ...t, name: names[i2], was: t.name })).filter((t) => t.name).forEach(({ was, ...text2 }, index) => {
+      if (text2.name !== was) commands.push({ op: "save_text", text: text2, index });
+    });
+    return { commands };
+  }
+
+  // src/quickdoc.js
+  var words = (node, from = 0, to = node.content.size) => node.textBetween(from, to, null, (leaf) => leaf.type === schema.nodes.line_break ? "\n" : "￼");
+  function eachText(doc3, from, to, visit) {
+    doc3.nodesBetween(from, to, (node, pos) => {
+      if (!node.isTextblock) return true;
+      const start2 = pos + 1;
+      visit(node, pos, Math.max(0, from - start2), Math.min(node.content.size, to - start2));
+      return false;
+    });
+  }
+  function withoutIds(slice, copy2) {
+    const last = slice.content.childCount - 1;
+    const strip = (node, cut) => cut && "id" in node.attrs ? node.type.create({ ...node.attrs, id: null }, node.content, node.marks) : node;
+    const deep = (fragment, open4) => {
+      const nodes = [];
+      fragment.forEach((n, _o, i2) => {
+        const cut = copy2 || open4.start && i2 === 0 || open4.end && i2 === last;
+        const inner = n.type === schema.nodes.section ? n.copy(deep(n.content, open4)) : n;
+        nodes.push(strip(inner, cut));
+      });
+      return Fragment.from(nodes);
+    };
+    const open3 = { start: slice.openStart > 0, end: slice.openEnd > 0 };
+    return new Slice(deep(slice.content, open3), slice.openStart, slice.openEnd);
+  }
+  function dropSelection(view2, at, copy2) {
+    const { doc: doc3, selection, tr } = view2.state;
+    const { from, to, $from, $to } = selection;
+    if (selection.empty || at >= from && at <= to) return false;
+    let slice = withoutIds(selection.content(), copy2);
+    let [cutFrom, cutTo] = [from, to];
+    if ($from.sameParent($to) && $from.parent.isTextblock) {
+      const text2 = words($from.parent);
+      const $at = doc3.resolve(at);
+      const there = $at.parent.isTextblock ? words($at.parent) : "";
+      const put = moveSpaces(
+        text2.slice($from.parentOffset, $to.parentOffset),
+        { before: text2[$from.parentOffset - 1] ?? "", after: text2[$to.parentOffset] ?? "" },
+        { left: there[$at.parentOffset - 1] ?? "", right: there[$at.parentOffset] ?? "" }
+      );
+      if (put.takeBefore) cutFrom -= 1;
+      if (put.takeAfter) cutTo += 1;
+      const inline2 = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
+      const space = (s, beside) => s ? [schema.text(s, beside.isText ? beside.marks : [])] : [];
+      const all = [...space(put.lead, inline2.firstChild), ...inline2.content, ...space(put.trail, inline2.lastChild)];
+      slice = new Slice(Fragment.from(all), 0, 0);
+    }
+    if (!copy2) tr.delete(cutFrom, cutTo);
+    const pos = tr.mapping.map(at);
+    const steps = tr.mapping.maps.length;
+    tr.replaceRange(pos, pos, slice);
+    const end = tr.mapping.slice(steps).map(pos);
+    tr.setSelection(TextSelection.between(tr.doc.resolve(pos), tr.doc.resolve(end)));
+    view2.dispatch(tr.setMeta("label", copy2 ? "Copy text" : "Move text"));
+    return true;
+  }
+  function changeCase(view2, how = null) {
+    const { doc: doc3, selection, tr } = view2.state;
+    let { from, to } = selection;
+    const { $head } = selection;
+    if (selection.empty && $head.parent.isTextblock) {
+      const word = wordAt2(words($head.parent), $head.parentOffset);
+      from = $head.start() + word.from;
+      to = $head.start() + word.to;
+    }
+    const parts = [];
+    eachText(doc3, from, to, (node, pos, a, b) => parts.push({ node, pos, a, b, text: words(node, a, b) }));
+    const next = nextCase(parts.map((p) => p.text).join("\n"));
+    if (!next) return false;
+    for (const { node, pos, a, b, text: text2 } of parts) {
+      const units = caseUnits(text2, how || next);
+      node.forEach((child, offset) => {
+        const start2 = Math.max(a, offset);
+        const end = Math.min(b, offset + child.nodeSize);
+        if (!child.isText || start2 >= end) return;
+        const put = units.slice(start2 - a, end - a).join("");
+        if (put === child.text.slice(start2 - offset, end - offset)) return;
+        const [f2, t2] = [start2, end].map((o) => tr.mapping.map(pos + 1 + o));
+        tr.replaceWith(f2, t2, schema.text(put, child.marks));
+      });
+    }
+    if (!tr.docChanged) return true;
+    const [f, t] = selection.empty ? [selection.from, selection.from] : [from, tr.mapping.map(to)];
+    tr.setSelection(TextSelection.create(tr.doc, Math.min(f, tr.doc.content.size), t));
+    view2.dispatch(tr.setMeta("label", "Change case"));
+    return true;
+  }
+  var PAINTED = Object.values(schema.marks).filter((m) => m !== schema.marks.link);
+  function lookHere(view2) {
+    const { selection, doc: doc3, storedMarks } = view2.state;
+    let marks = storedMarks || selection.$from.marks();
+    if (!selection.empty) {
+      let first = null;
+      doc3.nodesBetween(selection.from, selection.to, (n) => {
+        if (n.isText) first ??= n;
+        return !first;
+      });
+      if (first) marks = first.marks;
+    }
+    const { parent } = selection.$from;
+    const { level, style, align } = parent.attrs;
+    let block3 = null;
+    if (parent.type === schema.nodes.heading) block3 = { type: parent.type, attrs: { level } };
+    if (parent.type === schema.nodes.paragraph) block3 = { type: parent.type, attrs: { style, align } };
+    return { marks: marks.filter((m) => PAINTED.includes(m.type)), block: block3 };
+  }
+  function paint4(view2, look) {
+    const { doc: doc3, selection, tr } = view2.state;
+    let { from, to } = selection;
+    const { $from } = selection;
+    if (selection.empty) {
+      if (!$from.parent.isTextblock) return;
+      from = $from.start();
+      to = $from.end();
+    }
+    eachText(doc3, from, to, (node, pos, a, b) => {
+      const whole = a === 0 && b === node.content.size;
+      if (!look.block || !whole || node.type === schema.nodes.item_text) return;
+      const { id, dir, lang, span } = node.attrs;
+      tr.setNodeMarkup(pos, look.block.type, { id, dir, lang, span, ...look.block.attrs });
+    });
+    if (from < to) {
+      for (const type of PAINTED) tr.removeMark(from, to, type);
+      for (const mark3 of look.marks) tr.addMark(from, to, mark3);
+    }
+    if (tr.docChanged) view2.dispatch(tr.setMeta("label", "Format painter"));
+  }
+  function savable(node, from, to) {
+    if (node.isTextblock) return node.cut(Math.max(0, from), Math.min(node.content.size, to));
+    if (node.type === schema.nodes.equation) return node;
+    if (node.type !== schema.nodes.list) return null;
+    const items2 = [];
+    node.forEach((item2, offset) => {
+      if (offset < to && offset + item2.nodeSize > from) items2.push(item2);
+    });
+    return items2.length ? node.copy(Fragment.from(items2)) : null;
+  }
+  var isEmptyLine = (node) => node.isTextblock && node.content.size === 0;
+  function blocksToSave(view2) {
+    const { doc: doc3, selection } = view2.state;
+    const { empty: empty2 } = selection;
+    const nodes = [];
+    let left = 0;
+    doc3.forEach(
+      (section, off) => section.forEach((node, o) => {
+        const start2 = off + 1 + o;
+        if (start2 >= selection.to || start2 + node.nodeSize <= selection.from) return;
+        const part = empty2 ? savable(node, 0, node.content.size) : savable(node, selection.from - start2 - 1, selection.to - start2 - 1);
+        if (part) nodes.push(part);
+        else left += 1;
+      })
+    );
+    while (nodes.length && isEmptyLine(nodes[0])) nodes.shift();
+    while (nodes.length && isEmptyLine(nodes[nodes.length - 1])) nodes.pop();
+    return { blocks: nodes.map((n) => ({ ...nodeToBlock(n), id: newBlockId() })), left };
+  }
+
+  // src/quickedit.js
+  function onSelection(command) {
+    if (pagesText.inCell()) toast("A table cell’s text and look are changed in Tables & Calc.");
+    else formatSelection(command);
+  }
+  function toCase(how = null) {
+    onSelection(() => {
+      if (!changeCase(editorView(), how)) toast("Select the words to change first, or put the cursor in one.");
+    });
+  }
+  function caseMenu(e) {
+    const box = e.currentTarget.getBoundingClientRect();
+    popMenu(CASES.map(([how, label2]) => [label2, () => toCase(how)]), box.left, box.bottom + 4, "Change case", focusDocument);
+  }
+  var painter = { look: null, keep: false };
+  function setPainter(look, keep = false) {
+    Object.assign(painter, { look, keep });
+    $("fmt-painter").classList.toggle("btn-active", Boolean(look));
+    $("fmt-painter").setAttribute("aria-pressed", String(Boolean(look)));
+    document.body.classList.toggle("painting", Boolean(look));
+  }
+  async function pressPainter(e) {
+    if (e.detail === 2) {
+      painter.keep = true;
+      if (painter.look) toast("Click or select what to format. Press Escape when done.");
+      return;
+    }
+    if (painter.look) {
+      setPainter(null);
+      return;
+    }
+    painter.keep = false;
+    const look = await pagesText.read(() => lookHere(editorView()));
+    if (look) setPainter(look, painter.keep);
+    else toast("Put the cursor in the text whose look you want first.");
+  }
+  function onSelected() {
+    const { look, keep } = painter;
+    if (!look) return;
+    onSelection(() => paint4(editorView(), look));
+    if (!keep) setPainter(null);
+  }
+  function initQuickEdit() {
+    $("fmt-case").addEventListener("click", caseMenu);
+    $("fmt-painter").addEventListener("click", pressPainter);
+    for (const id of ["fmt-case", "fmt-painter"]) $(id).addEventListener("mousedown", (e) => e.preventDefault());
+    on("mouse-selected", onSelected);
+    setDropRunner(dropSelection);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && painter.look) setPainter(null);
+    });
+  }
+
+  // src/hidden.js
+  var AFTER_MS = 150;
+  var hidden = { on: false, timer: 0, seq: 0 };
+  var SVG = "http://www.w3.org/2000/svg";
+  var svg = (tag, attrs, text2 = "") => {
+    const el = document.createElementNS(SVG, tag);
+    for (const [name, value2] of Object.entries(attrs)) el.setAttribute(name, String(value2));
+    el.textContent = text2;
+    return el;
+  };
+  var LABELS = { page_break: "Page break", column_break: "Column break" };
+  var SIGNS = { paragraph: "¶", line: "↵" };
+  var COLUMN_BREAK = 90;
+  function drawing(marks, w, h2) {
+    const root = svg("svg", { viewBox: `0 0 ${w} ${h2}` });
+    const dots = { space: "", fixed_space: "" };
+    for (const { kind, x, top, bottom, rtl } of marks) {
+      const size = (bottom - top) / 1.2;
+      const base2 = top + 0.9 * size;
+      if (kind in dots) dots[kind] += `M${x} ${base2 - 0.25 * size}h0`;
+      else if (kind in SIGNS) root.append(svg("text", { x: x + (rtl ? -1 : 1), y: base2, "font-size": size * 0.9, "text-anchor": rtl ? "end" : "start" }, SIGNS[kind]));
+      else {
+        const y = (top + bottom) / 2;
+        const long = kind === "page_break" ? w - 2 * x : COLUMN_BREAK;
+        root.append(
+          svg("path", { class: "hidden-break", d: `M${x} ${y}h${long}` }),
+          svg("text", { class: "hidden-label", x: x + long / 2, y: y + 2.5, "font-size": 8, "text-anchor": "middle" }, LABELS[kind])
+        );
+      }
+    }
+    if (dots.space) root.append(svg("path", { class: "hidden-space", d: dots.space }));
+    if (dots.fixed_space) root.append(svg("path", { class: "hidden-space fixed", d: dots.fixed_space }));
+    return root;
+  }
+  async function showPages(seq) {
+    const r = await call("live_hidden", { pages: pagesHidden.pages() });
+    if (seq === hidden.seq && r.kind === "live_hidden") pagesHidden.draw(r.marks, drawing);
+  }
+  function showSoon(delay = AFTER_MS) {
+    window.clearTimeout(hidden.timer);
+    hidden.seq += 1;
+    const { seq } = hidden;
+    if (!hidden.on) return;
+    hidden.timer = window.setTimeout(() => editorMode() === "pages" ? showPages(seq) : reportHidden.mark(blocksOnScreen()), delay);
+  }
+  function toggleHidden() {
+    hidden.on = !hidden.on;
+    $("fmt-hidden").classList.toggle("btn-active", hidden.on);
+    $("fmt-hidden").setAttribute("aria-pressed", String(hidden.on));
+    $("classic-editor").classList.toggle("show-hidden", hidden.on);
+    if (!hidden.on) {
+      pagesHidden.draw([], drawing);
+      reportHidden.mark([]);
+    }
+    showSoon(0);
+    focusDocument();
+  }
+  function initHidden() {
+    $("fmt-hidden").addEventListener("mousedown", (e) => e.preventDefault());
+    $("fmt-hidden").addEventListener("click", toggleHidden);
+    for (const event of ["page-count", "pages-on-screen", "document-changed", "editor-mode"]) on(event, () => showSoon());
+    $("classic-editor").addEventListener("scroll", () => showSoon());
   }
 
   // src/outline.js
@@ -25052,7 +25621,7 @@
   }
   function attachBrush(sheet, s) {
     let points = null;
-    let svg = null;
+    let svg2 = null;
     const toMm = (e) => {
       const r = sheet.getBoundingClientRect();
       return [(e.clientX - r.left) / r.width * s.page_width_mm, (e.clientY - r.top) / r.height * s.page_height_mm];
@@ -25063,17 +25632,17 @@
       c.setAttribute("cx", String(p[0]));
       c.setAttribute("cy", String(p[1]));
       c.setAttribute("r", String(radius()));
-      svg.append(c);
+      svg2.append(c);
     };
     sheet.addEventListener("pointerdown", (e) => {
       if (!$("sb-brush").checked || studio.busy || e.button !== 0) return;
       e.preventDefault();
       sheet.setPointerCapture(e.pointerId);
-      svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("class", "sb-stroke");
-      svg.setAttribute("viewBox", `0 0 ${s.page_width_mm} ${s.page_height_mm}`);
-      svg.setAttribute("preserveAspectRatio", "none");
-      sheet.append(svg);
+      svg2 = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg2.setAttribute("class", "sb-stroke");
+      svg2.setAttribute("viewBox", `0 0 ${s.page_width_mm} ${s.page_height_mm}`);
+      svg2.setAttribute("preserveAspectRatio", "none");
+      sheet.append(svg2);
       points = [toMm(e)];
       dot(points[0]);
     });
@@ -25376,6 +25945,93 @@
     $("subtab-signback").addEventListener("click", () => subtab("signback"));
     $("btn-fix-first").addEventListener("click", () => emit("show-workspace", "document"));
     initSignback();
+  }
+
+  // src/savedtext.js
+  var MAX_NAME = 80;
+  async function savedTexts() {
+    const r = await call("saved_texts");
+    return r.kind === "saved_texts" ? r.texts : [];
+  }
+  async function change2(label2, commands) {
+    const r = await callInOrder("edit", { label: label2, commands });
+    if (r.kind === "error") {
+      toast(r.message, "error");
+      return false;
+    }
+    absorb(r);
+    return true;
+  }
+  async function savedTextMenu(button) {
+    const box = button.getBoundingClientRect();
+    const texts = await savedTexts();
+    const items2 = texts.map((t) => [t.name, () => insertBlocks(t.blocks, "Insert saved text"), previewOf(t.blocks, 200)]);
+    popMenu(
+      [
+        ...items2.length ? items2 : ["Nothing saved in this report yet. Select a paragraph you use often and save it."],
+        null,
+        ["Save the selected text…", () => saveSelection(texts), "Keep the selected paragraphs, or the one at the cursor, under a name"],
+        ["Rename or delete…", items2.length ? () => manage(texts) : null]
+      ],
+      box.left,
+      box.bottom + 4,
+      "Saved text",
+      focusDocument
+    );
+  }
+  async function saveSelection(texts) {
+    const found2 = await pagesText.read(() => blocksToSave(editorView()));
+    if (!found2 || !found2.blocks.length) {
+      toast(found2?.left ? "Tables, charts and pictures can’t be saved as text." : "Select the text to save first.");
+      return;
+    }
+    const { blocks, left } = found2;
+    dialog(
+      "Save text",
+      h("p", null, `Kept in this report, to put in again from Insert > Saved text: “${previewOf(blocks)}”`, left ? " The tables, charts and pictures selected are left out." : ""),
+      [
+        { id: "name", label: "Name", value: previewOf(blocks, 40).replace(/…$/, "") },
+        { id: "replace", label: "Replace the saved text of this name, if there is one", type: "checkbox", value: false }
+      ],
+      "Save",
+      async ({ name, replace: replace3 }) => {
+        const problem = nameProblem([name]) || !replace3 && hasText(texts, name) && `There is a saved text called ${name} already.`;
+        if (problem) {
+          toast(problem, "error");
+          return false;
+        }
+        const done = await change2("Save text", [{ op: "save_text", text: { name, blocks } }]);
+        if (done) {
+          toast(`Saved. Insert > Saved text puts “${name}” in.`);
+          focusDocument();
+        }
+        return done;
+      }
+    );
+  }
+  function nameProblem(names) {
+    if (names.some((n) => !n)) return "Give it a name.";
+    return names.some((n) => [...n].length > MAX_NAME) ? `A name has at most ${MAX_NAME} letters.` : null;
+  }
+  function manage(texts) {
+    dialog(
+      "Saved texts",
+      "Change a name, or empty it to delete that text. What is in the report already stays.",
+      texts.map((t, i2) => ({ id: `text-${i2}`, label: previewOf(t.blocks), value: t.name })),
+      "Save",
+      async (values) => {
+        const names = texts.map((_, i2) => values[`text-${i2}`]);
+        const { twice, commands } = renameCommands(texts, names);
+        const problem = twice ? `Two saved texts can’t both be called ${twice}.` : nameProblem(names.filter(Boolean));
+        if (problem) {
+          toast(problem, "error");
+          return false;
+        }
+        const done = !commands.length || await change2("Change saved texts", commands);
+        if (done) focusDocument();
+        return done;
+      }
+    );
   }
 
   // src/guidepages.js
@@ -34549,14 +35205,14 @@
     return searchText[id];
   }
   function searchGuide(query2) {
-    const words = query2.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
+    const words2 = query2.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words2.length) return [];
     const hits = [];
     for (const id of Object.keys(GUIDE.pages)) {
       const text2 = textOf(id);
-      if (!words.every((w) => text2.includes(w))) continue;
+      if (!words2.every((w) => text2.includes(w))) continue;
       const title = GUIDE.pages[id].title.toLowerCase();
-      hits.push({ id, score: words.filter((w) => title.includes(w)).length });
+      hits.push({ id, score: words2.filter((w) => title.includes(w)).length });
     }
     hits.sort((a, b) => b.score - a.score);
     return hits.map((x) => x.id);
@@ -34794,7 +35450,8 @@
               { label: "Undo", icon: "↶", tip: "Undo (Ctrl+Z)", run: press("btn-undo"), mirror: "btn-undo" },
               { label: "Redo", icon: "↷", tip: "Redo (Ctrl+Y)", run: press("btn-redo"), mirror: "btn-redo" },
               { label: "Paste", icon: "⎘", tip: "Choose how the next Ctrl+V comes in: with its formatting, in the report's style, text only, or as a picture (Ctrl+Alt+V)", run: (e) => pasteMenu2(e && e.currentTarget) },
-              { label: "Find", icon: "⌕", tip: "Find and replace in the whole report (Ctrl+F; Ctrl+H to replace; F3 for the next match)", run: () => openFind() }
+              { label: "Find", icon: "⌕", tip: "Find and replace in the whole report (Ctrl+F; Ctrl+H to replace; F3 for the next match)", run: () => openFind() },
+              { adopt: "fmt-painter", label: "Format painter", icon: "🖌", tip: "Copy a look: put the cursor in text that has it, press this, then select the words to give it to, or click a paragraph. Double-click to go on until Escape." }
             ]
           },
           {
@@ -34802,7 +35459,7 @@
             pri: 3,
             rows: [
               ["fmt-style", "fmt-font", "fmt-size"],
-              ["fmt-bold", "fmt-italic", "fmt-underline", "fmt-strike", "fmt-color", "fmt-highlight", "fmt-clear"]
+              ["fmt-bold", "fmt-italic", "fmt-underline", "fmt-strike", "fmt-color", "fmt-highlight", "fmt-case", "fmt-clear"]
             ]
           },
           {
@@ -34810,7 +35467,7 @@
             pri: 2,
             rows: [
               ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]'],
-              ["fmt-dir", "fmt-lang"]
+              ["fmt-dir", "fmt-lang", "fmt-hidden"]
             ]
           }
         ]
@@ -34836,6 +35493,19 @@
             items: [
               { adopt: "ins-eq", label: "Equation", icon: "∑", tip: "Insert an equation on its own line" },
               { label: "Inline eq.", icon: "$", tip: "Insert an equation inside the line (type $$)", run: () => editorCommands.inlineMath(), keepFocus: true }
+            ]
+          },
+          {
+            name: "Text",
+            pri: 2,
+            items: [
+              {
+                label: "Saved text",
+                icon: "❡",
+                popup: true,
+                tip: "Put in a standard paragraph kept with this report, such as a disclaimer, or save the selected text as one",
+                run: (e) => savedTextMenu(e.currentTarget)
+              }
             ]
           },
           {
@@ -35722,9 +36392,9 @@
     });
     $("thumbs-count").textContent = String(sizes.length);
     mark2(pagesView.shown());
-    paint4();
+    paint5();
   }
-  function paint4() {
+  function paint5() {
     if (!active() || thumbs.timer) return;
     const seen = [...thumbs.seen].sort((a, b) => a - b);
     for (const i2 of seen) {
@@ -35800,7 +36470,7 @@
           if (en.isIntersecting) thumbs.seen.add(i2);
           else thumbs.seen.delete(i2);
         }
-        paint4();
+        paint5();
       },
       { root: $("thumb-list"), rootMargin: "300px 0px" }
     );
@@ -35812,7 +36482,7 @@
     $("thumb-list").addEventListener("keydown", onKey3);
     $("page-editor").addEventListener("scroll", onScroll, { passive: true });
     on("page-count", drawLater);
-    on("page-pictures", paint4);
+    on("page-pictures", paint5);
     on("editor-mode", follow);
   }
 
@@ -36205,7 +36875,8 @@
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === "F3" && !mod && !e.altKey && store.workspace === "document") {
       e.preventDefault();
-      findStep(e.shiftKey, !e.target.closest("#find-bar"));
+      if (e.shiftKey && $("find-bar").classList.contains("hidden")) toCase();
+      else findStep(e.shiftKey, !e.target.closest("#find-bar"));
       return;
     }
     if (e.key === "F7" && !mod && !e.altKey && !e.shiftKey && store.workspace === "document") {
@@ -36227,6 +36898,9 @@
     } else if ((k === "f" || k === "h") && !e.shiftKey && !e.altKey && store.workspace === "document") {
       e.preventDefault();
       openFind(k === "h");
+    } else if (e.shiftKey && !e.altKey && e.code === "Digit8" && store.workspace === "document") {
+      e.preventDefault();
+      toggleHidden();
     } else if (k === "p") {
       e.preventDefault();
       if (store.workspace !== "document") showWorkspace("document");
@@ -36334,6 +37008,8 @@
     initThumbs();
     initProofing();
     initAutoCorrect();
+    initQuickEdit();
+    initHidden();
     askWriting("writing_settings");
     initRecent();
     const info = await appInfo();

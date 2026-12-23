@@ -5,7 +5,7 @@
 //! refused. No answer ever carries a file-system path: files are shown by
 //! file name only, and the user picks files in native dialogs.
 
-use docugrid_ast::{Command, Document};
+use docugrid_ast::{Command, Document, SavedText};
 use docugrid_calc::{CellLook, CellRange, FormatChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
@@ -162,6 +162,18 @@ pub enum Request {
     },
     /// End the current typing step (the next edit starts a new one).
     SealStep,
+    /// The texts saved with the report (standard paragraphs such as a
+    /// disclaimer), to put in again. `edit` keeps one (`save_text`) and
+    /// drops one (`remove_saved_text`).
+    SavedTexts,
+    /// Put a copy of the saved text called `name` in the report, after the
+    /// block `after` or at the end. One undo step.
+    InsertSavedText {
+        name: String,
+        /// A block's id; without it, the end of the last section.
+        #[serde(default)]
+        after: Option<String>,
+    },
     /// Find `text` in the report: paragraphs, headings, lists, captions
     /// and footnotes, in reading order, whatever the formatting. Works for
     /// English, Bangla and Arabic. Live values, equations, table cells and
@@ -304,6 +316,9 @@ pub enum Request {
     /// The page editor (Phase 11): the boxes of these matches of `find`
     /// on the pages, to mark them. At most 2,000.
     LiveMarks { places: Vec<FindPlace> },
+    /// The page editor (Phase 11): what does not print on these pages
+    /// (0-based): spaces, the ends of paragraphs and lines, breaks.
+    LiveHidden { pages: Vec<usize> },
     /// The page editor (Phase 11): check the text on these pages
     /// (0-based), as `proofread` does, and where to underline it.
     LiveProof {
@@ -1094,6 +1109,15 @@ pub enum Response {
     /// request) and its box (points from the page's top left).
     LiveMarks {
         marks: Vec<docugrid_typeset::MarkBox>,
+    },
+    /// Where to draw the marks of what does not print (points from the
+    /// page's top left).
+    LiveHidden {
+        marks: Vec<docugrid_typeset::HiddenMark>,
+    },
+    /// The report's saved texts, in the order they were kept.
+    SavedTexts {
+        texts: Vec<SavedText>,
     },
     /// What `find` found: how many matches, the first 2,000 of them, and
     /// what else holds the text.

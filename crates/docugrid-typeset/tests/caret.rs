@@ -6,9 +6,9 @@ use docugrid_charts::ChartSet;
 use docugrid_media::AssetStore;
 use docugrid_typeset::job::STACK_SIZE;
 use docugrid_typeset::{
-    CaretBox, CaretHit, CaretMove, ColumnAlign, DocumentData, ExportPreset, FigureCache, Input,
-    LiveLayout, Moved, NoData, Slot, TableColumn, TableData, TextPlace, TextPos, Theme,
-    prepare_live,
+    CaretBox, CaretHit, CaretMove, ColumnAlign, DocumentData, ExportPreset, FigureCache, HiddenAt,
+    HiddenCall, HiddenEnd, HiddenKind, Input, LiveLayout, Moved, NoData, Slot, TableColumn,
+    TableData, TextPlace, TextPos, Theme, prepare_live,
 };
 use serde_json::{Value, json};
 
@@ -1172,4 +1172,89 @@ fn many_stretches_are_marked_at_once() {
     assert!(of(3).is_empty(), "no such text");
     assert_eq!(of(4).len(), 1);
     assert!(marks.windows(2).all(|m| m[0].at.page <= m[1].at.page));
+}
+
+/// Phase 11: spaces, the ends of paragraphs and lines, and page breaks have
+/// their places on the pages.
+#[test]
+fn what_does_not_print_is_found() {
+    let make = || {
+        let mut doc = document();
+        let extra: Vec<docugrid_ast::Block> = serde_json::from_value(json!([
+            para("empty", json!([])),
+            para(
+                "note",
+                json!([t("See this "), {"type": "footnote", "inlines": [t("A note")]}])
+            ),
+        ]))
+        .unwrap();
+        doc.sections[0].blocks.splice(0..0, extra);
+        doc
+    };
+    let (marks, letters, breaks) = with_layout_of(make, |layout| {
+        let end = |block: &str, inline: usize, offset, followed| HiddenEnd {
+            kind: HiddenKind::Paragraph,
+            text: docugrid_typeset::Caret {
+                place: place(block, Slot::Body, &[inline]),
+                offset,
+            },
+            followed,
+        };
+        let block = |id: &str| docugrid_ast::BlockId::new(id).unwrap();
+        let ends = vec![
+            end("empty", 0, 0, false),
+            end("note", 0, "See this ".len(), true),
+            end("h1", 0, "Quarterly report".len(), false),
+            end("ar", 0, ARABIC.len(), false),
+            end("after", 0, "After the break".len(), false),
+        ];
+        let edge = |e: &HiddenEnd| layout.caret_box(layout.text_map().pos(&e.text)?);
+        let letters: Vec<_> = ends.iter().map(edge).collect();
+        let marks = |pages, ends, breaks| {
+            layout.hidden(&HiddenCall {
+                pages,
+                ends,
+                breaks,
+            })
+        };
+        let at = vec![(HiddenKind::PageBreak, HiddenAt::Start(block("pb")))];
+        let pages = layout.page_sizes().len();
+        let breaks = marks((0..pages).collect(), vec![], at);
+        (marks(vec![0], ends, vec![]), letters, breaks)
+    });
+    let of = |k| marks.iter().filter(|m| m.kind == k).collect::<Vec<_>>();
+    assert!(of(HiddenKind::Space).len() > 100);
+    assert!(marks.iter().all(|m| m.page == 0));
+    let ends = of(HiddenKind::Paragraph);
+    assert_eq!(ends.len(), 4, "the last one is on another page: {ends:?}");
+    let line = |i: usize| {
+        let at = letters[i].expect("on a page");
+        let found = ends.iter().find(|m| (m.top - at.top).abs() < 0.01);
+        (*found.expect("a mark on its line"), at.x)
+    };
+    let (empty, x) = line(0);
+    assert!((empty.x - x).abs() < 0.01, "at the start of the empty line");
+    let (heading, x) = line(2);
+    assert!((heading.x - x).abs() < 0.01, "right after the last letter");
+    let (arabic, x) = line(3);
+    assert!(arabic.rtl && (arabic.x - x).abs() < 0.01);
+    let note = ends.iter().find(|m| {
+        let others = [empty, heading, arabic];
+        !others.iter().any(|o| (o.top - m.top).abs() < 0.01)
+    });
+    let spaces = of(HiddenKind::Space);
+    let note = note.expect("the one before a footnote");
+    let after = spaces.iter().filter(|s| (s.top - note.top).abs() < 0.01);
+    let space = after.map(|s| s.x).fold(0.0, f64::max);
+    assert!(
+        note.x > space + 4.0,
+        "past the footnote's sign: {note:?} {space}"
+    );
+
+    let breaks: Vec<_> = breaks
+        .iter()
+        .filter(|m| m.kind == HiddenKind::PageBreak)
+        .collect();
+    assert_eq!(breaks.len(), 1);
+    assert!(breaks[0].page > 0 && breaks[0].top > 50.0, "{breaks:?}");
 }

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use crate::AstError;
 use crate::model::{
-    Block, BlockContent, Comment, Document, Inline, ListItem, SCHEMA_VERSION, Section,
+    Block, BlockContent, Comment, Document, Inline, ListItem, SCHEMA_VERSION, SavedText, Section,
     SectionColumns,
 };
 
@@ -19,6 +19,7 @@ pub struct Limits {
     pub max_total_text_bytes: usize,
     pub max_list_depth: usize,
     pub max_comments: usize,
+    pub max_saved_texts: usize,
     pub max_short_text_bytes: usize,
     pub max_latex_bytes: usize,
 }
@@ -33,6 +34,7 @@ impl Default for Limits {
             max_total_text_bytes: 256 * 1024 * 1024,
             max_list_depth: 8,
             max_comments: 100_000,
+            max_saved_texts: 200,
             max_short_text_bytes: 4096,
             max_latex_bytes: 16 * 1024,
         }
@@ -291,6 +293,38 @@ pub(crate) fn check_columns(at: &str, c: &SectionColumns) -> Result<(), AstError
     Ok(())
 }
 
+fn check_saved_text(ctx: &mut Ctx<'_>, at: &str, t: &SavedText) -> Result<(), AstError> {
+    let name = format!("{at}.name");
+    check_short(ctx, &name, &t.name, false)?;
+    if t.name.trim() != t.name || t.name.chars().count() > SavedText::MAX_NAME_CHARS {
+        return Err(invalid(
+            name,
+            "a saved text's name is 1 to 80 characters, with no space at either end",
+        ));
+    }
+    if !(1..=SavedText::MAX_BLOCKS).contains(&t.blocks.len()) {
+        return Err(invalid(
+            format!("{at}.blocks"),
+            "a saved text holds 1 to 200 blocks",
+        ));
+    }
+    let mut ids = HashSet::new();
+    for (bi, b) in t.blocks.iter().enumerate() {
+        let at = format!("{at}.blocks[{bi}]");
+        if !SavedText::can_hold(&b.content) {
+            return Err(invalid(
+                at,
+                "a saved text holds paragraphs, headings, lists and equations only",
+            ));
+        }
+        if !ids.insert(b.id.as_str()) {
+            return Err(AstError::DuplicateId(b.id.to_string()));
+        }
+        check_block(ctx, &at, b)?;
+    }
+    Ok(())
+}
+
 fn check_comment(ctx: &mut Ctx<'_>, at: &str, c: &Comment) -> Result<(), AstError> {
     check_short(ctx, &format!("{at}.author"), &c.author, false)?;
     check_text(ctx, &format!("{at}.text"), &c.text, 64 * 1024)?;
@@ -362,6 +396,19 @@ impl Document {
             }
             check_comment(&mut ctx, &format!("comments[{ci}]"), c)?;
         }
+        if self.saved_texts.len() > limits.max_saved_texts {
+            return Err(AstError::Limit("too many saved texts"));
+        }
+        for (ti, t) in self.saved_texts.iter().enumerate() {
+            let at = format!("saved_texts[{ti}]");
+            if self.saved_texts[..ti].iter().any(|o| o.is_called(&t.name)) {
+                return Err(invalid(
+                    format!("{at}.name"),
+                    "two saved texts have this name",
+                ));
+            }
+            check_saved_text(&mut ctx, &at, t)?;
+        }
         Ok(())
     }
 }
@@ -402,6 +449,16 @@ pub(crate) fn validate_comment(comment: &Comment, at: &str) -> Result<(), AstErr
         total_text: 0,
     };
     check_comment(&mut ctx, at, comment)
+}
+
+/// Validates a saved text on its own.
+pub(crate) fn validate_saved_text(text: &SavedText, at: &str) -> Result<(), AstError> {
+    let limits = Limits::default();
+    let mut ctx = Ctx {
+        limits: &limits,
+        total_text: 0,
+    };
+    check_saved_text(&mut ctx, at, text)
 }
 
 /// Validates the title.

@@ -13,6 +13,8 @@ import { initPasting } from './pasting.js';
 import { findStep, initFind, openFind } from './find.js';
 import { initStatusBar } from './statusbar.js';
 import { initProofing, nextIssue } from './proofing.js';
+import { initQuickEdit, toCase } from './quickedit.js';
+import { initHidden, toggleHidden } from './hidden.js';
 import { initAutoCorrect } from './autocorrect.js';
 import { askWriting } from './writing.js';
 import { initOutline } from './outline.js';
@@ -488,7 +490,9 @@ function shortcuts(e) {
   const mod = e.ctrlKey || e.metaKey;
   if (e.key === 'F3' && !mod && !e.altKey && store.workspace === 'document') {
     e.preventDefault();
-    findStep(e.shiftKey, !e.target.closest('#find-bar'));
+    // As in Word, Shift+F3 changes case, unless the find bar is open.
+    if (e.shiftKey && $('find-bar').classList.contains('hidden')) toCase();
+    else findStep(e.shiftKey, !e.target.closest('#find-bar'));
     return;
   }
   if (e.key === 'F7' && !mod && !e.altKey && !e.shiftKey && store.workspace === 'document') {
@@ -510,6 +514,9 @@ function shortcuts(e) {
   } else if ((k === 'f' || k === 'h') && !e.shiftKey && !e.altKey && store.workspace === 'document') {
     e.preventDefault();
     openFind(k === 'h');
+  } else if (e.shiftKey && !e.altKey && e.code === 'Digit8' && store.workspace === 'document') {
+    e.preventDefault();
+    toggleHidden();
   } else if (k === 'p') {
     // Printing from the web view is not offered: the split preview shows
     // the real pages and Publish makes the PDF.
@@ -623,6 +630,8 @@ async function start() {
   initThumbs();
   initProofing();
   initAutoCorrect();
+  initQuickEdit();
+  initHidden();
   askWriting('writing_settings');
   initRecent();
 

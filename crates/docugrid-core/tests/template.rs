@@ -67,6 +67,49 @@ fn fields_are_filled_and_unset_ones_show_their_label() {
 }
 
 #[test]
+fn saved_texts_go_into_the_report_with_their_fields_filled_in() {
+    let paragraph =
+        |inline: Value| json!({ "content": { "type": "paragraph", "inlines": [inline] } });
+    let mut t = letter();
+    t["document"]["saved_texts"] = json!([{
+        "name": "Disclaimer",
+        "blocks": [paragraph(json!({ "type": "text", "text": "For {{recipient}} only." }))]
+    }]);
+    let (report, built) = check(&t);
+    assert!(report.ok(), "{}", messages(&report));
+    let mut built = built.expect("built");
+    let values = BTreeMap::from([("recipient".to_owned(), "Ms Rahman".to_owned())]);
+    template::fill(&mut built, &values).expect("filled");
+    let text = serde_json::to_string(&built.document.saved_texts).expect("json");
+    assert!(text.contains("For Ms Rahman only."), "{text}");
+
+    // Mistakes in one are named with their place.
+    t["document"]["saved_texts"] = json!([
+        { "name": "Total", "blocks": [paragraph(json!({ "type": "data_pill", "reference": "T[A]" }))] },
+        { "name": "Bad", "blocks": [{ "content": { "type": "paragraf" } }], "note": 1 }
+    ]);
+    let (report, _) = check(&t);
+    let text = messages(&report);
+    assert!(text.contains("document.saved_texts[1].blocks[0]"), "{text}");
+    assert!(
+        text.contains("document.saved_texts[1]: has a field"),
+        "{text}"
+    );
+    t["document"]["saved_texts"][1] =
+        json!({ "name": "Break", "blocks": [{ "content": { "type": "page_break" } }] });
+    let (report, _) = check(&t);
+    let text = messages(&report);
+    assert!(
+        text.contains("document.saved_texts[0].blocks[0]: a template can't hold a live value"),
+        "{text}"
+    );
+    assert!(
+        text.contains("paragraphs, headings, lists and equations only"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_required_field_unknown_value_and_long_value_are_refused() {
     let (_, built) = check(&letter());
     let mut built = built.expect("built");

@@ -17,6 +17,7 @@ import { pasteMenu } from './pasting.js';
 import { openFind } from './find.js';
 import { editChecking, editWords, nextIssue } from './proofing.js';
 import { editAutoCorrect } from './autocorrect.js';
+import { savedTextMenu } from './savedtext.js';
 import { openHelp, contextPage } from './help.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
@@ -91,6 +92,7 @@ const PANELS = {
             { label: 'Redo', icon: '↷', tip: 'Redo (Ctrl+Y)', run: press('btn-redo'), mirror: 'btn-redo' },
             { label: 'Paste', icon: '⎘', tip: "Choose how the next Ctrl+V comes in: with its formatting, in the report's style, text only, or as a picture (Ctrl+Alt+V)", run: (e) => pasteMenu(e && e.currentTarget) },
             { label: 'Find', icon: '⌕', tip: 'Find and replace in the whole report (Ctrl+F; Ctrl+H to replace; F3 for the next match)', run: () => openFind() },
+            { adopt: 'fmt-painter', label: 'Format painter', icon: '🖌', tip: 'Copy a look: put the cursor in text that has it, press this, then select the words to give it to, or click a paragraph. Double-click to go on until Escape.' },
           ],
         },
         {
@@ -98,7 +100,7 @@ const PANELS = {
           pri: 3,
           rows: [
             ['fmt-style', 'fmt-font', 'fmt-size'],
-            ['fmt-bold', 'fmt-italic', 'fmt-underline', 'fmt-strike', 'fmt-color', 'fmt-highlight', 'fmt-clear'],
+            ['fmt-bold', 'fmt-italic', 'fmt-underline', 'fmt-strike', 'fmt-color', 'fmt-highlight', 'fmt-case', 'fmt-clear'],
           ],
         },
         {
@@ -106,7 +108,7 @@ const PANELS = {
           pri: 2,
           rows: [
             ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]'],
-            ['fmt-dir', 'fmt-lang'],
+            ['fmt-dir', 'fmt-lang', 'fmt-hidden'],
           ],
         },
       ],
@@ -132,6 +134,19 @@ const PANELS = {
           items: [
             { adopt: 'ins-eq', label: 'Equation', icon: '∑', tip: 'Insert an equation on its own line' },
             { label: 'Inline eq.', icon: '$', tip: 'Insert an equation inside the line (type $$)', run: () => editorCommands.inlineMath(), keepFocus: true },
+          ],
+        },
+        {
+          name: 'Text',
+          pri: 2,
+          items: [
+            {
+              label: 'Saved text',
+              icon: '❡',
+              popup: true,
+              tip: 'Put in a standard paragraph kept with this report, such as a disclaimer, or save the selected text as one',
+              run: (e) => savedTextMenu(e.currentTarget),
+            },
           ],
         },
         {

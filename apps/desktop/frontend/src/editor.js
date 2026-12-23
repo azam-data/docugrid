@@ -1,13 +1,14 @@
 // Document workspace: the block editor (ProseMirror) kept in step with the
 // Rust document through AST commands, plus the three formatting layers:
 // A) the format strip, B) the selection bubble menu, C) the empty-line "+".
+import { Fragment } from 'prosemirror-model';
 import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlock, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
-import { docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
+import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
 import { call, callInOrder } from './ipc.js';
@@ -566,6 +567,26 @@ function insertBlockAfterNow(node) {
   view.focus();
 }
 
+/** Puts `blocks` (the app core's) in after the cursor's block, or in place
+ * of an empty line, as one undo step; the cursor goes to their end. */
+export function insertBlocks(blocks, label) {
+  const nodes = Fragment.from(blocks.map((b) => blockToNode({ ...b, id: null })));
+  insertRunner(() => {
+    const { doc, tr } = view.state;
+    const b = currentBlock(view.state);
+    let from = doc.firstChild.nodeSize - 1;
+    let to = from;
+    if (b) {
+      to = b.pos + b.node.nodeSize;
+      from = b.node.type === schema.nodes.paragraph && !b.node.content.size ? b.pos : to;
+    }
+    tr.replaceWith(from, to, nodes);
+    tr.setSelection(TextSelection.near(tr.doc.resolve(from + nodes.size), -1));
+    view.dispatch(tr.setMeta('label', label).scrollIntoView());
+    view.focus();
+  }, 'block');
+}
+
 function insertInline(node) {
   insertRunner(() => {
     view.dispatch(view.state.tr.replaceSelectionWith(node, true).scrollIntoView());
@@ -921,17 +942,22 @@ export function selectedText(anchor = null, head = null) {
 
 // ---------------------------------------------------------------- find and replace
 
-/** Marks what a search found (`reportFind.mark`); the marks move with the
- * text until the next search. */
+/** Shows the decorations last given it (a transaction's meta `key`), which
+ * move with the text until the next ones. */
+function marksPlugin(key) {
+  return new Plugin({
+    key,
+    state: {
+      init: () => DecorationSet.empty,
+      apply: (tr, marks) => tr.getMeta(key) || marks.map(tr.mapping, tr.doc),
+    },
+    props: { decorations: (state) => key.getState(state) },
+  });
+}
+
+/** What a search found (`reportFind.mark`). */
 const findKey = new PluginKey('find');
-const findPlugin = new Plugin({
-  key: findKey,
-  state: {
-    init: () => DecorationSet.empty,
-    apply: (tr, marks) => tr.getMeta(findKey) || marks.map(tr.mapping, tr.doc),
-  },
-  props: { decorations: (state) => findKey.getState(state) },
-});
+const findPlugin = marksPlugin(findKey);
 
 /** Phase 11: where matches of the app core's `find` are in this editor. */
 export const reportFind = {
@@ -1119,6 +1145,48 @@ export const reportProof = {
   typedAt: () => (typedAt === null ? null : textPlace(view.state.doc.resolve(typedAt))),
 };
 
+// ---------------------------------------------------------------- hidden marks
+
+const hiddenKey = new PluginKey('hidden');
+const hiddenPlugin = marksPlugin(hiddenKey);
+
+/** The blocks on or near the screen in this editor, as `{ node, pos }`. */
+export function blocksOnScreen() {
+  const screen = $('classic-editor').getBoundingClientRect();
+  const near = screen.height;
+  const out = [];
+  view.state.doc.forEach((sec, off) =>
+    sec.forEach((node, o) => {
+      const pos = off + 1 + o;
+      const box = view.nodeDOM(pos)?.getBoundingClientRect?.();
+      if (box && box.bottom >= screen.top - near && box.top <= screen.bottom + near) out.push({ node, pos });
+    }),
+  );
+  return out;
+}
+
+const lineBreakSign = () => h('span', { class: 'hidden-line', 'aria-hidden': 'true' }, '↵');
+
+/** Phase 11 part 6: the spaces and line breaks shown in this editor. */
+export const reportHidden = {
+  /** Marks those in `blocks` (`blocksOnScreen`), in place of those before. */
+  mark(blocks) {
+    const marks = [];
+    for (const { node, pos } of blocks) {
+      node.descendants((child, offset) => {
+        const at = pos + 1 + offset;
+        if (child.type === schema.nodes.line_break) marks.push(Decoration.widget(at, lineBreakSign, { side: -1, ignoreSelection: true, key: 'line' }));
+        if (!child.isText) return;
+        for (const { index, 0: c } of child.text.matchAll(/[ \u00a0]/g)) {
+          marks.push(Decoration.inline(at + index, at + index + 1, { class: c === ' ' ? 'hidden-space' : 'hidden-space fixed' }));
+        }
+      });
+    }
+    const { doc, tr } = view.state;
+    view.dispatch(tr.setMeta(hiddenKey, DecorationSet.create(doc, marks)));
+  },
+};
+
 /** The paste going in: its Calc tables; null between pastes. */
 let pasteUnderWay = null;
 
@@ -1200,6 +1268,24 @@ export function setFormatRunner(run) {
 
 function format(command) {
   formatRunner(command);
+}
+
+/** Runs a change to the selection's text (`quickedit.js`) as formatting is
+ * run: on the pages, on what is selected there. */
+export const formatSelection = format;
+
+/** Moves (or with `copy` copies) the selected text to a position, for text
+ * dragged in this editor or on the pages: `quickedit.js` sets it. */
+let dropRunner = () => false;
+
+export function setDropRunner(run) {
+  dropRunner = run;
+}
+
+/** Drops the text selected in this editor at a text place. */
+export function dropAt(place, copy) {
+  const at = textPos(place);
+  return at !== null && dropRunner(view, at, copy);
 }
 
 /** Runs `command` on the editor unless it would leave the caret outside
@@ -1311,6 +1397,7 @@ function plugins() {
     pagesPlugin,
     findPlugin,
     proofPlugin,
+    hiddenPlugin,
     new Plugin({
       view: () => ({
         update: (v, prev) => {
@@ -1341,13 +1428,18 @@ function mount(state) {
     transformPastedHTML: (html) => (pasteUnderWay ? html : sanitizeHtml(html)),
     transformPasted: (slice) => sanitizeSlice(slice, schema),
     // Dropped files never load in the page.
-    handleDrop: (v, event) => {
+    handleDrop: (v, event, _slice, moved) => {
       if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
         event.preventDefault();
         toast('Use + Image to add pictures; dropped files are not read.');
         return true;
       }
-      return false;
+      // The words selected here, dragged (with Ctrl: copied).
+      if (!v.dragging || !(v.state.selection instanceof TextSelection)) return false;
+      const at = v.posAtCoords({ left: event.clientX, top: event.clientY });
+      if (at) dropRunner(v, at.pos, !moved);
+      event.preventDefault();
+      return true;
     },
     handleTextInput: (v, from, to, text) => {
       const before = v.state.doc.textBetween(Math.max(0, from - 1), from, '\n', '\n');
@@ -2244,6 +2336,8 @@ export function initEditor() {
       else editorCommands[what]();
     });
   }
+  // The browser sets the selection after the button is let go.
+  $('editor').addEventListener('mouseup', () => window.setTimeout(() => emit('mouse-selected'), 0));
   $('paper-title').addEventListener('change', (e) => {
     const title = e.target.value.trim() || 'Untitled report';
     callInOrder('edit', { label: 'Rename', commands: [{ op: 'set_title', title }] }).then((r) => {

@@ -212,15 +212,20 @@ impl<H: Host> Session<H> {
             Rename::Table { old, new } if t.eq_ignore_ascii_case(old) => Some(new.to_owned()),
             _ => None,
         };
-        let commands: Vec<docugrid_ast::Command> = self
-            .doc
-            .document()
+        let doc = self.doc.document();
+        let mut commands: Vec<docugrid_ast::Command> = doc
             .sections
             .iter()
             .flat_map(|s| &s.blocks)
             .filter_map(|b| calcdoc::rename_block(b, &mut map, &table))
             .map(|block| docugrid_ast::Command::ReplaceBlock { block })
             .collect();
+        let texts = doc.saved_texts.iter();
+        commands.extend(
+            texts
+                .filter_map(|t| calcdoc::rename_saved_text(t, &mut map, &table))
+                .map(|text| docugrid_ast::Command::SaveText { text, index: None }),
+        );
         if !commands.is_empty() {
             let doc = self.doc.package.document_mut();
             if let Err(e) = self.doc.history.apply(

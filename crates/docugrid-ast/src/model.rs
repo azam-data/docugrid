@@ -200,6 +200,63 @@ pub struct Document {
     pub sections: Vec<Section>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<Comment>,
+    /// Standard texts kept with the report (Phase 11); not part of its
+    /// pages until one is put in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_texts: Vec<SavedText>,
+}
+
+/// A standard text, such as a disclaimer, kept under a name to put in
+/// again (Phase 11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SavedText {
+    /// 1 to 80 characters; capitals don't tell two names apart.
+    pub name: String,
+    /// 1 to 200 paragraphs, headings, lists and equations. Their ids are
+    /// their own: a copy put in the report gets new ones.
+    pub blocks: Vec<Block>,
+}
+
+impl SavedText {
+    pub const MAX_NAME_CHARS: usize = 80;
+    pub const MAX_BLOCKS: usize = 200;
+
+    /// Whether this is the text called `name`.
+    #[must_use]
+    pub fn is_called(&self, name: &str) -> bool {
+        self.name.to_lowercase() == name.trim().to_lowercase()
+    }
+
+    /// Whether a saved text can hold `content`: words and equations, not
+    /// what lives elsewhere in the file (tables, charts, pictures).
+    #[must_use]
+    pub fn can_hold(content: &BlockContent) -> bool {
+        matches!(
+            content,
+            BlockContent::Paragraph { .. }
+                | BlockContent::Heading { .. }
+                | BlockContent::List { .. }
+                | BlockContent::Equation { .. }
+        )
+    }
+
+    /// Its blocks with new ids, to put in the report.
+    ///
+    /// # Errors
+    /// [`AstError::Random`] if ids cannot be generated.
+    pub fn copy(&self) -> Result<Vec<Block>, AstError> {
+        self.blocks
+            .iter()
+            .map(|b| {
+                Ok(Block {
+                    id: BlockId::generate()?,
+                    ..b.clone()
+                })
+            })
+            .collect()
+    }
 }
 
 /// A section: a run of blocks laid out with one named master page
@@ -576,6 +633,7 @@ impl Document {
                 blocks: Vec::new(),
             }],
             comments: Vec::new(),
+            saved_texts: Vec::new(),
         })
     }
 
@@ -618,6 +676,12 @@ impl Document {
     #[must_use]
     pub fn block(&self, id: &BlockId) -> Option<&Block> {
         self.locate(id).map(|(s, b)| &self.sections[s].blocks[b])
+    }
+
+    /// The saved text called `name`.
+    #[must_use]
+    pub fn saved_text(&self, name: &str) -> Option<&SavedText> {
+        self.saved_texts.iter().find(|t| t.is_called(name))
     }
 
     /// Total number of blocks.
