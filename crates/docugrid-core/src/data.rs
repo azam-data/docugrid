@@ -234,7 +234,9 @@ fn references(document: &Document) -> (Vec<String>, Vec<String>) {
                 | BlockContent::Chart { caption, .. }
                 | BlockContent::Image { caption, .. } => inlines(caption, &mut out),
                 BlockContent::Equation { latex: l } => latex(l, &mut out),
-                BlockContent::PageBreak | BlockContent::ColumnBreak => {}
+                BlockContent::PageBreak
+                | BlockContent::ColumnBreak
+                | BlockContent::Bibliography { .. } => {}
             }
         }
     }

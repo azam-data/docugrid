@@ -205,7 +205,8 @@ impl<H: Host> Session<H> {
                         Inline::Math { .. }
                         | Inline::CrossRef { .. }
                         | Inline::Footnote { .. }
-                        | Inline::Sparkline(_) => {}
+                        | Inline::Sparkline(_)
+                        | Inline::Citation(_) => {}
                     }
                 }
                 count.add(&line);

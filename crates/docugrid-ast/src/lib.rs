@@ -16,6 +16,7 @@
 //! * [`History`] applies [`Transaction`]s atomically (all commands or none),
 //!   with undo, redo, a depth limit and typing coalescing.
 
+mod cite;
 mod command;
 mod error;
 mod find;
@@ -23,14 +24,15 @@ mod history;
 mod model;
 mod validate;
 
+pub use cite::{Citations, RefEntry, RefRun, cite_label, for_each_citation};
 pub use command::Command;
 pub use error::AstError;
 pub use find::{FindOptions, Finder, TextMatch, TextRef, TextSlot, WordCount};
 pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
 pub use model::{
-    Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Color, Comment, CommentId, Crop,
-    Direction, Document, Inline, Lang, Link, ListItem, Marks, ParagraphStyle, SCHEMA_VERSION,
-    SavedText, Section, SectionColumns, SectionId, Sparkline, SparklineStyle, TableLayout,
+    Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citation, CitationStyle, Color,
+    Comment, CommentId, Crop, Direction, Document, Inline, Lang, Link, ListItem, Marks, ParagraphStyle, SCHEMA_VERSION,
+    SavedText, Section, SectionColumns, SectionId, Source, SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout,
     image_width_mm,
 };
 pub use validate::Limits;

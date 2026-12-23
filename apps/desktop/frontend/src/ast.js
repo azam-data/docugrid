@@ -33,6 +33,9 @@ export function inlinesToNodes(inlines) {
       case 'data_pill':
         out.push(schema.nodes.data_pill.create({ reference: i.reference }));
         break;
+      case 'citation':
+        out.push(schema.nodes.citation.create({ source: i.source, pages: i.pages ?? null }));
+        break;
       case 'sparkline':
         out.push(schema.nodes.sparkline.create({ reference: i.reference, style: i.style || 'line', color: i.color || null }));
         break;
@@ -85,6 +88,8 @@ export function blockToNode(b) {
       return schema.nodes.page_break.create(base);
     case 'column_break':
       return schema.nodes.column_break.create(base);
+    case 'bibliography':
+      return schema.nodes.bibliography.create({ ...base, all: Boolean(c.all) });
     default:
       return schema.nodes.paragraph.create(base);
   }
@@ -154,6 +159,9 @@ export function nodesToInlines(node) {
       case 'sparkline':
         out.push({ type: 'sparkline', ...toAst(child.attrs) });
         break;
+      case 'citation':
+        out.push(child.attrs.pages ? { type: 'citation', source: child.attrs.source, pages: child.attrs.pages } : { type: 'citation', source: child.attrs.source });
+        break;
       case 'math_inline':
         out.push({ type: 'math', latex: child.attrs.latex });
         break;
@@ -221,6 +229,9 @@ export function nodeToBlock(node) {
       break;
     case 'column_break':
       block.content = { type: 'column_break' };
+      break;
+    case 'bibliography':
+      block.content = a.all ? { type: 'bibliography', all: true } : { type: 'bibliography' };
       break;
     default:
       block.content = { type: 'paragraph', inlines: [] };

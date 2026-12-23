@@ -142,6 +142,11 @@ checked_string!(
     AssetRef, is_asset, "asset references are <blake3 hex>.<svg|png|jpg>"
 );
 checked_string!(
+    /// A source's key, used by the citations that point at it: 1–64 of
+    /// `A–Z a–z 0–9 _ -` (Phase 11).
+    SourceId, is_id, "ids are 1-64 characters of letters, digits, _ or -"
+);
+checked_string!(
     /// A hyperlink target: `https://`, `mailto:` or `#block-id`.
     Link, is_link, "links must be https://, mailto: or #block-id"
 );
@@ -204,6 +209,77 @@ pub struct Document {
     /// pages until one is put in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub saved_texts: Vec<SavedText>,
+    /// The works the report cites (Phase 11).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<Source>,
+    /// How citations and the reference list are written.
+    #[serde(default, skip_serializing_if = "CitationStyle::is_author_date")]
+    pub citation_style: CitationStyle,
+}
+
+/// A work the report cites: a book, a circular, an article, a web page
+/// (Phase 11). People are written `Family, Given`; a name with no comma
+/// (an organisation) is used whole.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Source {
+    pub id: SourceId,
+    #[serde(default)]
+    pub kind: SourceKind,
+    /// Up to 100 authors, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub authors: Vec<String>,
+    pub title: String,
+    /// Year published; `None` is written "n.d.".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<u16>,
+    /// The journal, book, newspaper or website it is part of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<String>,
+    /// An `https://` address only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<Link>,
+}
+
+impl Source {
+    pub const MAX_AUTHORS: usize = 100;
+}
+
+/// What kind of work a [`Source`] is; it decides what is in italics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum SourceKind {
+    Book,
+    /// Part of something else: a journal article, a chapter, a news story.
+    Article,
+    #[default]
+    Report,
+    Web,
+    Law,
+    Other,
+}
+
+/// How citations are written (Phase 11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum CitationStyle {
+    /// "(Bangladesh Bank, 2023, p. 4)", the list in order of authors.
+    #[default]
+    AuthorDate,
+    /// "[3, p. 4]", the list in order of first citation.
+    Numbered,
+}
+
+impl CitationStyle {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+    fn is_author_date(&self) -> bool {
+        *self == Self::AuthorDate
+    }
 }
 
 /// A standard text, such as a disclaimer, kept under a name to put in
@@ -507,6 +583,12 @@ pub enum BlockContent {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },
+    /// The list of works cited, made from the report's sources (Phase 11).
+    Bibliography {
+        /// List every source, not only those cited.
+        #[serde(default, skip_serializing_if = "is_false")]
+        all: bool,
+    },
     PageBreak,
     /// Ends the current column; the next block starts at the top of the
     /// next column (a page break when there is one column).
@@ -581,6 +663,8 @@ pub enum Inline {
     Math {
         latex: String,
     },
+    /// A citation of one of the report's [`Source`]s (Phase 11).
+    Citation(Citation),
     /// Cross-reference to another block ("see Table 3").
     CrossRef {
         target: BlockId,
@@ -601,6 +685,17 @@ impl Inline {
             marks: Marks::default(),
         }
     }
+}
+
+/// Where a work is cited, and which part of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Citation {
+    pub source: SourceId,
+    /// The pages cited, as written: `12`, `12-14`; shown "p. 12", "pp. 12-14".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<String>,
 }
 
 /// A small chart, as high as a capital letter, of the numbers in one row or
@@ -670,6 +765,8 @@ impl Document {
             }],
             comments: Vec::new(),
             saved_texts: Vec::new(),
+            sources: Vec::new(),
+            citation_style: CitationStyle::AuthorDate,
         })
     }
 
@@ -826,7 +923,8 @@ impl Document {
                     | BlockContent::Image { caption, .. } => walk(caption, &mut check),
                     BlockContent::Equation { .. }
                     | BlockContent::PageBreak
-                    | BlockContent::ColumnBreak => {}
+                    | BlockContent::ColumnBreak
+                    | BlockContent::Bibliography { .. } => {}
                 }
             }
         }

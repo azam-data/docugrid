@@ -18,6 +18,7 @@ import { openFind } from './find.js';
 import { editChecking, editWords, nextIssue } from './proofing.js';
 import { editAutoCorrect } from './autocorrect.js';
 import { savedTextMenu } from './savedtext.js';
+import { openSources } from './citations.js';
 import { openHelp, contextPage } from './help.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
@@ -135,6 +136,15 @@ const PANELS = {
           items: [
             { adopt: 'ins-eq', label: 'Equation', icon: '∑', tip: 'Insert an equation on its own line' },
             { label: 'Inline eq.', icon: '$', tip: 'Insert an equation inside the line (type $$)', run: () => editorCommands.inlineMath(), keepFocus: true },
+          ],
+        },
+        {
+          name: 'References',
+          pri: 2,
+          items: [
+            { label: 'Citation', icon: '❝', tip: 'Cite a work from the report’s sources, with the pages', run: () => editorCommands.citation() },
+            { label: 'Reference list', icon: '☰', tip: 'Insert the list of works cited, made from the sources', run: () => editorCommands.bibliography() },
+            { label: 'Sources', icon: '📚', tip: 'Add and change the works the report cites, and the citation style', run: () => openSources() },
           ],
         },
         {

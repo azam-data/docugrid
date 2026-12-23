@@ -42,6 +42,7 @@ const TAG_LOOK = {
 const OWN = [
   ['div', 'data-kind', ['data-kind', 'data-json']],
   ['span', 'data-ref', ['class', 'data-ref']],
+  ['span', 'data-cite', ['class', 'data-cite', 'data-cite-pages']],
   ['span', 'data-spark', ['class', 'data-spark', 'data-spark-style', 'data-spark-color']],
   ['span', 'data-latex', ['class', 'data-latex']],
   ['span', 'data-target', ['class', 'data-target']],

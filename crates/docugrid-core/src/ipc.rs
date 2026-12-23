@@ -166,6 +166,12 @@ pub enum Request {
     /// disclaimer), to put in again. `edit` keeps one (`save_text`) and
     /// drops one (`remove_saved_text`).
     SavedTexts,
+    /// The works the report cites, how each is cited and the reference
+    /// list (Phase 11). `edit` adds or changes one (`save_source`), drops
+    /// one (`remove_source`) and sets `set_citation_style`; a citation is
+    /// the inline `{ "type": "citation", "source": id, "pages": "12" }`, the
+    /// list the block `{ "type": "bibliography" }`.
+    Citations,
     /// Put a copy of the saved text called `name` in the report, after the
     /// block `after` or at the end. One undo step.
     InsertSavedText {
@@ -893,6 +899,17 @@ pub struct FindPlace {
     pub end: usize,
 }
 
+/// One source, as the UI and agents see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CitedSourceView {
+    pub source: docugrid_ast::Source,
+    /// What a citation of it shows before the pages: "Bangladesh Bank,
+    /// 2023a" or, numbered, "3".
+    pub short: String,
+    /// How many times the report cites it.
+    pub uses: usize,
+}
+
 /// A match of `find`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FoundView {
@@ -1120,6 +1137,14 @@ pub enum Response {
     /// The report's saved texts, in the order they were kept.
     SavedTexts {
         texts: Vec<SavedText>,
+    },
+    /// The sources in the order kept; the reference list as plain text,
+    /// of the works cited and of them all.
+    Citations {
+        style: docugrid_ast::CitationStyle,
+        sources: Vec<CitedSourceView>,
+        list: Vec<String>,
+        list_all: Vec<String>,
     },
     /// What `find` found: how many matches, the first 2,000 of them, and
     /// what else holds the text.

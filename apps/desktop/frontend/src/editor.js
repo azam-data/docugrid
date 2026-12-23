@@ -17,6 +17,7 @@ import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { columnList } from './columnlist.js';
 import { openSparkline, sparklineView } from './sparklines.js';
+import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
 import { columnWidthPt, firstLetterLength } from './pagemath.js';
@@ -296,6 +297,8 @@ const nodeViews = {
     return { dom: el, destroy: () => pillEls.delete(p) };
   },
   sparkline: (node, v, getPos) => sparklineView(node.attrs, () => editSparkline(getPos())),
+  citation: (node, v, getPos) => citationView(node.attrs, () => editCitation(getPos())),
+  bibliography: (node, v, getPos) => bibliographyView(node, () => editAtom(getPos(), openBibliography)),
   math_inline(node, v, getPos) {
     const el = h('span', { class: 'math-inline', title: 'Equation (click to edit)' }, node.attrs.latex);
     el.addEventListener('mousedown', (e) => {
@@ -679,6 +682,8 @@ export const editorCommands = {
   inlineMath: () => openMath(cursorRect(), { inline: true, latex: '' }),
   value: () => openValuePicker(),
   sparkline: () => openSparkline(null, (attrs) => insertInline(schema.nodes.sparkline.create(attrs))),
+  citation: () => openCitation(null, (attrs) => insertInline(schema.nodes.citation.create(attrs))),
+  bibliography: () => insertBlockAfter(schema.nodes.bibliography.create({ id: null, all: false })),
   table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
   chart: (id, caption) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption ? [{ type: 'text', text: caption }] : [] })),
   image: async () => {
@@ -1632,6 +1637,10 @@ export function openItemAtCursor(dx) {
     editSparkline(pos);
     return true;
   }
+  if (node && node.type === schema.nodes.citation) {
+    editCitation(pos);
+    return true;
+  }
   if (node && node.type === schema.nodes.footnote) {
     editFootnote(pos, node);
     return true;
@@ -1651,6 +1660,21 @@ export function openEquation(id, rect) {
   if (!node || node.type !== schema.nodes.equation) return false;
   openMath(rect, { inline: false, latex: node.attrs.latex, pos });
   return true;
+}
+
+/** The window to change the citation at `pos`. */
+function editCitation(pos) {
+  editAtom(pos, openCitation);
+}
+
+/** Opens `open(attrs, change)` for the inline or block at `pos`; `change`
+ * sets the attributes it gives, if the node is still there. */
+function editAtom(pos, open) {
+  const type = view.state.doc.nodeAt(pos).type;
+  open(view.state.doc.nodeAt(pos).attrs, (attrs) => {
+    const node = view.state.doc.nodeAt(pos);
+    if (node && node.type === type) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, ...attrs }));
+  });
 }
 
 /** The window to change the sparkline at `pos`. */

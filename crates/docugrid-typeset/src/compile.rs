@@ -13,8 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use docugrid_ast::{
-    Align, Block, BlockContent, BlockId, ChartWidth, Direction, Document, Inline, Lang, ListItem,
-    Marks, ParagraphStyle, Section, Sparkline, TableLayout,
+    Align, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Document, Inline, Lang,
+    ListItem, Marks, ParagraphStyle, Section, Sparkline, TableLayout,
 };
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
@@ -26,6 +26,9 @@ use crate::fonts::{FAMILIES, MATH_FAMILY};
 use crate::layers::Layer;
 use crate::pcfonts::{DocFonts, Missing};
 use crate::sparkline::{HEIGHT_EM, draw_sparkline};
+
+/// What an empty reference list says.
+pub const NO_SOURCES: &str = "No sources are cited yet.";
 use crate::textmap::{Slot, TextMap, TextPlace};
 use crate::theme::{Generated, MasterPage, Orientation, Running, RunningPart, Theme};
 
@@ -402,7 +405,10 @@ fn plain(inlines: &[Inline], data: &dyn DocumentData) -> String {
             }
             Inline::Math { latex } => s.push_str(latex),
             Inline::LineBreak => s.push(' '),
-            Inline::CrossRef { .. } | Inline::Footnote { .. } | Inline::Sparkline(_) => {}
+            Inline::CrossRef { .. }
+            | Inline::Footnote { .. }
+            | Inline::Sparkline(_)
+            | Inline::Citation(_) => {}
         }
     }
     s.trim().to_string()
@@ -450,6 +456,8 @@ struct Ctx<'a> {
     slot: Slot,
     /// Index path of the inline being written (see [`TextPlace::inlines`]).
     inline_path: Vec<usize>,
+    /// How each source is cited (Phase 11).
+    cites: Citations<'a>,
 }
 
 /// Compiles a document to Typst markup and files.
@@ -516,9 +524,13 @@ fn compile_with<'a>(
         runs: cache_live.then(Vec::new),
         slot: Slot::Body,
         inline_path: Vec::new(),
+        cites: Citations::new(input.document),
     };
     for id in input.document.broken_references() {
         ctx.broken.insert(format!("#{id}"));
+    }
+    for id in input.document.broken_citations() {
+        ctx.broken.insert(format!("citation of source {id}"));
     }
     ctx.scan();
     let mut body = String::new();
@@ -706,6 +718,7 @@ impl Ctx<'_> {
                     }
                     BlockContent::PageBreak => Target::Text("page".into()),
                     BlockContent::ColumnBreak => Target::Text("column".into()),
+                    BlockContent::Bibliography { .. } => Target::Text("references".into()),
                 };
                 self.targets.insert(id, target);
             }
@@ -1223,6 +1236,7 @@ impl Ctx<'_> {
             BlockContent::List { ordered, items } => self.list(*ordered, items, &block.id, &[])?,
             BlockContent::PageBreak => "#pagebreak()".to_string(),
             BlockContent::ColumnBreak => String::new(),
+            BlockContent::Bibliography { all } => self.bibliography(*all),
             BlockContent::Equation { latex } => {
                 let math = self.math(latex, &block.id)?;
                 // The mark after it gives the equation's bottom on the
@@ -1336,6 +1350,12 @@ impl Ctx<'_> {
                     }
                 },
                 Inline::Sparkline(sparkline) => s.push_str(&self.sparkline(sparkline)?),
+                Inline::Citation(c) => {
+                    // A missing source is listed as broken at the start.
+                    if let Some(label) = self.cites.cite(c) {
+                        s.push_str(&text(&label));
+                    }
+                }
                 Inline::Math { latex } => {
                     let m = self.math(latex, id)?;
                     let _ = write!(
@@ -1365,6 +1385,33 @@ impl Ctx<'_> {
             self.inline_path.pop();
         }
         Ok(s)
+    }
+
+    /// The reference list: one paragraph a work, with a hanging indent
+    /// (Phase 11). Made by DocuGrid, never by Typst's `bibliography` (see
+    /// `docugrid_ast::Citations`).
+    fn bibliography(&self, all: bool) -> String {
+        let entries = self.cites.entries(all);
+        if entries.is_empty() {
+            return format!("#emph[{}]", text(NO_SOURCES));
+        }
+        let mut s = String::from("#block[#set par(hanging-indent: 2em, first-line-indent: 0em)\n");
+        for e in entries {
+            let mut line = String::new();
+            if let Some(n) = &e.number {
+                let _ = write!(line, "{}#h(0.5em)", text(n));
+            }
+            for r in &e.runs {
+                if r.italic {
+                    let _ = write!(line, "#emph[{}]", text(&r.text));
+                } else {
+                    line.push_str(&text(&r.text));
+                }
+            }
+            let _ = writeln!(s, "#par[{line}]");
+        }
+        s.push(']');
+        s
     }
 
     /// A small chart in the line, standing on the baseline.

@@ -338,7 +338,10 @@ fn block_texts<'a>(block: &'a Block, visit: &mut dyn FnMut(TextRef, &'a [Inline]
         | BlockContent::Image { caption, .. } => {
             with_footnotes(TextSlot::Caption, caption);
         }
-        BlockContent::Equation { .. } | BlockContent::PageBreak | BlockContent::ColumnBreak => {}
+        BlockContent::Equation { .. }
+        | BlockContent::PageBreak
+        | BlockContent::ColumnBreak
+        | BlockContent::Bibliography { .. } => {}
     }
 }
 
@@ -562,6 +565,8 @@ mod tests {
             }],
             comments: vec![],
             saved_texts: vec![],
+            sources: vec![],
+            citation_style: crate::CitationStyle::AuthorDate,
         }
     }
 

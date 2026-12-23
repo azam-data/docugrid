@@ -41,7 +41,7 @@ use typst::foundations::Datetime;
 use typst_layout::PagedDocument;
 use typst_pdf::{PdfOptions, PdfStandard, PdfStandards, Timestamp};
 
-pub use compile::{CompileError, Compiled, Input, compile};
+pub use compile::{CompileError, Compiled, Input, NO_SOURCES, compile};
 pub use data::{CellAlign, CellStyle, ColumnAlign, DocumentData, NoData, TableColumn, TableData};
 pub use docugrid_media::ExportPreset;
 pub use figcache::FigureCache;

@@ -54,6 +54,8 @@ mod paste_ops;
 mod proof_ops;
 #[path = "saved_ops.rs"]
 mod saved_ops;
+#[path = "cite_ops.rs"]
+mod cite_ops;
 #[path = "signback_ops.rs"]
 mod signback_ops;
 #[path = "sql_ops.rs"]
@@ -666,6 +668,7 @@ impl<H: Host> Session<H> {
                 reply(Response::Ok)
             }
             Request::SavedTexts => reply(self.saved_texts()),
+            Request::Citations => reply(self.citations()),
             Request::InsertSavedText { name, after } => {
                 reply(self.insert_saved_text(&name, after.as_deref())?)
             }
@@ -1351,6 +1354,9 @@ impl<H: Host> Session<H> {
         let doc = self.doc.document();
         for id in doc.broken_references() {
             out.push(format!("cross-reference to {}", id.as_str()));
+        }
+        for id in doc.broken_citations() {
+            out.push(format!("citation of source {id}"));
         }
         out.extend(doc.heading_order_problems());
         for s in &doc.sections {
@@ -3245,7 +3251,10 @@ fn block_references(b: &Block) -> Vec<(&'static str, String)> {
         BlockContent::Table { caption, .. }
         | BlockContent::Chart { caption, .. }
         | BlockContent::Image { caption, .. } => walk(caption, &mut out),
-        BlockContent::Equation { .. } | BlockContent::PageBreak | BlockContent::ColumnBreak => {}
+        BlockContent::Equation { .. }
+        | BlockContent::PageBreak
+        | BlockContent::ColumnBreak
+        | BlockContent::Bibliography { .. } => {}
     }
     out
 }

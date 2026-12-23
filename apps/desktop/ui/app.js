@@ -12899,6 +12899,7 @@
       ),
       page_break: atom("page_break", {}, "page-break"),
       column_break: atom("column_break", {}, "column-break"),
+      bibliography: atom("bibliography", { all: { default: false } }, "bibliography", (a) => a.all === void 0 || typeof a.all === "boolean"),
       text: { group: "inline" },
       data_pill: {
         group: "inline",
@@ -12907,6 +12908,23 @@
         attrs: { reference: { default: "" } },
         toDOM: (node) => ["span", { class: "data-pill", "data-ref": node.attrs.reference }, node.attrs.reference],
         parseDOM: [{ tag: "span.data-pill[data-ref]", getAttrs: (dom) => ({ reference: dom.getAttribute("data-ref") }) }]
+      },
+      citation: {
+        group: "inline",
+        inline: true,
+        atom: true,
+        attrs: { source: { default: "" }, pages: { default: null } },
+        toDOM: ({ attrs }) => ["span", { class: "citation", "data-cite": attrs.source, "data-cite-pages": attrs.pages }],
+        parseDOM: [
+          {
+            tag: "span.citation[data-cite]",
+            getAttrs: (dom) => {
+              const source = dom.getAttribute("data-cite");
+              const pages = dom.getAttribute("data-cite-pages");
+              return /^[A-Za-z0-9_-]{1,64}$/.test(source) ? { source, pages: pages && pages.length <= 40 ? pages : null } : false;
+            }
+          }
+        ]
       },
       sparkline: {
         group: "inline",
@@ -13077,6 +13095,9 @@
         case "data_pill":
           out.push(schema.nodes.data_pill.create({ reference: i2.reference }));
           break;
+        case "citation":
+          out.push(schema.nodes.citation.create({ source: i2.source, pages: i2.pages ?? null }));
+          break;
         case "sparkline":
           out.push(schema.nodes.sparkline.create({ reference: i2.reference, style: i2.style || "line", color: i2.color || null }));
           break;
@@ -13127,6 +13148,8 @@
         return schema.nodes.page_break.create(base2);
       case "column_break":
         return schema.nodes.column_break.create(base2);
+      case "bibliography":
+        return schema.nodes.bibliography.create({ ...base2, all: Boolean(c.all) });
       default:
         return schema.nodes.paragraph.create(base2);
     }
@@ -13190,6 +13213,9 @@
           break;
         case "sparkline":
           out.push({ type: "sparkline", ...toAst(child.attrs) });
+          break;
+        case "citation":
+          out.push(child.attrs.pages ? { type: "citation", source: child.attrs.source, pages: child.attrs.pages } : { type: "citation", source: child.attrs.source });
           break;
         case "math_inline":
           out.push({ type: "math", latex: child.attrs.latex });
@@ -13256,6 +13282,9 @@
         break;
       case "column_break":
         block3.content = { type: "column_break" };
+        break;
+      case "bibliography":
+        block3.content = a.all ? { type: "bibliography", all: true } : { type: "bibliography" };
         break;
       default:
         block3.content = { type: "paragraph", inlines: [] };
@@ -13614,6 +13643,7 @@
   var OWN = [
     ["div", "data-kind", ["data-kind", "data-json"]],
     ["span", "data-ref", ["class", "data-ref"]],
+    ["span", "data-cite", ["class", "data-cite", "data-cite-pages"]],
     ["span", "data-spark", ["class", "data-spark", "data-spark-style", "data-spark-color"]],
     ["span", "data-latex", ["class", "data-latex"]],
     ["span", "data-target", ["class", "data-target"]]
@@ -13797,15 +13827,15 @@
       const li = doc3.createElement("li");
       const line = doc3.createElement("div");
       line.className = "li-text";
-      const lists = inList ? [[child, own]] : [];
-      if (!inList) walk(child, line, own, { ...at, inline: true, lists });
+      const lists2 = inList ? [[child, own]] : [];
+      if (!inList) walk(child, line, own, { ...at, inline: true, lists: lists2 });
       li.appendChild(line);
       el.appendChild(li);
-      sublist(li, lists, at);
+      sublist(li, lists2, at);
     }
   }
-  function sublist(li, lists, at) {
-    for (const [node, look] of lists) {
+  function sublist(li, lists2, at) {
+    for (const [node, look] of lists2) {
       const there = li.lastChild.localName === "ul" ? li.lastChild : null;
       if (there) items(node, there, look, { ...at, lists: null });
       else list(node, li, look, { ...at, inline: false, lists: null }, true);
@@ -14320,13 +14350,13 @@
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
   function attachFormulaHelp(input) {
-    const refresh = () => updateFormulaHelp(input);
-    input.addEventListener("input", refresh);
-    input.addEventListener("click", refresh);
+    const refresh2 = () => updateFormulaHelp(input);
+    input.addEventListener("input", refresh2);
+    input.addEventListener("click", refresh2);
     input.addEventListener("keyup", (e) => {
-      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) refresh();
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) refresh2();
     });
-    input.addEventListener("focus", refresh);
+    input.addEventListener("focus", refresh2);
     input.addEventListener("blur", () => {
       if (tip.input === input) hideFormulaHelp();
     });
@@ -14337,7 +14367,7 @@
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         const n = tip.names.length;
         tip.pick = (tip.pick + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
-        refresh();
+        refresh2();
       } else if (e.key === "Escape") {
         tip.names = [];
         show(tipElement(), false);
@@ -15334,8 +15364,8 @@
     if (!t) return;
     const ov = store.overview;
     const lower = t.toLowerCase();
-    const known = (ov.names || []).some((n) => n.name.toLowerCase() === lower) || ov.tables.some((x) => x.name.toLowerCase() === lower);
-    const newName = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(t) && !/^[A-Za-z]{1,3}[0-9]+$/.test(t) && !known;
+    const known2 = (ov.names || []).some((n) => n.name.toLowerCase() === lower) || ov.tables.some((x) => x.name.toLowerCase() === lower);
+    const newName = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(t) && !/^[A-Za-z]{1,3}[0-9]+$/.test(t) && !known2;
     if (calc.sel && newName) {
       const r = await change("calc_define_name", { name: t, refers_to: `${quoteSheet(calc.sheet)}!${absolute(selRange())}` });
       if (r) toast(`Named ${t}. In the report, type = and ${t} to show its value.`);
@@ -15845,6 +15875,229 @@
     check();
   }
 
+  // src/citemodel.js
+  var KINDS = [
+    ["report", "Report or circular"],
+    ["book", "Book"],
+    ["article", "Article or chapter"],
+    ["web", "Web page"],
+    ["law", "Law or regulation"],
+    ["other", "Other"]
+  ];
+  function citeLabel(style, short, pages) {
+    const p = (pages || "").trim();
+    const at = p ? `${/[-–,]/.test(p) ? "pp." : "p."} ${p}` : "";
+    const inner = at ? `${short}, ${at}` : short;
+    return style === "numbered" ? `[${inner}]` : `(${inner})`;
+  }
+  var ID_RE2 = /^[A-Za-z0-9_-]{1,64}$/;
+  function suggestId(authors, title, year, ids) {
+    const first = (authors[0] || title || "source").split(",")[0];
+    const base2 = (first.normalize("NFKD").replace(/[^A-Za-z0-9]/g, "").toLowerCase().slice(0, 40) || "source") + (year || "");
+    let id = base2;
+    for (let n = 2; ids.includes(id); n += 1) id = `${base2}-${n}`;
+    return id;
+  }
+  function sourceFromForm(values, ids, id = null) {
+    const authors = (values.authors || "").split("\n").map((a) => a.trim()).filter(Boolean);
+    const title = (values.title || "").trim();
+    if (!title) return { error: "A source needs a title." };
+    if (authors.length > 100) return { error: "A source has at most 100 authors." };
+    const yearText = String(values.year ?? "").trim();
+    let year = null;
+    if (yearText) {
+      year = Number(yearText);
+      if (!Number.isInteger(year) || year < 1 || year > 9999) return { error: "The year is a number such as 2023, or left empty." };
+    }
+    const url = (values.url || "").trim();
+    if (url && !/^https:\/\/[^\s"<>\\]+$/.test(url)) return { error: "The address must start with https://" };
+    const key = id || (values.id || "").trim() || suggestId(authors, title, year, ids);
+    if (!ID_RE2.test(key)) return { error: "The key is 1 to 64 letters, digits, - or _." };
+    if (!id && ids.includes(key)) return { error: `Another source has the key ${key}.` };
+    const source = { id: key, kind: values.kind || "report", title };
+    if (authors.length) source.authors = authors;
+    if (year !== null) source.year = year;
+    for (const name of ["container", "publisher"]) {
+      const v = (values[name] || "").trim();
+      if (v) source[name] = v;
+    }
+    if (url) source.url = url;
+    return { source };
+  }
+  function sourceLine(view2) {
+    return `${view2.short} — ${view2.source.title}`;
+  }
+
+  // src/citations.js
+  var known = { style: "author_date", sources: [], list: [], list_all: [] };
+  var cites = /* @__PURE__ */ new Set();
+  var lists = /* @__PURE__ */ new Set();
+  var timer2 = 0;
+  var asked = 0;
+  function refreshSoon() {
+    if (!cites.size && !lists.size) return;
+    window.clearTimeout(timer2);
+    timer2 = window.setTimeout(refresh, 150);
+  }
+  async function refresh() {
+    asked += 1;
+    const mine = asked;
+    const r = await call("citations");
+    if (r.kind !== "citations" || mine !== asked) return known;
+    known = r;
+    cites.forEach(paintCite);
+    lists.forEach(paintList);
+    return known;
+  }
+  on("state", refreshSoon);
+  on("document-loaded", refreshSoon);
+  function paintCite(v) {
+    const s = known.sources.find((x) => x.source.id === v.attrs.source);
+    v.el.classList.toggle("broken", !s);
+    v.el.textContent = s ? citeLabel(known.style, s.short, v.attrs.pages) : `[${v.attrs.source}?]`;
+    v.el.title = s ? `${s.source.title} (click to change)` : "This source is not in the report (click to change)";
+  }
+  function paintList(v) {
+    const entries = v.all ? known.list_all : known.list;
+    fill(v.el, entries.length ? entries.map((e) => h("p", { class: "ref-entry" }, e)) : h("p", { class: "muted" }, "No sources are cited yet."));
+  }
+  function citationView(attrs, edit) {
+    const v = { attrs, el: h("span", { class: "citation" }) };
+    cites.add(v);
+    paintCite(v);
+    refreshSoon();
+    v.el.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      edit();
+    });
+    return { dom: v.el, ignoreMutation: () => true, destroy: () => cites.delete(v) };
+  }
+  function bibliographyView(node, edit) {
+    const body = h("div", { class: "ref-list" });
+    const dom = h("div", { class: "doc-block embed bibliography", "data-id": node.attrs.id, title: "Reference list (click to change)" }, h("div", { class: "embed-label" }, "References"), body);
+    const v = { all: node.attrs.all, el: body };
+    lists.add(v);
+    paintList(v);
+    refreshSoon();
+    dom.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      edit();
+    });
+    return { dom, ignoreMutation: () => true, destroy: () => lists.delete(v) };
+  }
+  async function editSources(label2, commands) {
+    const r = await callInOrder("edit", { label: label2, commands });
+    if (r.kind === "error") {
+      toast(r.message, "error");
+      return false;
+    }
+    absorb(r);
+    await refresh();
+    return true;
+  }
+  function editSource(view2, done = () => {
+  }) {
+    const s = view2?.source || { kind: "report", title: "", authors: [] };
+    const ids = known.sources.map((x) => x.source.id);
+    const fields = [
+      { id: "kind", label: "Kind", type: "select", value: s.kind || "report", options: KINDS },
+      { id: "authors", label: "Authors, one a line (people as Family, Given)", type: "textarea", value: (s.authors || []).join("\n") },
+      { id: "title", label: "Title", value: s.title },
+      { id: "year", label: "Year", value: s.year ?? "" },
+      { id: "container", label: "Journal, book or website it is in", value: s.container || "" },
+      { id: "publisher", label: "Publisher", value: s.publisher || "" },
+      { id: "url", label: "Address (https://)", value: s.url || "" }
+    ];
+    if (!view2) fields.push({ id: "id", label: "Key (made from the author and year when left empty)", value: "" });
+    dialog(view2 ? "Change source" : "New source", view2 ? `Cited ${view2.uses} times.` : "A work the report cites.", fields, view2 ? "Change" : "Add", async (values) => {
+      const made = sourceFromForm(values, ids, view2?.source.id);
+      if (made.error) {
+        toast(made.error, "error");
+        return false;
+      }
+      if (!await editSources(view2 ? "Change source" : "Add source", [{ op: "save_source", source: made.source }])) return false;
+      window.setTimeout(() => done(made.source.id), 0);
+      return true;
+    });
+  }
+  async function openCitation(attrs, put) {
+    await refresh();
+    if (!known.sources.length) {
+      editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put));
+      return;
+    }
+    const options = known.sources.map((v) => [v.source.id, sourceLine(v)]);
+    const first = attrs?.source && known.sources.some((v) => v.source.id === attrs.source) ? attrs.source : known.sources[0].source.id;
+    const add = h("button", { class: "btn-subtle", type: "button" }, "New source…");
+    add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put));
+    dialog(
+      attrs ? "Change citation" : "Citation",
+      h("div", null, h("p", null, "Cites a work. The reference list (Insert > Reference list) lists the works cited."), add),
+      [
+        { id: "source", label: "Source", type: "select", value: first, options },
+        { id: "pages", label: "Pages (optional), such as 12 or 12-14", value: attrs?.pages || "" }
+      ],
+      attrs ? "Change" : "Insert",
+      (values) => {
+        const pages = values.pages.trim();
+        if ([...pages].length > 40) {
+          toast("The pages are 40 characters at most.", "error");
+          return false;
+        }
+        put({ source: values.source, pages: pages || null });
+        return true;
+      }
+    );
+  }
+  function openBibliography(attrs, change2) {
+    dialog(
+      "Reference list",
+      "Made from the report’s sources. Insert > Sources adds and changes them.",
+      [{ id: "all", label: "List every source, not only those cited", type: "checkbox", value: attrs.all }],
+      "Change",
+      (values) => {
+        change2({ all: values.all });
+        return true;
+      }
+    );
+  }
+  async function openSources() {
+    await refresh();
+    const rows = known.sources.map((v) => {
+      const change2 = h("button", { class: "btn-subtle", type: "button" }, "Change");
+      change2.onclick = () => editSource(v, () => openSources());
+      const drop = h("button", { class: "btn-subtle", type: "button" }, "Delete");
+      drop.onclick = async () => {
+        if (v.uses) {
+          toast(`The report cites ${v.source.id} ${v.uses} times. Delete those citations first.`, "error");
+          return;
+        }
+        if (await editSources("Delete source", [{ op: "remove_source", source: v.source.id }])) openSources();
+      };
+      return h("div", { class: "source-row" }, h("span", { class: "source-line" }, sourceLine(v), h("span", { class: "muted" }, v.uses ? ` · cited ${v.uses}×` : " · not cited")), change2, drop);
+    });
+    const add = h("button", { class: "btn-subtle", type: "button" }, "New source…");
+    add.onclick = () => editSource(null, () => openSources());
+    dialog(
+      "Sources",
+      h("div", null, h("div", { class: "source-list" }, rows.length ? rows : h("p", { class: "muted" }, "No sources yet.")), add),
+      [
+        {
+          id: "style",
+          label: "Citation style",
+          type: "select",
+          value: known.style,
+          options: [
+            ["author_date", "Author and year: (Bangladesh Bank, 2023, p. 4)"],
+            ["numbered", "Numbered: [3, p. 4]"]
+          ]
+        }
+      ],
+      "Done",
+      async (values) => values.style === known.style ? true : editSources("Citation style", [{ op: "set_citation_style", style: values.style }])
+    );
+  }
+
   // src/fontlist.js
   var NOTES = {
     never: "its licence does not allow PDFs",
@@ -15874,8 +16127,8 @@
         })
       });
     }
-    const known = /* @__PURE__ */ new Set([...bundled, ...installed.map((f) => f.family)]);
-    if (current3 && !known.has(current3)) {
+    const known2 = /* @__PURE__ */ new Set([...bundled, ...installed.map((f) => f.family)]);
+    if (current3 && !known2.has(current3)) {
       groups.push({
         label: "In this document",
         options: [
@@ -16777,6 +17030,8 @@
       return { dom: el, destroy: () => pillEls.delete(p) };
     },
     sparkline: (node, v, getPos) => sparklineView(node.attrs, () => editSparkline(getPos())),
+    citation: (node, v, getPos) => citationView(node.attrs, () => editCitation(getPos())),
+    bibliography: (node, v, getPos) => bibliographyView(node, () => editAtom(getPos(), openBibliography)),
     math_inline(node, v, getPos) {
       const el = h("span", { class: "math-inline", title: "Equation (click to edit)" }, node.attrs.latex);
       el.addEventListener("mousedown", (e) => {
@@ -17125,6 +17380,8 @@
     inlineMath: () => openMath(cursorRect(), { inline: true, latex: "" }),
     value: () => openValuePicker(),
     sparkline: () => openSparkline(null, (attrs) => insertInline(schema.nodes.sparkline.create(attrs))),
+    citation: () => openCitation(null, (attrs) => insertInline(schema.nodes.citation.create(attrs))),
+    bibliography: () => insertBlockAfter(schema.nodes.bibliography.create({ id: null, all: false })),
     table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
     chart: (id, caption2) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption2 ? [{ type: "text", text: caption2 }] : [] })),
     image: async () => {
@@ -17921,6 +18178,10 @@
       editSparkline(pos);
       return true;
     }
+    if (node && node.type === schema.nodes.citation) {
+      editCitation(pos);
+      return true;
+    }
     if (node && node.type === schema.nodes.footnote) {
       editFootnote(pos, node);
       return true;
@@ -17934,6 +18195,16 @@
     if (!node || node.type !== schema.nodes.equation) return false;
     openMath(rect, { inline: false, latex: node.attrs.latex, pos });
     return true;
+  }
+  function editCitation(pos) {
+    editAtom(pos, openCitation);
+  }
+  function editAtom(pos, open3) {
+    const type = view.state.doc.nodeAt(pos).type;
+    open3(view.state.doc.nodeAt(pos).attrs, (attrs) => {
+      const node = view.state.doc.nodeAt(pos);
+      if (node && node.type === type) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, ...attrs }));
+    });
   }
   function editSparkline(pos) {
     openSparkline(view.state.doc.nodeAt(pos).attrs, (attrs) => {
@@ -18033,7 +18304,7 @@
         })
       );
     }
-    let timer2 = 0;
+    let timer3 = 0;
     async function check() {
       const ref = input.value.trim();
       if (!ref) return null;
@@ -18044,8 +18315,8 @@
       return v;
     }
     input.oninput = () => {
-      window.clearTimeout(timer2);
-      timer2 = window.setTimeout(check, 250);
+      window.clearTimeout(timer3);
+      timer3 = window.setTimeout(check, 250);
     };
     const insert2 = () => {
       const ref = input.value.trim();
@@ -18075,7 +18346,7 @@
     $("math-title").textContent = inline2 ? "Inline equation" : "Display equation";
     placeNear(pop, rect);
     input.focus();
-    let timer2 = 0;
+    let timer3 = 0;
     const check = async () => {
       const r = await call("check_equation", { latex: input.value });
       if (r.kind !== "equation") return;
@@ -18083,8 +18354,8 @@
       status.classList.toggle("error", !r.ok);
     };
     input.oninput = () => {
-      window.clearTimeout(timer2);
-      timer2 = window.setTimeout(check, 300);
+      window.clearTimeout(timer3);
+      timer3 = window.setTimeout(check, 300);
     };
     if (input.value) check();
     else status.textContent = "LaTeX, e.g. \\frac{a}{b}. Use {{Table[Column]}} for live values.";
@@ -19141,14 +19412,14 @@
       strip.children[chosen]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       box.setAttribute("aria-activedescendant", `dd-sql-opt-${chosen}`);
     };
-    let timer2 = null;
+    let timer3 = null;
     box.addEventListener("input", (e) => {
       errorAt = null;
       draw4();
       if (e.inputType === "insertText" || e.inputType === "insertCompositionText") show2();
       else close3();
-      clearTimeout(timer2);
-      timer2 = setTimeout(() => wantColumns(box.value), 400);
+      clearTimeout(timer3);
+      timer3 = setTimeout(() => wantColumns(box.value), 400);
     });
     box.addEventListener("scroll", sync2);
     let blurTimer = null;
@@ -20658,8 +20929,8 @@
     let columns = /* @__PURE__ */ new Map();
     const ctx = () => ({ tables: t.tables.map((x) => ({ name: x.name, kind: x.view ? "view" : "table" })), columns, functions: sqlFunctions });
     const wantColumns = async (text2) => {
-      const known = new Set(t.tables.map((x) => x.name.toLowerCase()));
-      for (const name of tablesIn(text2, known)) {
+      const known2 = new Set(t.tables.map((x) => x.name.toLowerCase()));
+      for (const name of tablesIn(text2, known2)) {
         if (columns.has(name)) continue;
         const cache = columns;
         cache.set(name, []);
@@ -20710,7 +20981,7 @@
       logBtn.textContent = t.log_entries ? `Change log (${t.log_entries})` : "Change log";
     };
     showTables(t);
-    const refresh = async () => {
+    const refresh2 = async () => {
       const list2 = await call("data_sql_tables");
       if (list2.kind === "sql_tables") showTables(list2);
       columns = /* @__PURE__ */ new Map();
@@ -20720,7 +20991,7 @@
       status.className = "muted";
       status.textContent = r.message;
       fill(result);
-      await refresh();
+      await refresh2();
       await loadData();
     };
     undo2.onclick = async () => {
@@ -20774,7 +21045,7 @@
             onclick: async () => {
               const c = await call("data_sql_clear_log");
               if (c.kind === "error") toast(c.message, "error");
-              await refresh();
+              await refresh2();
               await showLog();
             }
           },
@@ -21481,7 +21752,7 @@
   }
 
   // src/charts.js
-  var KINDS = [
+  var KINDS2 = [
     ["bar", "Bar"],
     ["horizontal_bar", "Horizontal bar"],
     ["stacked_bar", "Stacked bar"],
@@ -21570,7 +21841,7 @@
   function renderThumbs() {
     fill(
       $("cc-thumb-grid"),
-      KINDS.map(
+      KINDS2.map(
         ([kind, label2]) => h(
           "button",
           {
@@ -21821,7 +22092,7 @@
   }
 
   // src/chartspanel.js
-  var KIND_LABEL = new Map(KINDS);
+  var KIND_LABEL = new Map(KINDS2);
   var cp = {
     charts: [],
     selected: null,
@@ -24690,7 +24961,7 @@
     looking: false,
     noted: false
   };
-  var KINDS2 = {
+  var KINDS3 = {
     spelling: {
       title: "Spelling",
       async fixes(issue) {
@@ -24828,7 +25099,7 @@
     );
   }
   async function fix(issue, text2) {
-    const label2 = `${KINDS2[issue.kind].title} change`;
+    const label2 = `${KINDS3[issue.kind].title} change`;
     if (!reportProof.put(issue, text2, label2)) {
       const r = await callInOrder("replace", { text: issue.text, with: text2, match_case: true, at: issue.at });
       if (r.kind !== "replaced" || !r.count) {
@@ -24842,7 +25113,7 @@
   }
   async function openMenu(issue, x, y, closed = () => {
   }) {
-    const kind = KINDS2[issue.kind];
+    const kind = KINDS3[issue.kind];
     const fixes = await kind.fixes(issue);
     const lines = fixes.map((text2) => [fixLabel(text2), () => fix(issue, text2), text2 ? `Change to ${text2}` : "Delete the underlined text"]);
     const note = kind.note ? [kind.note(issue)] : [];
@@ -35623,6 +35894,15 @@
             items: [
               { adopt: "ins-eq", label: "Equation", icon: "∑", tip: "Insert an equation on its own line" },
               { label: "Inline eq.", icon: "$", tip: "Insert an equation inside the line (type $$)", run: () => editorCommands.inlineMath(), keepFocus: true }
+            ]
+          },
+          {
+            name: "References",
+            pri: 2,
+            items: [
+              { label: "Citation", icon: "❝", tip: "Cite a work from the report’s sources, with the pages", run: () => editorCommands.citation() },
+              { label: "Reference list", icon: "☰", tip: "Insert the list of works cited, made from the sources", run: () => editorCommands.bibliography() },
+              { label: "Sources", icon: "📚", tip: "Add and change the works the report cites, and the citation style", run: () => openSources() }
             ]
           },
           {

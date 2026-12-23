@@ -186,6 +186,7 @@ export const schema = new Schema({
     ),
     page_break: atom('page_break', {}, 'page-break'),
     column_break: atom('column_break', {}, 'column-break'),
+    bibliography: atom('bibliography', { all: { default: false } }, 'bibliography', (a) => a.all === undefined || typeof a.all === 'boolean'),
     text: { group: 'inline' },
     data_pill: {
       group: 'inline',
@@ -194,6 +195,23 @@ export const schema = new Schema({
       attrs: { reference: { default: '' } },
       toDOM: (node) => ['span', { class: 'data-pill', 'data-ref': node.attrs.reference }, node.attrs.reference],
       parseDOM: [{ tag: 'span.data-pill[data-ref]', getAttrs: (dom) => ({ reference: dom.getAttribute('data-ref') }) }],
+    },
+    citation: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      attrs: { source: { default: '' }, pages: { default: null } },
+      toDOM: ({ attrs }) => ['span', { class: 'citation', 'data-cite': attrs.source, 'data-cite-pages': attrs.pages }],
+      parseDOM: [
+        {
+          tag: 'span.citation[data-cite]',
+          getAttrs: (dom) => {
+            const source = dom.getAttribute('data-cite');
+            const pages = dom.getAttribute('data-cite-pages');
+            return /^[A-Za-z0-9_-]{1,64}$/.test(source) ? { source, pages: pages && pages.length <= 40 ? pages : null } : false;
+          },
+        },
+      ],
     },
     sparkline: {
       group: 'inline',

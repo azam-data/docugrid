@@ -566,6 +566,15 @@ select:focus, input:focus { border-color: var(--accent); }
 .inline-sparkline { cursor: pointer; border-radius: 2px; }
 .inline-sparkline:hover { background: #DBEAFE; }
 .inline-sparkline img { height: 0.7em; vertical-align: baseline; }
+.citation { cursor: pointer; border-bottom: 1px dotted #93C5FD; border-radius: 2px; }
+.citation:hover { background: #DBEAFE; }
+.citation.broken { background: #FEF2F2; color: #991B1B; border-bottom-color: #FCA5A5; }
+.bibliography { cursor: pointer; padding: 6px 0; }
+.bibliography .embed-label { font-size: 10px; color: var(--paper-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.ref-entry { margin: 0 0 6px; padding-left: 2em; text-indent: -2em; }
+.source-list { max-height: 320px; overflow-y: auto; margin-bottom: 8px; }
+.source-row { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--border, #E2E8F0); }
+.source-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spark-preview { min-height: 34px; display: flex; align-items: center; color: var(--text-secondary); }
 .spark-preview.error { color: #991B1B; }
 .spark-preview img { height: 28px; }
