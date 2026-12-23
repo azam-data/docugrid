@@ -20,6 +20,15 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   (`cargo build -p docugrid-harness`). It has the real app core and both
   editors, but no layout: clicks on the pages can't be tried, keys can.
 
+- To install on a new cloud machine for the screen part (the owner said yes
+  on 2026-12-23, for the rest of Phase 11, cloud machine only): `npm ci` in
+  `apps/desktop/frontend` (ProseMirror, esbuild, Playwright; browser
+  downloads are blocked, leave it so), and `npm install jsdom` in a folder
+  outside the repo. The Rust build fetches the crates in `Cargo.lock`; a
+  first build and test run takes about 20 minutes. Then `npm run build`,
+  `npm test`, `npm run check`; `ui/app.js` is committed. A jsdom driver and
+  11-3's script are in the project folder's `.task-notes` (11-2, 11-3).
+
 ## Calc copy, cut and paste (11-1, done)
 
 - Cause: `calc.js` copied `selectionText()` (the shown text of on-screen
@@ -107,11 +116,7 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   and pass alone; the same on the branch before 11-2, so not from here.
   The three pivot and relationship tests there need the data engine build.
 
-## Find and replace, word count (11-3, UI not built yet)
-
-- **Open:** `ui/app.js` is not rebuilt with this UI, and the UI has only
-  been checked for syntax. Needs `npm ci` in `apps/desktop/frontend`, `npm
-  run build`, `npm test`, `npm run check` and a run in jsdom.
+## Find and replace, word count (11-3, done)
 
 - One search for everything: `docugrid-ast/src/find.rs`. `Finder` searches
   plain strings (folds letters written in two ways, quotes, spaces, unseen
@@ -150,3 +155,10 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   replaced on the pages, but not selected for typing; charts' own words
   are not searched; characters are counted as Word counts them (a Bangla
   vowel sign is one).
+- Tests: ast `find.rs` unit tests, typeset `caret.rs`
+  `many_stretches_are_marked_at_once`, core `tests/session.rs`
+  (`find_and_replace_across_the_report_is_one_undo_step`,
+  `words_are_counted_with_live_values_captions_and_footnotes`), unit
+  `findmodel.test.mjs`, e2e `find.spec.mjs` (not yet run; the same steps
+  and more passed in jsdom in both editors). Scrolling to a match and how
+  the bar looks can't be tried there.

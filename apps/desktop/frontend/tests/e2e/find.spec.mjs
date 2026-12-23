@@ -21,7 +21,9 @@ async function fill(app) {
 
 /** Reads the core's document into the window again. */
 async function reload(page) {
-  await page.evaluate(() => document.getElementById('btn-redo').disabled = false);
+  await page.evaluate(() => {
+    document.getElementById('btn-redo').disabled = false;
+  });
   await page.click('#btn-redo');
 }
 
@@ -70,8 +72,7 @@ for (const editor of ['classic', 'pages']) {
       await expect(count(page)).toContainText('of 4');
       await page.click('#find-one');
       await expect(count(page)).toContainText('of 3');
-      await page.keyboard.press('Escape');
-      await page.locator('#find-text').press('Escape').catch(() => {});
+      await page.locator('#find-text').press('Escape');
       await expect(page.locator('#find-bar')).toBeHidden();
       await expect(marks).toHaveCount(0);
     });

@@ -1845,9 +1845,13 @@ async function markFound() {
 
 /** Puts the caret and the selection on a match, so typing goes on there
  * once the find bar closes. A footnote's text is not typed in on the
- * pages: it is only marked. */
+ * pages: it is only marked, and nothing stays selected. */
 function selectFound(place) {
-  if (place.footnote !== undefined) return;
+  if (place.footnote !== undefined) {
+    live.anchor = live.focus;
+    drawShade([]);
+    return;
+  }
   live.keys = live.keys.then(async () => {
     await caughtUp();
     if (live.mode !== 'pages') return;
