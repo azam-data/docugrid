@@ -295,6 +295,8 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   (`zip-stub`, `burn-candle-stub`; each has a `DOCUGRID-PATCH.md`) that keep
   `zip` 7 and 8, with open advisories, out. The first build takes some
   minutes longer: look at the 90-minute limit of the Windows CI jobs.
+  The size of `docugrid.exe` and `dgd.exe` was not measured; neither calls
+  the checker, so it should not be in them.
 - **Size and speed** (release build, Linux): the render worker grows by
   about 8 MB, the zip by about 4 MB (dictionary included). The worker that
   checks holds 170 MB, 430 MB after checking 110,000 words at once. It
@@ -302,6 +304,11 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   spelling alone first (`spelling_only`, `grammarRuns`); a changed
   paragraph of 80 words then takes about 10 ms, 28 new paragraphs (900
   words) half a second, 110,000 words 19 s on two threads.
+- **Speed test** (Linux, render worker): this machine is about half as fast
+  as the ones before it, so the version before this session was built and
+  timed here too, in turns: keys 95 in 100 within 41, 77 to 86 and 201 to
+  267 ms before (33, 108 and 297 pages), 44 to 47, 64 to 99 and 202 to
+  208 ms now. No slower: grammar is never checked on a key.
 - **Known limits:** it finds common slips (could of, an loan, the the, it's
   for its), not every wrong verb ("The Division are" passes); words beside a
   live value are left alone; **Ignore** lasts until the app closes and goes
