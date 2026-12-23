@@ -2979,3 +2979,41 @@ fn hidden_marks_of_the_pages_are_found() {
         "the empty line it starts with"
     );
 }
+
+/// Phase 11 part 8: sources are kept by edits (undo works), citations are
+/// written from them, and a cited source that is gone is listed as broken.
+#[test]
+fn sources_are_cited_listed_and_undone() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let para = paragraph(
+        "b1",
+        json!([{"type":"text","text":"As shown "},{"type":"citation","source":"bb","pages":"4"}]),
+    );
+    insert(&mut s, &sec, 0, para);
+    let source = json!({"id":"bb","authors":["Bangladesh Bank"],"title":"Annual Report","year":2023});
+    let save = json!({"cmd":"edit","label":"Add source","commands":[{"op":"save_source","source":source}]});
+    assert_eq!(kind(&call(&mut s, &save)), "edited");
+    let list = call(&mut s, &json!({"cmd":"citations"}));
+    assert_eq!(list["style"], "author_date");
+    assert_eq!(list["sources"][0]["short"], "Bangladesh Bank, 2023");
+    assert_eq!(list["sources"][0]["uses"], 1);
+    assert_eq!(list["list"][0], "Bangladesh Bank (2023). Annual Report.");
+
+    let style = json!({"cmd":"edit","label":"Citation style","commands":[{"op":"set_citation_style","style":"numbered"}]});
+    assert_eq!(kind(&call(&mut s, &style)), "edited");
+    let list = call(&mut s, &json!({"cmd":"citations"}));
+    assert_eq!(list["sources"][0]["short"], "1");
+    assert_eq!(list["list"][0], "[1] Bangladesh Bank, Annual Report, 2023.");
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(call(&mut s, &json!({"cmd":"citations"}))["style"], "author_date");
+
+    let bad = json!({"cmd":"edit","label":"Add source","commands":[{"op":"save_source","source":
+        {"id":"x","title":"T","url":"mailto:a@b.c"}}]});
+    assert_eq!(kind(&call(&mut s, &bad)), "error");
+
+    call(&mut s, &json!({"cmd":"undo"}));
+    let state = call(&mut s, &json!({"cmd":"state"}));
+    let broken = state["broken"].as_array().cloned().unwrap_or_default();
+    assert!(broken.iter().any(|b| b == "citation of source bb"), "{broken:?}");
+}

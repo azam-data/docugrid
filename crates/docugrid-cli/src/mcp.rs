@@ -52,6 +52,10 @@ fn instructions(grants: &Grants) -> String {
          Standard paragraphs (a disclaimer, say) can be kept with the report: edit's save_text keeps \
          one under a name, saved_texts lists them and insert_saved_text puts one in. \
          A sparkline inline draws one row or column of Calc as a small chart in the sentence. \
+         Citations: edit's save_source keeps a work the report cites (id, kind, authors as \
+         \"Family, Given\", title, year, container, publisher, https url), a citation inline \
+         {\"type\":\"citation\",\"source\":id,\"pages\":\"12\"} cites it, a bibliography block lists the \
+         works cited, set_citation_style picks author_date or numbered, and citations lists them all. \
          Check it with document, preview (the first pages) or page_map \
          (where each block lands); live_layout, then live_svgs, draws any pages. \
          Then save or save_as, and export_pdf or export_docx. \

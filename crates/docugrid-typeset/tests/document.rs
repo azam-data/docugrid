@@ -836,3 +836,61 @@ fn sparklines_stand_in_the_line() {
         other => panic!("{:?}", other.map(|_| ())),
     }
 }
+
+#[test]
+fn citations_and_the_reference_list_are_typeset() {
+    let (store, names) = assets();
+    let data = fixture();
+    let charts = charts();
+    let theme = Theme::default();
+    let mut document = report(1, &names);
+    let extra = body(json!([
+        {"id": "ci1", "content": {"type": "paragraph", "inlines": [
+            {"type": "text", "text": "Liquidity held up "},
+            {"type": "citation", "source": "bb", "pages": "4"},
+            {"type": "text", "text": ", as others found "},
+            {"type": "footnote", "inlines": [{"type": "citation", "source": "ra"}]}
+        ]}},
+        {"id": "ci2", "content": {"type": "bibliography"}}
+    ]));
+    let last = document.sections.len() - 1;
+    document.sections[last]
+        .blocks
+        .extend(extra.sections[0].blocks.clone());
+    document.sources = serde_json::from_value(json!([
+        {"id": "bb", "authors": ["Bangladesh Bank"], "title": "Monetary Policy Statement", "year": 2023},
+        {"id": "ra", "kind": "article", "authors": ["Rahman, Azam"], "title": "Liquidity in Dhaka",
+         "year": 2021, "container": "Journal of Banking", "url": "https://example.org/a"},
+        {"id": "unused", "title": "Not cited"}
+    ]))
+    .unwrap();
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &data,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    };
+    let markup = compile(input).expect("compile").markup;
+    assert!(markup.contains("(Bangladesh Bank, 2023, p. 4)"));
+    assert!(markup.contains("(Rahman, 2021)"));
+    assert!(markup.contains("#emph[#\"Journal of Banking.\";]"), "the journal is in italics");
+    assert!(!markup.contains("Not cited"));
+    assert!(!markup.contains("#bibliography"), "never Typst's own bibliography");
+    let out = render_document(input, &options(Duration::from_secs(300))).expect("export");
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+
+    let mut broken = document.clone();
+    broken.sources.remove(0);
+    match compile(Input {
+        document: &broken,
+        ..input
+    }) {
+        Err(CompileError::BrokenReferences(list)) => {
+            assert!(list.iter().any(|b| b == "citation of source bb"), "{list:?}");
+        }
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+}

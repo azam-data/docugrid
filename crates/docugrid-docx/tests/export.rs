@@ -175,6 +175,40 @@ fn sparklines_are_pictures_in_the_line() {
 }
 
 #[test]
+fn citations_and_the_reference_list_are_text() {
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "citation_style": "numbered",
+        "sources": [
+            {"id": "bb", "kind": "book", "authors": ["Bangladesh Bank"], "title": "Annual Report", "year": 2023}
+        ],
+        "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "b1", "content": {"type": "paragraph", "inlines": [
+                {"type": "text", "text": "As reported "},
+                {"type": "citation", "source": "bb", "pages": "12-14"}
+            ]}},
+            {"id": "b2", "content": {"type": "bibliography"}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let (store, _) = assets();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    let xml = String::from_utf8(unzip(&out.bytes)["word/document.xml"].clone()).unwrap();
+    assert!(xml.contains(">[1, pp. 12-14]</w:t>"));
+    assert!(xml.contains("<w:ind w:left=\"567\" w:hanging=\"567\"/>"));
+    assert!(xml.contains("<w:i/>"), "the book's title is in italics");
+    assert!(xml.contains(">, 2023.</w:t>"));
+}
+
+#[test]
 fn text_is_escaped() {
     assert_eq!(
         docugrid_docx::esc("a<b & \"c\"\u{1}"),

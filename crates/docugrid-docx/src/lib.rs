@@ -27,8 +27,8 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
-    Align, Block, BlockContent, BlockId, ChartWidth, Direction, Inline, Lang, ListItem, Marks,
-    ParagraphStyle, Section, Sparkline, TableLayout,
+    Align, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Inline, Lang, ListItem,
+    Marks, ParagraphStyle, Section, Sparkline, TableLayout,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
@@ -184,6 +184,8 @@ struct Writer<'a> {
     /// The part starts on a new page (else it follows on, "continuous").
     part_new_page: bool,
     part_empty: bool,
+    /// How each source is cited (Phase 11).
+    cites: Citations<'a>,
 }
 
 impl<'a> Writer<'a> {
@@ -212,6 +214,7 @@ impl<'a> Writer<'a> {
             part_line: false,
             part_new_page: true,
             part_empty: true,
+            cites: Citations::new(input.document),
         }
     }
 
@@ -274,6 +277,7 @@ impl<'a> Writer<'a> {
                 BlockContent::List { .. } => "list".into(),
                 BlockContent::PageBreak => "page".into(),
                 BlockContent::ColumnBreak => "column".into(),
+                BlockContent::Bibliography { .. } => "references".into(),
             };
             self.targets.insert(
                 block.id.as_str().to_string(),
@@ -416,6 +420,13 @@ impl<'a> Writer<'a> {
                     }
                 },
                 Inline::Sparkline(sparkline) => s.push_str(&self.sparkline(sparkline)),
+                Inline::Citation(c) => match self.cites.cite(c) {
+                    Some(label) => s.push_str(&self.text_run(&label, &Marks::default(), lang)),
+                    None => {
+                        self.broken
+                            .insert(format!("citation of source {}", c.source));
+                    }
+                },
                 Inline::Math { latex } => match to_omml(latex, &|r| data.pill(r)) {
                     Ok(c) => {
                         if !c.exact {
@@ -898,6 +909,7 @@ impl<'a> Writer<'a> {
             BlockContent::PageBreak => {
                 out.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
             }
+            BlockContent::Bibliography { all } => self.bibliography(block, *all, out),
             BlockContent::ColumnBreak => {
                 // In one column Word would treat it as a page break.
                 if self.part_cols > 1 {
@@ -906,6 +918,34 @@ impl<'a> Writer<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The reference list: one paragraph a work, with a hanging indent
+    /// of 1 cm (Phase 11).
+    fn bibliography(&mut self, block: &Block, all: bool, out: &mut String) {
+        let props = Self::para_props(None, block, "<w:ind w:left=\"567\" w:hanging=\"567\"/>");
+        let entries = self.cites.entries(all);
+        let run = |w: &Self, text: &str, italic: bool| {
+            let marks = Marks {
+                italic,
+                ..Marks::default()
+            };
+            w.text_run(text, &marks, block.lang)
+        };
+        if entries.is_empty() {
+            let r = run(self, docugrid_typeset::NO_SOURCES, true);
+            let _ = write!(out, "<w:p>{props}{r}</w:p>");
+        }
+        for e in entries {
+            let mut body = String::new();
+            if let Some(n) = &e.number {
+                body.push_str(&run(self, &format!("{n} "), false));
+            }
+            for r in &e.runs {
+                body.push_str(&run(self, &r.text, r.italic));
+            }
+            let _ = write!(out, "<w:p>{props}{body}</w:p>");
+        }
     }
 
     // ---- sections -----------------------------------------------------
@@ -1164,7 +1204,10 @@ fn plain(inlines: &[Inline], data: &dyn docugrid_typeset::DocumentData) -> Strin
             Inline::DataPill { reference } => s.push_str(&data.pill(reference).unwrap_or_default()),
             Inline::Math { latex } => s.push_str(latex),
             Inline::LineBreak => s.push(' '),
-            Inline::CrossRef { .. } | Inline::Footnote { .. } | Inline::Sparkline(_) => {}
+            Inline::CrossRef { .. }
+            | Inline::Footnote { .. }
+            | Inline::Sparkline(_)
+            | Inline::Citation(_) => {}
         }
     }
     s.trim().to_string()
