@@ -224,3 +224,19 @@ Use a report of ten pages or more, one of them landscape if you have it.
 65. **Older reports** should open as before.
 66. **Classic editor:** items 57 and 59 to 62 again in **View > Classic
     editor**.
+
+## Sparklines (11-7)
+
+67. **Add one:** in Calc, make a table with a column of numbers. In a
+    sentence on the pages, press **Insert > Sparkline**, pick the column and
+    press **Insert**. A small line chart should stand in the sentence, about
+    as high as a capital letter, with the lines of text no further apart.
+68. **Bars and colour:** double-click the sparkline, choose **Bars** and
+    another colour, and press **Change**. `Ctrl+Z` once puts it back.
+69. **A range:** add one with a range such as `Sheet1!B2:M2`. Type a wrong
+    one: the window should say so and stay open.
+70. **It follows Calc:** change one of its numbers in Calc and go back: the
+    chart should have changed. Rename the table: it should still work.
+71. **PDF and Word:** export both. Is the sparkline sharp and in its place?
+72. **Classic editor:** items 67 and 68 again in **View > Classic editor**
+    (one click opens the window there).

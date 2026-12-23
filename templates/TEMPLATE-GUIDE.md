@@ -285,9 +285,9 @@ then.
 
 ## What a template can't hold yet
 
-- **Tables, charts and live values** (`table`, `chart` and `data_pill`):
-  they need data, which comes later in Tables & Calc, Charts and the Data
-  Panel. Put a heading or a short note where they go, or use a field.
+- **Tables, charts, live values and sparklines** (`table`, `chart`,
+  `data_pill` and `sparkline`): they need data, which comes later in Tables
+  & Calc, Charts and the Data Panel. Put a heading or a short note where they go, or use a field.
 - **Pictures in headers or footers**: put a logo at the top of the first
   page instead.
 - **Pictures aligned left or right**: pictures are centred.

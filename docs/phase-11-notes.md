@@ -367,9 +367,6 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
 
 ## Quicker editing (11-6, done)
 
-The eighth and last session for now: the owner stopped Phase 11 here on
-2026-12-23 (usage limit). Next when they say so: 11-7, inline sparklines.
-
 - **Saved texts:** `Document.saved_texts: [{ name, blocks }]` (`SavedText`
   in `model.rs`: 200 texts, 200 blocks each, paragraphs, headings, lists,
   equations), left out of the file when empty, so older reports open and
@@ -415,3 +412,50 @@ The eighth and last session for now: the owner stopped Phase 11 here on
   browser's own drag). Not tried: how it looks. Speed test not run:
   nothing here runs on a key. A jsdom script (`quick.mjs`) is in the project
   folder's `.task-notes`.
+
+## Sparklines (11-7, done)
+
+The ninth session. The owner asked for it on 2026-12-23 and to stop after
+it (usage limit). Next when they say so: 11-8, citations and the index,
+two sessions; the second opens the pull request.
+
+- **In the file:** a new inline, `{ "type": "sparkline", "reference":
+  "Loans[Balance]", "style": "bars", "color": "#B91C1C" }` (`Sparkline` in
+  `model.rs`). `style` is `line` when left out, `color` DocuGrid's blue. An
+  older DocuGrid refuses a report that has one (unknown type).
+- **Numbers:** `docugrid-calc/src/series.rs` `CalcWorkbook::series`: a
+  table's column, part of one row or column, or a named range; empty cells,
+  text and errors are skipped; fewer than two numbers is a broken
+  reference. `ResolvedData` holds them beside the pills (`DocumentData::
+  series`; an empty list means "show `#REF!`", for the live view).
+  `state.broken`, the export block, a Calc rename and "where used" know them.
+- **Drawing:** `docugrid-typeset/src/sparkline.rs` `draw_sparkline` gives the
+  SVG and the words for a screen reader, for the PDF, Word and the editor.
+  0.7 em high, 3.5 em wide, on the baseline, so no line gets taller. Over
+  500 numbers, `thin_out` keeps each stretch's lowest and highest.
+- **PDF layers:** `layers.rs` counts figures to tell charts from pictures. A
+  `Figure` inside a text element (`is_text_role`) is a sparkline: not
+  counted, and on the Text layer. Anything else put in a line as a picture
+  can rely on this.
+- **Requests:** `draw_sparklines { sparklines }` → `sparklines { svgs }`,
+  `null` for a broken one (Read, agents too).
+- **UI:** `sparklines.js` (the classic editor's pictures, all drawn again in
+  one request when Calc changes; the window), `sparklinemodel.js` (file and
+  editor forms, unit tested), `columnlist.js` (the list of columns, now
+  shared with the live value's window). Insert > Sparkline; a click in the
+  classic editor or a double-click on the pages changes one.
+- **Known limits:** in Word it has the size of the body text, in a heading
+  too; templates can't hold one (they have no data), nor can the UI put one
+  in a caption or footnote (the file can); no marks for the lowest, highest
+  or last point.
+- **Tests:** calc `a_series_is_one_row_or_column_of_numbers`, typeset
+  `sparkline.rs` and `tests/document.rs` `sparklines_stand_in_the_line`,
+  docx `sparklines_are_pictures_in_the_line`, core `sparklines_follow_calc`,
+  unit `sparklinemodel.test.mjs`, e2e `sparklines.spec.mjs` (not yet run).
+  In jsdom, both editors: add, refuse, change, undo, and on the pages the
+  caret, the double-click and Backspace. A PDF and a Word copy were looked
+  at as pictures (the Word copy in LibreOffice). Speed test not run: a
+  sparkline is one small picture more in the layout.
+  A jsdom script (`spark.mjs`) is in the project folder's `.task-notes`.
+- This machine's disk filled up at about 60 GB of build output: set
+  `CARGO_INCREMENTAL=0`, or clear `target/debug/incremental`.
