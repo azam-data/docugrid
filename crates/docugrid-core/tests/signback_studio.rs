@@ -53,6 +53,7 @@ fn session() -> Session<FakeHost> {
         crash_guard: false,
         view_key: Some([7; 32]),
         font_dirs: Vec::new(),
+        recent_list: None,
     };
     Session::new(FakeHost::default(), config).unwrap()
 }

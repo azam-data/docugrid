@@ -218,8 +218,14 @@ const PANELS = {
         pri: 2,
         items: [
           { adopt: 'btn-view-pages', label: 'Pages', icon: '▤', tip: 'Work on the real pages, laid out as in the PDF' },
+          { adopt: 'btn-two-pages', label: 'Two pages', icon: '▯▯', tip: 'Show the pages two side by side, or one below the other' },
           { adopt: 'btn-view-classic', label: 'Classic editor', icon: '✎', tip: 'The editor of earlier versions, for typing' },
         ],
+      },
+      {
+        name: 'Zoom',
+        pri: 3,
+        rows: [['page-zoom']],
       },
       {
         name: 'Panes',
@@ -227,6 +233,7 @@ const PANELS = {
         items: [
           { adopt: 'btn-split-preview', label: 'Page preview', icon: '◫', tip: 'Show the real pages beside the editor (Ctrl+P)' },
           { label: 'Outline', icon: '☰', tip: 'Show or hide the outline of sections and blocks', run: press('fmt-outline') },
+          { adopt: 'btn-thumbs', label: 'Thumbnails', icon: '☷', tip: 'Show or hide every page small, to see the whole layout and jump to a page' },
         ],
       },
     ]),

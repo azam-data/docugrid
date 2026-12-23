@@ -17,6 +17,8 @@ import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
 import { fontGroups } from './fontlist.js';
 import { initHelp } from './help.js';
+import { initRecent } from './recent.js';
+import { initThumbs } from './thumbs.js';
 import { initPageEditor, editorMode, setEditorMode, focusDocument } from './pageedit.js';
 
 // ---------------------------------------------------------------- workspaces
@@ -165,11 +167,15 @@ async function newDocument() {
   handleDocumentAnswer(await callInOrder('new_document'));
 }
 
-async function openDocument() {
+/** Opens a report chosen in the dialog, or the one with `recent` (its id)
+ * on the recent list. */
+async function openDocument(recent = null) {
   await settled();
   if (store.state && store.state.dirty && !(await confirmDiscard('Open another report? Unsaved changes in this one will be lost.'))) return;
-  handleDocumentAnswer(await callInOrder('open_document'));
+  handleDocumentAnswer(await (recent ? callInOrder('open_recent', { id: recent }) : callInOrder('open_document')));
 }
+
+on('open-recent', openDocument);
 
 /** Shows why a document can't be made from the template. */
 function templateProblems(r) {
@@ -521,7 +527,7 @@ async function start() {
 
   for (const v of VIEWS) bind(`rail-${v}`, () => showWorkspace(v));
   bind('btn-new', newDocument);
-  bind('btn-open', openDocument);
+  bind('btn-open', () => openDocument());
   bind('btn-from-template', fromTemplate);
   bind('tpl-make', makeFromTemplate);
   bind('tpl-cancel', () => closeModal('modal-template'));
@@ -606,6 +612,8 @@ async function start() {
   initFind();
   initStatusBar();
   initPageEditor();
+  initThumbs();
+  initRecent();
 
   const info = await appInfo();
   if (info) $('app-version').textContent = `v${info.version}`;

@@ -268,11 +268,8 @@ pub fn run() {
             // Only `open_editor` creates other windows, later; make that
             // explicit.
             debug_assert_eq!(app.webview_windows().len(), 1);
-            let view_key = app
-                .path()
-                .app_local_data_dir()
-                .ok()
-                .and_then(|dir| viewkey::load(&dir));
+            let data_dir = app.path().app_local_data_dir().ok();
+            let view_key = data_dir.as_deref().and_then(viewkey::load);
             let config = SessionConfig {
                 worker_exe: dgd_dataworker::client::default_worker_path().ok(),
                 // Shipped next to docugrid.exe; without it, layout runs in
@@ -282,6 +279,7 @@ pub fn run() {
                     .filter(|p| p.exists()),
                 view_key,
                 font_dirs: pc_font_dirs(),
+                recent_list: data_dir.map(|dir| dir.join("recent-files.json")),
                 ..SessionConfig::default()
             };
             let session = Session::new(DesktopHost::new(window), config)?;

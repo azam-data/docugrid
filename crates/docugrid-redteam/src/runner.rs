@@ -335,6 +335,7 @@ fn session(opts: &Options) -> Result<Session<FakeHost>, String> {
         // in a file from someone else.
         view_key: Some([0x5A; 32]),
         font_dirs: Vec::new(),
+        recent_list: None,
     };
     Session::new(FakeHost::default(), config).map_err(|e| format!("session: {e}"))
 }

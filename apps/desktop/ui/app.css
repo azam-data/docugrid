@@ -402,7 +402,12 @@ select:focus, input:focus { border-color: var(--accent); }
 .page-running-slot { width: 100%; box-sizing: border-box; padding: 3px 5px; font: inherit; }
 .page-running-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12px; }
 .page-running-gap { flex: 1; }
-.live-pages { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+/* `safe`: pages wider than the window start at its left edge, so all of
+   them can be scrolled to. The gap is PAGE_GAP in pagemath.js. */
+.live-pages { display: flex; flex-direction: column; align-items: safe center; gap: 18px; }
+/* Phase 11: two pages side by side. */
+.live-pages.two { display: grid; grid-template-columns: repeat(2, max-content); justify-content: safe center; align-items: start; }
+.live-pages.two .live-page:nth-child(odd) { justify-self: end; }
 .live-page {
   position: relative; flex: none; background: #FFFFFF;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18), 0 6px 18px rgba(15, 23, 42, 0.08);
@@ -438,8 +443,32 @@ select:focus, input:focus { border-color: var(--accent); }
   white-space: nowrap; font-size: 11px; color: #FFFFFF; background: #1E3A8A; border-radius: 3px;
 }
 .page-zoom { width: auto; }
-.live-blank { display: flex; align-items: flex-start; justify-content: center; }
+.live-blank { display: flex; flex-direction: column; align-items: center; }
 .live-blank-text { margin-top: 120px; color: var(--paper-muted, #6B7280); font-size: 13px; }
+/* Phase 11: recent reports on the empty page. */
+.start-recent { width: min(420px, 80%); margin-top: 48px; cursor: default; color: #1F2937; }
+.start-title { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #6B7280; }
+.start-row { display: flex; align-items: center; border-top: 1px solid #E5E7EB; }
+.start-file {
+  flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 12px;
+  padding: 7px 6px; background: none; border: 0; color: inherit; font-size: 13px; text-align: start;
+}
+.start-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-when { flex: none; color: #6B7280; font-size: 11.5px; }
+.start-forget { background: none; border: 0; color: #6B7280; padding: 4px 7px; font-size: 11px; }
+.start-row button:hover:not(:disabled) { background: #EFF6FF; }
+/* Phase 11: the page thumbnails panel. */
+.thumbs-panel { width: 176px; min-width: 176px; overflow: hidden; }
+.thumb-list { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 0; }
+.thumb { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 0; cursor: pointer; user-select: none; }
+.thumb-sheet { background: #FFFFFF; border: 1px solid var(--border-strong); box-sizing: content-box; }
+.thumb-img { display: block; width: 100%; height: 100%; }
+.thumb-img:not([src]) { visibility: hidden; }
+.thumb-number { font-size: 11px; color: var(--text-secondary); }
+.thumb:hover .thumb-sheet { border-color: var(--accent); }
+.thumb[aria-selected="true"] .thumb-sheet { border-color: var(--accent); outline: 2px solid var(--accent); }
+.thumb[aria-selected="true"] .thumb-number { color: var(--accent); font-weight: 600; }
+.thumb:focus-visible { outline: none; background: var(--accent-soft); }
 .live-warning { max-width: 794px; margin: 0 auto 12px; }
 /* Phase 10 part 5: handed over from the pages to the Classic editor. */
 .back-to-pages { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; max-width: 794px; margin: 0 auto 12px; background: var(--amber-bg); border: 1px solid var(--amber-border); color: var(--amber-text); border-radius: var(--radius-sm); padding: 6px 9px; font-size: 12px; }

@@ -20,6 +20,7 @@ mod calcdoc;
 mod data;
 mod host;
 pub mod ipc;
+mod recent;
 mod session;
 pub mod template;
 mod util;

@@ -89,3 +89,29 @@ Use a report of a few pages with a table, a live value and a footnote.
     characters. Compare the words with Word's count of the same text (table
     cells are not counted here). Select a few words: it should show, say,
     "4 of 210 words".
+
+## Thumbnails, two pages, recent reports (11-4)
+
+Use a report of ten pages or more, one of them landscape if you have it.
+
+25. **Thumbnails:** on the pages, click **View > Thumbnails**. Every page
+    should show small, landscape pages lying down. Click one far down: the
+    pages should jump there. The arrow keys, `Home` and `End` should step
+    through them.
+26. **They follow you:** scroll the pages: the marked thumbnail should
+    follow. Type a line: its thumbnail should be up to date about a second
+    after you stop, and typing should feel as quick as with the panel closed.
+27. **Two pages:** click **View > Two pages**. Pages should show side by
+    side, both fitting across. Click and type on a right-hand page, then
+    select text from a left page to the right one. Click the button again:
+    one page across, at the zoom from before.
+28. **Zoom box:** **View > Zoom** should show the zoom and change it. At
+    200% you should be able to scroll to both edges of a page.
+29. **Recent reports:** save two reports, close DocuGrid and start it
+    again. The empty page should list both, newest first. Click one: it
+    should open. **Recent** beside Open should list them too.
+30. **Protected and missing:** open a protected report from the list: it
+    should ask for the passphrase. Rename a listed report's file in
+    Explorer and click it in the list: a note should say it can't be found.
+31. **Taking off:** the ✕ beside a report should take it off the list and
+    leave the file. **Recent > Clear this list** should empty it.

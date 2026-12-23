@@ -64,6 +64,7 @@ use crate::ipc::{
     Response, RowsView, RunningPlace, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView,
     SourceView, TableView, TypeLook,
 };
+use crate::recent::RecentFiles;
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 
 /// Longest a file's spreadsheet may take to load and calculate when it is
@@ -101,6 +102,9 @@ pub struct SessionConfig {
     /// Folders of fonts installed on this PC (page view part 3). On Windows
     /// the system and per-user font folders. Empty: only bundled fonts.
     pub font_dirs: Vec<PathBuf>,
+    /// The file that keeps the list of recent reports (Phase 11), in the
+    /// app's own data folder. `None`: the list lasts for the session.
+    pub recent_list: Option<PathBuf>,
 }
 
 impl Default for SessionConfig {
@@ -115,6 +119,7 @@ impl Default for SessionConfig {
             crash_guard: true,
             view_key: None,
             font_dirs: Vec::new(),
+            recent_list: None,
         }
     }
 }
@@ -412,6 +417,8 @@ pub struct Session<H: Host> {
     figures: Arc<std::sync::Mutex<FigureCache>>,
     /// A template checked by `template_open`, waiting for its fields.
     pending_template: Option<crate::template::Built>,
+    /// The reports opened or saved lately.
+    recent: RecentFiles,
 }
 
 impl<H: Host> std::fmt::Debug for Session<H> {
@@ -451,6 +458,7 @@ impl<H: Host> Session<H> {
             render_pool,
             crash_guard: config.crash_guard.then(CrashDumpGuard::engage),
             host,
+            recent: RecentFiles::new(config.recent_list.clone()),
             config,
             doc: OpenDoc::new()?,
             locked: None,
@@ -590,6 +598,12 @@ impl<H: Host> Session<H> {
                 reply(self.document_response())
             }
             Request::OpenDocument => reply(self.open_document()?),
+            Request::RecentFiles => reply(self.recent_answer()),
+            Request::OpenRecent { id } => reply(self.open_recent(&id)?),
+            Request::ForgetRecent { id } => {
+                self.recent.forget(id.as_deref());
+                reply(self.recent_answer())
+            }
             Request::TemplateOpen => reply(self.template_open()),
             Request::TemplateCreate { values } => reply(self.template_create(&values)?),
             Request::Unlock {
@@ -1309,6 +1323,34 @@ impl<H: Host> Session<H> {
         let Some(path) = self.host.pick_open(FileKind::Document) else {
             return Ok(Response::Cancelled);
         };
+        self.open_file(path)
+    }
+
+    fn recent_answer(&mut self) -> Response {
+        Response::Recent {
+            files: self.recent.views(),
+        }
+    }
+
+    fn open_recent(&mut self, id: &str) -> Result<Response> {
+        let path = self
+            .recent
+            .path(id)
+            .ok_or("That report is not on the list any more.")?;
+        // The list doesn't say where a file is, so neither does the message
+        // for one that is gone.
+        if let Err(e) = std::fs::metadata(&path)
+            && e.kind() == std::io::ErrorKind::NotFound
+        {
+            return Err(format!(
+                "DocuGrid can't find {}. It may have been moved, renamed or deleted, or its drive is not connected.",
+                file_name(&path)
+            ));
+        }
+        self.open_file(path)
+    }
+
+    fn open_file(&mut self, path: PathBuf) -> Result<Response> {
         let limits = VaultLimits::default();
         let bytes = read_limited(&path, limits.max_container).map_err(|e| e.to_string())?;
         if ContainerKind::detect(&bytes).map_err(|e| e.to_string())? == ContainerKind::Encrypted {
@@ -1319,7 +1361,8 @@ impl<H: Host> Session<H> {
         let opened = open(&bytes, Expect::Document, Credentials::None, &limits)
             .map_err(|e| e.to_string())?;
         self.check_workbook(&opened.package)?;
-        self.doc = OpenDoc::from_package(opened.package, path, None)?;
+        self.doc = OpenDoc::from_package(opened.package, path.clone(), None)?;
+        self.recent.add(&path);
         self.trust_marked_views();
         self.locked = None;
         self.stop_engine();
@@ -1360,7 +1403,8 @@ impl<H: Host> Session<H> {
             self.locked = Some(locked);
             return Err(e);
         }
-        self.doc = OpenDoc::from_package(opened.package, locked.path, opened.master)?;
+        self.doc = OpenDoc::from_package(opened.package, locked.path.clone(), opened.master)?;
+        self.recent.add(&locked.path);
         self.trust_marked_views();
         self.stop_engine();
         Ok(self.document_response())
@@ -1383,6 +1427,7 @@ impl<H: Host> Session<H> {
             None => Protection::None,
         };
         dgd_vault::save(&path, &self.doc.package, protection).map_err(|e| e.to_string())?;
+        self.recent.add(&path);
         self.doc.path = Some(path.clone());
         self.doc.dirty = false;
         self.doc.history.seal_step();

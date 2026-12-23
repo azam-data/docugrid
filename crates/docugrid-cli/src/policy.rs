@@ -58,6 +58,11 @@ impl Policy {
     }
 }
 
+/// Why agents don't see the recent list: it names files outside the
+/// folders they were given.
+const RECENT: &str =
+    "the list of recent reports is for people; agents open files with open_document";
+
 /// The command's name and what agents may do with it.
 #[must_use]
 // `{ .. }` on every arm, unit variants too, so a variant that gains fields
@@ -70,6 +75,9 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::Document { .. } => ("document", Policy::Read),
         Request::NewDocument { .. } => ("new_document", Policy::Change),
         Request::OpenDocument { .. } => ("open_document", Policy::Open),
+        Request::RecentFiles { .. } => ("recent_files", Policy::PeopleOnly(RECENT)),
+        Request::OpenRecent { .. } => ("open_recent", Policy::PeopleOnly(RECENT)),
+        Request::ForgetRecent { .. } => ("forget_recent", Policy::PeopleOnly(RECENT)),
         Request::TemplateOpen { .. } => (
             "template_open",
             Policy::PeopleOnly("agents make documents from templates with dgd template new"),
@@ -248,6 +256,9 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("document", Policy::Read),
     ("new_document", Policy::Change),
     ("open_document", Policy::Open),
+    ("recent_files", Policy::PeopleOnly(RECENT)),
+    ("open_recent", Policy::PeopleOnly(RECENT)),
+    ("forget_recent", Policy::PeopleOnly(RECENT)),
     (
         "template_open",
         Policy::PeopleOnly("agents make documents from templates with dgd template new"),

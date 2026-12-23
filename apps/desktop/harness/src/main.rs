@@ -98,6 +98,8 @@ fn config() -> SessionConfig {
             .map(PathBuf::from)
             .into_iter()
             .collect(),
+        // The recent list lasts as long as the test's server.
+        recent_list: None,
     }
 }
 

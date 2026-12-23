@@ -112,6 +112,17 @@ pub enum Request {
     NewDocument,
     /// Pick a `.dgd` file and open it.
     OpenDocument,
+    /// The reports opened or saved lately, newest first (Phase 11).
+    RecentFiles,
+    /// Open a report of `recent_files` by its `id`; answers like
+    /// `open_document`.
+    OpenRecent { id: String },
+    /// Take a report off that list, or every one without an `id`. The
+    /// files themselves stay.
+    ForgetRecent {
+        #[serde(default)]
+        id: Option<String>,
+    },
     /// Pick a template and check it (part 6-6): its fields when it is
     /// fine, or every problem when not. The checked template waits for
     /// `template_create`.
@@ -878,6 +889,15 @@ pub struct SeriesColumn {
     pub right_axis: bool,
 }
 
+/// A report on the recent list: its name and when it was last opened or
+/// saved (milliseconds since 1970, UTC). Where it is stays in Rust.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecentView {
+    pub id: String,
+    pub file_name: String,
+    pub at: u64,
+}
+
 /// Rust → UI.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -913,6 +933,10 @@ pub enum Response {
     TemplateProblems {
         file_name: String,
         problems: Vec<String>,
+    },
+    /// The reports opened or saved lately, newest first.
+    Recent {
+        files: Vec<RecentView>,
     },
     /// A protected file needs its passphrase (and maybe a keyfile).
     NeedsUnlock {

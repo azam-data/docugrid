@@ -73,6 +73,7 @@ fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<Fa
         crash_guard: false,
         view_key: Some(key),
         font_dirs,
+        recent_list: None,
     };
     Session::new(FakeHost::default(), config).unwrap()
 }
@@ -263,6 +264,52 @@ fn cancelled_dialogs_change_nothing() {
 }
 
 #[test]
+fn recent_reports_are_listed_opened_and_taken_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session();
+    let recent = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"recent_files"}));
+    assert_eq!(recent(&mut s)["files"], json!([]));
+    for name in ["Board.dgd", "Monthly.dgd"] {
+        s.host_mut().save.push_back(dir.path().join(name));
+        assert_eq!(kind(&call(&mut s, &json!({"cmd":"save_as"}))), "saved");
+    }
+    let list = recent(&mut s);
+    assert_no_path(&list, dir.path());
+    assert_eq!(list["files"][0]["file_name"], "Monthly.dgd");
+    assert_eq!(list["files"][1]["file_name"], "Board.dgd");
+
+    // Opening one asks for no dialog and brings it to the top.
+    let asked = s.host_mut().asked.len();
+    let board = list["files"][1]["id"].clone();
+    let opened = call(&mut s, &json!({"cmd":"open_recent","id":board}));
+    assert_eq!(kind(&opened), "document", "{opened}");
+    assert_eq!(opened["state"]["file_name"], "Board.dgd");
+    assert_no_path(&opened, dir.path());
+    assert_eq!(s.host_mut().asked.len(), asked);
+    assert_eq!(recent(&mut s)["files"][0]["file_name"], "Board.dgd");
+
+    // One that is gone says so by name, keeps the open report, and stays
+    // on the list (its drive may only be away).
+    std::fs::remove_file(dir.path().join("Monthly.dgd")).unwrap();
+    let monthly = list["files"][0]["id"].clone();
+    let gone = call(&mut s, &json!({"cmd":"open_recent","id":monthly}));
+    assert_eq!(kind(&gone), "error");
+    assert!(gone["message"].as_str().unwrap().contains("Monthly.dgd"));
+    assert_no_path(&gone, dir.path());
+    assert_eq!(
+        call(&mut s, &json!({"cmd":"state"}))["file_name"],
+        "Board.dgd"
+    );
+    let left = call(&mut s, &json!({"cmd":"forget_recent","id":monthly}));
+    assert_eq!(left["files"].as_array().unwrap().len(), 1);
+    let r = call(&mut s, &json!({"cmd":"open_recent","id":monthly}));
+    assert_eq!(kind(&r), "error");
+    let none = call(&mut s, &json!({"cmd":"forget_recent"}));
+    assert_eq!(none["files"], json!([]));
+    assert!(dir.path().join("Board.dgd").exists());
+}
+
+#[test]
 fn protected_documents_need_their_passphrase() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = session();
@@ -295,9 +342,16 @@ fn protected_documents_need_their_passphrase() {
         &json!({"cmd":"unlock","passphrase":"wrong words here"}),
     );
     assert_eq!(kind(&wrong), "error");
+    let recent = call(&mut t, &json!({"cmd":"recent_files"}));
+    assert_eq!(recent["files"], json!([]), "not opened yet");
     let ok = call(&mut t, &json!({"cmd":"unlock","passphrase":pass}));
     assert_eq!(kind(&ok), "document", "{ok}");
     assert_eq!(ok["state"]["protected"], true);
+    // From the recent list it asks for the passphrase again.
+    let recent = call(&mut t, &json!({"cmd":"recent_files"}));
+    let id = recent["files"][0]["id"].clone();
+    let r = call(&mut t, &json!({"cmd":"open_recent","id":id}));
+    assert_eq!(kind(&r), "needs_unlock");
     assert_no_path(&ok, dir.path());
 }
 

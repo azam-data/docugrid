@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, marginAt, runningToText, textToRunning, sameRunning } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, marginAt, runningToText, textToRunning, sameRunning, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -187,4 +187,46 @@ test('a header slot reads and writes as text with fields', () => {
   assert.equal(runningToText([]), '');
   assert.deepEqual(textToRunning('পৃষ্ঠা {page}'), [{ type: 'text', text: 'পৃষ্ঠা ' }, { type: 'page_number' }]);
   assert.ok(sameRunning({ start: parts, center: [], end: [] }, { start: textToRunning(runningToText(parts)), center: [], end: [] }));
+});
+
+test('two pages side by side fit the room, one by its widest', () => {
+  const portrait = 595.28;
+  const room = 1000;
+  const px = portrait * PX_PER_PT;
+  assert.ok(Math.abs(fitZoom([portrait, portrait, portrait], room, false) - room / px) < 1e-9);
+  assert.ok(Math.abs(fitZoom([portrait, portrait, portrait], room, true) - (room - PAGE_GAP) / (2 * px)) < 1e-9);
+  // One page needs no room for a second.
+  assert.equal(fitZoom([portrait], room, true), fitZoom([portrait], room, false));
+  assert.equal(fitZoom([portrait, portrait], 10, true), ZOOMS[0]);
+  assert.equal(fitZoom([], room, false), ZOOMS[ZOOMS.length - 1]);
+});
+
+test('a click goes to the page at its height, the nearest across', () => {
+  const box = (left, top) => ({ left, top, right: left + 100, bottom: top + 140 });
+  const two = [box(0, 0), box(118, 0), box(0, 158), box(118, 158)];
+  assert.equal(pageUnder(two, 50, 50), 0);
+  assert.equal(pageUnder(two, 130, 50), 1);
+  assert.equal(pageUnder(two, 400, 200), 3);
+  assert.equal(pageUnder(two, 105, 200), 2);
+  assert.equal(pageUnder(two, 50, 149), -1);
+});
+
+test('the page on show is the one in the top third of the view', () => {
+  const view = { top: 0, bottom: 300 };
+  const box = (top) => ({ top, bottom: top + 400 });
+  assert.equal(pageShown([[3, box(-350)], [4, box(68)]], view), 4);
+  assert.equal(pageShown([[3, box(-200)], [4, box(218)]], view), 3);
+  assert.equal(pageShown([[7, box(-900)]], view), 7);
+  assert.equal(pageShown([], view), 0);
+});
+
+test('thumbnails keep the page shape and step by key', () => {
+  assert.deepEqual(thumbSize([595.28, 841.89]), { width: 113, height: 160 });
+  assert.deepEqual(thumbSize([841.89, 595.28]), { width: 132, height: 93 });
+  assert.equal(thumbStep('ArrowDown', 0, 3), 1);
+  assert.equal(thumbStep('ArrowDown', 2, 3), 2);
+  assert.equal(thumbStep('PageUp', 3, 9), 0);
+  assert.equal(thumbStep('End', 0, 9), 8);
+  assert.equal(thumbStep('a', 0, 9), null);
+  assert.equal(thumbStep('Home', 0, 0), null);
 });

@@ -162,3 +162,50 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   `findmodel.test.mjs`, e2e `find.spec.mjs` (not yet run; the same steps
   and more passed in jsdom in both editors). Scrolling to a match and how
   the bar looks can't be tried there.
+
+## Page thumbnails, two pages, recent reports (11-4, done)
+
+- There is no start screen or File menu in DocuGrid as such. The recent
+  list is on the empty page the app starts with (and any new report not
+  saved yet), and in a **Recent** menu beside Open in the top bar.
+- Recent reports: core `recent.rs` `RecentFiles` (10, newest first; added
+  on open, unlock and save). Kept in `recent-files.json` in the app's local
+  data folder (`SessionConfig.recent_list`, set in `apps/desktop/src/lib.rs`;
+  `None`, as for `dgd` and the tests, lasts for the session), read again
+  before each use, so two windows share it. The file holds paths in plain
+  text; the UI gets `{ id, file_name, at }`, never a path (`id` is a hash).
+  Requests `recent_files`, `open_recent { id }` (answers like
+  `open_document`), `forget_recent { id? }` → `recent { files }`. People
+  only for agents: the list names files outside their folders.
+- UI: `recent.js` (`startList` on `.live-blank`, `recentMenu`),
+  `recentmodel.js` `whenLabel`; event `open-recent` → `main.js`
+  `openDocument`, which asks about unsaved changes.
+- Thumbnails: `thumbs.js` (`#page-thumbs`; View > Thumbnails). It uses the
+  page editor's own pictures through `pageedit.js` `pagesView` (`sizes`,
+  `picture`, `want`, `shown`, `go`) and draws 700 ms after the last layout,
+  never on a key; `fetchPictures(more)` drops the thumbnails' pages when a
+  newer layout is shown. So typing speed is as it was (speed test not run).
+  New store event: `page-pictures`.
+- Two pages: `pageedit.js` `showTwoPages` (`live.two`, `.live-pages.two` in
+  `app.css`, View > Two pages): zooms out until both fit, and back after.
+  `pagemath.js` `pageUnder` finds the page under the mouse, across too;
+  `bringIntoView` scrolls to the caret across as well.
+- Fixed on the way: the zoom box (10-4) was thrown away with
+  `#ribbon-parts` when the ribbon was built, so it never showed. It is now
+  View > Zoom. Pages zoomed wider than the window could not be scrolled to
+  their left edge (`safe center` in `app.css`).
+- Agents: `live_layout` then `live_svgs` already draw any page; the MCP
+  instructions now say so.
+- For 11-5: a panel or list that must not slow typing can wait for a pause
+  as `thumbs.js` does (`page-count` comes with every layout).
+- Known limits: thumbnails show with the pages, not in the Classic editor;
+  a jump scrolls but leaves the caret, so typing goes back to it; two pages
+  start 1 | 2 (no cover page alone), left to right in Arabic reports too;
+  the panel, two pages and zoom are not kept between runs; two recent
+  reports of the same name differ only by time.
+- Tests: core `recent.rs` unit tests, `tests/session.rs`
+  (`recent_reports_are_listed_opened_and_taken_off`, and the list in
+  `protected_documents_need_their_passphrase`), unit `pagemath.test.mjs`,
+  `recentmodel.test.mjs`, e2e `thumbs.spec.mjs` (not yet run; most of its
+  steps passed in jsdom with a stand-in layout). The Windows shell
+  (`apps/desktop/src/lib.rs`) was not built here.

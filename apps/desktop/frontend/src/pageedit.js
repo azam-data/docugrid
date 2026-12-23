@@ -109,7 +109,11 @@ import {
   ZOOMS,
   zoomStep,
   zoomKey,
+  fitZoom,
+  pageUnder,
+  pageShown,
 } from './pagemath.js';
+import { startList } from './recent.js';
 
 /** A4 in points, for the empty page of a blank document. */
 const A4 = [595.28, 841.89];
@@ -117,6 +121,8 @@ const A4 = [595.28, 841.89];
 /** How long typing must pause before the pages are laid out from nothing
  * again to check them. */
 const RECHECK_AFTER_MS = 1500;
+/** Space left above a page that was jumped to (CSS pixels). */
+const PAGE_TOP = 12;
 /** How often to ask whether that check has ended. */
 const RECHECK_POLL_MS = 250;
 
@@ -188,6 +194,12 @@ const live = {
   /** Phase 11: what the find bar marks: its matches, the current one, the
    * boxes as last drawn, and whether to bring the current one on screen. */
   found: { places: [], current: -1, marks: [], go: false },
+  /** Phase 11 part 4: two pages side by side, and then the zoom before it
+   * and the one it set (`{ before, set }`), to go back to. */
+  two: null,
+  /** Counts the layouts shown, so pictures asked for by the thumbnails
+   * give way to typing. */
+  layouts: 0,
 };
 
 /** CSS pixels per point at the pages' zoom. */
@@ -291,7 +303,7 @@ async function recheck() {
 function showBlank() {
   forgetPages();
   show($('live-warning'), false);
-  const sheet = h('div', { class: 'live-page live-blank' }, h('p', { class: 'live-blank-text' }, 'This report is empty. Press any key to start writing.'));
+  const sheet = h('div', { class: 'live-page live-blank' }, h('p', { class: 'live-blank-text' }, 'This report is empty. Press any key to start writing.'), startList());
   sizeSheet(sheet, A4);
   fill($('live-pages'), sheet);
   emit('page-count', 1);
@@ -304,6 +316,7 @@ function showBlank() {
  * Phase 8 part 5). */
 function setPages(sizes, changed) {
   const before = live.pages.length;
+  live.layouts += 1;
   // After typing, the caret goes where the edit left it, once the layout
   // has every key typed so far.
   if (live.cellTarget) {
@@ -349,9 +362,12 @@ function sizeSheet(el, [w, ht]) {
   el.style.height = `${ht * scale()}px`;
 }
 
-/** Fetches the pictures of pages on or near the screen that need one. */
-async function fetchPictures() {
+/** Fetches the pictures of pages on or near the screen that need one, then
+ * of the pages in `more` (thumbnails on screen), which are dropped once a
+ * newer layout is shown: the panel asks again when typing pauses. */
+async function fetchPictures(more = [], layout = live.layouts) {
   const wanted = [...live.visible].sort((a, b) => a - b);
+  if (layout === live.layouts) wanted.push(...more);
   const batch = pagesWanting(live.pages, wanted);
   if (!batch.length) return;
   for (const i of batch) {
@@ -371,7 +387,9 @@ async function fetchPictures() {
     p.url = svgUrl(r.svgs[n]);
     p.img.src = p.url;
   });
-  if (r.kind === 'live_svgs') fetchPictures();
+  if (r.kind !== 'live_svgs') return;
+  emit('page-pictures');
+  fetchPictures(more, layout);
 }
 
 /** Drops the page sheets and their pictures. */
@@ -498,13 +516,11 @@ function drawShade(boxes) {
 
 /** The page under a mouse position and the point on it, if any. */
 function pointAt(clientX, clientY) {
-  for (const [i, p] of live.pages.entries()) {
-    const rect = p.el.getBoundingClientRect();
-    if (clientY >= rect.top && clientY <= rect.bottom) {
-      return { page: i, ...toPoints(rect, [p.w, p.h], clientX, clientY) };
-    }
-  }
-  return null;
+  const rects = live.pages.map((p) => p.el.getBoundingClientRect());
+  const page = pageUnder(rects, clientX, clientY);
+  if (page < 0) return null;
+  const { w, h: ht } = live.pages[page];
+  return { page, ...toPoints(rects[page], [w, ht], clientX, clientY) };
 }
 
 async function caretAt(point) {
@@ -812,9 +828,18 @@ async function copySelection() {
 function revealCaret() {
   const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
   if (!p) return;
-  const caret = p.el.querySelector('.live-caret').getBoundingClientRect();
+  bringIntoView(p.el.querySelector('.live-caret').getBoundingClientRect());
+}
+
+/** Scrolls a box (on screen) of a page into view, across too where the
+ * pages are wider than the window. */
+function bringIntoView(box, margin) {
   const editor = $('page-editor');
-  editor.scrollTop += scrollToShow(caret, editor.getBoundingClientRect());
+  const view = editor.getBoundingClientRect();
+  editor.scrollTop += scrollToShow(box, view, margin);
+  if (editor.scrollWidth <= editor.clientWidth) return;
+  const across = ({ left, right }) => ({ top: left, bottom: right });
+  editor.scrollLeft += scrollToShow(across(box), across(view));
 }
 
 // ---------------------------------------------------------------- typing
@@ -1838,9 +1863,8 @@ async function markFound() {
   const now = document.querySelector('#live-pages .live-mark.found-now');
   if (!now) return;
   live.found.go = false;
-  const editor = $('page-editor');
   // Not right at the edge, where the find bar could cover it.
-  editor.scrollTop += scrollToShow(now.getBoundingClientRect(), editor.getBoundingClientRect(), editor.clientHeight / 4);
+  bringIntoView(now.getBoundingClientRect(), $('page-editor').clientHeight / 4);
 }
 
 /** Puts the caret and the selection on a match, so typing goes on there
@@ -1912,6 +1936,62 @@ export const pagesFind = {
   },
 };
 
+// ---------------------------------------------------------- thumbnails, two pages
+
+/** Phase 11 part 4: what the thumbnails panel asks of the pages. */
+export const pagesView = {
+  /** Each page's size in points; an empty report shows one blank page. */
+  sizes: () => (live.pages.length ? live.pages.map((p) => [p.w, p.h]) : [A4]),
+  /** Page `i`'s picture as last drawn (an object URL), or null. */
+  picture: (i) => live.pages[i]?.url || null,
+  /** Fetches the pictures of `pages` that are missing or old; each batch
+   * that comes in emits 'page-pictures'. */
+  want(pages) {
+    if (!live.busy) fetchPictures(pages);
+  },
+  /** The page on show in the editor. */
+  shown() {
+    const near = [...live.visible].sort((a, b) => a - b).filter((i) => live.pages[i]);
+    return pageShown(
+      near.map((i) => [i, live.pages[i].el.getBoundingClientRect()]),
+      $('page-editor').getBoundingClientRect(),
+    );
+  },
+  /** Scrolls to the top of page `i`; true when that moved the pages. */
+  go(i) {
+    const p = live.pages[i];
+    if (!p) return false;
+    const editor = $('page-editor');
+    const from = [editor.scrollTop, editor.scrollLeft];
+    const view = editor.getBoundingClientRect();
+    const box = p.el.getBoundingClientRect();
+    editor.scrollTop += box.top - view.top - PAGE_TOP;
+    if (box.left < view.left || box.right > view.right) editor.scrollLeft += box.left - view.left - PAGE_TOP;
+    return editor.scrollTop !== from[0] || editor.scrollLeft !== from[1];
+  },
+};
+
+/** Two pages side by side, at a zoom where both fit, or one below the
+ * other again at the zoom before. The page on show stays on show. */
+function showTwoPages(two) {
+  if (live.mode !== 'pages') setEditorMode('pages');
+  if (Boolean(live.two) === two) return;
+  const page = pagesView.shown();
+  const before = live.two;
+  live.two = two ? { before: live.zoom, set: 0 } : null;
+  $('live-pages').classList.toggle('two', two);
+  $('btn-two-pages').classList.toggle('btn-active', two);
+  $('btn-two-pages').setAttribute('aria-pressed', String(two));
+  if (two) {
+    setZoom(Math.min(live.zoom, pageWidthZoom()));
+    live.two.set = live.zoom;
+  } else if (live.zoom === before.set) setZoom(before.before);
+  // The caret's text box and the caret are drawn again where they now are.
+  if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
+  pagesView.go(page);
+  focusPages();
+}
+
 // ---------------------------------------------------------- zoom
 
 /** Sets the pages' zoom, keeping the point under (`clientX`, `clientY`)
@@ -1941,11 +2021,10 @@ function setZoom(zoom, clientX = null, clientY = null) {
   showZoom();
 }
 
-/** The zoom that fits the widest page across the editor. */
+/** The zoom that fits the widest page (or two, side by side) across the
+ * editor. */
 function pageWidthZoom() {
-  const widest = Math.max(A4[0], ...live.pages.map((p) => p.w));
-  const room = $('page-editor').clientWidth - 48;
-  return Math.max(ZOOMS[0], Math.min(ZOOMS[ZOOMS.length - 1], room / (widest * PX_PER_PT)));
+  return fitZoom(pagesView.sizes().map(([w]) => w), $('page-editor').clientWidth - 48, Boolean(live.two));
 }
 
 /** Ctrl+wheel zooms the pages (a trackpad's small steps add up). */
@@ -2038,6 +2117,7 @@ export function initPageEditor() {
   setPasteRunner({ run: pasteRunner, focus: () => (live.mode === 'pages' ? focusPages() : reportPaste.focus()) });
   $('btn-view-pages').addEventListener('click', () => setEditorMode('pages'));
   $('btn-view-classic').addEventListener('click', () => setEditorMode('classic'));
+  $('btn-two-pages').addEventListener('click', () => showTwoPages(!live.two));
   $('btn-back-to-pages').addEventListener('click', () => setEditorMode('pages'));
   const later = () => {
     window.clearTimeout(live.timer);
