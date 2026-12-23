@@ -63,6 +63,18 @@ On the **Home** tab, pick **Align to start**, **Centre** or **Justify**. *Start*
 
 In the PDF, readers can click the words to open the link. In DocuGrid, clicking a link shows the address first and asks before opening it.
 
+## Paste from Word, Excel or a web page
+
+`Ctrl+V` keeps the look of what you copied: headings, lists, tables and pictures come in too. A table's cells go to **Tables & Calc**, so its numbers can be used there. Click **Paste options** after a paste to match the report's style or to keep only the text. `Ctrl+Shift+V` pastes plain text straight away.
+
+## Work faster
+
+- **Move words:** select them and drag them to their new place. Hold `Ctrl` as you let go to copy them.
+- **Change case:** select words and press `Shift+F3`, once or more, for first letters, all capitals or small letters.
+- **Copy a look:** click in text that looks right, click **Format painter** on the **Home** tab, then select the text that should look the same. Double-click the button to do several.
+- **Keep standard paragraphs:** select a paragraph such as a disclaimer, then **Insert** › **Saved text** › **Save the selected text**. Pick it from the same menu whenever you need it.
+- **See hidden marks:** press `Ctrl+Shift+8` to show spaces, paragraph ends and breaks. They are never printed.
+
 ## Take back a change
 
 Press `Ctrl+Z` to undo and `Ctrl+Y` to redo. Typing is undone in bursts: one undo takes back what you typed since your last short pause.

@@ -204,8 +204,11 @@ Paste, find, spelling and grammar, and references: the tools used while
 writing. The blueprint v1 items not yet built (sparklines, citations, the
 own spellcheck) are here, with the writing-tool gaps from the word
 processor review (2026-12-22). One pull request, branch `phase-11`.
+All eleven sessions done on 2026-12-24 (what was built and the known
+limits: [phase-11-notes.md](phase-11-notes.md)); the owner's PC checks are
+in [phase-11-manual-checks.md](phase-11-manual-checks.md).
 
-- **11-1 (1), first:** the Calc copy fix. Copying or cutting cells today
+- **11-1 (1), done:** the Calc copy fix. Copying or cutting cells today
   puts only the shown text on the clipboard (`selectionText` and the copy
   and cut handlers in `apps/desktop/frontend/src/calc.js`), so pasting
   the cells loses their formulas, and a cut loses them for good. Copy and
@@ -213,34 +216,34 @@ processor review (2026-12-22). One pull request, branch `phase-11`.
   the formatting, and still give other apps the shown text. Then a
   **Paste** button in Calc: formulas, values only, formatting only, and
   transpose.
-- **11-2 (1):** a **Paste** button in the report: keep the formatting,
+- **11-2 (1), done:** a **Paste** button in the report: keep the formatting,
   match the report's style, text only, or as a picture. Pasting from Word
   or Excel keeps more: a table becomes a table (a new Calc table shown in
   the report) instead of plain text, pictures come in, and fonts and
   colours are kept as far as the report's formatting allows.
-- **11-3 (1):** find and replace across the report, on the pages and in
+- **11-3 (1), done:** find and replace across the report, on the pages and in
   the classic editor: match case, whole words, next and previous, replace
   one or all (all as one undo), with live values, equations and Calc
   cells left alone and counted. Word, character and page count in the
   status bar, and for a selection.
-- **11-4 (1):** a page thumbnails panel to see the whole layout and jump
+- **11-4 (1), done:** a page thumbnails panel to see the whole layout and jump
   to a page, and a two-page view; a list of recent files on the start
   screen and the File menu.
-- **11-5 (3):** DocuGrid's own spellcheck in the page editor with the
+- **11-5 (3), done:** DocuGrid's own spellcheck in the page editor with the
   bundled dictionaries, Bangla included, in place of WebView2's checker;
   an offline grammar check for English (no network; its licence is
   checked before it is added; Bangla and Arabic stay spelling only);
   and AutoCorrect: curly quotes, dashes and your own replacements, kept
   for the user. All three share the same typing hook, underline and
   right-click menu.
-- **11-6 (1):** quicker editing: drag selected text to move it (with
+- **11-6 (1), done:** quicker editing: drag selected text to move it (with
   `Ctrl` to copy), change case (`Shift+F3`), show hidden marks (spaces,
   paragraph ends, line, page and column breaks), the format painter, and
   saved text blocks (standard paragraphs such as a disclaimer) kept in the
   file and in templates and added from the Insert tab.
-- **11-7 (1):** inline sparklines in sentences (the drawing code exists in
+- **11-7 (1), done:** inline sparklines in sentences (the drawing code exists in
   `docugrid-charts`; the editor node and the picker are missing).
-- **11-8 (2):** citations and a bibliography, once the `citationberg`
+- **11-8 (2), done:** citations and a bibliography, once the `citationberg`
   advisory noted in Phase 0 is cleared, or with a DocuGrid-made reference
   list if it is not; and an index: mark a term, and an index of terms
   with their page numbers at the back, in the PDF and the Word copy. The

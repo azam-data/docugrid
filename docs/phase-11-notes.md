@@ -499,11 +499,57 @@ opens the pull request.
   in the classic editor sets "every source".
 - **Known limits:** one source a citation ("(A, 2020; B, 2021)" not yet);
   a citation is not a link to its entry in the PDF; the pages can't change
-  the list's "every source" (classic editor can); a template can hold
-  sources, but `TEMPLATE-GUIDE.md` doesn't say so yet; Word gets plain
+  the list's "every source" (classic editor can); Word gets plain
   text, not Word's own citation fields.
 - **Tests:** ast `cite.rs`, typeset `citations_and_the_reference_list_are_typeset`,
   docx `citations_and_the_reference_list_are_text`, core
   `sources_are_cited_listed_and_undone`, unit `citemodel.test.mjs`. Not
   run: e2e, jsdom, Windows app, speed test (nothing runs on a key).
 - PC checks 73-81.
+
+## The index (11-8, part 2, done)
+
+- **In the file:** a mark on text, `marks.index: { "term": "Ratios", "sub":
+  "LCR" }` (`IndexTerm` in `model.rs`; 1 to 100 characters each, `sub`
+  optional), and a block `{ "type": "index" }`. A mark, not an unseen item in
+  the line, so the caret, typing and find need nothing new, and it goes with
+  its words. An older DocuGrid refuses a report that has either.
+- **Terms:** `docugrid-ast/src/index.rs` `index_items(doc)`: sorted by small
+  letters from the first letter or digit on; "liquidity" and "Liquidity" are
+  one term, shown as first written. Marked words in pieces (partly bold) are
+  one place (`index_mark_at`). `IndexPlace::label()` names a place:
+  `dgix:<block>:<item>:<inline>`, or the block's own label in a heading or a
+  caption, as the contents lists show those a second time.
+- **Page numbers:** the compiler writes `#metadata(none)<dgix:...>` before
+  marked words, only when the report has an index block, and `dg-ix(...)`
+  (`INDEX_FN`) looks the pages up, each once, each a link. In a report laid
+  out in pieces the places are `ElemKind::Anchor` elements, so `chunks.rs`
+  gives their pages through `dg-ph` and `merge.rs` joins the links, as for a
+  contents list.
+- **Word:** hidden `XE` fields and an `INDEX` field; Word fills it with its
+  own page numbers (Update Field), as the contents lists.
+- **Requests:** `index_terms` → `{ terms: [{ term, places, subs }] }` (Read,
+  agents too; in the MCP instructions).
+- **UI:** `indexmodel.js` (unit tested), `indexing.js` (window, classic
+  editor's list), `editor.js` `markIndex`; Insert > References: **Mark for
+  index**, **Index**. "Wherever the text says" uses the core's `find`. The
+  format painter leaves the mark alone; pasting in the report keeps it.
+- **Known limits:** one column (put it in a section with columns); pages one
+  by one, not as "3-5"; no "see also"; "wherever" skips captions and
+  footnotes and the first 2,000 matches are the most; Bangla and Arabic
+  terms sort by their letters' code order, after English; on the pages
+  marked words have no sign (the classic editor shows one).
+- **Tests:** ast `index.rs`, typeset `chunks.rs`
+  `the_index_has_the_pages_of_every_piece`, `live.rs`
+  `keys_in_the_sample_report_match_a_fresh_layout` (a key still lays out one
+  section with an index there), docx `the_index_is_words_own`, core
+  `index_terms_are_listed_in_order`, unit `indexmodel.test.mjs`, e2e
+  `references.spec.mjs` (citations too). In jsdom, both editors: mark
+  everywhere, change, take out, undo, the index, a first citation and the
+  reference list (`index.mjs` in the project folder's `.task-notes`).
+- `TEMPLATE-GUIDE.md` now has sources, citations, the reference list and the
+  index. The user guide has two new pages (`checking.md`, `references.md`)
+  and short parts on the rest of Phase 11.
+- PC checks 82-90.
+
+## Phase end (11-8, part 2)

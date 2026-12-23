@@ -145,6 +145,8 @@ const PANELS = {
             { label: 'Citation', icon: '❝', tip: 'Cite a work from the report’s sources, with the pages', run: () => editorCommands.citation() },
             { label: 'Reference list', icon: '☰', tip: 'Insert the list of works cited, made from the sources', run: () => editorCommands.bibliography() },
             { label: 'Sources', icon: '📚', tip: 'Add and change the works the report cites, and the citation style', run: () => openSources() },
+            { label: 'Mark for index', icon: '🔖', tip: 'List the selected words in the index, or change how they are listed', run: () => editorCommands.markIndex() },
+            { label: 'Index', icon: '🔤', tip: 'Insert the index: the marked words with their page numbers', run: () => editorCommands.index() },
           ],
         },
         {

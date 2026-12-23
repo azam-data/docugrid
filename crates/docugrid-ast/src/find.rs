@@ -341,7 +341,8 @@ fn block_texts<'a>(block: &'a Block, visit: &mut dyn FnMut(TextRef, &'a [Inline]
         BlockContent::Equation { .. }
         | BlockContent::PageBreak
         | BlockContent::ColumnBreak
-        | BlockContent::Bibliography { .. } => {}
+        | BlockContent::Bibliography { .. }
+        | BlockContent::Index => {}
     }
 }
 

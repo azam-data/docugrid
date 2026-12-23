@@ -3024,3 +3024,31 @@ fn sources_are_cited_listed_and_undone() {
         "{broken:?}"
     );
 }
+
+/// Phase 11 part 8: words marked for the index are listed in its order.
+#[test]
+fn index_terms_are_listed_in_order() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let mark = |text: &str, term: Value| json!({"type":"text","text":text,"marks":{"index":term}});
+    let para = paragraph(
+        "b1",
+        json!([
+            mark("NSFR", json!({"term":"Ratios","sub":"NSFR"})),
+            {"type":"text","text":" and "},
+            mark("capital", json!({"term":"Capital"}))
+        ]),
+    );
+    insert(&mut s, &sec, 0, para);
+    let index = json!({"id":"b2","content":{"type":"index"}});
+    insert(&mut s, &sec, 1, index);
+    let r = call(&mut s, &json!({"cmd":"index_terms"}));
+    assert_eq!(r["kind"], "index_terms");
+    assert_eq!(
+        r["terms"],
+        json!([
+            {"term":"Capital","places":1,"subs":[]},
+            {"term":"Ratios","places":0,"subs":[{"term":"NSFR","places":1,"subs":[]}]}
+        ])
+    );
+}

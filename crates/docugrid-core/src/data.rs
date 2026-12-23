@@ -236,7 +236,8 @@ fn references(document: &Document) -> (Vec<String>, Vec<String>) {
                 BlockContent::Equation { latex: l } => latex(l, &mut out),
                 BlockContent::PageBreak
                 | BlockContent::ColumnBreak
-                | BlockContent::Bibliography { .. } => {}
+                | BlockContent::Bibliography { .. }
+                | BlockContent::Index => {}
             }
         }
     }

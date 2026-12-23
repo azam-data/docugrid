@@ -14,9 +14,11 @@ This contents page is made from contents.json by apps/desktop/frontend/scripts/b
 ## Writing
 
 - [Type and format text](typing.md)
+- [Find, check and correct your text](checking.md)
 - [Fonts, Bangla and Arabic](fonts-languages.md)
 - [Organise with the outline and sections](outline-sections.md)
 - [Add pictures, equations and page breaks](inserting.md)
+- [Cite sources and make an index](references.md)
 - [See the real pages](page-preview.md)
 - [Start from a template](templates.md)
 

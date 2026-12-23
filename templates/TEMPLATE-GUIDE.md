@@ -210,6 +210,8 @@ fields. They can't hold pictures.
   used once.
 - `saved_texts`: standard texts to go with the report (see
   [Saved texts](#saved-texts)). May be left out.
+- `sources` and `citation_style`: the works the report cites (see
+  [Sources and citations](#sources-and-citations)). May be left out.
 
 ### A section
 
@@ -244,6 +246,8 @@ The kinds of `content`:
 | `equation` | `latex` | A display equation in LaTeX, such as `"\\frac{a}{b} \\times 100"` (backslashes doubled in JSON). |
 | `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop` | `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. |
 | `page_break` | none | Starts a new page. |
+| `bibliography` | `all`: `true` or `false` | The list of the works cited, made from `sources`; `true` lists every source. |
+| `index` | none | The words marked with `index` (see `marks` below), in order, with their page numbers. |
 | `column_break` | none | Starts the next column (a new page with one column). |
 
 ### Text inside a block (inlines)
@@ -255,6 +259,7 @@ The kinds of `content`:
 | `math` | `latex` | Math inside a line. |
 | `footnote` | `inlines` | A footnote; it can't hold another footnote. |
 | `cross_ref` | `target`: a block `id` | "see Table 3"; the block must have that id. |
+| `citation` | `source`: a source's `id`; `pages` (optional), such as `"12"` or `"12-14"` | "(Bangladesh Bank, 2023, p. 12)"; the source must be in `sources`. |
 
 `marks` (all optional) format a text item:
 
@@ -266,6 +271,7 @@ The kinds of `content`:
 | `font` | a font name (see `typography.font`) |
 | `size_half_pt` | size in half-points: 22 is 11 pt; 2 to 1638 |
 | `link` | `"https://..."`, `"mailto:..."` or `"#block-id"` |
+| `index` | `{"term": "Ratios", "sub": "LCR"}` lists the words in the index: `term` is what it says, `sub` (optional) goes under it; 1 to 100 characters each |
 
 ### Saved texts
 
@@ -282,6 +288,22 @@ then.
 - `name`: 1 to 80 characters, each name once (capitals make no difference).
 - `blocks`: 1 to 200 paragraphs, headings, lists and equations, written as
   in a section. Fields are filled in here too.
+
+### Sources and citations
+
+```json
+"citation_style": "author_date",
+"sources": [
+  { "id": "bb2023", "kind": "report", "authors": ["Bangladesh Bank"], "title": "Annual Report", "year": 2023, "url": "https://www.bb.org.bd" }
+]
+```
+
+- `citation_style`: `"author_date"`, as in "(Bangladesh Bank, 2023)", or
+  `"numbered"`, as in "[1]". Author and date if left out.
+- `sources`: each has an `id` of its own and a `title`. The rest may be left
+  out: `kind` (`"report"`, `"book"`, `"article"`, `"web"`, `"law"` or
+  `"other"`), `authors` (people as `"Rahman, Azam"`), `year`, `container` (the
+  journal, book or website it is in), `publisher` and `url` (https:// only).
 
 ## What a template can't hold yet
 

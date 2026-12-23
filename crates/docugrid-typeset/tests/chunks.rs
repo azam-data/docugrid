@@ -7,6 +7,7 @@
 mod report;
 
 use std::collections::BTreeSet;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use docugrid_typeset::{
@@ -69,15 +70,18 @@ struct Made {
     pieces: usize,
 }
 
-fn make(budget: usize) -> Made {
+/// The piece size is one setting for all the tests here.
+static BUDGET: Mutex<()> = Mutex::new(());
+
+fn make(document: &docugrid_ast::Document, budget: usize) -> Made {
+    let _alone = BUDGET.lock().unwrap_or_else(PoisonError::into_inner);
     let (assets, _) = report::assets();
     let data = report::fixture();
     let charts = report::charts();
     let theme = Theme::default();
-    let (document, _) = document();
     chunks::set_piece_bytes(budget);
     let input = Input {
-        document: &document,
+        document,
         theme: &theme,
         data: &data,
         charts: &charts,
@@ -156,8 +160,9 @@ fn outline(pdf: &[u8]) -> Vec<(usize, Vec<u8>)> {
 
 #[test]
 fn a_report_laid_out_in_pieces_matches_one_laid_out_whole() {
-    let whole = make(usize::MAX / 4);
-    let pieces = make(20_000);
+    let (document, _) = document();
+    let whole = make(&document, usize::MAX / 4);
+    let pieces = make(&document, 20_000);
     assert_eq!(whole.pieces, 1);
     assert!(pieces.pieces >= 3, "{} pieces", pieces.pieces);
     // A piece that starts at a heading starts a new page.
@@ -203,4 +208,70 @@ fn a_report_laid_out_in_pieces_matches_one_laid_out_whole() {
         all
     };
     assert_eq!(roles(&layers), roles(&whole_layers));
+}
+
+/// Phase 11: the index gives the page of every place a term is marked at,
+/// in the pieces before and after it too, and each page once.
+#[test]
+fn the_index_has_the_pages_of_every_piece() {
+    let marked = |text: &str, term: serde_json::Value| json!({"type": "text", "text": text, "marks": {"index": term}});
+    let plain = |text: &str| json!({"type": "text", "text": text});
+    let filler = "The committee reviewed the position and noted the change. ".repeat(12);
+    let mut blocks = vec![
+        json!({"id": "ix-front", "content": {"type": "index"}}),
+        json!({"id": "brk", "content": {"type": "page_break"}}),
+    ];
+    for page in 0..8 {
+        let term = if page % 2 == 0 {
+            "Liquidity"
+        } else {
+            "capital"
+        };
+        blocks.push(json!({"id": format!("h{page}"), "content": {"type": "heading", "level": 1, "inlines":
+            if page == 3 { [marked("Buffers", json!({"term": "Buffers"}))] } else { [plain("Position")] }}}));
+        blocks.push(
+            json!({"id": format!("p{page}"), "content": {"type": "paragraph", "inlines": [
+                plain(&filler),
+                marked("words", json!({"term": term})),
+                plain(" and "),
+                marked("words", json!({"term": term})),
+                plain(" and "),
+                marked("ratio", json!({"term": term, "sub": "ratio"})),
+                {"type": "footnote", "inlines": [marked("ALCO", json!({"term": "ALCO"}))]}
+            ]}}),
+        );
+        blocks.push(json!({"id": format!("l{page}"), "content": {"type": "list", "ordered": false, "items": [
+            {"inlines": [plain(&filler)], "children": [{"inlines": [marked("gap", json!({"term": "Gap"}))]}]}]}}));
+        blocks.push(json!({"id": format!("b{page}"), "content": {"type": "page_break"}}));
+    }
+    blocks.push(json!({"id": "ix", "content": {"type": "index"}}));
+    let doc = json!({"schema_version": 1, "title": "Index", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": blocks}]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let whole = make(&document, usize::MAX / 4);
+    let pieces = make(&document, 4_000);
+    assert_eq!(whole.pieces, 1);
+    assert!(pieces.pieces >= 3, "{} pieces", pieces.pieces);
+    assert_eq!((whole.pages, pieces.pages), (10, 10));
+    let want = [
+        "ALCO, 2, 3, 4, 5, 6, 7, 8, 9",
+        "Buffers, 5",
+        "capital, 3, 5, 7, 9",
+        "ratio, 3, 5, 7, 9",
+        "Gap, 2, 3, 4, 5, 6, 7, 8, 9",
+        "Liquidity, 2, 4, 6, 8",
+        "ratio, 2, 4, 6, 8",
+    ];
+    for made in [&whole, &pieces] {
+        let text: Vec<String> = docugrid_typeset::extract_tagged_text(&made.pdf)
+            .unwrap()
+            .into_iter()
+            .map(|b| b.text.trim().to_string())
+            .collect();
+        for line in want {
+            let found = text.iter().filter(|t| *t == line).count();
+            assert_eq!(found, 2, "in both indexes, {line}: {text:?}");
+        }
+        assert!(!strings(&made.pdf).iter().any(|t| t.contains("dgd-goto")));
+    }
 }

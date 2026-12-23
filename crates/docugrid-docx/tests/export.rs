@@ -209,6 +209,43 @@ fn citations_and_the_reference_list_are_text() {
 }
 
 #[test]
+fn the_index_is_words_own() {
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "b1", "content": {"type": "paragraph", "inlines": [
+                {"type": "text", "text": "The "},
+                {"type": "text", "text": "LCR", "marks": {"index": {"term": "Ratios: \"A&B\"", "sub": "LCR"}}},
+                {"type": "text", "text": " rose", "marks": {"bold": true, "index": {"term": "Ratios: \"A&B\"", "sub": "LCR"}}}
+            ]}},
+            {"id": "b2", "content": {"type": "index"}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let (store, _) = assets();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    let xml = String::from_utf8(unzip(&out.bytes)["word/document.xml"].clone()).unwrap();
+    let mark = r#" XE "Ratios\: \&quot;A&amp;B\&quot;:LCR" "#;
+    assert_eq!(xml.matches(mark).count(), 1, "marked once: {xml}");
+    assert!(
+        xml.contains(r#"w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> INDEX "#)
+    );
+    assert!(
+        out.warnings.iter().any(|w| w.contains("the index")),
+        "{:?}",
+        out.warnings
+    );
+}
+
+#[test]
 fn text_is_escaped() {
     assert_eq!(
         docugrid_docx::esc("a<b & \"c\"\u{1}"),

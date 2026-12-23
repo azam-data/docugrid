@@ -270,3 +270,29 @@ Use a report of ten pages or more, one of them landscape if you have it.
     paragraph, should show and export correctly.
 81. **Classic editor:** items 73, 76 and 77 again in **View > Classic
     editor** (one click opens a citation there).
+
+## Index (11-8, part 2)
+
+82. **Mark words:** on the pages, select a term that the report uses several
+    times and press **Insert > Mark for index**. **Listed as** should hold
+    the words. Tick the box at the bottom and press **Mark**: a note should
+    say in how many places. The words should look the same as before.
+83. **A term under another:** mark `LCR` listed as `Ratios`, and under that
+    as `LCR`. Mark a word in a heading and one in a footnote too.
+84. **The index:** put the cursor at the end and press **Insert > Index**. It
+    should list the terms in order of the alphabet with their page numbers,
+    `LCR` set in under `Ratios`, and each page once. Check a few pages.
+85. **It follows:** add a page break near the start: the page numbers should
+    go up by one a moment later. Typing should feel as quick as before.
+86. **Change and take out:** click in a marked word and press **Mark for
+    index**: change the term, then take it out. `Ctrl+Z` puts it back.
+87. **PDF:** export it. The numbers should match the PDF's pages, and a click
+    on one should go there.
+88. **Word:** export it and open it in Word. Choose **Yes** if it asks to
+    update fields, or right-click the index and choose **Update Field**. It
+    should list the terms with Word's own page numbers.
+89. **Bangla and Arabic:** mark a Bangla and an Arabic term: they should
+    come after the English ones and look right.
+90. **Classic editor:** items 82 and 84 again in **View > Classic editor**:
+    marked words have a dotted violet line there, and the index shows how
+    many places in place of page numbers.

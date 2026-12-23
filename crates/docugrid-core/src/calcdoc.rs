@@ -128,8 +128,10 @@ fn map_content(c: &BlockContent, f: &mut dyn FnMut(&str) -> String) -> BlockCont
         | BlockContent::Chart { caption, .. }
         | BlockContent::Image { caption, .. } => *caption = map_inlines(caption, f),
         BlockContent::Equation { latex } => *latex = map_latex(latex, f),
-        BlockContent::PageBreak | BlockContent::ColumnBreak | BlockContent::Bibliography { .. } => {
-        }
+        BlockContent::PageBreak
+        | BlockContent::ColumnBreak
+        | BlockContent::Bibliography { .. }
+        | BlockContent::Index => {}
     }
     c
 }

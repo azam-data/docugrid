@@ -20,6 +20,7 @@ function marksFrom(m) {
   if (m.font) out.push(schema.marks.font.create({ value: m.font }));
   if (m.size_half_pt) out.push(schema.marks.size.create({ value: m.size_half_pt }));
   if (m.link) out.push(schema.marks.link.create({ href: m.link }));
+  if (m.index) out.push(schema.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
   return out;
 }
 
@@ -88,6 +89,8 @@ export function blockToNode(b) {
       return schema.nodes.page_break.create(base);
     case 'column_break':
       return schema.nodes.column_break.create(base);
+    case 'index':
+      return schema.nodes.index.create(base);
     case 'bibliography':
       return schema.nodes.bibliography.create({ ...base, all: Boolean(c.all) });
     default:
@@ -130,6 +133,9 @@ function marksTo(marks) {
         break;
       case 'link':
         if (isSafeLink(mk.attrs.href)) m.link = mk.attrs.href;
+        break;
+      case 'index_term':
+        m.index = mk.attrs.sub ? { term: mk.attrs.term, sub: mk.attrs.sub } : { term: mk.attrs.term };
         break;
       default:
         break;
@@ -229,6 +235,9 @@ export function nodeToBlock(node) {
       break;
     case 'column_break':
       block.content = { type: 'column_break' };
+      break;
+    case 'index':
+      block.content = { type: 'index' };
       break;
     case 'bibliography':
       block.content = a.all ? { type: 'bibliography', all: true } : { type: 'bibliography' };

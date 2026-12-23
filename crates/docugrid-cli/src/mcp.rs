@@ -56,6 +56,8 @@ fn instructions(grants: &Grants) -> String {
          \"Family, Given\", title, year, container, publisher, https url), a citation inline \
          {\"type\":\"citation\",\"source\":id,\"pages\":\"12\"} cites it, a bibliography block lists the \
          works cited, set_citation_style picks author_date or numbered, and citations lists them all. \
+         Index: marks {\"index\":{\"term\":\"Ratios\",\"sub\":\"LCR\"}} on a text run lists those words in \
+         the index (sub is optional), an index block prints it with page numbers, index_terms lists the terms. \
          Check it with document, preview (the first pages) or page_map \
          (where each block lands); live_layout, then live_svgs, draws any pages. \
          Then save or save_as, and export_pdf or export_docx. \

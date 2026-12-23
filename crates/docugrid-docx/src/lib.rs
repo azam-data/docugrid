@@ -27,8 +27,8 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
-    Align, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Inline, Lang, ListItem,
-    Marks, ParagraphStyle, Section, Sparkline, TableLayout,
+    Align, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, IndexTerm, Inline, Lang,
+    ListItem, Marks, ParagraphStyle, Section, Sparkline, TableLayout, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
@@ -186,6 +186,8 @@ struct Writer<'a> {
     part_empty: bool,
     /// How each source is cited (Phase 11).
     cites: Citations<'a>,
+    /// Whether a contents list or an index is there for Word to fill.
+    needs_update: bool,
 }
 
 impl<'a> Writer<'a> {
@@ -215,6 +217,7 @@ impl<'a> Writer<'a> {
             part_new_page: true,
             part_empty: true,
             cites: Citations::new(input.document),
+            needs_update: false,
         }
     }
 
@@ -278,6 +281,7 @@ impl<'a> Writer<'a> {
                 BlockContent::PageBreak => "page".into(),
                 BlockContent::ColumnBreak => "column".into(),
                 BlockContent::Bibliography { .. } => "references".into(),
+                BlockContent::Index => "index".into(),
             };
             self.targets.insert(
                 block.id.as_str().to_string(),
@@ -393,9 +397,12 @@ impl<'a> Writer<'a> {
     fn inlines(&mut self, inlines: &[Inline], lang: Option<Lang>) -> String {
         let mut s = String::new();
         let data = self.input.data;
-        for i in inlines {
+        for (n, i) in inlines.iter().enumerate() {
             match i {
                 Inline::Text { text, marks } => {
+                    if let Some(index) = index_mark_at(inlines, n) {
+                        s.push_str(&index_mark(index));
+                    }
                     let mut runs = String::new();
                     for (n, line) in text.split('\n').enumerate() {
                         if n > 0 {
@@ -910,6 +917,15 @@ impl<'a> Writer<'a> {
                 out.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
             }
             BlockContent::Bibliography { all } => self.bibliography(block, *all, out),
+            BlockContent::Index => {
+                self.needs_update = true;
+                let props = Self::para_props(None, block, "");
+                let _ = write!(
+                    out,
+                    "<w:p>{props}{}</w:p>",
+                    list_field("INDEX \\e \", \" \\c \"1\"")
+                );
+            }
             BlockContent::ColumnBreak => {
                 // In one column Word would treat it as a page break.
                 if self.part_cols > 1 {
@@ -1109,7 +1125,6 @@ impl<'a> Writer<'a> {
         let sections = self.input.document.sections.clone();
         let typo = self.input.theme.typography.clone();
         let count = sections.len();
-        let mut needs_update = false;
         for (n, section) in sections.iter().enumerate() {
             let Some(mp) = self
                 .input
@@ -1145,7 +1160,7 @@ impl<'a> Writer<'a> {
                 );
             }
             for g in &mp.generated {
-                needs_update = true;
+                self.needs_update = true;
                 let (title, instr) = match g {
                     Generated::TableOfContents => {
                         (&typo.contents_title, "TOC \\o \"1-3\" \\h \\z \\u")
@@ -1155,8 +1170,9 @@ impl<'a> Writer<'a> {
                 };
                 let _ = write!(
                     body,
-                    "<w:p><w:pPr><w:pStyle w:val=\"TOCHeading\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p><w:p><w:r><w:fldChar w:fldCharType=\"begin\" w:dirty=\"true\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>Right-click and choose Update Field to fill this list.</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>",
-                    esc(title)
+                    "<w:p><w:pPr><w:pStyle w:val=\"TOCHeading\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p><w:p>{}</w:p>",
+                    esc(title),
+                    list_field(instr)
                 );
             }
             for block in &section.blocks {
@@ -1181,13 +1197,44 @@ impl<'a> Writer<'a> {
         if body.is_empty() || !body.ends_with("</w:sectPr>") {
             body.push_str("<w:sectPr/>");
         }
-        if needs_update {
+        if self.needs_update {
             self.warn(
-                "contents lists are Word fields: Word fills them when you choose Update Field",
+                "contents lists and the index are Word fields: Word fills them when you choose Update Field",
             );
         }
         Ok(body)
     }
+}
+
+/// A field that makes a list from the whole report (contents, index): Word
+/// fills it when the report is opened or the field updated.
+fn list_field(instr: &str) -> String {
+    format!(
+        "<w:r><w:fldChar w:fldCharType=\"begin\" w:dirty=\"true\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>Right-click and choose Update Field to fill this list.</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"
+    )
+}
+
+/// Marks the words that follow for Word's index (Phase 11): a hidden
+/// field `XE "term:term under it"`.
+fn index_mark(index: &IndexTerm) -> String {
+    let part = |t: &str| {
+        let mut s = String::new();
+        for c in t.split_whitespace().collect::<Vec<_>>().join(" ").chars() {
+            if matches!(c, '"' | ':' | '\\') {
+                s.push('\\');
+            }
+            s.push(c);
+        }
+        esc(&s)
+    };
+    let mut entry = part(&index.term);
+    if let Some(sub) = &index.sub {
+        entry.push(':');
+        entry.push_str(&part(sub));
+    }
+    format!(
+        "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> XE \"{entry}\" </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"
+    )
 }
 
 fn field(instr: &str, cached: &str) -> String {

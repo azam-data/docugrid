@@ -111,7 +111,7 @@ export function fillSlot(slot, kind = null, attrs = null) {
 
 /** Copies the content of `src` into `out`. `look` is the look it inherits.
  * `at`: `paste` (the job), `inline` (in a list item: blocks become lines),
- * `heading`, `link`, `quote`, `rtl`, `after` (where the pictures of a
+ * `heading`, `link`, `index`, `quote`, `rtl`, `after` (where the pictures of a
  * paragraph wait until it ends) and `lists` (sublists found in an item). */
 function walk(src, out, look, at) {
   for (const node of Array.from(src.childNodes)) {
@@ -160,6 +160,14 @@ function element(node, out, outer, at) {
     a.setAttribute('href', href);
     walk(node, a, look, { ...at, link: true });
     out.appendChild(a);
+  } else if (node.classList.contains('index-mark') && !at.index) {
+    // Words marked for the index, copied in the report; `schema.js` checks
+    // the term.
+    const mark = doc.createElement('span');
+    mark.className = 'index-mark';
+    for (const name of ['data-index', 'data-index-sub']) if (node.hasAttribute(name)) mark.setAttribute(name, node.getAttribute(name));
+    walk(node, mark, look, { ...at, index: true });
+    out.appendChild(mark);
   } else if (tag !== 'o:p' || squeeze(node.textContent)) {
     walk(node, out, look, at); // span, font, …: keep the text
   }

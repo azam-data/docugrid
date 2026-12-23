@@ -589,6 +589,9 @@ pub enum BlockContent {
         #[serde(default, skip_serializing_if = "is_false")]
         all: bool,
     },
+    /// The index: the terms marked in the text (`marks.index`) with their
+    /// page numbers, in order of the alphabet (Phase 11).
+    Index,
     PageBreak,
     /// Ends the current column; the next block starts at the top of the
     /// next column (a page break when there is one column).
@@ -632,6 +635,27 @@ pub struct Marks {
     pub size_half_pt: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Link>,
+    /// Lists these words in the report's index (Phase 11); they look the
+    /// same as without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<IndexTerm>,
+}
+
+/// What the index lists a marked place under: "Liquidity", or under that,
+/// "coverage ratio" (Phase 11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct IndexTerm {
+    /// 1 to 100 characters.
+    pub term: String,
+    /// The term under `term`, 1 to 100 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
+}
+
+impl IndexTerm {
+    pub const MAX_CHARS: usize = 100;
 }
 
 impl Marks {
@@ -924,7 +948,8 @@ impl Document {
                     BlockContent::Equation { .. }
                     | BlockContent::PageBreak
                     | BlockContent::ColumnBreak
-                    | BlockContent::Bibliography { .. } => {}
+                    | BlockContent::Bibliography { .. }
+                    | BlockContent::Index => {}
                 }
             }
         }

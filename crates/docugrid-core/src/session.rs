@@ -669,6 +669,7 @@ impl<H: Host> Session<H> {
             }
             Request::SavedTexts => reply(self.saved_texts()),
             Request::Citations => reply(self.citations()),
+            Request::IndexTerms => reply(self.index_terms()),
             Request::InsertSavedText { name, after } => {
                 reply(self.insert_saved_text(&name, after.as_deref())?)
             }
@@ -3254,7 +3255,8 @@ fn block_references(b: &Block) -> Vec<(&'static str, String)> {
         BlockContent::Equation { .. }
         | BlockContent::PageBreak
         | BlockContent::ColumnBreak
-        | BlockContent::Bibliography { .. } => {}
+        | BlockContent::Bibliography { .. }
+        | BlockContent::Index => {}
     }
     out
 }

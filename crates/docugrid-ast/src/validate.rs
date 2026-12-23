@@ -5,8 +5,8 @@ use std::collections::HashSet;
 
 use crate::AstError;
 use crate::model::{
-    Block, BlockContent, Comment, Document, Inline, ListItem, SCHEMA_VERSION, SavedText, Section,
-    SectionColumns, Source, Sparkline,
+    Block, BlockContent, Comment, Document, IndexTerm, Inline, ListItem, SCHEMA_VERSION, SavedText,
+    Section, SectionColumns, Source, Sparkline,
 };
 
 /// Size and count limits for one document.
@@ -152,6 +152,9 @@ fn check_inlines(
                         "font size out of range",
                     ));
                 }
+                if let Some(index) = &marks.index {
+                    check_index_term(ctx, &format!("{at}.marks.index"), index)?;
+                }
             }
             Inline::DataPill { reference } | Inline::Sparkline(Sparkline { reference, .. }) => {
                 if !is_data_reference(reference) {
@@ -174,6 +177,18 @@ fn check_inlines(
                 }
                 check_inlines(ctx, &format!("{at}.inlines"), inlines, true, count)?;
             }
+        }
+    }
+    Ok(())
+}
+
+fn check_index_term(ctx: &mut Ctx<'_>, at: &str, index: &IndexTerm) -> Result<(), AstError> {
+    for (name, t) in [("term", Some(&index.term)), ("sub", index.sub.as_ref())] {
+        let Some(t) = t else { continue };
+        let at = format!("{at}.{name}");
+        check_short(ctx, &at, t, false)?;
+        if t.chars().count() > IndexTerm::MAX_CHARS {
+            return Err(invalid(at, "an index term is 1 to 100 characters"));
         }
     }
     Ok(())
@@ -268,8 +283,10 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
             }
             check_inlines(ctx, &format!("{at}.caption"), caption, false, &mut count)?;
         }
-        BlockContent::PageBreak | BlockContent::ColumnBreak | BlockContent::Bibliography { .. } => {
-        }
+        BlockContent::PageBreak
+        | BlockContent::ColumnBreak
+        | BlockContent::Bibliography { .. }
+        | BlockContent::Index => {}
     }
     Ok(())
 }

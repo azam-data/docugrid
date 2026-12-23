@@ -1,5 +1,6 @@
 // The editor schema mirrors the document AST (crates/docugrid-ast) one to one,
 // so every edit can be expressed as AST commands for Rust to check and apply.
+import { isTerm, termLabel } from './indexmodel.js';
 import { Schema } from 'prosemirror-model';
 
 export const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -186,6 +187,7 @@ export const schema = new Schema({
     ),
     page_break: atom('page_break', {}, 'page-break'),
     column_break: atom('column_break', {}, 'column-break'),
+    index: atom('index', {}, 'index-list'),
     bibliography: atom('bibliography', { all: { default: false } }, 'bibliography', (a) => a.all === undefined || typeof a.all === 'boolean'),
     text: { group: 'inline' },
     data_pill: {
@@ -338,6 +340,21 @@ export const schema = new Schema({
           getAttrs: (dom) => {
             const href = dom.getAttribute('data-href');
             return isSafeLink(href) ? { href } : false;
+          },
+        },
+      ],
+    },
+    // Lists the words in the report's index (Phase 11).
+    index_term: {
+      attrs: { term: {}, sub: { default: null } },
+      inclusive: false,
+      toDOM: ({ attrs }) => ['span', { class: 'index-mark', 'data-index': attrs.term, 'data-index-sub': attrs.sub, title: `In the index: ${termLabel(attrs)}` }, 0],
+      parseDOM: [
+        {
+          tag: 'span.index-mark[data-index]',
+          getAttrs: (dom) => {
+            const attrs = { term: dom.getAttribute('data-index'), sub: dom.getAttribute('data-index-sub') };
+            return isTerm(attrs.term) && (attrs.sub === null || isTerm(attrs.sub)) ? attrs : false;
           },
         },
       ],

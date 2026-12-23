@@ -12732,6 +12732,23 @@
   var openSingleQuote = new InputRule(/(?:^|[\s\{\[\(\<'"\u2018\u201C])(')$/, "‘", { inCodeMark: false });
   var closeSingleQuote = new InputRule(/'$/, "’", { inCodeMark: false });
 
+  // src/indexmodel.js
+  var MAX_TERM = 100;
+  var isTerm = (t) => typeof t === "string" && t.trim() !== "" && [...t].length <= MAX_TERM && !new RegExp("\\p{Cc}", "u").test(t);
+  var termLabel = ({ term, sub }) => sub ? `${term} > ${sub}` : term;
+  var tidy = (t) => (t || "").replace(/\s+/g, " ").trim();
+  function termFromForm(values) {
+    const term = tidy(values.term);
+    const sub = tidy(values.sub) || null;
+    if (!term) return { error: "Type what the index should say." };
+    if (!isTerm(term) || sub && !isTerm(sub)) return { error: `A term has at most ${MAX_TERM} letters.` };
+    return { attrs: { term, sub } };
+  }
+  function indexLines(terms) {
+    const line = (t, sub) => ({ text: t.places ? `${t.term} (${t.places} ${t.places === 1 ? "place" : "places"})` : t.term, sub });
+    return terms.flatMap((t) => [line(t, false), ...t.subs.map((s) => line(s, true))]);
+  }
+
   // src/schema.js
   var COLOR_RE = /^#[0-9a-fA-F]{6}$/;
   var ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -12899,6 +12916,7 @@
       ),
       page_break: atom("page_break", {}, "page-break"),
       column_break: atom("column_break", {}, "column-break"),
+      index: atom("index", {}, "index-list"),
       bibliography: atom("bibliography", { all: { default: false } }, "bibliography", (a) => a.all === void 0 || typeof a.all === "boolean"),
       text: { group: "inline" },
       data_pill: {
@@ -13054,6 +13072,21 @@
             }
           }
         ]
+      },
+      // Lists the words in the report's index (Phase 11).
+      index_term: {
+        attrs: { term: {}, sub: { default: null } },
+        inclusive: false,
+        toDOM: ({ attrs }) => ["span", { class: "index-mark", "data-index": attrs.term, "data-index-sub": attrs.sub, title: `In the index: ${termLabel(attrs)}` }, 0],
+        parseDOM: [
+          {
+            tag: "span.index-mark[data-index]",
+            getAttrs: (dom) => {
+              const attrs = { term: dom.getAttribute("data-index"), sub: dom.getAttribute("data-index-sub") };
+              return isTerm(attrs.term) && (attrs.sub === null || isTerm(attrs.sub)) ? attrs : false;
+            }
+          }
+        ]
       }
     }
   });
@@ -13083,6 +13116,7 @@
     if (m.font) out.push(schema.marks.font.create({ value: m.font }));
     if (m.size_half_pt) out.push(schema.marks.size.create({ value: m.size_half_pt }));
     if (m.link) out.push(schema.marks.link.create({ href: m.link }));
+    if (m.index) out.push(schema.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
     return out;
   }
   function inlinesToNodes(inlines) {
@@ -13148,6 +13182,8 @@
         return schema.nodes.page_break.create(base2);
       case "column_break":
         return schema.nodes.column_break.create(base2);
+      case "index":
+        return schema.nodes.index.create(base2);
       case "bibliography":
         return schema.nodes.bibliography.create({ ...base2, all: Boolean(c.all) });
       default:
@@ -13186,6 +13222,9 @@
           break;
         case "link":
           if (isSafeLink(mk.attrs.href)) m.link = mk.attrs.href;
+          break;
+        case "index_term":
+          m.index = mk.attrs.sub ? { term: mk.attrs.term, sub: mk.attrs.sub } : { term: mk.attrs.term };
           break;
         default:
           break;
@@ -13282,6 +13321,9 @@
         break;
       case "column_break":
         block3.content = { type: "column_break" };
+        break;
+      case "index":
+        block3.content = { type: "index" };
         break;
       case "bibliography":
         block3.content = a.all ? { type: "bibliography", all: true } : { type: "bibliography" };
@@ -13724,6 +13766,12 @@
       a.setAttribute("href", href);
       walk(node, a, look, { ...at, link: true });
       out.appendChild(a);
+    } else if (node.classList.contains("index-mark") && !at.index) {
+      const mark3 = doc3.createElement("span");
+      mark3.className = "index-mark";
+      for (const name of ["data-index", "data-index-sub"]) if (node.hasAttribute(name)) mark3.setAttribute(name, node.getAttribute(name));
+      walk(node, mark3, look, { ...at, index: true });
+      out.appendChild(mark3);
     } else if (tag !== "o:p" || squeeze(node.textContent)) {
       walk(node, out, look, at);
     }
@@ -15875,6 +15923,65 @@
     check();
   }
 
+  // src/indexing.js
+  var views2 = /* @__PURE__ */ new Set();
+  var timer2 = 0;
+  function refreshSoon() {
+    if (!views2.size) return;
+    window.clearTimeout(timer2);
+    timer2 = window.setTimeout(async () => {
+      const r = await call("index_terms");
+      if (r.kind !== "index_terms") return;
+      const lines = indexLines(r.terms);
+      for (const el of views2) {
+        fill(el, lines.length ? lines.map((l) => h("p", { class: l.sub ? "index-line sub" : "index-line" }, l.text)) : h("p", { class: "muted" }, "No terms are marked for the index yet."));
+      }
+    }, 150);
+  }
+  on("state", refreshSoon);
+  on("document-loaded", refreshSoon);
+  function indexView(node) {
+    const body = h("div", { class: "index-lines" });
+    const dom = h("div", { class: "doc-block embed index-list", "data-id": node.attrs.id, title: "Index (the pages show the page numbers)" }, h("div", { class: "embed-label" }, "Index"), body);
+    views2.add(body);
+    refreshSoon();
+    return { dom, ignoreMutation: () => true, destroy: () => views2.delete(body) };
+  }
+  function openIndexTerm(words2, now, put) {
+    const fields = [
+      { id: "term", label: "Listed as", value: now?.term ?? [...words2].slice(0, 100).join("") },
+      { id: "sub", label: "And under that, as (optional)", value: now?.sub ?? "" },
+      { id: "all", label: `Do this wherever the text says “${words2}”`, type: "checkbox", value: false }
+    ];
+    if (now) fields.push({ id: "out", label: "Take it out of the index", type: "checkbox", value: false });
+    dialog(
+      now ? "Change index term" : "Mark for index",
+      "The words stay as they are. The index (Insert > Index) lists the term with its page numbers.",
+      fields,
+      now ? "Change" : "Mark",
+      async (values) => {
+        const made = values.out ? { attrs: null } : termFromForm(values);
+        if (made.error) {
+          toast(made.error, "error");
+          return false;
+        }
+        let places = [];
+        if (values.all) {
+          const r = await call("find", { text: words2, match_case: false, whole_words: true });
+          if (r.kind !== "found") {
+            toast(r.message || "The report could not be searched.", "error");
+            return false;
+          }
+          places = r.matches.map((m) => m.at);
+        }
+        const n = put(made.attrs, places);
+        const where = n > 1 ? ` in ${n} places` : "";
+        toast(made.attrs ? `Marked for the index${where}: ${termLabel(made.attrs)}` : `Taken out of the index${where}.`);
+        return true;
+      }
+    );
+  }
+
   // src/citemodel.js
   var KINDS = [
     ["report", "Report or circular"],
@@ -15932,12 +16039,12 @@
   var known = { style: "author_date", sources: [], list: [], list_all: [] };
   var cites = /* @__PURE__ */ new Set();
   var lists = /* @__PURE__ */ new Set();
-  var timer2 = 0;
+  var timer3 = 0;
   var asked = 0;
-  function refreshSoon() {
+  function refreshSoon2() {
     if (!cites.size && !lists.size) return;
-    window.clearTimeout(timer2);
-    timer2 = window.setTimeout(refresh, 150);
+    window.clearTimeout(timer3);
+    timer3 = window.setTimeout(refresh, 150);
   }
   async function refresh() {
     asked += 1;
@@ -15949,8 +16056,8 @@
     lists.forEach(paintList);
     return known;
   }
-  on("state", refreshSoon);
-  on("document-loaded", refreshSoon);
+  on("state", refreshSoon2);
+  on("document-loaded", refreshSoon2);
   function paintCite(v) {
     const s = known.sources.find((x) => x.source.id === v.attrs.source);
     v.el.classList.toggle("broken", !s);
@@ -15965,7 +16072,7 @@
     const v = { attrs, el: h("span", { class: "citation" }) };
     cites.add(v);
     paintCite(v);
-    refreshSoon();
+    refreshSoon2();
     v.el.addEventListener("mousedown", (e) => {
       e.preventDefault();
       edit();
@@ -15978,7 +16085,7 @@
     const v = { all: node.attrs.all, el: body };
     lists.add(v);
     paintList(v);
-    refreshSoon();
+    refreshSoon2();
     dom.addEventListener("mousedown", (e) => {
       e.preventDefault();
       edit();
@@ -16020,24 +16127,24 @@
       return true;
     });
   }
-  async function openCitation(attrs, put) {
+  async function openCitation(attrs, put, change2 = Boolean(attrs)) {
     await refresh();
     if (!known.sources.length) {
-      editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put));
+      editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put, change2));
       return;
     }
     const options = known.sources.map((v) => [v.source.id, sourceLine(v)]);
     const first = attrs?.source && known.sources.some((v) => v.source.id === attrs.source) ? attrs.source : known.sources[0].source.id;
     const add = h("button", { class: "btn-subtle", type: "button" }, "New source…");
-    add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put));
+    add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put, change2));
     dialog(
-      attrs ? "Change citation" : "Citation",
+      change2 ? "Change citation" : "Citation",
       h("div", null, h("p", null, "Cites a work. The reference list (Insert > Reference list) lists the works cited."), add),
       [
         { id: "source", label: "Source", type: "select", value: first, options },
         { id: "pages", label: "Pages (optional), such as 12 or 12-14", value: attrs?.pages || "" }
       ],
-      attrs ? "Change" : "Insert",
+      change2 ? "Change" : "Insert",
       (values) => {
         const pages = values.pages.trim();
         if ([...pages].length > 40) {
@@ -17031,6 +17138,7 @@
     },
     sparkline: (node, v, getPos) => sparklineView(node.attrs, () => editSparkline(getPos())),
     citation: (node, v, getPos) => citationView(node.attrs, () => editCitation(getPos())),
+    index: (node) => indexView(node),
     bibliography: (node, v, getPos) => bibliographyView(node, () => editAtom(getPos(), openBibliography)),
     math_inline(node, v, getPos) {
       const el = h("span", { class: "math-inline", title: "Equation (click to edit)" }, node.attrs.latex);
@@ -17382,6 +17490,8 @@
     sparkline: () => openSparkline(null, (attrs) => insertInline(schema.nodes.sparkline.create(attrs))),
     citation: () => openCitation(null, (attrs) => insertInline(schema.nodes.citation.create(attrs))),
     bibliography: () => insertBlockAfter(schema.nodes.bibliography.create({ id: null, all: false })),
+    markIndex: () => insertRunner(markIndex, "selection"),
+    index: () => insertBlockAfter(schema.nodes.index.create({ id: null })),
     table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
     chart: (id, caption2) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption2 ? [{ type: "text", text: caption2 }] : [] })),
     image: async () => {
@@ -18133,8 +18243,8 @@
       view.dispatch(view.state.tr.setNodeMarkup(pos, null, { inlines: value2 ? [{ type: "text", text: value2 }] : [] }));
     });
   }
-  function linkRange($pos) {
-    const isLinked = (n) => n && n.isText ? schema.marks.link.isInSet(n.marks) : null;
+  function linkRange($pos, type = schema.marks.link) {
+    const isLinked = (n) => n && n.isText ? type.isInSet(n.marks) : null;
     const mark3 = isLinked($pos.nodeAfter) || isLinked($pos.nodeBefore);
     if (!mark3) return null;
     const at = $pos.parentOffset;
@@ -18210,6 +18320,30 @@
     openSparkline(view.state.doc.nodeAt(pos).attrs, (attrs) => {
       const node = view.state.doc.nodeAt(pos);
       if (node && node.type === schema.nodes.sparkline) view.dispatch(view.state.tr.setNodeMarkup(pos, null, attrs));
+    });
+  }
+  function markIndex() {
+    const type = schema.marks.index_term;
+    const { selection } = view.state;
+    const { from, to } = selection.empty && linkRange(selection.$head, type) || selection;
+    const words2 = view.state.doc.textBetween(from, to, " ", " ").trim();
+    if (!words2) {
+      toast("Select the words to list in the index first.");
+      return;
+    }
+    let now = null;
+    view.state.doc.nodesBetween(from, to, (n) => {
+      now ??= type.isInSet(n.marks)?.attrs ?? null;
+    });
+    openIndexTerm(words2, now, (attrs, places) => {
+      const { tr } = view.state;
+      const spots = reportFind.spots(places).filter((s) => s && !s.whole);
+      for (const s of [{ from, to }, ...spots]) {
+        tr.removeMark(s.from, s.to, type);
+        if (attrs) tr.addMark(s.from, s.to, type.create(attrs));
+      }
+      view.dispatch(tr.setMeta("label", attrs ? "Mark for index" : "Take out of index"));
+      return 1 + spots.filter((s) => s.from >= to || s.to <= from).length;
     });
   }
   function editLink() {
@@ -18304,7 +18438,7 @@
         })
       );
     }
-    let timer3 = 0;
+    let timer4 = 0;
     async function check() {
       const ref = input.value.trim();
       if (!ref) return null;
@@ -18315,8 +18449,8 @@
       return v;
     }
     input.oninput = () => {
-      window.clearTimeout(timer3);
-      timer3 = window.setTimeout(check, 250);
+      window.clearTimeout(timer4);
+      timer4 = window.setTimeout(check, 250);
     };
     const insert2 = () => {
       const ref = input.value.trim();
@@ -18346,7 +18480,7 @@
     $("math-title").textContent = inline2 ? "Inline equation" : "Display equation";
     placeNear(pop, rect);
     input.focus();
-    let timer3 = 0;
+    let timer4 = 0;
     const check = async () => {
       const r = await call("check_equation", { latex: input.value });
       if (r.kind !== "equation") return;
@@ -18354,8 +18488,8 @@
       status.classList.toggle("error", !r.ok);
     };
     input.oninput = () => {
-      window.clearTimeout(timer3);
-      timer3 = window.setTimeout(check, 300);
+      window.clearTimeout(timer4);
+      timer4 = window.setTimeout(check, 300);
     };
     if (input.value) check();
     else status.textContent = "LaTeX, e.g. \\frac{a}{b}. Use {{Table[Column]}} for live values.";
@@ -19412,14 +19546,14 @@
       strip.children[chosen]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       box.setAttribute("aria-activedescendant", `dd-sql-opt-${chosen}`);
     };
-    let timer3 = null;
+    let timer4 = null;
     box.addEventListener("input", (e) => {
       errorAt = null;
       draw4();
       if (e.inputType === "insertText" || e.inputType === "insertCompositionText") show2();
       else close3();
-      clearTimeout(timer3);
-      timer3 = setTimeout(() => wantColumns(box.value), 400);
+      clearTimeout(timer4);
+      timer4 = setTimeout(() => wantColumns(box.value), 400);
     });
     box.addEventListener("scroll", sync2);
     let blurTimer = null;
@@ -21395,7 +21529,7 @@
       ),
       h("pre", { class: "mono steps-examples" }, STEP_EXAMPLES.join("\n"))
     );
-    const views2 = r.views.length ? h("p", { id: "dd-steps-views", class: "muted" }, "Other views: ", h("span", { class: "mono" }, r.views.join(", "))) : null;
+    const views3 = r.views.length ? h("p", { id: "dd-steps-views", class: "muted" }, "Other views: ", h("span", { class: "mono" }, r.views.join(", "))) : null;
     const popOut = popOutButton("steps", { pipeline: p.id }, () => {
       if (box.value === saved) return true;
       status.className = "sql-error";
@@ -21412,7 +21546,7 @@
         editor.el,
         editor.strip,
         h("div", { class: "sql-bar" }, status, tidyBtn, popOut.btn),
-        views2,
+        views3,
         help
       ),
       [["Save", (close3) => save3(close3)]]
@@ -21736,13 +21870,13 @@
   // src/trust.js
   function trustBannerText(pending) {
     const files = pending.filter((f) => f.sql == null);
-    const views2 = pending.filter((f) => f.sql != null);
+    const views3 = pending.filter((f) => f.sql != null);
     const parts = [];
     if (files.length === 1) parts.push(`reads 1 file from your computer (${files[0].file_name})`);
     else if (files.length > 1) parts.push(`reads ${files.length} files from your computer`);
-    if (views2.length === 1) parts.push("has 1 saved SQL view from another computer or person");
-    else if (views2.length > 1) parts.push(`has ${views2.length} saved SQL views from another computer or person`);
-    const what = files.length + views2.length === 1 ? "it" : "them";
+    if (views3.length === 1) parts.push("has 1 saved SQL view from another computer or person");
+    else if (views3.length > 1) parts.push(`has ${views3.length} saved SQL views from another computer or person`);
+    const what = files.length + views3.length === 1 ? "it" : "them";
     return `This report ${parts.join(" and ")}. Nothing is read or run until you allow ${what}.`;
   }
   function agentLine(count2, last) {
@@ -25389,7 +25523,7 @@
     view2.dispatch(tr.setMeta("label", "Change case"));
     return true;
   }
-  var PAINTED = Object.values(schema.marks).filter((m) => m !== schema.marks.link);
+  var PAINTED = Object.values(schema.marks).filter((m) => m !== schema.marks.link && m !== schema.marks.index_term);
   function lookHere(view2) {
     const { selection, doc: doc3, storedMarks } = view2.state;
     let marks = storedMarks || selection.$from.marks();
@@ -26451,9 +26585,11 @@
         "title": "Writing",
         "pages": [
           "typing",
+          "checking",
           "fonts-languages",
           "outline-sections",
           "inserting",
+          "references",
           "page-preview",
           "templates"
         ]
@@ -27720,6 +27856,31 @@
                   "v": " to open the other file and lose them."
                 }
               ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The reports you used last are listed on the empty page that DocuGrid starts with, and under "
+              },
+              {
+                "t": "bold",
+                "v": "Recent"
+              },
+              {
+                "t": "text",
+                "v": " beside "
+              },
+              {
+                "t": "bold",
+                "v": "Open"
+              },
+              {
+                "t": "text",
+                "v": ". The ✕ beside one takes it off the list and leaves the file where it is."
+              }
             ]
           },
           {
@@ -29016,6 +29177,180 @@
             "c": [
               {
                 "t": "text",
+                "v": "Paste from Word, Excel or a web page"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "code",
+                "v": "Ctrl+V"
+              },
+              {
+                "t": "text",
+                "v": " keeps the look of what you copied: headings, lists, tables and pictures come in too. A table's cells go to "
+              },
+              {
+                "t": "bold",
+                "v": "Tables & Calc"
+              },
+              {
+                "t": "text",
+                "v": ", so its numbers can be used there. Click "
+              },
+              {
+                "t": "bold",
+                "v": "Paste options"
+              },
+              {
+                "t": "text",
+                "v": " after a paste to match the report's style or to keep only the text. "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Shift+V"
+              },
+              {
+                "t": "text",
+                "v": " pastes plain text straight away."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Work faster"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Move words:"
+                },
+                {
+                  "t": "text",
+                  "v": " select them and drag them to their new place. Hold "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl"
+                },
+                {
+                  "t": "text",
+                  "v": " as you let go to copy them."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Change case:"
+                },
+                {
+                  "t": "text",
+                  "v": " select words and press "
+                },
+                {
+                  "t": "code",
+                  "v": "Shift+F3"
+                },
+                {
+                  "t": "text",
+                  "v": ", once or more, for first letters, all capitals or small letters."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Copy a look:"
+                },
+                {
+                  "t": "text",
+                  "v": " click in text that looks right, click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Format painter"
+                },
+                {
+                  "t": "text",
+                  "v": " on the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Home"
+                },
+                {
+                  "t": "text",
+                  "v": " tab, then select the text that should look the same. Double-click the button to do several."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Keep standard paragraphs:"
+                },
+                {
+                  "t": "text",
+                  "v": " select a paragraph such as a disclaimer, then "
+                },
+                {
+                  "t": "bold",
+                  "v": "Insert"
+                },
+                {
+                  "t": "text",
+                  "v": " › "
+                },
+                {
+                  "t": "bold",
+                  "v": "Saved text"
+                },
+                {
+                  "t": "text",
+                  "v": " › "
+                },
+                {
+                  "t": "bold",
+                  "v": "Save the selected text"
+                },
+                {
+                  "t": "text",
+                  "v": ". Pick it from the same menu whenever you need it."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "See hidden marks:"
+                },
+                {
+                  "t": "text",
+                  "v": " press "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+Shift+8"
+                },
+                {
+                  "t": "text",
+                  "v": " to show spaces, paragraph ends and breaks. They are never printed."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
                 "v": "Take back a change"
               }
             ]
@@ -29042,6 +29377,371 @@
               {
                 "t": "text",
                 "v": " to redo. Typing is undone in bursts: one undo takes back what you typed since your last short pause."
+              }
+            ]
+          }
+        ]
+      },
+      "checking": {
+        "title": "Find, check and correct your text",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "DocuGrid can find any words in the report, count them, and point out spelling and grammar mistakes as you write. All of it happens on your PC: no text is sent anywhere."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Find and replace"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Press "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+F"
+                },
+                {
+                  "t": "text",
+                  "v": ". A bar opens at the top. Type what you are looking for."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Every match turns yellow, and the bar says how many there are. Press "
+                },
+                {
+                  "t": "code",
+                  "v": "Enter"
+                },
+                {
+                  "t": "text",
+                  "v": " for the next one and "
+                },
+                {
+                  "t": "code",
+                  "v": "Shift+Enter"
+                },
+                {
+                  "t": "text",
+                  "v": " for the one before."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "To change words, press "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+H"
+                },
+                {
+                  "t": "text",
+                  "v": ". Type the new words, then click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Replace"
+                },
+                {
+                  "t": "text",
+                  "v": " for the current match or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Replace all"
+                },
+                {
+                  "t": "text",
+                  "v": " for every one."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Match case"
+              },
+              {
+                "t": "text",
+                "v": " tells capitals from small letters, and "
+              },
+              {
+                "t": "bold",
+                "v": "Whole words"
+              },
+              {
+                "t": "text",
+                "v": " leaves out matches inside longer words. "
+              },
+              {
+                "t": "bold",
+                "v": "Replace all"
+              },
+              {
+                "t": "text",
+                "v": " is one step: "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Z"
+              },
+              {
+                "t": "text",
+                "v": " brings everything back. Live values and table cells come from your numbers, so Replace leaves them alone and the bar says how many it found there."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Spelling"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A red line under a word means that it is not in the English, Bangla or Arabic dictionary. Right-click the word to:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "pick the right spelling;"
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Add to my dictionary"
+                },
+                {
+                  "t": "text",
+                  "v": ", for names and terms you use often;"
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Ignore all"
+                },
+                {
+                  "t": "text",
+                  "v": ", until you close DocuGrid."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "code",
+                "v": "F7"
+              },
+              {
+                "t": "text",
+                "v": " goes from one mistake to the next. The "
+              },
+              {
+                "t": "bold",
+                "v": "Spelling"
+              },
+              {
+                "t": "text",
+                "v": " group on the "
+              },
+              {
+                "t": "bold",
+                "v": "Review"
+              },
+              {
+                "t": "text",
+                "v": " tab turns checking on and off and shows your dictionary."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Grammar"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A blue line marks a likely slip in English, such as "
+              },
+              {
+                "t": "italic",
+                "v": "an loan"
+              },
+              {
+                "t": "text",
+                "v": " or "
+              },
+              {
+                "t": "italic",
+                "v": "the the"
+              },
+              {
+                "t": "text",
+                "v": ". Right-click it to see what is wrong and to fix it. If one kind of check is not useful to you, pick "
+              },
+              {
+                "t": "bold",
+                "v": "Stop checking for this"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Checking options"
+              },
+              {
+                "t": "text",
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "Review"
+              },
+              {
+                "t": "text",
+                "v": " tab turns grammar on or off, and chooses British English, American English or both."
+              }
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "text",
+                "v": "The check finds common slips, not every mistake. Read important reports once more yourself."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "AutoCorrect"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "While you type, straight quotes turn curly and "
+              },
+              {
+                "t": "code",
+                "v": "--"
+              },
+              {
+                "t": "text",
+                "v": " turns into a dash. Click "
+              },
+              {
+                "t": "bold",
+                "v": "AutoCorrect"
+              },
+              {
+                "t": "text",
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "Review"
+              },
+              {
+                "t": "text",
+                "v": " tab to turn this off, or to add short forms of your own: with the line "
+              },
+              {
+                "t": "code",
+                "v": "bb = Bangladesh Bank"
+              },
+              {
+                "t": "text",
+                "v": ", typing "
+              },
+              {
+                "t": "code",
+                "v": "bb"
+              },
+              {
+                "t": "text",
+                "v": " and a space writes the full name. If a correction is not what you want, press "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Z"
+              },
+              {
+                "t": "text",
+                "v": " once."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Count pages and words"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The bar at the bottom of the window shows the pages, words and characters. Select some text to count only that part."
               }
             ]
           }
@@ -30585,6 +31285,322 @@
           }
         ]
       },
+      "references": {
+        "title": "Cite sources and make an index",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The "
+              },
+              {
+                "t": "bold",
+                "v": "References"
+              },
+              {
+                "t": "text",
+                "v": " group on the "
+              },
+              {
+                "t": "bold",
+                "v": "Insert"
+              },
+              {
+                "t": "text",
+                "v": " tab adds citations, a list of the works you cite, and an index with page numbers. DocuGrid keeps them right when the report changes."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Cite a work"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Click where the citation should go and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Citation"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "The first time, DocuGrid asks for the source: its author, title and year. Write people as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Rahman, Azam"
+                },
+                {
+                  "t": "text",
+                  "v": ", and organisations as they are."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Type the pages if you want them, such as "
+                },
+                {
+                  "t": "code",
+                  "v": "12"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "code",
+                  "v": "12-14"
+                },
+                {
+                  "t": "text",
+                  "v": ", and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Insert"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The text shows, for example, "
+              },
+              {
+                "t": "italic",
+                "v": "(Bangladesh Bank, 2023, p. 12)"
+              },
+              {
+                "t": "text",
+                "v": ". Double-click a citation on the pages to change it."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Sources"
+              },
+              {
+                "t": "text",
+                "v": " lists every work, to add, change or delete one, and sets the style: author and year, or numbers such as "
+              },
+              {
+                "t": "italic",
+                "v": "[1]"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Add the reference list"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Click at the end of the report and click "
+              },
+              {
+                "t": "bold",
+                "v": "Reference list"
+              },
+              {
+                "t": "text",
+                "v": ". It lists the works you cite, in order, and follows every change."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Make an index"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Select a word or a few words that readers may look for, and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Mark for index"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Listed as"
+                },
+                {
+                  "t": "text",
+                  "v": " is what the index will say. To group terms, fill in the second box too: "
+                },
+                {
+                  "t": "italic",
+                  "v": "LCR"
+                },
+                {
+                  "t": "text",
+                  "v": " under "
+                },
+                {
+                  "t": "italic",
+                  "v": "Ratios"
+                },
+                {
+                  "t": "text",
+                  "v": ", for example."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Tick the box at the bottom to mark the words wherever the report uses them, and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Mark"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click at the end of the report and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Index"
+                },
+                {
+                  "t": "text",
+                  "v": ". It lists the terms in order of the alphabet with their page numbers."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The marked words look the same as before. To change a term or take it out, click in the marked words and click "
+              },
+              {
+                "t": "bold",
+                "v": "Mark for index"
+              },
+              {
+                "t": "text",
+                "v": " again."
+              }
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "text",
+                "v": "For an index in two or three columns, put it in a section of its own and set "
+              },
+              {
+                "t": "bold",
+                "v": "Columns"
+              },
+              {
+                "t": "text",
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "Layout"
+              },
+              {
+                "t": "text",
+                "v": " tab. See "
+              },
+              {
+                "t": "link",
+                "v": "Organise with the outline and sections",
+                "to": "outline-sections"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "In a Word copy, right-click the index and choose "
+              },
+              {
+                "t": "bold",
+                "v": "Update Field"
+              },
+              {
+                "t": "text",
+                "v": ": Word then fills in its own page numbers."
+              }
+            ]
+          }
+        ]
+      },
       "page-preview": {
         "title": "See the real pages",
         "blocks": [
@@ -30682,6 +31698,58 @@
                 "t": "text",
                 "v": "The pages in the editor are a close guide. Lines may break in slightly different places from the PDF. The preview is always exact."
               }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Look over many pages"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Thumbnails"
+                },
+                {
+                  "t": "text",
+                  "v": " on the "
+                },
+                {
+                  "t": "bold",
+                  "v": "View"
+                },
+                {
+                  "t": "text",
+                  "v": " tab shows a small picture of every page. Click one to go there."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Two pages"
+                },
+                {
+                  "t": "text",
+                  "v": " shows the pages side by side."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Zoom"
+                },
+                {
+                  "t": "text",
+                  "v": " sets the size of the pages on screen."
+                }
+              ]
             ]
           },
           {
@@ -31124,6 +32192,72 @@
               {
                 "t": "text",
                 "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Copy, cut and paste cells"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Copy with "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+C"
+              },
+              {
+                "t": "text",
+                "v": " or cut with "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+X"
+              },
+              {
+                "t": "text",
+                "v": ", click the first cell of the new place and press "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+V"
+              },
+              {
+                "t": "text",
+                "v": ". Formulas come along, and copied ones point at the cells beside their new place, as in Excel. "
+              },
+              {
+                "t": "bold",
+                "v": "Paste"
+              },
+              {
+                "t": "text",
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "Home"
+              },
+              {
+                "t": "text",
+                "v": " tab ("
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Alt+V"
+              },
+              {
+                "t": "text",
+                "v": ") can paste only the formulas, the values or the look, or turn rows into columns."
               }
             ]
           },
@@ -32311,6 +33445,56 @@
               {
                 "t": "text",
                 "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Add a small chart in the sentence"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A sparkline is a chart the size of a word. On the "
+              },
+              {
+                "t": "bold",
+                "v": "Insert"
+              },
+              {
+                "t": "text",
+                "v": " tab, click "
+              },
+              {
+                "t": "bold",
+                "v": "Sparkline"
+              },
+              {
+                "t": "text",
+                "v": ", pick a column of numbers or type a range such as "
+              },
+              {
+                "t": "code",
+                "v": "Sheet1!B2:M2"
+              },
+              {
+                "t": "text",
+                "v": ", choose a line or bars, and click "
+              },
+              {
+                "t": "bold",
+                "v": "Insert"
+              },
+              {
+                "t": "text",
+                "v": ". It follows the numbers in Tables & Calc. Double-click it to change it."
               }
             ]
           }
@@ -35902,7 +37086,9 @@
             items: [
               { label: "Citation", icon: "❝", tip: "Cite a work from the report’s sources, with the pages", run: () => editorCommands.citation() },
               { label: "Reference list", icon: "☰", tip: "Insert the list of works cited, made from the sources", run: () => editorCommands.bibliography() },
-              { label: "Sources", icon: "📚", tip: "Add and change the works the report cites, and the citation style", run: () => openSources() }
+              { label: "Sources", icon: "📚", tip: "Add and change the works the report cites, and the citation style", run: () => openSources() },
+              { label: "Mark for index", icon: "🔖", tip: "List the selected words in the index, or change how they are listed", run: () => editorCommands.markIndex() },
+              { label: "Index", icon: "🔤", tip: "Insert the index: the marked words with their page numbers", run: () => editorCommands.index() }
             ]
           },
           {

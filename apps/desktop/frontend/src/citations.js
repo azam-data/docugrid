@@ -116,25 +116,26 @@ export function editSource(view, done = () => {}) {
 }
 
 /** Insert > Citation, or a click on one: `attrs` to change one, `put`
- * gets the attributes of the citation to put in. */
-export async function openCitation(attrs, put) {
+ * gets the attributes of the citation to put in. `change` is whether it
+ * is there already. */
+export async function openCitation(attrs, put, change = Boolean(attrs)) {
   await refresh();
   if (!known.sources.length) {
-    editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put));
+    editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put, change));
     return;
   }
   const options = known.sources.map((v) => [v.source.id, sourceLine(v)]);
   const first = attrs?.source && known.sources.some((v) => v.source.id === attrs.source) ? attrs.source : known.sources[0].source.id;
   const add = h('button', { class: 'btn-subtle', type: 'button' }, 'New source…');
-  add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $('cd-pages')?.value || null }, put));
+  add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $('cd-pages')?.value || null }, put, change));
   dialog(
-    attrs ? 'Change citation' : 'Citation',
+    change ? 'Change citation' : 'Citation',
     h('div', null, h('p', null, 'Cites a work. The reference list (Insert > Reference list) lists the works cited.'), add),
     [
       { id: 'source', label: 'Source', type: 'select', value: first, options },
       { id: 'pages', label: 'Pages (optional), such as 12 or 12-14', value: attrs?.pages || '' },
     ],
-    attrs ? 'Change' : 'Insert',
+    change ? 'Change' : 'Insert',
     (values) => {
       const pages = values.pages.trim();
       if ([...pages].length > 40) {

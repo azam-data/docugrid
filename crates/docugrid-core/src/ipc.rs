@@ -172,6 +172,11 @@ pub enum Request {
     /// the inline `{ "type": "citation", "source": id, "pages": "12" }`, the
     /// list the block `{ "type": "bibliography" }`.
     Citations,
+    /// The terms of the index, in its order, with how many places each is
+    /// marked at (Phase 11). Words are marked by `marks.index` of their
+    /// text, `{ "term": "Ratios", "sub": "LCR" }`; the block
+    /// `{ "type": "index" }` lists the terms with their page numbers.
+    IndexTerms,
     /// Put a copy of the saved text called `name` in the report, after the
     /// block `after` or at the end. One undo step.
     InsertSavedText {
@@ -899,6 +904,16 @@ pub struct FindPlace {
     pub end: usize,
 }
 
+/// One term of the index.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IndexTermView {
+    pub term: String,
+    /// How many places it is marked at itself.
+    pub places: usize,
+    /// The terms under it.
+    pub subs: Vec<IndexTermView>,
+}
+
 /// One source, as the UI and agents see it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CitedSourceView {
@@ -1137,6 +1152,9 @@ pub enum Response {
     /// The report's saved texts, in the order they were kept.
     SavedTexts {
         texts: Vec<SavedText>,
+    },
+    IndexTerms {
+        terms: Vec<IndexTermView>,
     },
     /// The sources in the order kept; the reference list as plain text,
     /// of the works cited and of them all.

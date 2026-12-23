@@ -21,6 +21,7 @@ mod command;
 mod error;
 mod find;
 mod history;
+mod index;
 mod model;
 mod validate;
 
@@ -29,9 +30,10 @@ pub use command::Command;
 pub use error::AstError;
 pub use find::{FindOptions, Finder, TextMatch, TextRef, TextSlot, WordCount};
 pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
+pub use index::{IndexItem, IndexPlace, index_items, index_mark_at};
 pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citation, CitationStyle, Color,
-    Comment, CommentId, Crop, Direction, Document, Inline, Lang, Link, ListItem, Marks,
+    Comment, CommentId, Crop, Direction, Document, IndexTerm, Inline, Lang, Link, ListItem, Marks,
     ParagraphStyle, SCHEMA_VERSION, SavedText, Section, SectionColumns, SectionId, Source,
     SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, image_width_mm,
 };

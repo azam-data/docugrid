@@ -1,14 +1,32 @@
 //! Citations (Phase 11): the report's sources, how each is cited and the
 //! reference list. Sources are kept and dropped by edits (`save_source`,
 //! `remove_source`, `set_citation_style`), so undo works; this only reads.
+//! And the terms of the index, which are marks on the text.
 
-use docugrid_ast::{Citations, for_each_citation};
+use docugrid_ast::{Citations, IndexItem, for_each_citation, index_items};
 
 use super::Session;
 use crate::host::Host;
-use crate::ipc::{CitedSourceView, Response};
+use crate::ipc::{CitedSourceView, IndexTermView, Response};
+
+impl IndexTermView {
+    fn new(item: IndexItem) -> Self {
+        Self {
+            places: item.places.len(),
+            subs: item.subs.into_iter().map(Self::new).collect(),
+            term: item.term,
+        }
+    }
+}
 
 impl<H: Host> Session<H> {
+    pub(super) fn index_terms(&self) -> Response {
+        let items = index_items(self.doc.document());
+        Response::IndexTerms {
+            terms: items.into_iter().map(IndexTermView::new).collect(),
+        }
+    }
+
     pub(super) fn citations(&self) -> Response {
         let doc = self.doc.document();
         let cites = Citations::new(doc);

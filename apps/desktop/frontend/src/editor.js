@@ -17,6 +17,7 @@ import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { columnList } from './columnlist.js';
 import { openSparkline, sparklineView } from './sparklines.js';
+import { indexView, openIndexTerm } from './indexing.js';
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
@@ -298,6 +299,7 @@ const nodeViews = {
   },
   sparkline: (node, v, getPos) => sparklineView(node.attrs, () => editSparkline(getPos())),
   citation: (node, v, getPos) => citationView(node.attrs, () => editCitation(getPos())),
+  index: (node) => indexView(node),
   bibliography: (node, v, getPos) => bibliographyView(node, () => editAtom(getPos(), openBibliography)),
   math_inline(node, v, getPos) {
     const el = h('span', { class: 'math-inline', title: 'Equation (click to edit)' }, node.attrs.latex);
@@ -684,6 +686,8 @@ export const editorCommands = {
   sparkline: () => openSparkline(null, (attrs) => insertInline(schema.nodes.sparkline.create(attrs))),
   citation: () => openCitation(null, (attrs) => insertInline(schema.nodes.citation.create(attrs))),
   bibliography: () => insertBlockAfter(schema.nodes.bibliography.create({ id: null, all: false })),
+  markIndex: () => insertRunner(markIndex, 'selection'),
+  index: () => insertBlockAfter(schema.nodes.index.create({ id: null })),
   table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
   chart: (id, caption) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption ? [{ type: 'text', text: caption }] : [] })),
   image: async () => {
@@ -1583,10 +1587,10 @@ function editFootnote(pos, node) {
   });
 }
 
-/** The linked words round `$pos` (from, to), or null when it is not in or
- * beside a link. */
-function linkRange($pos) {
-  const isLinked = (n) => (n && n.isText ? schema.marks.link.isInSet(n.marks) : null);
+/** The words round `$pos` that carry one link, or one mark of another
+ * `type` (from, to), or null when it is not in or beside any. */
+function linkRange($pos, type = schema.marks.link) {
+  const isLinked = (n) => (n && n.isText ? type.isInSet(n.marks) : null);
   const mark = isLinked($pos.nodeAfter) || isLinked($pos.nodeBefore);
   if (!mark) return null;
   const at = $pos.parentOffset;
@@ -1682,6 +1686,33 @@ function editSparkline(pos) {
   openSparkline(view.state.doc.nodeAt(pos).attrs, (attrs) => {
     const node = view.state.doc.nodeAt(pos);
     if (node && node.type === schema.nodes.sparkline) view.dispatch(view.state.tr.setNodeMarkup(pos, null, attrs));
+  });
+}
+
+/** Insert > Mark for index: the selected words, or the marked ones round
+ * the cursor. */
+function markIndex() {
+  const type = schema.marks.index_term;
+  const { selection } = view.state;
+  const { from, to } = (selection.empty && linkRange(selection.$head, type)) || selection;
+  const words = view.state.doc.textBetween(from, to, ' ', ' ').trim();
+  if (!words) {
+    toast('Select the words to list in the index first.');
+    return;
+  }
+  let now = null;
+  view.state.doc.nodesBetween(from, to, (n) => {
+    now ??= type.isInSet(n.marks)?.attrs ?? null;
+  });
+  openIndexTerm(words, now, (attrs, places) => {
+    const { tr } = view.state;
+    const spots = reportFind.spots(places).filter((s) => s && !s.whole);
+    for (const s of [{ from, to }, ...spots]) {
+      tr.removeMark(s.from, s.to, type);
+      if (attrs) tr.addMark(s.from, s.to, type.create(attrs));
+    }
+    view.dispatch(tr.setMeta('label', attrs ? 'Mark for index' : 'Take out of index'));
+    return 1 + spots.filter((s) => s.from >= to || s.to <= from).length;
   });
 }
 

@@ -13,8 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use docugrid_ast::{
-    Align, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Document, Inline, Lang,
-    ListItem, Marks, ParagraphStyle, Section, Sparkline, TableLayout,
+    Align, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Document, IndexItem,
+    IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle, Section, Sparkline, TableLayout,
+    index_items, index_mark_at,
 };
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
@@ -168,6 +169,36 @@ pub(crate) const CHUNK_FNS: &str = concat!(
     "#sym.space.nobreak#if pg == none { it.page() } else { pg }]))\n",
     "}\n",
 );
+
+/// The page numbers of an index entry (Phase 11), each a link to its
+/// place: `ids` are the labels of the places, in reading order. A page is
+/// given once. A place laid out in another piece is in `dg-ph`, as for a
+/// contents list.
+const INDEX_FN: &str = concat!(
+    "#let dg-ix(..ids) = context {\n",
+    "  let seen = ()\n",
+    "  for id in ids.pos() {\n",
+    "    let pg = none\n",
+    "    let dest = none\n",
+    "    if id in dg-ph {\n",
+    "      pg = dg-ph.at(id)\n",
+    "      dest = \"dgd-goto:\" + id\n",
+    "    } else {\n",
+    "      let found = query(label(id))\n",
+    "      if found.len() == 0 { continue }\n",
+    "      dest = found.first().location()\n",
+    "      let pn = dest.page-numbering()\n",
+    "      pg = numbering(if pn == none { \"1\" } else { pn }, ..counter(page).at(dest))\n",
+    "    }\n",
+    "    if pg in seen { continue }\n",
+    "    seen.push(pg)\n",
+    "    [, #link(dest, pg)]\n",
+    "  }\n",
+    "}\n",
+);
+
+/// What the index shows when no term is marked.
+pub const NO_TERMS: &str = "No terms are marked for the index yet.";
 
 /// The line the preview replaces with rules that hide layers.
 pub(crate) const PREVIEW_LAYERS_MARKER: &str = "// docugrid: preview layers\n";
@@ -458,6 +489,11 @@ struct Ctx<'a> {
     inline_path: Vec<usize>,
     /// How each source is cited (Phase 11).
     cites: Citations<'a>,
+    /// The terms of the index; `None` when the report has no index, and
+    /// then the marked words are not named in the markup.
+    index: Option<Vec<IndexItem>>,
+    /// Whether the text being written is a heading's.
+    in_heading: bool,
 }
 
 /// Compiles a document to Typst markup and files.
@@ -525,6 +561,14 @@ fn compile_with<'a>(
         slot: Slot::Body,
         inline_path: Vec::new(),
         cites: Citations::new(input.document),
+        index: input
+            .document
+            .sections
+            .iter()
+            .flat_map(|s| &s.blocks)
+            .any(|b| matches!(b.content, BlockContent::Index))
+            .then(|| index_items(input.document)),
+        in_heading: false,
     };
     for id in input.document.broken_references() {
         ctx.broken.insert(format!("#{id}"));
@@ -620,10 +664,30 @@ impl Ctx<'_> {
     fn elems(&self) -> Vec<ElemSource> {
         use crate::chunks::ElemKind;
         let caption = |c: &[Inline]| (!c.is_empty()).then(|| plain(c, self.data()));
+        // The places the index lists, inside paragraphs and lists.
+        let mut marked: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for item in self.index.iter().flatten() {
+            for place in std::iter::once(item)
+                .chain(&item.subs)
+                .flat_map(|i| &i.places)
+                .filter(|p| p.inline.is_some())
+            {
+                let block = marked.entry(place.block.as_str()).or_default();
+                block.push(place.label());
+            }
+        }
         let mut out = Vec::new();
         for (si, s) in self.input.document.sections.iter().enumerate() {
             for (bi, b) in s.blocks.iter().enumerate() {
                 let id = b.id.as_str();
+                for label in marked.remove(id).unwrap_or_default() {
+                    out.push(ElemSource {
+                        section: si,
+                        block: bi,
+                        id: label,
+                        kind: ElemKind::Anchor,
+                    });
+                }
                 let kind = match &b.content {
                     BlockContent::Heading { level, inlines } => ElemKind::Heading {
                         level: (*level).clamp(1, 3),
@@ -719,6 +783,7 @@ impl Ctx<'_> {
                     BlockContent::PageBreak => Target::Text("page".into()),
                     BlockContent::ColumnBreak => Target::Text("column".into()),
                     BlockContent::Bibliography { .. } => Target::Text("references".into()),
+                    BlockContent::Index => Target::Text("index".into()),
                 };
                 self.targets.insert(id, target);
             }
@@ -802,6 +867,9 @@ impl Ctx<'_> {
         // know about the others.
         p.push_str(CHUNK_DEFAULTS);
         p.push_str(CHUNK_FNS);
+        if self.index.is_some() {
+            p.push_str(INDEX_FN);
+        }
         let _ = writeln!(p, "#show link: set text(fill: {})", rgb(&typo.link_color));
         p.push_str("#set table(stroke: 0.5pt + rgb(\"#C9CED6\"), inset: 5pt)\n");
         p.push_str("#show table.cell.where(y: 0): set text(weight: \"bold\")\n");
@@ -1226,7 +1294,10 @@ impl Ctx<'_> {
             }
             BlockContent::Heading { level, inlines } => {
                 self.slot = Slot::Body;
-                let mut inner = self.inlines(inlines, &block.id)?;
+                self.in_heading = true;
+                let inner = self.inlines(inlines, &block.id);
+                self.in_heading = false;
+                let mut inner = inner?;
                 inner.push_str(&self.empty_line(inlines, &block.id));
                 format!(
                     "#heading(level: {}, ..dg-hx)[{inner}] <{id}>",
@@ -1237,6 +1308,7 @@ impl Ctx<'_> {
             BlockContent::PageBreak => "#pagebreak()".to_string(),
             BlockContent::ColumnBreak => String::new(),
             BlockContent::Bibliography { all } => self.bibliography(*all),
+            BlockContent::Index => self.index(),
             BlockContent::Equation { latex } => {
                 let math = self.math(latex, &block.id)?;
                 // The mark after it gives the equation's bottom on the
@@ -1338,6 +1410,7 @@ impl Ctx<'_> {
             self.inline_path.push(n);
             match i {
                 Inline::Text { text: t, marks } => {
+                    s.push_str(&self.index_mark(inlines, n, id));
                     let literal = self.doc_text(t, id);
                     s.push_str(&self.marked(literal, marks));
                 }
@@ -1385,6 +1458,58 @@ impl Ctx<'_> {
             self.inline_path.pop();
         }
         Ok(s)
+    }
+
+    /// The name of the place where a term of the index is marked, when
+    /// inline `n` starts one. It takes no room. A heading or a caption is
+    /// found by its block's own label (see [`IndexPlace`]).
+    fn index_mark(&self, inlines: &[Inline], n: usize, id: &BlockId) -> String {
+        let item = match &self.slot {
+            Slot::Body if !self.in_heading => Vec::new(),
+            Slot::Item(path) => path.clone(),
+            _ => return String::new(),
+        };
+        if self.index.is_none() || index_mark_at(inlines, n).is_none() {
+            return String::new();
+        }
+        let place = IndexPlace {
+            block: id.clone(),
+            inline: Some((item, self.inline_path.clone())),
+        };
+        format!("#metadata(none)<{}>", place.label())
+    }
+
+    /// The index: one paragraph a term, the terms under it set in, with
+    /// some room before each new first letter (Phase 11).
+    fn index(&self) -> String {
+        let items = self.index.as_deref().unwrap_or_default();
+        if items.is_empty() {
+            return format!("#emph[{}]", text(NO_TERMS));
+        }
+        let entry = |item: &IndexItem| {
+            let mut s = text(&item.term);
+            if !item.places.is_empty() {
+                let ids: Vec<String> = item.places.iter().map(|p| lit(&p.label())).collect();
+                let _ = write!(s, "#dg-ix({});", ids.join(", "));
+            }
+            s
+        };
+        let mut s = String::from(
+            "#block[#set par(hanging-indent: 2em, first-line-indent: 0em, justify: false, spacing: 0.65em)\n",
+        );
+        let mut letter = None;
+        for item in items {
+            if letter.is_some() && letter != item.letter() {
+                s.push_str("#v(0.5em)\n");
+            }
+            letter = item.letter();
+            let _ = writeln!(s, "#par[{}]", entry(item));
+            for sub in &item.subs {
+                let _ = writeln!(s, "#pad(left: 1em, par[{}])", entry(sub));
+            }
+        }
+        s.push(']');
+        s
     }
 
     /// The reference list: one paragraph a work, with a hanging indent
