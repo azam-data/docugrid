@@ -31,8 +31,8 @@ pub use find::{FindOptions, Finder, TextMatch, TextRef, TextSlot, WordCount};
 pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
 pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citation, CitationStyle, Color,
-    Comment, CommentId, Crop, Direction, Document, Inline, Lang, Link, ListItem, Marks, ParagraphStyle, SCHEMA_VERSION,
-    SavedText, Section, SectionColumns, SectionId, Source, SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout,
-    image_width_mm,
+    Comment, CommentId, Crop, Direction, Document, Inline, Lang, Link, ListItem, Marks,
+    ParagraphStyle, SCHEMA_VERSION, SavedText, Section, SectionColumns, SectionId, Source,
+    SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, image_width_mm,
 };
 pub use validate::Limits;

@@ -268,7 +268,8 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
             }
             check_inlines(ctx, &format!("{at}.caption"), caption, false, &mut count)?;
         }
-        BlockContent::PageBreak | BlockContent::ColumnBreak | BlockContent::Bibliography { .. } => {}
+        BlockContent::PageBreak | BlockContent::ColumnBreak | BlockContent::Bibliography { .. } => {
+        }
     }
     Ok(())
 }
@@ -338,7 +339,10 @@ fn check_saved_text(ctx: &mut Ctx<'_>, at: &str, t: &SavedText) -> Result<(), As
 fn check_source(ctx: &mut Ctx<'_>, at: &str, s: &Source) -> Result<(), AstError> {
     check_short(ctx, &format!("{at}.title"), &s.title, false)?;
     if s.authors.len() > Source::MAX_AUTHORS {
-        return Err(invalid(format!("{at}.authors"), "a source has at most 100 authors"));
+        return Err(invalid(
+            format!("{at}.authors"),
+            "a source has at most 100 authors",
+        ));
     }
     for (i, a) in s.authors.iter().enumerate() {
         check_short(ctx, &format!("{at}.authors[{i}]"), a, false)?;
@@ -351,7 +355,10 @@ fn check_source(ctx: &mut Ctx<'_>, at: &str, s: &Source) -> Result<(), AstError>
     if let Some(url) = &s.url
         && !url.as_str().starts_with("https://")
     {
-        return Err(invalid(format!("{at}.url"), "a source's address must start https://"));
+        return Err(invalid(
+            format!("{at}.url"),
+            "a source's address must start https://",
+        ));
     }
     Ok(())
 }

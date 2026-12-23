@@ -40,6 +40,8 @@ use docugrid_typeset::{FigureCache, LiveCall, LiveRunner, LocalLive, LocalRunner
 mod calc_ops;
 #[path = "chart_ops.rs"]
 mod chart_ops;
+#[path = "cite_ops.rs"]
+mod cite_ops;
 #[path = "data_ops.rs"]
 mod data_ops;
 #[path = "find_ops.rs"]
@@ -54,8 +56,6 @@ mod paste_ops;
 mod proof_ops;
 #[path = "saved_ops.rs"]
 mod saved_ops;
-#[path = "cite_ops.rs"]
-mod cite_ops;
 #[path = "signback_ops.rs"]
 mod signback_ops;
 #[path = "sql_ops.rs"]

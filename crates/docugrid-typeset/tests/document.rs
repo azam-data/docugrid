@@ -876,9 +876,15 @@ fn citations_and_the_reference_list_are_typeset() {
     let markup = compile(input).expect("compile").markup;
     assert!(markup.contains("(Bangladesh Bank, 2023, p. 4)"));
     assert!(markup.contains("(Rahman, 2021)"));
-    assert!(markup.contains("#emph[#\"Journal of Banking.\";]"), "the journal is in italics");
+    assert!(
+        markup.contains("#emph[#\"Journal of Banking.\";]"),
+        "the journal is in italics"
+    );
     assert!(!markup.contains("Not cited"));
-    assert!(!markup.contains("#bibliography"), "never Typst's own bibliography");
+    assert!(
+        !markup.contains("#bibliography"),
+        "never Typst's own bibliography"
+    );
     let out = render_document(input, &options(Duration::from_secs(300))).expect("export");
     assert!(out.warnings.is_empty(), "{:?}", out.warnings);
 
@@ -889,7 +895,10 @@ fn citations_and_the_reference_list_are_typeset() {
         ..input
     }) {
         Err(CompileError::BrokenReferences(list)) => {
-            assert!(list.iter().any(|b| b == "citation of source bb"), "{list:?}");
+            assert!(
+                list.iter().any(|b| b == "citation of source bb"),
+                "{list:?}"
+            );
         }
         other => panic!("{:?}", other.map(|_| ())),
     }

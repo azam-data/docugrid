@@ -83,10 +83,12 @@ impl<'a> Citations<'a> {
             CitationStyle::Numbered => {
                 let mut number = vec![0usize; sources.len()];
                 let mut n = 0;
-                for &i in cited
-                    .iter()
-                    .chain((0..sources.len()).filter(|i| !seen[*i]).collect::<Vec<_>>().iter())
-                {
+                for &i in cited.iter().chain(
+                    (0..sources.len())
+                        .filter(|i| !seen[*i])
+                        .collect::<Vec<_>>()
+                        .iter(),
+                ) {
                     n += 1;
                     number[i] = n;
                 }
@@ -149,7 +151,11 @@ impl<'a> Citations<'a> {
         if self.style == CitationStyle::AuthorDate {
             list.sort_by_cached_key(|&i| {
                 let s = &self.sources[i];
-                (sort_name(s), s.year.unwrap_or(u16::MAX), self.short[i].clone())
+                (
+                    sort_name(s),
+                    s.year.unwrap_or(u16::MAX),
+                    self.short[i].clone(),
+                )
             });
         } else {
             list.sort_by_key(|&i| self.short[i].parse::<usize>().unwrap_or(usize::MAX));
@@ -166,8 +172,16 @@ impl<'a> Citations<'a> {
             }
         };
         let title_italic = s.kind != SourceKind::Article;
-        let container = s.container.as_deref().map(str::trim).filter(|c| !c.is_empty());
-        let publisher = s.publisher.as_deref().map(str::trim).filter(|c| !c.is_empty());
+        let container = s
+            .container
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty());
+        let publisher = s
+            .publisher
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty());
         let names = full_names(&s.authors);
         match self.style {
             CitationStyle::AuthorDate => {
@@ -336,9 +350,10 @@ fn sort_name(s: &Source) -> String {
 /// The year as cited: from the short form ("Bangladesh Bank, 2023a"), so
 /// the letter comes with it.
 fn year_label(short: &str, year: Option<u16>) -> String {
-    short
-        .rsplit_once(", ")
-        .map_or_else(|| year.map_or_else(|| "n.d.".into(), |y| y.to_string()), |(_, y)| y.to_string())
+    short.rsplit_once(", ").map_or_else(
+        || year.map_or_else(|| "n.d.".into(), |y| y.to_string()),
+        |(_, y)| y.to_string(),
+    )
 }
 
 /// Ends a part of an entry with a full stop, unless it has one.
@@ -434,11 +449,26 @@ mod tests {
 
     fn sources() -> Vec<Source> {
         vec![
-            source("bb1", &["Bangladesh Bank"], "Monetary Policy Statement", Some(2023)),
+            source(
+                "bb1",
+                &["Bangladesh Bank"],
+                "Monetary Policy Statement",
+                Some(2023),
+            ),
             source("bb2", &["Bangladesh Bank"], "Annual Report", Some(2023)),
-            source("ra", &["Rahman, Azam", "Akter, Nila"], "Liquidity in Dhaka", Some(2021)),
+            source(
+                "ra",
+                &["Rahman, Azam", "Akter, Nila"],
+                "Liquidity in Dhaka",
+                Some(2021),
+            ),
             source("et", &["Khan, A", "Roy, B", "Das, C"], "Basel III", None),
-            source("none", &[], "Guidelines on Risk Based Capital Adequacy", Some(2014)),
+            source(
+                "none",
+                &[],
+                "Guidelines on Risk Based Capital Adequacy",
+                Some(2014),
+            ),
         ]
     }
 
@@ -461,9 +491,15 @@ mod tests {
             Inline::Citation(x) => c.cite(&x),
             _ => None,
         };
-        assert_eq!(label("bb1", Some("4")).unwrap(), "(Bangladesh Bank, 2023b, p. 4)");
+        assert_eq!(
+            label("bb1", Some("4")).unwrap(),
+            "(Bangladesh Bank, 2023b, p. 4)"
+        );
         assert_eq!(label("bb2", None).unwrap(), "(Bangladesh Bank, 2023a)");
-        assert_eq!(label("ra", Some("10-12")).unwrap(), "(Rahman and Akter, 2021, pp. 10-12)");
+        assert_eq!(
+            label("ra", Some("10-12")).unwrap(),
+            "(Rahman and Akter, 2021, pp. 10-12)"
+        );
         assert_eq!(label("et", None).unwrap(), "(Khan et al., n.d.)");
         assert_eq!(
             label("none", None).unwrap(),
@@ -505,8 +541,16 @@ mod tests {
             cited[0].plain(),
             "[1] Rahman, Azam and Akter, Nila, Liquidity in Dhaka, Journal of Banking, 2021. https://example.org/a"
         );
-        assert!(cited[0].runs.iter().any(|r| r.italic && r.text == "Journal of Banking"));
-        assert_eq!(cited[1].plain(), "[2] Bangladesh Bank, Monetary Policy Statement, 2023.");
+        assert!(
+            cited[0]
+                .runs
+                .iter()
+                .any(|r| r.italic && r.text == "Journal of Banking")
+        );
+        assert_eq!(
+            cited[1].plain(),
+            "[2] Bangladesh Bank, Monetary Policy Statement, 2023."
+        );
         let all = c.entries(true);
         assert_eq!(all.len(), 5);
         assert_eq!(all[2].number.as_deref(), Some("[3]"));

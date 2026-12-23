@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::AstError;
 use crate::model::{
-    Block, BlockId, CitationStyle, Comment, CommentId, Document, SavedText, Section, SectionColumns,
-    SectionId, Source, SourceId,
+    Block, BlockId, CitationStyle, Comment, CommentId, Document, SavedText, Section,
+    SectionColumns, SectionId, Source, SourceId,
 };
 use crate::validate::{self, Limits, is_object_name};
 
@@ -356,7 +356,10 @@ impl Command {
                 let list = &mut doc.sources;
                 if let Some(old) = list.iter_mut().find(|s| s.id == id) {
                     let source = std::mem::replace(old, source);
-                    return Ok(vec![Command::SaveSource { source, index: None }]);
+                    return Ok(vec![Command::SaveSource {
+                        source,
+                        index: None,
+                    }]);
                 }
                 if list.len() >= limits.max_sources {
                     return Err(AstError::Limit("too many sources"));

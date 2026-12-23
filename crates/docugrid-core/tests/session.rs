@@ -2991,7 +2991,8 @@ fn sources_are_cited_listed_and_undone() {
         json!([{"type":"text","text":"As shown "},{"type":"citation","source":"bb","pages":"4"}]),
     );
     insert(&mut s, &sec, 0, para);
-    let source = json!({"id":"bb","authors":["Bangladesh Bank"],"title":"Annual Report","year":2023});
+    let source =
+        json!({"id":"bb","authors":["Bangladesh Bank"],"title":"Annual Report","year":2023});
     let save = json!({"cmd":"edit","label":"Add source","commands":[{"op":"save_source","source":source}]});
     assert_eq!(kind(&call(&mut s, &save)), "edited");
     let list = call(&mut s, &json!({"cmd":"citations"}));
@@ -3006,7 +3007,10 @@ fn sources_are_cited_listed_and_undone() {
     assert_eq!(list["sources"][0]["short"], "1");
     assert_eq!(list["list"][0], "[1] Bangladesh Bank, Annual Report, 2023.");
     call(&mut s, &json!({"cmd":"undo"}));
-    assert_eq!(call(&mut s, &json!({"cmd":"citations"}))["style"], "author_date");
+    assert_eq!(
+        call(&mut s, &json!({"cmd":"citations"}))["style"],
+        "author_date"
+    );
 
     let bad = json!({"cmd":"edit","label":"Add source","commands":[{"op":"save_source","source":
         {"id":"x","title":"T","url":"mailto:a@b.c"}}]});
@@ -3015,5 +3019,8 @@ fn sources_are_cited_listed_and_undone() {
     call(&mut s, &json!({"cmd":"undo"}));
     let state = call(&mut s, &json!({"cmd":"state"}));
     let broken = state["broken"].as_array().cloned().unwrap_or_default();
-    assert!(broken.iter().any(|b| b == "citation of source bb"), "{broken:?}");
+    assert!(
+        broken.iter().any(|b| b == "citation of source bb"),
+        "{broken:?}"
+    );
 }

@@ -6,7 +6,7 @@ use docugrid_ast::{Citations, for_each_citation};
 
 use super::Session;
 use crate::host::Host;
-use crate::ipc::{Response, CitedSourceView};
+use crate::ipc::{CitedSourceView, Response};
 
 impl<H: Host> Session<H> {
     pub(super) fn citations(&self) -> Response {
