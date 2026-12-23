@@ -416,8 +416,8 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
 ## Sparklines (11-7, done)
 
 The ninth session. The owner asked for it on 2026-12-23 and to stop after
-it (usage limit). Next when they say so: 11-8, citations and the index,
-two sessions; the second opens the pull request.
+it (usage limit). Next: 11-8, citations and the index, two sessions; the second
+opens the pull request.
 
 - **In the file:** a new inline, `{ "type": "sparkline", "reference":
   "Loans[Balance]", "style": "bars", "color": "#B91C1C" }` (`Sparkline` in
@@ -459,3 +459,51 @@ two sessions; the second opens the pull request.
   A jsdom script (`spark.mjs`) is in the project folder's `.task-notes`.
 - This machine's disk filled up at about 60 GB of build output: set
   `CARGO_INCREMENTAL=0`, or clear `target/debug/incremental`.
+
+## Citations and the reference list (11-8, part 1, done)
+
+- **Why DocuGrid's own:** `citationberg` 0.7.0 (still the latest on
+  2026-12-24) keeps the `quick-xml` advisories open (`deny.toml`), so the
+  compiler never writes Typst's `bibliography` or `cite`. The two styles are
+  written out in `docugrid-ast/src/cite.rs` (`Citations`).
+- **In the file:** `Document.sources: [Source]` (`id` the key, `kind`
+  book/article/report/web/law/other, `authors` with people as
+  "Family, Given", `title`, `year`, `container`, `publisher`, `url`
+  https only; 2,000 at most) and `citation_style` (`author_date`, left out,
+  or `numbered`). Inline `{ "type": "citation", "source", "pages"? }`
+  (pages up to 40 characters); block `{ "type": "bibliography", "all"? }`.
+  All left out when empty, so older reports open as before; an older
+  DocuGrid refuses one that has any.
+- **Edits:** `save_source { source, index? }` (adds, or changes the one
+  with its id in place), `remove_source { source }`,
+  `set_citation_style { style }`; each undoes.
+- **Styles:** author-date "(Bangladesh Bank, 2023a, p. 4)", 2 authors
+  "A and B", 3+ "A et al.", no author the title (first five words), no year
+  "n.d."; letters a, b by title when names and year are the same. List by
+  author, year, letter, hanging indent; titles in italics except an
+  article's (its container is). Numbered "[3, pp. 4-6]", numbered by first
+  citation (uncited sources after, when `all`).
+- **Everywhere:** typeset `compile.rs` writes the label as text and
+  `bibliography()` paragraphs (`NO_SOURCES` when empty); docx
+  `bibliography()`, hanging indent 567 twips. A citation of a source that
+  is gone is a broken reference ("citation of source x"): the layout and
+  exports stop as for a broken cross-reference, and `state.broken` lists it.
+  Find and the word count skip citations; proofing sees them as a hole.
+- **Requests:** `citations` → `{ style, sources: [{ source, short, uses }],
+  list, list_all }` (Read, agents too; in the MCP instructions).
+- **UI:** `citemodel.js` (unit tested: label, key, form), `citations.js`
+  (views, windows; refreshes on `state` only while the editor shows one).
+  Insert > References: **Citation**, **Reference list**, **Sources** (list,
+  change, delete when not cited, style). A click (classic) or double-click
+  (pages, `openItemAtCursor`) on a citation changes it; a click on the list
+  in the classic editor sets "every source".
+- **Known limits:** one source a citation ("(A, 2020; B, 2021)" not yet);
+  a citation is not a link to its entry in the PDF; the pages can't change
+  the list's "every source" (classic editor can); a template can hold
+  sources, but `TEMPLATE-GUIDE.md` doesn't say so yet; Word gets plain
+  text, not Word's own citation fields.
+- **Tests:** ast `cite.rs`, typeset `citations_and_the_reference_list_are_typeset`,
+  docx `citations_and_the_reference_list_are_text`, core
+  `sources_are_cited_listed_and_undone`, unit `citemodel.test.mjs`. Not
+  run: e2e, jsdom, Windows app, speed test (nothing runs on a key).
+- PC checks 73-81.

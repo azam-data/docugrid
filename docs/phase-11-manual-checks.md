@@ -240,3 +240,33 @@ Use a report of ten pages or more, one of them landscape if you have it.
 71. **PDF and Word:** export both. Is the sparkline sharp and in its place?
 72. **Classic editor:** items 67 and 68 again in **View > Classic editor**
     (one click opens the window there).
+
+## Citations and the reference list (11-8, part 1)
+
+73. **First citation:** in a sentence on the pages, press **Insert >
+    Citation**. With no sources yet, the **New source** window opens: add
+    Bangladesh Bank, *Annual Report*, 2023, and press **Add**, then
+    type `12` in **Pages** and press **Insert**. The sentence should show
+    "(Bangladesh Bank, 2023, p. 12)".
+74. **Same author, same year:** add a second 2023 source by Bangladesh
+    Bank and cite it. The two should read "2023a" and "2023b".
+75. **Reference list:** put the cursor at the end and press **Insert >
+    Reference list**. It should list the two works, by author and year,
+    each with a hanging indent and its title in italics.
+76. **Numbered:** **Insert > Sources**, set the style to **Numbered** and
+    press **Done**. Citations should read "[1, p. 12]", "[2]", numbered in
+    the order they are first cited, and the list should follow. `Ctrl+Z`
+    puts the old style back.
+77. **Change and delete:** double-click a citation and change its pages.
+    In **Insert > Sources**, change a source's title: the list should
+    follow. **Delete** on a cited source should say to remove its
+    citations first; on one not cited, it should go.
+78. **Every source:** in the classic editor, click the reference list and
+    tick **List every source**: the source no one cites should be listed
+    too.
+79. **PDF and Word:** export both. Are the citations and the list right,
+    with italics and hanging indents?
+80. **Bangla and Arabic:** a source with a Bangla title, cited in a Bangla
+    paragraph, should show and export correctly.
+81. **Classic editor:** items 73, 76 and 77 again in **View > Classic
+    editor** (one click opens a citation there).
