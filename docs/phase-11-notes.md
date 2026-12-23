@@ -364,3 +364,54 @@ the end of each session. Plan: `roadmap-v2.md`, Phase 11 (writing tools,
   and is laid out once.
 - A jsdom script (`autocorrect.mjs`) with typing in both editors is in the
   project folder's `.task-notes`.
+
+## Quicker editing (11-6, done)
+
+The eighth and last session for now: the owner stopped Phase 11 here on
+2026-12-23 (usage limit). Next when they say so: 11-7, inline sparklines.
+
+- **Saved texts:** `Document.saved_texts: [{ name, blocks }]` (`SavedText`
+  in `model.rs`: 200 texts, 200 blocks each, paragraphs, headings, lists,
+  equations), left out of the file when empty, so older reports open and
+  are written as before. An older DocuGrid refuses a report that has one
+  (unknown field). Edit commands `save_text { text, index? }` and
+  `remove_saved_text { name }`, so undo works; a copy gets new ids
+  (`SavedText::copy`). A Calc rename changes them too
+  (`calcdoc.rs` `rename_saved_text`).
+- **Agents:** `saved_texts` (Read), `insert_saved_text { name, after? }`
+  (Change, `saved_ops.rs`), and `edit` to save or drop one. Named in the MCP
+  instructions.
+- **Templates:** `document.saved_texts`, ids and fields filled in, checked
+  block by block (`check_parts`, `check_words` in `template.rs`); in
+  `TEMPLATE-GUIDE.md` and the quarterly report example.
+- **Hidden marks:** `live_hidden { pages }` → `{ kind, page, x, top,
+  bottom, rtl }`. `hidden_ops.rs` says where paragraphs and lines end, and
+  the breaks; typeset `live/hidden.rs` finds those and the spaces.
+  `for_each_glyph` now also visits glyphs without a span (footnote
+  numbers). UI `hidden.js`: one SVG a page (`.live-hidden`), 150 ms after a
+  layout; in the classic editor `reportHidden` for the blocks on screen and
+  CSS for the `¶`. Ctrl+Shift+8, the ¶ button.
+- **UI:** `quickmodel.js` (working out, unit tested), `quickdoc.js` (changes
+  to the ProseMirror document: `dropSelection`, `changeCase`, `lookHere`,
+  `paint`, `blocksToSave`), `quickedit.js` (case menu, painter),
+  `savedtext.js` (Insert > Saved text), `editor.js` `insertBlocks`, `dropAt`,
+  `formatSelection`, `marksPlugin`; `pageedit.js` "dragging the selected
+  text" (`live.carry`), `pagesText.read` (runs a function with the pages'
+  selection selected in the classic editor, changing nothing),
+  `pagesHidden`. New store event `mouse-selected`.
+- **Shift+F3** is still "previous match" while the find bar is open.
+- **Known limits:** captions and table cells take no dragging, case or
+  painting; in the painter a click formats the whole paragraph, not the
+  word; a list is saved by whole items, tables, charts and pictures not at
+  all; a paragraph that is only a live value has no `¶`, nor has the second
+  of two line breaks in a row its `↵`; the marks are off again at the next
+  start; a PC font that only a saved text uses is not kept in the file.
+- **Tests:** ast `saved_texts_are_kept_replaced_dropped_and_undone`, typeset
+  `what_does_not_print_is_found`, core `hidden_ops.rs`, `session.rs`
+  (`saved_texts_are_kept_put_in_and_follow_calc`,
+  `hidden_marks_of_the_pages_are_found`), `template.rs`, unit
+  `quickmodel.test.mjs`, e2e `quickedit.spec.mjs` (not yet run). In jsdom,
+  both editors: all of it but dragging in the classic editor (the
+  browser's own drag). Not tried: how it looks. Speed test not run:
+  nothing here runs on a key. A jsdom script (`quick.mjs`) is in the project
+  folder's `.task-notes`.

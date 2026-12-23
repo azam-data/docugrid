@@ -20,7 +20,7 @@ async function savedTexts() {
 }
 
 /** Changes the saved texts, as one undo step; true when it was done. */
-async function change(label, commands) {
+async function editTexts(label, commands) {
   const r = await callInOrder('edit', { label, commands });
   if (r.kind === 'error') {
     toast(r.message, 'error');
@@ -70,7 +70,7 @@ async function saveSelection(texts) {
         toast(problem, 'error');
         return false;
       }
-      const done = await change('Save text', [{ op: 'save_text', text: { name, blocks } }]);
+      const done = await editTexts('Save text', [{ op: 'save_text', text: { name, blocks } }]);
       if (done) {
         toast(`Saved. Insert > Saved text puts “${name}” in.`);
         focusDocument();
@@ -99,7 +99,7 @@ function manage(texts) {
         toast(problem, 'error');
         return false;
       }
-      const done = !commands.length || (await change('Change saved texts', commands));
+      const done = !commands.length || (await editTexts('Change saved texts', commands));
       if (done) focusDocument();
       return done;
     },

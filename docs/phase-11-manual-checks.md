@@ -192,3 +192,35 @@ Use a report of ten pages or more, one of them landscape if you have it.
 55. **Classic editor:** items 48 and 49 again in **View > Classic editor**.
 56. **Off:** clear **Check grammar** in **Review > Checking options**: the
     blue lines should go and the red ones stay.
+
+## Quicker editing (11-6)
+
+57. **Drag text:** on the pages, select a word, press the mouse on it and
+    drag: a red line should show where it would go. Let go in another
+    paragraph: the word should move, with one space on either side. `Ctrl+Z`
+    once puts it back. Hold `Ctrl` while letting go: it is copied.
+58. **A click** on selected text (no drag) should only put the cursor there.
+59. **Change case:** select a few words and press `Shift+F3` three times:
+    first letters, all capitals, small letters. **Home > Aa** has the same
+    and **Sentence case**. With the find bar open, `Shift+F3` goes to the
+    previous match instead.
+60. **Hidden marks:** press `Ctrl+Shift+8` (or **Home > ¶**). Look for dots
+    for spaces, `¶` after each paragraph (Arabic: on its left), `↵` at a
+    `Shift+Enter`, and dashed lines for page and column breaks. Are they in
+    the right places, also at 150% zoom? Press it again: all gone.
+61. **Format painter:** put the cursor in a formatted paragraph, press
+    **Home > Format painter**, and click another paragraph: it should get
+    the same style, alignment and letters. Again, but select two words:
+    only those change. Double-click the button to format several, then
+    `Escape`.
+62. **Save a text:** select a disclaimer paragraph, **Insert > Saved text >
+    Save the selected text**, and name it. Click elsewhere and pick it from
+    **Insert > Saved text**: it should go in after that paragraph.
+63. **Kept in the file:** save, close and open the report: the saved text
+    should still be in the menu. Rename it with **Rename or delete**, then
+    empty its name to delete it.
+64. **Templates:** make a report from the quarterly report template:
+    **Insert > Saved text** should offer **Forward-looking statements**.
+65. **Older reports** should open as before.
+66. **Classic editor:** items 57 and 59 to 62 again in **View > Classic
+    editor**.

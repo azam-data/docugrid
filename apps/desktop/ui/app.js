@@ -11001,16 +11001,16 @@
       preferredSide = "start";
     }
     view2.input.lastKeyCode = null;
-    let change3 = findDiff(compare.content, parse.doc.content, parse.from, preferredPos, preferredSide);
-    if (change3)
+    let change2 = findDiff(compare.content, parse.doc.content, parse.from, preferredPos, preferredSide);
+    if (change2)
       view2.input.domChangeCount++;
-    if ((ios && view2.input.lastIOSEnter > Date.now() - 225 || android) && addedNodes.some((n) => isElt(n) && !isInline.test(n.nodeName)) && (!change3 || change3.endA >= change3.endB) && dispatchKey(view2, "Enter")) {
+    if ((ios && view2.input.lastIOSEnter > Date.now() - 225 || android) && addedNodes.some((n) => isElt(n) && !isInline.test(n.nodeName)) && (!change2 || change2.endA >= change2.endB) && dispatchKey(view2, "Enter")) {
       view2.input.lastIOSEnter = 0;
       return;
     }
-    if (!change3) {
+    if (!change2) {
       if (typeOver && sel instanceof TextSelection && !sel.empty && sel.$head.sameParent(sel.$anchor) && !view2.composing && !(parse.sel && parse.sel.anchor != parse.sel.head)) {
-        change3 = { start: sel.from, endA: sel.to, endB: sel.to };
+        change2 = { start: sel.from, endA: sel.to, endB: sel.to };
       } else {
         if (parse.sel) {
           let sel2 = resolveSelection(view2, view2.state.doc, parse.sel);
@@ -11024,40 +11024,40 @@
         return;
       }
     }
-    if (view2.state.selection.from < view2.state.selection.to && change3.start == change3.endB && view2.state.selection instanceof TextSelection) {
-      if (change3.start > view2.state.selection.from && change3.start <= view2.state.selection.from + 2 && view2.state.selection.from >= parse.from) {
-        change3.start = view2.state.selection.from;
-      } else if (change3.endA < view2.state.selection.to && change3.endA >= view2.state.selection.to - 2 && view2.state.selection.to <= parse.to) {
-        change3.endB += view2.state.selection.to - change3.endA;
-        change3.endA = view2.state.selection.to;
+    if (view2.state.selection.from < view2.state.selection.to && change2.start == change2.endB && view2.state.selection instanceof TextSelection) {
+      if (change2.start > view2.state.selection.from && change2.start <= view2.state.selection.from + 2 && view2.state.selection.from >= parse.from) {
+        change2.start = view2.state.selection.from;
+      } else if (change2.endA < view2.state.selection.to && change2.endA >= view2.state.selection.to - 2 && view2.state.selection.to <= parse.to) {
+        change2.endB += view2.state.selection.to - change2.endA;
+        change2.endA = view2.state.selection.to;
       }
     }
-    let $from = parse.doc.resolveNoCache(change3.start - parse.from);
-    let $to = parse.doc.resolveNoCache(change3.endB - parse.from);
-    let $fromA = doc3.resolve(change3.start);
-    let inlineChange = $from.sameParent($to) && $from.parent.inlineContent && $fromA.end() >= change3.endA;
+    let $from = parse.doc.resolveNoCache(change2.start - parse.from);
+    let $to = parse.doc.resolveNoCache(change2.endB - parse.from);
+    let $fromA = doc3.resolve(change2.start);
+    let inlineChange = $from.sameParent($to) && $from.parent.inlineContent && $fromA.end() >= change2.endA;
     if ((ios && view2.input.lastIOSEnter > Date.now() - 225 && (!inlineChange || addedNodes.some((n) => n.nodeName == "DIV" || n.nodeName == "P")) || !inlineChange && looksLikeEnter(parse.doc, $from.pos, $to.pos)) && dispatchKey(view2, "Enter")) {
       view2.input.lastIOSEnter = 0;
       return;
     }
-    if (view2.state.selection.anchor > change3.start && (inlineChange ? change3.endA > change3.start && change3.endB == change3.start : looksLikeBlockJoin(doc3, change3.start, change3.endA, $from, $to)) && dispatchKey(view2, "Backspace")) {
+    if (view2.state.selection.anchor > change2.start && (inlineChange ? change2.endA > change2.start && change2.endB == change2.start : looksLikeBlockJoin(doc3, change2.start, change2.endA, $from, $to)) && dispatchKey(view2, "Backspace")) {
       if (android && chrome)
         view2.domSel.suppressChanges();
       return;
     }
-    if (chrome && change3.endB == change3.start)
+    if (chrome && change2.endB == change2.start)
       view2.input.lastChromeDelete = Date.now();
-    if (android && !inlineChange && $from.start() != $to.start() && $to.parentOffset == 0 && $from.depth == $to.depth && parse.sel && parse.sel.anchor == parse.sel.head && parse.sel.head == change3.endA) {
-      change3.endB -= 2;
-      $to = parse.doc.resolveNoCache(change3.endB - parse.from);
+    if (android && !inlineChange && $from.start() != $to.start() && $to.parentOffset == 0 && $from.depth == $to.depth && parse.sel && parse.sel.anchor == parse.sel.head && parse.sel.head == change2.endA) {
+      change2.endB -= 2;
+      $to = parse.doc.resolveNoCache(change2.endB - parse.from);
       setTimeout(() => dispatchKey(view2, "Enter"), 20);
     }
-    let chFrom = change3.start, chTo = change3.endA;
+    let chFrom = change2.start, chTo = change2.endA;
     let mkTr = (base2) => {
-      let tr = base2 || view2.state.tr.replace(chFrom, chTo, parse.doc.slice(change3.start - parse.from, change3.endB - parse.from));
+      let tr = base2 || view2.state.tr.replace(chFrom, chTo, parse.doc.slice(change2.start - parse.from, change2.endB - parse.from));
       if (parse.sel) {
         let sel2 = resolveSelection(view2, tr.doc, parse.sel);
-        if (sel2 && !(chrome && view2.composing && sel2.empty && (change3.start != change3.endB || view2.input.lastChromeDelete < Date.now() - 100) && (sel2.head == chFrom || sel2.head == tr.mapping.map(chTo) - 1)))
+        if (sel2 && !(chrome && view2.composing && sel2.empty && (change2.start != change2.endB || view2.input.lastChromeDelete < Date.now() - 100) && (sel2.head == chFrom || sel2.head == tr.mapping.map(chTo) - 1)))
           tr.setSelection(sel2);
       }
       if (compositionID)
@@ -11068,13 +11068,13 @@
     if (inlineChange) {
       if ($from.pos == $to.pos) {
         let tr = mkTr(view2.state.tr.delete(chFrom, chTo));
-        let marks = doc3.resolve(change3.start).marksAcross(doc3.resolve(change3.endA));
+        let marks = doc3.resolve(change2.start).marksAcross(doc3.resolve(change2.endA));
         if (marks)
           tr.ensureMarks(marks);
         view2.dispatch(tr);
       } else if (
         // Adding or removing a mark
-        change3.endA == change3.endB && (markChange = isMarkChange($from.parent.content.cut($from.parentOffset, $to.parentOffset), $fromA.parent.content.cut($fromA.parentOffset, change3.endA - $fromA.start())))
+        change2.endA == change2.endB && (markChange = isMarkChange($from.parent.content.cut($from.parentOffset, $to.parentOffset), $fromA.parent.content.cut($fromA.parentOffset, change2.endA - $fromA.start())))
       ) {
         let tr = mkTr(view2.state.tr);
         if (markChange.type == "add")
@@ -24424,8 +24424,8 @@
     const changes = [];
     const own = ENDS_WORD.test(last) && ownReplacement(before, replacements);
     const hyphens = !own && dashes && dash(before, last);
-    const change3 = own || hyphens;
-    if (change3) changes.push({ start: change3[0], end, put: change3[1] });
+    const change2 = own || hyphens;
+    if (change2) changes.push({ start: change2[0], end, put: change2[1] });
     if (quotes && QUOTES[last]) changes.push({ start: end, end: text2.length, put: curly(before, last, arabic) });
     return changes;
   }
@@ -25953,7 +25953,7 @@
     const r = await call("saved_texts");
     return r.kind === "saved_texts" ? r.texts : [];
   }
-  async function change2(label2, commands) {
+  async function editTexts(label2, commands) {
     const r = await callInOrder("edit", { label: label2, commands });
     if (r.kind === "error") {
       toast(r.message, "error");
@@ -26000,7 +26000,7 @@
           toast(problem, "error");
           return false;
         }
-        const done = await change2("Save text", [{ op: "save_text", text: { name, blocks } }]);
+        const done = await editTexts("Save text", [{ op: "save_text", text: { name, blocks } }]);
         if (done) {
           toast(`Saved. Insert > Saved text puts “${name}” in.`);
           focusDocument();
@@ -26027,7 +26027,7 @@
           toast(problem, "error");
           return false;
         }
-        const done = !commands.length || await change2("Change saved texts", commands);
+        const done = !commands.length || await editTexts("Change saved texts", commands);
         if (done) focusDocument();
         return done;
       }
