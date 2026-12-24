@@ -686,11 +686,11 @@ impl MasterPage {
 
     /// Checks paper, margins and binding, which must leave room for text.
     fn validate_page(&self, at: &str) -> Result<(), ThemeError> {
-        if self.line_numbers.is_some_and(|l| !(1..=100).contains(&l.every)) {
-            return Err(bad(
-                format!("{at}.line_numbers.every"),
-                "must be 1 to 100",
-            ));
+        if self
+            .line_numbers
+            .is_some_and(|l| !(1..=100).contains(&l.every))
+        {
+            return Err(bad(format!("{at}.line_numbers.every"), "must be 1 to 100"));
         }
         if let Paper::Custom {
             width_mm,

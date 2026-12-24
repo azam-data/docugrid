@@ -3,11 +3,11 @@
 
 use std::collections::HashSet;
 
+use crate::model::is_color;
 use crate::model::{
     Block, BlockContent, Comment, Document, IndexTerm, Inline, ListItem, SCHEMA_VERSION, SavedText,
     Section, SectionColumns, Source, Sparkline,
 };
-use crate::model::is_color;
 use crate::{AstError, ParagraphBorder, ParagraphFormat};
 
 /// Size and count limits for one document.

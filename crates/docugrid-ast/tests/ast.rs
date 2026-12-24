@@ -2,8 +2,8 @@
 
 use docugrid_ast::{
     AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
-    Document, History, Inline, Lang, Link, ListItem, Marks, ParagraphFormat, SavedText, Section,
-    SectionId, TabStop, Transaction, ParagraphBorder,
+    Document, History, Inline, Lang, Link, ListItem, Marks, ParagraphBorder, ParagraphFormat,
+    SavedText, Section, SectionId, TabStop, Transaction,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};

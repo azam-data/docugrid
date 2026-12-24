@@ -445,12 +445,22 @@ fn borders_and_shading_keep_the_text_inside() {
         paragraph("Pp", &json!({}), json!({})),
     ];
     let found = lines(document(&blocks, Value::Null), 0);
-    let boxed = of(&found, "Bb", "Ss");
+    let boxed = of(&found, "Bb", "\u{a0}");
     // Inside the padding and a double line of 1 pt (two lines, a gap).
     let inset = 3.0 + 2.0 * PT;
-    assert!(boxed.iter().all(|l| near(l.x, LEFT_MM + inset)), "{boxed:?}");
-    assert!(boxed.iter().all(|l| l.right < LEFT_MM + WIDTH_MM - inset + 0.05));
-    assert!(near(of(&found, "Ss", "Pp")[0].x, LEFT_MM + 1.0), "shading's room");
+    assert!(
+        boxed.iter().all(|l| near(l.x, LEFT_MM + inset)),
+        "{boxed:?}"
+    );
+    assert!(
+        boxed
+            .iter()
+            .all(|l| l.right < LEFT_MM + WIDTH_MM - inset + 0.05)
+    );
+    assert!(
+        near(of(&found, "Ss", "Pp")[0].x, LEFT_MM + 1.0),
+        "shading's room"
+    );
     assert!(near(of(&found, "Pp", "-")[0].x, LEFT_MM));
 }
 
@@ -466,9 +476,8 @@ fn numbers(found: &[Line]) -> Vec<(usize, String)> {
 fn numbered(restart: &str, every: u8) -> Theme {
     let mut theme = Theme::default();
     let body = theme.master_pages.get_mut("report-body").unwrap();
-    body.line_numbers = Some(
-        serde_json::from_value(json!({"restart": restart, "every": every})).unwrap(),
-    );
+    body.line_numbers =
+        Some(serde_json::from_value(json!({"restart": restart, "every": every})).unwrap());
     theme
 }
 
@@ -487,7 +496,7 @@ fn line_numbers_start_again_by_page_or_section() {
     };
     let first: Vec<Value> = (0..9).map(|i| p(&format!("F{i}"), 8, json!({}))).collect();
     let second = [
-        p("Aa", 2, json!({})),
+        p("Aa", 4, json!({})),
         p("Nn", 2, json!({"no_line_numbers": true})),
         p("Zz", 2, json!({})),
     ];
@@ -499,23 +508,40 @@ fn line_numbers_start_again_by_page_or_section() {
     let starts = by_page.iter().filter(|(_, n)| n == "1").count();
     assert_eq!(starts, pages, "1 on each page: {by_page:?}");
     // On the last page, a number for each line but those of Nn.
-    let text: Vec<Line> = found.iter().filter(|l| l.x >= LEFT_MM - 1.0).cloned().collect();
+    let text: Vec<Line> = found
+        .iter()
+        .filter(|l| l.x >= LEFT_MM - 1.0)
+        .cloned()
+        .collect();
     let last = pages - 1;
     let counted = text.iter().filter(|l| l.page == last).count() - of(&text, "Nn", "Zz").len();
-    assert_eq!(by_page.iter().filter(|(page, _)| *page == last).count(), counted);
+    assert_eq!(
+        by_page.iter().filter(|(page, _)| *page == last).count(),
+        counted
+    );
 
     let found = lines_in(doc(), numbered("section", 5), 0);
     let by_section = numbers(&found);
     let read = |n: &String| n.parse::<u32>().unwrap();
-    assert!(by_section.iter().all(|(_, n)| read(n) % 5 == 0), "{by_section:?}");
+    assert!(
+        by_section.iter().all(|(_, n)| read(n) % 5 == 0),
+        "{by_section:?}"
+    );
     // The first section runs on over its pages; the second starts again.
-    assert!(by_section.iter().any(|(page, n)| *page < last && read(n) > 60));
+    assert!(
+        by_section
+            .iter()
+            .any(|(page, n)| *page < last && read(n) > 60)
+    );
     let second: Vec<u32> = by_section
         .iter()
         .filter(|(page, _)| *page == last)
         .map(|(_, n)| read(n))
         .collect();
-    assert!(!second.is_empty() && second.iter().all(|n| *n <= 10), "{by_section:?}");
+    assert!(
+        !second.is_empty() && second.iter().all(|n| *n <= 10),
+        "{by_section:?}"
+    );
 }
 
 #[test]
@@ -539,7 +565,9 @@ fn long_words_break_with_a_hyphen_unless_a_paragraph_says_not() {
         let word = last.trim_end_matches(['-', '\u{2010}']);
         word.len() > 2 && !whole.contains(&word) && !["Hy", "No", "Zz"].contains(&word)
     };
-    let broken = |found: &[Line], id: &str, next: &str| of(found, id, next).iter().filter(|l| cut(l)).count();
+    let broken = |found: &[Line], id: &str, next: &str| {
+        of(found, id, next).iter().filter(|l| cut(l)).count()
+    };
     assert!(broken(&found, "Hy", "No") > 0, "hyphenated: {found:?}");
     assert_eq!(broken(&found, "No", "Zz"), 0);
     let plain = lines(document(&blocks, Value::Null), 0);

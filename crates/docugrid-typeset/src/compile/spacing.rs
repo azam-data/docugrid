@@ -237,7 +237,11 @@ impl Ctx<'_> {
         let rtl = block.is_rtl();
         // Top, bottom, left, right: whether each edge has a line.
         let edges = border.map_or([false; 4], |b| {
-            let (left, right) = if rtl { (b.end, b.start) } else { (b.start, b.end) };
+            let (left, right) = if rtl {
+                (b.end, b.start)
+            } else {
+                (b.start, b.end)
+            };
             [b.top, b.bottom, left, right]
         });
         let names = ["top", "bottom", "left", "right"];
@@ -282,7 +286,12 @@ impl Ctx<'_> {
                 let outer: Vec<String> = names
                     .iter()
                     .zip(edges)
-                    .map(|(name, line)| format!("{name}: {}pt", if line { num(gap * 2.0) } else { "0".into() }))
+                    .map(|(name, line)| {
+                        format!(
+                            "{name}: {}pt",
+                            if line { num(gap * 2.0) } else { "0".into() }
+                        )
+                    })
                     .collect();
                 format!(
                     "#block({args}, stroke: ({stroke}), inset: ({}))[#block(width: 100%, stroke: ({stroke}), inset: ({}))[{inner}]]",
@@ -290,7 +299,10 @@ impl Ctx<'_> {
                     inset(false)
                 )
             }
-            (_, Some(stroke)) => format!("#block({args}, stroke: ({stroke}), inset: ({}))[{inner}]", inset(shaded)),
+            (_, Some(stroke)) => format!(
+                "#block({args}, stroke: ({stroke}), inset: ({}))[{inner}]",
+                inset(shaded)
+            ),
             _ => format!("#block({args}, inset: ({}))[{inner}]", inset(shaded)),
         }
     }

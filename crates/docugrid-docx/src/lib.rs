@@ -37,7 +37,8 @@ use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
 use docugrid_typeset::compile::needs_landscape;
 use docugrid_typeset::theme::{
-    BindingSide, LineRestart, MasterPage, Numbering, Orientation, Running, RunningPair, RunningPart, Typography,
+    BindingSide, LineRestart, MasterPage, Numbering, Orientation, Running, RunningPair,
+    RunningPart, Typography,
 };
 use docugrid_typeset::{
     ColumnAlign, SPARKLINE_WIDTH_EM, TableData, draw_sparkline, theme::Generated,
@@ -230,7 +231,9 @@ fn border_edge(name: &str, b: &ParagraphBorder) -> String {
     // Eighths of a point, 2 to 96; the room in whole points, 0 to 31.
     let sz = (u16::from(b.width_tenths_pt) * 8 / 10).clamp(2, 96);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let space = ((f64::from(b.padding_tenths_mm) / 10.0) * 72.0 / 25.4).round().min(31.0) as u8;
+    let space = ((f64::from(b.padding_tenths_mm) / 10.0) * 72.0 / 25.4)
+        .round()
+        .min(31.0) as u8;
     let color = b.color.as_deref().map_or("auto", |c| &c[1..]);
     format!("<w:{name} w:val=\"{val}\" w:sz=\"{sz}\" w:space=\"{space}\" w:color=\"{color}\"/>")
 }

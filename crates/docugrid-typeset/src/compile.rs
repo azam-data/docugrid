@@ -33,8 +33,8 @@ use crate::sparkline::{HEIGHT_EM, draw_sparkline};
 pub const NO_SOURCES: &str = "No sources are cited yet.";
 use crate::textmap::{Slot, TextMap, TextPlace};
 use crate::theme::{
-    BindingSide, Generated, LineRestart, MasterPage, Orientation, Paper, Running, RunningPair, RunningPart,
-    Theme,
+    BindingSide, Generated, LineRestart, MasterPage, Orientation, Paper, Running, RunningPair,
+    RunningPart, Theme,
 };
 
 mod page_look;
@@ -874,7 +874,13 @@ impl Ctx<'_> {
         if typo.hyphenate {
             p.push_str("#set text(hyphenate: true)\n");
         }
-        if self.input.theme.master_pages.values().any(|m| m.line_numbers.is_some()) {
+        if self
+            .input
+            .theme
+            .master_pages
+            .values()
+            .any(|m| m.line_numbers.is_some())
+        {
             // As in Word, the lines of tables have no numbers.
             p.push_str("#show table: set par.line(numbering: none)\n");
         }

@@ -213,3 +213,49 @@ Use a report of four pages or more.
 70. **PDF and Word:** export both. In Word, **Paragraph > Tabs** should list
     the same stops (positions, kinds, dots), and **Line and Page Breaks**
     the same ticks. The tabs should line up in the Word copy too.
+
+## Borders, shading, divider, line numbers and hyphenation (session 6)
+
+71. **A border:** click in a paragraph and open the **Paragraph window**
+    (in the spacing menu ↕). Under **Border and shading**, tick **Top** and
+    **Bottom**, pick **Dashed**, thickness 1, and **Apply**. Dashed lines
+    should show above and below it, on the pages and in the classic editor,
+    1.5 mm from the text.
+72. **All four sides, double:** tick all four, pick **Double**, and set
+    **From the text** to 3. The text should stand inside two lines on each
+    side, and stay inside its indents.
+73. **Shading:** tick **Shade it**, pick a light colour, and **Apply**. The
+    colour should be behind the text, a little wider than it, with or
+    without a border.
+74. **Headings and lists:** give a heading and a list a border and shading.
+    A list should get one frame round all its items.
+75. **Arabic:** in a right-to-left paragraph, the window calls the sides
+    **Right** and **Left** the other way round; tick **Right** only: the line
+    should be on the side the text starts at.
+76. **Refused values:** thickness 9, or **From the text** 20: **Apply**
+    should say what is wrong and change nothing.
+77. **A divider line:** press **Insert > Divider** (or **Insert a divider
+    line** in the spacing menu). A thin line across the column should come
+    after the paragraph the cursor is in. `Ctrl+Z` takes it away.
+78. **Line numbers by page:** in **Layout > Page setup**, set **Line
+    numbers** to **Each page** and **Apply**. Small grey numbers should show
+    in the left margin beside each line, from 1 on every page, but not
+    beside table rows, headers or footers.
+79. **Every 5, by section:** set **Each section** and **Show every** 5. Only
+    5, 10, 15 … should show, and a new section on that master page starts
+    from 1 again. **Run on through the report** should count on over the
+    sections (see the known limits in the notes for the pages on screen).
+80. **A paragraph without numbers:** tick **No line numbers** in a
+    paragraph's window: its lines get no numbers, and the count goes on
+    after it.
+81. **Hyphenation:** make a narrow paragraph (a big right indent) with long
+    English words, and press **Layout > Hyphenation**. Words at the line ends
+    should break with a hyphen. Press it again: they don't (justified text
+    still may, as before). `Ctrl+Z` undoes it.
+82. **A paragraph not hyphenated:** with hyphenation on, tick **Don’t
+    hyphenate** in a paragraph's window: its words stay whole.
+83. **PDF and Word:** export both. In Word, **Borders and Shading** should
+    show the same lines and colour, **Layout > Line Numbers** the same
+    numbering, **Hyphenation** should be **Automatic**, and the two
+    paragraphs' **Suppress line numbers** and **Don't hyphenate** ticks should
+    be on.

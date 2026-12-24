@@ -3341,3 +3341,43 @@ fn page_design_goes_on_one_master_page_or_on_all() {
         Value::Null
     );
 }
+
+#[test]
+fn line_numbers_and_hyphenation_are_undo_steps() {
+    // Phase WP session 6: Page setup's line numbers, Layout > Hyphenation.
+    let mut s = session();
+    let looks = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"state"}));
+    let set = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","setup":{
+            "line_numbers":{"restart":"section","every":5}}}),
+    );
+    assert_eq!(kind(&set), "document", "{set}");
+    let lines = &set["state"]["page_looks"]["report-body"]["setup"]["line_numbers"];
+    assert_eq!(lines, &json!({"restart":"section","every":5}));
+    let bad = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","setup":{
+            "line_numbers":{"every":101}}}),
+    );
+    assert_eq!(kind(&bad), "error", "{bad}");
+    let off = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","setup":{
+            "line_numbers":{"every":0}}}),
+    );
+    assert_eq!(
+        off["state"]["page_looks"]["report-body"]["setup"]["line_numbers"]["every"],
+        0
+    );
+
+    let on = call(&mut s, &json!({"cmd":"set_hyphenation","on":true}));
+    assert_eq!(on["state"]["type_look"]["hyphenate"], true, "{on}");
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(looks(&mut s)["type_look"]["hyphenate"], false);
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(
+        looks(&mut s)["page_looks"]["report-body"]["setup"]["line_numbers"]["every"],
+        5
+    );
+}

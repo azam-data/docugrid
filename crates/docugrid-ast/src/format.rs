@@ -75,15 +75,20 @@ pub struct ParagraphFormat {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ParagraphBorder {
+    /// A line above it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub top: bool,
+    /// A line below it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub bottom: bool,
-    /// The side the text starts at (the left; the right for Arabic).
+    /// A line at the side the text starts at (the left; the right for
+    /// Arabic).
     #[serde(default, skip_serializing_if = "is_false")]
     pub start: bool,
+    /// A line at the other side.
     #[serde(default, skip_serializing_if = "is_false")]
     pub end: bool,
+    /// How the lines are drawn.
     #[serde(default, skip_serializing_if = "is_default")]
     pub style: BorderStyle,
     /// Thickness in tenths of a point, 2 to 60.

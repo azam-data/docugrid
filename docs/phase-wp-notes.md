@@ -37,7 +37,7 @@ to install the tools on a new cloud machine.
 5. **WP-2b, tabs and flow:** tab stops with leaders, the ruler, keep with
    next, keep together, start on a new page, no single lines. (Done.)
 6. **WP-2c:** paragraph borders and shading, a divider line, line numbers,
-   hyphenation.
+   hyphenation. (Done.)
 7. **WP-3a, characters:** superscript, subscript, letter spacing, small
    caps, a large first letter, the symbol picker.
 8. **WP-3b, notes:** endnotes, and Insert buttons for footnotes, endnotes,
@@ -311,3 +311,67 @@ to install the tools on a new cloud machine.
   run: e2e, the Windows app, real Word, the typing speed (a paragraph with
   no tab adds nothing to the markup; one with tabs takes a layout pass more
   when it moves).
+
+## Borders, shading, line numbers and hyphenation (session 6)
+
+- **In the file** (all left out when not used): `ParagraphFormat` has
+  `border` (`ParagraphBorder { top, bottom, start, end, style:
+  solid|dashed|dotted|double, width_tenths_pt 2-60, color?, padding_tenths_mm
+  0-100 }`; `color` left out is the text's), `shading` (`#RRGGBB`),
+  `no_line_numbers` and `no_hyphenation`, on paragraphs, headings and lists.
+  **A divider line is an empty paragraph whose border is the bottom edge
+  alone** (`ParagraphBorder::divider()`, `DIVIDER` in paragraphmodel.js): no
+  new block kind. A Master Page has `line_numbers` (`LineNumbers { restart:
+  page|section|report, every 1-100 }`); `Typography` has `hyphenate`. An
+  older DocuGrid refuses a report that has any of them.
+- **PDF:** `Ctx::boxed` (spacing.rs) wraps the block in `#block(stroke,
+  fill, inset)`, inside `indented`; double is two blocks. `wrap_lang` adds
+  `#set text(hyphenate: false)` and `#set par.line(numbering: none)` for the
+  two ticks. Hyphenation on is `#set text(hyphenate: true)` in the
+  preamble; off leaves Typst's own (justified text is hyphenated, as
+  before). **Line numbers:** `Ctx::line_numbers` writes `#set par.line(...)`
+  in each section's head (once any Master Page has them, `numbering: none`
+  for the others), so pieces of a long section repeat it; `#show table: set
+  par.line(numbering: none)` is in the preamble. Typst only restarts by page,
+  so **`vendor/typst-layout` has a second patch** (`has_line_reset` in
+  `flow/compose.rs`, described in `DOCUGRID-PATCH.md`): a `<dg-lnr>` mark,
+  written after the head of a section that restarts, resets the count at the
+  top of its page.
+- **Word:** `box_props` (`w:pBdr`, Word's left is the start side; `w:shd`),
+  `w:suppressLineNumbers`, `w:suppressAutoHyphens` in `para_props`;
+  `w:lnNumType` in `sect_pr`; `w:autoHyphenation` in settings. Word joins
+  equal borders of paragraphs in a row (a list's items share one frame).
+- **Core:** `set_page_setup`'s setup has `line_numbers` (`every` 0 takes them
+  away; `look.setup` gives `every` 0 when there are none).
+  `set_hyphenation { on }` is a theme undo step; `type_look.hyphenate` in the
+  state.
+- **UI:** the Paragraph window has **Border and shading** and **Lines and
+  words** (`formFromFormat`/`formatFromForm`, `cleanBorder`, `formatCss` for
+  the classic editor); `editorCommands.divider` (Insert > Divider, and in the
+  spacing menu); Page setup has **Line numbers** (`LINE_NUMBERS` in
+  pagesetupmodel.js); Layout > Hyphenation is `toggleHyphenation` in
+  pagesetup.js.
+- **Known limits:** with **Run on through the report**, the numbers start
+  again in each piece of a long report laid out in pieces (`chunks.rs`) and
+  in each section on the screen's live pages (sections are laid out on their
+  own); the classic editor shows no line numbers; borders of paragraphs in a
+  row are drawn one by one in the PDF (Word joins them); a hanging indent and
+  a start border both set the classic editor's start padding (the border
+  wins); hyphenation is Typst's patterns, so Bangla words don't break.
+- **Found on the way, not mended:** `npm run check` fails on `ruler.js`
+  (session 5): it keeps View > Ruler in `localStorage`, which
+  `check-sources.mjs` refuses. Session 12 (or the next session) should keep
+  it another way before the full checks.
+- **Checked on the cloud machine:** ast, typeset (`tests/spacing.rs`: a
+  double border's room, shading, a divider, line numbers by page and by
+  section with every 5 and a paragraph left out, hyphenation on, off and
+  per paragraph; laid out whole and live, which match), `facing.rs`,
+  `look.rs`, media and docx tests (`borders_shading_line_numbers_and_
+  hyphens_are_words_own`), core (`line_numbers_and_hyphenation_are_undo_
+  steps`, page setup), cli, unit tests, clippy; both editors in jsdom
+  (`boxes.mjs` in the project folder's `.task-notes`; session 4's
+  `paragraph.mjs`, updated there for the new menu item, and session 5's
+  `tabs.mjs` still pass). Not run: e2e, the Windows app, real Word, PDFs
+  looked at as pictures, the typing speed (a block with none of these adds
+  nothing to the markup; line numbers and hyphenation add layout work only
+  when on).
