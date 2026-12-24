@@ -12777,6 +12777,33 @@
     ["page_break_before", "Start on a new page"],
     ["no_lone_lines", "No single lines at a page’s top or foot"]
   ];
+  var BORDER_STYLES = [
+    ["solid", "Solid"],
+    ["dashed", "Dashed"],
+    ["dotted", "Dotted"],
+    ["double", "Double"]
+  ];
+  function borderEdges(rtl = false) {
+    return [
+      ["top", "Top"],
+      ["bottom", "Bottom"],
+      ["start", rtl ? "Right" : "Left"],
+      ["end", rtl ? "Left" : "Right"]
+    ];
+  }
+  var EDGES = ["top", "bottom", "start", "end"];
+  var isColor = (c) => typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c);
+  function cleanBorder(b) {
+    if (!b || typeof b !== "object" || !EDGES.some((e) => b[e] === true)) return void 0;
+    const out = {};
+    for (const e of EDGES) if (b[e] === true) out[e] = true;
+    if (BORDER_STYLES.some(([v]) => v === b.style) && b.style !== "solid") out.style = b.style;
+    out.width_tenths_pt = whole(b.width_tenths_pt, 2, 60) ? b.width_tenths_pt : 5;
+    if (isColor(b.color)) out.color = b.color.toUpperCase();
+    if (whole(b.padding_tenths_mm, 1, 100)) out.padding_tenths_mm = b.padding_tenths_mm;
+    return out;
+  }
+  var DIVIDER = { border: { bottom: true, width_tenths_pt: 10 } };
   var INDENT_STEP = 100;
   var LINE_SPACINGS = [100, 115, 150, 200, 250, 300];
   var ADDED_SPACE_PT = 12;
@@ -12796,7 +12823,10 @@
     if (first && whole(first, -MAX_FIRST_MM * 10, MAX_FIRST_MM * 10)) out.first_line_tenths_mm = first;
     const tabs = cleanTabs(format3.tabs);
     if (tabs.length) out.tabs = tabs;
-    for (const id of ["keep_with_next", "keep_together", "page_break_before", "allow_lone_lines"]) if (format3[id] === true) out[id] = true;
+    for (const id of ["keep_with_next", "keep_together", "page_break_before", "allow_lone_lines", "no_line_numbers", "no_hyphenation"]) if (format3[id] === true) out[id] = true;
+    const border = cleanBorder(format3.border);
+    if (border) out.border = border;
+    if (isColor(format3.shading)) out.shading = format3.shading.toUpperCase();
     return Object.keys(out).length ? out : null;
   }
   function cleanTabs(tabs) {
@@ -12883,8 +12913,32 @@
       keep_with_next: f.keep_with_next === true,
       keep_together: f.keep_together === true,
       page_break_before: f.page_break_before === true,
-      no_lone_lines: f.allow_lone_lines !== true
+      no_lone_lines: f.allow_lone_lines !== true,
+      no_line_numbers: f.no_line_numbers === true,
+      no_hyphenation: f.no_hyphenation === true,
+      ...Object.fromEntries(EDGES.map((e) => [`edge_${e}`, f.border?.[e] === true])),
+      border_style: f.border?.style ?? "solid",
+      border_width: String((f.border?.width_tenths_pt ?? 5) / 10),
+      border_color: f.border?.color ?? "#1F2328",
+      border_padding: mm(f.border ? f.border.padding_tenths_mm ?? 0 : 15),
+      shaded: f.shading !== void 0,
+      shading: f.shading ?? "#EEF3F8"
     };
+  }
+  function boxFromForm(values) {
+    const width = Math.round(values.border_width * 10);
+    const padding = Math.round(values.border_padding * 10);
+    const any = EDGES.some((e) => values[`edge_${e}`]);
+    if (any && !whole(width, 2, 60)) return { error: "A border must be 0.2 to 6 points thick." };
+    if (any && !whole(padding, 0, 100)) return { error: "A border must be 0 to 10 mm from the text." };
+    const border = any ? cleanBorder({
+      ...Object.fromEntries(EDGES.map((e) => [e, values[`edge_${e}`] === true])),
+      style: values.border_style,
+      width_tenths_pt: width,
+      color: values.border_color,
+      padding_tenths_mm: padding
+    }) : void 0;
+    return { border, shading: values.shaded ? values.shading : void 0 };
   }
   function formatFromForm(values) {
     const space = (v) => Number.isNaN(v) ? void 0 : v;
@@ -12901,8 +12955,13 @@
     if (special && !(values.by > 0 && values.by <= MAX_FIRST_MM)) return { error: `The first line’s indent must be more than 0 and up to ${MAX_FIRST_MM} mm.` };
     const tabs = tabsFromRows(values.tabs ?? []);
     if (tabs.error) return tabs;
+    const box = boxFromForm(values);
+    if (box.error) return box;
     return {
       format: cleanFormat({
+        ...box,
+        no_line_numbers: values.no_line_numbers,
+        no_hyphenation: values.no_hyphenation,
         tabs: tabs.tabs,
         keep_with_next: values.keep_with_next,
         keep_together: values.keep_together,
@@ -12929,6 +12988,17 @@
     if (first) css.push(`text-indent: ${mm(first)}mm`);
     if (first < 0) css.push(`padding-inline-start: calc(${inset}px + ${mm(-first)}mm)`);
     if (f.page_break_before) css.push("border-top: 1px dashed var(--dg-page-break, #b8bec6)");
+    const b = f.border;
+    if (b) {
+      const style = b.style ?? "solid";
+      const px = Math.max(1, Math.round(b.width_tenths_pt / 10 * (4 / 3) * (style === "double" ? 3 : 1)));
+      const line = `${px}px ${style} ${b.color ?? "currentColor"}`;
+      const pad = `${mm(b.padding_tenths_mm ?? 0)}mm`;
+      for (const [edge, side] of [["top", "top"], ["bottom", "bottom"], ["start", "inline-start"], ["end", "inline-end"]]) {
+        if (b[edge]) css.push(`border-${side}: ${line}`, `padding-${side}: ${pad}`);
+      }
+    }
+    if (f.shading) css.push(`background: ${f.shading}`);
     return css.join("; ");
   }
 
@@ -17823,6 +17893,8 @@
     },
     lang: (v) => setBlockAttrs({ lang: v || null }),
     pageBreak: () => insertBlockAfter(schema.nodes.page_break.create()),
+    /** A divider line (Phase WP): an empty paragraph with a line below. */
+    divider: () => insertBlockAfter(schema.nodes.paragraph.create({ format: DIVIDER })),
     columnBreak: () => {
       const sec = currentSection();
       if (!sec || !sec.node.attrs.columns) {
@@ -26191,7 +26263,7 @@
     const node = await blockHere();
     if (!node) return;
     const { attrs, type } = node;
-    const { inputs, pick, number, tick, read } = formFields("pf", formFromFormat(attrs.format));
+    const { inputs, pick, number, tick, color: color2, read } = formFields("pf", formFromFormat(attrs.format));
     const rtl = isRtl(attrs);
     const tabs = tabEditor(attrs.format, rtl);
     const isParagraph = type === schema.nodes.paragraph;
@@ -26209,12 +26281,21 @@
       firstLine,
       heading("Page flow"),
       ticks(...FLOWS.map(([id, words2]) => tick(id, words2))),
+      heading("Border and shading"),
+      ticks(...borderEdges(rtl).map(([edge, words2]) => tick(`edge_${edge}`, words2))),
+      row(pick("border_style", "Line", BORDER_STYLES), number("border_width", "Thickness (points)"), color2("border_color", "Colour"), number("border_padding", "From the text (mm)")),
+      row(tick("shaded", "Shade it"), color2("shading", "Shading")),
+      heading("Lines and words"),
+      ticks(tick("no_line_numbers", "No line numbers"), tick("no_hyphenation", "Don’t hyphenate")),
       isParagraph && heading("Tab stops"),
       isParagraph && h("p", { class: "muted" }, "From the column’s start, in mm. Past the last stop, a tab goes to the next 12.7 mm. Click the ruler over the page to add a stop; drag one off it to take it away."),
       isParagraph && tabs.node
     );
     for (const id of ["before", "after"]) inputs[id].placeholder = "Automatic";
     inputs.line.step = "0.05";
+    const shade2 = () => inputs.shading.disabled = !inputs.shaded.checked;
+    inputs.shaded.addEventListener("change", shade2);
+    shade2();
     const follow2 = () => show(by, inputs.special.value !== "none");
     inputs.special.addEventListener("change", follow2);
     follow2();
@@ -26252,7 +26333,8 @@
         space("space_after_pt", "below"),
         ["Automatic spacing", () => changeFormat((f) => withFormat(f, { space_before_pt: void 0, space_after_pt: void 0, line_percent: void 0 }))],
         null,
-        ["Paragraph window…", openParagraph]
+        ["Paragraph window…", openParagraph],
+        ["Insert a divider line", () => editorCommands.divider()]
       ],
       box.left,
       box.bottom + 4,
@@ -27355,7 +27437,7 @@
     ["dotted", "Dotted line"],
     ["double", "Double line"]
   ];
-  var EDGES = ["top", "bottom", "left", "right"];
+  var EDGES2 = ["top", "bottom", "left", "right"];
   function edgeNames(mirrored) {
     return [
       ["top", "Top"],
@@ -27389,7 +27471,7 @@
       linecolor: r.color,
       distance: r.distance_mm
     };
-    for (const e of EDGES) form[e] = !r.edges.length || r.edges.includes(e);
+    for (const e of EDGES2) form[e] = !r.edges.length || r.edges.includes(e);
     return form;
   }
   var within = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
@@ -27424,7 +27506,7 @@
     }
     let border = { edges: [] };
     if (form.line !== "none") {
-      const edges = EDGES.filter((e) => form[e]);
+      const edges = EDGES2.filter((e) => form[e]);
       if (!edges.length) return { error: "Tick at least one side for the border, or choose None." };
       if (!within(form.thickness, 0.25, 6)) return { error: "The border must be 0.25 to 6 points thick." };
       if (!within(form.distance, 3, 40)) return { error: "The border must be 3 to 40 mm from the paper’s edge." };
@@ -27477,6 +27559,12 @@
   ];
   var MARGINS = ["top", "bottom", "left", "right"];
   var MIN_TEXT_MM = 30;
+  var LINE_NUMBERS = [
+    ["none", "None"],
+    ["page", "Each page"],
+    ["section", "Each section"],
+    ["report", "Run on through the report"]
+  ];
   function paperSize(paper) {
     if (paper && paper.custom) return [paper.custom.width_mm, paper.custom.height_mm];
     const [, , width, height] = PAPERS.find(([id]) => id === paper) || PAPERS[0];
@@ -27497,7 +27585,9 @@
       mirror: setup.mirror_margins,
       first: setup.different_first,
       even: setup.different_even,
-      title: setup.show_document_title
+      title: setup.show_document_title,
+      lines: setup.line_numbers && setup.line_numbers.every > 0 ? setup.line_numbers.restart ?? "page" : "none",
+      every: setup.line_numbers && setup.line_numbers.every > 0 ? setup.line_numbers.every : 1
     };
     for (const m of MARGINS) form[m] = setup.margins[m];
     for (const [id] of LISTS) form[id] = setup.generated.includes(id);
@@ -27522,6 +27612,8 @@
     }
     if (!MARGINS.every((m) => within2(form[m], 5, 80))) return { error: "Margins must be 5 to 80 mm." };
     if (!within2(form.binding, 0, 50)) return { error: "The binding margin must be 0 to 50 mm." };
+    const lines = form.lines ?? "none";
+    if (lines !== "none" && !(Number.isInteger(form.every) && within2(form.every, 1, 100))) return { error: "Show every 1 to 100 line numbers." };
     const setup = {
       label: label2,
       paper,
@@ -27534,7 +27626,9 @@
       different_first: form.first,
       different_even: form.even,
       show_document_title: form.title,
-      generated: LISTS.map(([id]) => id).filter((id) => form[id])
+      generated: LISTS.map(([id]) => id).filter((id) => form[id]),
+      // `every` 0 takes them away.
+      line_numbers: lines === "none" ? { every: 0 } : { restart: lines, every: form.every }
     };
     const area = textArea2(setup);
     if (area.width < MIN_TEXT_MM || area.height < MIN_TEXT_MM) return { error: `The margins must leave at least ${MIN_TEXT_MM} mm for text each way.` };
@@ -27578,11 +27672,16 @@
       h("p", { class: "muted" }, "To change one, double-click it on a page."),
       heading("Page numbers"),
       row(pick("numbering", "Style", NUMBERINGS), tick("restart", "Start at 1 in each section")),
+      heading("Line numbers"),
+      row(pick("lines", "Start at 1", LINE_NUMBERS), mm3("every", "Show every")),
+      h("p", { class: "muted" }, "In the margin beside the text, not in tables. A paragraph can leave them out in its Paragraph window."),
       heading("At the start of the section"),
       ticks(tick("title", "Report title, large"), LISTS.map(([id, label2]) => tick(id, label2)))
     );
+    inputs.every.step = "1";
     const follow2 = () => {
       show(custom, inputs.paper.value === "custom");
+      show(inputs.every.parentNode, inputs.lines.value !== "none");
       for (const [field, side, facing] of [[left, "Left", "Inside"], [right, "Right", "Outside"]]) {
         field.firstChild.textContent = inputs.mirror.checked ? facing : side;
       }
@@ -27647,6 +27746,18 @@
         section: made ? section.id : null
       });
     });
+  }
+  async function toggleHyphenation() {
+    const on2 = !(store.state && store.state.type_look && store.state.type_look.hyphenate);
+    const r = await callInOrder("set_hyphenation", { on: on2 });
+    if (r.kind !== "document") {
+      toast(r.message || "Hyphenation could not be changed.", "error");
+      return;
+    }
+    setState(r.state);
+    emit("theme-changed");
+    toast(on2 ? "Long words are hyphenated now, in the whole report." : "Hyphenation is off: only justified text is hyphenated.");
+    window.setTimeout(focusDocument, 0);
   }
 
   // src/pagedesign.js
@@ -38298,6 +38409,7 @@
             pri: 3,
             items: [
               { adopt: "ins-break", label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)" },
+              { label: "Divider", icon: "―", tip: "A line across the column, after this paragraph", run: () => editorCommands.divider(), keepFocus: true },
               { adopt: "ins-section", label: "Section", icon: "§", tip: "Start a new section" }
             ]
           }
@@ -38330,7 +38442,8 @@
             items: [
               { label: "Page setup", icon: "▭", tip: "Paper, margins, binding, page numbers and contents lists for this section’s master page, or a new master page made from it", run: () => openPageSetup() },
               { label: "Page design", icon: "▨", tip: "Watermark, page background and page border for this section’s master page, or for every page of the report", run: () => openPageDesign() },
-              { label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)", run: press("ins-break"), keepFocus: true }
+              { label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)", run: press("ins-break"), keepFocus: true },
+              { label: "Hyphenation", icon: "a-", tip: "Break long English words at the end of a line with a hyphen, in the whole report, or not", run: () => toggleHyphenation() }
             ]
           },
           {

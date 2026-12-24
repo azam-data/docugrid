@@ -1,5 +1,6 @@
-//! Spacing, line spacing, indents, tab stops and page flow of the text
-//! (Phase WP; `docugrid_ast::ParagraphFormat`).
+//! Spacing, line spacing, indents, tab stops, page flow, borders and
+//! shading of the text, and line numbers (Phase WP;
+//! `docugrid_ast::ParagraphFormat`, `theme::LineNumbers`).
 //!
 //! Typst measures the space between two blocks from the baseline of the
 //! upper one's last line to the top of the letters below, where Word and
@@ -10,10 +11,15 @@
 //! which takes the place of Typst's own and falls away at the top of a page
 //! or column.
 
-use docugrid_ast::{Align, Block, BlockContent, Inline, ParagraphFormat, TabAlign, TabLeader};
+use std::fmt::Write as _;
 
-use super::{Ctx, lit, num};
-use crate::theme::Typography;
+use docugrid_ast::{
+    Align, Block, BlockContent, BorderStyle, Inline, ParagraphBorder, ParagraphFormat, TabAlign,
+    TabLeader,
+};
+
+use super::{Ctx, lit, num, rgb};
+use crate::theme::{LineRestart, MasterPage, Typography};
 
 /// The height of capitals in Noto Sans, by its size: what a line takes in
 /// Typst besides the space between the lines.
@@ -217,6 +223,121 @@ impl Ctx<'_> {
             "#block(sticky: {}, breakable: {})[{inner}]",
             f.keep_with_next, !f.keep_together
         )
+    }
+
+    /// `inner` in the block's border and on its shading, inside its
+    /// indents. A double border is two frames, as far apart as they are
+    /// thick.
+    pub(super) fn boxed(&self, block: &Block, inner: String) -> String {
+        let f = &block.format;
+        let border = f.border.as_ref().filter(|b| !b.is_none());
+        if border.is_none() && f.shading.is_none() {
+            return inner;
+        }
+        let rtl = block.is_rtl();
+        // Top, bottom, left, right: whether each edge has a line.
+        let edges = border.map_or([false; 4], |b| {
+            let (left, right) = if rtl { (b.end, b.start) } else { (b.start, b.end) };
+            [b.top, b.bottom, left, right]
+        });
+        let names = ["top", "bottom", "left", "right"];
+        let pad = border.map_or(0.0, |b| f64::from(b.padding_tenths_mm) / 10.0);
+        // Room inside the frame: the padding at an edge with a line, a
+        // little round shading where there is none.
+        let inset = |shaded: bool| {
+            let sides: Vec<String> = names
+                .iter()
+                .zip(edges)
+                .map(|(name, line)| {
+                    let mm = if line {
+                        pad
+                    } else if shaded {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                    format!("{name}: {}mm", num(mm))
+                })
+                .collect();
+            sides.join(", ")
+        };
+        let stroke = border.map(|b| {
+            let line = self.border_line(b);
+            let sides: Vec<String> = names
+                .iter()
+                .zip(edges)
+                .filter(|(_, line)| *line)
+                .map(|(name, _)| format!("{name}: {line}"))
+                .collect();
+            sides.join(", ")
+        });
+        let mut args = String::from("width: 100%");
+        if let Some(fill) = &f.shading {
+            let _ = write!(args, ", fill: {}", rgb(fill));
+        }
+        let shaded = f.shading.is_some();
+        match (border, stroke) {
+            (Some(b), Some(stroke)) if b.style == BorderStyle::Double => {
+                let gap = f64::from(b.width_tenths_pt) / 10.0;
+                let outer: Vec<String> = names
+                    .iter()
+                    .zip(edges)
+                    .map(|(name, line)| format!("{name}: {}pt", if line { num(gap * 2.0) } else { "0".into() }))
+                    .collect();
+                format!(
+                    "#block({args}, stroke: ({stroke}), inset: ({}))[#block(width: 100%, stroke: ({stroke}), inset: ({}))[{inner}]]",
+                    outer.join(", "),
+                    inset(false)
+                )
+            }
+            (_, Some(stroke)) => format!("#block({args}, stroke: ({stroke}), inset: ({}))[{inner}]", inset(shaded)),
+            _ => format!("#block({args}, inset: ({}))[{inner}]", inset(shaded)),
+        }
+    }
+
+    /// A border's line as a Typst stroke: the text's colour when it has
+    /// none.
+    fn border_line(&self, b: &ParagraphBorder) -> String {
+        let dash = match b.style {
+            BorderStyle::Solid | BorderStyle::Double => "solid",
+            BorderStyle::Dashed => "dashed",
+            BorderStyle::Dotted => "dotted",
+        };
+        let color = b
+            .color
+            .as_deref()
+            .unwrap_or(&self.input.theme.typography.text_color);
+        format!(
+            "(paint: {}, thickness: {}pt, dash: \"{dash}\")",
+            rgb(color),
+            num(f64::from(b.width_tenths_pt) / 10.0)
+        )
+    }
+
+    /// A section's line numbers, after its `#set page`: written for every
+    /// section once a Master Page of the report has them, as a section
+    /// takes on the set rules of the one before. A section that starts them
+    /// again also gets a `<dg-lnr>` mark after its head (see
+    /// `vendor/typst-layout`, `has_line_reset`).
+    pub(super) fn line_numbers(&self, mp: &MasterPage, out: &mut String) {
+        let pages = &self.input.theme.master_pages;
+        if pages.values().all(|m| m.line_numbers.is_none()) {
+            return;
+        }
+        let Some(l) = mp.line_numbers else {
+            out.push_str("#set par.line(numbering: none)\n");
+            return;
+        };
+        let scope = if l.restart == LineRestart::Page {
+            "page"
+        } else {
+            "document"
+        };
+        let _ = writeln!(
+            out,
+            "#set par.line(numbering: n => if calc.rem(n, {}) == 0 {{ text(size: 0.8em, fill: rgb(\"#6B7280\"), str(n)) }}, numbering-scope: \"{scope}\")",
+            l.every.max(1)
+        );
     }
 
     fn indents(&self, block: &Block) -> docugrid_ast::Indents {

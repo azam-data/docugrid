@@ -20,7 +20,7 @@ import { editAutoCorrect } from './autocorrect.js';
 import { savedTextMenu } from './savedtext.js';
 import { openSources } from './citations.js';
 import { openPageDesign } from './pagedesign.js';
-import { openPageSetup } from './pagesetup.js';
+import { openPageSetup, toggleHyphenation } from './pagesetup.js';
 import { openHelp, contextPage } from './help.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
@@ -177,6 +177,7 @@ const PANELS = {
           pri: 3,
           items: [
             { adopt: 'ins-break', label: 'Page break', icon: '⤓', tip: 'Page break (Ctrl+Enter)' },
+            { label: 'Divider', icon: '―', tip: 'A line across the column, after this paragraph', run: () => editorCommands.divider(), keepFocus: true },
             { adopt: 'ins-section', label: 'Section', icon: '§', tip: 'Start a new section' },
           ],
         },
@@ -210,6 +211,7 @@ const PANELS = {
             { label: 'Page setup', icon: '▭', tip: 'Paper, margins, binding, page numbers and contents lists for this section’s master page, or a new master page made from it', run: () => openPageSetup() },
             { label: 'Page design', icon: '▨', tip: 'Watermark, page background and page border for this section’s master page, or for every page of the report', run: () => openPageDesign() },
             { label: 'Page break', icon: '⤓', tip: 'Page break (Ctrl+Enter)', run: press('ins-break'), keepFocus: true },
+            { label: 'Hyphenation', icon: 'a-', tip: 'Break long English words at the end of a line with a hyphen, in the whole report, or not', run: () => toggleHyphenation() },
           ],
         },
         {

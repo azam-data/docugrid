@@ -1,5 +1,6 @@
 //! The spacing of a block of text (Phase WP): the space around it, between
-//! its lines, its indents and tab stops, and how it flows from page to page.
+//! its lines, its indents and tab stops, how it flows from page to page, its
+//! border and shading, and whether it is hyphenated and its lines numbered.
 
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +55,102 @@ pub struct ParagraphFormat {
     /// Word, a page keeps at least two of its lines together.
     #[serde(default, skip_serializing_if = "is_false")]
     pub allow_lone_lines: bool,
+    /// Lines round it (session 6). Only the bottom edge, round an empty
+    /// paragraph, is a divider line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<ParagraphBorder>,
+    /// Colour behind it, `#RRGGBB`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shading: Option<String>,
+    /// Leaves its lines out of the line numbers of the page.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_line_numbers: bool,
+    /// Never breaks its words with a hyphen, when the report hyphenates.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_hyphenation: bool,
+}
+
+/// Lines round a paragraph, heading or list, inside its indents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ParagraphBorder {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub top: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bottom: bool,
+    /// The side the text starts at (the left; the right for Arabic).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub start: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub end: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub style: BorderStyle,
+    /// Thickness in tenths of a point, 2 to 60.
+    #[serde(default = "ParagraphBorder::default_width")]
+    pub width_tenths_pt: u8,
+    /// `#RRGGBB`; left out, the text's colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Room between the lines and the text, in tenths of a mm, 0 to 100.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub padding_tenths_mm: u16,
+}
+
+impl Default for ParagraphBorder {
+    fn default() -> Self {
+        Self {
+            top: true,
+            bottom: true,
+            start: true,
+            end: true,
+            style: BorderStyle::Solid,
+            width_tenths_pt: Self::default_width(),
+            color: None,
+            padding_tenths_mm: 15,
+        }
+    }
+}
+
+impl ParagraphBorder {
+    pub const MIN_WIDTH_TENTHS_PT: u8 = 2;
+    pub const MAX_WIDTH_TENTHS_PT: u8 = 60;
+    pub const MAX_PADDING_TENTHS_MM: u16 = 100;
+
+    const fn default_width() -> u8 {
+        5
+    }
+
+    /// A divider line: the bottom edge alone.
+    #[must_use]
+    pub fn divider() -> Self {
+        Self {
+            top: false,
+            start: false,
+            end: false,
+            padding_tenths_mm: 0,
+            ..Self::default()
+        }
+    }
+
+    /// Whether it has no edge to draw.
+    #[must_use]
+    pub fn is_none(&self) -> bool {
+        !(self.top || self.bottom || self.start || self.end)
+    }
+}
+
+/// How the lines of a paragraph's border are drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum BorderStyle {
+    #[default]
+    Solid,
+    Dashed,
+    Dotted,
+    /// Two lines, as far apart as they are thick.
+    Double,
 }
 
 /// Where a tab goes to, and how the text after it stands there.

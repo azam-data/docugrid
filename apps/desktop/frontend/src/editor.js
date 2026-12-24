@@ -9,7 +9,7 @@ import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlo
 import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { schema, isSafeLink, keptAttrs, COLOR_RE } from './schema.js';
 import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
-import { listPart } from './paragraphmodel.js';
+import { DIVIDER, listPart } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
 import { call, callInOrder } from './ipc.js';
@@ -669,6 +669,8 @@ export const editorCommands = {
   },
   lang: (v) => setBlockAttrs({ lang: v || null }),
   pageBreak: () => insertBlockAfter(schema.nodes.page_break.create()),
+  /** A divider line (Phase WP): an empty paragraph with a line below. */
+  divider: () => insertBlockAfter(schema.nodes.paragraph.create({ format: DIVIDER })),
   columnBreak: () => {
     const sec = currentSection();
     if (!sec || !sec.node.attrs.columns) {

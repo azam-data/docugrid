@@ -33,7 +33,7 @@ use crate::sparkline::{HEIGHT_EM, draw_sparkline};
 pub const NO_SOURCES: &str = "No sources are cited yet.";
 use crate::textmap::{Slot, TextMap, TextPlace};
 use crate::theme::{
-    BindingSide, Generated, MasterPage, Orientation, Paper, Running, RunningPair, RunningPart,
+    BindingSide, Generated, LineRestart, MasterPage, Orientation, Paper, Running, RunningPair, RunningPart,
     Theme,
 };
 
@@ -871,6 +871,13 @@ impl Ctx<'_> {
             rgb(&typo.text_color)
         );
         let _ = writeln!(p, "#set par(leading: {}em)", num(typo.leading_em));
+        if typo.hyphenate {
+            p.push_str("#set text(hyphenate: true)\n");
+        }
+        if self.input.theme.master_pages.values().any(|m| m.line_numbers.is_some()) {
+            // As in Word, the lines of tables have no numbers.
+            p.push_str("#show table: set par.line(numbering: none)\n");
+        }
         let _ = writeln!(
             p,
             "#show math.equation: set text(font: ({}, {}))",
@@ -1125,11 +1132,19 @@ impl Ctx<'_> {
             out,
             ", header: {header}, footer: {footer}, background: {background})"
         );
+        // In the head, which each piece of a long section repeats.
+        self.line_numbers(&mp, out);
         if let Some(span) = self.spans.last_mut() {
             span.head_end = out.len();
         }
         if mp.restart_numbering {
             out.push_str("#counter(page).update(1)\n");
+        }
+        if mp
+            .line_numbers
+            .is_some_and(|l| l.restart == LineRestart::Section)
+        {
+            out.push_str("#metadata(none) <dg-lnr>\n");
         }
         if mp.first_page.is_some() {
             let _ = writeln!(out, "#metadata({}) <dg-first>", lit(section.id.as_str()));
@@ -1387,6 +1402,8 @@ impl Ctx<'_> {
         }
     }
 
+    /// `inner` in the block's language and direction, hyphenated and its
+    /// lines numbered or not.
     fn wrap_lang(block: &Block, inner: &str) -> String {
         let mut set = String::new();
         if let Some(lang) = block.lang {
@@ -1396,6 +1413,12 @@ impl Ctx<'_> {
             Direction::Auto => {}
             Direction::Ltr => set.push_str("#set text(dir: ltr)\n"),
             Direction::Rtl => set.push_str("#set text(dir: rtl)\n"),
+        }
+        if block.format.no_hyphenation {
+            set.push_str("#set text(hyphenate: false)\n");
+        }
+        if block.format.no_line_numbers {
+            set.push_str("#set par.line(numbering: none)\n");
         }
         if set.is_empty() {
             inner.to_string()
@@ -1525,7 +1548,7 @@ impl Ctx<'_> {
         out.push_str(&anchor);
         out.push_str(&Self::flow(
             block,
-            Self::wrap_lang(block, &self.indented(block, body)),
+            Self::wrap_lang(block, &self.indented(block, self.boxed(block, body))),
         ));
         out.push_str("\n\n");
         Ok(())

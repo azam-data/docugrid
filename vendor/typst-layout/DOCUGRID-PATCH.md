@@ -1,8 +1,8 @@
 # DocuGrid patch to `typst-layout` 0.15.1
 
 This directory is the unmodified `typst-layout` 0.15.1 crate from crates.io
-(Apache-2.0, <https://github.com/typst/typst>, licence in `LICENSE`) with one
-change, in `src/inline/shaping.rs`. It is wired in through `[patch.crates-io]`
+(Apache-2.0, <https://github.com/typst/typst>, licence in `LICENSE`) with two
+changes, in `src/inline/shaping.rs` and `src/flow/compose.rs`. It is wired in through `[patch.crates-io]`
 in the workspace `Cargo.toml`.
 
 ## Problem
@@ -80,3 +80,12 @@ fixes the issue, then confirm `cargo test -p docugrid-typeset` still passes.
                              ..(shaped.range.end - range.start).saturating_as(),
                          span,
 ```
+
+## Second change: line numbers that start again in a section
+
+Typst starts line numbers again only on each page (`numbering-scope:
+"page"`), and its line counter can't be set from markup. DocuGrid's line
+numbers can also start again at each section (Phase WP). A section always
+starts a page, so `layout_line_numbers` in `src/flow/compose.rs` also resets
+the count at the top of a page whose first column holds a `<dg-lnr>` mark
+(`has_line_reset`), which the compiler writes at a section's start.

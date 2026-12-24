@@ -16,6 +16,7 @@ const body = {
   different_even: false,
   show_document_title: false,
   generated: [],
+  line_numbers: { every: 0 },
 };
 
 test('a page goes to the form and back unchanged', () => {
@@ -61,4 +62,14 @@ test('the room for text has the binding margin taken off its side', () => {
 test('a copy gets a free name', () => {
   assert.equal(copyName('Report Body', ['Report Body', 'Cover']), 'Report Body 2');
   assert.equal(copyName('Report Body 2', ['Report Body', 'report body 2']), 'Report Body 3');
+});
+
+test('line numbers go to the form and back, and every 0 takes them away', () => {
+  const lined = { ...body, line_numbers: { restart: 'section', every: 5 } };
+  const form = formFromSetup(lined);
+  assert.equal(form.lines, 'section');
+  assert.equal(form.every, 5);
+  assert.deepEqual(setupFromForm(form).setup, lined);
+  assert.deepEqual(setupFromForm({ ...form, lines: 'none' }).setup.line_numbers, { every: 0 });
+  assert.match(setupFromForm({ ...form, every: 0 }).error, /1 to 100/);
 });

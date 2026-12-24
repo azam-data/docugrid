@@ -41,6 +41,14 @@ export const LISTS = [
 const MARGINS = ['top', 'bottom', 'left', 'right'];
 const MIN_TEXT_MM = 30;
 
+/** Where line numbers start again, as `[value, words]`; none for none. */
+export const LINE_NUMBERS = [
+  ['none', 'None'],
+  ['page', 'Each page'],
+  ['section', 'Each section'],
+  ['report', 'Run on through the report'],
+];
+
 /** Upright width and height of a setup's paper, in millimetres. */
 function paperSize(paper) {
   if (paper && paper.custom) return [paper.custom.width_mm, paper.custom.height_mm];
@@ -65,6 +73,8 @@ export function formFromSetup(setup) {
     first: setup.different_first,
     even: setup.different_even,
     title: setup.show_document_title,
+    lines: setup.line_numbers && setup.line_numbers.every > 0 ? setup.line_numbers.restart ?? 'page' : 'none',
+    every: setup.line_numbers && setup.line_numbers.every > 0 ? setup.line_numbers.every : 1,
   };
   for (const m of MARGINS) form[m] = setup.margins[m];
   for (const [id] of LISTS) form[id] = setup.generated.includes(id);
@@ -95,6 +105,8 @@ export function setupFromForm(form) {
   }
   if (!MARGINS.every((m) => within(form[m], 5, 80))) return { error: 'Margins must be 5 to 80 mm.' };
   if (!within(form.binding, 0, 50)) return { error: 'The binding margin must be 0 to 50 mm.' };
+  const lines = form.lines ?? 'none';
+  if (lines !== 'none' && !(Number.isInteger(form.every) && within(form.every, 1, 100))) return { error: 'Show every 1 to 100 line numbers.' };
   const setup = {
     label,
     paper,
@@ -108,6 +120,8 @@ export function setupFromForm(form) {
     different_even: form.even,
     show_document_title: form.title,
     generated: LISTS.map(([id]) => id).filter((id) => form[id]),
+    // `every` 0 takes them away.
+    line_numbers: lines === 'none' ? { every: 0 } : { restart: lines, every: form.every },
   };
   const area = textArea(setup);
   if (area.width < MIN_TEXT_MM || area.height < MIN_TEXT_MM) return { error: `The margins must leave at least ${MIN_TEXT_MM} mm for text each way.` };

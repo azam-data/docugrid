@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blockToNode, nodeToBlock } from '../../src/ast.js';
-import { addTab, cleanFormat, formatChange, formatCss, formatFromForm, formFromFormat, indentBy, listPart, moveTab, readFormat, removeTab, rulerPlace, spaceToggle, tabRows, withFormat } from '../../src/paragraphmodel.js';
+import { addTab, cleanBorder, cleanFormat, DIVIDER, formatChange, formatCss, formatFromForm, formFromFormat, indentBy, listPart, moveTab, readFormat, removeTab, rulerPlace, spaceToggle, tabRows, withFormat } from '../../src/paragraphmodel.js';
 
 const full = {
   space_before_pt: 0,
@@ -106,4 +106,27 @@ test('the window reads tab stops and page flow', () => {
   // A change to the stops is a change, though the lists are new ones.
   assert.deepEqual(formatChange({ tabs: [{ at_tenths_mm: 1 }] }, { tabs: [{ at_tenths_mm: 1 }] }), {});
   assert.ok('tabs' in formatChange({ tabs: [{ at_tenths_mm: 1 }] }, { tabs: [{ at_tenths_mm: 2 }] }));
+});
+
+test('borders, shading, line numbers and hyphenation', () => {
+  assert.equal(cleanBorder({ style: 'double' }), undefined);
+  assert.deepEqual(cleanBorder({ top: true, start: 'yes', style: 'wavy', width_tenths_pt: 99, color: '#abcdef', padding_tenths_mm: 0 }), { top: true, width_tenths_pt: 5, color: '#ABCDEF' });
+  assert.deepEqual(cleanFormat(DIVIDER), { border: { bottom: true, width_tenths_pt: 10 } });
+  assert.equal(cleanFormat({ shading: 'red' }), null);
+  const form = formFromFormat({ border: { top: true, bottom: true, style: 'dashed', width_tenths_pt: 10, padding_tenths_mm: 20 }, shading: '#EEEEEE', no_hyphenation: true });
+  assert.equal(form.edge_top, true);
+  assert.equal(form.edge_start, false);
+  assert.equal(form.border_width, '1');
+  assert.equal(form.shaded, true);
+  const values = { ...form, before: NaN, after: NaN, line: 1, start: 0, end: 0, special: 'none', by: 10, border_width: 1, border_padding: 2 };
+  assert.deepEqual(formatFromForm(values).format, {
+    no_hyphenation: true,
+    border: { top: true, bottom: true, style: 'dashed', width_tenths_pt: 10, color: '#1F2328', padding_tenths_mm: 20 },
+    shading: '#EEEEEE',
+  });
+  assert.match(formatFromForm({ ...values, border_width: 9 }).error, /0.2 to 6/);
+  // No edge ticked: no border, whatever the other boxes say.
+  const plain = formatFromForm({ ...values, edge_top: false, edge_bottom: false, shaded: false, no_hyphenation: false, no_line_numbers: true }).format;
+  assert.deepEqual(plain, { no_line_numbers: true });
+  assert.match(formatCss({ border: { bottom: true, width_tenths_pt: 10 }, shading: '#EEEEEE' }), /border-bottom: 1px solid currentColor.*background: #EEEEEE/);
 });

@@ -3,7 +3,7 @@
 use docugrid_ast::{
     AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
     Document, History, Inline, Lang, Link, ListItem, Marks, ParagraphFormat, SavedText, Section,
-    SectionId, TabStop, Transaction,
+    SectionId, TabStop, Transaction, ParagraphBorder,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -659,6 +659,27 @@ fn spacing_is_checked_undone_and_left_out_when_automatic() {
             first_line_tenths_mm: -501,
             ..plain.clone()
         },
+        ParagraphFormat {
+            border: Some(ParagraphBorder {
+                top: false,
+                bottom: false,
+                start: false,
+                end: false,
+                ..ParagraphBorder::default()
+            }),
+            ..plain.clone()
+        },
+        ParagraphFormat {
+            border: Some(ParagraphBorder {
+                width_tenths_pt: 61,
+                ..ParagraphBorder::default()
+            }),
+            ..plain.clone()
+        },
+        ParagraphFormat {
+            shading: Some("red".into()),
+            ..plain.clone()
+        },
         // Tab stops are for paragraphs, h1 is a heading.
         ParagraphFormat {
             tabs: vec![TabStop {
@@ -674,10 +695,14 @@ fn spacing_is_checked_undone_and_left_out_when_automatic() {
         ));
         assert_eq!(doc, original);
     }
-    // Page flow goes on headings too; tab stops on paragraphs, in order.
+    // Page flow, borders and shading go on headings too; tab stops on
+    // paragraphs, in order.
     let flow = ParagraphFormat {
         keep_with_next: true,
         allow_lone_lines: true,
+        border: Some(ParagraphBorder::divider()),
+        shading: Some("#EEF3F8".into()),
+        no_hyphenation: true,
         ..plain.clone()
     };
     h.apply(&mut doc, set("h1", flow)).unwrap();

@@ -100,6 +100,10 @@ pub struct Typography {
     /// and Arabic letters it lacks come from the bundled Noto fonts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    /// Breaks long English words at the end of a line with a hyphen
+    /// (Phase WP). Left out, Typst's own: only justified text is hyphenated.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hyphenate: bool,
 }
 
 impl Default for Typography {
@@ -120,6 +124,7 @@ impl Default for Typography {
             tables_title: "List of Tables".into(),
             figures_title: "List of Figures".into(),
             font: None,
+            hyphenate: false,
         }
     }
 }
@@ -532,6 +537,9 @@ pub struct MasterPage {
     /// A line round the page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border: Option<PageBorder>,
+    /// Numbers beside the lines of the text (Phase WP).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_numbers: Option<LineNumbers>,
     #[serde(default)]
     pub numbering: Numbering,
     /// Start page numbers at 1 for each section using this Master Page.
@@ -547,6 +555,43 @@ pub struct MasterPage {
 
 fn one() -> u8 {
     1
+}
+
+/// Numbers in the margin beside the lines of the text, as in Word: not in
+/// tables, headers, footers or notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LineNumbers {
+    /// Where they start again at 1.
+    #[serde(default)]
+    pub restart: LineRestart,
+    /// Shows every so many numbers (1 to 100): 5 shows 5, 10, 15 ….
+    #[serde(default = "one")]
+    pub every: u8,
+}
+
+impl Default for LineNumbers {
+    fn default() -> Self {
+        Self {
+            restart: LineRestart::default(),
+            every: 1,
+        }
+    }
+}
+
+/// Where line numbers start again at 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum LineRestart {
+    /// On each page.
+    #[default]
+    Page,
+    /// At the start of each section on this Master Page.
+    Section,
+    /// Never: they run on through the report.
+    Report,
 }
 
 impl MasterPage {
@@ -641,6 +686,12 @@ impl MasterPage {
 
     /// Checks paper, margins and binding, which must leave room for text.
     fn validate_page(&self, at: &str) -> Result<(), ThemeError> {
+        if self.line_numbers.is_some_and(|l| !(1..=100).contains(&l.every)) {
+            return Err(bad(
+                format!("{at}.line_numbers.every"),
+                "must be 1 to 100",
+            ));
+        }
         if let Paper::Custom {
             width_mm,
             height_mm,
@@ -731,6 +782,7 @@ impl Default for Theme {
                 watermark: None,
                 background: PageBackground::default(),
                 border: None,
+                line_numbers: None,
                 numbering: Numbering::None,
                 restart_numbering: false,
                 show_document_title: true,
@@ -754,6 +806,7 @@ impl Default for Theme {
                 watermark: None,
                 background: PageBackground::default(),
                 border: None,
+                line_numbers: None,
                 numbering: Numbering::LowerRoman,
                 restart_numbering: true,
                 show_document_title: false,
@@ -781,6 +834,7 @@ impl Default for Theme {
                 watermark: None,
                 background: PageBackground::default(),
                 border: None,
+                line_numbers: None,
                 numbering: Numbering::Arabic,
                 restart_numbering: false,
                 show_document_title: false,
@@ -809,6 +863,7 @@ impl Default for Theme {
                 watermark: None,
                 background: PageBackground::default(),
                 border: None,
+                line_numbers: None,
                 numbering: Numbering::Arabic,
                 restart_numbering: false,
                 show_document_title: false,

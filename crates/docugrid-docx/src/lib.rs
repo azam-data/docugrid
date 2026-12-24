@@ -29,15 +29,15 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
-    Align, Block, BlockContent, BlockId, ChartWidth, Citations, Indents, IndexTerm, Inline, Lang,
-    ListItem, Marks, ParagraphFormat, ParagraphStyle, Placement, Section, Sparkline, TabAlign,
-    TabLeader, TabStop, TableLayout, index_mark_at,
+    Align, Block, BlockContent, BlockId, BorderStyle, ChartWidth, Citations, Indents, IndexTerm,
+    Inline, Lang, ListItem, Marks, ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement,
+    Section, Sparkline, TabAlign, TabLeader, TabStop, TableLayout, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
 use docugrid_typeset::compile::needs_landscape;
 use docugrid_typeset::theme::{
-    BindingSide, MasterPage, Numbering, Orientation, Running, RunningPair, RunningPart, Typography,
+    BindingSide, LineRestart, MasterPage, Numbering, Orientation, Running, RunningPair, RunningPart, Typography,
 };
 use docugrid_typeset::{
     ColumnAlign, SPARKLINE_WIDTH_EM, TableData, draw_sparkline, theme::Generated,
@@ -188,6 +188,51 @@ fn tab_props(tabs: &[TabStop]) -> String {
     }
     s.push_str("</w:tabs>");
     s
+}
+
+/// A paragraph's border and shading (Phase WP) in Word's terms. Word joins
+/// the borders of paragraphs that follow each other and have the same, so a
+/// list's items share one frame.
+fn box_props(f: &ParagraphFormat) -> String {
+    let mut s = String::new();
+    if let Some(b) = f.border.as_ref().filter(|b| !b.is_none()) {
+        s.push_str("<w:pBdr>");
+        // Word's left is the side the text starts at, also in Arabic.
+        for (name, on) in [
+            ("top", b.top),
+            ("left", b.start),
+            ("bottom", b.bottom),
+            ("right", b.end),
+        ] {
+            if on {
+                s.push_str(&border_edge(name, b));
+            }
+        }
+        s.push_str("</w:pBdr>");
+    }
+    if let Some(fill) = &f.shading {
+        let _ = write!(
+            s,
+            "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{}\"/>",
+            &fill[1..]
+        );
+    }
+    s
+}
+
+fn border_edge(name: &str, b: &ParagraphBorder) -> String {
+    let val = match b.style {
+        BorderStyle::Solid => "single",
+        BorderStyle::Dashed => "dashed",
+        BorderStyle::Dotted => "dotted",
+        BorderStyle::Double => "double",
+    };
+    // Eighths of a point, 2 to 96; the room in whole points, 0 to 31.
+    let sz = (u16::from(b.width_tenths_pt) * 8 / 10).clamp(2, 96);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let space = ((f64::from(b.padding_tenths_mm) / 10.0) * 72.0 / 25.4).round().min(31.0) as u8;
+    let color = b.color.as_deref().map_or("auto", |c| &c[1..]);
+    format!("<w:{name} w:val=\"{val}\" w:sz=\"{sz}\" w:space=\"{space}\" w:color=\"{color}\"/>")
 }
 
 fn twips(mm: f64) -> i64 {
@@ -611,8 +656,16 @@ impl<'a> Writer<'a> {
             p.push_str(&flow_props(&block.format, own));
         }
         p.push_str(list);
+        let f = &block.format;
         if own.is_some() {
-            p.push_str(&tab_props(&block.format.tabs));
+            if f.no_line_numbers {
+                p.push_str("<w:suppressLineNumbers/>");
+            }
+            p.push_str(&box_props(f));
+            p.push_str(&tab_props(&f.tabs));
+            if f.no_hyphenation {
+                p.push_str("<w:suppressAutoHyphens/>");
+            }
         }
         if block.is_rtl() {
             p.push_str("<w:bidi/>");
@@ -1507,6 +1560,18 @@ impl<'a> Writer<'a> {
             twips(gutter),
         );
         s.push_str(&self.page_borders(mp));
+        if let Some(l) = mp.line_numbers {
+            let restart = match l.restart {
+                LineRestart::Page => "newPage",
+                LineRestart::Section => "newSection",
+                LineRestart::Report => "continuous",
+            };
+            let _ = write!(
+                s,
+                "<w:lnNumType w:countBy=\"{}\" w:restart=\"{restart}\"/>",
+                l.every.max(1)
+            );
+        }
         let fmt = match mp.numbering {
             Numbering::LowerRoman => Some("lowerRoman"),
             Numbering::UpperRoman => Some("upperRoman"),
@@ -1896,6 +1961,11 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
     } else {
         ""
     };
+    let hyphens = if w.input.theme.typography.hyphenate {
+        "<w:autoHyphenation/>"
+    } else {
+        ""
+    };
     // A page border measured from the text goes round the text alone.
     let borders = if pages_used(&w.input).any(|mp| mp.border.is_some()) {
         "<w:bordersDoNotSurroundHeader/><w:bordersDoNotSurroundFooter/>"
@@ -1904,7 +1974,7 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
     };
     let settings = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{mirror}{borders}<w:defaultTabStop w:val="720"/>{even}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{mirror}{borders}<w:defaultTabStop w:val="720"/>{hyphens}{even}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
     );
     let core = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

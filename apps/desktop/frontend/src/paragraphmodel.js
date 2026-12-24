@@ -1,5 +1,5 @@
-// The spacing, indents, tab stops and page flow of a paragraph, heading or
-// list (Phase WP), without the window: `ParagraphFormat` of the app core (crates/docugrid-ast), kept
+// The spacing, indents, tab stops, page flow, border and shading of a
+// paragraph, heading or list (Phase WP), without the window: `ParagraphFormat` of the app core (crates/docugrid-ast), kept
 // the same way: only what is set, and null when all is automatic.
 
 /** The limits of the app core. Indents are kept in tenths of a mm. */
@@ -38,6 +38,42 @@ export const FLOWS = [
   ['no_lone_lines', 'No single lines at a page’s top or foot'],
 ];
 
+/** How a border's lines are drawn, as `[value, words]`. */
+export const BORDER_STYLES = [
+  ['solid', 'Solid'],
+  ['dashed', 'Dashed'],
+  ['dotted', 'Dotted'],
+  ['double', 'Double'],
+];
+
+/** A border's edges, as `[key, words]`; the start is the right in Arabic. */
+export function borderEdges(rtl = false) {
+  return [
+    ['top', 'Top'],
+    ['bottom', 'Bottom'],
+    ['start', rtl ? 'Right' : 'Left'],
+    ['end', rtl ? 'Left' : 'Right'],
+  ];
+}
+
+const EDGES = ['top', 'bottom', 'start', 'end'];
+const isColor = (c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c);
+
+/** A border as the app core keeps it, or undefined without an edge. */
+export function cleanBorder(b) {
+  if (!b || typeof b !== 'object' || !EDGES.some((e) => b[e] === true)) return undefined;
+  const out = {};
+  for (const e of EDGES) if (b[e] === true) out[e] = true;
+  if (BORDER_STYLES.some(([v]) => v === b.style) && b.style !== 'solid') out.style = b.style;
+  out.width_tenths_pt = whole(b.width_tenths_pt, 2, 60) ? b.width_tenths_pt : 5;
+  if (isColor(b.color)) out.color = b.color.toUpperCase();
+  if (whole(b.padding_tenths_mm, 1, 100)) out.padding_tenths_mm = b.padding_tenths_mm;
+  return out;
+}
+
+/** A divider line: an empty paragraph's bottom edge. */
+export const DIVIDER = { border: { bottom: true, width_tenths_pt: 10 } };
+
 /** One press of "More indent", in tenths of a mm. */
 const INDENT_STEP = 100;
 
@@ -67,7 +103,10 @@ export function cleanFormat(format) {
   if (first && whole(first, -MAX_FIRST_MM * 10, MAX_FIRST_MM * 10)) out.first_line_tenths_mm = first;
   const tabs = cleanTabs(format.tabs);
   if (tabs.length) out.tabs = tabs;
-  for (const id of ['keep_with_next', 'keep_together', 'page_break_before', 'allow_lone_lines']) if (format[id] === true) out[id] = true;
+  for (const id of ['keep_with_next', 'keep_together', 'page_break_before', 'allow_lone_lines', 'no_line_numbers', 'no_hyphenation']) if (format[id] === true) out[id] = true;
+  const border = cleanBorder(format.border);
+  if (border) out.border = border;
+  if (isColor(format.shading)) out.shading = format.shading.toUpperCase();
   return Object.keys(out).length ? out : null;
 }
 
@@ -193,7 +232,35 @@ export function formFromFormat(format) {
     keep_together: f.keep_together === true,
     page_break_before: f.page_break_before === true,
     no_lone_lines: f.allow_lone_lines !== true,
+    no_line_numbers: f.no_line_numbers === true,
+    no_hyphenation: f.no_hyphenation === true,
+    ...Object.fromEntries(EDGES.map((e) => [`edge_${e}`, f.border?.[e] === true])),
+    border_style: f.border?.style ?? 'solid',
+    border_width: String((f.border?.width_tenths_pt ?? 5) / 10),
+    border_color: f.border?.color ?? '#1F2328',
+    border_padding: mm(f.border ? (f.border.padding_tenths_mm ?? 0) : 15),
+    shaded: f.shading !== undefined,
+    shading: f.shading ?? '#EEF3F8',
   };
+}
+
+/** `{ border, shading }` from the form's values, or `{ error }`. */
+function boxFromForm(values) {
+  const width = Math.round(values.border_width * 10);
+  const padding = Math.round(values.border_padding * 10);
+  const any = EDGES.some((e) => values[`edge_${e}`]);
+  if (any && !whole(width, 2, 60)) return { error: 'A border must be 0.2 to 6 points thick.' };
+  if (any && !whole(padding, 0, 100)) return { error: 'A border must be 0 to 10 mm from the text.' };
+  const border = any
+    ? cleanBorder({
+        ...Object.fromEntries(EDGES.map((e) => [e, values[`edge_${e}`] === true])),
+        style: values.border_style,
+        width_tenths_pt: width,
+        color: values.border_color,
+        padding_tenths_mm: padding,
+      })
+    : undefined;
+  return { border, shading: values.shaded ? values.shading : undefined };
 }
 
 /** `{ format }` from the form's values (`read` of pageform.js: an empty box
@@ -213,8 +280,13 @@ export function formatFromForm(values) {
   if (special && !(values.by > 0 && values.by <= MAX_FIRST_MM)) return { error: `The first line’s indent must be more than 0 and up to ${MAX_FIRST_MM} mm.` };
   const tabs = tabsFromRows(values.tabs ?? []);
   if (tabs.error) return tabs;
+  const box = boxFromForm(values);
+  if (box.error) return box;
   return {
     format: cleanFormat({
+      ...box,
+      no_line_numbers: values.no_line_numbers,
+      no_hyphenation: values.no_hyphenation,
       tabs: tabs.tabs,
       keep_with_next: values.keep_with_next,
       keep_together: values.keep_together,
@@ -244,5 +316,17 @@ export function formatCss(format, inset = 0) {
   if (first) css.push(`text-indent: ${mm(first)}mm`);
   if (first < 0) css.push(`padding-inline-start: calc(${inset}px + ${mm(-first)}mm)`);
   if (f.page_break_before) css.push('border-top: 1px dashed var(--dg-page-break, #b8bec6)');
+  const b = f.border;
+  if (b) {
+    const style = b.style ?? 'solid';
+    // Double needs 3px or more to show as two lines.
+    const px = Math.max(1, Math.round((b.width_tenths_pt / 10) * (4 / 3) * (style === 'double' ? 3 : 1)));
+    const line = `${px}px ${style} ${b.color ?? 'currentColor'}`;
+    const pad = `${mm(b.padding_tenths_mm ?? 0)}mm`;
+    for (const [edge, side] of [['top', 'top'], ['bottom', 'bottom'], ['start', 'inline-start'], ['end', 'inline-end']]) {
+      if (b[edge]) css.push(`border-${side}: ${line}`, `padding-${side}: ${pad}`);
+    }
+  }
+  if (f.shading) css.push(`background: ${f.shading}`);
   return css.join('; ');
 }

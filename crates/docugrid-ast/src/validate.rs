@@ -7,7 +7,8 @@ use crate::model::{
     Block, BlockContent, Comment, Document, IndexTerm, Inline, ListItem, SCHEMA_VERSION, SavedText,
     Section, SectionColumns, Source, Sparkline,
 };
-use crate::{AstError, ParagraphFormat};
+use crate::model::is_color;
+use crate::{AstError, ParagraphBorder, ParagraphFormat};
 
 /// Size and count limits for one document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -348,6 +349,25 @@ pub(crate) fn check_format(at: &str, block: &Block) -> Result<(), AstError> {
                 "tab stops must be in order, each in its own place",
             ));
         }
+    }
+    if let Some(b) = &f.border {
+        if b.is_none() {
+            return Err(invalid(at, "a border needs at least one edge"));
+        }
+        if !(ParagraphBorder::MIN_WIDTH_TENTHS_PT..=ParagraphBorder::MAX_WIDTH_TENTHS_PT)
+            .contains(&b.width_tenths_pt)
+        {
+            return Err(invalid(at, "a border must be 0.2 to 6 pt thick"));
+        }
+        if b.padding_tenths_mm > ParagraphBorder::MAX_PADDING_TENTHS_MM {
+            return Err(invalid(at, "a border must be 0 to 10 mm from the text"));
+        }
+        if b.color.as_deref().is_some_and(|c| !is_color(c)) {
+            return Err(invalid(at, "a border's colour must be #RRGGBB"));
+        }
+    }
+    if f.shading.as_deref().is_some_and(|c| !is_color(c)) {
+        return Err(invalid(at, "shading must be a colour, #RRGGBB"));
     }
     Ok(())
 }

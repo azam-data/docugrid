@@ -691,3 +691,45 @@ fn the_watermark_background_and_border_are_in_the_word_copy() {
     );
     assert!(part("word/settings.xml").contains("<w:bordersDoNotSurroundHeader/>"));
 }
+
+#[test]
+fn borders_shading_line_numbers_and_hyphens_are_words_own() {
+    let text = |t: &str| serde_json::json!([{"type": "text", "text": t}]);
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "p1", "format": {"border": {"top": true, "start": true, "style": "dashed",
+                "width_tenths_pt": 10, "color": "#0B3D6B", "padding_tenths_mm": 20},
+                "shading": "#EEF3F8", "no_line_numbers": true, "no_hyphenation": true},
+             "content": {"type": "paragraph", "inlines": text("Boxed")}},
+            {"id": "p2", "format": {"border": {"bottom": true}},
+             "content": {"type": "paragraph", "inlines": []}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let mut theme = Theme::default();
+    theme.typography.hyphenate = true;
+    theme.master_pages.get_mut("report-body").unwrap().line_numbers =
+        Some(serde_json::from_value(serde_json::json!({"restart": "section", "every": 5})).unwrap());
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &charts(),
+        assets: &assets().0,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/boxes.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let xml = String::from_utf8(files["word/document.xml"].clone()).unwrap();
+    assert!(xml.contains(
+        "<w:suppressLineNumbers/><w:pBdr><w:top w:val=\"dashed\" w:sz=\"8\" w:space=\"6\" w:color=\"0B3D6B\"/><w:left w:val=\"dashed\" w:sz=\"8\" w:space=\"6\" w:color=\"0B3D6B\"/></w:pBdr><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"EEF3F8\"/><w:suppressAutoHyphens/>"
+    ), "{xml}");
+    assert!(xml.contains("<w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/></w:pBdr>"));
+    assert!(xml.contains("<w:lnNumType w:countBy=\"5\" w:restart=\"newSection\"/><w:pgNumType"));
+    let settings = String::from_utf8(files["word/settings.xml"].clone()).unwrap();
+    assert!(settings.contains("<w:defaultTabStop w:val=\"720\"/><w:autoHyphenation/>"));
+}

@@ -61,15 +61,19 @@ fn instructions(grants: &Grants) -> String {
          Spacing: a paragraph, heading or list has a format (space_before_pt, space_after_pt, \
          line_percent, indents in tenths of a mm, tabs [{at_tenths_mm, align start|center|end|decimal, \
          leader none|dots|dashes|line}] for a tab character in the text, keep_with_next, keep_together, \
-         page_break_before, allow_lone_lines); the edit command set_block_format sets it alone, \
-         and what it leaves out is automatic. \
+         page_break_before, allow_lone_lines, border {top, bottom, start, end, style \
+         solid|dashed|dotted|double, width_tenths_pt, color, padding_tenths_mm}, shading \"#RRGGBB\", \
+         no_line_numbers, no_hyphenation; an empty paragraph with a bottom border alone is a divider \
+         line); the edit command set_block_format sets it alone, and what it leaves out is automatic. \
+         set_hyphenation {on} breaks long English words with a hyphen in the whole report. \
          Page setup: each section names a Master Page; set_page_setup changes one (paper, orientation, \
          margins and binding in mm, mirrored margins, page numbers, contents lists, whether the first \
          page and even pages have headers and footers of their own), or with new_name makes a copy of it, \
          and section puts that section on it; page_looks in the state shows them all. \
          It also sets what is behind the text: a watermark (words or a picture), a background (a \
          colour, a picture, a band along one edge) and a border; what is in all_pages is set on \
-         every master page as well. export_pdf's preset print_shop adds bleed and crop marks. \
+         every master page as well, and line_numbers {restart page|section|report, every} (every 0: \
+         none). export_pdf's preset print_shop adds bleed and crop marks. \
          set_running writes a header or footer (pages: other, first or even) from text, page_number, \
          page_count, document_title, section_title, date and picture parts (a picture's asset comes \
          from add_image). An image or chart block's place is left, center or right. \

@@ -82,6 +82,14 @@ impl<H: Host> Session<H> {
         Ok(self.document_response())
     }
 
+    /// Hyphenates the report's long English words, or not (Phase WP).
+    pub(super) fn set_hyphenation(&mut self, on: bool) -> Result<Response> {
+        let mut theme = self.doc.theme.clone();
+        theme.typography.hyphenate = on;
+        self.change_theme("Hyphenation", theme, None)?;
+        Ok(self.document_response())
+    }
+
     /// Replaces Master Page `master_page`'s header or footer (Phase 10
     /// part 3) on `pages`.
     pub(super) fn set_running(

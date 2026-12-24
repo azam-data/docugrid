@@ -13,8 +13,8 @@ use docugrid_pipeline::Value as PipelineValue;
 use docugrid_pipeline::{Cardinality, PivotLayout};
 use docugrid_spell::English;
 use docugrid_typeset::theme::{
-    Binding, Generated, Margins, MasterPage, Numbering, Orientation, PageBackground, PageBorder,
-    Paper, Running, RunningPair, Typography, Watermark,
+    Binding, Generated, LineNumbers, Margins, MasterPage, Numbering, Orientation, PageBackground,
+    PageBorder, Paper, Running, RunningPair, Typography, Watermark,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -100,6 +100,8 @@ pub struct PageSetup {
     pub background: Option<PageBackground>,
     /// A line round the page; none when it has no edges.
     pub border: Option<PageBorder>,
+    /// Numbers beside the lines of the text; none when `every` is 0.
+    pub line_numbers: Option<LineNumbers>,
 }
 
 impl PageSetup {
@@ -146,6 +148,10 @@ impl PageSetup {
             self.border.map(|b| (!b.is_none()).then_some(b)),
             &mut mp.border,
         );
+        put(
+            self.line_numbers.map(|l| (l.every > 0).then_some(l)),
+            &mut mp.line_numbers,
+        );
     }
 }
 
@@ -169,6 +175,10 @@ impl From<&MasterPage> for PageSetup {
             border: Some(mp.border.clone().unwrap_or_else(|| PageBorder {
                 edges: BTreeSet::new(),
                 ..PageBorder::default()
+            })),
+            line_numbers: Some(mp.line_numbers.unwrap_or(LineNumbers {
+                every: 0,
+                ..LineNumbers::default()
             })),
         }
     }
@@ -545,6 +555,9 @@ pub enum Request {
     /// Set the document font for body text and headings (`None` or empty:
     /// Noto Sans).
     SetDocumentFont { font: Option<String> },
+    /// Break long English words at the end of a line with a hyphen, in the
+    /// whole report (Phase WP), or only in justified text (`false`).
+    SetHyphenation { on: bool },
     /// Replace a Master Page's running header or footer (Phase 10 part 3:
     /// edited in place on the pages). Every section on that Master Page
     /// shows it. `pages` says which of its pages (Phase WP): the first page
@@ -1730,6 +1743,8 @@ pub struct TypeLook {
     pub figures_title: String,
     /// Document font, if not Noto Sans.
     pub font: Option<String>,
+    /// Long English words are hyphenated (Phase WP).
+    pub hyphenate: bool,
 }
 
 impl From<&Typography> for TypeLook {
@@ -1747,6 +1762,7 @@ impl From<&Typography> for TypeLook {
             tables_title: t.tables_title.clone(),
             figures_title: t.figures_title.clone(),
             font: t.font.clone(),
+            hyphenate: t.hyphenate,
         }
     }
 }

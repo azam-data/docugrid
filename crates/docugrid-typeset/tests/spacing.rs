@@ -1,4 +1,5 @@
-//! Phase WP session 4: space around paragraphs, line spacing and indents.
+//! Phase WP sessions 4 to 6: space around paragraphs, line spacing,
+//! indents, tab stops, page flow, borders, line numbers and hyphenation.
 //! What the pages show is measured from the laid-out text.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -105,9 +106,14 @@ static BUDGET: Mutex<()> = Mutex::new(());
 /// The body's lines on the pages of `document`, which come out the same laid
 /// out whole, in pieces of `budget` bytes and live.
 fn lines(document: Document, budget: usize) -> Vec<Line> {
+    lines_in(document, Theme::default(), budget)
+}
+
+/// The same with a theme of its own.
+fn lines_in(document: Document, theme: Theme, budget: usize) -> Vec<Line> {
     with_stack(move || {
         let (assets, _) = report::assets();
-        let (theme, charts) = (Theme::default(), docugrid_charts::ChartSet::default());
+        let charts = docugrid_charts::ChartSet::default();
         let input = Input {
             document: &document,
             theme: &theme,
@@ -424,4 +430,118 @@ fn page_flow_keeps_blocks_and_lines_together() {
     let n = &of(&found, "Nn", "Hh")[0];
     assert!(n.page > kept[0].page, "a new page: {n:?}");
     assert!(of(&found, "Hh", "Ll")[0].page == of(&found, "Ll", "-")[0].page);
+}
+
+#[test]
+fn borders_and_shading_keep_the_text_inside() {
+    let border = json!({"top": true, "bottom": true, "start": true, "end": true,
+        "style": "double", "width_tenths_pt": 10, "padding_tenths_mm": 30});
+    let blocks = [
+        paragraph("Bb", &json!({"border": border}), json!({})),
+        // A divider line: an empty paragraph with a bottom edge.
+        json!({"id": "dv", "format": {"border": {"bottom": true}},
+            "content": {"type": "paragraph", "inlines": []}}),
+        paragraph("Ss", &json!({"shading": "#EEF3F8"}), json!({})),
+        paragraph("Pp", &json!({}), json!({})),
+    ];
+    let found = lines(document(&blocks, Value::Null), 0);
+    let boxed = of(&found, "Bb", "Ss");
+    // Inside the padding and a double line of 1 pt (two lines, a gap).
+    let inset = 3.0 + 2.0 * PT;
+    assert!(boxed.iter().all(|l| near(l.x, LEFT_MM + inset)), "{boxed:?}");
+    assert!(boxed.iter().all(|l| l.right < LEFT_MM + WIDTH_MM - inset + 0.05));
+    assert!(near(of(&found, "Ss", "Pp")[0].x, LEFT_MM + 1.0), "shading's room");
+    assert!(near(of(&found, "Pp", "-")[0].x, LEFT_MM));
+}
+
+/// The line numbers on the pages, by page, as they read.
+fn numbers(found: &[Line]) -> Vec<(usize, String)> {
+    found
+        .iter()
+        .filter(|l| l.x < LEFT_MM - 1.0)
+        .map(|l| (l.page, l.text.clone()))
+        .collect()
+}
+
+fn numbered(restart: &str, every: u8) -> Theme {
+    let mut theme = Theme::default();
+    let body = theme.master_pages.get_mut("report-body").unwrap();
+    body.line_numbers = Some(
+        serde_json::from_value(json!({"restart": restart, "every": every})).unwrap(),
+    );
+    theme
+}
+
+fn two_sections(first: &[Value], second: &[Value]) -> Document {
+    let v = json!({"schema_version": 1, "title": "Lines", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": first},
+        {"id": "s2", "master_page": "report-body", "blocks": second}]});
+    Document::from_json(&serde_json::to_vec(&v).unwrap()).unwrap()
+}
+
+#[test]
+fn line_numbers_start_again_by_page_or_section() {
+    let p = |id: &str, n: usize, format: Value| {
+        json!({"id": id, "format": format, "content": {"type": "paragraph",
+            "inlines": [{"type": "text", "text": words(id, n)}]}})
+    };
+    let first: Vec<Value> = (0..9).map(|i| p(&format!("F{i}"), 8, json!({}))).collect();
+    let second = [
+        p("Aa", 2, json!({})),
+        p("Nn", 2, json!({"no_line_numbers": true})),
+        p("Zz", 2, json!({})),
+    ];
+    let doc = || two_sections(&first, &second);
+
+    let found = lines_in(doc(), numbered("page", 1), 0);
+    let by_page = numbers(&found);
+    let pages = found.last().unwrap().page + 1;
+    let starts = by_page.iter().filter(|(_, n)| n == "1").count();
+    assert_eq!(starts, pages, "1 on each page: {by_page:?}");
+    // On the last page, a number for each line but those of Nn.
+    let text: Vec<Line> = found.iter().filter(|l| l.x >= LEFT_MM - 1.0).cloned().collect();
+    let last = pages - 1;
+    let counted = text.iter().filter(|l| l.page == last).count() - of(&text, "Nn", "Zz").len();
+    assert_eq!(by_page.iter().filter(|(page, _)| *page == last).count(), counted);
+
+    let found = lines_in(doc(), numbered("section", 5), 0);
+    let by_section = numbers(&found);
+    let read = |n: &String| n.parse::<u32>().unwrap();
+    assert!(by_section.iter().all(|(_, n)| read(n) % 5 == 0), "{by_section:?}");
+    // The first section runs on over its pages; the second starts again.
+    assert!(by_section.iter().any(|(page, n)| *page < last && read(n) > 60));
+    let second: Vec<u32> = by_section
+        .iter()
+        .filter(|(page, _)| *page == last)
+        .map(|(_, n)| read(n))
+        .collect();
+    assert!(!second.is_empty() && second.iter().all(|n| *n <= 10), "{by_section:?}");
+}
+
+#[test]
+fn long_words_break_with_a_hyphen_unless_a_paragraph_says_not() {
+    let long = "accountability internationalisation responsibilities \
+        notwithstanding counterbalancing extraordinarily "
+        .repeat(4);
+    let narrow = |id: &str, no: bool| {
+        json!({"id": id, "format": {"indent_end_tenths_mm": 1000, "no_hyphenation": no},
+            "content": {"type": "paragraph", "inlines": [{"type": "text",
+                "text": format!("{id} {long}")}]}})
+    };
+    let blocks = [narrow("Hy", false), narrow("No", true), narrow("Zz", false)];
+    let mut theme = Theme::default();
+    theme.typography.hyphenate = true;
+    let found = lines_in(document(&blocks, Value::Null), theme, 0);
+    // A line that ends inside a word was hyphenated.
+    let whole: Vec<&str> = long.split_whitespace().collect();
+    let cut = |l: &Line| {
+        let last = l.text.split_whitespace().last().unwrap_or("");
+        let word = last.trim_end_matches(['-', '\u{2010}']);
+        word.len() > 2 && !whole.contains(&word) && !["Hy", "No", "Zz"].contains(&word)
+    };
+    let broken = |found: &[Line], id: &str, next: &str| of(found, id, next).iter().filter(|l| cut(l)).count();
+    assert!(broken(&found, "Hy", "No") > 0, "hyphenated: {found:?}");
+    assert_eq!(broken(&found, "No", "Zz"), 0);
+    let plain = lines(document(&blocks, Value::Null), 0);
+    assert_eq!(broken(&plain, "Hy", "No"), 0, "off by default");
 }

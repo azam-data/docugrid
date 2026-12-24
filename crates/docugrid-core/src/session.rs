@@ -875,6 +875,7 @@ impl<H: Host> Session<H> {
             }
             Request::Fonts => reply(self.fonts()),
             Request::SetDocumentFont { font } => reply(self.set_document_font(font)?),
+            Request::SetHyphenation { on } => reply(self.set_hyphenation(on)?),
             Request::SetRunning {
                 master_page,
                 part,

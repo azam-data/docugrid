@@ -1,13 +1,13 @@
 // Home > Paragraph (Phase WP): indents, line spacing, the space around, tab
-// stops and page flow of the selected paragraphs, headings and lists, from
-// buttons, a menu and a window. On the pages they act on what is selected
-// there.
+// stops, page flow, borders and shading of the selected paragraphs, headings
+// and lists, from buttons, a menu and a window; and a divider line. On the
+// pages they act on what is selected there.
 import { dialog } from './calc.js';
 import { $, h, popMenu, show, toast } from './dom.js';
-import { editorView, formatSelection } from './editor.js';
+import { editorCommands, editorView, formatSelection } from './editor.js';
 import { focusDocument, pagesText } from './pageedit.js';
 import { formFields, heading, row, ticks } from './pageform.js';
-import { FIRST_LINES, FLOWS, formatChange, formatFromForm, formFromFormat, indentBy, LINE_SPACINGS, spaceToggle, TAB_LEADERS, tabAligns, tabRows, withFormat } from './paragraphmodel.js';
+import { BORDER_STYLES, borderEdges, FIRST_LINES, FLOWS, formatChange, formatFromForm, formFromFormat, indentBy, LINE_SPACINGS, spaceToggle, TAB_LEADERS, tabAligns, tabRows, withFormat } from './paragraphmodel.js';
 import { schema } from './schema.js';
 
 /** The selected blocks that can be spaced, as `{ node, pos }`. */
@@ -82,7 +82,7 @@ export async function openParagraph() {
   const node = await blockHere();
   if (!node) return;
   const { attrs, type } = node;
-  const { inputs, pick, number, tick, read } = formFields('pf', formFromFormat(attrs.format));
+  const { inputs, pick, number, tick, color, read } = formFields('pf', formFromFormat(attrs.format));
   const rtl = isRtl(attrs);
   const tabs = tabEditor(attrs.format, rtl);
   const isParagraph = type === schema.nodes.paragraph;
@@ -100,12 +100,21 @@ export async function openParagraph() {
     firstLine,
     heading('Page flow'),
     ticks(...FLOWS.map(([id, words]) => tick(id, words))),
+    heading('Border and shading'),
+    ticks(...borderEdges(rtl).map(([edge, words]) => tick(`edge_${edge}`, words))),
+    row(pick('border_style', 'Line', BORDER_STYLES), number('border_width', 'Thickness (points)'), color('border_color', 'Colour'), number('border_padding', 'From the text (mm)')),
+    row(tick('shaded', 'Shade it'), color('shading', 'Shading')),
+    heading('Lines and words'),
+    ticks(tick('no_line_numbers', 'No line numbers'), tick('no_hyphenation', 'Don’t hyphenate')),
     isParagraph && heading('Tab stops'),
     isParagraph && h('p', { class: 'muted' }, 'From the column’s start, in mm. Past the last stop, a tab goes to the next 12.7 mm. Click the ruler over the page to add a stop; drag one off it to take it away.'),
     isParagraph && tabs.node,
   );
   for (const id of ['before', 'after']) inputs[id].placeholder = 'Automatic';
   inputs.line.step = '0.05';
+  const shade = () => (inputs.shading.disabled = !inputs.shaded.checked);
+  inputs.shaded.addEventListener('change', shade);
+  shade();
   const follow = () => show(by, inputs.special.value !== 'none');
   inputs.special.addEventListener('change', follow);
   follow();
@@ -145,6 +154,7 @@ async function spacingMenu(e) {
       ['Automatic spacing', () => changeFormat((f) => withFormat(f, { space_before_pt: undefined, space_after_pt: undefined, line_percent: undefined }))],
       null,
       ['Paragraph window…', openParagraph],
+      ['Insert a divider line', () => editorCommands.divider()],
     ],
     box.left,
     box.bottom + 4,

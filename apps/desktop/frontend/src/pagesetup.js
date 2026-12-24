@@ -7,7 +7,7 @@ import { editorView, sectionHere, setDocument } from './editor.js';
 import { callInOrder } from './ipc.js';
 import { focusDocument, pagesText } from './pageedit.js';
 import { formFields, heading, row, ticks } from './pageform.js';
-import { copyName, formFromSetup, LISTS, NUMBERINGS, ORIENTATIONS, PAPERS, setupFromForm, SIDES, textArea } from './pagesetupmodel.js';
+import { copyName, formFromSetup, LINE_NUMBERS, LISTS, NUMBERINGS, ORIENTATIONS, PAPERS, setupFromForm, SIDES, textArea } from './pagesetupmodel.js';
 import { emit, setState, store } from './store.js';
 
 /** The form for `values`: `node` to show, and `read` to get them back. */
@@ -40,12 +40,17 @@ function pageForm(values, used, newName) {
     h('p', { class: 'muted' }, 'To change one, double-click it on a page.'),
     heading('Page numbers'),
     row(pick('numbering', 'Style', NUMBERINGS), tick('restart', 'Start at 1 in each section')),
+    heading('Line numbers'),
+    row(pick('lines', 'Start at 1', LINE_NUMBERS), mm('every', 'Show every')),
+    h('p', { class: 'muted' }, 'In the margin beside the text, not in tables. A paragraph can leave them out in its Paragraph window.'),
     heading('At the start of the section'),
     ticks(tick('title', 'Report title, large'), LISTS.map(([id, label]) => tick(id, label))),
   );
 
+  inputs.every.step = '1';
   const follow = () => {
     show(custom, inputs.paper.value === 'custom');
+    show(inputs.every.parentNode, inputs.lines.value !== 'none');
     for (const [field, side, facing] of [[left, 'Left', 'Inside'], [right, 'Right', 'Outside']]) {
       field.firstChild.textContent = inputs.mirror.checked ? facing : side;
     }
@@ -120,4 +125,18 @@ export function openPageSetup() {
       section: made ? section.id : null,
     });
   });
+}
+
+/** Turns hyphenation of the report's long English words on or off. */
+export async function toggleHyphenation() {
+  const on = !(store.state && store.state.type_look && store.state.type_look.hyphenate);
+  const r = await callInOrder('set_hyphenation', { on });
+  if (r.kind !== 'document') {
+    toast(r.message || 'Hyphenation could not be changed.', 'error');
+    return;
+  }
+  setState(r.state);
+  emit('theme-changed');
+  toast(on ? 'Long words are hyphenated now, in the whole report.' : 'Hyphenation is off: only justified text is hyphenated.');
+  window.setTimeout(focusDocument, 0);
 }
