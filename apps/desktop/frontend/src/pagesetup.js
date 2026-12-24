@@ -35,6 +35,8 @@ function pageForm(values, sections, newName) {
   const used = sections === 1 ? 'the one section' : `all ${sections} sections`;
   const custom = row(mm('width', 'Width (mm)'), mm('height', 'Height (mm)'));
   const area = h('p', { class: 'muted', id: 'ps-area', role: 'status' });
+  const left = mm('left', 'Left');
+  const right = mm('right', 'Right');
   const node = h(
     'div',
     { class: 'page-setup' },
@@ -49,9 +51,13 @@ function pageForm(values, sections, newName) {
     row(pick('paper', 'Size', [...PAPERS, ['custom', 'Custom size']]), pick('orientation', 'Orientation', ORIENTATIONS)),
     custom,
     heading('Margins (mm)'),
-    row(mm('top', 'Top'), mm('bottom', 'Bottom'), mm('left', 'Left'), mm('right', 'Right')),
+    row(mm('top', 'Top'), mm('bottom', 'Bottom'), left, right),
     row(mm('binding', 'Binding margin, added'), pick('side', 'Bound at the', SIDES)),
+    h('div', { class: 'ps-ticks' }, tick('mirror', 'Mirror the margins of facing pages, for printing on both sides')),
     area,
+    heading('Headers and footers'),
+    h('div', { class: 'ps-ticks' }, tick('first', 'Different on the first page of each section'), tick('even', 'Different on even pages')),
+    h('p', { class: 'muted' }, 'To change one, double-click it on a page.'),
     heading('Page numbers'),
     row(pick('numbering', 'Style', NUMBERINGS), tick('restart', 'Start at 1 in each section')),
     heading('At the start of the section'),
@@ -69,6 +75,9 @@ function pageForm(values, sections, newName) {
     );
   const follow = () => {
     show(custom, inputs.paper.value === 'custom');
+    for (const [field, side, facing] of [[left, 'Left', 'Inside'], [right, 'Right', 'Outside']]) {
+      field.firstChild.textContent = inputs.mirror.checked ? facing : side;
+    }
     const { setup, error } = setupFromForm(read());
     const size = setup && textArea(setup);
     area.textContent = size ? `Room for text: ${Math.round(size.width)} × ${Math.round(size.height)} mm.` : error;

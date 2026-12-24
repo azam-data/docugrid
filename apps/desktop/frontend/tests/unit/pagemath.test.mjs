@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, marginAt, runningToText, textToRunning, sameRunning, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, marginAt, runningToText, textToRunning, sameRunning, dateChoices, draggedWidth, resizedEdges, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -187,6 +187,38 @@ test('a header slot reads and writes as text with fields', () => {
   assert.equal(runningToText([]), '');
   assert.deepEqual(textToRunning('পৃষ্ঠা {page}'), [{ type: 'text', text: 'পৃষ্ঠা ' }, { type: 'page_number' }]);
   assert.ok(sameRunning({ start: parts, center: [], end: [] }, { start: textToRunning(runningToText(parts)), center: [], end: [] }));
+});
+
+test('a date and a picture go into a slot and come back', () => {
+  const logo = { type: 'picture', asset: 'a.png', height_mm: 12 };
+  const seal = { type: 'picture', asset: 'b.png', height_mm: 8 };
+  const pictures = [];
+  const start = [logo, { type: 'text', text: ' made ' }, { type: 'date', style: 'long' }];
+  assert.equal(runningToText(start, pictures), '{picture 1} made {date}');
+  assert.equal(runningToText([seal, { type: 'date', style: 'iso' }], pictures), '{picture 2}{date:iso}');
+  assert.deepEqual(textToRunning('{picture 1} made {date}', pictures), start);
+  assert.deepEqual(textToRunning('{picture 2}', pictures), [seal]);
+  // A picture or style that isn't there is text.
+  assert.deepEqual(textToRunning('{picture 3}{date:x}', pictures), [{ type: 'text', text: '{picture 3}{date:x}' }]);
+  const day = new Date(2026, 11, 4);
+  assert.deepEqual(dateChoices(day), [
+    ['{date}', '4 December 2026'],
+    ['{date:short}', '4 Dec 2026'],
+    ['{date:numeric}', '04/12/2026'],
+    ['{date:iso}', '2026-12-04'],
+    ['{date:month}', 'December 2026'],
+    ['{date:bangla}', '৪ ডিসেম্বর ২০২৬'],
+  ]);
+});
+
+test('a picture at the left or right is resized from the edge it stands at', () => {
+  const box = { left: 100, right: 200 };
+  assert.equal(draggedWidth(100, 'e', 10), 120);
+  assert.equal(draggedWidth(100, 'e', 10, 'left'), 110);
+  assert.equal(draggedWidth(100, 'w', -10, 'right'), 110);
+  assert.deepEqual(resizedEdges(box, 'left', 110), { left: 100, right: 210 });
+  assert.deepEqual(resizedEdges(box, 'right', 110), { left: 90, right: 200 });
+  assert.deepEqual(resizedEdges(box, 'center', 110), { left: 95, right: 205 });
 });
 
 test('two pages side by side fit the room, one by its widest', () => {

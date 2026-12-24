@@ -55,6 +55,45 @@ export function formatPageNumber(n, numbering) {
   }
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const BANGLA_MONTHS = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+
+/** `day` (a Date, by the PC's clock) as the PDF writes it in `style`
+ * (`DateStyle` in theme.rs). */
+export function formatDate(day, style) {
+  const [y, m, d] = [day.getFullYear(), day.getMonth(), day.getDate()];
+  const two = (n) => String(n).padStart(2, '0');
+  switch (style) {
+    case 'short':
+      return `${d} ${MONTHS[m].slice(0, 3)} ${y}`;
+    case 'numeric':
+      return `${two(d)}/${two(m + 1)}/${y}`;
+    case 'iso':
+      return `${y}-${two(m + 1)}-${two(d)}`;
+    case 'month':
+      return `${MONTHS[m]} ${y}`;
+    case 'bangla':
+      return digits(`${d} ${BANGLA_MONTHS[m]} ${y}`, 0x09e6);
+    default:
+      return `${d} ${MONTHS[m]} ${y}`;
+  }
+}
+
+/** Which header and footer a page shows: 'first', 'even' or 'other', as
+ * `set_running` calls them. `page` counts from 1 through the whole PDF;
+ * `first` says that a section starts on it. */
+export function runningPages(look, page, first) {
+  if (first && look.first_page) return 'first';
+  if (look.even_pages && page % 2 === 0) return 'even';
+  return 'other';
+}
+
+/** The header or footer (`part`) of `look`'s `pages`. */
+export function runningOf(look, part, pages) {
+  const own = { first: look.first_page, even: look.even_pages }[pages];
+  return (own || look)[part];
+}
+
 /**
  * The pieces of one header or footer slot, in order. Text parts come out as
  * text; the page number and page count come out as marked fields: the real
@@ -88,6 +127,12 @@ export function runningPieces(parts, ctx) {
             ? { kind: 'field', text: String(ctx.count), tip: 'Number of pages, as the PDF prints it' }
             : { kind: 'field', text: 'N', tip: 'Number of pages: the PDF fills it in when it lays out the pages' },
         );
+        break;
+      case 'date':
+        out.push({ kind: 'field', text: formatDate(new Date(), p.style), tip: 'The day the PDF is made' });
+        break;
+      case 'picture':
+        out.push({ kind: 'picture', asset: p.asset, height_mm: p.height_mm });
         break;
       default:
         break;

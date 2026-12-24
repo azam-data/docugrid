@@ -421,3 +421,34 @@ fn the_app_asks_for_fields_then_opens_the_new_report() {
         serde_json::from_str(&s.call(r#"{"cmd":"template_create","values":{}}"#)).expect("json");
     assert_eq!(r["kind"], "error");
 }
+
+#[test]
+fn a_header_can_show_a_picture_of_the_template() {
+    // Phase WP session 2.
+    let mut t = letter();
+    t["images"]["seal"] = json!("logo.svg");
+    t["theme"] = json!({ "master_pages": { "report-body": {
+        "label": "Letter", "mirror_margins": true,
+        "header": { "end": [ { "type": "date" } ] },
+        "first_page": { "header": { "start": [
+            { "type": "picture", "asset": "seal", "height_mm": 15 },
+            { "type": "text", "text": "{{subject}}" }
+        ] } }
+    } } });
+    let (report, built) = check(&t);
+    assert!(report.ok(), "{}", messages(&report));
+    assert!(report.warnings.is_empty(), "{}", messages(&report));
+    let page = &built.expect("built").theme.master_pages["report-body"];
+    let shown = serde_json::to_value(&page.first_page).unwrap();
+    let asset = shown["header"]["start"][0]["asset"].as_str().unwrap();
+    assert!(asset.ends_with(".svg") && asset.len() > 60, "{asset}");
+
+    t["theme"]["master_pages"]["report-body"]["first_page"]["header"]["start"][0]["asset"] =
+        json!("stamp");
+    let (report, _) = check(&t);
+    assert!(
+        messages(&report).contains("names the picture \"stamp\""),
+        "{}",
+        messages(&report)
+    );
+}

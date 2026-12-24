@@ -401,6 +401,7 @@ select:focus, input:focus { border-color: var(--accent); }
 .page-running-slots label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 .page-running-slot { width: 100%; box-sizing: border-box; padding: 3px 5px; font: inherit; }
 .page-running-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12px; }
+.page-running-foot input[type="number"] { width: 4.5em; }
 .page-running-gap { flex: 1; }
 /* `safe`: pages wider than the window start at its left edge, so all of
    them can be scrolled to. The gap is PAGE_GAP in pagemath.js. */
@@ -472,6 +473,8 @@ select:focus, input:focus { border-color: var(--accent); }
 .live-fig-handle.h-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
 .live-fig-handle.h-w { left: -5px; top: calc(50% - 4.5px); cursor: ew-resize; }
 .live-fig-handle.h-e { right: -5px; top: calc(50% - 4.5px); cursor: ew-resize; }
+.live-fig-place { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); display: flex; gap: 3px; padding: 2px; border-radius: 6px; background: var(--bg-surface); box-shadow: 0 1px 4px rgb(0 0 0 / 25%); white-space: nowrap; }
+.live-fig-place [aria-pressed="true"] { font-weight: 600; text-decoration: underline; }
 .live-fig-size {
   position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); padding: 2px 6px;
   white-space: nowrap; font-size: 11px; color: #FFFFFF; background: #1E3A8A; border-radius: 3px;
@@ -916,6 +919,8 @@ textarea { font-family: var(--font-mono); resize: vertical; }
 .sheet-header { top: 0; align-items: end; }
 .sheet-footer { bottom: 0; align-items: start; }
 .sheet-slot { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sheet-slot:has(.sheet-picture) { height: 100%; }
+.sheet-picture { vertical-align: bottom; max-width: 100%; object-fit: contain; }
 .sheet-slot.slot-center { text-align: center; }
 .sheet-slot.slot-end { text-align: end; }
 .sheet-field { border-bottom: 1px dotted #9AA4AE; padding: 0 1px; }
@@ -968,6 +973,8 @@ textarea { font-family: var(--font-mono); resize: vertical; }
 .caption-input { width: 100%; border: none; border-top: 1px dashed var(--paper-border); background: transparent; color: var(--paper-muted); font-size: 12px; padding: 5px 2px; font-style: italic; }
 .mini-select { font-size: 11px; padding: 2px 4px; }
 .chart-img, .doc-image { display: block; max-width: 100%; height: auto; margin: 6px auto; }
+.embed-frame > .at-left { margin-left: 0; }
+.embed-frame > .at-right { margin-right: 0; }
 .page-break { border-top: 2px dashed #CBD5E1; margin: 18px 0; text-align: center; height: 0; }
 .page-break span { position: relative; top: -9px; background: var(--paper-bg); padding: 0 8px; font-size: 10px; color: var(--paper-muted); text-transform: uppercase; letter-spacing: 0.05em; }
 /* Page view part 2: where the PDF breaks the pages, a gap with the footer of

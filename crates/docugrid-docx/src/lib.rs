@@ -28,13 +28,13 @@ use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
     Align, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, IndexTerm, Inline, Lang,
-    ListItem, Marks, ParagraphStyle, Section, Sparkline, TableLayout, index_mark_at,
+    ListItem, Marks, ParagraphStyle, Placement, Section, Sparkline, TableLayout, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
 use docugrid_typeset::compile::needs_landscape;
 use docugrid_typeset::theme::{
-    BindingSide, MasterPage, Numbering, Orientation, Running, RunningPart,
+    BindingSide, MasterPage, Numbering, Orientation, Running, RunningPair, RunningPart,
 };
 use docugrid_typeset::{
     ColumnAlign, SPARKLINE_WIDTH_EM, TableData, draw_sparkline, theme::Generated,
@@ -177,6 +177,16 @@ struct Writer<'a> {
     current: Option<(Section, MasterPage)>,
     /// The section's page numbers still have to restart.
     restart_pending: bool,
+    /// The section's first page is still to be written.
+    first_pending: bool,
+    /// Some even pages of the report have headers or footers of their own.
+    even_pages: bool,
+    /// The headers (`false`) and footers (`true`) written so far, by which
+    /// pages they are for: a later section shows them unless it has its own.
+    running_kinds: BTreeSet<(bool, &'static str)>,
+    running_count: usize,
+    /// The files of pictures in headers and footers.
+    running_pictures: BTreeMap<String, Picture>,
     /// The Word section being written: a section with columns becomes
     /// several Word sections, one per run of columns or spanning blocks.
     part_cols: u8,
@@ -213,6 +223,11 @@ impl<'a> Writer<'a> {
             text_width_mm: 160.0,
             current: None,
             restart_pending: false,
+            first_pending: false,
+            even_pages: pages_used(&input).any(|mp| mp.even_pages.is_some()),
+            running_kinds: BTreeSet::new(),
+            running_count: 0,
+            running_pictures: BTreeMap::new(),
             part_cols: 1,
             part_gap_mm: 6.0,
             part_line: false,
@@ -503,7 +518,14 @@ impl<'a> Writer<'a> {
         }
     }
 
-    fn caption(&mut self, block: &Block, caption: &[Inline], seq: &str, before: bool) -> String {
+    fn caption(
+        &mut self,
+        block: &Block,
+        caption: &[Inline],
+        seq: &str,
+        before: bool,
+        place: Placement,
+    ) -> String {
         let label = self
             .targets
             .get(block.id.as_str())
@@ -513,8 +535,13 @@ impl<'a> Writer<'a> {
         let (bs, be) = self.bookmark(&block.id);
         let body = self.inlines(caption, block.lang);
         let keep = if before { "<w:keepNext/>" } else { "" };
+        // The style centres it.
+        let jc = match place {
+            Placement::Center => String::new(),
+            side => format!("<w:jc w:val=\"{}\"/>", placement(side)),
+        };
         format!(
-            "<w:p><w:pPr><w:pStyle w:val=\"Caption\"/>{keep}</w:pPr>{bs}<w:r><w:t xml:space=\"preserve\">{} </w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> SEQ {seq} \\* ARABIC </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>{be}{}{body}</w:p>",
+            "<w:p><w:pPr><w:pStyle w:val=\"Caption\"/>{keep}{jc}</w:pPr>{bs}<w:r><w:t xml:space=\"preserve\">{} </w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> SEQ {seq} \\* ARABIC </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>{be}{}{body}</w:p>",
             esc(supplement),
             esc(number),
             if caption.is_empty() {
@@ -615,7 +642,7 @@ impl<'a> Writer<'a> {
         &mut self,
         block: &Block,
         chart: &str,
-        width: ChartWidth,
+        (width, place): (ChartWidth, Placement),
         caption: &[Inline],
     ) -> Result<String, DocxError> {
         let Some(spec) = self.input.charts.charts.get(chart) else {
@@ -651,10 +678,49 @@ impl<'a> Writer<'a> {
                 .unwrap_or_else(|| format!("Chart {chart}"));
         }
         let drawing = self.picture_xml(&pic, width_mm, &alt);
-        let cap = self.caption(block, caption, "Figure", false);
+        let cap = self.caption(block, caption, "Figure", false, place);
+        let jc = placement(place);
         Ok(format!(
-            "<w:p><w:pPr><w:keepNext/><w:jc w:val=\"center\"/></w:pPr>{drawing}</w:p>{cap}"
+            "<w:p><w:pPr><w:keepNext/><w:jc w:val=\"{jc}\"/></w:pPr>{drawing}</w:p>{cap}"
         ))
+    }
+
+    /// A picture of the report, ready to be shown `width_mm` wide.
+    fn stored_picture(
+        &mut self,
+        asset: &str,
+        bytes: &[u8],
+        width_mm: f64,
+        crop: Option<&docugrid_ast::Crop>,
+    ) -> Result<Picture, DocxError> {
+        let crop = crop.map(|c| docugrid_media::Crop {
+            left: c.left,
+            top: c.top,
+            right: c.right,
+            bottom: c.bottom,
+        });
+        let err = |error: String| DocxError::Image {
+            asset: asset.to_string(),
+            error,
+        };
+        let prepared = docugrid_media::prepare_for_export(bytes, width_mm, crop, self.input.preset)
+            .map_err(|e| err(e.to_string()))?;
+        Ok(match prepared.format {
+            Format::Svg => self.svg_picture(&prepared.bytes, width_mm).map_err(err)?,
+            f => {
+                let aspect = if prepared.width > 0 {
+                    f64::from(prepared.height) / f64::from(prepared.width)
+                } else {
+                    0.75
+                };
+                let rel = self.add_media(f.ext(), prepared.bytes);
+                Picture {
+                    png: rel,
+                    svg: None,
+                    aspect,
+                }
+            }
+        })
     }
 
     fn image(
@@ -663,7 +729,7 @@ impl<'a> Writer<'a> {
         asset: &str,
         alt: &str,
         crop: Option<&docugrid_ast::Crop>,
-        width: Option<u8>,
+        (width, place): (Option<u8>, Placement),
         caption: &[Inline],
     ) -> Result<String, DocxError> {
         let Some(bytes) = self.input.assets.get(asset) else {
@@ -676,35 +742,7 @@ impl<'a> Writer<'a> {
         let pic = if let Some(p) = self.images.get(&key) {
             p.clone()
         } else {
-            let crop = crop.map(|c| docugrid_media::Crop {
-                left: c.left,
-                top: c.top,
-                right: c.right,
-                bottom: c.bottom,
-            });
-            let err = |error: String| DocxError::Image {
-                asset: asset.to_string(),
-                error,
-            };
-            let prepared =
-                docugrid_media::prepare_for_export(bytes, width_mm, crop, self.input.preset)
-                    .map_err(|e| err(e.to_string()))?;
-            let p = match prepared.format {
-                Format::Svg => self.svg_picture(&prepared.bytes, width_mm).map_err(err)?,
-                f => {
-                    let aspect = if prepared.width > 0 {
-                        f64::from(prepared.height) / f64::from(prepared.width)
-                    } else {
-                        0.75
-                    };
-                    let rel = self.add_media(f.ext(), prepared.bytes);
-                    Picture {
-                        png: rel,
-                        svg: None,
-                        aspect,
-                    }
-                }
-            };
+            let p = self.stored_picture(asset, bytes, width_mm, crop)?;
             self.images.insert(key, p.clone());
             p
         };
@@ -716,9 +754,10 @@ impl<'a> Writer<'a> {
             alt = "Image".into();
         }
         let drawing = self.picture_xml(&pic, width_mm, &alt);
-        let cap = self.caption(block, caption, "Figure", false);
+        let cap = self.caption(block, caption, "Figure", false, place);
+        let jc = placement(place);
         Ok(format!(
-            "<w:p><w:pPr><w:keepNext/><w:jc w:val=\"center\"/></w:pPr>{drawing}</w:p>{cap}"
+            "<w:p><w:pPr><w:keepNext/><w:jc w:val=\"{jc}\"/></w:pPr>{drawing}</w:p>{cap}"
         ))
     }
 
@@ -751,7 +790,7 @@ impl<'a> Writer<'a> {
             self.part_cols = 1;
             self.part_new_page = true;
             self.text_width_mm = mp.landscape_text_width_mm();
-            let cap = self.caption(block, caption, "Table", true);
+            let cap = self.caption(block, caption, "Table", true, Placement::Center);
             let t = self.table_xml(&data, block.lang);
             out.push_str(&cap);
             out.push_str(&t);
@@ -763,7 +802,7 @@ impl<'a> Writer<'a> {
             self.part_new_page = true;
             return out;
         }
-        let cap = self.caption(block, caption, "Table", true);
+        let cap = self.caption(block, caption, "Table", true, Placement::Center);
         let t = self.table_xml(&data, block.lang);
         // A table must be followed by a paragraph before the next table.
         format!("{cap}{t}<w:p><w:pPr><w:pStyle w:val=\"AfterTable\"/></w:pPr></w:p>")
@@ -896,9 +935,10 @@ impl<'a> Writer<'a> {
             BlockContent::Chart {
                 chart,
                 width,
+                place,
                 caption,
             } => {
-                let c = self.chart(block, chart, *width, caption)?;
+                let c = self.chart(block, chart, (*width, *place), caption)?;
                 out.push_str(&c);
             }
             BlockContent::Equation { latex } => {
@@ -911,8 +951,10 @@ impl<'a> Writer<'a> {
                 crop,
                 caption,
                 width,
+                place,
             } => {
-                let i = self.image(block, asset.as_str(), alt, crop.as_ref(), *width, caption)?;
+                let shape = (*width, *place);
+                let i = self.image(block, asset.as_str(), alt, crop.as_ref(), shape, caption)?;
                 out.push_str(&i);
             }
             BlockContent::PageBreak => {
@@ -968,49 +1010,96 @@ impl<'a> Writer<'a> {
 
     // ---- sections -----------------------------------------------------
 
+    /// Says where facing pages can come out otherwise in Word, which has
+    /// mirrored margins for the whole file or not at all, and goes by the
+    /// number a page shows.
+    fn warn_facing_pages(&mut self) {
+        let mirrored = pages_used(&self.input).any(|mp| mp.mirror_margins);
+        if mirrored
+            && pages_used(&self.input).any(|mp| {
+                let m = mp.page_margins();
+                !mp.mirror_margins && (m.left - m.right).abs() > 0.05
+            })
+        {
+            self.warn("Word mirrors the margins of the whole copy, so pages whose margins do not mirror here can change on even pages");
+        }
+        if (mirrored || self.even_pages)
+            && pages_used(&self.input).any(|mp| mp.restart_numbering)
+        {
+            self.warn("Word goes by the page number shown to tell odd pages from even ones, so where the numbers start again, facing pages can differ from the PDF");
+        }
+    }
+
+    /// The references to `section`'s headers and footers, for the part
+    /// that starts a page. Word's own way: one for the pages without one of
+    /// their own (`default`), and with it one for even pages (once any page
+    /// of the report has its own, `even_pages`) and the first page.
+    fn running_refs(&mut self, mp: &MasterPage, width_mm: f64, section: &Section) -> String {
+        let mut s = String::new();
+        for footer in [false, true] {
+            let side = |p: &RunningPair| (if footer { &p.footer } else { &p.header }).clone();
+            let other = (if footer { &mp.footer } else { &mp.header }).clone();
+            let even = self
+                .even_pages
+                .then(|| mp.even_pages.as_ref().map_or_else(|| other.clone(), side));
+            let first = mp
+                .first_page
+                .as_ref()
+                .filter(|_| self.first_pending)
+                .map(side);
+            for (kind, running) in [("default", Some(other)), ("even", even), ("first", first)] {
+                let Some(running) = running else { continue };
+                // Word shows the section before's where one is left out: an
+                // empty one is written once there is one to hide.
+                if !self.running_kinds.contains(&(footer, kind)) {
+                    if running.is_empty() {
+                        continue;
+                    }
+                    self.running_kinds.insert((footer, kind));
+                }
+                let rel = self.running(&running, mp, width_mm, section, footer);
+                let tag = if footer { "footer" } else { "header" };
+                let _ = write!(s, "<w:{tag}Reference w:type=\"{kind}\" r:id=\"{rel}\"/>");
+            }
+        }
+        s
+    }
+
+    /// Writes a header or footer as a part of the file, and gives the
+    /// reference to it.
     fn running(
         &mut self,
         r: &Running,
+        mp: &MasterPage,
         width_mm: f64,
         section: &Section,
         footer: bool,
-    ) -> Option<String> {
-        if r.start.is_empty() && r.center.is_empty() && r.end.is_empty() {
-            return None;
-        }
-        let marks = Marks::default();
-        let parts = |list: &[RunningPart]| -> String {
-            let mut s = String::new();
+    ) -> String {
+        // A part names its pictures in relations of its own.
+        let rels = std::mem::take(&mut self.rels);
+        let mut slots = [&r.start, &r.center, &r.end].map(|_| String::new());
+        for (s, list) in slots.iter_mut().zip([&r.start, &r.center, &r.end]) {
             for p in list {
-                match p {
-                    RunningPart::Text { text } => s.push_str(&self.text_run(text, &marks, None)),
-                    RunningPart::PageNumber => s.push_str(&field("PAGE", "1")),
-                    RunningPart::PageCount => s.push_str(&field("NUMPAGES", "1")),
-                    RunningPart::DocumentTitle => {
-                        let t = self.input.document.title.clone();
-                        s.push_str(&self.text_run(&t, &marks, None));
-                    }
-                    RunningPart::SectionTitle => {
-                        let t = section.title.clone().unwrap_or_default();
-                        s.push_str(&self.text_run(&t, &marks, None));
-                    }
-                }
+                s.push_str(&self.running_part(p, mp, section, footer));
                 s.push_str("<w:r><w:t xml:space=\"preserve\"> </w:t></w:r>");
             }
-            s
-        };
-        let start = parts(&r.start);
-        let center = parts(&r.center);
-        let end = parts(&r.end);
+        }
+        let own_rels = std::mem::replace(&mut self.rels, rels);
+        let [start, center, end] = slots;
         let w = twips(width_mm);
         let tag = if footer { "ftr" } else { "hdr" };
         let xml = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{tag} {NS}><w:p><w:pPr><w:pStyle w:val=\"Running\"/><w:tabs><w:tab w:val=\"center\" w:pos=\"{}\"/><w:tab w:val=\"right\" w:pos=\"{w}\"/></w:tabs></w:pPr>{start}<w:r><w:tab/></w:r>{center}<w:r><w:tab/></w:r>{end}</w:p></w:{tag}>",
             w / 2
         );
+        self.running_count += 1;
         let kind = if footer { "footer" } else { "header" };
-        let name = format!("{kind}{}.xml", self.parts.len() + 1);
+        let name = format!("{kind}{}.xml", self.running_count);
         self.parts.push((format!("word/{name}"), xml));
+        if !own_rels.is_empty() {
+            self.parts
+                .push((format!("word/_rels/{name}.rels"), rels_xml("", &own_rels)));
+        }
         self.content_overrides.push((
             format!("/word/{name}"),
             if footer {
@@ -1019,7 +1108,98 @@ impl<'a> Writer<'a> {
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"
             },
         ));
-        Some(self.rel(if footer { REL_FOOTER } else { REL_HEADER }, name, false))
+        self.rel(if footer { REL_FOOTER } else { REL_HEADER }, name, false)
+    }
+
+    fn running_part(
+        &mut self,
+        part: &RunningPart,
+        mp: &MasterPage,
+        section: &Section,
+        footer: bool,
+    ) -> String {
+        let words = match part {
+            RunningPart::Text { text } => text.clone(),
+            RunningPart::PageNumber => return field("PAGE", "1"),
+            RunningPart::PageCount => return field("NUMPAGES", "1"),
+            RunningPart::DocumentTitle => self.input.document.title.clone(),
+            RunningPart::SectionTitle => section.title.clone().unwrap_or_default(),
+            RunningPart::Date { style } => {
+                let today = self.input.data.today();
+                let written = today.map_or_else(String::new, |d| style.write(d));
+                if let Some(format) = style.word() {
+                    return field(&format!("DATE \\@ \"{format}\""), &written);
+                }
+                self.warn("a Bangla date in a header or footer is the day of the export in the Word copy: Word does not change it");
+                written
+            }
+            RunningPart::Picture { asset, height_mm } => {
+                return self.running_picture(asset.as_str(), *height_mm, mp, footer);
+            }
+        };
+        self.text_run(&words, &Marks::default(), None)
+    }
+
+    /// A picture in a header or footer. Each part that shows it has a
+    /// reference of its own to the one file.
+    fn running_picture(
+        &mut self,
+        asset: &str,
+        height_mm: u8,
+        mp: &MasterPage,
+        footer: bool,
+    ) -> String {
+        let Some(bytes) = self.input.assets.get(asset) else {
+            self.broken.insert(format!("image {asset}"));
+            return String::new();
+        };
+        let size = docugrid_media::picture_size(bytes).unwrap_or((1, 1));
+        let width_mm = mp.running_picture_width_mm(height_mm, footer, size);
+        let key = format!("{asset}/{width_mm}");
+        let pic = if let Some(files) = self.running_pictures.get(&key).cloned() {
+            Picture {
+                png: self.rel(REL_IMAGE, files.png, false),
+                svg: files.svg.map(|svg| self.rel(REL_IMAGE, svg, false)),
+                aspect: files.aspect,
+            }
+        } else {
+            let pic = match self.stored_picture(asset, bytes, width_mm, None) {
+                Ok(pic) => pic,
+                Err(e) => {
+                    self.broken.insert(e.to_string());
+                    return String::new();
+                }
+            };
+            let file = |id: &str| {
+                let rel = self.rels.iter().find(|r| r.id == id);
+                rel.map_or_else(String::new, |r| r.target.clone())
+            };
+            let files = Picture {
+                png: file(&pic.png),
+                svg: pic.svg.as_deref().map(file),
+                aspect: pic.aspect,
+            };
+            self.running_pictures.insert(key, files);
+            pic
+        };
+        self.picture_xml(&pic, width_mm, "")
+    }
+
+    /// The height of the tallest picture in `mp`'s headers (with `footer`,
+    /// its footers); 0 without one.
+    fn tallest_picture_mm(&self, mp: &MasterPage, footer: bool) -> f64 {
+        mp.all_running()
+            .filter(|(place, _)| place.ends_with("footer") == footer)
+            .flat_map(|(_, r)| r.parts())
+            .filter_map(|p| {
+                let RunningPart::Picture { asset, height_mm } = p else {
+                    return None;
+                };
+                let size = docugrid_media::picture_size(self.input.assets.get(asset.as_str())?)?;
+                let width = mp.running_picture_width_mm(*height_mm, footer, size);
+                Some(width * f64::from(size.1) / f64::from(size.0.max(1)))
+            })
+            .fold(0.0, f64::max)
     }
 
     /// Sets the column count of the part being written, and the width
@@ -1078,13 +1258,22 @@ impl<'a> Writer<'a> {
         // A part that follows on the same page keeps the headers and
         // footers of the part before (Word's "same as previous").
         if self.part_new_page {
-            if let Some(rel) = self.running(&mp.header.clone(), width_mm, section, false) {
-                let _ = write!(s, "<w:headerReference w:type=\"default\" r:id=\"{rel}\"/>");
-            }
-            if let Some(rel) = self.running(&mp.footer.clone(), width_mm, section, true) {
-                let _ = write!(s, "<w:footerReference w:type=\"default\" r:id=\"{rel}\"/>");
-            }
+            s.push_str(&self.running_refs(mp, width_mm, section));
         }
+        // Later parts of the section are not its first page.
+        let own_first = mp.first_page.is_some() && std::mem::take(&mut self.first_pending);
+        // From the paper's edge: half the margin, or less where a picture
+        // needs the room. (Word moves the text to make room for more.)
+        let edge = |margin: f64, picture: f64| {
+            let half = (margin / 2.0).max(5.0);
+            if picture > 0.0 {
+                half.min((margin * 0.7 - picture).max(0.0))
+            } else {
+                half
+            }
+        };
+        let header_mm = above + edge(m.top, self.tallest_picture_mm(mp, false));
+        let footer_mm = edge(m.bottom, self.tallest_picture_mm(mp, true));
         let start = if self.part_new_page {
             "nextPage"
         } else {
@@ -1099,8 +1288,8 @@ impl<'a> Writer<'a> {
             twips(m.right),
             twips(m.bottom),
             twips(m.left),
-            twips(above + (m.top / 2.0).max(5.0)),
-            twips((m.bottom / 2.0).max(5.0)),
+            twips(header_mm),
+            twips(footer_mm),
             twips(gutter),
         );
         let fmt = match mp.numbering {
@@ -1125,6 +1314,9 @@ impl<'a> Writer<'a> {
                 twips(self.part_gap_mm),
                 if self.part_line { " w:sep=\"1\"" } else { "" }
             );
+        }
+        if own_first {
+            s.push_str("<w:titlePg/>");
         }
         if mp.binding.side == BindingSide::Right && gutter > 0.0 {
             s.push_str("<w:rtlGutter/>");
@@ -1152,6 +1344,7 @@ impl<'a> Writer<'a> {
             };
             self.current = Some((section.clone(), mp.clone()));
             self.restart_pending = mp.restart_numbering;
+            self.first_pending = true;
             self.part_new_page = true;
             self.part_empty = true;
             self.part_gap_mm = section.columns.map_or(7.5, |c| f64::from(c.gap_mm));
@@ -1216,6 +1409,22 @@ impl<'a> Writer<'a> {
             );
         }
         Ok(body)
+    }
+}
+
+/// The Master Pages that the report's sections are on.
+fn pages_used<'a>(input: &Input<'a>) -> impl Iterator<Item = &'a MasterPage> + use<'a> {
+    let pages = &input.theme.master_pages;
+    let sections = input.document.sections.iter();
+    sections.filter_map(|s| pages.get(&s.master_page))
+}
+
+/// Word's name for a picture's place.
+fn placement(place: Placement) -> &'static str {
+    match place {
+        Placement::Left => "left",
+        Placement::Center => "center",
+        Placement::Right => "right",
     }
 }
 
@@ -1386,6 +1595,30 @@ fn footnotes(notes: &[String]) -> String {
     s
 }
 
+/// The relations file of a part: `fixed`, then `rels`.
+fn rels_xml(fixed: &str, rels: &[Rel]) -> String {
+    let mut xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{fixed}"#
+    );
+    for r in rels {
+        let mode = if r.external {
+            " TargetMode=\"External\""
+        } else {
+            ""
+        };
+        let _ = write!(
+            xml,
+            "<Relationship Id=\"{}\" Type=\"{}\" Target=\"{}\"{mode}/>",
+            r.id,
+            r.kind,
+            esc(&r.target)
+        );
+    }
+    xml.push_str("</Relationships>");
+    xml
+}
+
 /// Writes the Word copy.
 ///
 /// # Errors
@@ -1395,6 +1628,7 @@ fn footnotes(notes: &[String]) -> String {
 pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
     let mut w = Writer::new(input);
     w.scan();
+    w.warn_facing_pages();
     let body = w.body()?;
     if !w.broken.is_empty() {
         return Err(DocxError::Broken(w.broken.into_iter().collect()));
@@ -1402,25 +1636,10 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
     let doc = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document {NS}><w:body>{body}</w:body></w:document>"
     );
-    let mut rels = String::from(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>"#,
+    let rels = rels_xml(
+        r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>"#,
+        &w.rels,
     );
-    for r in &w.rels {
-        let mode = if r.external {
-            " TargetMode=\"External\""
-        } else {
-            ""
-        };
-        let _ = write!(
-            rels,
-            "<Relationship Id=\"{}\" Type=\"{}\" Target=\"{}\"{mode}/>",
-            r.id,
-            r.kind,
-            esc(&r.target)
-        );
-    }
-    rels.push_str("</Relationships>");
 
     let mut types = String::from(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1434,8 +1653,21 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
     }
     types.push_str("</Types>");
 
-    let settings = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#;
+    // Settings of the whole file in Word.
+    let mirror = if pages_used(&w.input).any(|mp| mp.mirror_margins) {
+        "<w:mirrorMargins/>"
+    } else {
+        ""
+    };
+    let even = if w.even_pages {
+        "<w:evenAndOddHeaders/>"
+    } else {
+        ""
+    };
+    let settings = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{mirror}<w:defaultTabStop w:val="720"/>{even}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+    );
     let core = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>{}</dc:title><dc:creator>DocuGrid</dc:creator></cp:coreProperties>"#,
@@ -1462,7 +1694,7 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
             "word/footnotes.xml".into(),
             footnotes(&w.footnotes).into_bytes(),
         ),
-        ("word/settings.xml".into(), settings.as_bytes().to_vec()),
+        ("word/settings.xml".into(), settings.into_bytes()),
     ];
     for (name, xml) in std::mem::take(&mut w.parts) {
         files.push((name, xml.into_bytes()));

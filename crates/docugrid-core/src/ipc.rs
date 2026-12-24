@@ -13,7 +13,7 @@ use docugrid_pipeline::Value as PipelineValue;
 use docugrid_pipeline::{Cardinality, PivotLayout};
 use docugrid_spell::English;
 use docugrid_typeset::theme::{
-    Binding, Generated, Margins, MasterPage, Numbering, Orientation, Paper, Running, Typography,
+    Binding, Generated, Margins, MasterPage, Numbering, Orientation, Paper, Running, RunningPair, Typography,
     Watermark,
 };
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,20 @@ pub enum RunningPlace {
     Footer,
 }
 
+/// Which pages of a Master Page a header or footer is for (Phase WP).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum RunningPages {
+    /// Every page without one of its own.
+    #[default]
+    Other,
+    /// The first page of each section.
+    First,
+    /// The report's even pages.
+    Even,
+}
+
 /// What Page setup sets on a Master Page (Phase WP). In a request, what is
 /// left out stays as it is.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -66,6 +80,15 @@ pub struct PageSetup {
     pub numbering: Option<Numbering>,
     /// Start page numbers at 1 in each section on this page.
     pub restart_numbering: Option<bool>,
+    /// The first page of each section has a header and footer of its own,
+    /// empty to begin with.
+    pub different_first: Option<bool>,
+    /// Even pages have a header and footer of their own: to begin with, the
+    /// other pages' with start and end changed over.
+    pub different_even: Option<bool>,
+    /// Facing pages mirror each other's margins: `left` is the margin at
+    /// the bound edge and `right` the one at the outer edge.
+    pub mirror_margins: Option<bool>,
     /// Print the report's title large at the top.
     pub show_document_title: Option<bool>,
     /// Contents lists printed at the start of each section on this page.
@@ -87,6 +110,24 @@ impl PageSetup {
         put(self.binding, &mut mp.binding);
         put(self.numbering, &mut mp.numbering);
         put(self.restart_numbering, &mut mp.restart_numbering);
+        put(self.mirror_margins, &mut mp.mirror_margins);
+        match self.different_first {
+            Some(true) => {
+                mp.first_page.get_or_insert_default();
+            }
+            Some(false) => mp.first_page = None,
+            None => {}
+        }
+        match self.different_even {
+            Some(true) if mp.even_pages.is_none() => {
+                mp.even_pages = Some(RunningPair {
+                    header: mp.header.mirrored(),
+                    footer: mp.footer.mirrored(),
+                });
+            }
+            Some(false) => mp.even_pages = None,
+            _ => {}
+        }
         put(self.show_document_title, &mut mp.show_document_title);
         put(self.generated, &mut mp.generated);
     }
@@ -102,6 +143,9 @@ impl From<&MasterPage> for PageSetup {
             binding: Some(mp.binding),
             numbering: Some(mp.numbering),
             restart_numbering: Some(mp.restart_numbering),
+            different_first: Some(mp.first_page.is_some()),
+            different_even: Some(mp.even_pages.is_some()),
+            mirror_margins: Some(mp.mirror_margins),
             show_document_title: Some(mp.show_document_title),
             generated: Some(mp.generated.clone()),
         }
@@ -481,10 +525,13 @@ pub enum Request {
     SetDocumentFont { font: Option<String> },
     /// Replace a Master Page's running header or footer (Phase 10 part 3:
     /// edited in place on the pages). Every section on that Master Page
-    /// shows it.
+    /// shows it. `pages` says which of its pages (Phase WP): the first page
+    /// and even pages take one only when page setup gives them their own.
     SetRunning {
         master_page: String,
         part: RunningPlace,
+        #[serde(default)]
+        pages: RunningPages,
         running: Running,
     },
     /// Page setup (Phase WP): change a Master Page, so every section on it,
@@ -1590,10 +1637,16 @@ pub struct PageLook {
     pub label: String,
     pub width_mm: f64,
     pub height_mm: f64,
-    /// As laid out: with the binding margin on its side.
+    /// As laid out: with the binding margin on its side, and of odd pages
+    /// when the margins mirror.
     pub margins: Margins,
+    /// Even pages have the left and right margins changed over.
+    pub mirror_margins: bool,
     pub header: Running,
     pub footer: Running,
+    /// The first page's, and even pages', when they have their own.
+    pub first_page: Option<RunningPair>,
+    pub even_pages: Option<RunningPair>,
     pub numbering: Numbering,
     /// Page columns set by the Master Page itself (1 or 2).
     pub columns: u8,
@@ -1614,6 +1667,9 @@ impl From<&MasterPage> for PageLook {
             margins: mp.page_margins(),
             header: mp.header.clone(),
             footer: mp.footer.clone(),
+            mirror_margins: mp.mirror_margins,
+            first_page: mp.first_page.clone(),
+            even_pages: mp.even_pages.clone(),
             numbering: mp.numbering,
             columns: mp.columns,
             watermark: mp.watermark.clone(),

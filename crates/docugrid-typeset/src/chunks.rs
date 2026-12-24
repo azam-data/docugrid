@@ -543,8 +543,22 @@ fn piece_markup(
         .iter()
         .map(|(id, v)| format!("{}: {}", lit(id), v.as_deref().unwrap_or("none")))
         .collect();
+    // Whether a page is a left or a right one goes by the pages before the
+    // piece: only odd or even is told, so that one page more or less in an
+    // earlier piece does not lay out again a piece that shows no difference.
+    let facing = text_of.contains("dg-before") || text_of.contains("dg-pick(");
+    let before = if facing && k > 0 {
+        let pages: Option<usize> = infos[..k]
+            .iter()
+            .map(|i| i.as_ref().map(|i| i.pages))
+            .sum();
+        complete &= pages.is_some();
+        pages.unwrap_or(0) % 2
+    } else {
+        0
+    };
     let defaults = format!(
-        "#let dg-hx = (outlined: false, bookmarked: true)\n#let dg-fx = (outlined: false)\n#let dg-ph = {}\n#let dg-far = {}\n#let dg-total = {total}\n",
+        "#let dg-hx = (outlined: false, bookmarked: true)\n#let dg-fx = (outlined: false)\n#let dg-ph = {}\n#let dg-far = {}\n#let dg-total = {total}\n#let dg-before = {before}\n",
         dict(
             pages
                 .iter()

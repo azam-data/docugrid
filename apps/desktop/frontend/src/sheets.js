@@ -7,9 +7,10 @@
 // section stays one sheet, with a page gap (the footer of one page, the desk,
 // the header of the next) drawn before the first block of each new page, and
 // the headers and footers show the PDF's real page numbers.
-import { h, fill } from './dom.js';
+import { h, fill, base64Url } from './dom.js';
+import { call } from './ipc.js';
 import { store } from './store.js';
-import { runningPieces, runningEmpty, sheetGeometry, sheetTag, typeVars, sectionBreaks, pageNumbers } from './pagelook.js';
+import { runningPieces, runningEmpty, runningOf, runningPages, sheetGeometry, sheetTag, typeVars, sectionBreaks, pageNumbers } from './pagelook.js';
 
 const sheets = new Set(); // live section views
 let pageMap = null; // where the PDF breaks the pages (part 2)
@@ -47,10 +48,34 @@ function slot(parts, ctx, cls) {
   return h(
     'span',
     { class: `sheet-slot ${cls}` },
-    runningPieces(parts, ctx).map((p) =>
-      p.kind === 'field' ? h('span', { class: 'sheet-field', title: p.tip }, p.text) : h('span', null, `${p.text} `),
-    ),
+    runningPieces(parts, ctx).map((p) => {
+      if (p.kind === 'picture') return runningPicture(p);
+      return p.kind === 'field' ? h('span', { class: 'sheet-field', title: p.tip }, p.text) : h('span', null, `${p.text} `);
+    }),
   );
+}
+
+const pictures = new Map(); // asset -> promise of its address
+
+/** A picture in a header or footer, no taller than its room (`height`). */
+function runningPicture({ asset, height_mm }) {
+  const img = h('img', { class: 'sheet-picture', alt: '' });
+  img.style.height = `min(${height_mm}mm, 100%)`;
+  if (!pictures.has(asset)) {
+    pictures.set(
+      asset,
+      call('asset', { name: asset }).then((r) => {
+        if (r.kind === 'image') return base64Url(r.data_base64, r.mime);
+        pictures.delete(asset);
+        return null;
+      }),
+    );
+  }
+  pictures.get(asset).then((url) => {
+    if (url) img.src = url;
+    else img.remove();
+  });
+  return img;
 }
 
 function running(el, r, ctx) {
@@ -116,8 +141,10 @@ function paint(s) {
   const ctx = { title: (store.state && store.state.title) || '', sectionTitle: a.title, numbering: look.numbering };
   // The header is the section's first page's, the footer its last page's.
   const pages = sectionBreaks(pageMap, a.id, blockIds(node));
-  running(header, look.header, pages ? { ...ctx, ...pageNumbers(pageMap, pages.first) } : ctx);
-  running(footer, look.footer, pages ? { ...ctx, ...pageNumbers(pageMap, pages.last) } : ctx);
+  const first = runningPages(look, pages ? pages.first : 1, true);
+  const last = pages ? runningPages(look, pages.last, pages.last === pages.first) : first;
+  running(header, runningOf(look, 'header', first), pages ? { ...ctx, ...pageNumbers(pageMap, pages.first) } : ctx);
+  running(footer, runningOf(look, 'footer', last), pages ? { ...ctx, ...pageNumbers(pageMap, pages.last) } : ctx);
 
   const t = store.state && store.state.type_look;
   fill(
@@ -230,8 +257,11 @@ export function pageGap(section, brk) {
       el.style.right = at.right;
       el.style.height = at.height;
     }
-    running(f, look.footer, { ...ctx, ...prev });
-    running(hd, look.header, { ...ctx, ...next });
+    const pages = sectionBreaks(pageMap, a.id, blockIds(section));
+    const above = brk.page - 1;
+    const kind = runningPages(look, above, !!pages && above === pages.first);
+    running(f, runningOf(look, 'footer', kind), { ...ctx, ...prev });
+    running(hd, runningOf(look, 'header', runningPages(look, brk.page, false)), { ...ctx, ...next });
     foot.append(f);
     head.append(hd);
   }

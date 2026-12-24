@@ -165,13 +165,11 @@ impl<H: Host> Session<H> {
         let used: std::collections::BTreeSet<_> =
             doc.sections.iter().map(|s| &s.master_page).collect();
         for look in used.into_iter().filter_map(|m| looks.get(m)) {
-            for r in [&look.header, &look.footer] {
-                left.titles += [&r.start, &r.center, &r.end]
-                    .into_iter()
-                    .flatten()
-                    .filter(|p| matches!(p, RunningPart::Text { text } if finder.is_in(text)))
-                    .count();
-            }
+            left.titles += look
+                .all_running()
+                .flat_map(|(_, r)| r.parts())
+                .filter(|p| matches!(p, RunningPart::Text { text } if finder.is_in(text)))
+                .count();
         }
         left
     }

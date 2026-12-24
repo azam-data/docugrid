@@ -143,6 +143,16 @@ impl std::fmt::Debug for Asset {
     }
 }
 
+/// The width and height of a stored picture, in pixels (an SVG's in its own
+/// units); `None` when it can't be told.
+#[must_use]
+pub fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    match Format::sniff(bytes)? {
+        Format::Svg => import::svg_size(std::str::from_utf8(bytes).ok()?),
+        Format::Png | Format::Jpeg => import::header_dimensions(bytes),
+    }
+}
+
 /// The asset name for encoded bytes.
 #[must_use]
 pub fn asset_name(bytes: &[u8], format: Format) -> String {

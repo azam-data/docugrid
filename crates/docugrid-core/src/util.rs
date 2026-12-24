@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use docugrid_typeset::PdfDate;
+use docugrid_typeset::theme::Day;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -21,6 +22,18 @@ pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Resul
         std::fs::create_dir_all(dir)?;
     }
     dgd_vault::write_atomic(path, &json)
+}
+
+/// Today by the PC's own clock and time zone.
+#[must_use]
+pub(crate) fn today() -> Day {
+    use chrono::Datelike as _;
+    let now = chrono::Local::now().date_naive();
+    Day {
+        year: now.year(),
+        month: u8::try_from(now.month()).unwrap_or(1),
+        day: u8::try_from(now.day()).unwrap_or(1),
+    }
 }
 
 /// The current UTC time as a PDF timestamp.

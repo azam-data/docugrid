@@ -59,8 +59,12 @@ fn instructions(grants: &Grants) -> String {
          Index: marks {\"index\":{\"term\":\"Ratios\",\"sub\":\"LCR\"}} on a text run lists those words in \
          the index (sub is optional), an index block prints it with page numbers, index_terms lists the terms. \
          Page setup: each section names a Master Page; set_page_setup changes one (paper, orientation, \
-         margins and binding in mm, page numbers, contents lists), or with new_name makes a copy of it, \
+         margins and binding in mm, mirrored margins, page numbers, contents lists, whether the first \
+         page and even pages have headers and footers of their own), or with new_name makes a copy of it, \
          and section puts that section on it; page_looks in the state shows them all. \
+         set_running writes a header or footer (pages: other, first or even) from text, page_number, \
+         page_count, document_title, section_title, date and picture parts (a picture's asset comes \
+         from add_image). An image or chart block's place is left, center or right. \
          Check it with document, preview (the first pages) or page_map \
          (where each block lands); live_layout, then live_svgs, draws any pages. \
          Then save or save_as, and export_pdf or export_docx. \

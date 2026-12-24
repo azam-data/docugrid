@@ -61,6 +61,9 @@ export function formFromSetup(setup) {
     side: setup.binding.side,
     numbering: setup.numbering,
     restart: setup.restart_numbering,
+    mirror: setup.mirror_margins,
+    first: setup.different_first,
+    even: setup.different_even,
     title: setup.show_document_title,
   };
   for (const m of MARGINS) form[m] = setup.margins[m];
@@ -100,6 +103,9 @@ export function setupFromForm(form) {
     binding: { width_mm: form.binding, side: form.side },
     numbering: form.numbering,
     restart_numbering: form.restart,
+    mirror_margins: form.mirror,
+    different_first: form.first,
+    different_even: form.even,
     show_document_title: form.title,
     generated: LISTS.map(([id]) => id).filter((id) => form[id]),
   };

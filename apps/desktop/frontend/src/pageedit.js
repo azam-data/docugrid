@@ -98,6 +98,10 @@ import {
   cellMenuEdits,
   marginAt,
   RUNNING_FIELDS,
+  dateChoices,
+  PICTURE_MM,
+  PLACES,
+  resizedEdges,
   runningToText,
   textToRunning,
   sameRunning,
@@ -115,6 +119,7 @@ import {
   pageUnder,
   pageShown,
 } from './pagemath.js';
+import { runningOf, runningPages } from './pagelook.js';
 import { startList } from './recent.js';
 
 /** A4 in points, for the empty page of a blank document. */
@@ -1656,19 +1661,33 @@ async function runningAt(point) {
   const look = sec && looks[sec.master_page];
   const part = look && marginAt(point.y, page.h, look.margins);
   if (!part) return false;
-  openRunningBox(point.page, sec.master_page, look, part);
+  const before = look.first_page && point.page > 0 ? await sectionOfPage(point.page - 1) : null;
+  const pages = runningPages(look, point.page + 1, !before || before.id !== sec.id);
+  openRunningBox(point.page, sec.master_page, look, part, pages);
   return true;
 }
 
+/** Which pages a header or footer box is for, in words; null when the
+ * Master Page has the same on all. */
+function pagesInWords(look, pages) {
+  if (pages === 'first') return 'first page of each section';
+  if (pages === 'even') return 'even pages';
+  if (look.even_pages) return 'odd pages';
+  return look.first_page ? 'pages after the first' : null;
+}
+
 /** The box for a page's header or footer: its three slots (start, centre,
- * end) as text with fields such as `{page}`, buttons that put a field in,
- * and Done and Cancel. It changes the Master Page, so every section on it
- * shows the change. */
-function openRunningBox(pageIndex, master, look, part) {
+ * end) as text with fields such as `{page}`, buttons that put a field, the
+ * date or a picture in, and Done and Cancel. It changes the Master Page's
+ * header or footer of `pages` ('first', 'even' or 'other'), so every
+ * section on it shows the change. */
+function openRunningBox(pageIndex, master, look, part, pages) {
   closeRunningBox();
   const editor = $('page-editor');
   const page = live.pages[pageIndex];
-  const before = look[part];
+  const before = runningOf(look, part, pages);
+  // The pictures its slots show, as `{picture 1}` and so on.
+  const pictures = [];
   const name = part === 'header' ? 'Header' : 'Footer';
   const inputs = ['start', 'center', 'end'].map((slot) => {
     const input = h('input', {
@@ -1680,42 +1699,79 @@ function openRunningBox(pageIndex, master, look, part) {
       'data-slot': slot,
       'aria-label': `${name} ${slot === 'center' ? 'centre' : slot}`,
     });
-    input.value = runningToText(before[slot]);
+    input.value = runningToText(before[slot], pictures);
     return input;
   });
   let last = inputs[0];
+  const putIn = (token) => {
+    const start = last.selectionStart ?? last.value.length;
+    const end = last.selectionEnd ?? start;
+    last.setRangeText(token, start, end, 'end');
+    last.focus({ preventScroll: true });
+  };
   const fieldButtons = RUNNING_FIELDS.map(([, token, label]) => {
     const b = h('button', { type: 'button', class: 'btn-subtle btn-xs', title: `Puts ${token} in: the PDF prints the ${label.toLowerCase()} there` }, label);
     // Keep the keyboard in the slot it was in.
     b.addEventListener('mousedown', (ev) => ev.preventDefault());
-    b.addEventListener('click', () => {
-      const start = last.selectionStart ?? last.value.length;
-      const end = last.selectionEnd ?? start;
-      last.setRangeText(token, start, end, 'end');
-      last.focus({ preventScroll: true });
-    });
+    b.addEventListener('click', () => putIn(token));
     return b;
+  });
+  const dates = h(
+    'select',
+    { class: 'mini-select', 'aria-label': 'Insert the date', title: 'Puts the date in: the PDF prints the day it is made' },
+    h('option', { value: '' }, 'Date…'),
+    dateChoices(new Date()).map(([token, shown]) => h('option', { value: token }, shown)),
+  );
+  dates.addEventListener('change', () => {
+    if (dates.value) putIn(dates.value);
+    dates.value = '';
+  });
+  // The pictures' heights, one box each.
+  const heights = h('div', { class: 'page-running-foot' });
+  const drawHeights = () =>
+    fill(
+      heights,
+      pictures.map((p, i) => {
+        const input = h('input', { type: 'number', min: PICTURE_MM.min, max: PICTURE_MM.max, value: p.height_mm, 'aria-label': `Height of picture ${i + 1} in millimetres` });
+        input.addEventListener('input', () => {
+          const mm = Math.round(Number(input.value));
+          if (mm >= PICTURE_MM.min && mm <= PICTURE_MM.max) p.height_mm = mm;
+        });
+        return h('label', {}, `Picture ${i + 1}: `, input, ' mm tall');
+      }),
+    );
+  drawHeights();
+  const addPicture = h('button', { type: 'button', class: 'btn-subtle btn-xs', title: 'Puts in a picture from a file, such as a logo' }, 'Picture…');
+  addPicture.addEventListener('mousedown', (ev) => ev.preventDefault());
+  addPicture.addEventListener('click', async () => {
+    const r = await call('insert_image');
+    if (r.kind === 'error') toast(r.message, 'error');
+    if (r.kind !== 'image' || live.running !== open) return;
+    putIn(`{picture ${pictures.push({ asset: r.asset, height_mm: PICTURE_MM.usual })}}`);
+    drawHeights();
+    place();
   });
   const done = h('button', { type: 'button', class: 'btn-primary' }, 'Done');
   const cancel = h('button', { type: 'button', class: 'btn-subtle' }, 'Cancel');
   const box = h(
     'div',
     { class: 'page-running-box', role: 'dialog', 'aria-label': `${name} of ${look.label}` },
-    h('div', { class: 'page-running-head' }, h('strong', {}, `${name} · ${look.label}`), h('span', { class: 'muted' }, ` Every section on this master page shows it.`)),
+    h('div', { class: 'page-running-head' }, h('strong', {}, [name, look.label, pagesInWords(look, pages)].filter(Boolean).join(' · ')), h('span', { class: 'muted' }, ` Every section on this master page shows it.`)),
     h(
       'div',
       { class: 'page-running-slots' },
       ...inputs.map((input, i) => h('label', {}, h('span', { class: 'muted' }, ['Start', 'Centre', 'End'][i]), input)),
     ),
-    h('div', { class: 'page-running-foot' }, h('span', { class: 'muted' }, 'Insert:'), ...fieldButtons, h('span', { class: 'page-running-gap' }), cancel, done),
+    h('div', { class: 'page-running-foot' }, h('span', { class: 'muted' }, 'Insert:'), ...fieldButtons, dates, addPicture, h('span', { class: 'page-running-gap' }), cancel, done),
+    heights,
   );
   const finish = (keep) => {
     if (live.running !== open) return;
-    const after = keep ? Object.fromEntries(inputs.map((input) => [input.dataset.slot, textToRunning(input.value)])) : null;
+    const after = keep ? Object.fromEntries(inputs.map((input) => [input.dataset.slot, textToRunning(input.value, pictures)])) : null;
     closeRunningBox();
     focusPages();
     if (after && !sameRunning(after, before)) {
-      live.keys = live.keys.then(() => setRunning(master, part, after));
+      live.keys = live.keys.then(() => setRunning(master, part, pages, after));
     }
   };
   for (const input of inputs) {
@@ -1752,7 +1808,10 @@ function openRunningBox(pageIndex, master, look, part) {
   const top = r.top - outer.top + editor.scrollTop;
   box.style.left = `${Math.round(left + 8)}px`;
   box.style.width = `${Math.round(Math.max(320, r.width - 16))}px`;
-  box.style.top = part === 'header' ? `${Math.round(top + 6)}px` : `${Math.round(top + r.height - box.offsetHeight - 6)}px`;
+  const place = () => {
+    box.style.top = part === 'header' ? `${Math.round(top + 6)}px` : `${Math.round(top + r.height - box.offsetHeight - 6)}px`;
+  };
+  place();
   const slot = before.center.length > 0 && before.start.length === 0 ? inputs[1] : inputs[0];
   slot.focus({ preventScroll: true });
   slot.setSelectionRange(slot.value.length, slot.value.length);
@@ -1767,10 +1826,10 @@ function closeRunningBox() {
   open.box.remove();
 }
 
-/** Sets Master Page `master`'s header or footer (`part`) to `running`;
- * the pages and the classic editor's sheets follow. */
-async function setRunning(master, part, running) {
-  const r = await callInOrder('set_running', { master_page: master, part, running });
+/** Sets Master Page `master`'s header or footer (`part`) on `pages` to
+ * `running`; the pages and the classic editor's sheets follow. */
+async function setRunning(master, part, pages, running) {
+  const r = await callInOrder('set_running', { master_page: master, part, pages, running });
   if (r.kind === 'document') {
     setState(r.state);
     emit('theme-changed');
@@ -1818,9 +1877,38 @@ function drawFigure(box = live.figure) {
     { class: 'live-figure', title: `${what}: drag a handle to resize, Delete removes it` },
     HANDLES.map((handle) => h('div', { class: `live-fig-handle h-${handle}`, 'data-handle': handle, 'aria-hidden': 'true' })),
     h('div', { class: 'live-fig-size hidden' }),
+    info && placeButtons(box.block, what, info.place),
   );
   Object.assign(frame.style, shadeStyle(box, scale()));
   p.el.append(frame);
+}
+
+/** The buttons over a selected figure that place it across its column. */
+function placeButtons(block, what, place) {
+  return h(
+    'div',
+    { class: 'live-fig-place', role: 'group', 'aria-label': `${what} place` },
+    PLACES.map(([value, label]) => {
+      const b = h('button', { type: 'button', class: 'btn-subtle btn-xs', 'aria-pressed': String(value === place), title: `${what} at the ${label.toLowerCase()} of the column` }, label);
+      // The pages' own mouse handling would drop the selection.
+      b.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+      b.addEventListener('click', () => changeFigure(block, { place: value }));
+      return b;
+    }),
+  );
+}
+
+/** Changes a figure's width or place in the report, as one undo step. */
+function changeFigure(block, change) {
+  live.keys = live.keys.then(async () => {
+    await caughtUp();
+    editorCommands.figure(block, change);
+    clearSideUndo();
+    relayout();
+  });
 }
 
 /** After the pages changed: finds the selected figure again on its page
@@ -1843,17 +1931,17 @@ async function refreshFigure() {
 
 function startResize(handle, clientX) {
   const f = live.figure;
-  live.drag = { handle, x: clientX, from: f, width: f.right - f.left, height: f.bottom - f.top, to: f };
+  const info = editorCommands.figure(f.block);
+  live.drag = { handle, x: clientX, from: f, place: info && info.place, width: f.right - f.left, height: f.bottom - f.top, to: f };
 }
 
 /** Shows the frame at the width a handle is dragged to (the picture
  * itself changes once the handle is let go). */
 function dragResize(clientX) {
   const d = live.drag;
-  const width = draggedWidth(d.width, d.handle, (clientX - d.x) / scale());
+  const width = draggedWidth(d.width, d.handle, (clientX - d.x) / scale(), d.place);
   const height = (d.height * width) / d.width;
-  const middle = (d.from.left + d.from.right) / 2;
-  d.to = { ...d.from, left: middle - width / 2, right: middle + width / 2, bottom: d.from.top + height };
+  d.to = { ...d.from, ...resizedEdges(d.from, d.place, width), bottom: d.from.top + height };
   const frame = document.querySelector('#live-pages .live-figure');
   if (!frame) return;
   Object.assign(frame.style, shadeStyle(d.to, scale()));
@@ -1889,12 +1977,7 @@ function endResize() {
     if (info.kind === 'chart') toast('A chart is half or full width: drag past three quarters of the column for full width.');
     return;
   }
-  live.keys = live.keys.then(async () => {
-    await caughtUp();
-    editorCommands.figure(d.from.block, next);
-    clearSideUndo();
-    relayout();
-  });
+  changeFigure(d.from.block, { width: next });
 }
 
 /** A key while a picture or chart is selected: Delete or Backspace

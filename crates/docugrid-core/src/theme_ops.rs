@@ -5,11 +5,11 @@
 
 use docugrid_ast::{Command, History, SectionId, Transaction};
 use docugrid_typeset::Theme;
-use docugrid_typeset::theme::{MAX_MASTER_PAGES, MasterPage, Running, ThemeError};
+use docugrid_typeset::theme::{MAX_MASTER_PAGES, MasterPage, Running, RunningPair, RunningPart, ThemeError};
 
 use super::{Result, Session};
 use crate::host::Host;
-use crate::ipc::{PageSetup, Response, RunningPlace};
+use crate::ipc::{PageSetup, Response, RunningPages, RunningPlace};
 
 /// Most theme changes that can be undone.
 const THEME_UNDO_DEPTH: usize = 100;
@@ -81,11 +81,12 @@ impl<H: Host> Session<H> {
     }
 
     /// Replaces Master Page `master_page`'s header or footer (Phase 10
-    /// part 3).
+    /// part 3) on `pages`.
     pub(super) fn set_running(
         &mut self,
         master_page: &str,
         part: RunningPlace,
+        pages: RunningPages,
         running: Running,
     ) -> Result<Response> {
         let mut theme = self.doc.theme.clone();
@@ -93,19 +94,34 @@ impl<H: Host> Session<H> {
             .master_pages
             .get_mut(master_page)
             .ok_or(NO_SUCH_PAGE)?;
+        let own = "This master page has no header and footer of its own for those pages. Turn that on in page setup first.";
+        let (header, footer) = match pages {
+            RunningPages::Other => (&mut mp.header, &mut mp.footer),
+            RunningPages::First => mp.first_page.as_mut().map(both).ok_or(own)?,
+            RunningPages::Even => mp.even_pages.as_mut().map(both).ok_or(own)?,
+        };
         let label = match part {
             RunningPlace::Header => {
-                mp.header = running;
+                *header = running;
                 "Header"
             }
             RunningPlace::Footer => {
-                mp.footer = running;
+                *footer = running;
                 "Footer"
             }
         };
+        self.check_pictures(&theme)?;
         theme.validate().map_err(|e| e.to_string())?;
         self.change_theme(label, theme, None)?;
         Ok(self.document_response())
+    }
+
+    /// Every picture in the headers and footers must be in the report.
+    fn check_pictures(&self, theme: &Theme) -> Result<()> {
+        match theme_pictures(theme).find(|a| self.doc.assets.get(a).is_none()) {
+            Some(_) => Err("That picture is not in this report. Add it first.".into()),
+            None => Ok(()),
+        }
     }
 
     /// Changes Master Page `master_page`, or with `new_name` a copy of it
@@ -247,6 +263,23 @@ impl<H: Host> Session<H> {
         d.dirty = true;
         Ok(true)
     }
+}
+
+fn both(pair: &mut RunningPair) -> (&mut Running, &mut Running) {
+    (&mut pair.header, &mut pair.footer)
+}
+
+/// The stored pictures that the theme's headers and footers show.
+pub(super) fn theme_pictures(theme: &Theme) -> impl Iterator<Item = &str> {
+    theme
+        .master_pages
+        .values()
+        .flat_map(MasterPage::all_running)
+        .flat_map(|(_, r)| r.parts())
+        .filter_map(|p| match p {
+            RunningPart::Picture { asset, .. } => Some(asset.as_str()),
+            _ => None,
+        })
 }
 
 const NO_SUCH_PAGE: &str = "That master page is not in this report.";

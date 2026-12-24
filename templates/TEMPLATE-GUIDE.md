@@ -104,12 +104,12 @@ the theme's headers, footers and watermark.
 "images": { "logo": "logo.png", "signature": "signature.png" }
 ```
 
-- The key (`logo`) is what image blocks name in `"asset"`. Keys follow the
+- The key (`logo`) is what image blocks, headers and footers name in `"asset"`. Keys follow the
   same rule as field names.
 - The value is a file name in the template's folder: PNG, JPEG or SVG, at
   most 8 MB. Just the name: no folders, no `..`.
-- Up to 16 pictures. A picture that no image block uses is a warning.
-- Pictures are centred on the page, at their own size or the text width,
+- Up to 16 pictures. A picture that nothing uses is a warning.
+- Pictures are centred on the page unless `place` says otherwise, at their own size or the text width,
   whichever is smaller.
 
 ## The theme: page designs and text styles
@@ -161,9 +161,12 @@ such as `"letter"` or `"report-body"`; up to 64 Master Pages.
 | `orientation` | no | `"portrait"` | `"portrait"`, `"landscape"` |
 | `margins` | no | `{"top": 25, "bottom": 22, "left": 22, "right": 22}` | each 5 to 80, in millimetres; give all four. They must leave at least 30 mm for text each way |
 | `binding` | no | none | room for the binding, added to one margin: `{"width_mm": 10, "side": "left"}`; 0 to 50, and `"left"`, `"right"` or `"top"` |
+| `mirror_margins` | no | `false` | `true` for printing on both sides: `left` is then the margin at the bound edge and `right` the one at the outer edge, on odd and even pages |
 | `columns` | no | `1` | `1` or `2` |
 | `header` | no | empty | a running line, see below |
 | `footer` | no | empty | a running line, see below |
+| `first_page` | no | none | `{"header": ..., "footer": ...}` for the first page of each section on this page; what you leave out is empty |
+| `even_pages` | no | none | the same, for the 2nd, 4th, 6th … page of the report |
 | `watermark` | no | none | `{"text": "DRAFT", "color": "#9AA4AE", "opacity_percent": 18}`; opacity 0 to 100 |
 | `numbering` | no | `"arabic"` | `"none"`, `"arabic"` (1, 2), `"lower_roman"` (i, ii), `"upper_roman"` (I, II), `"bangla"` (১, ২), `"arabic_indic"` (١, ٢) |
 | `restart_numbering` | no | `false` | `true` starts page numbers at 1 in this section |
@@ -180,7 +183,15 @@ one line. A part is one of:
 { "type": "page_count" }
 { "type": "document_title" }
 { "type": "section_title" }
+{ "type": "date", "style": "long" }
+{ "type": "picture", "asset": "logo", "height_mm": 12 }
 ```
+
+A `date` is the day the PDF is made. Its `style` is `"long"` (24 December
+2026, the usual), `"short"` (24 Dec 2026), `"numeric"` (24/12/2026), `"iso"`
+(2026-12-24), `"month"` (December 2026) or `"bangla"` (২৪ ডিসেম্বর ২০২৬). A
+`picture`'s `asset` is a key of `images`, and its height 3 to 60 mm (10 when
+left out); one too tall for the page's margin is shown smaller.
 
 For example, "Page 3 of 10" on the right:
 
@@ -189,7 +200,7 @@ For example, "Page 3 of 10" on the right:
 ```
 
 Header and footer text is at most 200 characters per part and can hold
-fields. They can't hold pictures.
+fields.
 
 ## The document: sections, blocks and text
 
@@ -245,7 +256,7 @@ The kinds of `content`:
 | `heading` | `level`: 1, 2 or 3; `inlines` | The first heading must be level 1, and a level may not be skipped (2 after 1, 3 after 2). |
 | `list` | `ordered`: `true` (1, 2, 3) or `false` (bullets); `items` | Each item is `{"inlines": [...], "children": [...]}`; `children` are sub-items. |
 | `equation` | `latex` | A display equation in LaTeX, such as `"\\frac{a}{b} \\times 100"` (backslashes doubled in JSON). |
-| `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop` | `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. |
+| `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop`; `place` | `place`: `"left"`, `"center"` (the usual) or `"right"`. `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. |
 | `page_break` | none | Starts a new page. |
 | `bibliography` | `all`: `true` or `false` | The list of the works cited, made from `sources`; `true` lists every source. |
 | `index` | none | The words marked with `index` (see `marks` below), in order, with their page numbers. |
@@ -311,9 +322,6 @@ then.
 - **Tables, charts, live values and sparklines** (`table`, `chart`,
   `data_pill` and `sparkline`): they need data, which comes later in Tables
   & Calc, Charts and the Data Panel. Put a heading or a short note where they go, or use a field.
-- **Pictures in headers or footers**: put a logo at the top of the first
-  page instead.
-- **Pictures aligned left or right**: pictures are centred.
 
 ## Checking a template and making a document
 

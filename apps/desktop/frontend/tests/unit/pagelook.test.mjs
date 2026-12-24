@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { numberSample, runningPieces, runningEmpty, sheetGeometry, typeVars, sheetTag, formatPageNumber, sectionBreaks, pageNumbers } from '../../src/pagelook.js';
+import { numberSample, runningPieces, runningEmpty, sheetGeometry, typeVars, sheetTag, formatPageNumber, sectionBreaks, pageNumbers, runningOf, runningPages } from '../../src/pagelook.js';
 
 const body = {
   label: 'Report Body',
@@ -127,4 +127,16 @@ test('a break goes before each block that starts a new page', () => {
   });
   assert.equal(sectionBreaks(null, 's0', ['a']), null);
   assert.deepEqual(pageNumbers(map, 4), { page: 2, count: 3 });
+});
+
+test('the first page and even pages show their own header, when they have one', () => {
+  const look = { header: 'other', footer: 'foot' };
+  assert.equal(runningPages(look, 2, true), 'other');
+  look.even_pages = { header: 'even', footer: 'even foot' };
+  assert.deepEqual([1, 2, 3].map((p) => runningPages(look, p, p === 2)), ['other', 'even', 'other']);
+  look.first_page = { header: 'first', footer: '' };
+  assert.equal(runningPages(look, 2, true), 'first');
+  assert.equal(runningOf(look, 'header', 'first'), 'first');
+  assert.equal(runningOf(look, 'footer', 'even'), 'even foot');
+  assert.equal(runningOf(look, 'header', 'other'), 'other');
 });

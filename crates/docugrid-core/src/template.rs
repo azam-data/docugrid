@@ -360,22 +360,65 @@ fn swap_images(
                 continue;
             }
             let at = format!("document.sections[{si}].blocks[{bi}]{hint}");
-            match content.get("asset").and_then(Value::as_str).map(str::to_owned) {
-                Some(key) => match keys.get(&key) {
-                    Some(name) => {
-                        used.insert(key);
-                        content["asset"] = Value::from(name.clone());
-                    }
-                    None => report.error(
-                        at,
-                        format!(
-                            "names the picture \"{key}\", which isn't in \"images\". Add it there, e.g. \"images\": {{\"{key}\": \"{key}.png\"}}, with the file next to the template"
-                        ),
-                    ),
-                },
-                None => report.error(at, "an image block needs \"asset\": the key of a picture in \"images\""),
+            swap_image(content, at, keys, used, report);
+        }
+    }
+}
+
+/// As [`swap_images`], for the pictures in headers and footers: every
+/// `picture` part in `value`, the theme or a part of it at `at`.
+fn swap_theme_images(
+    value: &mut Value,
+    at: &str,
+    keys: &BTreeMap<String, String>,
+    used: &mut BTreeSet<String>,
+    report: &mut Report,
+) {
+    if value.get("type").and_then(Value::as_str) == Some("picture") {
+        swap_image(value, at.to_owned(), keys, used, report);
+        return;
+    }
+    match value {
+        Value::Object(fields) => {
+            for (name, field) in fields {
+                swap_theme_images(field, &format!("{at}.{name}"), keys, used, report);
             }
         }
+        Value::Array(items) => {
+            for (i, item) in items.iter_mut().enumerate() {
+                swap_theme_images(item, &format!("{at}[{i}]"), keys, used, report);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Swaps the picture key in `picture`'s `asset`.
+fn swap_image(
+    picture: &mut Value,
+    at: String,
+    keys: &BTreeMap<String, String>,
+    used: &mut BTreeSet<String>,
+    report: &mut Report,
+) {
+    let key = picture.get("asset").and_then(Value::as_str);
+    match key.map(str::to_owned) {
+        Some(key) => match keys.get(&key) {
+            Some(name) => {
+                used.insert(key);
+                picture["asset"] = Value::from(name.clone());
+            }
+            None => report.error(
+                at,
+                format!(
+                    "names the picture \"{key}\", which isn't in \"images\". Add it there, e.g. \"images\": {{\"{key}\": \"{key}.png\"}}, with the file next to the template"
+                ),
+            ),
+        },
+        None => report.error(
+            at,
+            "a picture needs \"asset\": the key of a picture in \"images\"",
+        ),
     }
 }
 
@@ -454,7 +497,19 @@ fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Vec<(String, &'
         );
     }
     for (key, page) in &mut theme.master_pages {
-        for (part, run) in [("header", &mut page.header), ("footer", &mut page.footer)] {
+        let mut runs = vec![
+            ("header", &mut page.header),
+            ("footer", &mut page.footer),
+        ];
+        if let Some(p) = &mut page.first_page {
+            runs.push(("first_page.header", &mut p.header));
+            runs.push(("first_page.footer", &mut p.footer));
+        }
+        if let Some(p) = &mut page.even_pages {
+            runs.push(("even_pages.header", &mut p.header));
+            runs.push(("even_pages.footer", &mut p.footer));
+        }
+        for (part, run) in runs {
             for (slot, list) in [
                 ("start", &mut run.start),
                 ("center", &mut run.center),
@@ -783,7 +838,12 @@ pub fn check(
         }
     }
 
-    let theme = read_theme(file.theme.as_ref(), &mut report);
+    let mut used_images = BTreeSet::new();
+    let mut theme = file.theme.clone();
+    if let Some(theme) = &mut theme {
+        swap_theme_images(theme, "theme", &names, &mut used_images, &mut report);
+    }
+    let theme = read_theme(theme.as_ref(), &mut report);
 
     // The document: fill in left-out ids, swap picture keys, then read it
     // block by block so each mistake names its block.
@@ -793,11 +853,10 @@ pub fn check(
         return (report, None);
     }
     complete_document(&mut doc, &file.name);
-    let mut used_images = BTreeSet::new();
     swap_images(&mut doc, &names, &mut used_images, &mut report);
     for key in file.images.keys() {
         if !used_images.contains(key) {
-            report.warn(format!("images.{key}"), "no image block uses this picture");
+            report.warn(format!("images.{key}"), "no image block, header or footer uses this picture");
         }
     }
     let mut parts_ok = true;
@@ -920,7 +979,7 @@ pub fn fill(built: &mut Built, values: &BTreeMap<String, String>) -> Result<(), 
 #[must_use]
 pub fn schema() -> Value {
     let mut schema = serde_json::to_value(schemars::schema_for!(TemplateFile)).unwrap_or_default();
-    // In a template, an image block's `asset` is a key of `images`.
+    // In a template, a picture's `asset` is a key of `images`.
     if let Some(Value::Object(defs)) = schema.get_mut("$defs")
         && let Some(asset) = defs.get_mut("AssetRef")
     {

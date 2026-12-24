@@ -3,6 +3,8 @@
 // which move the caret. Pure functions, so they can be tested without a
 // page.
 
+import { formatDate } from './pagelook.js';
+
 /** CSS pixels per point (96 px to the inch, 72 points to the inch). */
 export const PX_PER_PT = 96 / 72;
 
@@ -274,30 +276,67 @@ export const RUNNING_FIELDS = [
   ['section_title', '{section}', 'Section title'],
 ];
 
-/** A slot's parts as the text in its box: fields as `{page}` and the like. */
-export function runningToText(parts) {
+/** The ways a date can be written (`DateStyle` in theme.rs); the first is
+ * plain `{date}`. */
+const DATE_STYLES = ['long', 'short', 'numeric', 'iso', 'month', 'bangla'];
+
+const dateToken = (style) => (style === DATE_STYLES[0] ? '{date}' : `{date:${style}}`);
+
+/** Each way of writing `day`: `[token, how it looks]`. */
+export function dateChoices(day) {
+  return DATE_STYLES.map((style) => [dateToken(style), formatDate(day, style)]);
+}
+
+/** A slot's parts as the text in its box: fields as `{page}` and the like.
+ * Pictures are `{picture 1}`, by their place in `pictures`, which gets
+ * those it doesn't have. */
+export function runningToText(parts, pictures = []) {
   return (parts || [])
     .map((p) => {
       if (p.type === 'text') return p.text || '';
+      if (p.type === 'date') return dateToken(p.style);
+      if (p.type === 'picture') return `{picture ${pictures.push({ asset: p.asset, height_mm: p.height_mm })}}`;
       const f = RUNNING_FIELDS.find(([type]) => type === p.type);
       return f ? f[1] : '';
     })
     .join('');
 }
 
+/** The part that a field of the box stands for; null when it is not one. */
+function fieldPart(token, pictures) {
+  const field = RUNNING_FIELDS.find(([, t]) => t === token);
+  if (field) return { type: field[0] };
+  const style = DATE_STYLES.find((d) => dateToken(d) === token);
+  if (style) return { type: 'date', style };
+  const n = /^\{picture (\d+)\}$/.exec(token);
+  const picture = n && pictures[n[1] - 1];
+  return picture ? { type: 'picture', ...picture } : null;
+}
+
 /** The parts of a slot from the text in its box (`runningToText` read
  * back). Text other than the fields stays text, braces included. */
-export function textToRunning(text) {
+export function textToRunning(text, pictures = []) {
   const out = [];
-  const tokens = new RegExp(`(${RUNNING_FIELDS.map(([, t]) => t.replace(/[{}]/g, '\\$&')).join('|')})`);
-  for (const piece of String(text || '').split(tokens)) {
-    if (!piece) continue;
-    const f = RUNNING_FIELDS.find(([, t]) => t === piece);
-    if (f) out.push({ type: f[0] });
-    else out.push({ type: 'text', text: piece });
+  let words = '';
+  const flush = () => {
+    if (words) out.push({ type: 'text', text: words });
+    words = '';
+  };
+  for (const piece of String(text || '').split(/(\{[^{}]*\})/)) {
+    const part = fieldPart(piece, pictures);
+    if (part) {
+      flush();
+      out.push(part);
+    } else {
+      words += piece;
+    }
   }
+  flush();
   return out;
 }
+
+/** The heights a picture in a header or footer can have, in millimetres. */
+export const PICTURE_MM = { min: 3, max: 60, usual: 10 };
 
 /** True when two headers or footers hold the same parts. */
 export function sameRunning(a, b) {
@@ -305,6 +344,22 @@ export function sameRunning(a, b) {
 }
 
 // ---------------------------------------------------------- pictures and zoom (Phase 10 part 4)
+
+/** The ways a picture or chart can stand across its column. */
+export const PLACES = [
+  ['left', 'Left'],
+  ['center', 'Centre'],
+  ['right', 'Right'],
+];
+
+/** The left and right edges of a figure `width` wide while it is resized:
+ * the edge it stands at, or its middle, stays (`from`: its box before). */
+export function resizedEdges(from, place, width) {
+  if (place === 'left') return { left: from.left, right: from.left + width };
+  if (place === 'right') return { left: from.right - width, right: from.right };
+  const middle = (from.left + from.right) / 2;
+  return { left: middle - width / 2, right: middle + width / 2 };
+}
 
 /** The figure (`{ block, page, left, top, right, bottom }`, points) under
  * point `{ x, y }` on its page, if any; `slack` points around each counts,
@@ -340,12 +395,14 @@ export function columnWidthPt(look) {
 }
 
 /** A dragged handle's new width (points) for a figure `width` wide: a
- * figure sits centred, so it grows on both sides by what the handle
- * moved (`dx`, points, right is +) away from the middle. `handle` is the
- * corner or side: its name holds 'w' for a left one, 'e' for a right. */
-export function draggedWidth(width, handle, dx) {
+ * centred figure grows on both sides by what the handle moved (`dx`,
+ * points, right is +) away from the middle, one at the left or right
+ * (`place`) on one side. `handle` is the corner or side: its name holds 'w'
+ * for a left one, 'e' for a right. */
+export function draggedWidth(width, handle, dx, place = 'center') {
   const sign = handle.includes('w') ? -1 : 1;
-  return Math.max(1, width + 2 * sign * dx);
+  const sides = place === 'center' ? 2 : 1;
+  return Math.max(1, width + sides * sign * dx);
 }
 
 /** A width in points as a picture's width setting: percent of the column,

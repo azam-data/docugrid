@@ -877,8 +877,9 @@ impl<H: Host> Session<H> {
             Request::SetRunning {
                 master_page,
                 part,
+                pages,
                 running,
-            } => reply(self.set_running(&master_page, part, running)?),
+            } => reply(self.set_running(&master_page, part, pages, running)?),
             Request::SetPageSetup {
                 master_page,
                 setup,
@@ -1385,6 +1386,11 @@ impl<H: Host> Session<H> {
             out.push(format!("citation of source {id}"));
         }
         out.extend(doc.heading_order_problems());
+        for name in theme_ops::theme_pictures(&self.doc.theme) {
+            if self.doc.assets.get(name).is_none() {
+                out.push(format!("picture {name}"));
+            }
+        }
         for s in &doc.sections {
             if !self.doc.theme.master_pages.contains_key(&s.master_page) {
                 out.push(format!("Master Page {}", s.master_page));
@@ -1653,8 +1659,9 @@ impl<H: Host> Session<H> {
         d.package
             .set_part("model.xlsx", xlsx)
             .map_err(|e| e.to_string())?;
-        // Keep only pictures the document still shows.
-        let used = used_assets(d.package.document());
+        // Keep only pictures the report still shows.
+        let mut used = used_assets(d.package.document());
+        used.extend(theme_ops::theme_pictures(&d.theme).map(str::to_owned));
         let stale: Vec<String> = d
             .package
             .part_names()

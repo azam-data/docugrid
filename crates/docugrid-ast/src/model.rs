@@ -506,6 +506,23 @@ pub enum ChartWidth {
     AutoLandscape,
 }
 
+/// Where a picture or chart narrower than the column stands, with its
+/// caption (Phase WP).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum Placement {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+fn is_centered(p: &Placement) -> bool {
+    *p == Placement::Center
+}
+
 /// The width a picture is shown at, in mm: `width` percent of the column's
 /// text width (`text_mm`) when set, else its own width (`natural_mm`, when
 /// known) no wider than the column; never under 5 mm.
@@ -563,6 +580,8 @@ pub enum BlockContent {
         chart: String,
         #[serde(default)]
         width: ChartWidth,
+        #[serde(default, skip_serializing_if = "is_centered")]
+        place: Placement,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },
@@ -580,6 +599,8 @@ pub enum BlockContent {
         /// the picture at its own size, no wider than the column.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         width: Option<u8>,
+        #[serde(default, skip_serializing_if = "is_centered")]
+        place: Placement,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },

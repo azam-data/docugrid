@@ -11,6 +11,9 @@ const body = {
   binding: { width_mm: 0, side: 'left' },
   numbering: 'arabic',
   restart_numbering: false,
+  mirror_margins: false,
+  different_first: false,
+  different_even: false,
   show_document_title: false,
   generated: [],
 };
@@ -22,6 +25,9 @@ test('a page goes to the form and back unchanged', () => {
     paper: { custom: { width_mm: 176, height_mm: 250 } },
     orientation: 'landscape',
     binding: { width_mm: 10, side: 'top' },
+    mirror_margins: true,
+    different_first: true,
+    different_even: true,
     generated: ['table_of_contents', 'list_of_figures'],
   };
   assert.deepEqual(setupFromForm(formFromSetup(own)).setup, own);

@@ -175,6 +175,98 @@ fn sparklines_are_pictures_in_the_line() {
 }
 
 #[test]
+fn first_and_even_pages_a_date_a_logo_and_a_picture_at_the_left() {
+    use docugrid_typeset::theme::{DateStyle, Running, RunningPair, RunningPart};
+    let (store, names) = assets();
+    let para = |id: &str| {
+        serde_json::json!({"id": id, "content": {"type": "paragraph",
+            "inlines": [{"type": "text", "text": "Body"}]}})
+    };
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [para("b1"),
+            {"id": "pic", "content": {"type": "image", "asset": names[0], "alt": "Logo",
+                "width": 30, "place": "left"}}]},
+        {"id": "s2", "master_page": "cover", "blocks": [para("b2")]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let mut theme = Theme::default();
+    let page = theme.master_pages.get_mut("report-body").unwrap();
+    page.mirror_margins = true;
+    page.header.end = vec![RunningPart::Date {
+        style: DateStyle::Iso,
+    }];
+    let logo = || Running {
+        start: vec![RunningPart::Picture {
+            asset: serde_json::from_value(serde_json::json!(names[0])).unwrap(),
+            height_mm: 15,
+        }],
+        ..Running::default()
+    };
+    page.first_page = Some(RunningPair {
+        header: logo(),
+        footer: Running::default(),
+    });
+    page.even_pages = Some(RunningPair {
+        header: logo(),
+        footer: page.footer.clone(),
+    });
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    let files = unzip(&out.bytes);
+    let text = |name: &str| String::from_utf8(files[name].clone()).unwrap();
+    let settings = text("word/settings.xml");
+    assert!(settings.contains("<w:mirrorMargins/>"), "{settings}");
+    assert!(settings.contains("<w:evenAndOddHeaders/>"));
+
+    let body = text("word/document.xml");
+    let first = &body[..body.find("</w:sectPr>").unwrap()];
+    for kind in ["default", "even", "first"] {
+        assert!(
+            first.contains(&format!("<w:headerReference w:type=\"{kind}\"")),
+            "{first}"
+        );
+    }
+    assert!(first.ends_with("<w:titlePg/>"), "{first}");
+    assert!(first.contains("<w:jc w:val=\"left\"/>"));
+    // The cover has none: Word would show the section before's, so it gets
+    // empty ones, but no first page of its own.
+    let cover = &body[body.find("</w:sectPr>").unwrap() + 11..];
+    assert_eq!(cover.matches("<w:headerReference").count(), 2, "{cover}");
+    assert!(!cover.contains("titlePg"));
+
+    // The logo is one file, which each header names in its own relations.
+    let headers: Vec<&String> = files
+        .keys()
+        .filter(|n| n.starts_with("word/header"))
+        .collect();
+    let with_logo: Vec<_> = headers
+        .iter()
+        .filter(|n| text(n).contains("<w:drawing>"))
+        .collect();
+    assert_eq!(with_logo.len(), 2);
+    let target = |n: &str| {
+        let rels = text(&n.replace("word/", "word/_rels/").replace(".xml", ".xml.rels"));
+        let from = rels.find("Target=\"").unwrap() + 8;
+        rels[from..from + rels[from..].find('"').unwrap()].to_owned()
+    };
+    assert_eq!(target(with_logo[0]), target(with_logo[1]));
+    assert!(files.contains_key(&format!("word/{}", target(with_logo[0]))));
+    assert!(
+        headers
+            .iter()
+            .any(|n| text(n).contains("DATE \\@ \"yyyy-MM-dd\""))
+    );
+}
+
+#[test]
 fn a_custom_page_with_a_binding_margin() {
     use docugrid_typeset::theme::{Binding, BindingSide, Margins, Paper};
     let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [

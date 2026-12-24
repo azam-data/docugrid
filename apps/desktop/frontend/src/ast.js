@@ -80,11 +80,11 @@ export function blockToNode(b) {
     case 'table':
       return schema.nodes.table_ref.create({ ...base, table: c.table, layout: c.layout || 'fit_margin', caption: c.caption || [] });
     case 'chart':
-      return schema.nodes.chart_ref.create({ ...base, chart: c.chart, width: c.width || 'full_margin', caption: c.caption || [] });
+      return schema.nodes.chart_ref.create({ ...base, chart: c.chart, width: c.width || 'full_margin', place: c.place || 'center', caption: c.caption || [] });
     case 'equation':
       return schema.nodes.equation.create({ ...base, latex: c.latex });
     case 'image':
-      return schema.nodes.image.create({ ...base, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, caption: c.caption || [] });
+      return schema.nodes.image.create({ ...base, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, place: c.place || 'center', caption: c.caption || [] });
     case 'page_break':
       return schema.nodes.page_break.create(base);
     case 'column_break':
@@ -219,6 +219,7 @@ export function nodeToBlock(node) {
       break;
     case 'chart_ref':
       block.content = { type: 'chart', chart: a.chart, width: a.width };
+      if (a.place !== 'center') block.content.place = a.place;
       if (a.caption && a.caption.length) block.content.caption = a.caption;
       break;
     case 'equation':
@@ -228,6 +229,7 @@ export function nodeToBlock(node) {
       block.content = { type: 'image', asset: a.asset, alt: a.alt };
       if (a.crop) block.content.crop = a.crop;
       if (a.width) block.content.width = a.width;
+      if (a.place !== 'center') block.content.place = a.place;
       if (a.caption && a.caption.length) block.content.caption = a.caption;
       break;
     case 'page_break':

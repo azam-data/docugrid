@@ -21,7 +21,7 @@ import { indexView, openIndexTerm } from './indexing.js';
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
-import { columnWidthPt, firstLetterLength } from './pagemath.js';
+import { columnWidthPt, firstLetterLength, PLACES } from './pagemath.js';
 
 let view = null;
 let synced = []; // snapshot of what Rust holds
@@ -357,6 +357,7 @@ const nodeViews = {
     return { dom, stopEvent: stopInside(dom), ignoreMutation: () => true };
   },
   chart_ref(node, v, getPos) {
+    const place = placePicker('Chart', node, getPos);
     const width = h(
       'select',
       { class: 'mini-select', 'aria-label': 'Chart width' },
@@ -366,11 +367,11 @@ const nodeViews = {
     );
     width.addEventListener('change', () => setAttr(getPos, { width: width.value }));
     const edit = h('button', { class: 'btn-subtle', type: 'button', onclick: () => emit('edit-chart', node.attrs.chart) }, 'Edit chart');
-    const img = h('img', { class: 'chart-img', alt: `Chart ${node.attrs.chart}`, dataset: { chart: node.attrs.chart } });
+    const img = h('img', { class: `chart-img at-${node.attrs.place}`, alt: `Chart ${node.attrs.chart}`, dataset: { chart: node.attrs.chart } });
     const dom = h(
       'div',
       { class: 'doc-block embed-frame', 'data-id': node.attrs.id },
-      h('div', { class: 'embed-toolbar' }, h('strong', null, 'Chart'), h('span', { class: 'spacer' }), width, edit),
+      h('div', { class: 'embed-toolbar' }, h('strong', null, 'Chart'), h('span', { class: 'spacer' }), place, width, edit),
       img,
       captionInput(node, getPos, 'Chart caption'),
     );
@@ -383,12 +384,12 @@ const nodeViews = {
     return { dom, stopEvent: stopInside(dom), ignoreMutation: () => true };
   },
   image(node, v, getPos) {
-    const img = h('img', { class: 'doc-image', alt: node.attrs.alt });
+    const img = h('img', { class: `doc-image at-${node.attrs.place}`, alt: node.attrs.alt });
     // Phase 10 part 4: a width set on the pages shows here too.
     if (node.attrs.width) img.style.width = `${node.attrs.width}%`;
     const alt = h('input', { class: 'caption-input', type: 'text', placeholder: 'Alt text (read aloud by screen readers)', value: node.attrs.alt, 'aria-label': 'Alt text' });
     alt.addEventListener('change', () => setAttr(getPos, { alt: alt.value.trim() }));
-    const dom = h('div', { class: 'doc-block embed-frame', 'data-id': node.attrs.id }, img, alt, captionInput(node, getPos, 'Picture caption'));
+    const dom = h('div', { class: 'doc-block embed-frame', 'data-id': node.attrs.id }, h('div', { class: 'embed-toolbar' }, h('strong', null, 'Picture'), h('span', { class: 'spacer' }), placePicker('Picture', node, getPos)), img, alt, captionInput(node, getPos, 'Picture caption'));
     blobFor(`asset:${node.attrs.asset}`, () =>
       call('asset', { name: node.attrs.asset }).then((r) => (r.kind === 'image' ? base64Url(r.data_base64, r.mime) : null)),
     ).then((url) => {
@@ -404,6 +405,17 @@ const nodeViews = {
     return { dom: h('div', { class: 'doc-block column-break', 'data-id': node.attrs.id }, h('span', null, 'Column break')) };
   },
 };
+
+/** The list that places a picture or chart across the column. */
+function placePicker(what, node, getPos) {
+  const select = h(
+    'select',
+    { class: 'mini-select', 'aria-label': `${what} place` },
+    PLACES.map(([value, label]) => h('option', { value, selected: node.attrs.place === value }, label)),
+  );
+  select.addEventListener('change', () => setAttr(getPos, { place: select.value }));
+  return select;
+}
 
 async function renderTablePreview(name, body) {
   const ov = await call('calc_overview');
@@ -710,23 +722,25 @@ export const editorCommands = {
     if (layout && layout !== node.attrs.layout) view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, layout }));
     return layout || node.attrs.layout;
   },
-  /** A picture's or chart's block: `{ kind: 'image' | 'chart', width }`
-   * (a picture's percent of the column or null, a chart's preset); null
-   * for any other block. With `width`, sets it first as one undo step
-   * (Phase 10 part 4: a handle dragged on the pages). */
-  figure: (id, width = undefined) => {
+  /** A picture's or chart's block: `{ kind: 'image' | 'chart', width, place }`
+   * (a picture's percent of the column or null, a chart's preset; 'left',
+   * 'center' or 'right'); null for any other block. With `change` (a new
+   * `width` or `place`), sets it first as one undo step (Phase 10 part 4:
+   * the frame round it on the pages). */
+  figure: (id, change = {}) => {
     const at = blockPosById(id);
     const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
     if (!node) return null;
     const kind = node.type === schema.nodes.image ? 'image' : node.type === schema.nodes.chart_ref ? 'chart' : null;
     if (!kind) return null;
-    if (width !== undefined && width !== node.attrs.width) {
-      const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, width });
-      tr.setMeta('label', kind === 'image' ? 'Resize picture' : 'Resize chart');
+    const next = { width: node.attrs.width, place: node.attrs.place, ...change };
+    if (next.width !== node.attrs.width || next.place !== node.attrs.place) {
+      const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next });
+      const what = kind === 'image' ? 'picture' : 'chart';
+      tr.setMeta('label', next.place !== node.attrs.place ? `Place ${what}` : `Resize ${what}`);
       view.dispatch(tr);
-      return { kind, width };
     }
-    return { kind, width: node.attrs.width };
+    return { kind, ...next };
   },
   newTable: () => emit('new-doc-table'),
   /** Selects a block by ID and scrolls to it; false if it is not there. */

@@ -707,6 +707,7 @@ mod tests {
             BlockContent::Chart {
                 chart: "c".into(),
                 width: crate::ChartWidth::default(),
+                place: crate::Placement::default(),
                 caption: vec![Inline::text("Total")],
             },
         ]);

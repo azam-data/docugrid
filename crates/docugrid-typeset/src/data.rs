@@ -1,5 +1,7 @@
 //! What the compiler needs from the rest of the document.
 
+use crate::theme::Day;
+
 /// Alignment of a table column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ColumnAlign {
@@ -74,6 +76,12 @@ pub trait DocumentData: Sync {
     /// `#REF!` in its place, as the live view does.
     fn series(&self, reference: &str) -> Option<Vec<f64>> {
         let _ = reference;
+        None
+    }
+
+    /// The day it is, for dates in headers and footers. `None` leaves them
+    /// empty.
+    fn today(&self) -> Option<Day> {
         None
     }
 }

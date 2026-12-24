@@ -305,7 +305,8 @@ impl LiveLayout {
             files.parts.iter().map(|(p, m)| (p.as_str(), m.as_str())),
         );
         self.parts = files.map;
-        let result = warm::compile(&self.world, self.parts.roots(), self.document.as_ref());
+        let before = self.document.as_ref().map(|d| (d, self.pieces.as_slice()));
+        let result = warm::compile(&self.world, self.parts.roots(), before);
         let warm = finish(result)?;
         self.text = text;
         Ok(self.put(warm, true))

@@ -13,8 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use docugrid_ast::{
-    Align, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Document, IndexItem,
-    IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle, Section, Sparkline, TableLayout,
+    Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Document, IndexItem,
+    IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle, Placement, Section, Sparkline, TableLayout,
     index_items, index_mark_at,
 };
 use docugrid_charts::ChartSet;
@@ -32,7 +32,7 @@ use crate::sparkline::{HEIGHT_EM, draw_sparkline};
 pub const NO_SOURCES: &str = "No sources are cited yet.";
 use crate::textmap::{Slot, TextMap, TextPlace};
 use crate::theme::{
-    BindingSide, Generated, MasterPage, Orientation, Paper, Running, RunningPart, Theme,
+    BindingSide, Generated, MasterPage, Orientation, Paper, Running, RunningPair, RunningPart, Theme,
 };
 
 /// Largest generated markup accepted.
@@ -134,14 +134,17 @@ pub(crate) struct Cut {
 /// `crate::chunks`). For a document laid out whole these are empty: real
 /// headings and figures take no extra arguments (`dg-hx`, `dg-fx`), no
 /// contents entry stands in for one laid out elsewhere (`dg-ph`), no
-/// reference goes to another piece (`dg-far`), and the page count is read
-/// from the layout (`dg-total`).
+/// reference goes to another piece (`dg-far`), the page count is read
+/// from the layout (`dg-total`), and no page comes before the first
+/// (`dg-before`: only whether that number is odd matters, for facing
+/// pages).
 pub(crate) const CHUNK_DEFAULTS: &str = concat!(
     "#let dg-hx = (:)\n",
     "#let dg-fx = (:)\n",
     "#let dg-ph = (:)\n",
     "#let dg-far = (:)\n",
     "#let dg-total = none\n",
+    "#let dg-before = 0\n",
 );
 
 /// References, links, the page count and the contents entries, written
@@ -199,6 +202,19 @@ const INDEX_FN: &str = concat!(
     "}\n",
 );
 
+/// Which header or footer a page shows, in a section whose Master Page has
+/// more than one: `first` on the page with the section's `<dg-first>` mark
+/// (value = section), `even` on even pages of the report, `other` on the
+/// rest; `none` where the Master Page has no such pages of their own.
+const PICK_FN: &str = concat!(
+    "#let dg-pick(sec, first, even, other) = context {\n",
+    "  let pg = here().page()\n",
+    "  if first != none and query(<dg-first>).any(m => m.value == sec and m.location().page() == pg) { first }\n",
+    "  else if even != none and calc.even(pg + dg-before) { even }\n",
+    "  else { other }\n",
+    "}\n",
+);
+
 /// What the index shows when no term is marked.
 pub const NO_TERMS: &str = "No terms are marked for the index yet.";
 
@@ -214,9 +230,11 @@ pub const COLUMN_RULE_COLOR: &str = "#B8BEC6";
 /// and the page background draws a line down each gap between the marks
 /// that fall on (or span) that page. `xs` are the gap centres from the page
 /// edge, `ytop` the top margin and `yfoot` the bottom of the text area.
+/// With mirrored margins the text of an even page is `shift` further right.
 const COLUMN_RULES_FN: &str = concat!(
-    "#let dg-col-rules(sec, xs, ytop, yfoot) = context {\n",
+    "#let dg-col-rules(sec, xs, ytop, yfoot, shift) = context {\n",
     "  let pg = here().page()\n",
+    "  let xs = if calc.even(pg + dg-before) { xs.map(x => x + shift) } else { xs }\n",
     "  let starts = query(<dg-col-start>).filter(m => m.value == sec)\n",
     "  let ends = query(<dg-col-end>).filter(m => m.value == sec)\n",
     "  for (s, e) in starts.zip(ends) {\n",
@@ -250,7 +268,8 @@ const COLUMN_RULES_FN: &str = concat!(
 /// starts in the first column and the grid fits the space left on the page
 /// (`foot` is the bottom of the text area, measured from the top of the
 /// page); otherwise the blocks flow through `columns` as before. `x0` is
-/// the left edge of the text area and `tw` its width. With `rtl` (Phase 10 part 5) the run is
+/// the left edge of the text area (on an odd and on an even page) and `tw`
+/// its width. With `rtl` (Phase 10 part 5) the run is
 /// Arabic: the text direction is set right to left around the call, so
 /// `columns` and the grid both fill from the right, and the first column
 /// is the rightmost.
@@ -271,6 +290,7 @@ const DG_RUN_FN: &str = concat!(
     "    let first = marks.find(m => m.location().page() == last)\n",
     "    if first != none {\n",
     "      let p = first.location().position()\n",
+    "      let x0 = x0.at(calc.rem(p.page + dg-before + 1, 2))\n",
     "      let col = calc.clamp(calc.floor((p.x - x0 + gap / 2).pt() / (w + gap).pt()), 0, n - 1)\n",
     "      if col == (if rtl { n - 1 } else { 0 }) {\n",
     "        split = first.value.at(1)\n",
@@ -402,6 +422,17 @@ fn lang_code(lang: Lang) -> &'static str {
 fn num(v: f64) -> String {
     let v = if v.is_finite() { v } else { 0.0 };
     format!("{v:.2}")
+}
+
+/// A figure at its place across the column, its caption with it. Typst
+/// centres figures itself.
+fn placed(figure: String, place: Placement) -> String {
+    let side = match place {
+        Placement::Center => return figure,
+        Placement::Left => "left",
+        Placement::Right => "right",
+    };
+    format!("#[#show figure: set align({side})\n{figure}]")
 }
 
 /// The paper of `#set page`: a name Typst knows, or a width and height.
@@ -892,6 +923,14 @@ impl Ctx<'_> {
         {
             p.push_str(DG_RUN_FN);
         }
+        if doc
+            .sections
+            .iter()
+            .filter_map(|s| self.master(&s.master_page))
+            .any(|mp| mp.first_page.is_some() || mp.even_pages.is_some())
+        {
+            p.push_str(PICK_FN);
+        }
         p.push_str(PREVIEW_LAYERS_MARKER);
         p.push('\n');
         self.out = p;
@@ -901,9 +940,54 @@ impl Ctx<'_> {
         self.input.theme.master_pages.get(name)
     }
 
-    fn running(&self, r: &Running, mp: &MasterPage, section: &Section) -> String {
-        let part = |parts: &[RunningPart]| -> String {
-            let mut s = String::new();
+    /// The header of `section`'s pages, or with `footer` their footer, as an
+    /// argument of `#set page`.
+    fn running(
+        &mut self,
+        mp: &MasterPage,
+        section: &Section,
+        footer: bool,
+    ) -> Result<String, CompileError> {
+        let side = |p: &RunningPair| (if footer { &p.footer } else { &p.header }).clone();
+        let other = if footer { &mp.footer } else { &mp.header };
+        let first = mp.first_page.as_ref().map(side);
+        let even = mp.even_pages.as_ref().map(side);
+        if [Some(other), first.as_ref(), even.as_ref()]
+            .into_iter()
+            .flatten()
+            .all(Running::is_empty)
+        {
+            return Ok("none".into());
+        }
+        let mut shown = self.running_line(other, mp, section, footer)?;
+        if first.is_some() || even.is_some() {
+            let mut own = |r: Option<Running>| match r {
+                Some(r) => self.running_line(&r, mp, section, footer),
+                None => Ok("none".into()),
+            };
+            let (first, even) = (own(first)?, own(even)?);
+            shown = format!(
+                "dg-pick({}, {first}, {even}, {shown})",
+                lit(section.id.as_str())
+            );
+        }
+        let kind = if footer { "footer" } else { "header" };
+        Ok(format!("pdf.artifact(kind: \"{kind}\", {shown})"))
+    }
+
+    /// One header or footer: its three slots on a line.
+    fn running_line(
+        &mut self,
+        r: &Running,
+        mp: &MasterPage,
+        section: &Section,
+        footer: bool,
+    ) -> Result<String, CompileError> {
+        if r.is_empty() {
+            return Ok("[]".into());
+        }
+        let mut slots = [&r.start, &r.center, &r.end].map(|_| String::new());
+        for (s, parts) in slots.iter_mut().zip([&r.start, &r.center, &r.end]) {
             for p in parts {
                 match p {
                     RunningPart::Text { text: t } => s.push_str(&text(t)),
@@ -918,17 +1002,51 @@ impl Ctx<'_> {
                     RunningPart::SectionTitle => {
                         s.push_str(&text(section.title.as_deref().unwrap_or("")));
                     }
+                    RunningPart::Date { style } => {
+                        let day = self.data().today();
+                        s.push_str(&text(&day.map_or_else(String::new, |d| style.write(d))));
+                    }
+                    RunningPart::Picture { asset, height_mm } => {
+                        s.push_str(&self.running_picture(asset, *height_mm, mp, footer)?);
+                    }
                 }
                 s.push(' ');
             }
-            s
+        }
+        // Words beside a picture stand on its foot in a header, and level
+        // with its top in a footer: the side nearest the text.
+        let align = if r.has_picture() && !footer {
+            "(start + bottom, center + bottom, end + bottom)"
+        } else {
+            "(start, center, end)"
         };
-        format!(
-            "[#set text(size: 8.5pt, fill: rgb(\"#5B6470\")); #grid(columns: (1fr, auto, 1fr), align: (start, center, end), [{}], [{}], [{}])]",
-            part(&r.start),
-            part(&r.center),
-            part(&r.end)
-        )
+        Ok(format!(
+            "[#set text(size: 8.5pt, fill: rgb(\"#5B6470\")); #grid(columns: (1fr, auto, 1fr), align: {align}, [{}], [{}], [{}])]",
+            slots[0], slots[1], slots[2]
+        ))
+    }
+
+    /// A picture in a header or footer.
+    fn running_picture(
+        &mut self,
+        asset: &AssetRef,
+        height_mm: u8,
+        mp: &MasterPage,
+        footer: bool,
+    ) -> Result<String, CompileError> {
+        let asset = asset.as_str();
+        let Some(bytes) = self.input.assets.get(asset) else {
+            self.broken.insert(format!("image {asset}"));
+            return Ok(String::new());
+        };
+        let size = docugrid_media::picture_size(bytes).unwrap_or((1, 1));
+        let width = mp.running_picture_width_mm(height_mm, footer, size);
+        let path = self.picture_file(asset, bytes, width, None)?;
+        Ok(format!(
+            "#box(image({}, width: {}mm));",
+            lit(&path),
+            num(width)
+        ))
     }
 
     fn section(&mut self, section: &Section, out: &mut String) -> Result<(), CompileError> {
@@ -938,9 +1056,22 @@ impl Ctx<'_> {
             return Ok(());
         };
         let m = mp.page_margins();
+        // Typst's inside margin is at the left on odd pages. Whether a
+        // page is odd depends on the pages before: `chunks.rs` tells a piece
+        // of a long report, `live/warm.rs` a section laid out on its own (it
+        // sets the binding itself).
+        let (left, right, binding) = match (mp.mirror_margins, self.runs.is_some()) {
+            (false, _) => ("left", "right", ""),
+            (true, true) => ("inside", "outside", ""),
+            (true, false) => (
+                "inside",
+                "outside",
+                "binding: if calc.odd(dg-before) { right } else { left }, ",
+            ),
+        };
         let _ = write!(
             out,
-            "#set page({}, flipped: {}, margin: (top: {}mm, bottom: {}mm, left: {}mm, right: {}mm), columns: {}, numbering: {}",
+            "#set page({}, flipped: {}, {binding}margin: (top: {}mm, bottom: {}mm, {left}: {}mm, {right}: {}mm), columns: {}, numbering: {}",
             paper_args(mp.paper),
             mp.orientation == Orientation::Landscape,
             num(m.top),
@@ -959,28 +1090,8 @@ impl Ctx<'_> {
             // of the margin without the binding, or it would be bound in.
             let _ = write!(out, ", header-ascent: {}mm", num(mp.margins.top * 0.3));
         }
-        let header = if mp.header.start.is_empty()
-            && mp.header.center.is_empty()
-            && mp.header.end.is_empty()
-        {
-            "none".to_string()
-        } else {
-            format!(
-                "pdf.artifact(kind: \"header\", {})",
-                self.running(&mp.header, &mp, section)
-            )
-        };
-        let footer = if mp.footer.start.is_empty()
-            && mp.footer.center.is_empty()
-            && mp.footer.end.is_empty()
-        {
-            "none".to_string()
-        } else {
-            format!(
-                "pdf.artifact(kind: \"footer\", {})",
-                self.running(&mp.footer, &mp, section)
-            )
-        };
+        let header = self.running(&mp, section, false)?;
+        let footer = self.running(&mp, section, true)?;
         let watermark = mp.watermark.as_ref().map(|w| {
             format!(
                 "pdf.artifact(kind: \"watermark\", place(center + horizon, rotate(-35deg, text(size: 64pt, weight: \"bold\", fill: {}.transparentize({}%))[{}])))",
@@ -996,11 +1107,12 @@ impl Ctx<'_> {
                 .map(|x| format!("{}mm", num(*x)))
                 .collect::<Vec<_>>();
             format!(
-                "pdf.artifact(kind: \"other\", dg-col-rules({}, ({},), {}mm, {}mm))",
+                "pdf.artifact(kind: \"other\", dg-col-rules({}, ({},), {}mm, {}mm, {}mm))",
                 lit(section.id.as_str()),
                 xs.join(", "),
                 num(m.top),
-                num(height - m.bottom)
+                num(height - m.bottom),
+                num(mp.even_page_margins().left - m.left)
             )
         });
         let background = match (watermark, rules) {
@@ -1018,6 +1130,9 @@ impl Ctx<'_> {
         }
         if mp.restart_numbering {
             out.push_str("#counter(page).update(1)\n");
+        }
+        if mp.first_page.is_some() {
+            let _ = writeln!(out, "#metadata({}) <dg-first>", lit(section.id.as_str()));
         }
         if self.marks {
             let _ = writeln!(out, "#metadata({}) <dg-s>", lit(section.id.as_str()));
@@ -1108,11 +1223,15 @@ impl Ctx<'_> {
                     }
                     let (width, height) = mp.page_size_mm();
                     let inner = format!(
-                        "{}#dg-run({key}, {}, {}mm, {}mm, {}mm, {}mm, {rtl}, (\n{list}))\n#metadata({key}) <dg-re>\n",
+                        "{}#dg-run({key}, {}, {}mm, {}, {}mm, {}mm, {rtl}, (\n{list}))\n#metadata({key}) <dg-re>\n",
                         if rtl { "#set text(dir: rtl)\n" } else { "" },
                         cols.count,
                         cols.gap_mm,
-                        num(m.left),
+                        format_args!(
+                            "({}mm, {}mm)",
+                            num(m.left),
+                            num(mp.even_page_margins().left)
+                        ),
                         num(width - m.left - m.right),
                         num(height - m.bottom),
                     );
@@ -1335,12 +1454,12 @@ impl Ctx<'_> {
                 layout,
                 caption,
             } => self.table(table, *layout, caption, block, mp)?,
-            BlockContent::Chart { width, .. } => {
+            BlockContent::Chart { width, place, .. } => {
                 let fig = self.chart_figure(block, mp, "100%")?;
                 if *width == ChartWidth::AutoLandscape && mp.orientation == Orientation::Portrait {
                     format!("#page(flipped: true)[{fig}]")
                 } else {
-                    fig
+                    placed(fig, *place)
                 }
             }
             BlockContent::Image {
@@ -1349,14 +1468,12 @@ impl Ctx<'_> {
                 crop,
                 caption,
                 width,
-            } => self.image(
-                asset.as_str(),
-                alt,
-                (crop.as_ref(), *width),
-                caption,
-                block,
-                mp,
-            )?,
+                place,
+            } => {
+                let shape = (crop.as_ref(), *width);
+                let fig = self.image(asset.as_str(), alt, shape, caption, block, mp)?;
+                placed(fig, *place)
+            }
         };
         let anchor = if matches!(
             block.content,
@@ -1872,22 +1989,16 @@ impl Ctx<'_> {
         ))
     }
 
-    fn image(
+    /// Makes the file of a picture shown `shown` mm wide, and gives its
+    /// path in the markup's files.
+    fn picture_file(
         &mut self,
         asset: &str,
-        alt: &str,
-        (crop, width): (Option<&docugrid_ast::Crop>, Option<u8>),
-        caption: &[Inline],
-        block: &Block,
-        mp: &MasterPage,
+        bytes: &[u8],
+        shown: f64,
+        crop: Option<&docugrid_ast::Crop>,
     ) -> Result<String, CompileError> {
-        let (assets, preset) = (self.input.assets, self.input.preset);
-        let Some(bytes) = assets.get(asset) else {
-            self.broken.insert(format!("image {asset}"));
-            return Ok(String::new());
-        };
-        let text_width = mp.text_width_mm() / f64::from(mp.columns.max(1));
-        let shown = docugrid_ast::image_width_mm(width, natural_width_mm(bytes), text_width);
+        let preset = self.input.preset;
         let crop = crop.map(|c| docugrid_media::Crop {
             left: c.left,
             top: c.top,
@@ -1901,28 +2012,43 @@ impl Ctx<'_> {
             crop.map(|c| (c.left, c.top, c.right, c.bottom)),
             format!("{preset:?}"),
         ));
-        let CachedFile { name, bytes } =
-            self.figure_file(key, || {
-                let prepared = docugrid_media::prepare_for_export(bytes, shown, crop, preset)
-                    .map_err(|e| CompileError::Image {
-                        asset: asset.to_string(),
-                        error: e.to_string(),
-                    })?;
-                let bytes = if prepared.format == Format::Svg {
-                    crate::outline::outline_text(&prepared.bytes).map_err(|error| {
-                        CompileError::Image {
-                            asset: asset.to_string(),
-                            error,
-                        }
-                    })?
-                } else {
-                    prepared.bytes
-                };
-                let name = docugrid_media::asset_name(&bytes, prepared.format);
-                Ok(CachedFile { name, bytes })
-            })?;
+        let failed = |error: String| CompileError::Image {
+            asset: asset.to_string(),
+            error,
+        };
+        let CachedFile { name, bytes } = self.figure_file(key, || {
+            let prepared = docugrid_media::prepare_for_export(bytes, shown, crop, preset)
+                .map_err(|e| failed(e.to_string()))?;
+            let bytes = if prepared.format == Format::Svg {
+                crate::outline::outline_text(&prepared.bytes).map_err(failed)?
+            } else {
+                prepared.bytes
+            };
+            let name = docugrid_media::asset_name(&bytes, prepared.format);
+            Ok(CachedFile { name, bytes })
+        })?;
         let path = format!("assets/{name}");
         self.files.entry(path.clone()).or_insert(bytes);
+        Ok(path)
+    }
+
+    fn image(
+        &mut self,
+        asset: &str,
+        alt: &str,
+        (crop, width): (Option<&docugrid_ast::Crop>, Option<u8>),
+        caption: &[Inline],
+        block: &Block,
+        mp: &MasterPage,
+    ) -> Result<String, CompileError> {
+        let assets = self.input.assets;
+        let Some(bytes) = assets.get(asset) else {
+            self.broken.insert(format!("image {asset}"));
+            return Ok(String::new());
+        };
+        let text_width = mp.text_width_mm() / f64::from(mp.columns.max(1));
+        let shown = docugrid_ast::image_width_mm(width, natural_width_mm(bytes), text_width);
+        let path = self.picture_file(asset, bytes, shown, crop)?;
         let mut alt = alt.trim().to_string();
         if alt.is_empty() {
             alt = plain(caption, self.data());

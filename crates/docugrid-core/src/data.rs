@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use docugrid_ast::{BlockContent, Document, Inline, ListItem};
 use docugrid_calc::{CalcValue, CalcWorkbook};
+use docugrid_typeset::theme::Day;
 use docugrid_typeset::{CellAlign, CellStyle, ColumnAlign, DocumentData, TableColumn, TableData};
 
 /// Pill values and table contents taken from the workbook at one moment,
@@ -172,6 +173,10 @@ impl DocumentData for ResolvedData {
             _ if self.lenient => Some(Vec::new()),
             _ => None,
         }
+    }
+
+    fn today(&self) -> Option<Day> {
+        Some(crate::util::today())
     }
 }
 

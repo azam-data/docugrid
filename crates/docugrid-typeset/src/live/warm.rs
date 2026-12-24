@@ -39,11 +39,14 @@ use typst::comemo::{Constraint, Track as _};
 use typst::diag::{SourceDiagnostic, SourceResult};
 use typst::ecow::EcoVec;
 use typst::engine::{Engine, Route, Sink, Traced};
-use typst::foundations::{Content, Output, StyleChain, TargetElem};
+use typst::foundations::{Content, Output, Smart, StyleChain, TargetElem};
 use typst::introspection::{EmptyIntrospector, Introspector, Locator};
-use typst::syntax::{FileId, Span};
+use typst::layout::{Binding, PageElem};
+use typst::syntax::Span;
 use typst::utils::Protected;
 use typst_layout::PagedDocument;
+
+use super::split::Root;
 
 /// Most passes started from the layout before; past this the document is
 /// laid out from nothing. Typst itself stops at five.
@@ -81,19 +84,15 @@ impl Warm {
 }
 
 /// Lays out the document made of `roots` (one file per piece, in page
-/// order), starting from `before` when there is one.
+/// order), starting from the layout `before`, with its pieces, when there
+/// is one.
 pub(super) fn compile(
     world: &dyn World,
-    roots: &[FileId],
-    before: Option<&PagedDocument>,
+    roots: &[Root],
+    before: Option<(&PagedDocument, &[PagedDocument])>,
 ) -> Result<Warm, Vec<SourceDiagnostic>> {
-    if let Some(before) = before {
-        match run(
-            world,
-            roots,
-            Some(Output::introspector(before)),
-            WARM_PASSES,
-        ) {
+    if before.is_some() {
+        match run(world, roots, before, WARM_PASSES) {
             Ok(Some(warm)) => return Ok(warm),
             Ok(None) => {}
             Err(errors) => return Err(errors.into_iter().collect()),
@@ -112,8 +111,8 @@ pub(super) fn compile(
 /// one, settled or not, as Typst's own loop does.
 fn run(
     world: &dyn World,
-    roots: &[FileId],
-    start: Option<&dyn Introspector>,
+    roots: &[Root],
+    start: Option<(&PagedDocument, &[PagedDocument])>,
     passes: usize,
 ) -> SourceResult<Option<Warm>> {
     let world = world.track();
@@ -126,8 +125,8 @@ fn run(
 
     let mut sink = Sink::new();
     let mut contents = Vec::with_capacity(roots.len());
-    for &root in roots {
-        let source = world.source(root).map_err(|e| {
+    for root in roots {
+        let source = world.source(root.id).map_err(|e| {
             typst::ecow::eco_vec![SourceDiagnostic::error(Span::detached(), e.to_string())]
         })?;
         contents.push(
@@ -145,10 +144,12 @@ fn run(
 
     let empty = EmptyIntrospector;
     let mut last: Option<PagedDocument> = None;
+    // Whether each piece starts on an even page, as the pass before found.
+    let mut even = starts_on_even(start.map_or(&[], |(_, pieces)| pieces), roots);
     for pass in 1..=passes {
         let read: &dyn Introspector = match (&last, start) {
             (Some(document), _) => Output::introspector(document),
-            (None, Some(start)) => start,
+            (None, Some((start, _))) => Output::introspector(start),
             (None, None) => &empty,
         };
         let constraint = Constraint::new();
@@ -161,8 +162,10 @@ fn run(
             sink: subsink.track_mut(),
             route: Route::default(),
         };
-        let (document, pieces) = lay_out(&mut engine, &contents, styles)?;
-        let settled = constraint.validate(Output::introspector(&document));
+        let (document, pieces) = lay_out(&mut engine, &contents, &even, styles)?;
+        let found = starts_on_even(&pieces, roots);
+        let settled = found == even && constraint.validate(Output::introspector(&document));
+        even = found;
         if settled || (start.is_none() && pass == passes) {
             sink.extend_from_sink(subsink);
             let delayed = sink.delayed();
@@ -180,29 +183,54 @@ fn run(
     Ok(None)
 }
 
+/// Whether each piece starts on an even page, by the lengths of `pieces`
+/// (a missing one counts as empty); `false` for one without facing pages,
+/// where it makes no difference.
+fn starts_on_even(pieces: &[PagedDocument], roots: &[Root]) -> Vec<bool> {
+    let mut before = 0;
+    roots
+        .iter()
+        .enumerate()
+        .map(|(n, root)| {
+            let even = before % 2 == 1;
+            before += pieces.get(n).map_or(0, |p| p.pages().len());
+            root.facing && even
+        })
+        .collect()
+}
+
 /// One pass: each piece laid out on its own, side by side (Typst reuses a
 /// piece's layout while nothing it read changed), the pages put together
 /// in order, with each piece's pages. One content (markup not split in
 /// sections) is laid out as one document, as Typst does.
+///
+/// Typst takes a piece's first page for a right-hand one. One that starts on
+/// an even page (`even`) is laid out as bound on the other side, which
+/// changes its inside and outside margins over.
 fn lay_out(
     engine: &mut Engine,
     contents: &[Content],
+    even: &[bool],
     styles: StyleChain,
 ) -> SourceResult<(PagedDocument, Vec<PagedDocument>)> {
+    let bound = |side| PageElem::binding.set(Smart::Custom(side)).wrap();
+    let (odd_first, even_first) = (bound(Binding::Left), bound(Binding::Right));
     if let [content] = contents {
-        let document = PagedDocument::create(engine, content, styles)?;
+        let document = PagedDocument::create(engine, content, styles.chain(&odd_first))?;
         return Ok((document.clone(), vec![document]));
     }
     let mut places = Locator::root().split();
     let work: Vec<_> = contents
         .iter()
+        .zip(even)
         .enumerate()
-        .map(|(n, content)| (content, places.next(&n)))
+        .map(|(n, (content, &even))| (content, even, places.next(&n)))
         .collect();
     let mut pages = EcoVec::new();
     let mut pieces = Vec::with_capacity(contents.len());
     let mut info = None;
-    for piece in engine.parallelize(work, |engine, (content, place)| {
+    for piece in engine.parallelize(work, |engine, (content, even, place)| {
+        let styles = styles.chain(if even { &even_first } else { &odd_first });
         typst_layout::layout_document_for_bundle(engine, content, place, styles)
     }) {
         let piece = piece?;

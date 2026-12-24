@@ -12906,11 +12906,11 @@
         parseDOM: [{ tag: "ul.sublist", priority: 60 }]
       },
       table_ref: atom("table", { table: { default: "" }, layout: { default: "fit_margin" }, caption: { default: [] } }, "embed-table-ref"),
-      chart_ref: atom("chart", { chart: { default: "" }, width: { default: "full_margin" }, caption: { default: [] } }, "embed-chart-ref"),
+      chart_ref: atom("chart", { chart: { default: "" }, width: { default: "full_margin" }, place: { default: "center" }, caption: { default: [] } }, "embed-chart-ref"),
       equation: atom("equation", { latex: { default: "" } }, "math-block"),
       image: atom(
         "image",
-        { asset: { default: "" }, alt: { default: "" }, crop: { default: null }, width: { default: null }, caption: { default: [] } },
+        { asset: { default: "" }, alt: { default: "" }, crop: { default: null }, width: { default: null }, place: { default: "center" }, caption: { default: [] } },
         "embed-image",
         (a) => typeof a.asset === "string" && ASSET_RE.test(a.asset)
       ),
@@ -13173,11 +13173,11 @@
       case "table":
         return schema.nodes.table_ref.create({ ...base2, table: c.table, layout: c.layout || "fit_margin", caption: c.caption || [] });
       case "chart":
-        return schema.nodes.chart_ref.create({ ...base2, chart: c.chart, width: c.width || "full_margin", caption: c.caption || [] });
+        return schema.nodes.chart_ref.create({ ...base2, chart: c.chart, width: c.width || "full_margin", place: c.place || "center", caption: c.caption || [] });
       case "equation":
         return schema.nodes.equation.create({ ...base2, latex: c.latex });
       case "image":
-        return schema.nodes.image.create({ ...base2, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, caption: c.caption || [] });
+        return schema.nodes.image.create({ ...base2, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, place: c.place || "center", caption: c.caption || [] });
       case "page_break":
         return schema.nodes.page_break.create(base2);
       case "column_break":
@@ -13305,6 +13305,7 @@
         break;
       case "chart_ref":
         block3.content = { type: "chart", chart: a.chart, width: a.width };
+        if (a.place !== "center") block3.content.place = a.place;
         if (a.caption && a.caption.length) block3.content.caption = a.caption;
         break;
       case "equation":
@@ -13314,6 +13315,7 @@
         block3.content = { type: "image", asset: a.asset, alt: a.alt };
         if (a.crop) block3.content.crop = a.crop;
         if (a.width) block3.content.width = a.width;
+        if (a.place !== "center") block3.content.place = a.place;
         if (a.caption && a.caption.length) block3.content.caption = a.caption;
         break;
       case "page_break":
@@ -14013,7 +14015,7 @@
     return grid[0].some((c) => c.text) && !grid[0].some((c) => number(c.text));
   }
   function picture(node, out, at) {
-    const { doc: doc3, embeds, pictures: pictures2, left } = at.paste;
+    const { doc: doc3, embeds, pictures: pictures3, left } = at.paste;
     if (!embeds) return;
     const style = node.getAttribute("style") || "";
     const size = (name) => {
@@ -14028,13 +14030,13 @@
       left.web += 1;
       return;
     }
-    if (!data2 && !/^(?:file|cid):/i.test(src) || pictures2.length >= MAX_PICTURES) {
+    if (!data2 && !/^(?:file|cid):/i.test(src) || pictures3.length >= MAX_PICTURES) {
       left.other += 1;
       return;
     }
     const slot2 = doc3.createElement("div");
     (at.after || out).append(slot2);
-    pictures2.push({ slot: slot2, base64: data2 ? data2[1].replace(/\s+/g, "") : null, alt: altText(node), width });
+    pictures3.push({ slot: slot2, base64: data2 ? data2[1].replace(/\s+/g, "") : null, alt: altText(node), width });
   }
   function altText(node) {
     const alt = squeeze(node.getAttribute("alt") || "");
@@ -16308,6 +16310,35 @@
         return String(n);
     }
   }
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  var BANGLA_MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
+  function formatDate(day, style) {
+    const [y, m, d] = [day.getFullYear(), day.getMonth(), day.getDate()];
+    const two = (n) => String(n).padStart(2, "0");
+    switch (style) {
+      case "short":
+        return `${d} ${MONTHS[m].slice(0, 3)} ${y}`;
+      case "numeric":
+        return `${two(d)}/${two(m + 1)}/${y}`;
+      case "iso":
+        return `${y}-${two(m + 1)}-${two(d)}`;
+      case "month":
+        return `${MONTHS[m]} ${y}`;
+      case "bangla":
+        return digits(`${d} ${BANGLA_MONTHS[m]} ${y}`, 2534);
+      default:
+        return `${d} ${MONTHS[m]} ${y}`;
+    }
+  }
+  function runningPages(look, page3, first) {
+    if (first && look.first_page) return "first";
+    if (look.even_pages && page3 % 2 === 0) return "even";
+    return "other";
+  }
+  function runningOf(look, part, pages) {
+    const own = { first: look.first_page, even: look.even_pages }[pages];
+    return (own || look)[part];
+  }
   function runningPieces(parts, ctx) {
     const out = [];
     for (const p of parts || []) {
@@ -16330,6 +16361,12 @@
           out.push(
             ctx.count != null ? { kind: "field", text: String(ctx.count), tip: "Number of pages, as the PDF prints it" } : { kind: "field", text: "N", tip: "Number of pages: the PDF fills it in when it lays out the pages" }
           );
+          break;
+        case "date":
+          out.push({ kind: "field", text: formatDate(/* @__PURE__ */ new Date(), p.style), tip: "The day the PDF is made" });
+          break;
+        case "picture":
+          out.push({ kind: "picture", asset: p.asset, height_mm: p.height_mm });
           break;
         default:
           break;
@@ -16432,10 +16469,31 @@
     return h(
       "span",
       { class: `sheet-slot ${cls}` },
-      runningPieces(parts, ctx).map(
-        (p) => p.kind === "field" ? h("span", { class: "sheet-field", title: p.tip }, p.text) : h("span", null, `${p.text} `)
-      )
+      runningPieces(parts, ctx).map((p) => {
+        if (p.kind === "picture") return runningPicture(p);
+        return p.kind === "field" ? h("span", { class: "sheet-field", title: p.tip }, p.text) : h("span", null, `${p.text} `);
+      })
     );
+  }
+  var pictures2 = /* @__PURE__ */ new Map();
+  function runningPicture({ asset, height_mm }) {
+    const img = h("img", { class: "sheet-picture", alt: "" });
+    img.style.height = `min(${height_mm}mm, 100%)`;
+    if (!pictures2.has(asset)) {
+      pictures2.set(
+        asset,
+        call("asset", { name: asset }).then((r) => {
+          if (r.kind === "image") return base64Url(r.data_base64, r.mime);
+          pictures2.delete(asset);
+          return null;
+        })
+      );
+    }
+    pictures2.get(asset).then((url) => {
+      if (url) img.src = url;
+      else img.remove();
+    });
+    return img;
   }
   function running(el, r, ctx) {
     if (runningEmpty(r)) {
@@ -16494,8 +16552,10 @@
     else delete dom.dataset.masterColumns;
     const ctx = { title: store.state && store.state.title || "", sectionTitle: a.title, numbering: look.numbering };
     const pages = sectionBreaks(pageMap, a.id, blockIds(node));
-    running(header, look.header, pages ? { ...ctx, ...pageNumbers(pageMap, pages.first) } : ctx);
-    running(footer, look.footer, pages ? { ...ctx, ...pageNumbers(pageMap, pages.last) } : ctx);
+    const first = runningPages(look, pages ? pages.first : 1, true);
+    const last = pages ? runningPages(look, pages.last, pages.last === pages.first) : first;
+    running(header, runningOf(look, "header", first), pages ? { ...ctx, ...pageNumbers(pageMap, pages.first) } : ctx);
+    running(footer, runningOf(look, "footer", last), pages ? { ...ctx, ...pageNumbers(pageMap, pages.last) } : ctx);
     const t = store.state && store.state.type_look;
     fill(
       top,
@@ -16596,8 +16656,11 @@
         el.style.right = at.right;
         el.style.height = at.height;
       }
-      running(f, look.footer, { ...ctx, ...prev });
-      running(hd, look.header, { ...ctx, ...next });
+      const pages = sectionBreaks(pageMap, a.id, blockIds(section));
+      const above = brk.page - 1;
+      const kind = runningPages(look, above, !!pages && above === pages.first);
+      running(f, runningOf(look, "footer", kind), { ...ctx, ...prev });
+      running(hd, runningOf(look, "header", runningPages(look, brk.page, false)), { ...ctx, ...next });
       foot.append(f);
       head.append(hd);
     }
@@ -16816,26 +16879,62 @@
     ["document_title", "{title}", "Report title"],
     ["section_title", "{section}", "Section title"]
   ];
-  function runningToText(parts) {
+  var DATE_STYLES = ["long", "short", "numeric", "iso", "month", "bangla"];
+  var dateToken = (style) => style === DATE_STYLES[0] ? "{date}" : `{date:${style}}`;
+  function dateChoices(day) {
+    return DATE_STYLES.map((style) => [dateToken(style), formatDate(day, style)]);
+  }
+  function runningToText(parts, pictures3 = []) {
     return (parts || []).map((p) => {
       if (p.type === "text") return p.text || "";
+      if (p.type === "date") return dateToken(p.style);
+      if (p.type === "picture") return `{picture ${pictures3.push({ asset: p.asset, height_mm: p.height_mm })}}`;
       const f = RUNNING_FIELDS.find(([type]) => type === p.type);
       return f ? f[1] : "";
     }).join("");
   }
-  function textToRunning(text2) {
+  function fieldPart(token, pictures3) {
+    const field = RUNNING_FIELDS.find(([, t]) => t === token);
+    if (field) return { type: field[0] };
+    const style = DATE_STYLES.find((d) => dateToken(d) === token);
+    if (style) return { type: "date", style };
+    const n = /^\{picture (\d+)\}$/.exec(token);
+    const picture3 = n && pictures3[n[1] - 1];
+    return picture3 ? { type: "picture", ...picture3 } : null;
+  }
+  function textToRunning(text2, pictures3 = []) {
     const out = [];
-    const tokens = new RegExp(`(${RUNNING_FIELDS.map(([, t]) => t.replace(/[{}]/g, "\\$&")).join("|")})`);
-    for (const piece of String(text2 || "").split(tokens)) {
-      if (!piece) continue;
-      const f = RUNNING_FIELDS.find(([, t]) => t === piece);
-      if (f) out.push({ type: f[0] });
-      else out.push({ type: "text", text: piece });
+    let words2 = "";
+    const flush = () => {
+      if (words2) out.push({ type: "text", text: words2 });
+      words2 = "";
+    };
+    for (const piece of String(text2 || "").split(/(\{[^{}]*\})/)) {
+      const part = fieldPart(piece, pictures3);
+      if (part) {
+        flush();
+        out.push(part);
+      } else {
+        words2 += piece;
+      }
     }
+    flush();
     return out;
   }
+  var PICTURE_MM = { min: 3, max: 60, usual: 10 };
   function sameRunning(a, b) {
     return JSON.stringify(a) === JSON.stringify(b);
+  }
+  var PLACES = [
+    ["left", "Left"],
+    ["center", "Centre"],
+    ["right", "Right"]
+  ];
+  function resizedEdges(from, place2, width) {
+    if (place2 === "left") return { left: from.left, right: from.left + width };
+    if (place2 === "right") return { left: from.right - width, right: from.right };
+    const middle = (from.left + from.right) / 2;
+    return { left: middle - width / 2, right: middle + width / 2 };
   }
   function figureAt(figures, point, slack = 0) {
     return (figures || []).find(
@@ -16854,9 +16953,10 @@
     const text2 = Math.max(10, look.width_mm - look.margins.left - look.margins.right);
     return text2 / Math.max(1, look.columns || 1) * PT_PER_MM;
   }
-  function draggedWidth(width, handle, dx) {
+  function draggedWidth(width, handle, dx, place2 = "center") {
     const sign = handle.includes("w") ? -1 : 1;
-    return Math.max(1, width + 2 * sign * dx);
+    const sides = place2 === "center" ? 2 : 1;
+    return Math.max(1, width + sides * sign * dx);
   }
   function widthPercent(widthPt, columnPt) {
     if (!(columnPt > 0)) return 100;
@@ -17196,6 +17296,7 @@
       return { dom, stopEvent: stopInside(dom), ignoreMutation: () => true };
     },
     chart_ref(node, v, getPos) {
+      const place2 = placePicker("Chart", node, getPos);
       const width = h(
         "select",
         { class: "mini-select", "aria-label": "Chart width" },
@@ -17205,11 +17306,11 @@
       );
       width.addEventListener("change", () => setAttr(getPos, { width: width.value }));
       const edit = h("button", { class: "btn-subtle", type: "button", onclick: () => emit("edit-chart", node.attrs.chart) }, "Edit chart");
-      const img = h("img", { class: "chart-img", alt: `Chart ${node.attrs.chart}`, dataset: { chart: node.attrs.chart } });
+      const img = h("img", { class: `chart-img at-${node.attrs.place}`, alt: `Chart ${node.attrs.chart}`, dataset: { chart: node.attrs.chart } });
       const dom = h(
         "div",
         { class: "doc-block embed-frame", "data-id": node.attrs.id },
-        h("div", { class: "embed-toolbar" }, h("strong", null, "Chart"), h("span", { class: "spacer" }), width, edit),
+        h("div", { class: "embed-toolbar" }, h("strong", null, "Chart"), h("span", { class: "spacer" }), place2, width, edit),
         img,
         captionInput(node, getPos, "Chart caption")
       );
@@ -17223,11 +17324,11 @@
       return { dom, stopEvent: stopInside(dom), ignoreMutation: () => true };
     },
     image(node, v, getPos) {
-      const img = h("img", { class: "doc-image", alt: node.attrs.alt });
+      const img = h("img", { class: `doc-image at-${node.attrs.place}`, alt: node.attrs.alt });
       if (node.attrs.width) img.style.width = `${node.attrs.width}%`;
       const alt = h("input", { class: "caption-input", type: "text", placeholder: "Alt text (read aloud by screen readers)", value: node.attrs.alt, "aria-label": "Alt text" });
       alt.addEventListener("change", () => setAttr(getPos, { alt: alt.value.trim() }));
-      const dom = h("div", { class: "doc-block embed-frame", "data-id": node.attrs.id }, img, alt, captionInput(node, getPos, "Picture caption"));
+      const dom = h("div", { class: "doc-block embed-frame", "data-id": node.attrs.id }, h("div", { class: "embed-toolbar" }, h("strong", null, "Picture"), h("span", { class: "spacer" }), placePicker("Picture", node, getPos)), img, alt, captionInput(node, getPos, "Picture caption"));
       blobFor(
         `asset:${node.attrs.asset}`,
         () => call("asset", { name: node.attrs.asset }).then((r) => r.kind === "image" ? base64Url(r.data_base64, r.mime) : null)
@@ -17244,6 +17345,15 @@
       return { dom: h("div", { class: "doc-block column-break", "data-id": node.attrs.id }, h("span", null, "Column break")) };
     }
   };
+  function placePicker(what, node, getPos) {
+    const select3 = h(
+      "select",
+      { class: "mini-select", "aria-label": `${what} place` },
+      PLACES.map(([value2, label2]) => h("option", { value: value2, selected: node.attrs.place === value2 }, label2))
+    );
+    select3.addEventListener("change", () => setAttr(getPos, { place: select3.value }));
+    return select3;
+  }
   async function renderTablePreview(name, body) {
     const ov = await call("calc_overview");
     if (ov.kind !== "calc_overview") return;
@@ -17514,23 +17624,25 @@
       if (layout && layout !== node.attrs.layout) view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, layout }));
       return layout || node.attrs.layout;
     },
-    /** A picture's or chart's block: `{ kind: 'image' | 'chart', width }`
-     * (a picture's percent of the column or null, a chart's preset); null
-     * for any other block. With `width`, sets it first as one undo step
-     * (Phase 10 part 4: a handle dragged on the pages). */
-    figure: (id, width = void 0) => {
+    /** A picture's or chart's block: `{ kind: 'image' | 'chart', width, place }`
+     * (a picture's percent of the column or null, a chart's preset; 'left',
+     * 'center' or 'right'); null for any other block. With `change` (a new
+     * `width` or `place`), sets it first as one undo step (Phase 10 part 4:
+     * the frame round it on the pages). */
+    figure: (id, change2 = {}) => {
       const at = blockPosById(id);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
       if (!node) return null;
       const kind = node.type === schema.nodes.image ? "image" : node.type === schema.nodes.chart_ref ? "chart" : null;
       if (!kind) return null;
-      if (width !== void 0 && width !== node.attrs.width) {
-        const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, width });
-        tr.setMeta("label", kind === "image" ? "Resize picture" : "Resize chart");
+      const next = { width: node.attrs.width, place: node.attrs.place, ...change2 };
+      if (next.width !== node.attrs.width || next.place !== node.attrs.place) {
+        const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next });
+        const what = kind === "image" ? "picture" : "chart";
+        tr.setMeta("label", next.place !== node.attrs.place ? `Place ${what}` : `Resize ${what}`);
         view.dispatch(tr);
-        return { kind, width };
       }
-      return { kind, width: node.attrs.width };
+      return { kind, ...next };
     },
     newTable: () => emit("new-doc-table"),
     /** Selects a block by ID and scrolls to it; false if it is not there. */
@@ -22574,10 +22686,10 @@
       return clip.image ? pictureAlone(clip.image) : refuse(clip);
     }
     const clean = cleanHtml(clip.html, { keep: mode === "keep", embeds: true, fonts: usableFonts() });
-    const { body, tables, pictures: pictures2, left } = clean;
+    const { body, tables, pictures: pictures3, left } = clean;
     if (clip.image && !tables.length && !body.textContent.trim()) return pictureAlone(clip.image);
-    takeRtfPictures(pictures2, clip.rtf);
-    for (const p of pictures2) if (!await placePicture(p)) left.other += 1;
+    takeRtfPictures(pictures3, clip.rtf);
+    for (const p of pictures3) if (!await placePicture(p)) left.other += 1;
     const names = tables.length ? await freeTableNames(tables.length) : [];
     tables.forEach((t, i2) => fillSlot(t.slot, "table", { table: names[i2], layout: "fit_margin", caption: [] }));
     tellWhatStayedOut(left);
@@ -22607,8 +22719,8 @@
     }
     return names;
   }
-  function takeRtfPictures(pictures2, rtf) {
-    const wanted = pictures2.filter((p) => !p.base64);
+  function takeRtfPictures(pictures3, rtf) {
+    const wanted = pictures3.filter((p) => !p.base64);
     if (!wanted.length || !rtf) return;
     const found2 = rtfPictures(rtf);
     if (found2.length !== wanted.length) return;
@@ -24060,14 +24172,23 @@
     const look = sec && looks[sec.master_page];
     const part = look && marginAt(point.y, page3.h, look.margins);
     if (!part) return false;
-    openRunningBox(point.page, sec.master_page, look, part);
+    const before = look.first_page && point.page > 0 ? await sectionOfPage(point.page - 1) : null;
+    const pages = runningPages(look, point.page + 1, !before || before.id !== sec.id);
+    openRunningBox(point.page, sec.master_page, look, part, pages);
     return true;
   }
-  function openRunningBox(pageIndex, master, look, part) {
+  function pagesInWords(look, pages) {
+    if (pages === "first") return "first page of each section";
+    if (pages === "even") return "even pages";
+    if (look.even_pages) return "odd pages";
+    return look.first_page ? "pages after the first" : null;
+  }
+  function openRunningBox(pageIndex, master, look, part, pages) {
     closeRunningBox();
     const editor = $("page-editor");
     const page3 = live.pages[pageIndex];
-    const before = look[part];
+    const before = runningOf(look, part, pages);
+    const pictures3 = [];
     const name = part === "header" ? "Header" : "Footer";
     const inputs = ["start", "center", "end"].map((slot3) => {
       const input = h("input", {
@@ -24079,41 +24200,76 @@
         "data-slot": slot3,
         "aria-label": `${name} ${slot3 === "center" ? "centre" : slot3}`
       });
-      input.value = runningToText(before[slot3]);
+      input.value = runningToText(before[slot3], pictures3);
       return input;
     });
     let last = inputs[0];
+    const putIn = (token) => {
+      const start2 = last.selectionStart ?? last.value.length;
+      const end = last.selectionEnd ?? start2;
+      last.setRangeText(token, start2, end, "end");
+      last.focus({ preventScroll: true });
+    };
     const fieldButtons = RUNNING_FIELDS.map(([, token, label2]) => {
       const b = h("button", { type: "button", class: "btn-subtle btn-xs", title: `Puts ${token} in: the PDF prints the ${label2.toLowerCase()} there` }, label2);
       b.addEventListener("mousedown", (ev) => ev.preventDefault());
-      b.addEventListener("click", () => {
-        const start2 = last.selectionStart ?? last.value.length;
-        const end = last.selectionEnd ?? start2;
-        last.setRangeText(token, start2, end, "end");
-        last.focus({ preventScroll: true });
-      });
+      b.addEventListener("click", () => putIn(token));
       return b;
+    });
+    const dates = h(
+      "select",
+      { class: "mini-select", "aria-label": "Insert the date", title: "Puts the date in: the PDF prints the day it is made" },
+      h("option", { value: "" }, "Date…"),
+      dateChoices(/* @__PURE__ */ new Date()).map(([token, shown]) => h("option", { value: token }, shown))
+    );
+    dates.addEventListener("change", () => {
+      if (dates.value) putIn(dates.value);
+      dates.value = "";
+    });
+    const heights = h("div", { class: "page-running-foot" });
+    const drawHeights = () => fill(
+      heights,
+      pictures3.map((p, i2) => {
+        const input = h("input", { type: "number", min: PICTURE_MM.min, max: PICTURE_MM.max, value: p.height_mm, "aria-label": `Height of picture ${i2 + 1} in millimetres` });
+        input.addEventListener("input", () => {
+          const mm2 = Math.round(Number(input.value));
+          if (mm2 >= PICTURE_MM.min && mm2 <= PICTURE_MM.max) p.height_mm = mm2;
+        });
+        return h("label", {}, `Picture ${i2 + 1}: `, input, " mm tall");
+      })
+    );
+    drawHeights();
+    const addPicture = h("button", { type: "button", class: "btn-subtle btn-xs", title: "Puts in a picture from a file, such as a logo" }, "Picture…");
+    addPicture.addEventListener("mousedown", (ev) => ev.preventDefault());
+    addPicture.addEventListener("click", async () => {
+      const r2 = await call("insert_image");
+      if (r2.kind === "error") toast(r2.message, "error");
+      if (r2.kind !== "image" || live.running !== open3) return;
+      putIn(`{picture ${pictures3.push({ asset: r2.asset, height_mm: PICTURE_MM.usual })}}`);
+      drawHeights();
+      place2();
     });
     const done = h("button", { type: "button", class: "btn-primary" }, "Done");
     const cancel = h("button", { type: "button", class: "btn-subtle" }, "Cancel");
     const box = h(
       "div",
       { class: "page-running-box", role: "dialog", "aria-label": `${name} of ${look.label}` },
-      h("div", { class: "page-running-head" }, h("strong", {}, `${name} · ${look.label}`), h("span", { class: "muted" }, ` Every section on this master page shows it.`)),
+      h("div", { class: "page-running-head" }, h("strong", {}, [name, look.label, pagesInWords(look, pages)].filter(Boolean).join(" · ")), h("span", { class: "muted" }, ` Every section on this master page shows it.`)),
       h(
         "div",
         { class: "page-running-slots" },
         ...inputs.map((input, i2) => h("label", {}, h("span", { class: "muted" }, ["Start", "Centre", "End"][i2]), input))
       ),
-      h("div", { class: "page-running-foot" }, h("span", { class: "muted" }, "Insert:"), ...fieldButtons, h("span", { class: "page-running-gap" }), cancel, done)
+      h("div", { class: "page-running-foot" }, h("span", { class: "muted" }, "Insert:"), ...fieldButtons, dates, addPicture, h("span", { class: "page-running-gap" }), cancel, done),
+      heights
     );
     const finish = (keep) => {
       if (live.running !== open3) return;
-      const after = keep ? Object.fromEntries(inputs.map((input) => [input.dataset.slot, textToRunning(input.value)])) : null;
+      const after = keep ? Object.fromEntries(inputs.map((input) => [input.dataset.slot, textToRunning(input.value, pictures3)])) : null;
       closeRunningBox();
       focusPages();
       if (after && !sameRunning(after, before)) {
-        live.keys = live.keys.then(() => setRunning(master, part, after));
+        live.keys = live.keys.then(() => setRunning(master, part, pages, after));
       }
     };
     for (const input of inputs) {
@@ -24148,7 +24304,10 @@
     const top = r.top - outer.top + editor.scrollTop;
     box.style.left = `${Math.round(left + 8)}px`;
     box.style.width = `${Math.round(Math.max(320, r.width - 16))}px`;
-    box.style.top = part === "header" ? `${Math.round(top + 6)}px` : `${Math.round(top + r.height - box.offsetHeight - 6)}px`;
+    const place2 = () => {
+      box.style.top = part === "header" ? `${Math.round(top + 6)}px` : `${Math.round(top + r.height - box.offsetHeight - 6)}px`;
+    };
+    place2();
     const slot2 = before.center.length > 0 && before.start.length === 0 ? inputs[1] : inputs[0];
     slot2.focus({ preventScroll: true });
     slot2.setSelectionRange(slot2.value.length, slot2.value.length);
@@ -24160,8 +24319,8 @@
     document.removeEventListener("mousedown", open3.outside, true);
     open3.box.remove();
   }
-  async function setRunning(master, part, running2) {
-    const r = await callInOrder("set_running", { master_page: master, part, running: running2 });
+  async function setRunning(master, part, pages, running2) {
+    const r = await callInOrder("set_running", { master_page: master, part, pages, running: running2 });
     if (r.kind === "document") {
       setState(r.state);
       emit("theme-changed");
@@ -24197,10 +24356,34 @@
       "div",
       { class: "live-figure", title: `${what}: drag a handle to resize, Delete removes it` },
       HANDLES.map((handle) => h("div", { class: `live-fig-handle h-${handle}`, "data-handle": handle, "aria-hidden": "true" })),
-      h("div", { class: "live-fig-size hidden" })
+      h("div", { class: "live-fig-size hidden" }),
+      info && placeButtons(box.block, what, info.place)
     );
     Object.assign(frame.style, shadeStyle(box, scale()));
     p.el.append(frame);
+  }
+  function placeButtons(block3, what, place2) {
+    return h(
+      "div",
+      { class: "live-fig-place", role: "group", "aria-label": `${what} place` },
+      PLACES.map(([value2, label2]) => {
+        const b = h("button", { type: "button", class: "btn-subtle btn-xs", "aria-pressed": String(value2 === place2), title: `${what} at the ${label2.toLowerCase()} of the column` }, label2);
+        b.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+        });
+        b.addEventListener("click", () => changeFigure(block3, { place: value2 }));
+        return b;
+      })
+    );
+  }
+  function changeFigure(block3, change2) {
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      editorCommands.figure(block3, change2);
+      clearSideUndo();
+      relayout();
+    });
   }
   async function refreshFigure() {
     const f = live.figure;
@@ -24219,14 +24402,14 @@
   }
   function startResize(handle, clientX) {
     const f = live.figure;
-    live.drag = { handle, x: clientX, from: f, width: f.right - f.left, height: f.bottom - f.top, to: f };
+    const info = editorCommands.figure(f.block);
+    live.drag = { handle, x: clientX, from: f, place: info && info.place, width: f.right - f.left, height: f.bottom - f.top, to: f };
   }
   function dragResize(clientX) {
     const d = live.drag;
-    const width = draggedWidth(d.width, d.handle, (clientX - d.x) / scale());
+    const width = draggedWidth(d.width, d.handle, (clientX - d.x) / scale(), d.place);
     const height = d.height * width / d.width;
-    const middle = (d.from.left + d.from.right) / 2;
-    d.to = { ...d.from, left: middle - width / 2, right: middle + width / 2, bottom: d.from.top + height };
+    d.to = { ...d.from, ...resizedEdges(d.from, d.place, width), bottom: d.from.top + height };
     const frame = document.querySelector("#live-pages .live-figure");
     if (!frame) return;
     Object.assign(frame.style, shadeStyle(d.to, scale()));
@@ -24257,12 +24440,7 @@
       if (info.kind === "chart") toast("A chart is half or full width: drag past three quarters of the column for full width.");
       return;
     }
-    live.keys = live.keys.then(async () => {
-      await caughtUp();
-      editorCommands.figure(d.from.block, next);
-      clearSideUndo();
-      relayout();
-    });
+    changeFigure(d.from.block, { width: next });
   }
   function figureKey(e) {
     const f = live.figure;
@@ -26617,6 +26795,9 @@
       side: setup.binding.side,
       numbering: setup.numbering,
       restart: setup.restart_numbering,
+      mirror: setup.mirror_margins,
+      first: setup.different_first,
+      even: setup.different_even,
       title: setup.show_document_title
     };
     for (const m of MARGINS) form[m] = setup.margins[m];
@@ -26650,6 +26831,9 @@
       binding: { width_mm: form.binding, side: form.side },
       numbering: form.numbering,
       restart_numbering: form.restart,
+      mirror_margins: form.mirror,
+      different_first: form.first,
+      different_even: form.even,
       show_document_title: form.title,
       generated: LISTS.map(([id]) => id).filter((id) => form[id])
     };
@@ -26690,6 +26874,8 @@
     const used = sections === 1 ? "the one section" : `all ${sections} sections`;
     const custom = row(mm2("width", "Width (mm)"), mm2("height", "Height (mm)"));
     const area = h("p", { class: "muted", id: "ps-area", role: "status" });
+    const left = mm2("left", "Left");
+    const right = mm2("right", "Right");
     const node = h(
       "div",
       { class: "page-setup" },
@@ -26704,9 +26890,13 @@
       row(pick("paper", "Size", [...PAPERS, ["custom", "Custom size"]]), pick("orientation", "Orientation", ORIENTATIONS)),
       custom,
       heading("Margins (mm)"),
-      row(mm2("top", "Top"), mm2("bottom", "Bottom"), mm2("left", "Left"), mm2("right", "Right")),
+      row(mm2("top", "Top"), mm2("bottom", "Bottom"), left, right),
       row(mm2("binding", "Binding margin, added"), pick("side", "Bound at the", SIDES)),
+      h("div", { class: "ps-ticks" }, tick("mirror", "Mirror the margins of facing pages, for printing on both sides")),
       area,
+      heading("Headers and footers"),
+      h("div", { class: "ps-ticks" }, tick("first", "Different on the first page of each section"), tick("even", "Different on even pages")),
+      h("p", { class: "muted" }, "To change one, double-click it on a page."),
       heading("Page numbers"),
       row(pick("numbering", "Style", NUMBERINGS), tick("restart", "Start at 1 in each section")),
       heading("At the start of the section"),
@@ -26721,6 +26911,9 @@
     );
     const follow2 = () => {
       show(custom, inputs.paper.value === "custom");
+      for (const [field2, side, facing] of [[left, "Left", "Inside"], [right, "Right", "Outside"]]) {
+        field2.firstChild.textContent = inputs.mirror.checked ? facing : side;
+      }
       const { setup, error } = setupFromForm(read());
       const size = setup && textArea(setup);
       area.textContent = size ? `Room for text: ${Math.round(size.width)} × ${Math.round(size.height)} mm.` : error;

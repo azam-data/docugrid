@@ -75,6 +75,7 @@ fn package() -> Package {
             alt: "logo".into(),
             crop: None,
             width: None,
+            place: docugrid_ast::Placement::default(),
             caption: vec![],
         },
     });

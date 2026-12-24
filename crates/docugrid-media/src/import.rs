@@ -146,7 +146,7 @@ fn check_dimensions(w: u32, h: u32) -> Result<(), MediaError> {
 }
 
 /// Width and height from a PNG IHDR or a JPEG SOF segment.
-fn header_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+pub(crate) fn header_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     let be32 = |i: usize| -> Option<u32> {
         Some(u32::from_be_bytes(bytes.get(i..i + 4)?.try_into().ok()?))
     };

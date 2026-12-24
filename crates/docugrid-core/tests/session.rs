@@ -2315,6 +2315,79 @@ fn set_running_changes_a_master_pages_header_and_footer() {
 }
 
 #[test]
+fn first_and_even_pages_take_headers_of_their_own() {
+    // Phase WP session 2.
+    let mut s = session();
+    let set = |s: &mut _, pages: &str, part: Value| {
+        call(
+            s,
+            &json!({"cmd":"set_running","master_page":"report-body","part":"header",
+                "pages":pages,"running":{"start":[part]}}),
+        )
+    };
+    let word = |t: &str| json!({"type":"text","text":t});
+    // Only once page setup gives those pages their own.
+    let early = set(&mut s, "even", word("Even"));
+    assert_eq!(kind(&early), "error", "{early}");
+    let setup = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","setup":{
+            "different_first":true,"different_even":true,"mirror_margins":true}}),
+    );
+    let look = &setup["state"]["page_looks"]["report-body"];
+    assert_eq!(look["mirror_margins"], true);
+    assert_eq!(look["setup"]["different_even"], true);
+    assert_eq!(look["first_page"]["header"]["start"], json!([]));
+    // Even pages start as the mirror image of the others.
+    assert_eq!(look["even_pages"]["header"]["start"], look["header"]["end"]);
+    assert_eq!(look["even_pages"]["header"]["end"], look["header"]["start"]);
+
+    let even = set(&mut s, "even", word("Even"));
+    let look = &even["state"]["page_looks"]["report-body"];
+    assert_eq!(look["even_pages"]["header"]["start"][0]["text"], "Even");
+    assert_eq!(look["header"]["start"][0]["type"], "document_title");
+    let dated = set(&mut s, "other", json!({"type":"date","style":"iso"}));
+    assert_eq!(kind(&dated), "document", "{dated}");
+
+    // A logo must be in the report.
+    let asset = format!("{}.png", "a".repeat(64));
+    let unknown = set(&mut s, "first", json!({"type":"picture","asset":asset}));
+    assert_eq!(kind(&unknown), "error", "{unknown}");
+    let svg = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCA1Ij48cmVjdCB3aWR0aD0iMTAiIGhlaWdodD0iNSIvPjwvc3ZnPg==";
+    let added = call(&mut s, &json!({"cmd":"add_image","data_base64":svg}));
+    let logo = json!({"type":"picture","asset":added["asset"],"height_mm":12});
+    let first = set(&mut s, "first", logo.clone());
+    let look = &first["state"]["page_looks"]["report-body"];
+    assert_eq!(look["first_page"]["header"]["start"][0], logo);
+
+    // Turned off, they are gone; undo brings them back.
+    let off = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","setup":{"different_first":false}}),
+    );
+    let look = &off["state"]["page_looks"]["report-body"];
+    assert_eq!(look["first_page"], Value::Null);
+    let back = call(&mut s, &json!({"cmd":"undo"}));
+    let look = &back["state"]["page_looks"]["report-body"];
+    assert_eq!(look["first_page"]["header"]["start"][0], logo);
+
+    // The file keeps the logo, though no block shows it.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("logo.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let mut t = session();
+    t.host_mut().open.push_back(file);
+    let opened = call(&mut t, &json!({"cmd":"open_document"}));
+    assert_eq!(
+        opened["state"]["page_looks"]["report-body"]["first_page"]["header"]["start"][0],
+        logo
+    );
+    let kept = call(&mut t, &json!({"cmd":"asset","name":logo["asset"]}));
+    assert_eq!(kind(&kept), "image", "{kept}");
+}
+
+#[test]
 fn page_setup_changes_a_master_page_or_makes_a_new_one() {
     // Phase WP: Layout > Page setup.
     let mut s = session();
