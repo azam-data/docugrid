@@ -166,3 +166,50 @@ Use a report of four pages or more.
 56. **PDF and Word:** export both. In Word, **Paragraph** settings should show
     the same numbers. The Word copy's normal line spacing is now single, as
     in the PDF; it was 1.65 lines before.
+
+## Tab stops and page flow (session 5)
+
+57. **A tab on the pages:** in a paragraph, type `Name`, press **Tab** and
+    type `Amount`. "Amount" should start 12.7 mm from the column's start
+    (Word's stops), and the caret should stay in the text, not leave it.
+    The same works in the classic editor.
+58. **The ruler:** with the caret in that paragraph, a ruler should show
+    over the top of the page, with the indents (▽ △) and numbers every cm.
+    **View > Ruler** hides it and shows it again.
+59. **Add stops on the ruler:** click the ruler at 6 cm: a left stop (└)
+    appears and "Amount" moves to it. Click the small button at the
+    ruler's left until it shows ┘ (right), and click at 15 cm.
+60. **Move and remove:** drag the 6 cm stop to 8 cm; the text should follow.
+    Drag a stop down off the ruler: it goes. `Ctrl+Z` brings it back.
+61. **The Paragraph window:** double-click a stop on the ruler (or use
+    **Paragraph window** in the spacing menu). Under **Tab stops**, add a
+    stop at 120 mm, **Right**, leader **Dots**, and **Apply**. Type
+    `Contents`, Tab, `7`: dots should lead to the 7, which ends at 120 mm.
+62. **Centre and decimal:** add a **Centre** stop at 80 mm and a **Decimal
+    point** stop at 150 mm. Type text with tabs and the numbers `12.5` and
+    `1,234.75` in two lines: the text should be centred on 80 mm, and the
+    decimal points of both numbers one above the other at 150 mm.
+63. **Clicks and keys after a tab:** click on a letter after a tab, and use
+    the arrow keys across a tab: the caret should land on the letter you
+    clicked, and step one letter a press. Select across a tab, copy, and
+    paste into Notepad: the tab should be there.
+64. **Refused values:** in the window, type a stop at 600 mm, or two stops
+    at the same place: **Apply** should say what is wrong and change
+    nothing.
+65. **Keep with next:** at the foot of a page, give a short paragraph **Keep
+    with next** (in the window, under **Page flow**). If the next paragraph
+    starts on the next page, the kept one should go there with it.
+66. **Keep lines together:** give a paragraph that falls across two pages
+    **Keep lines together**: all of it should move to the next page.
+67. **Start on a new page:** tick it for a paragraph in the middle of a
+    section: it should start the next page. In the classic editor a dashed
+    line shows over it.
+68. **Single lines:** a long paragraph that would leave one line at a
+    page's foot should move two lines on. Untick **No single lines** for it,
+    and the single line may stay.
+69. **Arabic:** in a right-to-left paragraph, add a stop: the ruler counts
+    from the right, and the text after a tab goes to the stop from the
+    right.
+70. **PDF and Word:** export both. In Word, **Paragraph > Tabs** should list
+    the same stops (positions, kinds, dots), and **Line and Page Breaks**
+    the same ticks. The tabs should line up in the Word copy too.

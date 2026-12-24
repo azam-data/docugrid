@@ -35,7 +35,7 @@ to install the tools on a new cloud machine.
 4. **WP-2a, spacing:** space before and after, line spacing, indents, from
    the Home tab. (Done.)
 5. **WP-2b, tabs and flow:** tab stops with leaders, the ruler, keep with
-   next, keep together, start on a new page, no single lines.
+   next, keep together, start on a new page, no single lines. (Done.)
 6. **WP-2c:** paragraph borders and shading, a divider line, line numbers,
    hyphenation.
 7. **WP-3a, characters:** superscript, subscript, letter spacing, small
@@ -256,3 +256,54 @@ to install the tools on a new cloud machine.
 - `dgd run` exports a PDF from the command line once
   `cargo build -p docugrid-renderworker` has put the worker beside it: a quick
   way to look at pages.
+
+## Tab stops and page flow (session 5)
+
+- **In the file** (`format.rs`, all left out when not used): `tabs`
+  (`TabStop { at_tenths_mm, align: start|center|end|decimal, leader:
+  none|dots|dashes|line }`, at most 20, in order, from the column's start,
+  not the indent; paragraphs only), `keep_with_next`, `keep_together`,
+  `page_break_before`, `allow_lone_lines` (Word's widow control off; left
+  out, Typst's own costs keep single lines away). `ParagraphFormat` is no
+  longer `Copy` (it has a `Vec`): use `.clone()`.
+- **PDF** (`compile/spacing.rs`, the doc of `TAB_FN` says how): Typst has no
+  tab stops. A paragraph whose text has a tab gets `dg-tab-here` (its
+  stops), marks at its start and end, and its text **cut after each tab**
+  (and before each `.` with a decimal stop) by `Ctx::tabbed_text`; after a
+  tab comes `TAB_MARK`, a `context` that works the room out from the
+  previous pass's mark positions. It settles in 2 or 3 passes whatever the
+  number of tabs on a line. A paragraph with no tab gets nothing new.
+  **Don't use a text show rule for this:** Typst then counts the glyph
+  offsets after the cut from the cut, and clicks land wrongly.
+- **Text map:** a run now has `from` (where it starts in its text; 0 but
+  for those pieces). `TextMap::caret`, `pos` and `stretches` go through it;
+  the rest of the live code works in run offsets as before. Where two
+  pieces meet, `pos` gives the later one (the caret after a tab's room).
+  `runs` in `Ctx` is `(place, len, from)`.
+- **Flow:** `Ctx::flow` wraps the block in `#block(sticky:, breakable:)`
+  and `text(costs:)`; `gap` writes `#pagebreak(weak: true)` for a page
+  break before (not in page columns, where it can't be: a known limit).
+- **Word:** `flow_props` and `tab_props` in docx (`para_props` now takes the
+  block's `Own`, `None` for the bibliography and index); a list kept
+  together has `keepNext` on all but its last paragraph. A tab is
+  `<w:tab/>` in the run. The copy's defaults now have `widowControl`, as the
+  PDF has.
+- **UI:** `ruler.js` (over the caret's page, `pagesRuler.caretPage()` in
+  pageedit, redrawn 150 ms after `caret-drawn`; View > Ruler, kept in
+  `localStorage`), the Tab key types a tab in a paragraph (both editors),
+  the Paragraph window has **Page flow** ticks and a **Tab stops** list
+  (`tabEditor` in paragraph.js; model in `paragraphmodel.js`: `cleanTabs`,
+  `addTab`, `moveTab`, `removeTab`, `rulerPlace`, `tabsFromRows`).
+- **Known limits:** tabs in headings and list items are plain spaces (no
+  stops: a heading's text is also copied into the contents list, where the
+  marks would be counted twice); the classic editor shows a tab at Word's
+  12.7 mm stops only; a page break before is not done in page columns;
+  the ruler shows the margins of an odd page or a mirrored even one, not a
+  column of a page with columns; RTL tab stops in Word not checked.
+- **Checked on the cloud machine:** ast, typeset (`tests/spacing.rs`: tab
+  stops of each kind with dots, Word's stops, a click after a tab in the
+  live layout, keep together and a new page), docx (`tab_stops_and_page_
+  flow_are_words_own`), the other typeset tests, unit tests, clippy. Not
+  run: e2e, the Windows app, real Word, the typing speed (a paragraph with
+  no tab adds nothing to the markup; one with tabs takes a layout pass more
+  when it moves).
