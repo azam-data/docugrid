@@ -267,6 +267,7 @@ const PANELS = {
           { adopt: 'btn-view-pages', label: 'Pages', icon: '▤', tip: 'Work on the real pages, laid out as in the PDF' },
           { adopt: 'btn-two-pages', label: 'Two pages', icon: '▯▯', tip: 'Show the pages two side by side, or one below the other' },
           { adopt: 'btn-view-classic', label: 'Classic editor', icon: '✎', tip: 'The editor of earlier versions, for typing' },
+          { adopt: 'btn-view-ruler', label: 'Ruler', icon: '📏', tip: 'Show or hide the ruler over the page, with the paragraph’s indents and tab stops' },
         ],
       },
       {

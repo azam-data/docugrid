@@ -15,6 +15,7 @@ import { initStatusBar } from './statusbar.js';
 import { initProofing, nextIssue } from './proofing.js';
 import { initQuickEdit, toCase } from './quickedit.js';
 import { initParagraph } from './paragraph.js';
+import { initRuler } from './ruler.js';
 import { initHidden, toggleHidden } from './hidden.js';
 import { initAutoCorrect } from './autocorrect.js';
 import { askWriting } from './writing.js';
@@ -633,6 +634,7 @@ async function start() {
   initAutoCorrect();
   initQuickEdit();
   initParagraph();
+  initRuler();
   initHidden();
   askWriting('writing_settings');
   initRecent();

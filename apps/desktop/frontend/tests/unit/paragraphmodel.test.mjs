@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blockToNode, nodeToBlock } from '../../src/ast.js';
-import { cleanFormat, formatChange, formatCss, formatFromForm, formFromFormat, indentBy, listPart, readFormat, spaceToggle, withFormat } from '../../src/paragraphmodel.js';
+import { addTab, cleanFormat, formatChange, formatCss, formatFromForm, formFromFormat, indentBy, listPart, moveTab, readFormat, removeTab, rulerPlace, spaceToggle, tabRows, withFormat } from '../../src/paragraphmodel.js';
 
 const full = {
   space_before_pt: 0,
@@ -79,4 +79,31 @@ test('the classic editor shows it', () => {
     formatCss(full, 12),
     'margin-top: 0pt; margin-bottom: 18pt; line-height: calc(var(--dg-line-height, 1.364) * 1.5); margin-inline-start: 12.7mm; margin-inline-end: 5mm; text-indent: -8mm; padding-inline-start: calc(12px + 8mm)',
   );
+});
+
+test('tab stops are kept in order, one a place, defaults left out', () => {
+  const f = cleanFormat({ tabs: [{ at_tenths_mm: 800, align: 'end', leader: 'dots' }, { at_tenths_mm: 400, align: 'start', leader: 'none' }, { at_tenths_mm: 0 }, { at_tenths_mm: 400, align: 'bad' }] });
+  assert.deepEqual(f.tabs, [{ at_tenths_mm: 400 }, { at_tenths_mm: 800, align: 'end', leader: 'dots' }]);
+  assert.equal(cleanFormat({ tabs: [] }), null);
+  const added = addTab(f, 600, 'center');
+  assert.deepEqual(added.tabs.map((t) => t.at_tenths_mm), [400, 600, 800]);
+  assert.deepEqual(moveTab(added, 800, 300).tabs, [{ at_tenths_mm: 300, align: 'end', leader: 'dots' }, { at_tenths_mm: 400 }, { at_tenths_mm: 600, align: 'center' }]);
+  assert.equal(removeTab({ tabs: [{ at_tenths_mm: 400 }] }, 400), null);
+  assert.equal(rulerPlace(40.26), 405);
+  assert.equal(rulerPlace(-3), 5);
+});
+
+test('the window reads tab stops and page flow', () => {
+  const form = formFromFormat({ tabs: [{ at_tenths_mm: 455, align: 'decimal' }], keep_together: true, allow_lone_lines: true });
+  assert.equal(form.keep_together, true);
+  assert.equal(form.no_lone_lines, false);
+  assert.deepEqual(tabRows({ tabs: [{ at_tenths_mm: 455, align: 'decimal' }] }), [{ mm: '45.5', align: 'decimal', leader: 'none' }]);
+  const values = { before: NaN, after: NaN, line: 1, start: 0, end: 0, special: 'none', by: 10, keep_with_next: true, keep_together: false, page_break_before: false, no_lone_lines: true };
+  const { format } = formatFromForm({ ...values, tabs: [{ mm: '30', align: 'end', leader: 'line' }, { mm: '', align: 'start', leader: 'none' }] });
+  assert.deepEqual(format, { tabs: [{ at_tenths_mm: 300, align: 'end', leader: 'line' }], keep_with_next: true });
+  assert.match(formatFromForm({ ...values, tabs: [{ mm: '30' }, { mm: '30' }] }).error, /same place/);
+  assert.match(formatFromForm({ ...values, tabs: [{ mm: '600' }] }).error, /500 mm/);
+  // A change to the stops is a change, though the lists are new ones.
+  assert.deepEqual(formatChange({ tabs: [{ at_tenths_mm: 1 }] }, { tabs: [{ at_tenths_mm: 1 }] }), {});
+  assert.ok('tabs' in formatChange({ tabs: [{ at_tenths_mm: 1 }] }, { tabs: [{ at_tenths_mm: 2 }] }));
 });

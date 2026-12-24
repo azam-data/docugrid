@@ -3,10 +3,10 @@
 use docugrid_ast::{
     AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
     Document, History, Inline, Lang, Link, ListItem, Marks, ParagraphFormat, SavedText, Section,
-    SectionId, Transaction,
+    SectionId, TabStop, Transaction,
 };
 use proptest::prelude::*;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn para(id: &str, text: &str) -> Block {
     Block {
@@ -645,19 +645,27 @@ fn spacing_is_checked_undone_and_left_out_when_automatic() {
     for bad in [
         ParagraphFormat {
             space_after_pt: Some(201),
-            ..plain
+            ..plain.clone()
         },
         ParagraphFormat {
             line_percent: Some(69),
-            ..plain
+            ..plain.clone()
         },
         ParagraphFormat {
             indent_end_tenths_mm: 1001,
-            ..plain
+            ..plain.clone()
         },
         ParagraphFormat {
             first_line_tenths_mm: -501,
-            ..plain
+            ..plain.clone()
+        },
+        // Tab stops are for paragraphs, h1 is a heading.
+        ParagraphFormat {
+            tabs: vec![TabStop {
+                at_tenths_mm: 100,
+                ..TabStop::default()
+            }],
+            ..plain.clone()
         },
     ] {
         assert!(matches!(
@@ -666,8 +674,35 @@ fn spacing_is_checked_undone_and_left_out_when_automatic() {
         ));
         assert_eq!(doc, original);
     }
-    // Only text takes it.
+    // Page flow goes on headings too; tab stops on paragraphs, in order.
+    let flow = ParagraphFormat {
+        keep_with_next: true,
+        allow_lone_lines: true,
+        ..plain.clone()
+    };
+    h.apply(&mut doc, set("h1", flow)).unwrap();
+    h.undo(&mut doc).unwrap();
     let mut v = serde_json::to_value(&doc).unwrap();
+    let tabs = |list: Value| {
+        let mut v = v.clone();
+        v["sections"][0]["blocks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id": "pt", "format": {"tabs": list},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "a\tb"}]}}));
+        Document::from_json(v.to_string().as_bytes())
+    };
+    let ok = tabs(
+        json!([{"at_tenths_mm": 400}, {"at_tenths_mm": 900, "align": "decimal", "leader": "dots"}]),
+    );
+    assert!(ok.is_ok(), "{ok:?}");
+    assert!(
+        tabs(json!([{"at_tenths_mm": 900}, {"at_tenths_mm": 400}])).is_err(),
+        "in order"
+    );
+    assert!(tabs(json!([{"at_tenths_mm": 5001}])).is_err());
+    assert!(tabs(json!([{"at_tenths_mm": 400, "align": "left"}])).is_err());
+    // Only text takes it.
     v["sections"][0]["blocks"] = json!([
         {"id": "br", "format": {"space_after_pt": 6}, "content": {"type": "page_break"}}]);
     assert!(Document::from_json(v.to_string().as_bytes()).is_err());

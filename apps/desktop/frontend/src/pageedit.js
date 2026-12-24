@@ -478,6 +478,7 @@ function drawCaret(at) {
   caret.classList.add('blink');
   show(caret, true);
   placeInput(caret);
+  emit('caret-drawn');
 }
 
 /** The text box that has the keyboard while the pages show (part 4). */
@@ -811,9 +812,11 @@ async function onKeyDown(e) {
     live.keys = live.keys.then(() => formatOnPage(() => editorCommands[mark]()));
     return;
   }
-  if (!isTypingKey(e)) return;
+  // Phase WP: Tab types a tab, which goes to the paragraph's next stop.
+  const tab = e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
+  if (!tab && !isTypingKey(e)) return;
   e.preventDefault();
-  const key = e.key;
+  const key = tab ? '\t' : e.key;
   const kind = pageEdit(e);
   // Typed keys are never dropped: each waits for the one before it.
   live.keys = live.keys.then(() => (kind ? typeOnPage(kind, key) : typeHere(key)));
@@ -2180,6 +2183,17 @@ export const pagesText = {
   section: () => (live.mode === 'pages' && live.focus ? sectionOfBlock(live.focus.block) : null),
   /** Whether the caret is in a table cell on the pages: Calc's text. */
   inCell: () => live.mode === 'pages' && Boolean(cellOf(live.focus)),
+};
+
+/** Phase WP: what the ruler asks of the pages. */
+export const pagesRuler = {
+  /** The page the caret is on, as `{ page, el, w, h, scale }` (points;
+   * CSS pixels per point), or null with no caret on the pages. */
+  caretPage() {
+    const at = live.mode === 'pages' && live.focus && live.focus.at;
+    const p = at && live.pages[at.page];
+    return p ? { page: at.page, el: p.el, w: p.w, h: p.h, scale: scale() } : null;
+  },
 };
 
 /** Phase 11 part 6: what `hidden.js` asks of the pages. */

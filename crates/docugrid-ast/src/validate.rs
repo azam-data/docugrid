@@ -323,6 +323,32 @@ pub(crate) fn check_format(at: &str, block: &Block) -> Result<(), AstError> {
     if f.first_line_tenths_mm.unsigned_abs() > ParagraphFormat::MAX_FIRST_LINE_TENTHS_MM {
         return Err(invalid(at, "the first line's indent must be -50 to 50 mm"));
     }
+    if !f.tabs.is_empty() {
+        if !matches!(block.content, BlockContent::Paragraph { .. }) {
+            return Err(invalid(at, "tab stops are for paragraphs"));
+        }
+        if f.tabs.len() > ParagraphFormat::MAX_TABS {
+            return Err(invalid(at, "a paragraph has at most 20 tab stops"));
+        }
+        if f.tabs
+            .iter()
+            .any(|t| t.at_tenths_mm == 0 || t.at_tenths_mm > ParagraphFormat::MAX_TAB_TENTHS_MM)
+        {
+            return Err(invalid(
+                at,
+                "tab stops must be 0.1 to 500 mm from the column's start",
+            ));
+        }
+        if f.tabs
+            .windows(2)
+            .any(|w| w[0].at_tenths_mm >= w[1].at_tenths_mm)
+        {
+            return Err(invalid(
+                at,
+                "tab stops must be in order, each in its own place",
+            ));
+        }
+    }
     Ok(())
 }
 

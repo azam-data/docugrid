@@ -526,9 +526,10 @@ struct Ctx<'a> {
     /// Whether the section being written can be split between blocks (it
     /// has no columns).
     cut_ok: bool,
-    /// The document's text runs so far, with their text lengths (the live
-    /// compile only, see [`crate::textmap`]).
-    runs: Option<Vec<(TextPlace, usize)>>,
+    /// The document's text runs so far, with their text lengths and where
+    /// each starts in its text (the live compile only, see
+    /// [`crate::textmap`]).
+    runs: Option<Vec<(TextPlace, usize, usize)>>,
     /// Which text of the block being written the next inlines are.
     slot: Slot,
     /// Index path of the inline being written (see [`TextPlace::inlines`]).
@@ -540,6 +541,10 @@ struct Ctx<'a> {
     index: Option<Vec<IndexItem>>,
     /// Whether the text being written is a heading's.
     in_heading: bool,
+    /// Whether the paragraph being written has a tab (see
+    /// `spacing::TAB_FN`), and a decimal tab stop.
+    tabbed: bool,
+    decimal: bool,
 }
 
 /// Compiles a document to Typst markup and files.
@@ -617,6 +622,8 @@ fn compile_with<'a>(
             .any(|b| matches!(b.content, BlockContent::Index))
             .then(|| index_items(input.document)),
         in_heading: false,
+        tabbed: false,
+        decimal: false,
     };
     for id in input.document.broken_references() {
         ctx.broken.insert(format!("#{id}"));
@@ -917,6 +924,11 @@ impl Ctx<'_> {
         p.push_str(CHUNK_FNS);
         if self.index.is_some() {
             p.push_str(INDEX_FN);
+        }
+        if doc.sections.iter().flat_map(|s| &s.blocks).any(|b| {
+            matches!(&b.content, BlockContent::Paragraph { inlines, .. } if spacing::has_tab(inlines))
+        }) {
+            p.push_str(spacing::TAB_FN);
         }
         let _ = writeln!(p, "#show link: set text(fill: {})", rgb(&typo.link_color));
         p.push_str("#set table(stroke: 0.5pt + rgb(\"#C9CED6\"), inset: 5pt)\n");
@@ -1413,9 +1425,24 @@ impl Ctx<'_> {
                 inlines,
             } => {
                 self.slot = Slot::Body;
-                let mut inner = self.inlines(inlines, &block.id)?;
+                self.tabbed = spacing::has_tab(inlines);
+                self.decimal = self.tabbed
+                    && block
+                        .format
+                        .tabs
+                        .iter()
+                        .any(|t| t.align == docugrid_ast::TabAlign::Decimal);
+                let inner = self.inlines(inlines, &block.id);
+                let mut inner = match inner {
+                    Ok(inner) => inner,
+                    Err(e) => {
+                        self.tabbed = false;
+                        return Err(e);
+                    }
+                };
                 inner.push_str(&self.empty_line(inlines, &block.id));
                 let inner = self.paragraph(block, *align, inner);
+                self.tabbed = false;
                 match style {
                     ParagraphStyle::Normal => inner,
                     ParagraphStyle::Callout => format!(
@@ -1496,7 +1523,10 @@ impl Ctx<'_> {
             self.anchor(id)
         };
         out.push_str(&anchor);
-        out.push_str(&Self::wrap_lang(block, &self.indented(block, body)));
+        out.push_str(&Self::flow(
+            block,
+            Self::wrap_lang(block, &self.indented(block, body)),
+        ));
         out.push_str("\n\n");
         Ok(())
     }
@@ -1587,6 +1617,10 @@ impl Ctx<'_> {
                 Inline::Footnote { inlines } => {
                     let inner = self.inlines(inlines, id)?;
                     let _ = write!(s, "#footnote[{inner}];");
+                }
+                Inline::LineBreak if self.tabbed => {
+                    s.push_str(spacing::LINE_END_MARK);
+                    s.push_str("#linebreak();");
                 }
                 Inline::LineBreak => s.push_str("#linebreak();"),
             }
@@ -1704,6 +1738,40 @@ impl Ctx<'_> {
     /// The document's text `t` as markup (`#"t";`), recorded as a run of
     /// block `id` in the live compile.
     fn doc_text(&mut self, t: &str, id: &BlockId) -> String {
+        if self.tabbed && (t.contains('\t') || (self.decimal && t.contains('.'))) {
+            return self.tabbed_text(t, id);
+        }
+        self.text_piece(t, 0, id)
+    }
+
+    /// The text `t` of a paragraph with tab stops: in pieces, each tab
+    /// ending its piece and followed by the room up to its stop, and with
+    /// a decimal stop a mark before each `.` (see `spacing::TAB_FN`). In
+    /// the live compile each piece is a run of its own.
+    fn tabbed_text(&mut self, t: &str, id: &BlockId) -> String {
+        let mut out = String::new();
+        let mut start = 0;
+        for (i, c) in t.char_indices() {
+            let (cut, mark) = match c {
+                '\t' => (i + 1, spacing::TAB_MARK),
+                '.' if self.decimal => (i, spacing::DECIMAL_MARK),
+                _ => continue,
+            };
+            if cut > start {
+                out.push_str(&self.text_piece(&t[start..cut], start, id));
+            }
+            out.push_str(mark);
+            start = cut;
+        }
+        if start < t.len() {
+            out.push_str(&self.text_piece(&t[start..], start, id));
+        }
+        out
+    }
+
+    /// The piece `t` of a text, `from` bytes into it, as markup (`#"t";`),
+    /// recorded as a run of block `id` in the live compile.
+    fn text_piece(&mut self, t: &str, from: usize, id: &BlockId) -> String {
         let Some(runs) = self.runs.as_mut() else {
             return text(t);
         };
@@ -1712,7 +1780,7 @@ impl Ctx<'_> {
             slot: self.slot.clone(),
             inlines: self.inline_path.clone(),
         };
-        runs.push((place, t.len()));
+        runs.push((place, t.len(), from));
         crate::textmap::marked_literal(runs.len() - 1, &lit(t))
     }
 
@@ -1734,6 +1802,7 @@ impl Ctx<'_> {
                 inlines: vec![0],
             },
             t.len(),
+            0,
         ));
         crate::textmap::marked_literal(runs.len() - 1, &lit(shown))
     }
@@ -1763,6 +1832,7 @@ impl Ctx<'_> {
                 slot: self.slot.clone(),
                 inlines: vec![inlines.len()],
             },
+            0,
             0,
         ));
         crate::textmap::marked_literal(runs.len() - 1, &lit(EMPTY_LINE))

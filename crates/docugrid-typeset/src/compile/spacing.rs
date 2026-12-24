@@ -1,5 +1,5 @@
-//! Spacing, line spacing and indents of the text (Phase WP;
-//! `docugrid_ast::ParagraphFormat`).
+//! Spacing, line spacing, indents, tab stops and page flow of the text
+//! (Phase WP; `docugrid_ast::ParagraphFormat`).
 //!
 //! Typst measures the space between two blocks from the baseline of the
 //! upper one's last line to the top of the letters below, where Word and
@@ -10,9 +10,9 @@
 //! which takes the place of Typst's own and falls away at the top of a page
 //! or column.
 
-use docugrid_ast::{Align, Block, BlockContent};
+use docugrid_ast::{Align, Block, BlockContent, Inline, ParagraphFormat, TabAlign, TabLeader};
 
-use super::{Ctx, num};
+use super::{Ctx, lit, num};
 use crate::theme::Typography;
 
 /// The height of capitals in Noto Sans, by its size: what a line takes in
@@ -60,15 +60,24 @@ impl Ctx<'_> {
         let block = &blocks[at];
         let typo = &self.input.theme.typography;
         let above = at.checked_sub(1).map(|i| &blocks[i]);
-        let starts_page = match above {
-            None => top,
-            Some(b) => matches!(b.content, BlockContent::PageBreak),
-        };
+        // Not in page columns, where a block can't break the page (its
+        // markup is inside the run's container).
+        let break_before = block.format.page_break_before && !self.col_breaks;
+        let starts_page = break_before
+            || match above {
+                None => top,
+                Some(b) => matches!(b.content, BlockContent::PageBreak),
+            };
         if starts_page {
             // As in Word, the space above a block holds after a page break.
+            let brk = if break_before {
+                "#pagebreak(weak: true)\n"
+            } else {
+                ""
+            };
             return match block.format.space_before_pt {
-                Some(pt) if pt > 0 => format!("#v({pt}pt)\n"),
-                _ => String::new(),
+                Some(pt) if pt > 0 => format!("{brk}#v({pt}pt)\n"),
+                _ => brk.to_owned(),
             };
         }
         let (before, line) = (block.format.space_before_pt, block.format.line_percent);
@@ -108,6 +117,11 @@ impl Ctx<'_> {
         } else if first < 0.0 {
             args.push(format!("hanging-indent: {}mm", num(-first)));
         }
+        let inner = if self.tabbed {
+            self.tab_stops(block, inner)
+        } else {
+            inner
+        };
         let inner = if args.is_empty() {
             inner
         } else {
@@ -149,6 +163,62 @@ impl Ctx<'_> {
         )
     }
 
+    /// A paragraph's text with its tab stops (see [`TAB_FN`]): the stops for
+    /// the tabs in it, and the marks of its start and end.
+    fn tab_stops(&self, block: &Block, inner: String) -> String {
+        let i = self.indents(block);
+        let lead = i.start + i.first_line.max(0.0);
+        let stops: String = block
+            .format
+            .tabs
+            .iter()
+            .map(|t| {
+                let align = match t.align {
+                    TabAlign::Start => "start",
+                    TabAlign::Center => "center",
+                    TabAlign::End => "end",
+                    TabAlign::Decimal => "decimal",
+                };
+                let leader = match t.leader {
+                    TabLeader::None => "none",
+                    TabLeader::Dots => "dots",
+                    TabLeader::Dashes => "dashes",
+                    TabLeader::Line => "line",
+                };
+                format!(
+                    "(pos: {}mm, align: {}, leader: {}),",
+                    num(f64::from(t.at_tenths_mm) / 10.0),
+                    lit(align),
+                    lit(leader)
+                )
+            })
+            .collect();
+        format!(
+            "#[#let dg-tab-here = dg-tab.with(({stops}), {}mm, {}, {}mm)\n#metadata(none)<dg-ta>{inner}#metadata(\"e\")<dg-tb>#box(width: 0pt)]",
+            num(lead),
+            block.is_rtl(),
+            num(ParagraphFormat::DEFAULT_TAB_MM),
+        )
+    }
+
+    /// The block's markup kept on the page with the next block, or kept
+    /// whole, or with single lines allowed at a page's top or foot.
+    pub(super) fn flow(block: &Block, inner: String) -> String {
+        let f = &block.format;
+        let inner = if f.allow_lone_lines {
+            format!("#[#set text(costs: (widow: 0%, orphan: 0%))\n{inner}\n]")
+        } else {
+            inner
+        };
+        if !(f.keep_with_next || f.keep_together) {
+            return inner;
+        }
+        format!(
+            "#block(sticky: {}, breakable: {})[{inner}]",
+            f.keep_with_next, !f.keep_together
+        )
+    }
+
     fn indents(&self, block: &Block) -> docugrid_ast::Indents {
         let width = if block.spans_columns() {
             self.text_mm
@@ -158,3 +228,100 @@ impl Ctx<'_> {
         block.format.indents(&block.content, width)
     }
 }
+
+/// Whether a paragraph's own text has a tab: it is then laid out with tab
+/// stops, its own or Word's every 12.7 mm.
+pub(super) fn has_tab(inlines: &[Inline]) -> bool {
+    inlines
+        .iter()
+        .any(|i| matches!(i, Inline::Text { text, .. } if text.contains('\t')))
+}
+
+/// Tab stops (Phase WP session 5). Typst has none, so the text of a
+/// paragraph with tabs is cut after each tab, and [`TAB_MARK`] follows it:
+/// a `<dg-tb>` mark (value `"t"`), the room up to the stop, and a `<dg-te>`
+/// mark. The paragraph starts with a `<dg-ta>` mark and ends with a
+/// `<dg-tb>` of value `"e"`, as a line break does with `"z"`
+/// ([`LINE_END_MARK`]); with a decimal stop the text is cut before each
+/// `.` too, for a `<dg-td>` mark ([`DECIMAL_MARK`]). Each piece of the text
+/// is a run of its own in the live layout, so the map of the text knows
+/// where it starts in its text. (A show rule would leave the text whole,
+/// but Typst then counts the letters after a tab from the tab, and the
+/// caret would land in the wrong place.)
+///
+/// From the previous layout pass, `dg-tab` finds where the paragraph starts
+/// (`lead` is how far that is from the column's start; `rtl` measures from
+/// the right), the first tab of its line, and the width of the text after
+/// each tab (from its `<dg-te>` to the next `<dg-tb>`, when that is on the
+/// same line). Going along the line from that first tab, it places each tab
+/// at its stop: the first stop beyond it, or the next of Word's every `dflt`.
+/// Each room is worked out from widths and the first tab's place, which do
+/// not move with the rooms, so the layout settles in two or three passes
+/// however many tabs a line has.
+pub(super) const TAB_FN: &str = concat!(
+    "#let dg-tab-room(stops, lead, rtl, dflt, me) = {\n",
+    "  let none-room = (0.5em, \"none\")\n",
+    "  let anchors = query(selector(<dg-ta>).before(me))\n",
+    "  if anchors.len() == 0 { return none-room }\n",
+    "  let a = anchors.last().location()\n",
+    "  let ap = a.position()\n",
+    "  let sg = if rtl { -1 } else { 1 }\n",
+    "  let rel(p) = sg * (p.x - ap.x) + lead\n",
+    "  let same(p, q) = p.page == q.page and calc.abs((p.y - q.y).pt()) < 0.5\n",
+    "  let marks = query(selector(<dg-tb>).after(a))\n",
+    "  let stop-at = marks.position(m => m.value == \"e\")\n",
+    "  if stop-at != none { marks = marks.slice(0, stop-at + 1) }\n",
+    "  let ends = query(selector(<dg-te>).after(a))\n",
+    "  let dots = query(selector(<dg-td>).after(a)).map(d => d.location().position())\n",
+    "  let before = query(selector(<dg-tb>).before(me))\n",
+    "  if before.len() == 0 { return none-room }\n",
+    "  let mine = before.last().location()\n",
+    "  let k = marks.position(m => m.location() == mine)\n",
+    "  if k == none or k + 1 >= marks.len() { return none-room }\n",
+    "  let nth = ()\n",
+    "  let c = 0\n",
+    "  for m in marks {\n",
+    "    nth.push(c)\n",
+    "    if m.value == \"t\" { c += 1 }\n",
+    "  }\n",
+    "  if ends.len() < c { return none-room }\n",
+    "  let pk = marks.at(k).location().position()\n",
+    "  let first = k\n",
+    "  while first > 0 and marks.at(first - 1).value == \"t\" and same(marks.at(first - 1).location().position(), pk) { first -= 1 }\n",
+    "  let x = rel(marks.at(first).location().position())\n",
+    "  let room = none-room\n",
+    "  for i in range(first, k + 1) {\n",
+    "    let te = ends.at(nth.at(i)).location().position()\n",
+    "    let nx = marks.at(i + 1).location().position()\n",
+    "    let w = 0pt\n",
+    "    if same(te, nx) and sg * (nx.x - te.x) > 0pt { w = sg * (nx.x - te.x) }\n",
+    "    let d = dots.find(p => same(p, te) and sg * (p.x - te.x) >= 0pt and sg * (nx.x - p.x) >= 0pt)\n",
+    "    let wd = if d == none { w } else { sg * (d.x - te.x) }\n",
+    "    let st = stops.find(s => s.pos > x + 0.5pt)\n",
+    "    if st == none { st = (pos: (calc.floor(x / dflt) + 1) * dflt, align: \"start\", leader: \"none\") }\n",
+    "    let off = 0pt\n",
+    "    if st.align == \"center\" { off = w / 2 } else if st.align == \"end\" { off = w } else if st.align == \"decimal\" { off = wd }\n",
+    "    let gap = st.pos - x - off\n",
+    "    if gap < 0pt { gap = 0pt }\n",
+    "    room = (gap, st.leader)\n",
+    "    x += gap + w\n",
+    "  }\n",
+    "  room\n",
+    "}\n",
+    "#let dg-tab(stops, lead, rtl, dflt) = context {\n",
+    "  let (gap, by) = dg-tab-room(stops, lead, rtl, dflt, here())\n",
+    "  if by == \"dots\" { box(width: gap, repeat(gap: 0.15em)[.]) } else if by == \"dashes\" { box(width: gap, repeat[-]) } else if by == \"line\" { box(width: gap, repeat[\\_]) } else { h(gap) }\n",
+    "}\n",
+);
+
+/// What follows a tab: the room up to its stop, between its marks.
+/// `dg-tab-here` is `dg-tab` with the paragraph's stops.
+pub(super) const TAB_MARK: &str = "#metadata(\"t\")<dg-tb>#dg-tab-here()#metadata(none)<dg-te>";
+
+/// Before a `.` of a paragraph with a decimal stop.
+pub(super) const DECIMAL_MARK: &str = "#metadata(none)<dg-td>";
+
+/// The end of a line of a paragraph with tabs. A mark that ends the line
+/// would be placed at the start of the next one, so a box of no width
+/// comes after it.
+pub(super) const LINE_END_MARK: &str = "#metadata(\"z\")<dg-tb>#box(width: 0pt)";

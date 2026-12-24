@@ -30,7 +30,7 @@ pub use cite::{Citations, RefEntry, RefRun, cite_label, for_each_citation};
 pub use command::Command;
 pub use error::AstError;
 pub use find::{FindOptions, Finder, TextMatch, TextRef, TextSlot, WordCount};
-pub use format::{Indents, ParagraphFormat};
+pub use format::{Indents, ParagraphFormat, TabAlign, TabLeader, TabStop};
 pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
 pub use index::{IndexItem, IndexPlace, index_items, index_mark_at};
 pub use model::{

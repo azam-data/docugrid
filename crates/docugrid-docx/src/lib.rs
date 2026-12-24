@@ -30,7 +30,8 @@ use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
     Align, Block, BlockContent, BlockId, ChartWidth, Citations, Indents, IndexTerm, Inline, Lang,
-    ListItem, Marks, ParagraphStyle, Placement, Section, Sparkline, TableLayout, index_mark_at,
+    ListItem, Marks, ParagraphFormat, ParagraphStyle, Placement, Section, Sparkline, TabAlign,
+    TabLeader, TabStop, TableLayout, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
@@ -137,6 +138,56 @@ impl Own {
             hanging: 0,
         }
     }
+}
+
+/// How a paragraph of a block flows from page to page (Phase WP): `own`
+/// says whether it begins and ends its block, so that a list is kept
+/// together as a whole.
+fn flow_props(f: &ParagraphFormat, own: Own) -> String {
+    let mut s = String::new();
+    if (f.keep_with_next && own.last) || (f.keep_together && !own.last) {
+        s.push_str("<w:keepNext/>");
+    }
+    if f.keep_together {
+        s.push_str("<w:keepLines/>");
+    }
+    if f.page_break_before && own.first {
+        s.push_str("<w:pageBreakBefore/>");
+    }
+    if f.allow_lone_lines {
+        s.push_str("<w:widowControl w:val=\"0\"/>");
+    }
+    s
+}
+
+/// A paragraph's tab stops (Phase WP), measured as Word does from the
+/// margin.
+fn tab_props(tabs: &[TabStop]) -> String {
+    if tabs.is_empty() {
+        return String::new();
+    }
+    let mut s = String::from("<w:tabs>");
+    for t in tabs {
+        let val = match t.align {
+            TabAlign::Start => "left",
+            TabAlign::Center => "center",
+            TabAlign::End => "right",
+            TabAlign::Decimal => "decimal",
+        };
+        let leader = match t.leader {
+            TabLeader::None => "",
+            TabLeader::Dots => " w:leader=\"dot\"",
+            TabLeader::Dashes => " w:leader=\"hyphen\"",
+            TabLeader::Line => " w:leader=\"underscore\"",
+        };
+        let _ = write!(
+            s,
+            "<w:tab w:val=\"{val}\"{leader} w:pos=\"{}\"/>",
+            twips(f64::from(t.at_tenths_mm) / 10.0)
+        );
+    }
+    s.push_str("</w:tabs>");
+    s
 }
 
 fn twips(mm: f64) -> i64 {
@@ -428,10 +479,13 @@ impl<'a> Writer<'a> {
 
     fn text_run(&self, text: &str, marks: &Marks, lang: Option<Lang>) -> String {
         let props = self.run_props(text, marks, lang);
-        format!(
-            "<w:r>{props}<w:t xml:space=\"preserve\">{}</w:t></w:r>",
-            esc(text)
-        )
+        // A tab is Word's own element; in `w:t` it would be a space.
+        let body = text
+            .split('\t')
+            .map(|t| format!("<w:t xml:space=\"preserve\">{}</w:t>", esc(t)))
+            .collect::<Vec<_>>()
+            .join("<w:tab/>");
+        format!("<w:r>{props}{body}</w:r>")
     }
 
     fn link(&mut self, link: &str, inner: &str) -> String {
@@ -538,15 +592,28 @@ impl<'a> Writer<'a> {
 
     // ---- blocks -------------------------------------------------------
 
-    /// A paragraph's properties, in the order the schema asks for: `list`
-    /// (`w:numPr`), the text's direction, then `layout` (`w:spacing`,
-    /// `w:ind`, `w:jc`).
-    fn para_props(style: Option<&str>, block: &Block, list: &str, layout: &str) -> String {
+    /// A paragraph's properties, in the order the schema asks for: how it
+    /// flows from page to page (for the paragraph `own` describes), `list`
+    /// (`w:numPr`), its tab stops, the text's direction, then `layout`
+    /// (`w:spacing`, `w:ind`, `w:jc`).
+    fn para_props(
+        style: Option<&str>,
+        block: &Block,
+        own: Option<Own>,
+        list: &str,
+        layout: &str,
+    ) -> String {
         let mut p = String::new();
         if let Some(st) = style {
             let _ = write!(p, "<w:pStyle w:val=\"{st}\"/>");
         }
+        if let Some(own) = own {
+            p.push_str(&flow_props(&block.format, own));
+        }
         p.push_str(list);
+        if own.is_some() {
+            p.push_str(&tab_props(&block.format.tabs));
+        }
         if block.is_rtl() {
             p.push_str("<w:bidi/>");
         }
@@ -649,22 +716,21 @@ impl<'a> Writer<'a> {
             let body = self.inlines(&item.inlines, block.lang);
             let level = level.min(8);
             let last = last && i + 1 == items.len();
+            let own = Own {
+                first,
+                last: last && item.children.is_empty(),
+                left: list_left(level),
+                right: 0,
+                hanging: LIST_HANGING,
+            };
             let props = Self::para_props(
                 Some("ListParagraph"),
                 block,
+                Some(own),
                 &format!(
                     "<w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"{num}\"/></w:numPr>"
                 ),
-                &self.layout_props(
-                    block,
-                    Own {
-                        first,
-                        last: last && item.children.is_empty(),
-                        left: list_left(level),
-                        right: 0,
-                        hanging: LIST_HANGING,
-                    },
-                ),
+                &self.layout_props(block, own),
             );
             let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
             self.list(&item.children, num, level + 1, last, block, out);
@@ -1001,8 +1067,9 @@ impl<'a> Writer<'a> {
                     ParagraphStyle::Callout => CALLOUT_INSET,
                     ParagraphStyle::Quote => QUOTE_INSET,
                 };
-                let layout = self.layout_props(block, Own::inset(inset));
-                let props = Self::para_props(st, block, "", &format!("{layout}{jc}"));
+                let own = Own::inset(inset);
+                let layout = self.layout_props(block, own);
+                let props = Self::para_props(st, block, Some(own), "", &format!("{layout}{jc}"));
                 let (bs, be) = self.bookmark(&block.id);
                 let body = self.inlines(inlines, block.lang);
                 let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
@@ -1012,6 +1079,7 @@ impl<'a> Writer<'a> {
                 let props = Self::para_props(
                     Some(&style),
                     block,
+                    Some(Own::inset(0)),
                     "",
                     &self.layout_props(block, Own::inset(0)),
                 );
@@ -1065,7 +1133,7 @@ impl<'a> Writer<'a> {
             BlockContent::Bibliography { all } => self.bibliography(block, *all, out),
             BlockContent::Index => {
                 self.needs_update = true;
-                let props = Self::para_props(None, block, "", "");
+                let props = Self::para_props(None, block, None, "", "");
                 let _ = write!(
                     out,
                     "<w:p>{props}{}</w:p>",
@@ -1085,7 +1153,13 @@ impl<'a> Writer<'a> {
     /// The reference list: one paragraph a work, with a hanging indent
     /// of 1 cm (Phase 11).
     fn bibliography(&mut self, block: &Block, all: bool, out: &mut String) {
-        let props = Self::para_props(None, block, "", "<w:ind w:left=\"567\" w:hanging=\"567\"/>");
+        let props = Self::para_props(
+            None,
+            block,
+            None,
+            "",
+            "<w:ind w:left=\"567\" w:hanging=\"567\"/>",
+        );
         let entries = self.cites.entries(all);
         let run = |w: &Self, text: &str, italic: bool| {
             let marks = Marks {
@@ -1662,7 +1736,7 @@ fn styles(theme: &docugrid_typeset::Theme) -> String {
     let line = word_line(t, 100);
     let mut s = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Noto Sans" w:hAnsi="Noto Sans" w:eastAsia="Noto Sans" w:cs="Noto Sans Bengali"/><w:color w:val="{text}"/><w:sz w:val="{body}"/><w:szCs w:val="{body}"/><w:lang w:val="en-GB" w:bidi="bn-BD"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="{line}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Noto Sans" w:hAnsi="Noto Sans" w:eastAsia="Noto Sans" w:cs="Noto Sans Bengali"/><w:color w:val="{text}"/><w:sz w:val="{body}"/><w:szCs w:val="{body}"/><w:lang w:val="en-GB" w:bidi="bn-BD"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:widowControl/><w:spacing w:after="120" w:line="{line}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
 <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{heading}"/><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr></w:style>
 "#

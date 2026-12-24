@@ -56,6 +56,8 @@ struct Line {
     right: f64,
     y: f64,
     text: String,
+    /// Each piece of text on the line: where it starts and ends, and what.
+    parts: Vec<(f64, f64, String)>,
 }
 
 fn read(frame: &Frame, page: usize, (x, y): (f64, f64), out: &mut Vec<Line>) {
@@ -72,6 +74,7 @@ fn read(frame: &Frame, page: usize, (x, y): (f64, f64), out: &mut Vec<Line>) {
                     Some(l) if l.page == page && (l.y - at.1).abs() < 0.01 && at.0 > l.x => {
                         l.right = right;
                         l.text.push_str(&t.text);
+                        l.parts.push((at.0, right, t.text.to_string()));
                     }
                     _ => out.push(Line {
                         page,
@@ -79,6 +82,7 @@ fn read(frame: &Frame, page: usize, (x, y): (f64, f64), out: &mut Vec<Line>) {
                         right,
                         y: at.1,
                         text: t.text.to_string(),
+                        parts: vec![(at.0, right, t.text.to_string())],
                     }),
                 }
             }
@@ -122,7 +126,7 @@ fn lines(document: Document, budget: usize) -> Vec<Line> {
             let job = Job::Preview { max_pages: 50 };
             match LocalRunner.run(prepared, &job, Duration::from_secs(120)) {
                 Ok(JobOutput::Preview { pages, .. }) => pages,
-                _ => panic!("no pages"),
+                other => panic!("no pages: {:?}", other.err()),
             }
         };
         let whole = pages(0);
@@ -285,4 +289,139 @@ fn indents_leave_room_in_narrow_columns() {
     // 37 mm a column, of which 15 are kept for the text.
     assert!(near(found[0].x, LEFT_MM + 11.0), "{:?}", found[0]);
     assert!(found.iter().all(|l| l.right - l.x < 15.5));
+}
+
+fn text_para(id: &str, text: &str, format: &Value) -> Value {
+    json!({"id": id, "format": format, "content": {"type": "paragraph",
+        "inlines": [{"type": "text", "text": text}]}})
+}
+
+/// The part of `line` whose text is `text`.
+fn part<'a>(line: &'a Line, text: &str) -> &'a (f64, f64, String) {
+    line.parts
+        .iter()
+        .find(|p| p.2 == text)
+        .unwrap_or_else(|| panic!("{text} in {:?}", line.parts))
+}
+
+#[test]
+fn tabs_go_to_their_stops() {
+    let stops = json!({"tabs": [
+        {"at_tenths_mm": 400},
+        {"at_tenths_mm": 800, "align": "center"},
+        {"at_tenths_mm": 1200, "align": "end", "leader": "dots"},
+        {"at_tenths_mm": 1500, "align": "decimal"},
+    ], "indent_start_tenths_mm": 100});
+    let found = lines(
+        document(
+            &[
+                text_para("Aa", "Aa\tLeft\tMid\tRight\t1234.5", &stops),
+                text_para("Bb", "Bb\tWord\tstops", &json!({})),
+                text_para("Cc", "Cc\tLeft\tMid", &stops),
+            ],
+            Value::Null,
+        ),
+        0,
+    );
+    let a = &of(&found, "Aa", "Bb")[0];
+    assert!(near(a.x, LEFT_MM + 10.0), "the indent: {a:?}");
+    // Measured from the column, not the indent.
+    assert!(near(part(a, "Left").0, LEFT_MM + 40.0), "{a:?}");
+    let mid = part(a, "Mid");
+    assert!(near(f64::midpoint(mid.0, mid.1), LEFT_MM + 80.0), "{a:?}");
+    assert!(near(part(a, "Right").1, LEFT_MM + 120.0), "{a:?}");
+    let dots = a
+        .parts
+        .iter()
+        .filter(|p| p.2 == "." && p.0 > LEFT_MM + 80.0)
+        .count();
+    assert!(dots > 10, "dots up to the right stop: {a:?}");
+    assert!(near(part(a, ".5").0, LEFT_MM + 150.0), "{a:?}");
+    // With no stops of its own, Word's every 12.7 mm.
+    let b = &of(&found, "Bb", "Cc")[0];
+    assert!(near(part(b, "Word").0, LEFT_MM + 12.7), "{b:?}");
+    let stops_x = part(b, "stops").0;
+    assert!(near(stops_x, LEFT_MM + 25.4), "{b:?}");
+    let c = &of(&found, "Cc", "-")[0];
+    assert!(near(part(c, "Left").0, LEFT_MM + 40.0), "{c:?}");
+}
+
+#[test]
+fn a_click_after_a_tab_lands_in_its_text() {
+    use docugrid_typeset::{Caret, Slot, TextPlace};
+    let text = "Name\tAmount";
+    let doc = document(
+        &[text_para(
+            "pa",
+            text,
+            &json!({"tabs": [{"at_tenths_mm": 900, "align": "end"}]}),
+        )],
+        Value::Null,
+    );
+    with_stack(move || {
+        let (assets, _) = report::assets();
+        let (theme, charts) = (Theme::default(), docugrid_charts::ChartSet::default());
+        let input = Input {
+            document: &doc,
+            theme: &theme,
+            data: &NoData,
+            charts: &charts,
+            assets: &assets,
+            preset: ExportPreset::Digital,
+            fonts: DocFonts::none(),
+        };
+        let first = docugrid_typeset::prepare_live(input, &mut FigureCache::new()).unwrap();
+        let mut live = LiveLayout::new(first.prepared.clone());
+        live.update(&first.prepared.markup, first.text).unwrap();
+        let place = TextPlace {
+            block: docugrid_ast::BlockId::new("pa").unwrap(),
+            slot: Slot::Body,
+            inlines: vec![0],
+        };
+        let mut xs = Vec::new();
+        for offset in [0, 2, 5, 8, text.len()] {
+            let caret = Caret {
+                place: place.clone(),
+                offset,
+            };
+            let pos = live.text_map().pos(&caret).unwrap();
+            let b = live
+                .caret_box(pos)
+                .unwrap_or_else(|| panic!("caret box at {offset}"));
+            xs.push(b.x);
+            if offset < text.len() && offset != 4 {
+                let hit = live
+                    .caret_at(b.page, b.x + 0.3, f64::midpoint(b.top, b.bottom))
+                    .unwrap();
+                assert_eq!(hit.caret.offset, offset, "a click at {offset}");
+            }
+        }
+        // The room up to the stop: "Amount" ends 90 mm in.
+        assert!(xs[2] - xs[1] > 30.0, "the tab's room is wide: {xs:?}");
+        assert!(xs.windows(2).all(|w| w[0] < w[1]), "{xs:?}");
+    });
+}
+
+#[test]
+fn page_flow_keeps_blocks_and_lines_together() {
+    let p = |id: &str, n: usize, format: Value| {
+        json!({"id": id, "format": format, "content": {"type": "paragraph",
+            "inlines": [{"type": "text", "text": words(id, n)}]}})
+    };
+    // About 60 lines fill a page: the kept paragraph falls across its foot.
+    let mut blocks: Vec<Value> = (0..7).map(|i| p(&format!("F{i}"), 8, json!({}))).collect();
+    blocks.push(p("Kk", 6, json!({"keep_together": true})));
+    blocks.push(p("Nn", 2, json!({"page_break_before": true})));
+    blocks.push(p("Hh", 1, json!({"keep_with_next": true})));
+    blocks.push(p("Ll", 2, json!({"allow_lone_lines": true})));
+    let found = lines(document(&blocks, Value::Null), 0);
+    let kept = of(&found, "Kk", "Nn");
+    assert!(kept.len() > 4, "{kept:?}");
+    assert!(
+        kept.iter().all(|l| l.page == kept[0].page),
+        "kept together: {kept:?}"
+    );
+    let n = &of(&found, "Nn", "Hh")[0];
+    assert!(n.page > kept[0].page, "a new page: {n:?}");
+    assert!(of(&found, "Hh", "Ll")[0].page == of(&found, "Ll", "-")[0].page);
 }

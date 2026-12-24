@@ -1496,3 +1496,18 @@ body.editor-window .sql-result.sql-result-short { max-height: calc(34vh - 60px);
 .tpl-fields .tpl-required::after { content: " *"; color: var(--danger, #B91C1C); }
 .tpl-problems { margin: 8px 0 0; padding-left: 18px; max-height: 260px; overflow: auto; font-size: 12px; }
 .tpl-problems li { margin-bottom: 4px; }
+
+/* Phase WP: the ruler over the caret's page, and a tab in the classic
+   editor at Word's stops. */
+.dg-ruler { position: absolute; top: 2px; height: 18px; z-index: 3; font-size: 9px; color: #5B6470;
+  background: rgba(244, 246, 249, 0.92); border: 1px solid #C9CED6; border-radius: 2px; user-select: none; }
+.dg-ruler .ruler-scale { position: absolute; inset: 0; cursor: copy; }
+.dg-ruler .ruler-tick { position: absolute; bottom: 0; width: 1px; height: 4px; background: #9AA2AD; }
+.dg-ruler .ruler-tick.big { height: 7px; text-indent: 2px; line-height: 9px; }
+.dg-ruler .ruler-indent { position: absolute; bottom: -3px; transform: translateX(-50%); color: #3B4652; cursor: default; }
+.dg-ruler .ruler-indent.top { bottom: auto; top: -4px; }
+.dg-ruler .ruler-tab { position: absolute; top: 2px; transform: translateX(-50%); font-size: 11px; font-weight: bold; color: #1F2937; cursor: ew-resize; }
+.dg-ruler .ruler-tab.going { opacity: 0.3; }
+.dg-ruler .ruler-kind { position: absolute; left: -22px; top: -1px; width: 18px; height: 18px; padding: 0; font-size: 11px; line-height: 16px; }
+.ProseMirror p { tab-size: 12.7mm; }
+.tab-rows .tab-row input { width: 6em; }

@@ -1,5 +1,5 @@
 //! The spacing of a block of text (Phase WP): the space around it, between
-//! its lines, and its indents.
+//! its lines, its indents and tab stops, and how it flows from page to page.
 
 use serde::{Deserialize, Serialize};
 
@@ -7,7 +7,7 @@ use crate::model::BlockContent;
 
 /// How a paragraph, heading or list is spaced. What is left out is
 /// automatic: as the report spaces that kind of block.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ParagraphFormat {
@@ -35,6 +35,76 @@ pub struct ParagraphFormat {
     /// much further in. Paragraphs only; no effect on headings and lists.
     #[serde(default, skip_serializing_if = "is_zero_signed")]
     pub first_line_tenths_mm: i16,
+    /// Tab stops (session 5), in order of where they stand, at most
+    /// [`Self::MAX_TABS`]. A tab in the text goes on to the next stop;
+    /// past the last one, to the next of the stops every 12.7 mm, as in
+    /// Word. Paragraphs only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<TabStop>,
+    /// Keeps it on the same page as the block after it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keep_with_next: bool,
+    /// Keeps all its lines on one page.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keep_together: bool,
+    /// Starts it on a new page.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub page_break_before: bool,
+    /// Lets a page start or end with a single line of it. Left out, as in
+    /// Word, a page keeps at least two of its lines together.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub allow_lone_lines: bool,
+}
+
+/// Where a tab goes to, and how the text after it stands there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TabStop {
+    /// From the column's start (the left; the right for Arabic), not from
+    /// the indent, in tenths of a mm, 1 to 5000.
+    pub at_tenths_mm: u16,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub align: TabAlign,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub leader: TabLeader,
+}
+
+/// How the text after a tab stands at its stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum TabAlign {
+    /// Starts at the stop (a left stop; a right one in Arabic).
+    #[default]
+    Start,
+    /// Centred on the stop.
+    Center,
+    /// Ends at the stop.
+    End,
+    /// Its decimal point (or its end, when it has none) at the stop.
+    Decimal,
+}
+
+/// What fills the room before a tab's stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum TabLeader {
+    #[default]
+    None,
+    Dots,
+    Dashes,
+    Line,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
@@ -62,8 +132,18 @@ impl ParagraphFormat {
     pub const MAX_LINE_PERCENT: u16 = 400;
     pub const MAX_INDENT_TENTHS_MM: u16 = 1000;
     pub const MAX_FIRST_LINE_TENTHS_MM: u16 = 500;
+    pub const MAX_TABS: usize = 20;
+    pub const MAX_TAB_TENTHS_MM: u16 = 5000;
+    /// Word's stops when no stop of its own is further on, in mm.
+    pub const DEFAULT_TAB_MM: f64 = 12.7;
     /// The least room for text that indents leave in a column, in mm.
     const MIN_TEXT_MM: f64 = 15.0;
+
+    /// Whether it says how the block flows from page to page.
+    #[must_use]
+    pub fn has_flow(&self) -> bool {
+        self.keep_with_next || self.keep_together || self.page_break_before || self.allow_lone_lines
+    }
 
     /// Whether everything is automatic.
     #[must_use]

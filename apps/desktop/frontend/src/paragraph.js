@@ -1,12 +1,13 @@
-// Home > Paragraph (Phase WP): indents, line spacing and the space around
-// the selected paragraphs, headings and lists, from buttons, a menu and a
-// window. On the pages they act on what is selected there.
+// Home > Paragraph (Phase WP): indents, line spacing, the space around, tab
+// stops and page flow of the selected paragraphs, headings and lists, from
+// buttons, a menu and a window. On the pages they act on what is selected
+// there.
 import { dialog } from './calc.js';
 import { $, h, popMenu, show, toast } from './dom.js';
 import { editorView, formatSelection } from './editor.js';
 import { focusDocument, pagesText } from './pageedit.js';
-import { formFields, heading, row } from './pageform.js';
-import { FIRST_LINES, formatChange, formatFromForm, formFromFormat, indentBy, LINE_SPACINGS, spaceToggle, withFormat } from './paragraphmodel.js';
+import { formFields, heading, row, ticks } from './pageform.js';
+import { FIRST_LINES, FLOWS, formatChange, formatFromForm, formFromFormat, indentBy, LINE_SPACINGS, spaceToggle, TAB_LEADERS, tabAligns, tabRows, withFormat } from './paragraphmodel.js';
 import { schema } from './schema.js';
 
 /** The selected blocks that can be spaced, as `{ node, pos }`. */
@@ -22,7 +23,7 @@ function selectedBlocks() {
 }
 
 /** Gives each selected block the format that `change` makes of its own. */
-function changeFormat(change) {
+export function changeFormat(change) {
   if (pagesText.inCell()) {
     toast('A table cell’s text is set out in Tables & Calc.');
     return;
@@ -35,19 +36,56 @@ function changeFormat(change) {
   });
 }
 
+/** The first selected block that can be spaced, or null. */
+export async function spacedBlock() {
+  return pagesText.inCell() ? null : pagesText.read(() => selectedBlocks()[0]?.node ?? null);
+}
+
 /** The first selected block, or null with a word on what to do. */
 async function blockHere() {
-  const node = pagesText.inCell() ? null : await pagesText.read(() => selectedBlocks()[0]?.node ?? null);
+  const node = await spacedBlock();
   if (!node) toast('Put the cursor in a paragraph, heading or list first.');
   return node;
 }
 
+/** Whether a block's text runs right to left. */
+export const isRtl = (attrs) => attrs.dir === 'rtl' || (attrs.dir === 'auto' && attrs.lang === 'ar');
+
+/** The window's rows of tab stops: a place, how the text stands there and
+ * what fills the room, with a button to take each away. `rows()` reads
+ * them. */
+function tabEditor(format, rtl) {
+  const list = h('div', { class: 'tab-rows' });
+  const options = (choices) => choices.map(([value, text]) => h('option', { value }, text));
+  const add = (r) => {
+    const mm = h('input', { type: 'number', step: '0.5', min: '0', value: r.mm, 'aria-label': 'Tab stop place (mm)' });
+    const align = h('select', { 'aria-label': 'Tab stop kind' }, options(tabAligns(rtl)));
+    const leader = h('select', { 'aria-label': 'Tab stop leader' }, options(TAB_LEADERS));
+    align.value = r.align;
+    leader.value = r.leader;
+    const line = h('div', { class: 'ps-row tab-row' }, mm, align, leader);
+    line.append(h('button', { class: 'btn-subtle', type: 'button', title: 'Take this stop away', onclick: () => line.remove() }, '✕'));
+    list.append(line);
+  };
+  for (const r of tabRows(format)) add(r);
+  const more = h('button', { class: 'btn-subtle', type: 'button', onclick: () => add({ mm: '', align: 'start', leader: 'none' }) }, 'Add a stop');
+  const rows = () =>
+    [...list.querySelectorAll('.tab-row')].map((line) => {
+      const [mm, align, leader] = line.querySelectorAll('input, select');
+      return { mm: mm.value, align: align.value, leader: leader.value };
+    });
+  return { node: h('div', null, list, more), rows };
+}
+
+/** The Paragraph window, on the first selected block. */
 export async function openParagraph() {
   const node = await blockHere();
   if (!node) return;
   const { attrs, type } = node;
-  const { inputs, pick, number, read } = formFields('pf', formFromFormat(attrs.format));
-  const rtl = attrs.dir === 'rtl' || (attrs.dir === 'auto' && attrs.lang === 'ar');
+  const { inputs, pick, number, tick, read } = formFields('pf', formFromFormat(attrs.format));
+  const rtl = isRtl(attrs);
+  const tabs = tabEditor(attrs.format, rtl);
+  const isParagraph = type === schema.nodes.paragraph;
   const [start, end] = rtl ? ['Right (mm)', 'Left (mm)'] : ['Left (mm)', 'Right (mm)'];
   const by = number('by', 'By (mm)');
   const firstLine = row(pick('special', 'First line', FIRST_LINES), by);
@@ -60,15 +98,20 @@ export async function openParagraph() {
     heading('Indents'),
     row(number('start', start), number('end', end)),
     firstLine,
+    heading('Page flow'),
+    ticks(...FLOWS.map(([id, words]) => tick(id, words))),
+    isParagraph && heading('Tab stops'),
+    isParagraph && h('p', { class: 'muted' }, 'From the column’s start, in mm. Past the last stop, a tab goes to the next 12.7 mm. Click the ruler over the page to add a stop; drag one off it to take it away.'),
+    isParagraph && tabs.node,
   );
   for (const id of ['before', 'after']) inputs[id].placeholder = 'Automatic';
   inputs.line.step = '0.05';
   const follow = () => show(by, inputs.special.value !== 'none');
   inputs.special.addEventListener('change', follow);
   follow();
-  show(firstLine, type === schema.nodes.paragraph);
+  show(firstLine, isParagraph);
   dialog('Paragraph', form, [], 'Apply', () => {
-    const { format, error } = formatFromForm(read());
+    const { format, error } = formatFromForm({ ...read(), tabs: isParagraph ? tabs.rows() : tabRows(attrs.format) });
     if (error) {
       toast(error, 'error');
       return false;

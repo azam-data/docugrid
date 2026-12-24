@@ -59,7 +59,9 @@ fn instructions(grants: &Grants) -> String {
          Index: marks {\"index\":{\"term\":\"Ratios\",\"sub\":\"LCR\"}} on a text run lists those words in \
          the index (sub is optional), an index block prints it with page numbers, index_terms lists the terms. \
          Spacing: a paragraph, heading or list has a format (space_before_pt, space_after_pt, \
-         line_percent, indents in tenths of a mm); the edit command set_block_format sets it alone, \
+         line_percent, indents in tenths of a mm, tabs [{at_tenths_mm, align start|center|end|decimal, \
+         leader none|dots|dashes|line}] for a tab character in the text, keep_with_next, keep_together, \
+         page_break_before, allow_lone_lines); the edit command set_block_format sets it alone, \
          and what it leaves out is automatic. \
          Page setup: each section names a Master Page; set_page_setup changes one (paper, orientation, \
          margins and binding in mm, mirrored margins, page numbers, contents lists, whether the first \

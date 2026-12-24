@@ -268,7 +268,7 @@ Besides `content`, a block may have:
 | `dir` | `"auto"`, `"ltr"`, `"rtl"` | text direction. Use `"rtl"` for Arabic |
 | `lang` | `"en"`, `"bn"`, `"ar"` | the block's language, for letter shapes and PDF readers (spelling goes by the letters used) |
 | `span` | `true`, `false` | in a section with columns: `true` runs across all columns |
-| `format` | an object, see below | a paragraph's, heading's or list's spacing and indents |
+| `format` | an object, see below | a paragraph's, heading's or list's spacing, indents, tab stops and page flow |
 
 `format` holds only what differs from the report's own spacing:
 
@@ -278,6 +278,9 @@ Besides `content`, a block may have:
 | `line_percent` | 70 to 400 | Line spacing: `100` is single, `150` is 1.5 lines. |
 | `indent_start_tenths_mm`, `indent_end_tenths_mm` | 0 to 1000 | Indents in tenths of a mm (`100` is 10 mm): of the side the text starts at (left; right for Arabic), and of the other. |
 | `first_line_tenths_mm` | -500 to 500 | How much further in a paragraph's first line starts. Negative: a hanging indent, all lines but the first further in. |
+| `tabs` | up to 20 stops, in order | A paragraph's tab stops, such as `[{"at_tenths_mm": 1200, "align": "end", "leader": "dots"}]`: `at_tenths_mm` 1 to 5000 from the column's start (not the indent); `align` `"start"` (the usual; left, or right for Arabic), `"center"`, `"end"` or `"decimal"` (the decimal point at the stop); `leader` `"none"`, `"dots"`, `"dashes"` or `"line"`. A tab in the text (`\t` in JSON) goes to the next stop; past the last, to the next 12.7 mm. |
+| `keep_with_next`, `keep_together`, `page_break_before` | `true` | Keep it on the page of the next block; keep all its lines on one page; start it on a new page (not in page columns). |
+| `allow_lone_lines` | `true` | Lets a page start or end with a single line of it. Left out, a page keeps at least two lines of a paragraph together. |
 
 The kinds of `content`:
 

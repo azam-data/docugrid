@@ -1425,6 +1425,12 @@ function plugins() {
         }),
       ),
       Enter: afterWord(enter),
+      // Phase WP: a tab in a paragraph goes to its next tab stop.
+      Tab: (state, dispatch) => {
+        if (state.selection.$from.parent.type !== schema.nodes.paragraph) return false;
+        if (dispatch) dispatch(state.tr.insertText('\t').scrollIntoView());
+        return true;
+      },
     }),
     keymap(baseKeymap),
     idPlugin,

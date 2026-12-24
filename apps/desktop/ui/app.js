@@ -811,8 +811,8 @@
       let type = schema2.marks[json.type];
       if (!type)
         throw new RangeError(`There is no mark type ${json.type} in this schema`);
-      let mark3 = type.create(json.attrs);
-      return mark3;
+      let mark4 = type.create(json.attrs);
+      return mark4;
     }
     /**
     Test whether two sets of marks are identical.
@@ -1732,9 +1732,9 @@
       checkAttrs(this.type.attrs, this.attrs, "node", this.type.name);
       let copy2 = Mark.none;
       for (let i2 = 0; i2 < this.marks.length; i2++) {
-        let mark3 = this.marks[i2];
-        checkAttrs(mark3.type.attrs, mark3.attrs, "mark", mark3.type.name);
-        copy2 = mark3.addToSet(copy2);
+        let mark4 = this.marks[i2];
+        checkAttrs(mark4.type.attrs, mark4.attrs, "mark", mark4.type.name);
+        copy2 = mark4.addToSet(copy2);
       }
       if (!Mark.sameSet(copy2, this.marks))
         throw new RangeError(`Invalid collection of marks for node ${this.type.name}: ${this.marks.map((m) => m.type.name)}`);
@@ -2647,14 +2647,14 @@
   function gatherMarks(schema2, marks) {
     let found2 = [];
     for (let i2 = 0; i2 < marks.length; i2++) {
-      let name = marks[i2], mark3 = schema2.marks[name], ok = mark3;
-      if (mark3) {
-        found2.push(mark3);
+      let name = marks[i2], mark4 = schema2.marks[name], ok = mark4;
+      if (mark4) {
+        found2.push(mark4);
       } else {
         for (let prop in schema2.marks) {
-          let mark4 = schema2.marks[prop];
-          if (name == "_" || mark4.spec.group && mark4.spec.group.split(" ").indexOf(name) > -1)
-            found2.push(ok = mark4);
+          let mark5 = schema2.marks[prop];
+          if (name == "_" || mark5.spec.group && mark5.spec.group.split(" ").indexOf(name) > -1)
+            found2.push(ok = mark5);
         }
       }
       if (!ok)
@@ -3424,9 +3424,9 @@
     /**
     @internal
     */
-    serializeMark(mark3, inline2, options = {}) {
-      let toDOM = this.marks[mark3.type.name];
-      return toDOM && renderSpec(doc(options), toDOM(mark3, inline2), null, mark3.attrs);
+    serializeMark(mark4, inline2, options = {}) {
+      let toDOM = this.marks[mark4.type.name];
+      return toDOM && renderSpec(doc(options), toDOM(mark4, inline2), null, mark4.attrs);
     }
     static renderSpec(doc3, structure, xmlNS = null, blockArraysIn) {
       if (typeof structure == "string")
@@ -4015,11 +4015,11 @@
     /**
     Create a mark step.
     */
-    constructor(from, to, mark3) {
+    constructor(from, to, mark4) {
       super();
       this.from = from;
       this.to = to;
-      this.mark = mark3;
+      this.mark = mark4;
     }
     apply(doc3) {
       let oldSlice = doc3.slice(this.from, this.to), $from = doc3.resolve(this.from);
@@ -4039,9 +4039,9 @@
           if (!Mark.sameSet(added, node.marks)) {
             let from = Math.max(this.from, pos), to = Math.min(this.to, pos + node.nodeSize);
             pushMarkStep(RemoveMarkStep, from, to, this.mark, steps);
-            for (let mark3 of node.marks)
-              if (!mark3.isInSet(added))
-                pushMarkStep(_AddMarkStep, from, to, mark3, steps);
+            for (let mark4 of node.marks)
+              if (!mark4.isInSet(added))
+                pushMarkStep(_AddMarkStep, from, to, mark4, steps);
           }
         }
       });
@@ -4080,11 +4080,11 @@
     /**
     Create a mark-removing step.
     */
-    constructor(from, to, mark3) {
+    constructor(from, to, mark4) {
       super();
       this.from = from;
       this.to = to;
-      this.mark = mark3;
+      this.mark = mark4;
     }
     apply(doc3) {
       let oldSlice = doc3.slice(this.from, this.to);
@@ -4130,12 +4130,12 @@
     }
   };
   Step.jsonID("removeMark", RemoveMarkStep);
-  function pushMarkStep(cls, from, to, mark3, target) {
+  function pushMarkStep(cls, from, to, mark4, target) {
     let last = target.length ? target[target.length - 1] : null;
-    if (last && last instanceof cls && last.to == from && last.mark.eq(mark3)) {
-      target[target.length - 1] = new cls(last.from, to, mark3);
+    if (last && last instanceof cls && last.to == from && last.mark.eq(mark4)) {
+      target[target.length - 1] = new cls(last.from, to, mark4);
     } else {
-      target.push(new cls(from, to, mark3));
+      target.push(new cls(from, to, mark4));
     }
   }
   var MarkSetStep = class _MarkSetStep extends Step {
@@ -4186,10 +4186,10 @@
     /**
     Create a node mark step.
     */
-    constructor(pos, mark3) {
+    constructor(pos, mark4) {
       super();
       this.pos = pos;
-      this.mark = mark3;
+      this.mark = mark4;
     }
     apply(doc3) {
       let node = doc3.nodeAt(this.pos);
@@ -4232,10 +4232,10 @@
     /**
     Create a mark-removing step.
     */
-    constructor(pos, mark3) {
+    constructor(pos, mark4) {
       super();
       this.pos = pos;
-      this.mark = mark3;
+      this.mark = mark4;
     }
     apply(doc3) {
       let node = doc3.nodeAt(this.pos);
@@ -4426,35 +4426,35 @@
     }
     return false;
   }
-  function addMark(tr, from, to, mark3) {
+  function addMark(tr, from, to, mark4) {
     let added = [];
     tr.doc.nodesBetween(from, to, (node, pos, parent) => {
       if (!node.isInline)
         return;
       let marks = node.marks;
-      if (!mark3.isInSet(marks) && parent.type.allowsMarkType(mark3.type)) {
+      if (!mark4.isInSet(marks) && parent.type.allowsMarkType(mark4.type)) {
         let start2 = Math.max(pos, from), end = Math.min(pos + node.nodeSize, to);
-        pushMarkStep(AddMarkStep, start2, end, mark3, added);
+        pushMarkStep(AddMarkStep, start2, end, mark4, added);
       }
     });
     added.forEach((s) => tr.step(s));
   }
-  function removeMark(tr, from, to, mark3) {
+  function removeMark(tr, from, to, mark4) {
     let matched = [], step = 0;
     tr.doc.nodesBetween(from, to, (node, pos) => {
       if (!node.isInline || !node.isAtom)
         return;
       step++;
       let toRemove = null;
-      if (mark3 instanceof MarkType) {
+      if (mark4 instanceof MarkType) {
         let set = node.marks, found2;
-        while (found2 = mark3.isInSet(set)) {
+        while (found2 = mark4.isInSet(set)) {
           (toRemove || (toRemove = [])).push(found2);
           set = found2.removeFromSet(set);
         }
-      } else if (mark3) {
-        if (mark3.isInSet(node.marks))
-          toRemove = [mark3];
+      } else if (mark4) {
+        if (mark4.isInSet(node.marks))
+          toRemove = [mark4];
       } else {
         toRemove = node.marks;
       }
@@ -5447,24 +5447,24 @@
     /**
     Add a mark to the node at position `pos`.
     */
-    addNodeMark(pos, mark3) {
-      this.step(new AddNodeMarkStep(pos, mark3));
+    addNodeMark(pos, mark4) {
+      this.step(new AddNodeMarkStep(pos, mark4));
       return this;
     }
     /**
     Remove a mark (or all marks of the given type) from the node at
     position `pos`.
     */
-    removeNodeMark(pos, mark3) {
+    removeNodeMark(pos, mark4) {
       let node = this.doc.nodeAt(pos);
       if (!node)
         throw new RangeError("No node at position " + pos);
-      if (mark3 instanceof Mark) {
-        if (mark3.isInSet(node.marks))
-          this.step(new RemoveNodeMarkStep(pos, mark3));
+      if (mark4 instanceof Mark) {
+        if (mark4.isInSet(node.marks))
+          this.step(new RemoveNodeMarkStep(pos, mark4));
       } else {
         let set = node.marks, found2, steps = [];
-        while (found2 = mark3.isInSet(set)) {
+        while (found2 = mark4.isInSet(set)) {
           steps.push(new RemoveNodeMarkStep(pos, found2));
           set = found2.removeFromSet(set);
         }
@@ -5487,8 +5487,8 @@
     /**
     Add the given mark to the inline content between `from` and `to`.
     */
-    addMark(from, to, mark3) {
-      addMark(this, from, to, mark3);
+    addMark(from, to, mark4) {
+      addMark(this, from, to, mark4);
       return this;
     }
     /**
@@ -5497,8 +5497,8 @@
     a mark type, remove all marks of that type. When it is null,
     remove all marks of any type.
     */
-    removeMark(from, to, mark3) {
-      removeMark(this, from, to, mark3);
+    removeMark(from, to, mark4) {
+      removeMark(this, from, to, mark4);
       return this;
     }
     /**
@@ -6022,14 +6022,14 @@
     /**
     Add a mark to the set of stored marks.
     */
-    addStoredMark(mark3) {
-      return this.ensureMarks(mark3.addToSet(this.storedMarks || this.selection.$head.marks()));
+    addStoredMark(mark4) {
+      return this.ensureMarks(mark4.addToSet(this.storedMarks || this.selection.$head.marks()));
     }
     /**
     Remove a mark or mark type from the set of stored marks.
     */
-    removeStoredMark(mark3) {
-      return this.ensureMarks(mark3.removeFromSet(this.storedMarks || this.selection.$head.marks()));
+    removeStoredMark(mark4) {
+      return this.ensureMarks(mark4.removeFromSet(this.storedMarks || this.selection.$head.marks()));
     }
     /**
     Whether the stored marks were explicitly set for this transaction.
@@ -7128,7 +7128,7 @@
     matchesWidget(widget) {
       return false;
     }
-    matchesMark(mark3) {
+    matchesMark(mark4) {
       return false;
     }
     matchesNode(node, outerDeco, innerDeco) {
@@ -7497,25 +7497,25 @@
     }
   };
   var MarkViewDesc = class _MarkViewDesc extends ViewDesc {
-    constructor(parent, mark3, dom, contentDOM, spec) {
+    constructor(parent, mark4, dom, contentDOM, spec) {
       super(parent, [], dom, contentDOM);
-      this.mark = mark3;
+      this.mark = mark4;
       this.spec = spec;
     }
-    static create(parent, mark3, inline2, view2) {
-      let custom = view2.nodeViews[mark3.type.name];
-      let spec = custom && custom(mark3, view2, inline2);
+    static create(parent, mark4, inline2, view2) {
+      let custom = view2.nodeViews[mark4.type.name];
+      let spec = custom && custom(mark4, view2, inline2);
       if (!spec || !spec.dom)
-        spec = DOMSerializer.renderSpec(document, mark3.type.spec.toDOM(mark3, inline2), null, mark3.attrs);
-      return new _MarkViewDesc(parent, mark3, spec.dom, spec.contentDOM || spec.dom, spec);
+        spec = DOMSerializer.renderSpec(document, mark4.type.spec.toDOM(mark4, inline2), null, mark4.attrs);
+      return new _MarkViewDesc(parent, mark4, spec.dom, spec.contentDOM || spec.dom, spec);
     }
     parseRule() {
       if (this.damage & 4 || this.mark.type.spec.reparseInView)
         return null;
       return { mark: this.mark.type.name, attrs: this.mark.attrs, contentElement: this.contentDOM };
     }
-    matchesMark(mark3) {
-      return !(this.damage & 4) && this.mark.eq(mark3);
+    matchesMark(mark4) {
+      return !(this.damage & 4) && this.mark.eq(mark4);
     }
     markDamage(damage) {
       var _a;
@@ -11101,19 +11101,19 @@
   }
   function isMarkChange(cur, prev) {
     let curMarks = cur.firstChild.marks, prevMarks = prev.firstChild.marks;
-    let added = curMarks, removed = prevMarks, type, mark3, update;
+    let added = curMarks, removed = prevMarks, type, mark4, update;
     for (let i2 = 0; i2 < prevMarks.length; i2++)
       added = prevMarks[i2].removeFromSet(added);
     for (let i2 = 0; i2 < curMarks.length; i2++)
       removed = curMarks[i2].removeFromSet(removed);
     if (added.length == 1 && removed.length == 0) {
-      mark3 = added[0];
+      mark4 = added[0];
       type = "add";
-      update = (node) => node.mark(mark3.addToSet(node.marks));
+      update = (node) => node.mark(mark4.addToSet(node.marks));
     } else if (added.length == 0 && removed.length == 1) {
-      mark3 = removed[0];
+      mark4 = removed[0];
       type = "remove";
-      update = (node) => node.mark(mark3.removeFromSet(node.marks));
+      update = (node) => node.mark(mark4.removeFromSet(node.marks));
     } else {
       return null;
     }
@@ -11121,7 +11121,7 @@
     for (let i2 = 0; i2 < prev.childCount; i2++)
       updated.push(update(prev.child(i2)));
     if (Fragment.from(updated).eq(cur))
-      return { mark: mark3, type };
+      return { mark: mark4, type };
   }
   function looksLikeBlockJoin(old, start2, end, $newStart, $newEnd) {
     if (
@@ -12755,6 +12755,28 @@
   var MAX_LINE = 400;
   var MAX_INDENT_MM = 100;
   var MAX_FIRST_MM = 50;
+  var MAX_TABS = 20;
+  var MAX_TAB_MM = 500;
+  function tabAligns(rtl = false) {
+    return [
+      ["start", rtl ? "Right" : "Left"],
+      ["center", "Centre"],
+      ["end", rtl ? "Left" : "Right"],
+      ["decimal", "Decimal point"]
+    ];
+  }
+  var TAB_LEADERS = [
+    ["none", "None"],
+    ["dots", "Dots ……"],
+    ["dashes", "Dashes ----"],
+    ["line", "Line ____"]
+  ];
+  var FLOWS = [
+    ["keep_with_next", "Keep with next"],
+    ["keep_together", "Keep lines together"],
+    ["page_break_before", "Start on a new page"],
+    ["no_lone_lines", "No single lines at a page’s top or foot"]
+  ];
   var INDENT_STEP = 100;
   var LINE_SPACINGS = [100, 115, 150, 200, 250, 300];
   var ADDED_SPACE_PT = 12;
@@ -12772,7 +12794,51 @@
     for (const id of ["indent_start_tenths_mm", "indent_end_tenths_mm"]) if (whole(format3[id], 1, MAX_INDENT_MM * 10)) out[id] = format3[id];
     const first = format3.first_line_tenths_mm;
     if (first && whole(first, -MAX_FIRST_MM * 10, MAX_FIRST_MM * 10)) out.first_line_tenths_mm = first;
+    const tabs = cleanTabs(format3.tabs);
+    if (tabs.length) out.tabs = tabs;
+    for (const id of ["keep_with_next", "keep_together", "page_break_before", "allow_lone_lines"]) if (format3[id] === true) out[id] = true;
     return Object.keys(out).length ? out : null;
+  }
+  function cleanTabs(tabs) {
+    if (!Array.isArray(tabs)) return [];
+    const aligns = tabAligns().map(([v]) => v);
+    const leaders = TAB_LEADERS.map(([v]) => v);
+    const byPlace = /* @__PURE__ */ new Map();
+    for (const t of tabs) {
+      if (!t || !whole(t.at_tenths_mm, 1, MAX_TAB_MM * 10)) continue;
+      const stop = { at_tenths_mm: t.at_tenths_mm };
+      if (aligns.includes(t.align) && t.align !== "start") stop.align = t.align;
+      if (leaders.includes(t.leader) && t.leader !== "none") stop.leader = t.leader;
+      byPlace.set(t.at_tenths_mm, stop);
+    }
+    return [...byPlace.values()].sort((a, b) => a.at_tenths_mm - b.at_tenths_mm).slice(0, MAX_TABS);
+  }
+  function addTab(format3, at, align = "start", leader = "none") {
+    const tabs = (format3?.tabs ?? []).filter((t) => t.at_tenths_mm !== at);
+    return withFormat(format3, { tabs: [...tabs, { at_tenths_mm: at, align, leader }] });
+  }
+  var removeTab = (format3, at) => withFormat(format3, { tabs: (format3?.tabs ?? []).filter((t) => t.at_tenths_mm !== at) });
+  function moveTab(format3, from, to) {
+    const stop = (format3?.tabs ?? []).find((t) => t.at_tenths_mm === from);
+    if (!stop || from === to) return cleanFormat(format3);
+    return addTab(removeTab(format3, from), to, stop.align, stop.leader);
+  }
+  function rulerPlace(mm3) {
+    const tenths = Math.round(mm3 * 2) * 5;
+    return Math.min(MAX_TAB_MM * 10, Math.max(5, tenths));
+  }
+  var tabRows = (format3) => (format3?.tabs ?? []).map((t) => ({ mm: String(t.at_tenths_mm / 10), align: t.align ?? "start", leader: t.leader ?? "none" }));
+  function tabsFromRows(rows) {
+    const tabs = [];
+    for (const r of rows) {
+      if (String(r.mm).trim() === "") continue;
+      const mm3 = Number(r.mm);
+      if (!(mm3 > 0 && mm3 <= MAX_TAB_MM)) return { error: `A tab stop must be more than 0 and up to ${MAX_TAB_MM} mm from the column’s start.` };
+      tabs.push({ at_tenths_mm: Math.round(mm3 * 10), align: r.align, leader: r.leader });
+    }
+    if (new Set(tabs.map((t) => t.at_tenths_mm)).size < tabs.length) return { error: "Two tab stops are in the same place." };
+    if (tabs.length > MAX_TABS) return { error: `A paragraph has at most ${MAX_TABS} tab stops.` };
+    return { tabs: cleanTabs(tabs) };
   }
   function readFormat(json) {
     try {
@@ -12789,7 +12855,8 @@
   }
   function formatChange(before, after) {
     const keys2 = Object.keys({ ...before, ...after });
-    return Object.fromEntries(keys2.filter((k) => before?.[k] !== after?.[k]).map((k) => [k, after?.[k]]));
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    return Object.fromEntries(keys2.filter((k) => !same(before?.[k], after?.[k])).map((k) => [k, after?.[k]]));
   }
   function spaceToggle(format3, id) {
     const set = id === "space_after_pt" ? format3?.[id] !== 0 : format3?.[id] > 0;
@@ -12812,7 +12879,11 @@
       start: mm(f.indent_start_tenths_mm),
       end: mm(f.indent_end_tenths_mm),
       special: first > 0 ? "first" : first < 0 ? "hanging" : "none",
-      by: mm(Math.abs(first) || 100)
+      by: mm(Math.abs(first) || 100),
+      keep_with_next: f.keep_with_next === true,
+      keep_together: f.keep_together === true,
+      page_break_before: f.page_break_before === true,
+      no_lone_lines: f.allow_lone_lines !== true
     };
   }
   function formatFromForm(values) {
@@ -12828,8 +12899,15 @@
     if (![values.start, values.end].every((v) => v >= 0 && v <= MAX_INDENT_MM)) return { error: `Indents must be 0 to ${MAX_INDENT_MM} mm.` };
     const special = values.special !== "none";
     if (special && !(values.by > 0 && values.by <= MAX_FIRST_MM)) return { error: `The first line’s indent must be more than 0 and up to ${MAX_FIRST_MM} mm.` };
+    const tabs = tabsFromRows(values.tabs ?? []);
+    if (tabs.error) return tabs;
     return {
       format: cleanFormat({
+        tabs: tabs.tabs,
+        keep_with_next: values.keep_with_next,
+        keep_together: values.keep_together,
+        page_break_before: values.page_break_before,
+        allow_lone_lines: values.no_lone_lines === false,
         space_before_pt: before,
         space_after_pt: after,
         line_percent: line === 100 ? void 0 : line,
@@ -12850,6 +12928,7 @@
     const first = f.first_line_tenths_mm;
     if (first) css.push(`text-indent: ${mm(first)}mm`);
     if (first < 0) css.push(`padding-inline-start: calc(${inset}px + ${mm(-first)}mm)`);
+    if (f.page_break_before) css.push("border-top: 1px dashed var(--dg-page-break, #b8bec6)");
     return css.join("; ");
   }
 
@@ -12940,9 +13019,9 @@
   var isFontName = (v) => /^[A-Za-z0-9 ]{1,64}$/.test(v);
   var isHalfPoints = (v) => Number.isInteger(Number(v)) && Number(v) >= 2 && Number(v) <= 1638;
   function styledSpan(apply2) {
-    return (mark3) => {
+    return (mark4) => {
       const el = document.createElement("span");
-      apply2(el, mark3.attrs.value);
+      apply2(el, mark4.attrs.value);
       return { dom: el, contentDOM: el };
     };
   }
@@ -13883,11 +13962,11 @@
       walk(node, a, look, { ...at, link: true });
       out.appendChild(a);
     } else if (node.classList.contains("index-mark") && !at.index) {
-      const mark3 = doc3.createElement("span");
-      mark3.className = "index-mark";
-      for (const name of ["data-index", "data-index-sub"]) if (node.hasAttribute(name)) mark3.setAttribute(name, node.getAttribute(name));
-      walk(node, mark3, look, { ...at, index: true });
-      out.appendChild(mark3);
+      const mark4 = doc3.createElement("span");
+      mark4.className = "index-mark";
+      for (const name of ["data-index", "data-index-sub"]) if (node.hasAttribute(name)) mark4.setAttribute(name, node.getAttribute(name));
+      walk(node, mark4, look, { ...at, index: true });
+      out.appendChild(mark4);
     } else if (tag !== "o:p" || squeeze(node.textContent)) {
       walk(node, out, look, at);
     }
@@ -14018,9 +14097,9 @@
       for (let p = first; at(p); ) {
         const next = p.nextElementSibling;
         const level = Number(at(p)[1]);
-        const mark3 = Array.from(p.querySelectorAll('span[style*="mso-list"]')).find((s) => /mso-list:\s*ignore/i.test(s.getAttribute("style")));
-        const tag = /^\(?[0-9A-Za-z\u09e6-\u09ef]{1,5}[.)]/.test(squeeze(mark3?.textContent || "")) ? "ol" : "ul";
-        if (mark3) mark3.remove();
+        const mark4 = Array.from(p.querySelectorAll('span[style*="mso-list"]')).find((s) => /mso-list:\s*ignore/i.test(s.getAttribute("style")));
+        const tag = /^\(?[0-9A-Za-z\u09e6-\u09ef]{1,5}[.)]/.test(squeeze(mark4?.textContent || "")) ? "ol" : "ul";
+        if (mark4) mark4.remove();
         while (open3.length && (open3.at(-1)[0] > level || open3.at(-1)[0] === level && open3.at(-1)[1].localName !== tag)) open3.pop();
         if (!open3.length || open3.at(-1)[0] < level) {
           const el = body.ownerDocument.createElement(tag);
@@ -14650,7 +14729,7 @@
   function renderNavigator() {
     const ov = store.overview;
     const sheetRow = (s) => {
-      const toggle2 = h(
+      const toggle3 = h(
         "button",
         {
           class: "btn-subtle btn-xs",
@@ -14664,7 +14743,7 @@
         s.hidden ? "Show" : "Hide"
       );
       const tables = ov.tables.filter((t) => t.sheet === s.name).map((t) => `${t.name} (${t.rows})`);
-      const item2 = navItem(s.name, tables.join(" · ") || "No tables", s.name === calc.sheet, () => selectSheet(s.name), toggle2, s.color);
+      const item2 = navItem(s.name, tables.join(" · ") || "No tables", s.name === calc.sheet, () => selectSheet(s.name), toggle3, s.color);
       item2.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         sheetMenu(s.name, e.clientX, e.clientY);
@@ -16681,7 +16760,7 @@
     list_of_figures: ["figures_title", "List of Figures"]
   };
   function paint2(s) {
-    const { node, dom, header, footer, tag, top, mark: mark3, back: back2 } = s;
+    const { node, dom, header, footer, tag, top, mark: mark4, back: back2 } = s;
     const a = node.attrs;
     dom.dataset.section = a.id || "";
     dom.dataset.master = a.master_page;
@@ -16704,7 +16783,7 @@
       running(footer, null);
       fill(top);
       fill(back2);
-      mark3.classList.add("hidden");
+      mark4.classList.add("hidden");
       return;
     }
     dom.classList.remove("sheet-unknown");
@@ -16746,15 +16825,15 @@
     fill(back2, behind(look));
     const w = look.watermark;
     if (w && w.text) {
-      mark3.classList.remove("hidden");
-      mark3.textContent = w.text;
-      mark3.style.top = g.watermarkTop;
-      if (/^#[0-9A-Fa-f]{6}$/.test(w.color)) mark3.style.color = w.color;
-      mark3.style.opacity = percent(w.opacity_percent);
-      mark3.style.fontSize = `${w.size_pt || 64}pt`;
-      mark3.style.rotate = w.straight ? "35deg" : "";
+      mark4.classList.remove("hidden");
+      mark4.textContent = w.text;
+      mark4.style.top = g.watermarkTop;
+      if (/^#[0-9A-Fa-f]{6}$/.test(w.color)) mark4.style.color = w.color;
+      mark4.style.opacity = percent(w.opacity_percent);
+      mark4.style.fontSize = `${w.size_pt || 64}pt`;
+      mark4.style.rotate = w.straight ? "35deg" : "";
     } else {
-      mark3.classList.add("hidden");
+      mark4.classList.add("hidden");
     }
   }
   function sectionView(node) {
@@ -16763,11 +16842,11 @@
     const header = drawn("sheet-header");
     const footer = drawn("sheet-footer");
     const top = drawn("sheet-top");
-    const mark3 = drawn("sheet-watermark hidden");
+    const mark4 = drawn("sheet-watermark hidden");
     const back2 = drawn("sheet-back");
     const body = h("div", { class: "sheet-body" });
-    const dom = h("section", { class: "doc-section sheet" }, back2, tag, mark3, header, top, body, footer);
-    const s = { node, dom, header, footer, tag, top, mark: mark3, back: back2 };
+    const dom = h("section", { class: "doc-section sheet" }, back2, tag, mark4, header, top, body, footer);
+    const s = { node, dom, header, footer, tag, top, mark: mark4, back: back2 };
     sheets.add(s);
     paint2(s);
     return {
@@ -18160,11 +18239,11 @@
      * null. */
     at(clientX, clientY) {
       const hit = view.posAtCoords({ left: clientX, top: clientY });
-      const mark3 = hit && proofKey.getState(view.state).find(hit.pos, hit.pos)[0];
-      if (!mark3) return null;
-      const { issue } = mark3.spec;
-      const place2 = textPlace(view.state.doc.resolve(mark3.from));
-      return place2 && issue.at.footnote === void 0 ? { ...issue, at: { block: place2.block, slot: place2.slot, start: place2.offset, end: place2.offset + mark3.to - mark3.from } } : issue;
+      const mark4 = hit && proofKey.getState(view.state).find(hit.pos, hit.pos)[0];
+      if (!mark4) return null;
+      const { issue } = mark4.spec;
+      const place2 = textPlace(view.state.doc.resolve(mark4.from));
+      return place2 && issue.at.footnote === void 0 ? { ...issue, at: { block: place2.block, slot: place2.slot, start: place2.offset, end: place2.offset + mark4.to - mark4.from } } : issue;
     },
     /** Puts `text` in place of the issue's; false, with nothing done, when
      * its text is not (or no longer) there. */
@@ -18371,7 +18450,13 @@
             return true;
           })
         ),
-        Enter: afterWord(enter)
+        Enter: afterWord(enter),
+        // Phase WP: a tab in a paragraph goes to its next tab stop.
+        Tab: (state, dispatch) => {
+          if (state.selection.$from.parent.type !== schema.nodes.paragraph) return false;
+          if (dispatch) dispatch(state.tr.insertText("	").scrollIntoView());
+          return true;
+        }
       }),
       keymap(baseKeymap),
       idPlugin,
@@ -18512,12 +18597,12 @@
   function showColorPopover(anchor, kind) {
     const pop = $("popover-color");
     const { from } = view.state.selection;
-    const mark3 = view.state.doc.resolve(from).marks().find((m) => m.type.name === kind);
+    const mark4 = view.state.doc.resolve(from).marks().find((m) => m.type.name === kind);
     fill(
       pop,
       h("div", { class: "panel-label" }, kind === "highlight" ? "Highlight colour" : "Text colour"),
       colorPanel({
-        current: mark3 ? mark3.attrs.value : "",
+        current: mark4 ? mark4.attrs.value : "",
         used: usedColors(kind),
         noneLabel: kind === "highlight" ? "No highlight" : "Automatic",
         pick: (c) => {
@@ -18537,19 +18622,19 @@
   }
   function linkRange($pos, type = schema.marks.link) {
     const isLinked = (n) => n && n.isText ? type.isInSet(n.marks) : null;
-    const mark3 = isLinked($pos.nodeAfter) || isLinked($pos.nodeBefore);
-    if (!mark3) return null;
+    const mark4 = isLinked($pos.nodeAfter) || isLinked($pos.nodeBefore);
+    if (!mark4) return null;
     const at = $pos.parentOffset;
     let run2 = null;
     let found2 = null;
     $pos.parent.forEach((child, offset) => {
       if (found2) return;
-      const linked = child.isText && mark3.isInSet(child.marks);
+      const linked = child.isText && mark4.isInSet(child.marks);
       if (linked) run2 = run2 ? { from: run2.from, to: offset + child.nodeSize } : { from: offset, to: offset + child.nodeSize };
       else run2 = null;
       if (run2 && at >= run2.from && at <= run2.to) {
         const next = $pos.parent.childAfter(run2.to).node;
-        if (!next || !next.isText || !mark3.isInSet(next.marks)) found2 = run2;
+        if (!next || !next.isText || !mark4.isInSet(next.marks)) found2 = run2;
       }
     });
     return found2 ? { from: $pos.start() + found2.from, to: $pos.start() + found2.to } : null;
@@ -19747,7 +19832,7 @@
     let list2 = { start: 0, items: [] };
     let chosen = 0;
     let moved = false;
-    const draw4 = () => {
+    const draw5 = () => {
       const c = ctx();
       const names = new Set(c.tables.map((t) => t.name.toLowerCase()));
       const fns = new Set(c.functions.map((f) => f.toLowerCase()));
@@ -19787,7 +19872,7 @@
       const tail = item2.kind === "function" ? "(" : "";
       box.setRangeText(word + tail, list2.start, pos, "end");
       close3();
-      draw4();
+      draw5();
       box.focus();
       wantColumns(box.value);
     };
@@ -19841,7 +19926,7 @@
     let timer4 = null;
     box.addEventListener("input", (e) => {
       errorAt = null;
-      draw4();
+      draw5();
       if (e.inputType === "insertText" || e.inputType === "insertCompositionText") show2();
       else close3();
       clearTimeout(timer4);
@@ -19879,25 +19964,25 @@
       }
     });
     close3();
-    draw4();
+    draw5();
     return {
       el,
       strip,
-      refresh: draw4,
+      refresh: draw5,
       close: close3,
       /** Marks where an error message points, if it says, and puts the caret there. */
       showError(message, base2 = 0) {
         const at = errorPosition(message);
         if (!at) return false;
         errorAt = base2 + offsetOf(box.value.slice(base2), at);
-        draw4();
+        draw5();
         box.focus();
         box.setSelectionRange(errorAt, errorAt);
         return true;
       },
       clearError() {
         errorAt = null;
-        draw4();
+        draw5();
       }
     };
   }
@@ -20928,7 +21013,7 @@
       } else if (key === "filters") {
         const f = { column, values: null, ticked: /* @__PURE__ */ new Set(), more: false };
         pb.filters.push(f);
-        draw4();
+        draw5();
         const r = await call("data_distinct", { pipeline: pb.source, column, steps: linkSteps([column]) });
         if (r.kind !== "values") {
           toast(r.message || "Could not list the values.", "error");
@@ -20940,18 +21025,18 @@
       } else {
         pb[key].push({ column });
       }
-      draw4();
+      draw5();
     };
     const move2 = (key, i2, d) => {
       const list2 = pb[key];
       const k = i2 + d;
       if (k < 0 || k >= list2.length) return;
       [list2[i2], list2[k]] = [list2[k], list2[i2]];
-      draw4();
+      draw5();
     };
     const remove2 = (key, i2) => {
       pb[key].splice(i2, 1);
-      draw4();
+      draw5();
     };
     function chip(key, title, item2, i2) {
       const n = pb[key].length;
@@ -20965,7 +21050,7 @@
               "aria-label": `Summary for ${item2.column}`,
               onchange: (e) => {
                 item2.fn = e.target.value;
-                draw4();
+                draw5();
               }
             },
             Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item2.fn))
@@ -21011,7 +21096,7 @@
       }
       return row2;
     }
-    function draw4() {
+    function draw5() {
       fill(
         fieldList,
         pb.fields.length ? null : h("div", { class: "muted" }, "This source has no columns."),
@@ -21039,7 +21124,7 @@
       const p = p0();
       if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : "data"}`;
       Object.assign(pb, { fields: [], types: [], related: /* @__PURE__ */ new Map(), filters: [], rows: [], cols: [], values: [] });
-      draw4();
+      draw5();
       const r = await call("data_preview", { pipeline: pb.source, offset: 0, limit: 1 });
       if (r.kind !== "rows") {
         fill(fieldList, h("div", { class: "preview-warning" }, r.message || "This source could not be read."));
@@ -21065,7 +21150,7 @@
         layout = null;
         await applyLayout(saved);
       }
-      draw4();
+      draw5();
     }
     async function applyLayout(saved) {
       const has = (c) => pb.fields.includes(c);
@@ -22764,11 +22849,11 @@
     if (!text2.startsWith("{\\rtf")) return found2;
     let depth = 0;
     let skipFrom = 0;
-    const mark3 = /[{}\\]/g;
-    for (let m = mark3.exec(text2); m && found2.length < MAX_PICTURES2; m = mark3.exec(text2)) {
+    const mark4 = /[{}\\]/g;
+    for (let m = mark4.exec(text2); m && found2.length < MAX_PICTURES2; m = mark4.exec(text2)) {
       const at = m.index;
       if (m[0] === "\\") {
-        mark3.lastIndex = at + 2;
+        mark4.lastIndex = at + 2;
         continue;
       }
       if (m[0] === "}") {
@@ -22785,17 +22870,17 @@
         const end = groupEnd(text2, at);
         found2.push(readPicture(text2.slice(at + 1, end)));
         depth -= 1;
-        mark3.lastIndex = end + 1;
+        mark4.lastIndex = end + 1;
       }
     }
     return found2;
   }
   function groupEnd(text2, at) {
     let depth = 0;
-    const mark3 = /[{}\\]/g;
-    mark3.lastIndex = at;
-    for (let m = mark3.exec(text2); m; m = mark3.exec(text2)) {
-      if (m[0] === "\\") mark3.lastIndex = m.index + 2;
+    const mark4 = /[{}\\]/g;
+    mark4.lastIndex = at;
+    for (let m = mark4.exec(text2); m; m = mark4.exec(text2)) {
+      if (m[0] === "\\") mark4.lastIndex = m.index + 2;
       else depth += m[0] === "{" ? 1 : -1;
       if (depth === 0) return m.index;
     }
@@ -23412,6 +23497,7 @@
     caret.classList.add("blink");
     show(caret, true);
     placeInput(caret);
+    emit("caret-drawn");
   }
   function pageInput() {
     return $("page-input");
@@ -23689,15 +23775,16 @@
       live.keys = live.keys.then(cutSelection);
       return;
     }
-    const mark3 = formatKey(e);
-    if (mark3) {
+    const mark4 = formatKey(e);
+    if (mark4) {
       e.preventDefault();
-      live.keys = live.keys.then(() => formatOnPage(() => editorCommands[mark3]()));
+      live.keys = live.keys.then(() => formatOnPage(() => editorCommands[mark4]()));
       return;
     }
-    if (!isTypingKey(e)) return;
+    const tab = e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
+    if (!tab && !isTypingKey(e)) return;
     e.preventDefault();
-    const key = e.key;
+    const key = tab ? "	" : e.key;
     const kind = pageEdit(e);
     live.keys = live.keys.then(() => kind ? typeOnPage(kind, key) : typeHere(key));
   }
@@ -24796,6 +24883,15 @@
     /** Whether the caret is in a table cell on the pages: Calc's text. */
     inCell: () => live.mode === "pages" && Boolean(cellOf(live.focus))
   };
+  var pagesRuler = {
+    /** The page the caret is on, as `{ page, el, w, h, scale }` (points;
+     * CSS pixels per point), or null with no caret on the pages. */
+    caretPage() {
+      const at = live.mode === "pages" && live.focus && live.focus.at;
+      const p = at && live.pages[at.page];
+      return p ? { page: at.page, el: p.el, w: p.w, h: p.h, scale: scale() } : null;
+    }
+  };
   var pagesHidden = {
     pages: pagesProof.pages,
     /** Shows `marks` (`live_hidden`'s) in place of those before;
@@ -24973,14 +25069,14 @@
     $("btn-view-classic").addEventListener("click", () => setEditorMode("classic"));
     $("btn-two-pages").addEventListener("click", () => showTwoPages(!live.two));
     $("btn-back-to-pages").addEventListener("click", () => setEditorMode("pages"));
-    const later = () => {
+    const later2 = () => {
       window.clearTimeout(live.timer);
       window.clearTimeout(live.recheckTimer);
       live.timer = window.setTimeout(relayout, 400);
     };
-    on("document-changed", later);
-    on("calc-changed", later);
-    on("document-loaded", later);
+    on("document-changed", later2);
+    on("calc-changed", later2);
+    on("document-loaded", later2);
     on("theme-changed", () => {
       clearSideUndo();
       if (live.mode === "pages") relayout();
@@ -25917,7 +26013,7 @@
     });
     if (from < to) {
       for (const type of PAINTED) tr.removeMark(from, to, type);
-      for (const mark3 of look.marks) tr.addMark(from, to, mark3);
+      for (const mark4 of look.marks) tr.addMark(from, to, mark4);
     }
     if (tr.docChanged) view2.dispatch(tr.setMeta("label", "Format painter"));
   }
@@ -26061,17 +26157,44 @@
       if (tr.docChanged) view2.dispatch(tr.setMeta("label", "Paragraph spacing"));
     });
   }
+  async function spacedBlock() {
+    return pagesText.inCell() ? null : pagesText.read(() => selectedBlocks()[0]?.node ?? null);
+  }
   async function blockHere() {
-    const node = pagesText.inCell() ? null : await pagesText.read(() => selectedBlocks()[0]?.node ?? null);
+    const node = await spacedBlock();
     if (!node) toast("Put the cursor in a paragraph, heading or list first.");
     return node;
+  }
+  var isRtl = (attrs) => attrs.dir === "rtl" || attrs.dir === "auto" && attrs.lang === "ar";
+  function tabEditor(format3, rtl) {
+    const list2 = h("div", { class: "tab-rows" });
+    const options = (choices) => choices.map(([value2, text2]) => h("option", { value: value2 }, text2));
+    const add = (r) => {
+      const mm3 = h("input", { type: "number", step: "0.5", min: "0", value: r.mm, "aria-label": "Tab stop place (mm)" });
+      const align = h("select", { "aria-label": "Tab stop kind" }, options(tabAligns(rtl)));
+      const leader = h("select", { "aria-label": "Tab stop leader" }, options(TAB_LEADERS));
+      align.value = r.align;
+      leader.value = r.leader;
+      const line = h("div", { class: "ps-row tab-row" }, mm3, align, leader);
+      line.append(h("button", { class: "btn-subtle", type: "button", title: "Take this stop away", onclick: () => line.remove() }, "✕"));
+      list2.append(line);
+    };
+    for (const r of tabRows(format3)) add(r);
+    const more = h("button", { class: "btn-subtle", type: "button", onclick: () => add({ mm: "", align: "start", leader: "none" }) }, "Add a stop");
+    const rows = () => [...list2.querySelectorAll(".tab-row")].map((line) => {
+      const [mm3, align, leader] = line.querySelectorAll("input, select");
+      return { mm: mm3.value, align: align.value, leader: leader.value };
+    });
+    return { node: h("div", null, list2, more), rows };
   }
   async function openParagraph() {
     const node = await blockHere();
     if (!node) return;
     const { attrs, type } = node;
-    const { inputs, pick, number, read } = formFields("pf", formFromFormat(attrs.format));
-    const rtl = attrs.dir === "rtl" || attrs.dir === "auto" && attrs.lang === "ar";
+    const { inputs, pick, number, tick, read } = formFields("pf", formFromFormat(attrs.format));
+    const rtl = isRtl(attrs);
+    const tabs = tabEditor(attrs.format, rtl);
+    const isParagraph = type === schema.nodes.paragraph;
     const [start2, end] = rtl ? ["Right (mm)", "Left (mm)"] : ["Left (mm)", "Right (mm)"];
     const by = number("by", "By (mm)");
     const firstLine = row(pick("special", "First line", FIRST_LINES), by);
@@ -26083,16 +26206,21 @@
       h("p", { class: "muted" }, "Leave Above or Below empty for the report’s own space. Between two paragraphs, the larger of the two holds."),
       heading("Indents"),
       row(number("start", start2), number("end", end)),
-      firstLine
+      firstLine,
+      heading("Page flow"),
+      ticks(...FLOWS.map(([id, words2]) => tick(id, words2))),
+      isParagraph && heading("Tab stops"),
+      isParagraph && h("p", { class: "muted" }, "From the column’s start, in mm. Past the last stop, a tab goes to the next 12.7 mm. Click the ruler over the page to add a stop; drag one off it to take it away."),
+      isParagraph && tabs.node
     );
     for (const id of ["before", "after"]) inputs[id].placeholder = "Automatic";
     inputs.line.step = "0.05";
     const follow2 = () => show(by, inputs.special.value !== "none");
     inputs.special.addEventListener("change", follow2);
     follow2();
-    show(firstLine, type === schema.nodes.paragraph);
+    show(firstLine, isParagraph);
     dialog("Paragraph", form, [], "Apply", () => {
-      const { format: format3, error } = formatFromForm(read());
+      const { format: format3, error } = formatFromForm({ ...read(), tabs: isParagraph ? tabs.rows() : tabRows(attrs.format) });
       if (error) {
         toast(error, "error");
         return false;
@@ -26142,6 +26270,148 @@
       $(id).addEventListener("mousedown", (e) => e.preventDefault());
       $(id).addEventListener("click", run2);
     }
+  }
+
+  // src/ruler.js
+  var PT_PER_MM2 = 72 / 25.4;
+  var OFF_PX = 24;
+  var KINDS4 = ["start", "center", "end", "decimal"];
+  var KEY = "docugrid-ruler";
+  var mark2 = (align, rtl) => ({ start: rtl ? "┘" : "└", center: "┴", end: rtl ? "└" : "┘", decimal: "┴·" })[align];
+  var ruler = {
+    el: null,
+    kind: "start",
+    timer: 0,
+    /** The block the ruler shows, as `{ format, rtl, para }`. */
+    block: null
+  };
+  var rulerOn = () => localStorage.getItem(KEY) !== "off";
+  function toggle() {
+    localStorage.setItem(KEY, rulerOn() ? "off" : "on");
+    $("btn-view-ruler").setAttribute("aria-pressed", String(rulerOn()));
+    later();
+  }
+  function textArea(page3) {
+    const section = pagesText.section();
+    const look = section && store.state?.page_looks?.[section.master_page];
+    if (!look) return null;
+    const m = look.margins;
+    const [left, right] = look.mirror_margins && page3 % 2 === 1 ? [m.right, m.left] : [m.left, m.right];
+    return [left, right];
+  }
+  function later() {
+    clearTimeout(ruler.timer);
+    ruler.timer = setTimeout(draw2, 150);
+  }
+  async function draw2() {
+    const at = rulerOn() ? pagesRuler.caretPage() : null;
+    const node = at ? await spacedBlock() : null;
+    if (!at || !node) {
+      if (ruler.el) show(ruler.el, false);
+      return;
+    }
+    const area = textArea(at.page);
+    if (!area) return;
+    const [left, right] = area;
+    const widthMm = at.w / PT_PER_MM2 - left - right;
+    const px = (mm3) => mm3 * PT_PER_MM2 * at.scale;
+    const rtl = isRtl(node.attrs);
+    const format3 = node.attrs.format;
+    ruler.block = { format: format3, rtl, para: node.type.name === "paragraph" };
+    if (!ruler.el) ruler.el = build();
+    const el = ruler.el;
+    if (el.parentNode !== at.el) at.el.append(el);
+    Object.assign(el.style, { left: `${px(left)}px`, width: `${px(widthMm)}px` });
+    el.dataset.mm = String(widthMm);
+    el.dataset.pxPerMm = String(px(1));
+    const scaleEl = el.querySelector(".ruler-scale");
+    scaleEl.replaceChildren();
+    const from = (mm3) => `${px(rtl ? widthMm - mm3 : mm3)}px`;
+    for (let mm3 = 0; mm3 <= widthMm; mm3 += 5) {
+      const big = mm3 % 10 === 0;
+      scaleEl.append(h("span", { class: big ? "ruler-tick big" : "ruler-tick", style: `left: ${from(mm3)}` }, big && mm3 ? String(mm3 / 10) : ""));
+    }
+    const f = format3 ?? {};
+    const start2 = (f.indent_start_tenths_mm ?? 0) / 10;
+    const first = start2 + Math.max(0, f.first_line_tenths_mm ?? 0) / 10;
+    const hang = start2 + Math.max(0, -(f.first_line_tenths_mm ?? 0)) / 10;
+    const end = widthMm - (f.indent_end_tenths_mm ?? 0) / 10;
+    scaleEl.append(
+      h("span", { class: "ruler-indent top", style: `left: ${from(first)}`, title: "First line" }, "▽"),
+      h("span", { class: "ruler-indent", style: `left: ${from(hang)}`, title: "Indent" }, "△"),
+      h("span", { class: "ruler-indent", style: `left: ${from(end)}`, title: "Indent at the other side" }, "△")
+    );
+    for (const t of ruler.block.para ? f.tabs ?? [] : []) {
+      const align = t.align ?? "start";
+      const words2 = tabAligns(rtl).find(([v]) => v === align)[1];
+      scaleEl.append(
+        h(
+          "span",
+          { class: "ruler-tab", style: `left: ${from(t.at_tenths_mm / 10)}`, dataset: { at: t.at_tenths_mm }, title: `${words2} tab stop, ${t.at_tenths_mm / 10} mm. Drag it, or off the ruler to take it away.` },
+          mark2(align, rtl)
+        )
+      );
+    }
+    el.querySelector(".ruler-kind").textContent = mark2(ruler.kind, rtl);
+    show(el, true);
+  }
+  function build() {
+    const kind = h("button", { class: "ruler-kind", type: "button", title: "The kind of stop a click on the ruler adds: click to change it" });
+    kind.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      ruler.kind = KINDS4[(KINDS4.indexOf(ruler.kind) + 1) % KINDS4.length];
+      const words2 = tabAligns(ruler.block?.rtl)[KINDS4.indexOf(ruler.kind)][1];
+      kind.textContent = mark2(ruler.kind, ruler.block?.rtl);
+      kind.title = `A click on the ruler adds a ${words2.toLowerCase()} stop: click to change it`;
+    });
+    const scale2 = h("div", { class: "ruler-scale" });
+    const el = h("div", { class: "dg-ruler hidden", role: "toolbar", "aria-label": "Ruler" }, kind, scale2);
+    scale2.addEventListener("mousedown", onDown);
+    scale2.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      if (e.target.closest(".ruler-tab")) openParagraph();
+    });
+    for (const type of ["mouseup", "click"]) el.addEventListener(type, (e) => e.stopPropagation());
+    return el;
+  }
+  function mmAt(clientX) {
+    const box = ruler.el.querySelector(".ruler-scale").getBoundingClientRect();
+    const mm3 = (clientX - box.left) / Number(ruler.el.dataset.pxPerMm);
+    return ruler.block.rtl ? Number(ruler.el.dataset.mm) - mm3 : mm3;
+  }
+  function onDown(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!ruler.block?.para || e.button !== 0) return;
+    const stop = e.target.closest(".ruler-tab");
+    if (!stop) {
+      if (e.target.closest(".ruler-indent")) return;
+      const at = rulerPlace(mmAt(e.clientX));
+      changeFormat((f) => addTab(f, at, ruler.kind));
+      return;
+    }
+    const from = Number(stop.dataset.at);
+    const y = e.clientY;
+    const move2 = (ev) => {
+      stop.style.left = `${ev.clientX - ruler.el.querySelector(".ruler-scale").getBoundingClientRect().left}px`;
+      stop.classList.toggle("going", Math.abs(ev.clientY - y) > OFF_PX);
+    };
+    const up = (ev) => {
+      window.removeEventListener("mousemove", move2);
+      window.removeEventListener("mouseup", up);
+      if (e.detail > 1) return;
+      if (Math.abs(ev.clientY - y) > OFF_PX) changeFormat((f) => removeTab(f, from));
+      else if (Math.abs(ev.clientX - e.clientX) > 2) changeFormat((f) => moveTab(f, from, rulerPlace(mmAt(ev.clientX))));
+    };
+    window.addEventListener("mousemove", move2);
+    window.addEventListener("mouseup", up);
+  }
+  function initRuler() {
+    const button = $("btn-view-ruler");
+    button.setAttribute("aria-pressed", String(rulerOn()));
+    button.addEventListener("click", toggle);
+    for (const event of ["caret-drawn", "theme-changed", "editor-mode"]) on(event, later);
   }
 
   // src/hidden.js
@@ -26300,7 +26570,7 @@
           "aria-label": folded ? "Show what is under this heading" : "Fold what is under this heading",
           onclick: (e) => {
             e.stopPropagation();
-            toggle(b.id);
+            toggle2(b.id);
           }
         },
         folded ? "▸" : "▾"
@@ -26343,7 +26613,7 @@
           "aria-label": folded ? "Show this section" : "Fold this section",
           onclick: (e) => {
             e.stopPropagation();
-            toggle(s.id);
+            toggle2(s.id);
           }
         },
         folded ? "▸" : "▾"
@@ -26382,7 +26652,7 @@
     fill($("section-list"), rows);
     $("outline-count").textContent = `${data2.reduce((n, s) => n + s.blocks.length, 0)} blocks`;
   }
-  function toggle(id) {
+  function toggle2(id) {
     if (ol.folded.has(id)) ol.folded.delete(id);
     else ol.folded.add(id);
     schedule2(0);
@@ -26447,7 +26717,7 @@
       const folded = ol.folded.has(key);
       if (e.key === "ArrowLeft" !== folded) {
         e.preventDefault();
-        toggle(key);
+        toggle2(key);
       }
     } else if (e.key === "Delete" && id) {
       e.preventDefault();
@@ -27125,19 +27395,19 @@
   var within = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
   var whole2 = (v, low, high) => Number.isInteger(v) && within(v, low, high);
   function watermarkFrom(form) {
-    const mark3 = { color: form.markcolor.toUpperCase(), opacity_percent: form.strength };
-    if (form.straight) mark3.straight = true;
+    const mark4 = { color: form.markcolor.toUpperCase(), opacity_percent: form.strength };
+    if (form.straight) mark4.straight = true;
     if (form.mark === "none") return { mark: { text: "" } };
     if (!whole2(form.strength, 0, 100)) return { error: "The watermark’s strength must be 0 to 100 percent, without decimals." };
     if (form.mark === "words") {
       const text2 = form.text.trim();
       if (!text2) return { error: "Type the watermark’s words." };
       if (!whole2(form.size, 12, 300)) return { error: "The watermark’s size must be 12 to 300 points, without decimals." };
-      return { mark: { ...mark3, text: text2, size_pt: form.size } };
+      return { mark: { ...mark4, text: text2, size_pt: form.size } };
     }
     if (!form.markpicture) return { error: "Choose the watermark’s picture." };
     if (!whole2(form.markwidth, 5, 100)) return { error: "The watermark’s width must be 5 to 100 percent of the page, without decimals." };
-    return { mark: { ...mark3, picture: { asset: form.markpicture, width_percent: form.markwidth } } };
+    return { mark: { ...mark4, picture: { asset: form.markpicture, width_percent: form.markwidth } } };
   }
   function designFromForm(form) {
     const { mark: watermark, error } = watermarkFrom(form);
@@ -27233,7 +27503,7 @@
     for (const [id] of LISTS) form[id] = setup.generated.includes(id);
     return form;
   }
-  function textArea(setup) {
+  function textArea2(setup) {
     const [short, long] = paperSize(setup.paper);
     const [width, height] = setup.orientation === "landscape" ? [long, short] : [short, long];
     const { margins: m, binding: b } = setup;
@@ -27266,7 +27536,7 @@
       show_document_title: form.title,
       generated: LISTS.map(([id]) => id).filter((id) => form[id])
     };
-    const area = textArea(setup);
+    const area = textArea2(setup);
     if (area.width < MIN_TEXT_MM || area.height < MIN_TEXT_MM) return { error: `The margins must leave at least ${MIN_TEXT_MM} mm for text each way.` };
     return { setup };
   }
@@ -27317,7 +27587,7 @@
         field.firstChild.textContent = inputs.mirror.checked ? facing : side;
       }
       const { setup, error } = setupFromForm(read());
-      const size = setup && textArea(setup);
+      const size = setup && textArea2(setup);
       area.textContent = size ? `Room for text: ${Math.round(size.width)} × ${Math.round(size.height)} mm.` : error;
     };
     node.addEventListener("input", follow2);
@@ -27385,7 +27655,7 @@
     const shown = h("img", { class: "pd-picture", alt: "" });
     const choose2 = h("button", { type: "button", class: "btn-subtle btn-xs" });
     const remove2 = h("button", { type: "button", class: "btn-subtle btn-xs" }, "Remove");
-    const draw4 = async () => {
+    const draw5 = async () => {
       choose2.textContent = input.value ? "Change…" : "Choose…";
       show(remove2, Boolean(input.value));
       show(shown, Boolean(input.value));
@@ -27395,7 +27665,7 @@
     };
     const put = (asset) => {
       input.value = asset;
-      draw4();
+      draw5();
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };
     choose2.addEventListener("click", async () => {
@@ -27404,7 +27674,7 @@
       else if (r.kind === "image") put(r.asset);
     });
     remove2.addEventListener("click", () => put(""));
-    draw4();
+    draw5();
     return h("div", { class: "field" }, h("span", { class: "panel-label" }, label2), h("div", { class: "pd-pick" }, input, shown, choose2, remove2));
   }
   function designForm(values, mirrored) {
@@ -27417,7 +27687,7 @@
     const edges = edgeNames(mirrored);
     const words2 = row(f.text("text", "Words"), f.number("size", "Size (points)"), f.color("markcolor", "Colour"));
     const logo = row(picture3("markpicture", "Picture"), f.number("markwidth", "Width (% of the page)"));
-    const mark3 = row(f.number("strength", "Strength (%)"), f.tick("straight", "Straight, not slanted"));
+    const mark4 = row(f.number("strength", "Strength (%)"), f.tick("straight", "Straight, not slanted"));
     const bandLook = [f.number("bandwidth", "Width (mm)"), f.color("bandcolor", "Colour")];
     const pictureStrength = f.number("picturestrength", "Strength (%)");
     const line = [f.number("thickness", "Thickness (points)"), f.number("distance", "From the paper’s edge (mm)"), f.color("linecolor", "Colour")];
@@ -27430,7 +27700,7 @@
       row(f.pick("mark", "Show", WATERMARKS)),
       words2,
       logo,
-      mark3,
+      mark4,
       ticks(everywhere("watermark")),
       heading("Background"),
       row(f.tick("colored", "Colour the page"), f.color("color", "Page colour")),
@@ -27447,7 +27717,7 @@
       const { mark: kind, band, line: style, colored, picture: photo } = f.read();
       show(words2, kind === "words");
       show(logo, kind === "picture");
-      show(mark3, kind !== "none");
+      show(mark4, kind !== "none");
       f.inputs.color.disabled = !colored;
       show(pictureStrength, Boolean(photo));
       for (const field of bandLook) show(field, band !== "none");
@@ -37813,7 +38083,7 @@
       GUIDE.chapters.map((c) => [h("h2", null, c.title), h("ul", { class: "help-contents" }, c.pages.map(pageLink))])
     );
   }
-  function draw2() {
+  function draw3() {
     if (current2) drawPage(current2);
     else drawContents();
     $("help-back").disabled = back.length === 0;
@@ -37823,13 +38093,13 @@
     if (id !== current2) back.push(current2);
     current2 = id;
     if (id) $("help-search").value = "";
-    draw2();
+    draw3();
   }
   function openHelp(id = null) {
     show($("help-drawer"), true);
     $("rail-help").setAttribute("aria-pressed", "true");
     if (id !== void 0 && id !== current2) go(id);
-    else draw2();
+    else draw3();
     $("help-drawer").focus();
   }
   function closeHelp() {
@@ -37852,14 +38122,14 @@
     $("help-back").addEventListener("click", () => {
       if (!back.length) return;
       current2 = back.pop();
-      draw2();
+      draw3();
     });
     $("help-search").addEventListener("input", () => {
       if (current2) {
         back.push(current2);
         current2 = null;
       }
-      draw2();
+      draw3();
     });
     $("help-zoom").addEventListener("click", () => show($("help-zoom"), false));
     document.addEventListener(
@@ -38117,7 +38387,8 @@
           items: [
             { adopt: "btn-view-pages", label: "Pages", icon: "▤", tip: "Work on the real pages, laid out as in the PDF" },
             { adopt: "btn-two-pages", label: "Two pages", icon: "▯▯", tip: "Show the pages two side by side, or one below the other" },
-            { adopt: "btn-view-classic", label: "Classic editor", icon: "✎", tip: "The editor of earlier versions, for typing" }
+            { adopt: "btn-view-classic", label: "Classic editor", icon: "✎", tip: "The editor of earlier versions, for typing" },
+            { adopt: "btn-view-ruler", label: "Ruler", icon: "📏", tip: "Show or hide the ruler over the page, with the paragraph’s indents and tab stops" }
           ]
         },
         {
@@ -38878,7 +39149,7 @@
     );
     return { el, sheet, img, url: null };
   }
-  function draw3() {
+  function draw4() {
     window.clearTimeout(thumbs.timer);
     thumbs.timer = 0;
     if (!active()) return;
@@ -38902,7 +39173,7 @@
       item2.sheet.style.height = `${height}px`;
     });
     $("thumbs-count").textContent = String(sizes.length);
-    mark2(pagesView.shown());
+    mark3(pagesView.shown());
     paint6();
   }
   function paint6() {
@@ -38921,9 +39192,9 @@
   function drawLater() {
     if (!thumbs.open) return;
     window.clearTimeout(thumbs.timer);
-    thumbs.timer = window.setTimeout(draw3, DRAW_AFTER_MS);
+    thumbs.timer = window.setTimeout(draw4, DRAW_AFTER_MS);
   }
-  function mark2(i2) {
+  function mark3(i2) {
     const now = thumbs.items[i2];
     if (!now) return;
     thumbs.current = i2;
@@ -38939,14 +39210,14 @@
   function jump(i2) {
     if (!thumbs.items[i2]) return;
     thumbs.jumped = pagesView.go(i2) ? scrollPlace() : null;
-    mark2(i2);
+    mark3(i2);
     thumbs.items[i2].el.focus({ preventScroll: true });
   }
   function onScroll() {
     if (!active() || thumbs.frame) return;
     thumbs.frame = window.requestAnimationFrame(() => {
       thumbs.frame = 0;
-      if (thumbs.jumped !== scrollPlace()) mark2(pagesView.shown());
+      if (thumbs.jumped !== scrollPlace()) mark3(pagesView.shown());
       thumbs.jumped = null;
     });
   }
@@ -38971,7 +39242,7 @@
     show($("page-thumbs"), on2);
     $("btn-thumbs").classList.toggle("btn-active", on2);
     $("btn-thumbs").setAttribute("aria-pressed", String(on2));
-    if (on2) draw3();
+    if (on2) draw4();
     else window.clearTimeout(thumbs.timer);
   }
   function initThumbs() {
@@ -39522,6 +39793,7 @@
     initAutoCorrect();
     initQuickEdit();
     initParagraph();
+    initRuler();
     initHidden();
     askWriting("writing_settings");
     initRecent();

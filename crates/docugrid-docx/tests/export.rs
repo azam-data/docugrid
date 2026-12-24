@@ -458,6 +458,60 @@ fn spacing_and_indents_are_words_own() {
 }
 
 #[test]
+fn tab_stops_and_page_flow_are_words_own() {
+    let text = |t: &str| serde_json::json!([{"type": "text", "text": t}]);
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "p1", "format": {"tabs": [{"at_tenths_mm": 400},
+                {"at_tenths_mm": 1200, "align": "end", "leader": "dots"},
+                {"at_tenths_mm": 1500, "align": "decimal"}],
+                "keep_with_next": true, "page_break_before": true, "allow_lone_lines": true},
+             "content": {"type": "paragraph", "inlines": text("Name\tLeft\tRight")}},
+            {"id": "l1", "format": {"keep_together": true},
+             "content": {"type": "list", "ordered": false, "items": [
+                {"inlines": text("One")}, {"inlines": text("Two")}]}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &NoData,
+        charts: &charts(),
+        assets: &assets().0,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/tabs.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let xml = String::from_utf8(files["word/document.xml"].clone()).unwrap();
+    assert!(xml.contains(
+        "<w:pPr><w:keepNext/><w:pageBreakBefore/><w:widowControl w:val=\"0\"/><w:tabs><w:tab w:val=\"left\" w:pos=\"2268\"/><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"6803\"/><w:tab w:val=\"decimal\" w:pos=\"8504\"/></w:tabs></w:pPr>"
+    ), "{xml}");
+    assert!(xml.contains("<w:t xml:space=\"preserve\">Name</w:t><w:tab/><w:t xml:space=\"preserve\">Left</w:t><w:tab/>"));
+    // A list kept together: each item with the next, all its lines too.
+    let one = xml.find(">One<").unwrap();
+    let two = xml.find(">Two<").unwrap();
+    assert!(
+        xml[..one]
+            .rfind("<w:p>")
+            .map(|p| &xml[p..one])
+            .unwrap()
+            .contains("<w:keepNext/><w:keepLines/>")
+    );
+    let last = &xml[xml[..two].rfind("<w:p>").unwrap()..two];
+    assert!(
+        !last.contains("keepNext") && last.contains("<w:keepLines/>"),
+        "{last}"
+    );
+    let styles = String::from_utf8(files["word/styles.xml"].clone()).unwrap();
+    assert!(styles.contains("<w:pPr><w:widowControl/><w:spacing"));
+}
+
+#[test]
 fn text_is_escaped() {
     assert_eq!(
         docugrid_docx::esc("a<b & \"c\"\u{1}"),

@@ -1,5 +1,5 @@
-// The spacing and indents of a paragraph, heading or list (Phase WP), without
-// the window: `ParagraphFormat` of the app core (crates/docugrid-ast), kept
+// The spacing, indents, tab stops and page flow of a paragraph, heading or
+// list (Phase WP), without the window: `ParagraphFormat` of the app core (crates/docugrid-ast), kept
 // the same way: only what is set, and null when all is automatic.
 
 /** The limits of the app core. Indents are kept in tenths of a mm. */
@@ -8,6 +8,35 @@ const MIN_LINE = 70;
 const MAX_LINE = 400;
 const MAX_INDENT_MM = 100;
 const MAX_FIRST_MM = 50;
+const MAX_TABS = 20;
+const MAX_TAB_MM = 500;
+
+/** How the text after a tab stands at its stop, as `[value, words]`; in
+ * right-to-left text the start is the right. */
+export function tabAligns(rtl = false) {
+  return [
+    ['start', rtl ? 'Right' : 'Left'],
+    ['center', 'Centre'],
+    ['end', rtl ? 'Left' : 'Right'],
+    ['decimal', 'Decimal point'],
+  ];
+}
+
+export const TAB_LEADERS = [
+  ['none', 'None'],
+  ['dots', 'Dots ……'],
+  ['dashes', 'Dashes ----'],
+  ['line', 'Line ____'],
+];
+
+/** The ways a block flows from page to page, as `[key, words]`; the last
+ * is kept the other way round in the file (`allow_lone_lines`). */
+export const FLOWS = [
+  ['keep_with_next', 'Keep with next'],
+  ['keep_together', 'Keep lines together'],
+  ['page_break_before', 'Start on a new page'],
+  ['no_lone_lines', 'No single lines at a page’s top or foot'],
+];
 
 /** One press of "More indent", in tenths of a mm. */
 const INDENT_STEP = 100;
@@ -36,7 +65,70 @@ export function cleanFormat(format) {
   for (const id of ['indent_start_tenths_mm', 'indent_end_tenths_mm']) if (whole(format[id], 1, MAX_INDENT_MM * 10)) out[id] = format[id];
   const first = format.first_line_tenths_mm;
   if (first && whole(first, -MAX_FIRST_MM * 10, MAX_FIRST_MM * 10)) out.first_line_tenths_mm = first;
+  const tabs = cleanTabs(format.tabs);
+  if (tabs.length) out.tabs = tabs;
+  for (const id of ['keep_with_next', 'keep_together', 'page_break_before', 'allow_lone_lines']) if (format[id] === true) out[id] = true;
   return Object.keys(out).length ? out : null;
+}
+
+/** Tab stops as the app core keeps them: in order, one a place, defaults
+ * left out, at most 20. */
+export function cleanTabs(tabs) {
+  if (!Array.isArray(tabs)) return [];
+  const aligns = tabAligns().map(([v]) => v);
+  const leaders = TAB_LEADERS.map(([v]) => v);
+  const byPlace = new Map();
+  for (const t of tabs) {
+    if (!t || !whole(t.at_tenths_mm, 1, MAX_TAB_MM * 10)) continue;
+    const stop = { at_tenths_mm: t.at_tenths_mm };
+    if (aligns.includes(t.align) && t.align !== 'start') stop.align = t.align;
+    if (leaders.includes(t.leader) && t.leader !== 'none') stop.leader = t.leader;
+    byPlace.set(t.at_tenths_mm, stop);
+  }
+  return [...byPlace.values()].sort((a, b) => a.at_tenths_mm - b.at_tenths_mm).slice(0, MAX_TABS);
+}
+
+/** `format` with a stop at `at` (tenths of a mm) of the kind `align`; a
+ * stop there already is replaced. */
+export function addTab(format, at, align = 'start', leader = 'none') {
+  const tabs = (format?.tabs ?? []).filter((t) => t.at_tenths_mm !== at);
+  return withFormat(format, { tabs: [...tabs, { at_tenths_mm: at, align, leader }] });
+}
+
+/** `format` without its stop at `at`. */
+export const removeTab = (format, at) => withFormat(format, { tabs: (format?.tabs ?? []).filter((t) => t.at_tenths_mm !== at) });
+
+/** `format` with its stop at `from` moved to `to`, which takes the place of
+ * one there. */
+export function moveTab(format, from, to) {
+  const stop = (format?.tabs ?? []).find((t) => t.at_tenths_mm === from);
+  if (!stop || from === to) return cleanFormat(format);
+  return addTab(removeTab(format, from), to, stop.align, stop.leader);
+}
+
+/** A place on the ruler, `mm` from the column's start, as a stop's place:
+ * to the nearest half mm, within the limits. */
+export function rulerPlace(mm) {
+  const tenths = Math.round(mm * 2) * 5;
+  return Math.min(MAX_TAB_MM * 10, Math.max(5, tenths));
+}
+
+/** The window's rows of tab stops from the stops. */
+export const tabRows = (format) =>
+  (format?.tabs ?? []).map((t) => ({ mm: String(t.at_tenths_mm / 10), align: t.align ?? 'start', leader: t.leader ?? 'none' }));
+
+/** `{ tabs }` from the window's rows (`mm` as typed), or `{ error }`. */
+export function tabsFromRows(rows) {
+  const tabs = [];
+  for (const r of rows) {
+    if (String(r.mm).trim() === '') continue;
+    const mm = Number(r.mm);
+    if (!(mm > 0 && mm <= MAX_TAB_MM)) return { error: `A tab stop must be more than 0 and up to ${MAX_TAB_MM} mm from the column’s start.` };
+    tabs.push({ at_tenths_mm: Math.round(mm * 10), align: r.align, leader: r.leader });
+  }
+  if (new Set(tabs.map((t) => t.at_tenths_mm)).size < tabs.length) return { error: 'Two tab stops are in the same place.' };
+  if (tabs.length > MAX_TABS) return { error: `A paragraph has at most ${MAX_TABS} tab stops.` };
+  return { tabs: cleanTabs(tabs) };
 }
 
 /** The same from the JSON a copied paragraph has with it. */
@@ -62,7 +154,8 @@ export function indentBy(format, steps) {
  * opened on several paragraphs leaves alone what was not touched. */
 export function formatChange(before, after) {
   const keys = Object.keys({ ...before, ...after });
-  return Object.fromEntries(keys.filter((k) => before?.[k] !== after?.[k]).map((k) => [k, after?.[k]]));
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return Object.fromEntries(keys.filter((k) => !same(before?.[k], after?.[k])).map((k) => [k, after?.[k]]));
 }
 
 /** What the spacing menu offers for the space on one side (`space_before_pt`
@@ -96,6 +189,10 @@ export function formFromFormat(format) {
     end: mm(f.indent_end_tenths_mm),
     special: first > 0 ? 'first' : first < 0 ? 'hanging' : 'none',
     by: mm(Math.abs(first) || 100),
+    keep_with_next: f.keep_with_next === true,
+    keep_together: f.keep_together === true,
+    page_break_before: f.page_break_before === true,
+    no_lone_lines: f.allow_lone_lines !== true,
   };
 }
 
@@ -114,8 +211,15 @@ export function formatFromForm(values) {
   if (![values.start, values.end].every((v) => v >= 0 && v <= MAX_INDENT_MM)) return { error: `Indents must be 0 to ${MAX_INDENT_MM} mm.` };
   const special = values.special !== 'none';
   if (special && !(values.by > 0 && values.by <= MAX_FIRST_MM)) return { error: `The first line’s indent must be more than 0 and up to ${MAX_FIRST_MM} mm.` };
+  const tabs = tabsFromRows(values.tabs ?? []);
+  if (tabs.error) return tabs;
   return {
     format: cleanFormat({
+      tabs: tabs.tabs,
+      keep_with_next: values.keep_with_next,
+      keep_together: values.keep_together,
+      page_break_before: values.page_break_before,
+      allow_lone_lines: values.no_lone_lines === false,
       space_before_pt: before,
       space_after_pt: after,
       line_percent: line === 100 ? undefined : line,
@@ -139,5 +243,6 @@ export function formatCss(format, inset = 0) {
   const first = f.first_line_tenths_mm;
   if (first) css.push(`text-indent: ${mm(first)}mm`);
   if (first < 0) css.push(`padding-inline-start: calc(${inset}px + ${mm(-first)}mm)`);
+  if (f.page_break_before) css.push('border-top: 1px dashed var(--dg-page-break, #b8bec6)');
   return css.join('; ');
 }
