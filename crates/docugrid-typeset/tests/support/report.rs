@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 pub struct Fixture {
     pub pills: BTreeMap<String, String>,
     pub tables: BTreeMap<String, TableData>,
+    pub series: BTreeMap<String, Vec<f64>>,
 }
 
 impl DocumentData for Fixture {
@@ -26,6 +27,9 @@ impl DocumentData for Fixture {
     }
     fn table(&self, name: &str) -> Option<TableData> {
         self.tables.get(name).cloned()
+    }
+    fn series(&self, reference: &str) -> Option<Vec<f64>> {
+        self.series.get(reference).cloned()
     }
 }
 
@@ -40,6 +44,10 @@ pub fn fixture() -> Fixture {
     ] {
         f.pills.insert(k.into(), v.into());
     }
+    f.series.insert(
+        "Capital[Quarters]".into(),
+        vec![11.2, 11.9, 12.4, 12.1, 13.3, 14.8],
+    );
     let col = |h: &str, a: ColumnAlign| TableColumn {
         header: h.into(),
         align: a,

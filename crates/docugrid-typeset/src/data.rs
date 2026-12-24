@@ -68,6 +68,14 @@ pub trait DocumentData: Sync {
 
     /// A table by name. `None` marks the table as broken.
     fn table(&self, name: &str) -> Option<TableData>;
+
+    /// The numbers behind an inline sparkline (`Loans[Balance]`,
+    /// `Summary!B2:M2`). `None` marks it as broken; an empty list shows
+    /// `#REF!` in its place, as the live view does.
+    fn series(&self, reference: &str) -> Option<Vec<f64>> {
+        let _ = reference;
+        None
+    }
 }
 
 /// No data at all: every pill and table is broken.

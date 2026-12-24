@@ -1,4 +1,5 @@
-# Downloads the pinned Hunspell dictionaries (English, Bangla, Arabic) from
+# Downloads the pinned Hunspell dictionaries (American and British
+# English, Bangla, Arabic) from
 # LibreOffice/dictionaries, checks every SHA-256, and puts them in
 # .\dictionaries (or $env:DOCUGRID_DICTIONARIES). The hashes must match
 # crates\docugrid-spell\src\lib.rs. The files keep their own licences
@@ -11,6 +12,9 @@ $Files  = @(
     @{ Src = 'en/en_US.aff';       Name = 'en_US.aff'; Sha = 'e746c882dd6f303c2c46e7452804b9201115a6942cfeb15f18f8edf774d2e24e' },
     @{ Src = 'en/en_US.dic';       Name = 'en_US.dic'; Sha = 'f0b1a234bd178bdd01875b2a392a9647f888b8fe879f79c52aae62c2759b3647' },
     @{ Src = 'en/README_en_US.txt'; Name = 'README_en_US.txt'; Sha = '' },
+    @{ Src = 'en/en_GB.aff';       Name = 'en_GB.aff'; Sha = '0fd6ed120ef28957847d98ba5149b117e27116cf81b5aa36208453f6755a36fd' },
+    @{ Src = 'en/en_GB.dic';       Name = 'en_GB.dic'; Sha = '04e90f34f5263bf26780e9c4a442e9ad16584e227af49ddd1b3b21b01df5b29c' },
+    @{ Src = 'en/README_en_GB.txt'; Name = 'README_en_GB.txt'; Sha = '' },
     @{ Src = 'bn_BD/bn_BD.aff';    Name = 'bn_BD.aff'; Sha = '6beeacefab0f691cb415c9ab8de227091a3be65510c3d8c0479513b261e61b97' },
     @{ Src = 'bn_BD/bn_BD.dic';    Name = 'bn_BD.dic'; Sha = 'cfc78b361861a726d22f0654d7c4e0b47f843c4a9e8b605c4c99e91ea683e116' },
     @{ Src = 'bn_BD/COPYING';      Name = 'COPYING_bn_BD.txt'; Sha = '' },

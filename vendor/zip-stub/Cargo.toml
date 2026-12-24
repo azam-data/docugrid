@@ -1,0 +1,11 @@
+# Stands in for `zip` 8 inside harper-core. See DOCUGRID-PATCH.md.
+[package]
+name = "zip"
+version = "8.6.0"
+edition = "2024"
+description = "Not the zip crate: an empty stand-in for harper-core's rule packs, which DocuGrid never uses"
+license = "MIT"
+publish = false
+
+[features]
+deflate = []

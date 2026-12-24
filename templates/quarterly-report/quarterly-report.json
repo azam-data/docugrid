@@ -83,6 +83,14 @@
           ] } }
         ]
       }
+    ],
+    "saved_texts": [
+      {
+        "name": "Forward-looking statements",
+        "blocks": [
+          { "content": { "type": "paragraph", "align": "justify", "inlines": [ { "type": "text", "text": "Statements about the future in this report rest on what is known today. Actual results may differ." } ] } }
+        ]
+      }
     ]
   }
 }

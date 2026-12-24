@@ -45,8 +45,22 @@ fn instructions(grants: &Grants) -> String {
     let mut text = String::from(
         "DocuGrid makes reports as .dgd documents and exports them to PDF and Word. \
          One document is open at a time; new_document starts one, open_document opens one. \
-         Change it with edit (undo and redo work), check it with document, preview or page_map, \
-         then save or save_as, and export_pdf or export_docx. \
+         Change it with edit (undo and redo work); text goes in as given, so send curly quotes and \
+         dashes where you want them (AutoCorrect is only for typing). \
+         find and replace work on its whole text, and \
+         count_words counts it; proofread checks its spelling and English grammar. \
+         Standard paragraphs (a disclaimer, say) can be kept with the report: edit's save_text keeps \
+         one under a name, saved_texts lists them and insert_saved_text puts one in. \
+         A sparkline inline draws one row or column of Calc as a small chart in the sentence. \
+         Citations: edit's save_source keeps a work the report cites (id, kind, authors as \
+         \"Family, Given\", title, year, container, publisher, https url), a citation inline \
+         {\"type\":\"citation\",\"source\":id,\"pages\":\"12\"} cites it, a bibliography block lists the \
+         works cited, set_citation_style picks author_date or numbered, and citations lists them all. \
+         Index: marks {\"index\":{\"term\":\"Ratios\",\"sub\":\"LCR\"}} on a text run lists those words in \
+         the index (sub is optional), an index block prints it with page numbers, index_terms lists the terms. \
+         Check it with document, preview (the first pages) or page_map \
+         (where each block lands); live_layout, then live_svgs, draws any pages. \
+         Then save or save_as, and export_pdf or export_docx. \
          Tools that open or write a file take \"file\": a full path inside these folders:\n",
     );
     let mut any = false;

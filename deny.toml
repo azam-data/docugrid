@@ -65,6 +65,9 @@ exceptions = [
     # Phase 3: offline spellchecker (Hunspell-compatible). Used unmodified as
     # a library, same terms as the Tauri MPL crates above.
     { allow = ["MPL-2.0"], crate = "spellbook" },
+    # Phase 11: a library of the grammar check (harper-core > burn), used
+    # unmodified, same terms as the crates above.
+    { allow = ["MPL-2.0"], crate = "colored" },
     # BSD-2-Clause: permissive, notice-only.
     # roots: polynomial root finder under flo_curves, used by vtracer
     # (Phase 3 logo vectorisation).
@@ -78,6 +81,8 @@ exceptions = [
     { allow = ["Zlib"], crate = "zlib-rs" },
     # Public-domain-equivalent.
     { allow = ["0BSD", "CC0-1.0"], crate = "roman-numerals-rs" },
+    # Build-time only (a macro under burn-ndarray, the grammar check).
+    { allow = ["CC0-1.0"], crate = "tiny-keccak" },
     # Build-time only (rustc's archive writer); Apache-2.0 with LLVM exception.
     { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "ar_archive_writer" },
 ]

@@ -63,6 +63,13 @@ export function base64Url(data, mime) {
   return URL.createObjectURL(new Blob([bytes], { type: mime }));
 }
 
+/** Bytes as base64, a piece at a time (a whole number of its groups). */
+export function base64Of(bytes) {
+  const parts = [];
+  for (let i = 0; i < bytes.length; i += 24576) parts.push(btoa(String.fromCharCode(...bytes.subarray(i, i + 24576))));
+  return parts.join('');
+}
+
 let toastTimer = 0;
 export function toast(message, tone = 'info') {
   const box = $('toast-container');
@@ -84,6 +91,49 @@ export function placeNear(pop, rect) {
   left = Math.max(8, left);
   pop.style.left = `${left}px`;
   pop.style.top = `${top}px`;
+}
+
+/** Shows the pop-up menu at (x, y). `items` are [label, run, title],
+ * with run null for one that can't be used now; null adds a line and a
+ * string a note.
+ * `closed` runs when the menu goes: before the item chosen, or on Escape
+ * or a click elsewhere. */
+export function popMenu(items, x, y, label, closed = () => {}) {
+  const menu = $('pop-menu');
+  menu.setAttribute('aria-label', label);
+  const item = ([text, run, title]) =>
+    h(
+      'button',
+      {
+        class: 'menu-item',
+        type: 'button',
+        role: 'menuitem',
+        title: title || null,
+        disabled: !run,
+        onclick: () => {
+          shut();
+          run();
+        },
+      },
+      text,
+    );
+  const line = (i) => (typeof i === 'string' ? h('p', { class: 'menu-note' }, i) : item(i));
+  fill(menu, items.map((i) => (i ? line(i) : h('div', { class: 'menu-sep', role: 'separator' }))));
+  menu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
+  menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
+  show(menu, true);
+  menu.querySelector('button:not(:disabled)')?.focus();
+  const outside = (e) => {
+    if (e.type === 'keydown' ? e.key === 'Escape' : !menu.contains(e.target)) shut();
+  };
+  const shut = () => {
+    show(menu, false);
+    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('keydown', outside, true);
+    closed();
+  };
+  document.addEventListener('mousedown', outside, true);
+  document.addEventListener('keydown', outside, true);
 }
 
 export function hideOnOutsideClick(pop, onHide) {

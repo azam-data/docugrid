@@ -5,12 +5,13 @@
 //! refused. No answer ever carries a file-system path: files are shown by
 //! file name only, and the user picks files in native dialogs.
 
-use docugrid_ast::{Command, Document};
-use docugrid_calc::{CellLook, CellRange, FormatChange, NamedRange};
+use docugrid_ast::{Command, Document, SavedText, Sparkline};
+use docugrid_calc::{CellLook, CellRange, FormatChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
 use docugrid_pipeline::Value as PipelineValue;
 use docugrid_pipeline::{Cardinality, PivotLayout};
+use docugrid_spell::English;
 use docugrid_typeset::theme::{
     Generated, Margins, MasterPage, Numbering, Orientation, Running, Typography, Watermark,
 };
@@ -44,6 +45,36 @@ pub enum EditorWindow {
 pub enum RunningPlace {
     Header,
     Footer,
+}
+
+/// A table pasted into the report (Phase 11): becomes a new Calc table on
+/// the "Document tables" sheet. At most 10,000 cells.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PastedTable {
+    /// A free table name; the `table` blocks in the commands use it.
+    pub name: String,
+    /// Rows of cells; short rows are filled up with empty cells.
+    pub cells: Vec<Vec<PastedCell>>,
+    /// The first row holds the column names.
+    #[serde(default)]
+    pub header: bool,
+}
+
+/// One cell of a pasted table.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PastedCell {
+    /// The text as shown where it was copied. A plain number ("1,250.00",
+    /// "(300)", "12.5%") becomes a number with that format; anything else
+    /// stays text, a leading `=` included: pasted text is never a formula.
+    #[serde(default)]
+    pub text: String,
+    /// Bold, italic, fill and alignment.
+    #[serde(default)]
+    pub look: CellLook,
 }
 
 /// A table row or column added or deleted from the pages (Phase 10 part 2).
@@ -82,6 +113,17 @@ pub enum Request {
     NewDocument,
     /// Pick a `.dgd` file and open it.
     OpenDocument,
+    /// The reports opened or saved lately, newest first (Phase 11).
+    RecentFiles,
+    /// Open a report of `recent_files` by its `id`; answers like
+    /// `open_document`.
+    OpenRecent { id: String },
+    /// Take a report off that list, or every one without an `id`. The
+    /// files themselves stay.
+    ForgetRecent {
+        #[serde(default)]
+        id: Option<String>,
+    },
     /// Pick a template and check it (part 6-6): its fields when it is
     /// fine, or every problem when not. The checked template waits for
     /// `template_create`.
@@ -112,9 +154,125 @@ pub enum Request {
         /// Consecutive edits with the same key merge into one undo step.
         #[serde(default)]
         coalesce: Option<String>,
+        /// New Calc tables that the commands show (a table pasted into the
+        /// report), made on the "Document tables" sheet in the same undo
+        /// step. With tables, `coalesce` is not used.
+        #[serde(default)]
+        tables: Vec<PastedTable>,
     },
     /// End the current typing step (the next edit starts a new one).
     SealStep,
+    /// The texts saved with the report (standard paragraphs such as a
+    /// disclaimer), to put in again. `edit` keeps one (`save_text`) and
+    /// drops one (`remove_saved_text`).
+    SavedTexts,
+    /// The works the report cites, how each is cited and the reference
+    /// list (Phase 11). `edit` adds or changes one (`save_source`), drops
+    /// one (`remove_source`) and sets `set_citation_style`; a citation is
+    /// the inline `{ "type": "citation", "source": id, "pages": "12" }`, the
+    /// list the block `{ "type": "bibliography" }`.
+    Citations,
+    /// The terms of the index, in its order, with how many places each is
+    /// marked at (Phase 11). Words are marked by `marks.index` of their
+    /// text, `{ "term": "Ratios", "sub": "LCR" }`; the block
+    /// `{ "type": "index" }` lists the terms with their page numbers.
+    IndexTerms,
+    /// Put a copy of the saved text called `name` in the report, after the
+    /// block `after` or at the end. One undo step.
+    InsertSavedText {
+        name: String,
+        /// A block's id; without it, the end of the last section.
+        #[serde(default)]
+        after: Option<String>,
+    },
+    /// Find `text` in the report: paragraphs, headings, lists, captions
+    /// and footnotes, in reading order, whatever the formatting. Works for
+    /// English, Bangla and Arabic. Live values, equations, table cells and
+    /// titles are not searched, but `left` counts those that hold it.
+    Find {
+        text: String,
+        /// Tell capital and small letters (and Arabic vowel marks) apart.
+        #[serde(default)]
+        match_case: bool,
+        /// Not as part of a longer word.
+        #[serde(default)]
+        whole_words: bool,
+    },
+    /// Replace what `find` finds with `with` (one line of plain text, may
+    /// be empty): every match, or only the one at `at`. One undo step.
+    /// The new text takes the formatting of the first letter it replaces.
+    /// Table cells are changed with `calc_set_cell`.
+    Replace {
+        text: String,
+        with: String,
+        #[serde(default)]
+        match_case: bool,
+        #[serde(default)]
+        whole_words: bool,
+        /// A match's `at` from `find`; none when it is no longer there.
+        #[serde(default)]
+        at: Option<FindPlace>,
+    },
+    /// Count the words and characters of the report (with its live values,
+    /// captions and footnotes; not table cells, equations or titles), or of
+    /// `text`.
+    CountWords {
+        #[serde(default)]
+        text: Option<String>,
+    },
+    /// Check the spelling and the English grammar of the report's text
+    /// (paragraphs, headings, lists, captions and footnotes), or only of
+    /// these `blocks`. Spelling goes by the English (American and British),
+    /// Bangla and Arabic dictionaries that come with DocuGrid, each word by
+    /// its script; Bangla and Arabic grammar is not checked. Numbers,
+    /// acronyms, addresses and the user's own words are left alone, and live
+    /// values, table cells and titles are not checked. Fix an issue with
+    /// `replace`: its `text`, `match_case` true, its `at`, and `with` one of
+    /// its `fixes` (grammar) or of `spelling_suggestions` (spelling). A
+    /// grammar rule can be wrong about a sentence: read it before a change.
+    Proofread {
+        #[serde(default)]
+        blocks: Option<Vec<String>>,
+        /// Leave the grammar out, which takes longer.
+        #[serde(default)]
+        spelling_only: bool,
+    },
+    /// Up to 8 spellings to use instead of `word`, the likeliest first.
+    SpellingSuggestions { word: String },
+    /// Accept a word as spelled: with `keep` it goes into the user's own
+    /// dictionary, else only until the app closes. Answers like
+    /// `writing_settings`.
+    LearnWord { word: String, keep: bool },
+    /// Leave `text` alone where the grammar `rule` finds it, until the app
+    /// closes. Answers like `writing_settings`.
+    IgnoreGrammar { rule: String, text: String },
+    /// The user's writing settings: whether the text is checked while
+    /// typing, for grammar too, which English is right, their own
+    /// dictionary, and AutoCorrect (Phase 11 part 5).
+    /// They belong to the user, not to the report. AutoCorrect works on
+    /// typed letters only: text that a command puts in stays as given.
+    WritingSettings,
+    /// Change the writing settings given; `words` is the whole dictionary,
+    /// `replacements` all of the user's own and `rules_off` every grammar
+    /// rule that is off. Answers like `writing_settings`.
+    SetWritingSettings {
+        #[serde(default)]
+        spelling: Option<bool>,
+        #[serde(default)]
+        grammar: Option<bool>,
+        #[serde(default)]
+        english: Option<English>,
+        #[serde(default)]
+        rules_off: Option<Vec<String>>,
+        #[serde(default)]
+        words: Option<Vec<String>>,
+        #[serde(default)]
+        quotes: Option<bool>,
+        #[serde(default)]
+        dashes: Option<bool>,
+        #[serde(default)]
+        replacements: Option<Vec<Replacement>>,
+    },
     /// Undo one step.
     Undo,
     /// Redo one step.
@@ -166,6 +324,19 @@ pub enum Request {
     /// The page editor: the pictures and charts on these pages (0-based),
     /// to select and resize them (Phase 10 part 4).
     LiveFigures { pages: Vec<usize> },
+    /// The page editor (Phase 11): the boxes of these matches of `find`
+    /// on the pages, to mark them. At most 2,000.
+    LiveMarks { places: Vec<FindPlace> },
+    /// The page editor (Phase 11): what does not print on these pages
+    /// (0-based): spaces, the ends of paragraphs and lines, breaks.
+    LiveHidden { pages: Vec<usize> },
+    /// The page editor (Phase 11): check the text on these pages
+    /// (0-based), as `proofread` does, and where to underline it.
+    LiveProof {
+        pages: Vec<usize>,
+        #[serde(default)]
+        spelling_only: bool,
+    },
     /// The page editor: where a place on the pages is in the old editor
     /// (to carry on typing there).
     LiveEditPlace {
@@ -238,6 +409,8 @@ pub enum Request {
     SignbackVerify,
     /// Current values of Data Pill references.
     ResolvePills { references: Vec<String> },
+    /// Inline sparklines drawn from what Calc holds now, as SVG.
+    DrawSparklines { sparklines: Vec<Sparkline> },
     /// Check a LaTeX equation (and its `{{pill}}` placeholders).
     CheckEquation { latex: String },
     /// Fonts the typesetter has: bundled, and installed on this PC.
@@ -255,6 +428,10 @@ pub enum Request {
     },
     /// Pick a picture, import it into the document and return it.
     InsertImage,
+    /// Import a picture given as bytes (one pasted into the report) into
+    /// the document and return it: PNG, JPEG or SVG, as base64. An `image`
+    /// block then shows it.
+    AddImage { data_base64: String },
     /// A picture already in the document.
     Asset { name: String },
     /// Open an `https:` or `mailto:` link in the system browser.
@@ -292,6 +469,28 @@ pub enum Request {
     },
     /// Clear values and formulas in a range.
     CalcClear { sheet: String, range: CellRange },
+    /// Copy (or, with `cut`, mark for moving) a range of cells for
+    /// `calc_paste`: formulas, values and formatting. Nothing changes yet.
+    /// Answers the shown text for the system clipboard. At most 10,000
+    /// cells.
+    CalcCopy {
+        sheet: String,
+        range: CellRange,
+        #[serde(default)]
+        cut: bool,
+    },
+    /// Paste the cells of the last `calc_copy` with their top-left corner
+    /// at (`top`, `left`). Formulas' A1 references move as in Excel; a cut
+    /// moves the cells and empties where they were, and can be pasted once.
+    CalcPaste {
+        sheet: String,
+        top: i32,
+        left: i32,
+        #[serde(default)]
+        mode: PasteMode,
+        #[serde(default)]
+        transpose: bool,
+    },
     /// Undo the last Calc change (with its document part, if any).
     CalcUndo,
     /// Redo the last undone Calc change.
@@ -688,6 +887,108 @@ pub enum LiveSlot {
     Cell { row: usize, col: usize },
 }
 
+/// Where a match of `find` is. `start` and `end` count UTF-16 units, and
+/// everything that is not text (a live value, a footnote) as one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FindPlace {
+    pub block: String,
+    #[serde(default)]
+    pub slot: LiveSlot,
+    /// In a footnote: where the footnote is in the slot's text, counted
+    /// the same way; `start` and `end` are then in the footnote's text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footnote: Option<usize>,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// One term of the index.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IndexTermView {
+    pub term: String,
+    /// How many places it is marked at itself.
+    pub places: usize,
+    /// The terms under it.
+    pub subs: Vec<IndexTermView>,
+}
+
+/// One source, as the UI and agents see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CitedSourceView {
+    pub source: docugrid_ast::Source,
+    /// What a citation of it shows before the pages: "Bangladesh Bank,
+    /// 2023a" or, numbered, "3".
+    pub short: String,
+    /// How many times the report cites it.
+    pub uses: usize,
+}
+
+/// A match of `find`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FoundView {
+    pub at: FindPlace,
+    /// The match with a few words round it.
+    pub context: String,
+}
+
+/// What is wrong with a piece of text (Phase 11 part 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueKind {
+    /// The word is in no dictionary.
+    Spelling,
+    /// A rule of English grammar, punctuation or usage.
+    Grammar,
+}
+
+/// One of the user's own AutoCorrect replacements: `typed`, once it is a
+/// word by itself, becomes `put`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Replacement {
+    pub typed: String,
+    pub put: String,
+}
+
+/// Something `proofread` found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IssueView {
+    pub at: FindPlace,
+    pub kind: IssueKind,
+    /// The text it is about, as it stands in the report.
+    pub text: String,
+    /// More about a grammar issue.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub grammar: Option<GrammarView>,
+}
+
+/// What the grammar check says about an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GrammarView {
+    /// The rule that found it, such as `RepeatedWords`.
+    pub rule: String,
+    /// What is wrong, in a sentence or two.
+    pub message: String,
+    /// What to put in place of `text`; an empty one takes it out.
+    pub fixes: Vec<String>,
+}
+
+/// What holds the text searched for but is left alone: change it where it
+/// comes from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct FoundLeft {
+    /// Live values that show it.
+    pub live_values: usize,
+    /// Equations with it in their LaTeX.
+    pub equations: usize,
+    /// Cells and column names of the tables the report shows.
+    pub table_cells: usize,
+    /// The report's title, section names, headers and footers.
+    pub titles: usize,
+}
+
 /// Where a click put the caret in the page editor.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LiveCaretAt {
@@ -740,6 +1041,15 @@ pub struct SeriesColumn {
     pub right_axis: bool,
 }
 
+/// A report on the recent list: its name and when it was last opened or
+/// saved (milliseconds since 1970, UTC). Where it is stays in Rust.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecentView {
+    pub id: String,
+    pub file_name: String,
+    pub at: u64,
+}
+
 /// Rust → UI.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -775,6 +1085,10 @@ pub enum Response {
     TemplateProblems {
         file_name: String,
         problems: Vec<String>,
+    },
+    /// The reports opened or saved lately, newest first.
+    Recent {
+        files: Vec<RecentView>,
     },
     /// A protected file needs its passphrase (and maybe a keyfile).
     NeedsUnlock {
@@ -824,6 +1138,85 @@ pub enum Response {
     /// (points from the page's top left).
     LiveFigures {
         figures: Vec<docugrid_typeset::FigureBox>,
+    },
+    /// The boxes of the matches asked for: which match (its index in the
+    /// request) and its box (points from the page's top left).
+    LiveMarks {
+        marks: Vec<docugrid_typeset::MarkBox>,
+    },
+    /// Where to draw the marks of what does not print (points from the
+    /// page's top left).
+    LiveHidden {
+        marks: Vec<docugrid_typeset::HiddenMark>,
+    },
+    /// The report's saved texts, in the order they were kept.
+    SavedTexts {
+        texts: Vec<SavedText>,
+    },
+    IndexTerms {
+        terms: Vec<IndexTermView>,
+    },
+    /// The sources in the order kept; the reference list as plain text,
+    /// of the works cited and of them all.
+    Citations {
+        style: docugrid_ast::CitationStyle,
+        sources: Vec<CitedSourceView>,
+        list: Vec<String>,
+        list_all: Vec<String>,
+    },
+    /// What `find` found: how many matches, the first 2,000 of them, and
+    /// what else holds the text.
+    Found {
+        total: usize,
+        matches: Vec<FoundView>,
+        left: FoundLeft,
+    },
+    /// How many matches were replaced (`document` gives the new text).
+    Replaced {
+        count: usize,
+        state: DocState,
+    },
+    /// Words and characters, with and without spaces.
+    Words {
+        words: usize,
+        characters: usize,
+        characters_no_spaces: usize,
+    },
+    /// What `proofread` found: how many issues, and the first 5,000 in
+    /// reading order. `missing` is what could not be checked: the languages
+    /// (`en`, `en-GB`, `bn`, `ar`) in the text whose dictionary is not there
+    /// or damaged, and `grammar`.
+    Proofread {
+        total: usize,
+        issues: Vec<IssueView>,
+        missing: Vec<&'static str>,
+    },
+    /// The same for the pages asked for, with the boxes to underline
+    /// (`mark`: which issue, by its index).
+    LiveProof {
+        issues: Vec<IssueView>,
+        marks: Vec<docugrid_typeset::MarkBox>,
+        missing: Vec<&'static str>,
+    },
+    /// Spellings to use instead of a word.
+    Suggestions {
+        words: Vec<String>,
+    },
+    /// The user's writing settings.
+    WritingSettings {
+        /// The text is checked while typing.
+        spelling: bool,
+        /// For grammar too, there and in `proofread`.
+        grammar: bool,
+        /// Which English is right.
+        english: English,
+        /// The grammar rules the user turned off.
+        rules_off: Vec<String>,
+        words: Vec<String>,
+        /// AutoCorrect: curly quotes, dashes, the user's own replacements.
+        quotes: bool,
+        dashes: bool,
+        replacements: Vec<Replacement>,
     },
     /// Where a place on the pages is in the old editor: the block, which
     /// text of it (`slot`) and, when that is text the pages can edit, the
@@ -894,6 +1287,11 @@ pub enum Response {
     Pills {
         values: Vec<Option<String>>,
     },
+    Sparklines {
+        /// One for each asked for; `None` when its reference is not one row
+        /// or column with at least two numbers.
+        svgs: Vec<Option<String>>,
+    },
     Equation {
         ok: bool,
         message: Option<String>,
@@ -926,6 +1324,14 @@ pub enum Response {
         frozen_rows: i32,
         frozen_columns: i32,
         cells: Vec<Vec<CellView>>,
+    },
+    /// Cells copied in Calc: the shown text for the system clipboard and
+    /// where they came from.
+    CalcClip {
+        text: String,
+        sheet: String,
+        range: CellRange,
+        cut: bool,
     },
     /// After a Calc change: the chrome state, and whether the document
     /// changed too (a rename or an undo of one).

@@ -9,11 +9,21 @@ import { trustBannerText, agentLine } from './trust.js';
 import { initCharts } from './charts.js';
 import { initChartsPanel } from './chartspanel.js';
 import { initDocTables } from './doctables.js';
+import { initPasting } from './pasting.js';
+import { findStep, initFind, openFind } from './find.js';
+import { initStatusBar } from './statusbar.js';
+import { initProofing, nextIssue } from './proofing.js';
+import { initQuickEdit, toCase } from './quickedit.js';
+import { initHidden, toggleHidden } from './hidden.js';
+import { initAutoCorrect } from './autocorrect.js';
+import { askWriting } from './writing.js';
 import { initOutline } from './outline.js';
 import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
 import { fontGroups } from './fontlist.js';
 import { initHelp } from './help.js';
+import { initRecent } from './recent.js';
+import { initThumbs } from './thumbs.js';
 import { initPageEditor, editorMode, setEditorMode, focusDocument } from './pageedit.js';
 
 // ---------------------------------------------------------------- workspaces
@@ -162,11 +172,15 @@ async function newDocument() {
   handleDocumentAnswer(await callInOrder('new_document'));
 }
 
-async function openDocument() {
+/** Opens a report chosen in the dialog, or the one with `recent` (its id)
+ * on the recent list. */
+async function openDocument(recent = null) {
   await settled();
   if (store.state && store.state.dirty && !(await confirmDiscard('Open another report? Unsaved changes in this one will be lost.'))) return;
-  handleDocumentAnswer(await callInOrder('open_document'));
+  handleDocumentAnswer(await (recent ? callInOrder('open_recent', { id: recent }) : callInOrder('open_document')));
 }
+
+on('open-recent', openDocument);
 
 /** Shows why a document can't be made from the template. */
 function templateProblems(r) {
@@ -474,6 +488,18 @@ function bind(id, fn) {
 
 function shortcuts(e) {
   const mod = e.ctrlKey || e.metaKey;
+  if (e.key === 'F3' && !mod && !e.altKey && store.workspace === 'document') {
+    e.preventDefault();
+    // As in Word, Shift+F3 changes case, unless the find bar is open.
+    if (e.shiftKey && $('find-bar').classList.contains('hidden')) toCase();
+    else findStep(e.shiftKey, !e.target.closest('#find-bar'));
+    return;
+  }
+  if (e.key === 'F7' && !mod && !e.altKey && !e.shiftKey && store.workspace === 'document') {
+    e.preventDefault();
+    nextIssue();
+    return;
+  }
   if (!mod) return;
   const k = e.key.toLowerCase();
   if (k === 's') {
@@ -485,6 +511,12 @@ function shortcuts(e) {
   } else if (k === 'n') {
     e.preventDefault();
     newDocument();
+  } else if ((k === 'f' || k === 'h') && !e.shiftKey && !e.altKey && store.workspace === 'document') {
+    e.preventDefault();
+    openFind(k === 'h');
+  } else if (e.shiftKey && !e.altKey && e.code === 'Digit8' && store.workspace === 'document') {
+    e.preventDefault();
+    toggleHidden();
   } else if (k === 'p') {
     // Printing from the web view is not offered: the split preview shows
     // the real pages and Publish makes the PDF.
@@ -510,7 +542,7 @@ async function start() {
 
   for (const v of VIEWS) bind(`rail-${v}`, () => showWorkspace(v));
   bind('btn-new', newDocument);
-  bind('btn-open', openDocument);
+  bind('btn-open', () => openDocument());
   bind('btn-from-template', fromTemplate);
   bind('tpl-make', makeFromTemplate);
   bind('tpl-cancel', () => closeModal('modal-template'));
@@ -587,11 +619,21 @@ async function start() {
   initCharts();
   initChartsPanel();
   initDocTables();
+  initPasting();
   initOutline();
   initPublish();
   initRibbon();
   initHelp();
+  initFind();
+  initStatusBar();
   initPageEditor();
+  initThumbs();
+  initProofing();
+  initAutoCorrect();
+  initQuickEdit();
+  initHidden();
+  askWriting('writing_settings');
+  initRecent();
 
   const info = await appInfo();
   if (info) $('app-version').textContent = `v${info.version}`;

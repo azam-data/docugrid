@@ -15,9 +15,11 @@ docugrid-ast = { path = "../docugrid-ast" }
 docugrid-calc = { path = "../docugrid-calc" }
 docugrid-charts = { path = "../docugrid-charts" }
 docugrid-docx = { path = "../docugrid-docx" }
+docugrid-grammar = { path = "../docugrid-grammar" }
 docugrid-media = { path = "../docugrid-media" }
 docugrid-pipeline = { path = "../docugrid-pipeline" }
 docugrid-renderworker = { path = "../docugrid-renderworker" }
+docugrid-spell = { path = "../docugrid-spell" }
 docugrid-typeset = { path = "../docugrid-typeset" }
 dgd-dataworker = { path = "../dgd-dataworker" }
 dgd-vault = { path = "../dgd-vault" }
@@ -36,4 +38,4 @@ workspace = true
 
 [features]
 # JSON Schema for the dgd tool server (Phase 6 part 4).
-schema = ["dep:schemars", "docugrid-ast/schema", "docugrid-calc/schema", "docugrid-charts/schema", "docugrid-pipeline/schema", "docugrid-typeset/schema"]
+schema = ["dep:schemars", "docugrid-ast/schema", "docugrid-calc/schema", "docugrid-charts/schema", "docugrid-pipeline/schema", "docugrid-spell/schema", "docugrid-typeset/schema"]

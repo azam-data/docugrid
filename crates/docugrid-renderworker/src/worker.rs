@@ -12,13 +12,14 @@ use crate::protocol::{
     ErrorKind, FontRef, Hash, MAX_CACHE_BYTES, Request, Response, SandboxReport, hash,
 };
 
-/// The worker's state: the fonts and files it was sent, and the live
-/// layout of the page editor, if it is one.
+/// The worker's state: the fonts and files it was sent, the live layout of
+/// the page editor, if it is one, and the grammar rules, once asked for.
 #[derive(Debug, Default)]
 pub struct Worker {
     cache: HashMap<Hash, Bytes>,
     cache_bytes: u64,
     live: LiveHost,
+    grammar: docugrid_grammar::Checker,
 }
 
 /// An answer and its blobs.
@@ -61,6 +62,17 @@ impl Worker {
                     Vec::new(),
                 ),
             },
+            Request::CheckGrammar { options } => {
+                let texts: Result<Vec<&str>, _> =
+                    blobs.iter().map(|b| std::str::from_utf8(b)).collect();
+                match texts {
+                    Ok(texts) => {
+                        let found = self.grammar.check_all(&texts, &options);
+                        (Response::Grammar(found), Vec::new())
+                    }
+                    Err(_) => request_error("a text is not UTF-8".into()),
+                }
+            }
             Request::Live {
                 call,
                 new_data,

@@ -14,6 +14,12 @@ Press `Ctrl+P`, or click **Page preview** on the **View** tab of the ribbon. The
 
 > The pages in the editor are a close guide. Lines may break in slightly different places from the PDF. The preview is always exact.
 
+## Look over many pages
+
+- **Thumbnails** on the **View** tab shows a small picture of every page. Click one to go there.
+- **Two pages** shows the pages side by side.
+- **Zoom** sets the size of the pages on screen.
+
 ## Why use it
 
 - Check where pages break before you print.

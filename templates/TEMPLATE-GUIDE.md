@@ -208,6 +208,10 @@ fields. They can't hold pictures.
 - `id`s and `schema_version` may be left out everywhere; they are filled
   in. If you give ids, they are 1 to 64 letters, digits, `_` or `-`, each
   used once.
+- `saved_texts`: standard texts to go with the report (see
+  [Saved texts](#saved-texts)). May be left out.
+- `sources` and `citation_style`: the works the report cites (see
+  [Sources and citations](#sources-and-citations)). May be left out.
 
 ### A section
 
@@ -229,7 +233,7 @@ Besides `content`, a block may have:
 | Key | Allowed | What it is |
 |---|---|---|
 | `dir` | `"auto"`, `"ltr"`, `"rtl"` | text direction. Use `"rtl"` for Arabic |
-| `lang` | `"en"`, `"bn"`, `"ar"` | the block's language, for spelling and PDF readers |
+| `lang` | `"en"`, `"bn"`, `"ar"` | the block's language, for letter shapes and PDF readers (spelling goes by the letters used) |
 | `span` | `true`, `false` | in a section with columns: `true` runs across all columns |
 
 The kinds of `content`:
@@ -242,6 +246,8 @@ The kinds of `content`:
 | `equation` | `latex` | A display equation in LaTeX, such as `"\\frac{a}{b} \\times 100"` (backslashes doubled in JSON). |
 | `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop` | `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. |
 | `page_break` | none | Starts a new page. |
+| `bibliography` | `all`: `true` or `false` | The list of the works cited, made from `sources`; `true` lists every source. |
+| `index` | none | The words marked with `index` (see `marks` below), in order, with their page numbers. |
 | `column_break` | none | Starts the next column (a new page with one column). |
 
 ### Text inside a block (inlines)
@@ -253,6 +259,7 @@ The kinds of `content`:
 | `math` | `latex` | Math inside a line. |
 | `footnote` | `inlines` | A footnote; it can't hold another footnote. |
 | `cross_ref` | `target`: a block `id` | "see Table 3"; the block must have that id. |
+| `citation` | `source`: a source's `id`; `pages` (optional), such as `"12"` or `"12-14"` | "(Bangladesh Bank, 2023, p. 12)"; the source must be in `sources`. |
 
 `marks` (all optional) format a text item:
 
@@ -264,12 +271,45 @@ The kinds of `content`:
 | `font` | a font name (see `typography.font`) |
 | `size_half_pt` | size in half-points: 22 is 11 pt; 2 to 1638 |
 | `link` | `"https://..."`, `"mailto:..."` or `"#block-id"` |
+| `index` | `{"term": "Ratios", "sub": "LCR"}` lists the words in the index: `term` is what it says, `sub` (optional) goes under it; 1 to 100 characters each |
+
+### Saved texts
+
+Standard paragraphs, such as a disclaimer, that whoever writes the report
+can put in from **Insert > Saved text**. They are not on the pages until
+then.
+
+```json
+"saved_texts": [
+  { "name": "Disclaimer", "blocks": [ { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "For {{client}} only." } ] } } ] }
+]
+```
+
+- `name`: 1 to 80 characters, each name once (capitals make no difference).
+- `blocks`: 1 to 200 paragraphs, headings, lists and equations, written as
+  in a section. Fields are filled in here too.
+
+### Sources and citations
+
+```json
+"citation_style": "author_date",
+"sources": [
+  { "id": "bb2023", "kind": "report", "authors": ["Bangladesh Bank"], "title": "Annual Report", "year": 2023, "url": "https://www.bb.org.bd" }
+]
+```
+
+- `citation_style`: `"author_date"`, as in "(Bangladesh Bank, 2023)", or
+  `"numbered"`, as in "[1]". Author and date if left out.
+- `sources`: each has an `id` of its own and a `title`. The rest may be left
+  out: `kind` (`"report"`, `"book"`, `"article"`, `"web"`, `"law"` or
+  `"other"`), `authors` (people as `"Rahman, Azam"`), `year`, `container` (the
+  journal, book or website it is in), `publisher` and `url` (https:// only).
 
 ## What a template can't hold yet
 
-- **Tables, charts and live values** (`table`, `chart` and `data_pill`):
-  they need data, which comes later in Tables & Calc, Charts and the Data
-  Panel. Put a heading or a short note where they go, or use a field.
+- **Tables, charts, live values and sparklines** (`table`, `chart`,
+  `data_pill` and `sparkline`): they need data, which comes later in Tables
+  & Calc, Charts and the Data Panel. Put a heading or a short note where they go, or use a field.
 - **Pictures in headers or footers**: put a logo at the top of the first
   page instead.
 - **Pictures aligned left or right**: pictures are centred.

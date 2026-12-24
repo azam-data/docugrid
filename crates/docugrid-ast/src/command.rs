@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::AstError;
 use crate::model::{
-    Block, BlockId, Comment, CommentId, Document, Section, SectionColumns, SectionId,
+    Block, BlockId, CitationStyle, Comment, CommentId, Document, SavedText, Section,
+    SectionColumns, SectionId, Source, SourceId,
 };
 use crate::validate::{self, Limits, is_object_name};
 
@@ -68,6 +69,34 @@ pub enum Command {
     },
     ReplaceComment {
         comment: Comment,
+    },
+    /// Keeps standard text (a disclaimer, say) with the report under a
+    /// name, to put in again; one already kept under that name is
+    /// replaced where it is.
+    SaveText {
+        text: SavedText,
+        /// Where a new one goes in the list; `None` adds it at the end.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<usize>,
+    },
+    /// Drops a saved text; what was put in the report from it stays.
+    RemoveSavedText {
+        name: String,
+    },
+    /// Adds a source the report cites, or changes the one with its id
+    /// where it is (Phase 11).
+    SaveSource {
+        source: Source,
+        /// Where a new one goes in the list; `None` adds it at the end.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<usize>,
+    },
+    /// Drops a source; citations of it show as broken until it is back.
+    RemoveSource {
+        source: SourceId,
+    },
+    SetCitationStyle {
+        style: CitationStyle,
     },
 }
 
@@ -292,6 +321,69 @@ impl Command {
                 }
                 let old = std::mem::replace(&mut doc.comments[ci], comment);
                 Ok(vec![Command::ReplaceComment { comment: old }])
+            }
+            Command::SaveText { text, index } => {
+                validate::validate_saved_text(&text, "text")?;
+                let name = text.name.clone();
+                let texts = &mut doc.saved_texts;
+                if let Some(old) = texts.iter_mut().find(|t| t.is_called(&name)) {
+                    let text = std::mem::replace(old, text);
+                    return Ok(vec![Command::SaveText { text, index: None }]);
+                }
+                if texts.len() >= limits.max_saved_texts {
+                    return Err(AstError::Limit("too many saved texts"));
+                }
+                let index = index.unwrap_or(texts.len());
+                check_index(index, texts.len())?;
+                texts.insert(index, text);
+                Ok(vec![Command::RemoveSavedText { name }])
+            }
+            Command::RemoveSavedText { name } => {
+                let index = doc
+                    .saved_texts
+                    .iter()
+                    .position(|t| t.is_called(&name))
+                    .ok_or(AstError::UnknownSavedText(name))?;
+                let text = doc.saved_texts.remove(index);
+                Ok(vec![Command::SaveText {
+                    text,
+                    index: Some(index),
+                }])
+            }
+            Command::SaveSource { source, index } => {
+                validate::validate_source(&source, "source")?;
+                let id = source.id.clone();
+                let list = &mut doc.sources;
+                if let Some(old) = list.iter_mut().find(|s| s.id == id) {
+                    let source = std::mem::replace(old, source);
+                    return Ok(vec![Command::SaveSource {
+                        source,
+                        index: None,
+                    }]);
+                }
+                if list.len() >= limits.max_sources {
+                    return Err(AstError::Limit("too many sources"));
+                }
+                let index = index.unwrap_or(list.len());
+                check_index(index, list.len())?;
+                list.insert(index, source);
+                Ok(vec![Command::RemoveSource { source: id }])
+            }
+            Command::RemoveSource { source } => {
+                let index = doc
+                    .sources
+                    .iter()
+                    .position(|s| s.id == source)
+                    .ok_or_else(|| AstError::UnknownSource(source.to_string()))?;
+                let source = doc.sources.remove(index);
+                Ok(vec![Command::SaveSource {
+                    source,
+                    index: Some(index),
+                }])
+            }
+            Command::SetCitationStyle { style } => {
+                let old = std::mem::replace(&mut doc.citation_style, style);
+                Ok(vec![Command::SetCitationStyle { style: old }])
             }
         }
     }

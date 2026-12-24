@@ -34,7 +34,7 @@
 //! stack.
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::mpsc;
 
@@ -49,9 +49,11 @@ use crate::job::Prepared;
 use crate::textmap::{Caret, TextMap, TextPos};
 use crate::world::{Cancel, SandboxWorld};
 
+mod hidden;
 mod keys;
 mod split;
 mod warm;
+pub use hidden::{HiddenAt, HiddenCall, HiddenEnd, HiddenKind, HiddenMark};
 pub use keys::{CaretMove, Moved};
 
 /// How many layouts Typst's cache keeps entries for after they were last
@@ -224,6 +226,16 @@ pub struct SelectionBox {
     pub top: f64,
     pub right: f64,
     pub bottom: f64,
+}
+
+/// A box of one of the stretches of text marked on the pages (Phase 11:
+/// what a search found).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MarkBox {
+    /// Which stretch, as numbered in the call.
+    pub mark: usize,
+    /// Its page (0-based) and place on it, as in [`SelectionBox`].
+    pub at: SelectionBox,
 }
 
 /// A picture or chart laid out on a page (Phase 10 part 4): the block it
@@ -735,6 +747,89 @@ impl LiveLayout {
         boxes
     }
 
+    /// The boxes of many stretches of the document's text at once (Phase
+    /// 11: every match of a search), each numbered, in page order. The
+    /// stretches must not overlap; one that is not laid out has no box.
+    #[must_use]
+    pub fn marks(&self, places: &[(usize, Caret, Caret)]) -> Vec<MarkBox> {
+        let Some(document) = self.document.as_ref() else {
+            return Vec::new();
+        };
+        let stretches = self.text.stretches(places);
+        if stretches.is_empty() {
+            return Vec::new();
+        }
+        let runs = self.runs();
+        // Only the pages that a marked block is on.
+        let mut marked = vec![false; document.pages().len()];
+        for (from, to, _) in &stretches {
+            for run in from.run..=to.run {
+                // Text whose pages aren't known is looked for on all.
+                let (first, last) = runs
+                    .pages
+                    .get(run)
+                    .copied()
+                    .flatten()
+                    .unwrap_or((0, usize::MAX));
+                for on in marked.iter_mut().take(last.saturating_add(1)).skip(first) {
+                    *on = true;
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for (page, p) in document.pages().iter().enumerate() {
+            if !marked[page] {
+                continue;
+            }
+            let mut on_page: BTreeMap<usize, Vec<SelectionBox>> = BTreeMap::new();
+            for_each_glyph(&p.frame, Transform::identity(), &mut |g| {
+                let Some(run) = runs.run(g.span, page) else {
+                    return;
+                };
+                let at = TextPos { run, offset: g.at };
+                let after = stretches.partition_point(|s| s.0 <= at);
+                let Some((_, to, mark)) = after.checked_sub(1).map(|i| stretches[i]) else {
+                    return;
+                };
+                if at < to {
+                    on_page.entry(mark).or_default().push(SelectionBox {
+                        page,
+                        left: g.left,
+                        top: g.top,
+                        right: g.right,
+                        bottom: g.bottom,
+                    });
+                }
+            });
+            for (mark, boxes) in on_page {
+                out.extend(join_boxes(boxes).into_iter().map(|at| MarkBox { mark, at }));
+            }
+        }
+        out
+    }
+
+    /// The ids of the blocks with text on `pages` (0-based), in reading
+    /// order.
+    #[must_use]
+    pub fn blocks_on(&self, pages: &[usize]) -> Vec<String> {
+        if self.document.is_none() {
+            return Vec::new();
+        }
+        let mut out: Vec<String> = Vec::new();
+        for (run, on) in self.runs().pages.iter().enumerate() {
+            let Some((first, last)) = on else { continue };
+            if !pages.iter().any(|p| (first..=last).contains(&p)) {
+                continue;
+            }
+            if let Some(id) = self.text.block(run)
+                && out.last().map(String::as_str) != Some(id.as_str())
+            {
+                out.push(id.as_str().to_owned());
+            }
+        }
+        out
+    }
+
     /// How glyphs are told apart by run, for the layout shown.
     fn runs(&self) -> &RunIndex {
         self.runs.get_or_init(|| {
@@ -883,7 +978,8 @@ fn find_literals(node: &LinkedNode, starts: &[usize], found: &mut Found) {
 
 /// One glyph as placed on a page.
 struct PlacedGlyph {
-    /// The markup its text came from.
+    /// The markup its text came from; detached for what the layout adds (a
+    /// footnote's number).
     span: Span,
     /// Byte offset of its letter in that text's value, and the letter's
     /// length (a cluster of joined glyphs shares one letter).
@@ -900,7 +996,7 @@ struct PlacedGlyph {
     rtl: bool,
 }
 
-/// Calls `visit` for every glyph of the markup in `frame` (placed by `ts`
+/// Calls `visit` for every glyph in `frame` (placed by `ts`
 /// on the page), in the frame's order: line by line, and left to right on
 /// a line. Rotated and skewed groups are measured as if they were not.
 fn for_each_glyph(frame: &Frame, ts: Transform, visit: &mut impl FnMut(PlacedGlyph)) {
@@ -922,18 +1018,16 @@ fn for_each_glyph(frame: &Frame, ts: Transform, visit: &mut impl FnMut(PlacedGly
                 for glyph in &text.glyphs {
                     let right = left + glyph.x_advance.at(text.size).to_pt() * scale;
                     let (span, at) = glyph.span;
-                    if !span.is_detached() {
-                        visit(PlacedGlyph {
-                            span,
-                            at: usize::from(at),
-                            len: glyph.range().len(),
-                            left,
-                            right,
-                            top,
-                            bottom,
-                            rtl,
-                        });
-                    }
+                    visit(PlacedGlyph {
+                        span,
+                        at: usize::from(at),
+                        len: glyph.range().len(),
+                        left,
+                        right,
+                        top,
+                        bottom,
+                        rtl,
+                    });
                     left = right;
                 }
             }

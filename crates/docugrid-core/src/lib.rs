@@ -20,12 +20,17 @@ mod calcdoc;
 mod data;
 mod host;
 pub mod ipc;
+mod layout;
+mod recent;
 mod session;
 pub mod template;
 mod util;
+mod writing;
 
 pub use agent_log::{AgentEntry, AgentLog, AgentOutcome};
 pub use data::{ResolvedData, collect_references};
+pub use docugrid_spell::default_dir as default_dictionaries;
 pub use host::{FileKind, Host};
+pub use layout::{LayoutInApp, layout_in_app};
 pub use session::{Job, Session, SessionConfig, Step, parse_request};
 pub use util::{is_openable_link, pdf_date_now, scrub_paths};

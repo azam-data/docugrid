@@ -175,6 +175,23 @@ fn keys_in_the_sample_report_match_a_fresh_layout() {
         let (assets, names) = assets();
         let (data, charts, theme) = (fixture(), charts(), Theme::default());
         let mut document = report(2, &names);
+        // Phase 11: an index in a section of its own gives the pages of
+        // words marked in the others.
+        for (n, id) in ["c0-p1", "c1-p5"].iter().enumerate() {
+            let mut blocks = document.sections.iter_mut().flat_map(|s| &mut s.blocks);
+            let block = blocks.find(|b| b.id.as_str() == *id).unwrap();
+            let BlockContent::Paragraph { inlines, .. } = &mut block.content else {
+                panic!("{id} is a paragraph");
+            };
+            let word = serde_json::json!({"type": "text", "text": "Marked ",
+                "marks": {"index": {"term": format!("Term {n}")}}});
+            inlines.insert(0, serde_json::from_value(word).unwrap());
+        }
+        let index = serde_json::json!({"id": "ix-s", "master_page": "report-body",
+            "blocks": [{"id": "ix", "content": {"type": "index"}}]});
+        document
+            .sections
+            .push(serde_json::from_value(index).unwrap());
         let mut cache = FigureCache::new();
         let mut prepare = |document: &docugrid_ast::Document| {
             let input = Input {
@@ -242,7 +259,7 @@ fn keys_in_the_sample_report_match_a_fresh_layout() {
         }
         // Clicks still find their place in the one markup string, in a
         // later section too.
-        let page = made.pages - 2;
+        let page = made.pages - 3;
         let (width, height) = layout.page_sizes()[page];
         let hit = layout.hit(page, width / 2.0, height / 3.0).unwrap();
         assert!(hit.node.start > last.text.section_starts()[1]);

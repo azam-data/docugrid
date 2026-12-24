@@ -50,6 +50,22 @@ fn built_exe(stem: &str) -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
+/// The spellcheck dictionaries, once `scripts/fetch-dictionaries` has run
+/// (CI always runs it).
+fn dictionaries() -> Option<PathBuf> {
+    let dir = docugrid_spell::default_dir()
+        .filter(|d| d.is_dir())
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dictionaries"));
+    if !dir.is_dir() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "run scripts/fetch-dictionaries"
+        );
+        return None;
+    }
+    Some(dir)
+}
+
 fn session() -> Session<FakeHost> {
     session_with_key([7; 32])
 }
@@ -62,6 +78,7 @@ fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<Fa
     let config = SessionConfig {
         worker_exe: worker_exe(),
         render_worker_exe: render_worker_exe(),
+        layout_in_app: Some(docugrid_core::layout_in_app()),
         preview_timeout: Duration::from_secs(120),
         export_timeout: Duration::from_secs(300),
         kdf: KdfParams {
@@ -73,6 +90,9 @@ fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<Fa
         crash_guard: false,
         view_key: Some(key),
         font_dirs,
+        recent_list: None,
+        dictionaries: dictionaries(),
+        writing_file: None,
     };
     Session::new(FakeHost::default(), config).unwrap()
 }
@@ -263,6 +283,52 @@ fn cancelled_dialogs_change_nothing() {
 }
 
 #[test]
+fn recent_reports_are_listed_opened_and_taken_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session();
+    let recent = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"recent_files"}));
+    assert_eq!(recent(&mut s)["files"], json!([]));
+    for name in ["Board.dgd", "Monthly.dgd"] {
+        s.host_mut().save.push_back(dir.path().join(name));
+        assert_eq!(kind(&call(&mut s, &json!({"cmd":"save_as"}))), "saved");
+    }
+    let list = recent(&mut s);
+    assert_no_path(&list, dir.path());
+    assert_eq!(list["files"][0]["file_name"], "Monthly.dgd");
+    assert_eq!(list["files"][1]["file_name"], "Board.dgd");
+
+    // Opening one asks for no dialog and brings it to the top.
+    let asked = s.host_mut().asked.len();
+    let board = list["files"][1]["id"].clone();
+    let opened = call(&mut s, &json!({"cmd":"open_recent","id":board}));
+    assert_eq!(kind(&opened), "document", "{opened}");
+    assert_eq!(opened["state"]["file_name"], "Board.dgd");
+    assert_no_path(&opened, dir.path());
+    assert_eq!(s.host_mut().asked.len(), asked);
+    assert_eq!(recent(&mut s)["files"][0]["file_name"], "Board.dgd");
+
+    // One that is gone says so by name, keeps the open report, and stays
+    // on the list (its drive may only be away).
+    std::fs::remove_file(dir.path().join("Monthly.dgd")).unwrap();
+    let monthly = list["files"][0]["id"].clone();
+    let gone = call(&mut s, &json!({"cmd":"open_recent","id":monthly}));
+    assert_eq!(kind(&gone), "error");
+    assert!(gone["message"].as_str().unwrap().contains("Monthly.dgd"));
+    assert_no_path(&gone, dir.path());
+    assert_eq!(
+        call(&mut s, &json!({"cmd":"state"}))["file_name"],
+        "Board.dgd"
+    );
+    let left = call(&mut s, &json!({"cmd":"forget_recent","id":monthly}));
+    assert_eq!(left["files"].as_array().unwrap().len(), 1);
+    let r = call(&mut s, &json!({"cmd":"open_recent","id":monthly}));
+    assert_eq!(kind(&r), "error");
+    let none = call(&mut s, &json!({"cmd":"forget_recent"}));
+    assert_eq!(none["files"], json!([]));
+    assert!(dir.path().join("Board.dgd").exists());
+}
+
+#[test]
 fn protected_documents_need_their_passphrase() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = session();
@@ -295,9 +361,16 @@ fn protected_documents_need_their_passphrase() {
         &json!({"cmd":"unlock","passphrase":"wrong words here"}),
     );
     assert_eq!(kind(&wrong), "error");
+    let recent = call(&mut t, &json!({"cmd":"recent_files"}));
+    assert_eq!(recent["files"], json!([]), "not opened yet");
     let ok = call(&mut t, &json!({"cmd":"unlock","passphrase":pass}));
     assert_eq!(kind(&ok), "document", "{ok}");
     assert_eq!(ok["state"]["protected"], true);
+    // From the recent list it asks for the passphrase again.
+    let recent = call(&mut t, &json!({"cmd":"recent_files"}));
+    let id = recent["files"][0]["id"].clone();
+    let r = call(&mut t, &json!({"cmd":"open_recent","id":id}));
+    assert_eq!(kind(&r), "needs_unlock");
     assert_no_path(&ok, dir.path());
 }
 
@@ -690,6 +763,62 @@ fn calc_tables_names_renames_and_undo() {
     assert_eq!(st["broken"], before, "{st}");
     call(&mut s, &json!({"cmd":"calc_delete_sheet","sheet":"Sheet1"}));
     let r = call(&mut s, &json!({"cmd":"calc_delete_sheet","sheet":"Data"}));
+    assert_eq!(kind(&r), "error", "{r}");
+}
+
+#[test]
+fn calc_copy_and_cut_keep_formulas() {
+    let mut s = session();
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cells","sheet":"Sheet1","top":1,"left":1,
+                "rows":[["2","=A1*10"]]}),
+    );
+    let range = json!({"top":1,"left":1,"bottom":1,"right":2});
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_copy","sheet":"Sheet1","range":range}),
+    );
+    assert_eq!(kind(&r), "calc_clip", "{r}");
+    assert_eq!(r["text"], "2\t20", "{r}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_paste","sheet":"Sheet1","top":3,"left":1}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    assert_eq!(r["state"]["calc_undo_label"], "Paste in Calc");
+    let cells = call(
+        &mut s,
+        &json!({"cmd":"calc_cells","sheet":"Sheet1","top":1,"left":1,"rows":3,"cols":2}),
+    );
+    assert_eq!(cells["cells"][2][1]["formula"], "=A3*10", "{cells}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_paste","sheet":"Sheet1","top":5,"left":1,"mode":"values","transpose":true}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+
+    // A cut moves the formula unchanged and can be pasted once.
+    call(
+        &mut s,
+        &json!({"cmd":"calc_copy","sheet":"Sheet1","range":range,"cut":true}),
+    );
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_paste","sheet":"Sheet1","top":1,"left":4}),
+    );
+    assert_eq!(r["state"]["calc_undo_label"], "Move cells in Calc", "{r}");
+    let cells = call(
+        &mut s,
+        &json!({"cmd":"calc_cells","sheet":"Sheet1","top":1,"left":1,"rows":6,"cols":5}),
+    );
+    assert_eq!(cells["cells"][0][4]["formula"], "=A1*10", "{cells}");
+    assert_eq!(cells["cells"][0][1]["kind"], "empty", "{cells}");
+    assert_eq!(cells["cells"][5][0]["text"], "20", "{cells}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_paste","sheet":"Sheet1","top":9,"left":1}),
+    );
     assert_eq!(kind(&r), "error", "{r}");
 }
 
@@ -2183,4 +2312,768 @@ fn set_running_changes_a_master_pages_header_and_footer() {
             "start":[{"type":"text","text":"a\u{7}b"}]}}),
     );
     assert_eq!(kind(&bad), "error", "{bad}");
+}
+
+#[test]
+fn a_pasted_table_and_its_block_are_one_undo_step() {
+    // Phase 11: a table pasted into the report becomes a Calc table.
+    let mut s = session();
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    let section = doc["document"]["sections"][0]["id"].clone();
+    let paste = |s: &mut Session<FakeHost>, name: &str, target: &Value, cells: Value| {
+        call(
+            s,
+            &json!({"cmd":"edit","label":"Paste","commands":[
+                {"op":"insert_block","section":target,"index":0,"block":
+                    {"id":format!("b{name}"),"content":{"type":"table","table":name}}}],
+                "tables":[{"name":name,"header":true,"cells":cells}]}),
+        )
+    };
+    let cells = json!([
+        [{"text":"Item","look":{"bold":true}}, {"text":"2025"}],
+        [{"text":"Deposits"}, {"text":"1,250.50","look":{"align":"right","fill":"#fff2cc"}}],
+        [{"text":"=1+1"}, {"text":"(300)"}],
+        [{"text":"007"}]
+    ]);
+    let r = paste(&mut s, "Table1", &section, cells.clone());
+    assert_eq!(kind(&r), "edited", "{r}");
+
+    let get = |s: &mut Session<FakeHost>| {
+        call(
+            s,
+            &json!({"cmd":"calc_cells","sheet":"Document tables","top":1,"left":1,"rows":5,"cols":2}),
+        )
+    };
+    let shown = get(&mut s);
+    let cell = |row: usize, col: usize| shown["cells"][row - 1][col - 1].clone();
+    assert_eq!(cell(1, 2)["text"], "2025", "{shown}");
+    assert_eq!(cell(2, 2)["text"], "1,250.50");
+    assert_eq!(cell(2, 2)["look"]["align"], "right");
+    assert_eq!(cell(2, 2)["look"]["fill"], "#FFF2CC");
+    assert_eq!(cell(3, 1)["text"], "=1+1", "pasted text is never a formula");
+    assert_eq!(cell(3, 2)["text"], "(300)");
+    assert_eq!(cell(4, 1)["text"], "007");
+
+    // One undo takes both away, one redo brings both back.
+    let tables = |s: &mut Session<FakeHost>| {
+        let ov = call(s, &json!({"cmd":"calc_overview"}));
+        ov["tables"].as_array().unwrap().len()
+    };
+    let blocks = |v: &Value| {
+        v["document"]["sections"][0]["blocks"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    let first = blocks(&doc);
+    let undone = call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!((blocks(&undone), tables(&mut s)), (first, 0));
+    let redone = call(&mut s, &json!({"cmd":"redo"}));
+    assert_eq!((blocks(&redone), tables(&mut s)), (first + 1, 1));
+
+    // A refused edit leaves no table behind, and a bad table no block.
+    let r = paste(&mut s, "Other", &json!("nowhere"), cells.clone());
+    assert_eq!(kind(&r), "error", "{r}");
+    let r = paste(&mut s, "Table1", &section, cells);
+    assert_eq!(kind(&r), "error", "{r}");
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    assert_eq!((blocks(&doc), tables(&mut s)), (first + 1, 1));
+}
+
+#[test]
+fn add_image_takes_picture_bytes_only() {
+    let mut s = session();
+    let svg = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCA1Ij48c2NyaXB0PmFsZXJ0KDEpPC9zY3JpcHQ+PHJlY3Qgd2lkdGg9IjEwIiBoZWlnaHQ9IjUiLz48L3N2Zz4=";
+    let r = call(&mut s, &json!({"cmd":"add_image","data_base64":svg}));
+    assert_eq!(kind(&r), "image", "{r}");
+    let name = r["asset"].as_str().unwrap().to_owned();
+    assert!(name.ends_with(".svg"));
+    let kept = call(&mut s, &json!({"cmd":"asset","name":name}));
+    assert_eq!(kind(&kept), "image", "{kept}");
+    // Not a picture (HTML), and not base64.
+    for bad in ["PGh0bWw+PC9odG1sPg==", "???"] {
+        let r = call(&mut s, &json!({"cmd":"add_image","data_base64":bad}));
+        assert_eq!(kind(&r), "error", "{r}");
+    }
+}
+
+#[test]
+fn a_full_size_pasted_table_is_quick() {
+    let mut s = session();
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    let section = doc["document"]["sections"][0]["id"].clone();
+    let table = |rows: usize| {
+        let row = |r: usize| {
+            (0..20)
+                .map(|c| json!({"text":format!("{},{:03}.50", r + 1, c),"look":{"bold":c == 0}}))
+                .collect::<Vec<_>>()
+        };
+        json!({"cmd":"edit","label":"Paste","commands":[
+            {"op":"insert_block","section":section,"index":0,"block":
+                {"id":"b1","content":{"type":"table","table":"Big"}}}],
+            "tables":[{"name":"Big","cells":(0..rows).map(row).collect::<Vec<_>>()}]})
+    };
+    let r = call(&mut s, &table(501));
+    assert!(
+        r["message"].as_str().unwrap().contains("10020 cells"),
+        "{r}"
+    );
+    let start = std::time::Instant::now();
+    let r = call(&mut s, &table(500));
+    assert_eq!(kind(&r), "edited", "{r}");
+    println!("10,000 cells: {:?}", start.elapsed());
+    assert!(start.elapsed().as_secs() < 30);
+}
+
+// ----- find and replace, word count (Phase 11) --------------------------------
+
+/// A report whose text, live value, equation, table, header and title all
+/// hold "deposits".
+fn report_about_deposits() -> Session<FakeHost> {
+    let mut s = session();
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cells","sheet":"Sheet1","top":1,"left":1,
+                "rows":[["Item","Tk"],["Deposits","10"]]}),
+    );
+    let range = json!({"top": 1, "left": 1, "bottom": 2, "right": 2});
+    call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","name":"Items","sheet":"Sheet1","range":range,"header":true}),
+    );
+    let section = call(&mut s, &json!({"cmd":"document"}))["document"]["sections"][0]["id"].clone();
+    let text = |t: &str| json!({"type":"text","text":t});
+    let blocks = [
+        json!({"type":"paragraph","inlines":[
+            text("Deposits grew. "),
+            {"type":"footnote","inlines":[text("Term deposits only.")]},
+            {"type":"data_pill","reference":"Sheet1!A2"},
+            text(" and dep"),
+            {"type":"text","text":"osits","marks":{"bold":true}},
+        ]}),
+        json!({"type":"equation","latex":"\\text{deposits}"}),
+        json!({"type":"table","table":"Items","caption":[text("Deposits by item")]}),
+    ];
+    let commands: Vec<Value> = blocks
+        .into_iter()
+        .enumerate()
+        .map(|(i, content)| json!({"op":"insert_block","section":section,"index":i,"block":{"id":format!("f{i}"),"content":content}}))
+        .chain([json!({"op":"set_title","title":"Deposits report"})])
+        .collect();
+    call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Fill","commands":commands}),
+    );
+    s
+}
+
+#[test]
+fn find_and_replace_across_the_report_is_one_undo_step() {
+    let mut s = report_about_deposits();
+    let r = call(&mut s, &json!({"cmd":"find","text":"DEPOSITS"}));
+    assert_eq!(r["total"], 4, "{r}");
+    assert_eq!(
+        r["left"],
+        json!({"live_values":1,"equations":1,"table_cells":1,"titles":1})
+    );
+    let at: Vec<&Value> = r["matches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| &m["at"])
+        .collect();
+    assert_eq!(
+        at[0],
+        &json!({"block":"f0","slot":"body","start":0,"end":8})
+    );
+    // Counted as the editor does: the footnote and the live value are one each.
+    assert_eq!(
+        at[1],
+        &json!({"block":"f0","slot":"body","start":22,"end":30})
+    );
+    assert_eq!(
+        at[2],
+        &json!({"block":"f0","slot":"body","footnote":15,"start":5,"end":13})
+    );
+    assert_eq!(
+        at[3],
+        &json!({"block":"f2","slot":"caption","start":0,"end":8})
+    );
+    assert_eq!(r["matches"][2]["context"], "Term deposits only.");
+
+    // One match, by its place; then that place holds no match any more.
+    let one = json!({"cmd":"replace","text":"deposits","with":"savings","at":at[2]});
+    assert_eq!(call(&mut s, &one)["count"], 1);
+    assert_eq!(call(&mut s, &one)["count"], 0);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"replace","text":"deposits","with":"আমানত"}),
+    );
+    assert_eq!(r["count"], 3);
+    assert_eq!(r["state"]["undo_label"], "Replace all");
+    let doc = call(&mut s, &json!({"cmd":"document"}))["document"].clone();
+    let blocks = &doc["sections"][0]["blocks"];
+    let first = &blocks[0]["content"]["inlines"];
+    assert_eq!(first[0]["text"], "আমানত grew. ");
+    assert_eq!(first[1]["inlines"][0]["text"], "Term savings only.");
+    assert_eq!(first[2]["type"], "data_pill");
+    assert_eq!(first[3]["text"], " and আমানত");
+    assert_eq!(blocks[1]["content"]["latex"], "\\text{deposits}");
+    assert_eq!(doc["title"], "Deposits report");
+    // The whole replace is one step, the single one before it another.
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(
+        call(&mut s, &json!({"cmd":"find","text":"deposits"}))["total"],
+        3
+    );
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(
+        call(&mut s, &json!({"cmd":"find","text":"deposits"}))["total"],
+        4
+    );
+    let r = call(&mut s, &json!({"cmd":"find","text":""}));
+    assert_eq!(r["kind"], "error");
+}
+
+#[test]
+fn words_are_counted_with_live_values_captions_and_footnotes() {
+    let mut s = report_about_deposits();
+    let r = call(&mut s, &json!({"cmd":"count_words"}));
+    // "Deposits grew. Deposits and deposits", "Term deposits only.",
+    // "Deposits by item".
+    assert_eq!(
+        (&r["words"], &r["characters"], &r["characters_no_spaces"]),
+        (&json!(11), &json!(71), &json!(63))
+    );
+    let r = call(&mut s, &json!({"cmd":"count_words","text":"ব্যাংকের আমানত"}));
+    assert_eq!(r["words"], 2);
+}
+
+/// Three languages, a word split by formatting, a list, a caption and a
+/// footnote, with one misspelling in each, and things to leave alone.
+fn report_with_misspellings() -> Session<FakeHost> {
+    let mut s = report_about_deposits();
+    let section = call(&mut s, &json!({"cmd":"document"}))["document"]["sections"][0]["id"].clone();
+    let text = |t: &str| json!({"type":"text","text":t});
+    let blocks = [
+        json!({"type":"heading","level":1,"inlines":[text("The Bank’s NPLs and liqudity")]}),
+        json!({"type":"paragraph","inlines":[
+            text("💰 Reve"),
+            {"type":"text","text":"neu","marks":{"bold":true}},
+            {"type":"footnote","inlines":[text("See https://exampel.com, a sorce.")]},
+            text(" grew to "),
+            {"type":"data_pill","reference":"Sheet1!B2"},
+            text("bn. বাংলাাা ভাষা"),
+        ]}),
+        json!({"type":"list","ordered":false,"items":[
+            {"inlines":[text("Fine")],"children":[{"inlines":[text("كتابببب")],"children":[]}]},
+        ]}),
+    ];
+    let commands: Vec<Value> = blocks
+        .into_iter()
+        .enumerate()
+        .map(|(i, content)| json!({"op":"insert_block","section":section,"index":i,"block":{"id":format!("s{i}"),"content":content}}))
+        .collect();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Fill","commands":commands}),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+    s
+}
+
+fn issue_words(r: &Value) -> Vec<&str> {
+    let issues = r["issues"].as_array().unwrap();
+    issues.iter().map(|i| i["text"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn spelling_is_checked_everywhere_and_fixed_in_place() {
+    if dictionaries().is_none() {
+        return;
+    }
+    let mut s = report_with_misspellings();
+    let r = call(&mut s, &json!({"cmd":"proofread"}));
+    let words = ["liqudity", "Reveneu", "বাংলাাা", "sorce", "كتابببب"];
+    assert_eq!(issue_words(&r), words, "{r}");
+    assert_eq!((&r["total"], &r["missing"]), (&json!(5), &json!([])));
+    // UTF-16 units: the coin sign counts two.
+    assert_eq!(
+        r["issues"][1],
+        json!({"at":{"block":"s1","slot":"body","start":3,"end":10},"kind":"spelling","text":"Reveneu"})
+    );
+    assert_eq!(r["issues"][3]["at"]["footnote"], 10);
+    assert_eq!(r["issues"][4]["at"]["slot"], json!({"item":[0, 0]}));
+
+    // Only the blocks asked for.
+    let one = call(&mut s, &json!({"cmd":"proofread","blocks":["s0", "gone"]}));
+    assert_eq!(issue_words(&one), ["liqudity"]);
+
+    // Every issue is a place `replace` takes, whatever text it is in.
+    let better = call(
+        &mut s,
+        &json!({"cmd":"spelling_suggestions","word":"Reveneu"}),
+    );
+    assert_eq!(better["words"][0], "Revenue", "{better}");
+    for issue in r["issues"].as_array().unwrap().iter().rev() {
+        let fixed = call(
+            &mut s,
+            &json!({"cmd":"replace","text":issue["text"],"with":"fine","match_case":true,"at":issue["at"]}),
+        );
+        assert_eq!(fixed["count"], 1, "{issue}");
+    }
+    assert_eq!(call(&mut s, &json!({"cmd":"proofread"}))["total"], 0);
+}
+
+#[test]
+fn autocorrect_settings_are_the_users() {
+    let mut s = report_with_misspellings();
+    let bank = json!([{"typed":"bb","put":"Bangladesh Bank"}]);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"set_writing_settings","dashes":false,"replacements":bank}),
+    );
+    let now = json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":[],
+                     "quotes":true,"dashes":false,"replacements":bank});
+    assert_eq!(r, now);
+    // One that can't be kept changes nothing.
+    let bad = json!({"cmd":"set_writing_settings","quotes":false,
+                     "replacements":[{"typed":"x","put":""}]});
+    assert_eq!(kind(&call(&mut s, &bad)), "error");
+    assert_eq!(call(&mut s, &json!({"cmd":"writing_settings"})), now);
+    // A command's text stays as given.
+    let straight = "He said \"bb\" -- once.";
+    call(
+        &mut s,
+        &json!({"cmd":"edit","label":"t","commands":[{"op":"replace_block","block":
+            {"id":"s0","content":{"type":"paragraph","inlines":[{"type":"text","text":straight}]}}}]}),
+    );
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    assert!(doc.to_string().contains(&json!(straight).to_string()));
+}
+
+#[test]
+fn words_are_learned_ignored_and_taken_back() {
+    if dictionaries().is_none() {
+        return;
+    }
+    let mut s = report_with_misspellings();
+    let left = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"proofread"}))["total"].clone();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"learn_word","word":"liqudity","keep":true}),
+    );
+    assert_eq!(
+        r,
+        json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":["liqudity"],
+               "quotes":true,"dashes":true,"replacements":[]})
+    );
+    assert_eq!(left(&mut s), 4);
+    // Ignored: not in the dictionary, but no longer an issue.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"learn_word","word":"sorce","keep":false}),
+    );
+    assert_eq!(r["words"], json!(["liqudity"]));
+    assert_eq!(left(&mut s), 3);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"set_writing_settings","spelling":false,"words":["বাংলাাা"]}),
+    );
+    assert_eq!(
+        (&r["spelling"], &r["words"]),
+        (&json!(false), &json!(["বাংলাাা"]))
+    );
+    assert_eq!(left(&mut s), 3, "liqudity again, বাংলাাা no more");
+    assert_eq!(
+        kind(&call(
+            &mut s,
+            &json!({"cmd":"learn_word","word":" ","keep":true})
+        )),
+        "error"
+    );
+}
+
+#[test]
+fn without_dictionaries_nothing_is_underlined() {
+    let config = SessionConfig {
+        crash_guard: false,
+        ..SessionConfig::default()
+    };
+    let mut s = Session::new(FakeHost::default(), config).unwrap();
+    let r = call(&mut s, &json!({"cmd":"proofread"}));
+    assert_eq!(
+        (&r["total"], &r["missing"]),
+        (&json!(0), &json!(["ar", "bn", "en", "en-GB"]))
+    );
+}
+
+/// A report with grammar mistakes beside a live value, a misspelled word and
+/// Bangla text.
+#[test]
+fn grammar_is_checked_fixed_ignored_and_turned_off() {
+    if dictionaries().is_none() || render_worker_exe().is_none() {
+        return;
+    }
+    let mut s = session();
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    let section = doc["document"]["sections"][0]["id"].clone();
+    let text = |t: &str| json!({"type":"text","text":t});
+    let paragraphs = [
+        json!([text("The Board could "), {"type":"text","text":"of","marks":{"bold":true}}, text(" agreed on on it.")]),
+        // Next to an equation: what it says is not known.
+        json!([text("Growth was a "), {"type":"math","latex":"8%"}, text(" rise.")]),
+        json!([text("ব্যাংকের আমানত বেড়েছে the the.")]),
+        json!([text("The organisation has an liqudity plan.")]),
+    ];
+    let commands: Vec<Value> = paragraphs
+        .iter()
+        .enumerate()
+        .map(|(i, inlines)| {
+            json!({"op":"insert_block","section":section,"index":i,"block":
+                {"id":format!("g{i}"),"content":{"type":"paragraph","inlines":inlines}}})
+        })
+        .collect();
+    let r = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"t","commands":commands}),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+
+    let proof = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"proofread"}));
+    let r = proof(&mut s);
+    assert_eq!(
+        issue_words(&r),
+        ["could of", "on on", "an", "liqudity"],
+        "{r}"
+    );
+    assert_eq!(r["missing"], json!([]));
+    let first = &r["issues"][0];
+    assert_eq!(
+        (&first["kind"], &first["fixes"][0]),
+        (&json!("grammar"), &json!("could have"))
+    );
+    assert!(
+        first["message"].as_str().unwrap().contains("have"),
+        "{first}"
+    );
+
+    // A fix goes through `replace`, across formatting.
+    let fixed = call(
+        &mut s,
+        &json!({"cmd":"replace","text":first["text"],"with":first["fixes"][0],"match_case":true,"at":first["at"]}),
+    );
+    assert_eq!(fixed["count"], 1, "{fixed}");
+    call(
+        &mut s,
+        &json!({"cmd":"ignore_grammar","rule":"RepeatedWords","text":"on on"}),
+    );
+    let r = proof(&mut s);
+    assert_eq!(issue_words(&r), ["an", "liqudity"], "{r}");
+
+    // A rule turned off, one kind of English, and no grammar at all.
+    let rule = &r["issues"][0]["rule"];
+    let set = json!({"cmd":"set_writing_settings","rules_off":[rule],"english":"american"});
+    let now = call(&mut s, &set);
+    assert_eq!(
+        (&now["rules_off"], &now["english"]),
+        (&json!([rule]), &json!("american"))
+    );
+    assert_eq!(issue_words(&proof(&mut s)), ["organisation", "liqudity"]);
+    call(
+        &mut s,
+        &json!({"cmd":"set_writing_settings","rules_off":[],"english":"british","grammar":false}),
+    );
+    assert_eq!(issue_words(&proof(&mut s)), ["liqudity"]);
+}
+
+#[test]
+fn misspellings_on_the_pages_have_boxes() {
+    if dictionaries().is_none() {
+        return;
+    }
+    let mut s = report_with_misspellings();
+    let laid = call(&mut s, &json!({"cmd":"live_layout"}));
+    assert_eq!(kind(&laid), "live_pages", "{laid}");
+    let r = call(&mut s, &json!({"cmd":"live_proof","pages":[0]}));
+    assert_eq!(kind(&r), "live_proof", "{r}");
+    assert_eq!(issue_words(&r).len(), 5);
+    let marked: std::collections::BTreeSet<u64> = r["marks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["mark"].as_u64().unwrap())
+        .collect();
+    assert_eq!(marked.len(), 5, "each one has a box: {r}");
+    let none = call(&mut s, &json!({"cmd":"live_proof","pages":[7]}));
+    assert_eq!((&none["issues"], &none["marks"]), (&json!([]), &json!([])));
+}
+
+/// Phase 11: standard texts kept with the report: put in, renamed with
+/// Calc, undone, and still there after the file is opened again.
+/// Phase 11 part 7.
+#[test]
+fn sparklines_follow_calc() {
+    let mut s = session();
+    let cells = json!({"cmd":"calc_set_cells","sheet":"Sheet1","top":1,"left":1,
+                       "rows":[["Month","Amount"],["Jan","10"],["Feb","30"],["Mar","20"]]});
+    call(&mut s, &cells);
+    let table = json!({"cmd":"calc_create_table","sheet":"Sheet1","name":"Sales","header":true,
+                       "range":{"top":1,"left":1,"bottom":4,"right":2}});
+    assert_eq!(kind(&call(&mut s, &table)), "calc_changed");
+    let sec = first_section(&mut s);
+    let line =
+        json!([{"type":"text","text":"Sales "},{"type":"sparkline","reference":"Sales[Amount]"}]);
+    insert(&mut s, &sec, 0, paragraph("b1", line));
+
+    let drawn = |s: &mut Session<FakeHost>, reference: &str| {
+        let req =
+            json!({"cmd":"draw_sparklines","sparklines":[{"reference":reference,"style":"bars"}]});
+        call(s, &req)["svgs"][0].clone()
+    };
+    let before = drawn(&mut s, "Sales[Amount]");
+    assert!(before.as_str().unwrap().starts_with("<svg"));
+    assert_eq!(drawn(&mut s, "Sales[Month]"), Value::Null, "no numbers");
+
+    // A change in Calc changes the drawing; a renamed table is followed.
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":3,"col":2,"input":"5"}),
+    );
+    assert_ne!(drawn(&mut s, "Sales[Amount]"), before);
+    let uses = call(&mut s, &json!({"cmd":"calc_referenced_by","table":"Sales"}));
+    assert!(uses.to_string().contains("Sparkline in block b1"), "{uses}");
+    call(
+        &mut s,
+        &json!({"cmd":"calc_rename_table","table":"Sales","name":"Income"}),
+    );
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    let inline = &doc["document"]["sections"][0]["blocks"][0]["content"]["inlines"][1];
+    assert_eq!(
+        *inline,
+        json!({"type":"sparkline","reference":"Income[Amount]"}),
+        "{doc}"
+    );
+    let state = call(&mut s, &json!({"cmd":"state"}));
+    assert_eq!(state["broken"], json!([]));
+
+    // A reference that is lost stops the export, not the preview.
+    let lost = paragraph(
+        "b2",
+        json!([{"type":"sparkline","reference":"Gone[Amount]"}]),
+    );
+    insert(&mut s, &sec, 1, lost);
+    let state = call(&mut s, &json!({"cmd":"state"}));
+    assert!(
+        state["broken"]
+            .to_string()
+            .contains("sparkline Gone[Amount]")
+    );
+    let preview = call(&mut s, &json!({"cmd":"preview","max_pages":1}));
+    assert_eq!(kind(&preview), "preview", "{preview}");
+    let bad = paragraph(
+        "b3",
+        json!([{"type":"sparkline","reference":"A","color":"red"}]),
+    );
+    let req = json!({"cmd":"edit","label":"x","commands":[
+        {"op":"insert_block","section":sec,"index":0,"block":bad}]});
+    assert!(
+        call(&mut s, &req)["kind"] != "edited",
+        "a colour is #RRGGBB"
+    );
+}
+
+#[test]
+fn saved_texts_are_kept_put_in_and_follow_calc() {
+    let mut s = session();
+    let table = json!({"cmd":"calc_set_cells","sheet":"Sheet1","top":1,"left":1,
+                       "rows":[["Item","Amount"],["Cash","10"]]});
+    call(&mut s, &table);
+    let table = json!({"cmd":"calc_create_table","sheet":"Sheet1","name":"Sales","header":true,
+                       "range":{"top":1,"left":1,"bottom":2,"right":2}});
+    assert_eq!(kind(&call(&mut s, &table)), "calc_changed");
+    let sec = first_section(&mut s);
+    let first = paragraph("b1", json!([{"type":"text","text":"First"}]));
+    insert(&mut s, &sec, 0, first);
+    let text = json!({"name":"Disclaimer","blocks":[
+        paragraph("x1", json!([{"type":"text","text":"Total "},{"type":"data_pill","reference":"Sales[Amount]"}])),
+        paragraph("x2", json!([{"type":"text","text":"Unaudited."}])),
+    ]});
+    let save =
+        json!({"cmd":"edit","label":"Save text","commands":[{"op":"save_text","text":text}]});
+    assert_eq!(kind(&call(&mut s, &save)), "edited");
+    let texts = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"saved_texts"}))["texts"].clone();
+    assert_eq!(texts(&mut s)[0]["name"], "Disclaimer");
+
+    let blocks = |s: &mut Session<FakeHost>| {
+        call(s, &json!({"cmd":"document"}))["document"]["sections"][0]["blocks"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let before = blocks(&mut s).len();
+    let put = |s: &mut Session<FakeHost>, req: Value| kind(&call(s, &req)).to_owned();
+    let req = json!({"cmd":"insert_saved_text","name":"disclaimer","after":"b1"});
+    assert_eq!(put(&mut s, req), "edited");
+    assert_eq!(
+        put(
+            &mut s,
+            json!({"cmd":"insert_saved_text","name":"Disclaimer"})
+        ),
+        "edited"
+    );
+    assert_eq!(
+        put(&mut s, json!({"cmd":"insert_saved_text","name":"None"})),
+        "error"
+    );
+    let now = blocks(&mut s);
+    assert_eq!(now.len(), before + 4);
+    assert_eq!(now[2]["content"]["inlines"][0]["text"], "Unaudited.");
+    assert_ne!(now[1]["id"], "x1", "a copy has ids of its own");
+    assert_eq!(now[1]["content"], now[before + 2]["content"]);
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(blocks(&mut s).len(), before + 2, "one undo step");
+
+    // A renamed table is followed in the saved text too.
+    call(
+        &mut s,
+        &json!({"cmd":"calc_rename_table","table":"Sales","name":"Revenue"}),
+    );
+    assert!(texts(&mut s).to_string().contains("Revenue[Amount]"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Texts.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(put(&mut s, json!({"cmd":"save"})), "saved");
+    let mut t = session();
+    t.host_mut().open.push_back(file);
+    assert_eq!(put(&mut t, json!({"cmd":"open_document"})), "document");
+    assert_eq!(texts(&mut t), texts(&mut s));
+}
+
+#[test]
+fn hidden_marks_of_the_pages_are_found() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let inlines = json!([{"type":"text","text":"One two"},{"type":"line_break"},{"type":"text","text":"three"}]);
+    insert(&mut s, &sec, 0, paragraph("b1", inlines));
+    let page_break = json!({"id":"b2","content":{"type":"page_break"}});
+    insert(&mut s, &sec, 1, page_break);
+    assert_eq!(
+        kind(&call(&mut s, &json!({"cmd":"live_layout"}))),
+        "live_pages"
+    );
+    let kinds = |s: &mut Session<FakeHost>, page: usize| -> Vec<String> {
+        let r = call(s, &json!({"cmd":"live_hidden","pages":[page]}));
+        assert_eq!(kind(&r), "live_hidden", "{r}");
+        let marks = r["marks"].as_array().unwrap().iter();
+        marks
+            .map(|m| m["kind"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let mut first = kinds(&mut s, 0);
+    first.sort();
+    assert_eq!(first, ["line", "page_break", "paragraph", "space"]);
+    assert_eq!(
+        kinds(&mut s, 1),
+        ["paragraph"],
+        "the empty line it starts with"
+    );
+}
+
+/// Phase 11 part 8: sources are kept by edits (undo works), citations are
+/// written from them, and a cited source that is gone is listed as broken.
+#[test]
+fn sources_are_cited_listed_and_undone() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let para = paragraph(
+        "b1",
+        json!([{"type":"text","text":"As shown "},{"type":"citation","source":"bb","pages":"4"}]),
+    );
+    insert(&mut s, &sec, 0, para);
+    let source =
+        json!({"id":"bb","authors":["Bangladesh Bank"],"title":"Annual Report","year":2023});
+    let save = json!({"cmd":"edit","label":"Add source","commands":[{"op":"save_source","source":source}]});
+    assert_eq!(kind(&call(&mut s, &save)), "edited");
+    let list = call(&mut s, &json!({"cmd":"citations"}));
+    assert_eq!(list["style"], "author_date");
+    assert_eq!(list["sources"][0]["short"], "Bangladesh Bank, 2023");
+    assert_eq!(list["sources"][0]["uses"], 1);
+    assert_eq!(list["list"][0], "Bangladesh Bank (2023). Annual Report.");
+
+    let style = json!({"cmd":"edit","label":"Citation style","commands":[{"op":"set_citation_style","style":"numbered"}]});
+    assert_eq!(kind(&call(&mut s, &style)), "edited");
+    let list = call(&mut s, &json!({"cmd":"citations"}));
+    assert_eq!(list["sources"][0]["short"], "1");
+    assert_eq!(list["list"][0], "[1] Bangladesh Bank, Annual Report, 2023.");
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(
+        call(&mut s, &json!({"cmd":"citations"}))["style"],
+        "author_date"
+    );
+
+    let bad = json!({"cmd":"edit","label":"Add source","commands":[{"op":"save_source","source":
+        {"id":"x","title":"T","url":"mailto:a@b.c"}}]});
+    assert_eq!(kind(&call(&mut s, &bad)), "error");
+
+    call(&mut s, &json!({"cmd":"undo"}));
+    let state = call(&mut s, &json!({"cmd":"state"}));
+    let broken = state["broken"].as_array().cloned().unwrap_or_default();
+    assert!(
+        broken.iter().any(|b| b == "citation of source bb"),
+        "{broken:?}"
+    );
+}
+
+/// Phase 11 part 8: words marked for the index are listed in its order.
+#[test]
+fn index_terms_are_listed_in_order() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let mark = |text: &str, term: Value| json!({"type":"text","text":text,"marks":{"index":term}});
+    let para = paragraph(
+        "b1",
+        json!([
+            mark("NSFR", json!({"term":"Ratios","sub":"NSFR"})),
+            {"type":"text","text":" and "},
+            mark("capital", json!({"term":"Capital"}))
+        ]),
+    );
+    insert(&mut s, &sec, 0, para);
+    let index = json!({"id":"b2","content":{"type":"index"}});
+    insert(&mut s, &sec, 1, index);
+    let r = call(&mut s, &json!({"cmd":"index_terms"}));
+    assert_eq!(r["kind"], "index_terms");
+    assert_eq!(
+        r["terms"],
+        json!([
+            {"term":"Capital","places":1,"subs":[]},
+            {"term":"Ratios","places":0,"subs":[{"term":"NSFR","places":1,"subs":[]}]}
+        ])
+    );
+}
+
+/// A program that doesn't carry the layout engine (`dgd`) says what is
+/// missing when there is no render worker.
+#[test]
+fn without_a_worker_or_the_engine_nothing_is_laid_out() {
+    let config = SessionConfig {
+        crash_guard: false,
+        ..SessionConfig::default()
+    };
+    let mut s = Session::new(FakeHost::default(), config).unwrap();
+    let sec = first_section(&mut s);
+    insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph("b1", json!([{"type":"text","text":"Hello"}])),
+    );
+    let r = call(&mut s, &json!({"cmd":"preview"}));
+    assert_eq!(kind(&r), "error");
+    assert!(
+        r.to_string().contains("docugrid-renderworker is missing"),
+        "{r}"
+    );
 }

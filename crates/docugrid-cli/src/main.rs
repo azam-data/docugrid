@@ -106,6 +106,7 @@ fn config() -> SessionConfig {
             .ok()
             .filter(|p| p.exists()),
         font_dirs: font_dirs(),
+        dictionaries: docugrid_core::default_dictionaries(),
         ..SessionConfig::default()
     }
 }

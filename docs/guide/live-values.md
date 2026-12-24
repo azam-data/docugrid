@@ -29,3 +29,7 @@ To type an ordinary = sign, press `Esc` when the box opens.
 ## When a value breaks
 
 If someone deletes the table or cell a value uses, the value shows as broken, and the top bar says how many things are **to fix before export**. The PDF cannot be made until they are fixed. See [Export a PDF](export-pdf.md).
+
+## Add a small chart in the sentence
+
+A sparkline is a chart the size of a word. On the **Insert** tab, click **Sparkline**, pick a column of numbers or type a range such as `Sheet1!B2:M2`, choose a line or bars, and click **Insert**. It follows the numbers in Tables & Calc. Double-click it to change it.

@@ -24,6 +24,7 @@
         <button id="btn-new" class="btn-subtle" type="button" title="New report (Ctrl+N)">New</button>
         <button id="btn-from-template" class="btn-subtle" type="button" title="New report from a template (letter, memo, report…)">From template</button>
         <button id="btn-open" class="btn-subtle" type="button" title="Open a .dgd report (Ctrl+O)">Open</button>
+        <button id="btn-recent" class="btn-subtle" type="button" aria-haspopup="menu" title="Open a report used lately">Recent ▾</button>
         <button id="btn-save" class="btn-subtle" type="button" title="Save (Ctrl+S)">Save</button>
         <button id="btn-save-as" class="btn-subtle" type="button" title="Save under a new name (Ctrl+Shift+S)">Save As</button>
         <div class="divider-v" aria-hidden="true"></div>
@@ -111,6 +112,8 @@
               <button id="fmt-color" class="fmt-btn" type="button" title="Text colour (theme palette)" aria-label="Text colour">A▾</button>
               <button id="fmt-highlight" class="fmt-btn" type="button" title="Highlight (theme palette)" aria-label="Highlight">▮▾</button>
               <button id="fmt-link" class="fmt-btn" type="button" title="Link (Ctrl+K)" aria-label="Link">🔗</button>
+              <button id="fmt-case" class="fmt-btn" type="button" title="Change case (Shift+F3 goes round small letters, first letters and capitals)" aria-label="Change case" aria-haspopup="menu">Aa▾</button>
+              <button id="fmt-painter" class="fmt-btn" type="button" aria-pressed="false">Format painter</button>
               <button id="fmt-clear" class="fmt-btn" type="button" title="Clear formatting" aria-label="Clear formatting">✕</button>
               <div class="divider-v" aria-hidden="true"></div>
               <button class="fmt-btn" type="button" data-align="start" title="Align to start" aria-label="Align to start">≡</button>
@@ -118,8 +121,9 @@
               <button class="fmt-btn" type="button" data-align="justify" title="Justify" aria-label="Justify">☰</button>
               <button class="fmt-btn" type="button" data-list="bullet" title="Bullet list" aria-label="Bullet list">•≡</button>
               <button class="fmt-btn" type="button" data-list="ordered" title="Numbered list" aria-label="Numbered list">1.</button>
+              <button id="fmt-hidden" class="fmt-btn" type="button" aria-pressed="false" title="Hidden marks: show spaces, paragraph ends, line, page and column breaks (Ctrl+Shift+8)" aria-label="Hidden marks">¶</button>
               <button id="fmt-dir" class="fmt-btn" type="button" title="Text direction: automatic, left to right, or right to left">⇄ Auto</button>
-              <select id="fmt-lang" title="Language of this block (spelling and shaping)" aria-label="Language">
+              <select id="fmt-lang" title="Language of this block (letter shapes and PDF readers; spelling goes by the letters used)" aria-label="Language">
                 <option value="">Lang auto</option>
                 <option value="en">English</option>
                 <option value="bn">বাংলা</option>
@@ -139,6 +143,9 @@
               <button id="btn-split-preview" class="btn-subtle" type="button" title="Show the real pages beside the editor (Ctrl+P)">Split Typst Preview</button>
               <button id="btn-view-pages" class="btn-subtle" type="button" aria-pressed="true" title="Work on the real pages, laid out as in the PDF">Pages</button>
               <button id="btn-view-classic" class="btn-subtle" type="button" aria-pressed="false" title="The editor of earlier versions, for typing">Classic editor</button>
+              <button id="btn-two-pages" class="btn-subtle" type="button" aria-pressed="false">Two pages</button>
+              <button id="btn-thumbs" class="btn-subtle" type="button" aria-pressed="false">Thumbnails</button>
+              <button id="btn-spelling" class="btn-subtle" type="button" aria-pressed="false">Check typing</button>
               <select id="page-zoom" class="mini-select page-zoom" aria-label="Zoom" title="Zoom of the pages (Ctrl+wheel, Ctrl+plus, Ctrl+minus, Ctrl+0)"></select>
             </div>
           </div>
@@ -159,6 +166,15 @@
                 <select id="select-master-page"></select>
                 <button id="btn-add-section" class="btn-subtle" type="button">+ New section after this one</button>
               </div>
+            </aside>
+            <!-- Phase 11: every page small, to jump to one. -->
+            <aside id="page-thumbs" class="side-panel thumbs-panel hidden" aria-label="Page thumbnails">
+              <div class="panel-header">
+                <span>Pages</span>
+                <span id="thumbs-count" class="muted outline-count"></span>
+                <button id="thumbs-close" class="btn-subtle btn-xs" type="button" aria-label="Close thumbnails">✕</button>
+              </div>
+              <div id="thumb-list" class="thumb-list" role="listbox" aria-label="Pages"></div>
             </aside>
             <div id="classic-editor" class="editor-scroll hidden">
               <div id="back-to-pages" class="back-to-pages hidden" role="status">
@@ -183,6 +199,32 @@
               <div id="typst-preview-content" class="typst-scroll"></div>
             </aside>
           </div>
+          <!-- Phase 11: find and replace, and the counts below the report. -->
+          <div id="find-bar" class="find-bar hidden" role="search" aria-label="Find and replace">
+            <div class="find-row">
+              <button id="find-more" class="btn-subtle btn-xs" type="button" aria-expanded="false" aria-controls="find-replace" title="Show or hide Replace (Ctrl+H)" aria-label="Replace">▸</button>
+              <input id="find-text" type="text" dir="auto" spellcheck="false" autocomplete="off" placeholder="Find in the report" aria-label="Find">
+              <span id="find-count" class="find-count" role="status"></span>
+              <button id="find-prev" class="btn-subtle btn-xs" type="button" title="Previous match (Shift+Enter, Shift+F3)" aria-label="Previous match">↑</button>
+              <button id="find-next" class="btn-subtle btn-xs" type="button" title="Next match (Enter, F3)" aria-label="Next match">↓</button>
+              <button id="find-close" class="btn-subtle btn-xs" type="button" title="Close (Escape)" aria-label="Close find">✕</button>
+            </div>
+            <div id="find-replace" class="find-row hidden">
+              <input id="find-with" type="text" dir="auto" spellcheck="false" autocomplete="off" placeholder="Replace with" aria-label="Replace with">
+              <button id="find-one" class="btn-subtle btn-xs" type="button" title="Replace this match and go to the next (Enter)">Replace</button>
+              <button id="find-all" class="btn-subtle btn-xs" type="button" title="Replace every match, as one undo step">Replace all</button>
+            </div>
+            <div class="find-row">
+              <label title="Tell capital and small letters (and Arabic vowel marks) apart"><input id="find-case" type="checkbox"> Match case</label>
+              <label title="Leave out matches inside longer words"><input id="find-words" type="checkbox"> Whole words</label>
+            </div>
+            <div id="find-left" class="find-left hidden" role="status"></div>
+          </div>
+          <footer class="status-bar" aria-label="Pages and words">
+            <span id="status-pages"></span>
+            <span id="status-words" title="Live values, captions and footnotes count; table cells and equations don't"></span>
+            <span id="status-characters"></span>
+          </footer>
         </section>
 
         <!-- 2. Tables & Calc -->
@@ -636,7 +678,13 @@
     <div id="modal-calc-card" class="modal-card modal-small"></div>
   </div>
 
-  <div id="calc-context-menu" class="context-menu hidden" role="menu" aria-label="Sheet"></div>
+  <button id="paste-options" class="paste-note hidden" type="button" title="Change how this came in: with its formatting, in the report's style, text only, or as a picture (Ctrl+Alt+V)">⎘ Paste options ▾</button>
+  <div id="paste-next" class="paste-note hidden" role="status">
+    <span id="paste-next-text"></span>
+    <button id="paste-next-cancel" class="btn-xs" type="button">Cancel</button>
+  </div>
+
+  <div id="pop-menu" class="context-menu hidden" role="menu" aria-label="Menu"></div>
 
   <div id="modal-prompt" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="prompt-label">
     <div class="modal-card modal-small">

@@ -33,6 +33,7 @@ fn server(d: &Dirs) -> Server {
     let mut g = Grants::default();
     g.add(&d.edit, Level::Edit).unwrap();
     let config = SessionConfig {
+        layout_in_app: Some(docugrid_core::layout_in_app()),
         preview_timeout: Duration::from_secs(120),
         export_timeout: Duration::from_secs(300),
         app_version: "test".into(),

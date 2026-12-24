@@ -4,7 +4,7 @@
 // Every change goes to Rust as one typed request and comes back as one
 // undo step. The grid keeps only what is on screen.
 import { call, callInOrder } from './ipc.js';
-import { $, h, fill, show, toast, columnLetter, placeNear } from './dom.js';
+import { $, h, fill, show, toast, columnLetter, placeNear, popMenu } from './dom.js';
 import { store, on, emit, absorb } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { promptText, setDocument } from './editor.js';
@@ -31,6 +31,7 @@ const calc = {
   dragging: null, // 'select' or 'point' while the mouse button is down
   point: null, // { input, start, end, from } while a formula picks cells
   holdEdit: false, // a cell edit stays open while the Insert function box is up
+  clip: null, // { text, sheet, range, cut }: cells copied in Calc, held in Rust for a paste
 };
 
 // ------------------------------------------------------------ helpers
@@ -158,43 +159,19 @@ function renderNavigator() {
 }
 
 function sheetMenu(sheet, x, y) {
-  const menu = $('calc-context-menu');
-  const item = (label, run) =>
-    h(
-      'button',
-      {
-        class: 'menu-item',
-        type: 'button',
-        role: 'menuitem',
-        onclick: () => {
-          show(menu, false);
-          run();
-        },
-      },
-      label,
-    );
-  fill(
-    menu,
-    item('Rename…', () => renameSheet(sheet)),
-    item('Duplicate', () => change('calc_duplicate_sheet', { sheet })),
-    item('Move up', () => change('calc_move_sheet', { sheet, by: -1 })),
-    item('Move down', () => change('calc_move_sheet', { sheet, by: 1 })),
-    item('Tab colour…', () => sheetColor(sheet)),
-    item('Delete…', () => deleteSheet(sheet)),
+  popMenu(
+    [
+      ['Rename…', () => renameSheet(sheet)],
+      ['Duplicate', () => change('calc_duplicate_sheet', { sheet })],
+      ['Move up', () => change('calc_move_sheet', { sheet, by: -1 })],
+      ['Move down', () => change('calc_move_sheet', { sheet, by: 1 })],
+      ['Tab colour…', () => sheetColor(sheet)],
+      ['Delete…', () => deleteSheet(sheet)],
+    ],
+    x,
+    y,
+    'Sheet',
   );
-  menu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
-  menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
-  show(menu, true);
-  menu.querySelector('button').focus();
-  const close = (e) => {
-    if (e.type === 'keydown' ? e.key === 'Escape' : !menu.contains(e.target)) {
-      show(menu, false);
-      document.removeEventListener('mousedown', close, true);
-      document.removeEventListener('keydown', close, true);
-    }
-  };
-  document.addEventListener('mousedown', close, true);
-  document.addEventListener('keydown', close, true);
 }
 
 function selectSheet(name) {
@@ -280,6 +257,7 @@ function renderGrid() {
         else if (t) cls.push('cell-in-table');
         if (C <= v.frozen_columns) cls.push('frozen-col');
         if (inRange(R, C)) cls.push('cell-selected');
+        if (inCopied(R, C)) cls.push(calc.clip.cut ? 'cell-cut' : 'cell-copied');
         const td = h(
           'td',
           {
@@ -595,7 +573,8 @@ async function setCell(row, col, input) {
   emit('calc-changed', 'calc');
 }
 
-/** Tab-separated text for the selected cells, as Excel copies them. */
+/** Tab-separated text for the selected cells on screen, as Excel copies
+ * them; the whole range's text comes from Rust a moment later (holdCopy). */
 function selectionText() {
   const r = selRange();
   if (!r) return '';
@@ -623,6 +602,125 @@ async function pasteText(text) {
   }
   const r = selRange();
   await change('calc_set_cells', { sheet: calc.sheet, top: r.top, left: r.left, rows });
+}
+
+// ------------------------------------------------------------ copy and paste
+//
+// Phase 11 part 1. A copy or cut keeps the cells (formulas as written,
+// values, formatting) in Rust for calc_paste; the system clipboard gets the
+// shown text for other apps. Ctrl+V pastes the held cells when the
+// clipboard still has their text, and plain text otherwise.
+
+function inCopied(row, col) {
+  const c = calc.clip;
+  if (!c || c.sheet !== calc.sheet) return false;
+  const r = c.range;
+  return row >= r.top && row <= r.bottom && col >= r.left && col <= r.right;
+}
+
+function markCopied() {
+  for (const td of document.querySelectorAll('#calc-grid-container td[data-row]')) {
+    const on = inCopied(Number(td.dataset.row), Number(td.dataset.col));
+    td.classList.toggle('cell-copied', on && !calc.clip.cut);
+    td.classList.toggle('cell-cut', on && calc.clip.cut);
+  }
+}
+
+/** Drops the held cells (Escape, a paste from elsewhere, a cut pasted). */
+function forgetCopy() {
+  if (!calc.clip) return;
+  calc.clip = null;
+  markCopied();
+}
+
+/** Line breaks and a last line break vary between apps. */
+function sameText(a, b) {
+  const norm = (t) => String(t).replace(/\r\n?/g, '\n').replace(/\n$/, '');
+  return norm(a) === norm(b);
+}
+
+function copyCells(e, cut) {
+  if (calc.editing || !calc.sel) return;
+  e.preventDefault();
+  // The text on screen at once, in case the full text can't be written.
+  e.clipboardData.setData('text/plain', selectionText());
+  holdCopy(cut);
+}
+
+async function holdCopy(cut) {
+  const r = await call('calc_copy', { sheet: calc.sheet, range: selRange(), cut });
+  if (r.kind === 'error') {
+    toast(r.message, 'error');
+    return;
+  }
+  calc.clip = { text: r.text, sheet: r.sheet, range: r.range, cut: r.cut };
+  markCopied();
+  try {
+    await navigator.clipboard.writeText(r.text);
+  } catch {
+    // The on-screen text from the copy event stays on the clipboard.
+  }
+}
+
+function onPaste(e) {
+  if (calc.editing || !calc.sel) return;
+  e.preventDefault();
+  const text = e.clipboardData.getData('text/plain');
+  if (calc.clip && sameText(text, calc.clip.text)) {
+    pasteCopied('all', false);
+    return;
+  }
+  forgetCopy();
+  pasteText(text);
+}
+
+const NOTHING_COPIED = 'Copy cells in Calc first (Ctrl+C). Text from other apps pastes with Ctrl+V.';
+
+/** Pastes the held cells at the selection. `mode`: all, formulas, values
+ * or formats. */
+async function pasteCopied(mode, transpose) {
+  if (!needSel()) return;
+  if (!calc.clip) {
+    toast(NOTHING_COPIED);
+    return;
+  }
+  const r = selRange();
+  const cut = calc.clip.cut;
+  const done = await change('calc_paste', { sheet: calc.sheet, top: r.top, left: r.left, mode, transpose });
+  if (done && cut) forgetCopy();
+}
+
+/** The Paste menu: what to paste from the cells copied in Calc. */
+function pasteMenu(x, y) {
+  if (!needSel()) return;
+  const c = calc.clip;
+  if (!c) {
+    toast(NOTHING_COPIED);
+    return;
+  }
+  const whole = (run) => (c.cut ? null : run);
+  const why = c.cut ? 'Cut cells paste as they are; copy them instead to paste part of them' : null;
+  const from = `${c.cut ? 'Cut' : 'Copied'}: ${quoteSheet(c.sheet)}!${rangeText(c.range)}`;
+  popMenu(
+    [
+      ['Paste', () => pasteCopied('all', false), `${from}. Formulas, values and formatting (Ctrl+V)`],
+      ['Formulas', whole(() => pasteCopied('formulas', false)), why || 'Formulas and values; the formatting here stays'],
+      ['Values only', whole(() => pasteCopied('values', false)), why || 'The results, without formulas or formatting'],
+      ['Formatting only', whole(() => pasteCopied('formats', false)), why || 'The look only; what the cells hold stays'],
+      null,
+      ['Transpose', whole(() => pasteCopied('all', true)), why || 'Rows become columns and columns rows'],
+    ],
+    x,
+    y,
+    `Paste. ${from}`,
+  );
+}
+
+/** Opens the Paste menu under a ribbon button, or under the selection. */
+function pasteMenuAt(target) {
+  const grid = $('calc-grid-container');
+  const box = (target || grid.querySelector('td.cell-selected') || grid).getBoundingClientRect();
+  pasteMenu(box.left, box.bottom + 2);
 }
 
 function gridKeys(e) {
@@ -658,6 +756,13 @@ function gridKeys(e) {
   } else if (k === 'F2' && calc.sel) {
     e.preventDefault();
     editCell(calc.sel.row, calc.sel.col);
+  } else if (k === 'Escape' && calc.clip) {
+    e.preventDefault();
+    forgetCopy();
+  } else if (mod && e.altKey && k.toLowerCase() === 'v' && calc.sel) {
+    // Ctrl+Alt+V: the Paste menu, as Excel's Paste Special.
+    e.preventDefault();
+    pasteMenuAt(null);
   } else if ((k === 'Delete' || k === 'Backspace') && calc.sel) {
     e.preventDefault();
     clearCells();
@@ -729,6 +834,9 @@ export function dialog(title, intro, fields, okLabel, done, danger = false) {
     } else if (f.type === 'textarea') {
       input = h('textarea', { id: `cd-${f.id}`, rows: 5, spellcheck: 'false', placeholder: f.placeholder || '' });
       input.value = f.value ?? '';
+    } else if (f.type === 'select') {
+      input = h('select', { id: `cd-${f.id}` }, f.options.map(([value, label]) => h('option', { value }, label)));
+      input.value = f.value;
     } else {
       input = h('input', { id: `cd-${f.id}`, type: f.type || 'text', min: f.min, max: f.max });
       input.value = f.value ?? '';
@@ -1340,6 +1448,7 @@ export const calcCommands = {
   undo: calcUndo,
   redo: calcRedo,
   clear: clearCells,
+  paste: (e) => pasteMenuAt(e && e.currentTarget),
   bold: () => toggleLook('bold'),
   italic: () => toggleLook('italic'),
   fill: fillColor,
@@ -1437,21 +1546,11 @@ export function initCalc() {
   document.addEventListener('mouseup', () => {
     calc.dragging = null;
   });
-  grid.addEventListener('copy', (e) => {
-    if (calc.editing || !calc.sel) return;
-    e.preventDefault();
-    e.clipboardData.setData('text/plain', selectionText());
-  });
-  grid.addEventListener('cut', (e) => {
-    if (calc.editing || !calc.sel) return;
-    e.preventDefault();
-    e.clipboardData.setData('text/plain', selectionText());
-    clearCells();
-  });
-  grid.addEventListener('paste', (e) => {
-    if (calc.editing || !calc.sel) return;
-    e.preventDefault();
-    pasteText(e.clipboardData.getData('text/plain'));
+  grid.addEventListener('copy', (e) => copyCells(e, false));
+  grid.addEventListener('cut', (e) => copyCells(e, true));
+  grid.addEventListener('paste', onPaste);
+  on('document-loaded', () => {
+    calc.clip = null;
   });
   const box = $('calc-cell-ref');
   box.addEventListener('keydown', (e) => {

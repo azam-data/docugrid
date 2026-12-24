@@ -89,6 +89,7 @@ impl<H: Host> Session<H> {
                 Ok(LiveReply::Selection(boxes)) => Response::LiveSelection { boxes },
                 Ok(LiveReply::Text(text)) => Response::LiveText { text },
                 Ok(LiveReply::Figures(figures)) => Response::LiveFigures { figures },
+                Ok(LiveReply::Marks(marks)) => Response::LiveMarks { marks },
                 other => live_failed(other),
             }
         })))
@@ -228,7 +229,7 @@ fn cell_col(t: &docugrid_calc::TableGeometry, col: usize) -> Option<i32> {
 /// paragraph's or heading's text, a list item's (by its path) or a
 /// table's, chart's or picture's caption. `None` when the block has no
 /// such text.
-fn slot_inlines<'a>(content: &'a BlockContent, slot: &LiveSlot) -> Option<&'a [Inline]> {
+pub(super) fn slot_inlines<'a>(content: &'a BlockContent, slot: &LiveSlot) -> Option<&'a [Inline]> {
     match (content, slot) {
         (
             BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. },
@@ -317,7 +318,7 @@ pub(super) fn text_pos(p: LivePos) -> TextPos {
     }
 }
 
-fn live_failed(answer: std::result::Result<LiveReply, TypesetError>) -> Response {
+pub(super) fn live_failed(answer: std::result::Result<LiveReply, TypesetError>) -> Response {
     match answer {
         Err(e) => Response::error(typeset_message(&e)),
         Ok(_) => Response::error("the page layout sent an unexpected answer"),
@@ -342,7 +343,7 @@ pub(super) fn edit_offset(inlines: &[Inline], index: usize, offset: usize) -> Op
 
 /// How long an inline is as the old editor counts it: text in UTF-16
 /// units, every other inline as one.
-fn edit_size(inline: &Inline) -> usize {
+pub(super) fn edit_size(inline: &Inline) -> usize {
     match inline {
         Inline::Text { text, .. } => text.encode_utf16().count(),
         _ => 1,

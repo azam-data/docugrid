@@ -2,7 +2,8 @@
 
 use docugrid_ast::{
     AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
-    Document, History, Inline, Lang, Link, ListItem, Marks, Section, SectionId, Transaction,
+    Document, History, Inline, Lang, Link, ListItem, Marks, SavedText, Section, SectionId,
+    Transaction,
 };
 use proptest::prelude::*;
 use serde_json::json;
@@ -696,4 +697,67 @@ fn page_columns_are_checked_and_undo_restores_them() {
     h.undo(&mut doc).unwrap();
     h.undo(&mut doc).unwrap();
     assert_eq!(doc.sections[0].columns, None);
+}
+
+#[test]
+fn saved_texts_are_kept_replaced_dropped_and_undone() {
+    // A report from before them opens, and is written as it was.
+    let old = sample().to_json().unwrap();
+    assert!(!String::from_utf8_lossy(&old).contains("saved_texts"));
+    let mut doc = Document::from_json(&old).unwrap();
+    let save = |name: &str, block: Block| Command::SaveText {
+        text: SavedText {
+            name: name.into(),
+            blocks: vec![block],
+        },
+        index: None,
+    };
+    let names = |doc: &Document| -> Vec<String> {
+        doc.saved_texts.iter().map(|t| t.name.clone()).collect()
+    };
+    let mut h = History::default();
+    let mut step = |doc: &mut Document, c| h.apply(doc, Transaction::single("x", c));
+    // The ids are its own: the report may use the same one.
+    let id = doc.sections[0].blocks[0].id.clone();
+    step(&mut doc, save("Disclaimer", para(id.as_str(), "one"))).unwrap();
+    step(&mut doc, save("Sign-off", para("p1", "two"))).unwrap();
+    step(&mut doc, save("DISCLAIMER", para("p1", "three"))).unwrap();
+    assert_eq!(names(&doc), ["DISCLAIMER", "Sign-off"], "replaced in place");
+    let remove = Command::RemoveSavedText {
+        name: "disclaimer".into(),
+    };
+    step(&mut doc, remove.clone()).unwrap();
+    assert_eq!(
+        step(&mut doc, remove),
+        Err(AstError::UnknownSavedText("disclaimer".into()))
+    );
+    for bad in ["", " x", &"n".repeat(81)] {
+        assert!(step(&mut doc, save(bad, para("p1", "x"))).is_err(), "{bad}");
+    }
+    let mut page_break = para("p1", "");
+    page_break.content = BlockContent::PageBreak;
+    assert!(step(&mut doc, save("Break", page_break)).is_err());
+
+    h.undo(&mut doc).unwrap();
+    assert_eq!(names(&doc), ["DISCLAIMER", "Sign-off"], "back in its place");
+    assert_eq!(Document::from_json(&doc.to_json().unwrap()).unwrap(), doc);
+    h.undo(&mut doc).unwrap();
+    assert_eq!(doc.saved_text("disclaimer").unwrap().blocks[0].id, id);
+    h.undo(&mut doc).unwrap();
+    h.undo(&mut doc).unwrap();
+    assert_eq!(doc.to_json().unwrap(), old);
+
+    // Two of one name, as a file made by hand could have.
+    let twice = SavedText {
+        name: "A".into(),
+        blocks: vec![para("p1", "x")],
+    };
+    doc.saved_texts = vec![
+        twice.clone(),
+        SavedText {
+            name: "a".into(),
+            ..twice
+        },
+    ];
+    assert!(doc.validate().is_err());
 }

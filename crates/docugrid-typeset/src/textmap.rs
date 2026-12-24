@@ -151,6 +151,34 @@ impl TextMap {
         })
     }
 
+    /// Where each of these stretches of the document's text (from, to) is
+    /// in the layout, with the number it came with, sorted by where it
+    /// starts; those not laid out are left out.
+    pub(crate) fn stretches(
+        &self,
+        places: &[(usize, Caret, Caret)],
+    ) -> Vec<(TextPos, TextPos, usize)> {
+        let runs: std::collections::HashMap<&TextPlace, usize> = self
+            .runs
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (&r.place, i))
+            .collect();
+        let pos = |c: &Caret| {
+            let run = *runs.get(&c.place)?;
+            Some(TextPos {
+                run,
+                offset: c.offset,
+            })
+        };
+        let mut out: Vec<_> = places
+            .iter()
+            .filter_map(|(mark, from, to)| Some((pos(from)?, pos(to)?, *mark)))
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
     /// The layout position of a document place, if that text is laid out.
     #[must_use]
     pub fn pos(&self, caret: &Caret) -> Option<TextPos> {

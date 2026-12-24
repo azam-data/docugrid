@@ -7,7 +7,7 @@
     if (!tauri || !tauri.core) {
       return Promise.resolve({ kind: "error", message: "The app core is not available." });
     }
-    return tauri.core.invoke("ipc", { request: JSON.stringify(request) }).then((text) => JSON.parse(text)).catch((err) => ({ kind: "error", message: String(err) }));
+    return tauri.core.invoke("ipc", { request: JSON.stringify(request) }).then((text2) => JSON.parse(text2)).catch((err) => ({ kind: "error", message: String(err) }));
   }
   function call(cmd, args = {}) {
     return invoke({ cmd, ...args });
@@ -73,14 +73,19 @@
   function show(el, visible2 = true) {
     el.classList.toggle("hidden", !visible2);
   }
-  function svgUrl(svg) {
-    return URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  function svgUrl(svg2) {
+    return URL.createObjectURL(new Blob([svg2], { type: "image/svg+xml" }));
   }
   function base64Url(data2, mime) {
     const bin = atob(data2);
     const bytes = new Uint8Array(bin.length);
     for (let i2 = 0; i2 < bin.length; i2 += 1) bytes[i2] = bin.charCodeAt(i2);
     return URL.createObjectURL(new Blob([bytes], { type: mime }));
+  }
+  function base64Of(bytes) {
+    const parts = [];
+    for (let i2 = 0; i2 < bytes.length; i2 += 24576) parts.push(btoa(String.fromCharCode(...bytes.subarray(i2, i2 + 24576))));
+    return parts.join("");
   }
   var toastTimer = 0;
   function toast(message, tone = "info") {
@@ -101,6 +106,43 @@
     left = Math.max(8, left);
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
+  }
+  function popMenu(items2, x, y, label2, closed = () => {
+  }) {
+    const menu = $("pop-menu");
+    menu.setAttribute("aria-label", label2);
+    const item2 = ([text2, run2, title]) => h(
+      "button",
+      {
+        class: "menu-item",
+        type: "button",
+        role: "menuitem",
+        title: title || null,
+        disabled: !run2,
+        onclick: () => {
+          shut();
+          run2();
+        }
+      },
+      text2
+    );
+    const line = (i2) => typeof i2 === "string" ? h("p", { class: "menu-note" }, i2) : item2(i2);
+    fill(menu, items2.map((i2) => i2 ? line(i2) : h("div", { class: "menu-sep", role: "separator" })));
+    menu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
+    menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
+    show(menu, true);
+    menu.querySelector("button:not(:disabled)")?.focus();
+    const outside = (e) => {
+      if (e.type === "keydown" ? e.key === "Escape" : !menu.contains(e.target)) shut();
+    };
+    const shut = () => {
+      show(menu, false);
+      document.removeEventListener("mousedown", outside, true);
+      document.removeEventListener("keydown", outside, true);
+      closed();
+    };
+    document.addEventListener("mousedown", outside, true);
+    document.addEventListener("keydown", outside, true);
   }
   function hideOnOutsideClick(pop, onHide) {
     const handler = (e) => {
@@ -396,18 +438,18 @@
     [`Node`](https://prosemirror.net/docs/ref/#model.Node.textBetween).
     */
     textBetween(from, to, blockSeparator, leafText) {
-      let text = "", first = true;
+      let text2 = "", first = true;
       this.nodesBetween(from, to, (node, pos) => {
         let nodeText = node.isText ? node.text.slice(Math.max(from, pos) - pos, to - pos) : !node.isLeaf ? "" : leafText ? typeof leafText === "function" ? leafText(node) : leafText : node.type.spec.leafText ? node.type.spec.leafText(node) : "";
         if (node.isBlock && (node.isLeaf && nodeText || node.isTextblock) && blockSeparator) {
           if (first)
             first = false;
           else
-            text += blockSeparator;
+            text2 += blockSeparator;
         }
-        text += nodeText;
+        text2 += nodeText;
       }, 0);
-      return text;
+      return text2;
     }
     /**
     Create a new fragment containing the combined content of this
@@ -769,8 +811,8 @@
       let type = schema2.marks[json.type];
       if (!type)
         throw new RangeError(`There is no mark type ${json.type} in this schema`);
-      let mark = type.create(json.attrs);
-      return mark;
+      let mark3 = type.create(json.attrs);
+      return mark3;
     }
     /**
     Test whether two sets of marks are identical.
@@ -1690,9 +1732,9 @@
       checkAttrs(this.type.attrs, this.attrs, "node", this.type.name);
       let copy2 = Mark.none;
       for (let i2 = 0; i2 < this.marks.length; i2++) {
-        let mark = this.marks[i2];
-        checkAttrs(mark.type.attrs, mark.attrs, "mark", mark.type.name);
-        copy2 = mark.addToSet(copy2);
+        let mark3 = this.marks[i2];
+        checkAttrs(mark3.type.attrs, mark3.attrs, "mark", mark3.type.name);
+        copy2 = mark3.addToSet(copy2);
       }
       if (!Mark.sameSet(copy2, this.marks))
         throw new RangeError(`Invalid collection of marks for node ${this.type.name}: ${this.marks.map((m) => m.type.name)}`);
@@ -1773,10 +1815,10 @@
     mark(marks) {
       return marks == this.marks ? this : new _TextNode(this.type, this.attrs, this.text, marks);
     }
-    withText(text) {
-      if (text == this.text)
+    withText(text2) {
+      if (text2 == this.text)
         return this;
-      return new _TextNode(this.type, this.attrs, text, this.marks);
+      return new _TextNode(this.type, this.attrs, text2, this.marks);
     }
     cut(from = 0, to = this.text.length) {
       if (from == 0 && to == this.text.length)
@@ -1887,7 +1929,7 @@
     */
     fillBefore(after, toEnd = false, startIndex = 0) {
       let seen = [this];
-      function search(match, types) {
+      function search2(match, types) {
         let finished = match.matchFragment(after, startIndex);
         if (finished && (!toEnd || finished.validEnd))
           return Fragment.from(types.map((tp) => tp.createAndFill()));
@@ -1895,14 +1937,14 @@
           let { type, next } = match.next[i2];
           if (!(type.isText || type.hasRequiredAttrs()) && seen.indexOf(next) == -1) {
             seen.push(next);
-            let found2 = search(next, types.concat(type));
+            let found2 = search2(next, types.concat(type));
             if (found2)
               return found2;
           }
         }
         return null;
       }
-      return search(this, []);
+      return search2(this, []);
     }
     /**
     Find a set of wrapping node types that would allow a node of the
@@ -1922,9 +1964,9 @@
     @internal
     */
     computeWrapping(target) {
-      let seen = /* @__PURE__ */ Object.create(null), active = [{ match: this, type: null, via: null }];
-      while (active.length) {
-        let current3 = active.shift(), match = current3.match;
+      let seen = /* @__PURE__ */ Object.create(null), active2 = [{ match: this, type: null, via: null }];
+      while (active2.length) {
+        let current3 = active2.shift(), match = current3.match;
         if (match.matchType(target)) {
           let result = [];
           for (let obj = current3; obj.type; obj = obj.via)
@@ -1934,7 +1976,7 @@
         for (let i2 = 0; i2 < match.next.length; i2++) {
           let { type, next } = match.next[i2];
           if (!type.isLeaf && !type.hasRequiredAttrs() && !(type.name in seen) && (!current3.type || next.validEnd)) {
-            active.push({ match: type.contentMatch, type, via: current3 });
+            active2.push({ match: type.contentMatch, type, via: current3 });
             seen[type.name] = true;
           }
         }
@@ -2580,9 +2622,9 @@
     Create a text node in the schema. Empty text nodes are not
     allowed.
     */
-    text(text, marks) {
+    text(text2, marks) {
       let type = this.nodes.text;
-      return new TextNode(type, type.defaultAttrs, text, Mark.setFrom(marks));
+      return new TextNode(type, type.defaultAttrs, text2, Mark.setFrom(marks));
     }
     /**
     Create a mark with the given type and attributes.
@@ -2605,14 +2647,14 @@
   function gatherMarks(schema2, marks) {
     let found2 = [];
     for (let i2 = 0; i2 < marks.length; i2++) {
-      let name = marks[i2], mark = schema2.marks[name], ok = mark;
-      if (mark) {
-        found2.push(mark);
+      let name = marks[i2], mark3 = schema2.marks[name], ok = mark3;
+      if (mark3) {
+        found2.push(mark3);
       } else {
         for (let prop in schema2.marks) {
-          let mark2 = schema2.marks[prop];
-          if (name == "_" || mark2.spec.group && mark2.spec.group.split(" ").indexOf(name) > -1)
-            found2.push(ok = mark2);
+          let mark4 = schema2.marks[prop];
+          if (name == "_" || mark4.spec.group && mark4.spec.group.split(" ").indexOf(name) > -1)
+            found2.push(ok = mark4);
         }
       }
       if (!ok)
@@ -2841,11 +2883,11 @@
       if (!(this.options & OPT_PRESERVE_WS)) {
         let last = this.content[this.content.length - 1], m;
         if (last && last.isText && (m = /[ \t\r\n\u000c]+$/.exec(last.text))) {
-          let text = last;
+          let text2 = last;
           if (last.text.length == m[0].length)
             this.content.pop();
           else
-            this.content[this.content.length - 1] = text.withText(text.text.slice(0, text.text.length - m[0].length));
+            this.content[this.content.length - 1] = text2.withText(text2.text.slice(0, text2.text.length - m[0].length));
         }
       }
       let content = Fragment.from(this.content);
@@ -3091,9 +3133,9 @@
     // Try to insert the given node, adjusting the context when needed.
     insertNode(node, marks, cautious) {
       if (node.isInline && this.needsBlock && !this.top.type) {
-        let block2 = this.textblockFromContext();
-        if (block2)
-          marks = this.enterInner(block2, null, marks);
+        let block3 = this.textblockFromContext();
+        if (block3)
+          marks = this.enterInner(block3, null, marks);
       }
       let innerMarks = this.findPlace(node, marks, cautious);
       if (innerMarks) {
@@ -3316,28 +3358,28 @@
     serializeFragment(fragment, options = {}, target) {
       if (!target)
         target = doc(options).createDocumentFragment();
-      let top = target, active = [];
+      let top = target, active2 = [];
       fragment.forEach((node) => {
-        if (active.length || node.marks.length) {
+        if (active2.length || node.marks.length) {
           let keep = 0, rendered = 0;
-          while (keep < active.length && rendered < node.marks.length) {
+          while (keep < active2.length && rendered < node.marks.length) {
             let next = node.marks[rendered];
             if (!this.marks[next.type.name]) {
               rendered++;
               continue;
             }
-            if (!next.eq(active[keep][0]) || next.type.spec.spanning === false)
+            if (!next.eq(active2[keep][0]) || next.type.spec.spanning === false)
               break;
             keep++;
             rendered++;
           }
-          while (keep < active.length)
-            top = active.pop()[1];
+          while (keep < active2.length)
+            top = active2.pop()[1];
           while (rendered < node.marks.length) {
             let add = node.marks[rendered++];
             let markDOM = this.serializeMark(add, node.isInline, options);
             if (markDOM) {
-              active.push([add, top]);
+              active2.push([add, top]);
               top.appendChild(markDOM.dom);
               top = markDOM.contentDOM || markDOM.dom;
             }
@@ -3382,9 +3424,9 @@
     /**
     @internal
     */
-    serializeMark(mark, inline2, options = {}) {
-      let toDOM = this.marks[mark.type.name];
-      return toDOM && renderSpec(doc(options), toDOM(mark, inline2), null, mark.attrs);
+    serializeMark(mark3, inline2, options = {}) {
+      let toDOM = this.marks[mark3.type.name];
+      return toDOM && renderSpec(doc(options), toDOM(mark3, inline2), null, mark3.attrs);
     }
     static renderSpec(doc3, structure, xmlNS = null, blockArraysIn) {
       if (typeof structure == "string")
@@ -3973,11 +4015,11 @@
     /**
     Create a mark step.
     */
-    constructor(from, to, mark) {
+    constructor(from, to, mark3) {
       super();
       this.from = from;
       this.to = to;
-      this.mark = mark;
+      this.mark = mark3;
     }
     apply(doc3) {
       let oldSlice = doc3.slice(this.from, this.to), $from = doc3.resolve(this.from);
@@ -3997,9 +4039,9 @@
           if (!Mark.sameSet(added, node.marks)) {
             let from = Math.max(this.from, pos), to = Math.min(this.to, pos + node.nodeSize);
             pushMarkStep(RemoveMarkStep, from, to, this.mark, steps);
-            for (let mark of node.marks)
-              if (!mark.isInSet(added))
-                pushMarkStep(_AddMarkStep, from, to, mark, steps);
+            for (let mark3 of node.marks)
+              if (!mark3.isInSet(added))
+                pushMarkStep(_AddMarkStep, from, to, mark3, steps);
           }
         }
       });
@@ -4038,11 +4080,11 @@
     /**
     Create a mark-removing step.
     */
-    constructor(from, to, mark) {
+    constructor(from, to, mark3) {
       super();
       this.from = from;
       this.to = to;
-      this.mark = mark;
+      this.mark = mark3;
     }
     apply(doc3) {
       let oldSlice = doc3.slice(this.from, this.to);
@@ -4088,12 +4130,12 @@
     }
   };
   Step.jsonID("removeMark", RemoveMarkStep);
-  function pushMarkStep(cls, from, to, mark, target) {
+  function pushMarkStep(cls, from, to, mark3, target) {
     let last = target.length ? target[target.length - 1] : null;
-    if (last && last instanceof cls && last.to == from && last.mark.eq(mark)) {
-      target[target.length - 1] = new cls(last.from, to, mark);
+    if (last && last instanceof cls && last.to == from && last.mark.eq(mark3)) {
+      target[target.length - 1] = new cls(last.from, to, mark3);
     } else {
-      target.push(new cls(from, to, mark));
+      target.push(new cls(from, to, mark3));
     }
   }
   var MarkSetStep = class _MarkSetStep extends Step {
@@ -4144,10 +4186,10 @@
     /**
     Create a node mark step.
     */
-    constructor(pos, mark) {
+    constructor(pos, mark3) {
       super();
       this.pos = pos;
-      this.mark = mark;
+      this.mark = mark3;
     }
     apply(doc3) {
       let node = doc3.nodeAt(this.pos);
@@ -4190,10 +4232,10 @@
     /**
     Create a mark-removing step.
     */
-    constructor(pos, mark) {
+    constructor(pos, mark3) {
       super();
       this.pos = pos;
-      this.mark = mark;
+      this.mark = mark3;
     }
     apply(doc3) {
       let node = doc3.nodeAt(this.pos);
@@ -4384,35 +4426,35 @@
     }
     return false;
   }
-  function addMark(tr, from, to, mark) {
+  function addMark(tr, from, to, mark3) {
     let added = [];
     tr.doc.nodesBetween(from, to, (node, pos, parent) => {
       if (!node.isInline)
         return;
       let marks = node.marks;
-      if (!mark.isInSet(marks) && parent.type.allowsMarkType(mark.type)) {
+      if (!mark3.isInSet(marks) && parent.type.allowsMarkType(mark3.type)) {
         let start2 = Math.max(pos, from), end = Math.min(pos + node.nodeSize, to);
-        pushMarkStep(AddMarkStep, start2, end, mark, added);
+        pushMarkStep(AddMarkStep, start2, end, mark3, added);
       }
     });
     added.forEach((s) => tr.step(s));
   }
-  function removeMark(tr, from, to, mark) {
+  function removeMark(tr, from, to, mark3) {
     let matched = [], step = 0;
     tr.doc.nodesBetween(from, to, (node, pos) => {
       if (!node.isInline || !node.isAtom)
         return;
       step++;
       let toRemove = null;
-      if (mark instanceof MarkType) {
+      if (mark3 instanceof MarkType) {
         let set = node.marks, found2;
-        while (found2 = mark.isInSet(set)) {
+        while (found2 = mark3.isInSet(set)) {
           (toRemove || (toRemove = [])).push(found2);
           set = found2.removeFromSet(set);
         }
-      } else if (mark) {
-        if (mark.isInSet(node.marks))
-          toRemove = [mark];
+      } else if (mark3) {
+        if (mark3.isInSet(node.marks))
+          toRemove = [mark3];
       } else {
         toRemove = node.marks;
       }
@@ -4923,16 +4965,16 @@
       this.frontier.push({ type, match: type.contentMatch });
     }
     closeFrontierNode() {
-      let open2 = this.frontier.pop();
-      let add = open2.match.fillBefore(Fragment.empty, true);
+      let open3 = this.frontier.pop();
+      let add = open3.match.fillBefore(Fragment.empty, true);
       if (add.childCount)
         this.placed = addToFragment(this.placed, this.frontier.length, add);
     }
   };
-  function dropFromFragment(fragment, depth, count) {
+  function dropFromFragment(fragment, depth, count2) {
     if (depth == 0)
-      return fragment.cutByIndex(count, fragment.childCount);
-    return fragment.replaceChild(0, fragment.firstChild.copy(dropFromFragment(fragment.firstChild.content, depth - 1, count)));
+      return fragment.cutByIndex(count2, fragment.childCount);
+    return fragment.replaceChild(0, fragment.firstChild.copy(dropFromFragment(fragment.firstChild.content, depth - 1, count2)));
   }
   function addToFragment(fragment, depth, content) {
     if (depth == 0)
@@ -4957,8 +4999,8 @@
     }
     return node.copy(frag);
   }
-  function contentAfterFits($to, depth, type, match, open2) {
-    let node = $to.node(depth), index = open2 ? $to.indexAfter(depth) : $to.index(depth);
+  function contentAfterFits($to, depth, type, match, open3) {
+    let node = $to.node(depth), index = open3 ? $to.indexAfter(depth) : $to.index(depth);
     if (index == node.childCount && !type.compatibleContent(node.type))
       return null;
     let fit2 = match.fillBefore(node.content, true, index);
@@ -4974,10 +5016,10 @@
     return type.spec.defining || type.spec.definingForContent;
   }
   function maxOpen(frag, side) {
-    for (let count = 0; ; count++) {
+    for (let count2 = 0; ; count2++) {
       let ch = side < 0 ? frag.firstChild : frag.lastChild;
       if (!ch || ch.isAtom)
-        return count;
+        return count2;
       frag = ch.content;
     }
   }
@@ -5405,24 +5447,24 @@
     /**
     Add a mark to the node at position `pos`.
     */
-    addNodeMark(pos, mark) {
-      this.step(new AddNodeMarkStep(pos, mark));
+    addNodeMark(pos, mark3) {
+      this.step(new AddNodeMarkStep(pos, mark3));
       return this;
     }
     /**
     Remove a mark (or all marks of the given type) from the node at
     position `pos`.
     */
-    removeNodeMark(pos, mark) {
+    removeNodeMark(pos, mark3) {
       let node = this.doc.nodeAt(pos);
       if (!node)
         throw new RangeError("No node at position " + pos);
-      if (mark instanceof Mark) {
-        if (mark.isInSet(node.marks))
-          this.step(new RemoveNodeMarkStep(pos, mark));
+      if (mark3 instanceof Mark) {
+        if (mark3.isInSet(node.marks))
+          this.step(new RemoveNodeMarkStep(pos, mark3));
       } else {
         let set = node.marks, found2, steps = [];
-        while (found2 = mark.isInSet(set)) {
+        while (found2 = mark3.isInSet(set)) {
           steps.push(new RemoveNodeMarkStep(pos, found2));
           set = found2.removeFromSet(set);
         }
@@ -5445,8 +5487,8 @@
     /**
     Add the given mark to the inline content between `from` and `to`.
     */
-    addMark(from, to, mark) {
-      addMark(this, from, to, mark);
+    addMark(from, to, mark3) {
+      addMark(this, from, to, mark3);
       return this;
     }
     /**
@@ -5455,8 +5497,8 @@
     a mark type, remove all marks of that type. When it is null,
     remove all marks of any type.
     */
-    removeMark(from, to, mark) {
-      removeMark(this, from, to, mark);
+    removeMark(from, to, mark3) {
+      removeMark(this, from, to, mark3);
       return this;
     }
     /**
@@ -5881,16 +5923,16 @@
       return new AllSelection(doc3);
     }
   };
-  function findSelectionIn(doc3, node, pos, index, dir, text = false) {
+  function findSelectionIn(doc3, node, pos, index, dir, text2 = false) {
     if (node.inlineContent)
       return TextSelection.create(doc3, pos);
     for (let i2 = index - (dir > 0 ? 0 : 1); dir > 0 ? i2 < node.childCount : i2 >= 0; i2 += dir) {
       let child = node.child(i2);
       if (!child.isAtom) {
-        let inner = findSelectionIn(doc3, child, pos + dir, dir < 0 ? child.childCount : 0, dir, text);
+        let inner = findSelectionIn(doc3, child, pos + dir, dir < 0 ? child.childCount : 0, dir, text2);
         if (inner)
           return inner;
-      } else if (!text && NodeSelection.isSelectable(child)) {
+      } else if (!text2 && NodeSelection.isSelectable(child)) {
         return NodeSelection.create(doc3, pos - (dir < 0 ? child.nodeSize : 0));
       }
       pos += child.nodeSize * dir;
@@ -5980,14 +6022,14 @@
     /**
     Add a mark to the set of stored marks.
     */
-    addStoredMark(mark) {
-      return this.ensureMarks(mark.addToSet(this.storedMarks || this.selection.$head.marks()));
+    addStoredMark(mark3) {
+      return this.ensureMarks(mark3.addToSet(this.storedMarks || this.selection.$head.marks()));
     }
     /**
     Remove a mark or mark type from the set of stored marks.
     */
-    removeStoredMark(mark) {
-      return this.ensureMarks(mark.removeFromSet(this.storedMarks || this.selection.$head.marks()));
+    removeStoredMark(mark3) {
+      return this.ensureMarks(mark3.removeFromSet(this.storedMarks || this.selection.$head.marks()));
     }
     /**
     Whether the stored marks were explicitly set for this transaction.
@@ -6040,24 +6082,24 @@
     Replace the given range, or the selection if no range is given,
     with a text node containing the given string.
     */
-    insertText(text, from, to) {
+    insertText(text2, from, to) {
       let schema2 = this.doc.type.schema;
       if (from == null) {
-        if (!text)
+        if (!text2)
           return this.deleteSelection();
-        return this.replaceSelectionWith(schema2.text(text), true);
+        return this.replaceSelectionWith(schema2.text(text2), true);
       } else {
         if (to == null)
           to = from;
-        if (!text)
+        if (!text2)
           return this.deleteRange(from, to);
         let marks = this.storedMarks;
         if (!marks) {
           let $from = this.doc.resolve(from);
           marks = to == from ? $from.marks() : $from.marksAcross(this.doc.resolve(to));
         }
-        this.replaceRangeWith(from, to, schema2.text(text, marks));
-        if (!this.selection.empty && this.selection.to == from + text.length)
+        this.replaceRangeWith(from, to, schema2.text(text2, marks));
+        if (!this.selection.empty && this.selection.to == from + text2.length)
           this.setSelection(Selection.near(this.selection.$to));
         return this;
       }
@@ -6839,11 +6881,11 @@
       affinity: affinityFromCoords(node, offset, coords)
     };
   }
-  function elementFromPoint(element, coords, box) {
-    let len = element.childNodes.length;
+  function elementFromPoint(element2, coords, box) {
+    let len = element2.childNodes.length;
     if (len && box.top < box.bottom) {
       for (let startI = Math.max(0, Math.min(len - 1, Math.floor(len * (coords.top - box.top) / (box.bottom - box.top)) - 2)), i2 = startI; ; ) {
-        let child = element.childNodes[i2];
+        let child = element2.childNodes[i2];
         if (isElt(child)) {
           let rects = child.getClientRects();
           for (let j = 0; j < rects.length; j++) {
@@ -6856,7 +6898,7 @@
           break;
       }
     }
-    return element;
+    return element2;
   }
   function posAtCoords(view2, coords) {
     let doc3 = view2.dom.ownerDocument, node, offset = 0;
@@ -6991,18 +7033,18 @@
     return { top: y, bottom: y, left: rect.left, right: rect.right };
   }
   function withFlushedState(view2, state, f) {
-    let viewState = view2.state, active = view2.root.activeElement;
+    let viewState = view2.state, active2 = view2.root.activeElement;
     if (viewState != state)
       view2.updateState(state);
-    if (active != view2.dom)
+    if (active2 != view2.dom)
       view2.focus();
     try {
       return f();
     } finally {
       if (viewState != state)
         view2.updateState(viewState);
-      if (active != view2.dom && active)
-        active.focus();
+      if (active2 != view2.dom && active2)
+        active2.focus();
     }
   }
   function endOfTextblockVertical(view2, state, dir) {
@@ -7011,14 +7053,14 @@
     return withFlushedState(view2, state, () => {
       let { node: dom } = view2.docView.domFromPos($pos.pos, dir == "up" ? -1 : 1);
       for (; ; ) {
-        let nearest = view2.docView.nearestDesc(dom, true);
-        if (!nearest)
+        let nearest2 = view2.docView.nearestDesc(dom, true);
+        if (!nearest2)
           break;
-        if (nearest.node.isBlock) {
-          dom = nearest.contentDOM || nearest.dom;
+        if (nearest2.node.isBlock) {
+          dom = nearest2.contentDOM || nearest2.dom;
           break;
         }
-        dom = nearest.dom.parentNode;
+        dom = nearest2.dom.parentNode;
       }
       let coords = coordsAtPos(view2, $pos.pos, 1);
       for (let child = dom.firstChild; child; child = child.nextSibling) {
@@ -7086,7 +7128,7 @@
     matchesWidget(widget) {
       return false;
     }
-    matchesMark(mark) {
+    matchesMark(mark3) {
       return false;
     }
     matchesNode(node, outerDeco, innerDeco) {
@@ -7185,21 +7227,21 @@
         }
       } else if (this.dom.firstChild) {
         if (offset == 0)
-          for (let search = dom; ; search = search.parentNode) {
-            if (search == this.dom) {
+          for (let search2 = dom; ; search2 = search2.parentNode) {
+            if (search2 == this.dom) {
               atEnd = false;
               break;
             }
-            if (search.previousSibling)
+            if (search2.previousSibling)
               break;
           }
         if (atEnd == null && offset == dom.childNodes.length)
-          for (let search = dom; ; search = search.parentNode) {
-            if (search == this.dom) {
+          for (let search2 = dom; ; search2 = search2.parentNode) {
+            if (search2 == this.dom) {
               atEnd = true;
               break;
             }
-            if (search.nextSibling)
+            if (search2.nextSibling)
               break;
           }
       }
@@ -7377,7 +7419,7 @@
     get ignoreForSelection() {
       return false;
     }
-    isText(text) {
+    isText(text2) {
       return false;
     }
   };
@@ -7434,10 +7476,10 @@
     }
   };
   var CompositionViewDesc = class extends ViewDesc {
-    constructor(parent, dom, textDOM, text) {
+    constructor(parent, dom, textDOM, text2) {
       super(parent, [], dom, null);
       this.textDOM = textDOM;
-      this.text = text;
+      this.text = text2;
     }
     get size() {
       return this.text.length;
@@ -7455,25 +7497,25 @@
     }
   };
   var MarkViewDesc = class _MarkViewDesc extends ViewDesc {
-    constructor(parent, mark, dom, contentDOM, spec) {
+    constructor(parent, mark3, dom, contentDOM, spec) {
       super(parent, [], dom, contentDOM);
-      this.mark = mark;
+      this.mark = mark3;
       this.spec = spec;
     }
-    static create(parent, mark, inline2, view2) {
-      let custom = view2.nodeViews[mark.type.name];
-      let spec = custom && custom(mark, view2, inline2);
+    static create(parent, mark3, inline2, view2) {
+      let custom = view2.nodeViews[mark3.type.name];
+      let spec = custom && custom(mark3, view2, inline2);
       if (!spec || !spec.dom)
-        spec = DOMSerializer.renderSpec(document, mark.type.spec.toDOM(mark, inline2), null, mark.attrs);
-      return new _MarkViewDesc(parent, mark, spec.dom, spec.contentDOM || spec.dom, spec);
+        spec = DOMSerializer.renderSpec(document, mark3.type.spec.toDOM(mark3, inline2), null, mark3.attrs);
+      return new _MarkViewDesc(parent, mark3, spec.dom, spec.contentDOM || spec.dom, spec);
     }
     parseRule() {
       if (this.damage & 4 || this.mark.type.spec.reparseInView)
         return null;
       return { mark: this.mark.type.name, attrs: this.mark.attrs, contentElement: this.contentDOM };
     }
-    matchesMark(mark) {
-      return !(this.damage & 4) && this.mark.eq(mark);
+    matchesMark(mark3) {
+      return !(this.damage & 4) && this.mark.eq(mark3);
     }
     markDamage(damage) {
       var _a;
@@ -7643,14 +7685,14 @@
       if (!textNode || !this.dom.contains(textNode.parentNode))
         return null;
       if (this.node.inlineContent) {
-        let text = textNode.nodeValue;
-        let textPos2 = findTextInFragment(this.node.content, text, from - pos, to - pos);
-        return textPos2 < 0 ? null : { node: textNode, pos: textPos2, text };
+        let text2 = textNode.nodeValue;
+        let textPos2 = findTextInFragment(this.node.content, text2, from - pos, to - pos);
+        return textPos2 < 0 ? null : { node: textNode, pos: textPos2, text: text2 };
       } else {
         return { node: textNode, pos: -1, text: "" };
       }
     }
-    protectLocalComposition(view2, { node, pos, text }) {
+    protectLocalComposition(view2, { node, pos, text: text2 }) {
       if (this.getDesc(node))
         return;
       let topNode = node;
@@ -7664,9 +7706,9 @@
         if (topNode.pmViewDesc)
           topNode.pmViewDesc = void 0;
       }
-      let desc = new CompositionViewDesc(this, topNode, node, text);
+      let desc = new CompositionViewDesc(this, topNode, node, text2);
       view2.input.compositionNodes.push(desc);
-      this.children = replaceNodes(this.children, pos, pos + text.length, view2, desc);
+      this.children = replaceNodes(this.children, pos, pos + text2.length, view2, desc);
     }
     // If this desc must be updated to match the given node decoration,
     // do so and return true. pos is the position before the node, or -1
@@ -7775,8 +7817,8 @@
     get domAtom() {
       return false;
     }
-    isText(text) {
-      return this.node.text == text;
+    isText(text2) {
+      return this.node.text == text2;
     }
   };
   var BufferHackViewDesc = class extends ViewDesc {
@@ -8234,7 +8276,7 @@
       }
       return;
     }
-    let decoIndex = 0, active = [], restNode = null;
+    let decoIndex = 0, active2 = [], restNode = null;
     for (let parentIndex = 0; ; ) {
       let widget, widgets;
       while (decoIndex < locals.length && locals[decoIndex].to == offset) {
@@ -8266,19 +8308,19 @@
       } else {
         break;
       }
-      for (let i2 = 0; i2 < active.length; i2++)
-        if (active[i2].to <= offset)
-          active.splice(i2--, 1);
+      for (let i2 = 0; i2 < active2.length; i2++)
+        if (active2[i2].to <= offset)
+          active2.splice(i2--, 1);
       while (decoIndex < locals.length && locals[decoIndex].from <= offset && locals[decoIndex].to > offset)
-        active.push(locals[decoIndex++]);
+        active2.push(locals[decoIndex++]);
       let end = offset + child.nodeSize;
       if (child.isText) {
         let cutAt = end;
         if (decoIndex < locals.length && locals[decoIndex].from < cutAt)
           cutAt = locals[decoIndex].from;
-        for (let i2 = 0; i2 < active.length; i2++)
-          if (active[i2].to < cutAt)
-            cutAt = active[i2].to;
+        for (let i2 = 0; i2 < active2.length; i2++)
+          if (active2[i2].to < cutAt)
+            cutAt = active2[i2].to;
         if (cutAt < end) {
           restNode = child.cut(cutAt - offset);
           child = child.cut(0, cutAt - offset);
@@ -8289,7 +8331,7 @@
         while (decoIndex < locals.length && locals[decoIndex].to < end)
           decoIndex++;
       }
-      let outerDeco = child.isInline && !child.isLeaf ? active.filter((d) => !d.inline) : active.slice();
+      let outerDeco = child.isInline && !child.isLeaf ? active2.filter((d) => !d.inline) : active2.slice();
       onNode(child, outerDeco, deco.forChild(offset, child), index);
       offset = end;
     }
@@ -8302,7 +8344,7 @@
       dom.style.cssText = oldCSS;
     }
   }
-  function findTextInFragment(frag, text, from, to) {
+  function findTextInFragment(frag, text2, from, to) {
     for (let i2 = 0, pos = 0; i2 < frag.childCount && pos <= to; ) {
       let child = frag.child(i2++), childStart = pos;
       pos += child.nodeSize;
@@ -8317,12 +8359,12 @@
         str += next.text;
       }
       if (pos >= from) {
-        if (pos >= to && str.slice(to - text.length - childStart, to - childStart) == text)
-          return to - text.length;
-        let found2 = childStart < to ? str.lastIndexOf(text, to - childStart - 1) : -1;
-        if (found2 >= 0 && found2 + text.length + childStart >= from)
+        if (pos >= to && str.slice(to - text2.length - childStart, to - childStart) == text2)
+          return to - text2.length;
+        let found2 = childStart < to ? str.lastIndexOf(text2, to - childStart - 1) : -1;
+        if (found2 >= 0 && found2 + text2.length + childStart >= from)
           return childStart + found2;
-        if (from == to && str.length >= to + text.length - childStart && str.slice(to - childStart, to - childStart + text.length) == text)
+        if (from == to && str.length >= to + text2.length - childStart && str.slice(to - childStart, to - childStart + text2.length) == text2)
           return to;
       }
     }
@@ -8543,13 +8585,13 @@
           return after.left > coords.left ? "ltr" : "rtl";
       }
     }
-    let block2 = view2.dom;
+    let block3 = view2.dom;
     for (let d = $pos.depth; d > 0; d--)
       if ($pos.node(d).isBlock) {
-        block2 = view2.nodeDOM($pos.before(d)) || block2;
+        block3 = view2.nodeDOM($pos.before(d)) || block3;
         break;
       }
-    let computed = getComputedStyle(block2).direction;
+    let computed = getComputedStyle(block3).direction;
     return computed == "rtl" ? "rtl" : "ltr";
   }
   function selectVertically(view2, dir, mods) {
@@ -8670,37 +8712,37 @@
     }
     if (firstChild && isElt(firstChild))
       firstChild.setAttribute("data-pm-slice", `${openStart} ${openEnd}${wrappers ? ` -${wrappers}` : ""} ${JSON.stringify(context)}`);
-    let text = view2.someProp("clipboardTextSerializer", (f) => f(slice, view2)) || slice.content.textBetween(0, slice.content.size, "\n\n");
-    return { dom: wrap2, text, slice };
+    let text2 = view2.someProp("clipboardTextSerializer", (f) => f(slice, view2)) || slice.content.textBetween(0, slice.content.size, "\n\n");
+    return { dom: wrap2, text: text2, slice };
   }
-  function parseFromClipboard(view2, text, html, plainText, $context) {
+  function parseFromClipboard(view2, text2, html, plainText, $context) {
     let inCode = $context.parent.type.spec.code;
     let dom, slice;
-    if (!html && !text)
+    if (!html && !text2)
       return null;
-    let asText = !!text && (plainText || inCode || !html);
+    let asText = !!text2 && (plainText || inCode || !html);
     if (asText) {
       view2.someProp("transformPastedText", (f) => {
-        text = f(text, inCode || plainText, view2);
+        text2 = f(text2, inCode || plainText, view2);
       });
       if (inCode) {
-        slice = new Slice(Fragment.from(view2.state.schema.text(text.replace(/\r\n?/g, "\n"))), 0, 0);
+        slice = new Slice(Fragment.from(view2.state.schema.text(text2.replace(/\r\n?/g, "\n"))), 0, 0);
         view2.someProp("transformPasted", (f) => {
           slice = f(slice, view2, true);
         });
         return slice;
       }
-      let parsed = view2.someProp("clipboardTextParser", (f) => f(text, $context, plainText, view2));
+      let parsed = view2.someProp("clipboardTextParser", (f) => f(text2, $context, plainText, view2));
       if (parsed) {
         slice = parsed;
       } else {
         let marks = $context.marks();
         let { schema: schema2 } = view2.state, serializer = DOMSerializer.fromSchema(schema2);
         dom = document.createElement("div");
-        text.split(/(?:\r\n?|\n)+/).forEach((block2) => {
+        text2.split(/(?:\r\n?|\n)+/).forEach((block3) => {
           let p = dom.appendChild(document.createElement("p"));
-          if (block2)
-            p.appendChild(serializer.serializeNode(schema2.text(block2, marks)));
+          if (block3)
+            p.appendChild(serializer.serializeNode(schema2.text(block3, marks)));
         });
       }
     } else {
@@ -9217,19 +9259,19 @@
         return setEditable(before);
     }
   }
-  function setEditable(element) {
-    element.contentEditable = "true";
-    if (safari && element.draggable) {
-      element.draggable = false;
-      element.wasDraggable = true;
+  function setEditable(element2) {
+    element2.contentEditable = "true";
+    if (safari && element2.draggable) {
+      element2.draggable = false;
+      element2.wasDraggable = true;
     }
-    return element;
+    return element2;
   }
-  function resetEditable(element) {
-    element.contentEditable = "false";
-    if (element.wasDraggable) {
-      element.draggable = true;
-      element.wasDraggable = null;
+  function resetEditable(element2) {
+    element2.contentEditable = "false";
+    if (element2.wasDraggable) {
+      element2.draggable = true;
+      element2.wasDraggable = null;
     }
   }
   function removeClassOnSelectionChange(view2) {
@@ -9440,9 +9482,9 @@
     }
     let sel = view2.state.selection;
     if (!(sel instanceof TextSelection) || !sel.$from.sameParent(sel.$to)) {
-      let text = String.fromCharCode(event.charCode);
-      let deflt = () => view2.state.tr.insertText(text).scrollIntoView();
-      if (!/[\r\n]/.test(text) && !view2.someProp("handleTextInput", (f) => f(view2, sel.$from.pos, sel.$to.pos, text, deflt)))
+      let text2 = String.fromCharCode(event.charCode);
+      let deflt = () => view2.state.tr.insertText(text2).scrollIntoView();
+      if (!/[\r\n]/.test(text2) && !view2.someProp("handleTextInput", (f) => f(view2, sel.$from.pos, sel.$to.pos, text2, deflt)))
         view2.dispatch(deflt());
       event.preventDefault();
     }
@@ -9618,9 +9660,9 @@
     view2.input.shiftKey = event.shiftKey;
     endComposition(view2);
     if (view2.input.lastTouch > now - 300) {
-      let active = view2.input.activeTouch;
+      let active2 = view2.input.activeTouch;
       view2.input.activeTouch = null;
-      if (active && active.start > now - 400 && Math.max(Math.abs(active.left - coords.left), Math.abs(active.top - coords.top)) < 10) {
+      if (active2 && active2.start > now - 400 && Math.max(Math.abs(active2.left - coords.left), Math.abs(active2.top - coords.top)) < 10) {
         let pos2 = view2.posAtCoords(coords);
         if (pos2 != null && handleSingleClick(view2, pos2.pos, pos2.inside, event, false))
           event.preventDefault();
@@ -9643,9 +9685,9 @@
     if (event.button == 0) {
       if (!view2.hasFocus()) {
         focusPreventScroll(view2.dom);
-        let active = view2.root.activeElement;
-        if (active && !active.contains(view2.dom))
-          active.blur();
+        let active2 = view2.root.activeElement;
+        if (active2 && !active2.contains(view2.dom))
+          active2.blur();
       }
       let mouseDown = view2.input.mouseDown = new MouseDown(view2, pos, event, type);
       if (!mouseDown.mightDrag)
@@ -9980,12 +10022,12 @@
     if (sel.empty)
       return;
     let data2 = brokenClipboardAPI ? null : event.clipboardData;
-    let slice = sel.content(), { dom, text } = serializeForClipboard(view2, slice);
+    let slice = sel.content(), { dom, text: text2 } = serializeForClipboard(view2, slice);
     if (data2) {
       event.preventDefault();
       data2.clearData();
       data2.setData("text/html", dom.innerHTML);
-      data2.setData("text/plain", text);
+      data2.setData("text/plain", text2);
     } else {
       captureCopy(view2, dom);
     }
@@ -10015,8 +10057,8 @@
         doPaste(view2, target.textContent, target.innerHTML, plain, event);
     }, 50);
   }
-  function doPaste(view2, text, html, preferPlain, event) {
-    let slice = parseFromClipboard(view2, text, html, preferPlain, view2.state.selection.$from);
+  function doPaste(view2, text2, html, preferPlain, event) {
+    let slice = parseFromClipboard(view2, text2, html, preferPlain, view2.state.selection.$from);
     if (view2.someProp("handlePaste", (f) => f(view2, event, slice || Slice.empty)))
       return true;
     if (!slice)
@@ -10027,9 +10069,9 @@
     return true;
   }
   function getText(clipboardData) {
-    let text = clipboardData.getData("text/plain") || clipboardData.getData("Text");
-    if (text)
-      return text;
+    let text2 = clipboardData.getData("text/plain") || clipboardData.getData("Text");
+    if (text2)
+      return text2;
     let uris = clipboardData.getData("text/uri-list");
     return uris ? uris.replace(/\r?\n/g, " ") : "";
   }
@@ -10078,13 +10120,13 @@
         node = NodeSelection.create(view2.state.doc, desc.posBefore);
     }
     let draggedSlice = (node || view2.state.selection).content();
-    let { dom, text, slice } = serializeForClipboard(view2, draggedSlice);
+    let { dom, text: text2, slice } = serializeForClipboard(view2, draggedSlice);
     if (!event.dataTransfer.files.length || !chrome || chrome_version > 120)
       event.dataTransfer.clearData();
     event.dataTransfer.setData(brokenClipboardAPI ? "Text" : "text/html", dom.innerHTML);
     event.dataTransfer.effectAllowed = "copyMove";
     if (!brokenClipboardAPI)
-      event.dataTransfer.setData("text/plain", text);
+      event.dataTransfer.setData("text/plain", text2);
     view2.dragging = new Dragging(slice, dragMoves(view2, event), node);
   };
   handlers.dragend = (view2) => {
@@ -11041,9 +11083,9 @@
           tr.removeMark(chFrom, chTo, markChange.mark);
         view2.dispatch(tr);
       } else if ($from.parent.child($from.index()).isText && $from.index() == $to.index() - ($to.textOffset ? 0 : 1)) {
-        let text = $from.parent.textBetween($from.parentOffset, $to.parentOffset);
-        let deflt = () => mkTr(view2.state.tr.insertText(text, chFrom, chTo));
-        if (!view2.someProp("handleTextInput", (f) => f(view2, chFrom, chTo, text, deflt)))
+        let text2 = $from.parent.textBetween($from.parentOffset, $to.parentOffset);
+        let deflt = () => mkTr(view2.state.tr.insertText(text2, chFrom, chTo));
+        if (!view2.someProp("handleTextInput", (f) => f(view2, chFrom, chTo, text2, deflt)))
           view2.dispatch(deflt());
       } else {
         view2.dispatch(mkTr());
@@ -11059,19 +11101,19 @@
   }
   function isMarkChange(cur, prev) {
     let curMarks = cur.firstChild.marks, prevMarks = prev.firstChild.marks;
-    let added = curMarks, removed = prevMarks, type, mark, update;
+    let added = curMarks, removed = prevMarks, type, mark3, update;
     for (let i2 = 0; i2 < prevMarks.length; i2++)
       added = prevMarks[i2].removeFromSet(added);
     for (let i2 = 0; i2 < curMarks.length; i2++)
       removed = curMarks[i2].removeFromSet(removed);
     if (added.length == 1 && removed.length == 0) {
-      mark = added[0];
+      mark3 = added[0];
       type = "add";
-      update = (node) => node.mark(mark.addToSet(node.marks));
+      update = (node) => node.mark(mark3.addToSet(node.marks));
     } else if (added.length == 0 && removed.length == 1) {
-      mark = removed[0];
+      mark3 = removed[0];
       type = "remove";
-      update = (node) => node.mark(mark.removeFromSet(node.marks));
+      update = (node) => node.mark(mark3.removeFromSet(node.marks));
     } else {
       return null;
     }
@@ -11079,7 +11121,7 @@
     for (let i2 = 0; i2 < prev.childCount; i2++)
       updated.push(update(prev.child(i2)));
     if (Fragment.from(updated).eq(cur))
-      return { mark, type };
+      return { mark: mark3, type };
   }
   function looksLikeBlockJoin(old, start2, end, $newStart, $newEnd) {
     if (
@@ -11676,11 +11718,11 @@
         this._root = null;
       let cached = this._root;
       if (cached == null && connected)
-        for (let search = this.dom.parentNode; search; search = search.parentNode) {
-          if (search.nodeType == 9 || search.nodeType == 11 && search.host) {
-            if (!search.getSelection)
-              Object.getPrototypeOf(search).getSelection = () => search.ownerDocument.getSelection();
-            return this._root = search;
+        for (let search2 = this.dom.parentNode; search2; search2 = search2.parentNode) {
+          if (search2.nodeType == 9 || search2.nodeType == 11 && search2.host) {
+            if (!search2.getSelection)
+              Object.getPrototypeOf(search2).getSelection = () => search2.ownerDocument.getSelection();
+            return this._root = search2;
           }
         }
       return cached || document;
@@ -11780,8 +11822,8 @@
     /**
     Run the editor's paste logic with the given plain-text input.
     */
-    pasteText(text, event) {
-      return doPaste(this, text, null, true, event || new ClipboardEvent("paste"));
+    pasteText(text2, event) {
+      return doPaste(this, text2, null, true, event || new ClipboardEvent("paste"));
     }
     /**
     Serialize the given slice as it would be if it was copied from
@@ -12627,8 +12669,8 @@
         }
       },
       props: {
-        handleTextInput(view2, from, to, text) {
-          return run(view2, from, to, text, rules, plugin);
+        handleTextInput(view2, from, to, text2) {
+          return run(view2, from, to, text2, rules, plugin);
         },
         handleDOMEvents: {
           compositionend: (view2) => {
@@ -12644,11 +12686,11 @@
     });
     return plugin;
   }
-  function run(view2, from, to, text, rules, plugin) {
+  function run(view2, from, to, text2, rules, plugin) {
     if (view2.composing)
       return false;
     let state = view2.state, $from = state.doc.resolve(from), sel = view2.state.selection;
-    let textBefore = $from.parent.textBetween(Math.max(0, $from.parentOffset - MAX_MATCH), $from.parentOffset, null, "￼") + text;
+    let textBefore = $from.parent.textBetween(Math.max(0, $from.parentOffset - MAX_MATCH), $from.parentOffset, null, "￼") + text2;
     let marks = from == sel.from && to == sel.to && view2.state.storedMarks || (from == to ? $from.marks() : $from.marksAcross(state.doc.resolve(to)) || []);
     for (let i2 = 0; i2 < rules.length; i2++) {
       let rule = rules[i2];
@@ -12661,9 +12703,9 @@
         continue;
       }
       let match = rule.match.exec(textBefore);
-      if (!match || match[0].length < text.length)
+      if (!match || match[0].length < text2.length)
         continue;
-      let startPos = from - (match[0].length - text.length);
+      let startPos = from - (match[0].length - text2.length);
       if (!rule.inCodeMark) {
         let hasMark = false;
         state.doc.nodesBetween(startPos, $from.pos, (node) => {
@@ -12673,11 +12715,11 @@
         if (hasMark)
           continue;
       }
-      let tr = rule.handler(state, match, startPos, to, text);
+      let tr = rule.handler(state, match, startPos, to, text2);
       if (!tr)
         continue;
       if (rule.undoable)
-        tr.setMeta(plugin, { transform: tr, from, to, text });
+        tr.setMeta(plugin, { transform: tr, from, to, text: text2 });
       view2.dispatch(tr);
       return true;
     }
@@ -12689,6 +12731,23 @@
   var closeDoubleQuote = new InputRule(/"$/, "”", { inCodeMark: false });
   var openSingleQuote = new InputRule(/(?:^|[\s\{\[\(\<'"\u2018\u201C])(')$/, "‘", { inCodeMark: false });
   var closeSingleQuote = new InputRule(/'$/, "’", { inCodeMark: false });
+
+  // src/indexmodel.js
+  var MAX_TERM = 100;
+  var isTerm = (t) => typeof t === "string" && t.trim() !== "" && [...t].length <= MAX_TERM && !new RegExp("\\p{Cc}", "u").test(t);
+  var termLabel = ({ term, sub }) => sub ? `${term} > ${sub}` : term;
+  var tidy = (t) => (t || "").replace(/\s+/g, " ").trim();
+  function termFromForm(values) {
+    const term = tidy(values.term);
+    const sub = tidy(values.sub) || null;
+    if (!term) return { error: "Type what the index should say." };
+    if (!isTerm(term) || sub && !isTerm(sub)) return { error: `A term has at most ${MAX_TERM} letters.` };
+    return { attrs: { term, sub } };
+  }
+  function indexLines(terms) {
+    const line = (t, sub) => ({ text: t.places ? `${t.term} (${t.places} ${t.places === 1 ? "place" : "places"})` : t.term, sub });
+    return terms.flatMap((t) => [line(t, false), ...t.subs.map((s) => line(s, true))]);
+  }
 
   // src/schema.js
   var COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -12750,10 +12809,28 @@
       ]
     };
   }
+  function oneOf(dom, name, attr, values) {
+    const v = dom.getAttribute(name);
+    return values.includes(v) ? { [attr]: v } : {};
+  }
+  var pastedDir = (dom) => oneOf(dom, "dir", "dir", ["rtl"]);
+  function pastedValue(name, check, read = (v) => v) {
+    return [
+      {
+        tag: `span[data-${name}]`,
+        getAttrs: (dom) => {
+          const value2 = dom.getAttribute(`data-${name}`);
+          return check(value2) ? { value: read(value2) } : false;
+        }
+      }
+    ];
+  }
+  var isFontName = (v) => /^[A-Za-z0-9 ]{1,64}$/.test(v);
+  var isHalfPoints = (v) => Number.isInteger(Number(v)) && Number(v) >= 2 && Number(v) <= 1638;
   function styledSpan(apply2) {
-    return (mark) => {
+    return (mark3) => {
       const el = document.createElement("span");
-      apply2(el, mark.attrs.value);
+      apply2(el, mark3.attrs.value);
       return { dom: el, contentDOM: el };
     };
   }
@@ -12787,7 +12864,8 @@
           0
         ],
         parseDOM: [
-          { tag: "p" },
+          // The attributes are the paste cleaner's own (paste.js).
+          { tag: "p", getAttrs: (dom) => ({ ...pastedDir(dom), ...oneOf(dom, "data-align", "align", ["center", "end", "justify"]), ...oneOf(dom, "data-style", "style", ["callout", "quote"]) }) },
           { tag: "blockquote", getAttrs: () => ({ style: "quote" }) },
           { tag: "pre" },
           { tag: "div", priority: 10 }
@@ -12799,7 +12877,7 @@
         defining: true,
         attrs: { ...blockAttrs, level: { default: 1 } },
         toDOM: (node) => [`h${node.attrs.level}`, domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level}` }), 0],
-        parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: () => ({ level: Math.min(n, 3) }) }))
+        parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedDir(dom), level: Math.min(n, 3) }) }))
       },
       list: {
         group: "block",
@@ -12825,7 +12903,7 @@
       sublist: {
         content: "list_item+",
         toDOM: () => ["ul", { class: "sublist" }, 0],
-        parseDOM: [{ tag: "ul.sublist" }]
+        parseDOM: [{ tag: "ul.sublist", priority: 60 }]
       },
       table_ref: atom("table", { table: { default: "" }, layout: { default: "fit_margin" }, caption: { default: [] } }, "embed-table-ref"),
       chart_ref: atom("chart", { chart: { default: "" }, width: { default: "full_margin" }, caption: { default: [] } }, "embed-chart-ref"),
@@ -12838,6 +12916,8 @@
       ),
       page_break: atom("page_break", {}, "page-break"),
       column_break: atom("column_break", {}, "column-break"),
+      index: atom("index", {}, "index-list"),
+      bibliography: atom("bibliography", { all: { default: false } }, "bibliography", (a) => a.all === void 0 || typeof a.all === "boolean"),
       text: { group: "inline" },
       data_pill: {
         group: "inline",
@@ -12846,6 +12926,43 @@
         attrs: { reference: { default: "" } },
         toDOM: (node) => ["span", { class: "data-pill", "data-ref": node.attrs.reference }, node.attrs.reference],
         parseDOM: [{ tag: "span.data-pill[data-ref]", getAttrs: (dom) => ({ reference: dom.getAttribute("data-ref") }) }]
+      },
+      citation: {
+        group: "inline",
+        inline: true,
+        atom: true,
+        attrs: { source: { default: "" }, pages: { default: null } },
+        toDOM: ({ attrs }) => ["span", { class: "citation", "data-cite": attrs.source, "data-cite-pages": attrs.pages }],
+        parseDOM: [
+          {
+            tag: "span.citation[data-cite]",
+            getAttrs: (dom) => {
+              const source = dom.getAttribute("data-cite");
+              const pages = dom.getAttribute("data-cite-pages");
+              return /^[A-Za-z0-9_-]{1,64}$/.test(source) ? { source, pages: pages && pages.length <= 40 ? pages : null } : false;
+            }
+          }
+        ]
+      },
+      sparkline: {
+        group: "inline",
+        inline: true,
+        atom: true,
+        attrs: { reference: { default: "" }, style: { default: "line" }, color: { default: null } },
+        toDOM: ({ attrs }) => ["span", { class: "inline-sparkline", "data-spark": attrs.reference, "data-spark-style": attrs.style, "data-spark-color": attrs.color }],
+        parseDOM: [
+          {
+            tag: "span.inline-sparkline[data-spark]",
+            getAttrs: (dom) => {
+              const color = dom.getAttribute("data-spark-color");
+              return {
+                reference: dom.getAttribute("data-spark"),
+                style: dom.getAttribute("data-spark-style") === "bars" ? "bars" : "line",
+                color: COLOR_RE.test(color || "") ? color : null
+              };
+            }
+          }
+        ]
       },
       math_inline: {
         group: "inline",
@@ -12911,29 +13028,28 @@
         toDOM: styledSpan((el, v) => {
           if (COLOR_RE.test(v)) el.style.color = v;
         }),
-        parseDOM: []
+        parseDOM: pastedValue("color", (v) => COLOR_RE.test(v))
       },
       highlight: {
         attrs: { value: {} },
         toDOM: styledSpan((el, v) => {
           if (COLOR_RE.test(v)) el.style.backgroundColor = v;
         }),
-        parseDOM: []
+        parseDOM: pastedValue("highlight", (v) => COLOR_RE.test(v))
       },
       font: {
         attrs: { value: {} },
         toDOM: styledSpan((el, v) => {
-          if (/^[A-Za-z0-9 ]{1,64}$/.test(v)) el.style.fontFamily = `"${v}"`;
+          if (isFontName(v)) el.style.fontFamily = `"${v}"`;
         }),
-        parseDOM: []
+        parseDOM: pastedValue("font", isFontName)
       },
       size: {
         attrs: { value: {} },
         toDOM: styledSpan((el, v) => {
-          const n = Number(v);
-          if (Number.isInteger(n) && n >= 2 && n <= 1638) el.style.fontSize = `${n / 2}pt`;
+          if (isHalfPoints(v)) el.style.fontSize = `${Number(v) / 2}pt`;
         }),
-        parseDOM: []
+        parseDOM: pastedValue("size", isHalfPoints, Number)
       },
       link: {
         attrs: { href: {} },
@@ -12956,9 +13072,34 @@
             }
           }
         ]
+      },
+      // Lists the words in the report's index (Phase 11).
+      index_term: {
+        attrs: { term: {}, sub: { default: null } },
+        inclusive: false,
+        toDOM: ({ attrs }) => ["span", { class: "index-mark", "data-index": attrs.term, "data-index-sub": attrs.sub, title: `In the index: ${termLabel(attrs)}` }, 0],
+        parseDOM: [
+          {
+            tag: "span.index-mark[data-index]",
+            getAttrs: (dom) => {
+              const attrs = { term: dom.getAttribute("data-index"), sub: dom.getAttribute("data-index-sub") };
+              return isTerm(attrs.term) && (attrs.sub === null || isTerm(attrs.sub)) ? attrs : false;
+            }
+          }
+        ]
       }
     }
   });
+
+  // src/sparklinemodel.js
+  var DEFAULT_COLOR = "#1D4ED8";
+  function toAst({ reference, style, color }) {
+    return { reference, ...style === "bars" ? { style } : {}, ...color ? { color } : {} };
+  }
+  function toAttrs({ reference, style, color }) {
+    const named = color && color.toUpperCase() !== DEFAULT_COLOR ? color : null;
+    return { reference: String(reference || "").trim(), style: style === "bars" ? "bars" : "line", color: named };
+  }
 
   // src/ast.js
   var newBlockId = () => `b${randomHex(12)}`;
@@ -12975,6 +13116,7 @@
     if (m.font) out.push(schema.marks.font.create({ value: m.font }));
     if (m.size_half_pt) out.push(schema.marks.size.create({ value: m.size_half_pt }));
     if (m.link) out.push(schema.marks.link.create({ href: m.link }));
+    if (m.index) out.push(schema.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
     return out;
   }
   function inlinesToNodes(inlines) {
@@ -12986,6 +13128,12 @@
           break;
         case "data_pill":
           out.push(schema.nodes.data_pill.create({ reference: i2.reference }));
+          break;
+        case "citation":
+          out.push(schema.nodes.citation.create({ source: i2.source, pages: i2.pages ?? null }));
+          break;
+        case "sparkline":
+          out.push(schema.nodes.sparkline.create({ reference: i2.reference, style: i2.style || "line", color: i2.color || null }));
           break;
         case "math":
           out.push(schema.nodes.math_inline.create({ latex: i2.latex }));
@@ -13005,8 +13153,8 @@
     }
     return out;
   }
-  function itemsToNodes(items) {
-    return items.map((it) => {
+  function itemsToNodes(items2) {
+    return items2.map((it) => {
       const parts = [schema.nodes.item_text.create(null, inlinesToNodes(it.inlines))];
       if (it.children && it.children.length) parts.push(schema.nodes.sublist.create(null, itemsToNodes(it.children)));
       return schema.nodes.list_item.create(null, parts);
@@ -13034,6 +13182,10 @@
         return schema.nodes.page_break.create(base2);
       case "column_break":
         return schema.nodes.column_break.create(base2);
+      case "index":
+        return schema.nodes.index.create(base2);
+      case "bibliography":
+        return schema.nodes.bibliography.create({ ...base2, all: Boolean(c.all) });
       default:
         return schema.nodes.paragraph.create(base2);
     }
@@ -13071,6 +13223,9 @@
         case "link":
           if (isSafeLink(mk.attrs.href)) m.link = mk.attrs.href;
           break;
+        case "index_term":
+          m.index = mk.attrs.sub ? { term: mk.attrs.term, sub: mk.attrs.sub } : { term: mk.attrs.term };
+          break;
         default:
           break;
       }
@@ -13095,6 +13250,12 @@
         case "data_pill":
           out.push({ type: "data_pill", reference: child.attrs.reference });
           break;
+        case "sparkline":
+          out.push({ type: "sparkline", ...toAst(child.attrs) });
+          break;
+        case "citation":
+          out.push(child.attrs.pages ? { type: "citation", source: child.attrs.source, pages: child.attrs.pages } : { type: "citation", source: child.attrs.source });
+          break;
         case "math_inline":
           out.push({ type: "math", latex: child.attrs.latex });
           break;
@@ -13114,57 +13275,63 @@
     return out;
   }
   function itemsTo(listNode) {
-    const items = [];
+    const items2 = [];
     listNode.forEach((li) => {
       const item2 = { inlines: nodesToInlines(li.firstChild) };
       if (li.childCount > 1) item2.children = itemsTo(li.child(1));
-      items.push(item2);
+      items2.push(item2);
     });
-    return items;
+    return items2;
   }
   function nodeToBlock(node) {
     const a = node.attrs;
-    const block2 = { id: a.id };
-    if (a.dir && a.dir !== "auto") block2.dir = a.dir;
-    if (a.lang) block2.lang = a.lang;
-    if (typeof a.span === "boolean") block2.span = a.span;
+    const block3 = { id: a.id };
+    if (a.dir && a.dir !== "auto") block3.dir = a.dir;
+    if (a.lang) block3.lang = a.lang;
+    if (typeof a.span === "boolean") block3.span = a.span;
     switch (node.type.name) {
       case "paragraph":
-        block2.content = { type: "paragraph", style: a.style, align: a.align, inlines: nodesToInlines(node) };
+        block3.content = { type: "paragraph", style: a.style, align: a.align, inlines: nodesToInlines(node) };
         break;
       case "heading":
-        block2.content = { type: "heading", level: a.level, inlines: nodesToInlines(node) };
+        block3.content = { type: "heading", level: a.level, inlines: nodesToInlines(node) };
         break;
       case "list":
-        block2.content = { type: "list", ordered: a.ordered, items: itemsTo(node) };
+        block3.content = { type: "list", ordered: a.ordered, items: itemsTo(node) };
         break;
       case "table_ref":
-        block2.content = { type: "table", table: a.table, layout: a.layout };
-        if (a.caption && a.caption.length) block2.content.caption = a.caption;
+        block3.content = { type: "table", table: a.table, layout: a.layout };
+        if (a.caption && a.caption.length) block3.content.caption = a.caption;
         break;
       case "chart_ref":
-        block2.content = { type: "chart", chart: a.chart, width: a.width };
-        if (a.caption && a.caption.length) block2.content.caption = a.caption;
+        block3.content = { type: "chart", chart: a.chart, width: a.width };
+        if (a.caption && a.caption.length) block3.content.caption = a.caption;
         break;
       case "equation":
-        block2.content = { type: "equation", latex: a.latex };
+        block3.content = { type: "equation", latex: a.latex };
         break;
       case "image":
-        block2.content = { type: "image", asset: a.asset, alt: a.alt };
-        if (a.crop) block2.content.crop = a.crop;
-        if (a.width) block2.content.width = a.width;
-        if (a.caption && a.caption.length) block2.content.caption = a.caption;
+        block3.content = { type: "image", asset: a.asset, alt: a.alt };
+        if (a.crop) block3.content.crop = a.crop;
+        if (a.width) block3.content.width = a.width;
+        if (a.caption && a.caption.length) block3.content.caption = a.caption;
         break;
       case "page_break":
-        block2.content = { type: "page_break" };
+        block3.content = { type: "page_break" };
         break;
       case "column_break":
-        block2.content = { type: "column_break" };
+        block3.content = { type: "column_break" };
+        break;
+      case "index":
+        block3.content = { type: "index" };
+        break;
+      case "bibliography":
+        block3.content = a.all ? { type: "bibliography", all: true } : { type: "bibliography" };
         break;
       default:
-        block2.content = { type: "paragraph", inlines: [] };
+        block3.content = { type: "paragraph", inlines: [] };
     }
-    return block2;
+    return block3;
   }
   var sameColumns = (a, b) => (a ?? null) === (b ?? null) || !!a && !!b && a.count === b.count && a.gap_mm === b.gap_mm && !!a.line === !!b.line;
   function snapshot(pmDoc) {
@@ -13298,9 +13465,144 @@
     if (whole) return { error: "A section keeps at least one block. Move the section, or add a block to it first." };
     return { from, to: { section: target, index: dir < 0 ? sections[target].length : 0 } };
   }
-  function shortText(text, max = 40) {
-    const t = (text || "").replace(/\s+/g, " ").trim();
+  function shortText(text2, max = 40) {
+    const t = (text2 || "").replace(/\s+/g, " ").trim();
     return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+  }
+
+  // src/pastestyle.js
+  var MAX_SHEET = 2e6;
+  var MAX_RULES = 5e3;
+  var NAMES = {
+    black: "#000000",
+    white: "#ffffff",
+    red: "#ff0000",
+    lime: "#00ff00",
+    blue: "#0000ff",
+    yellow: "#ffff00",
+    aqua: "#00ffff",
+    cyan: "#00ffff",
+    fuchsia: "#ff00ff",
+    magenta: "#ff00ff",
+    maroon: "#800000",
+    green: "#008000",
+    navy: "#000080",
+    olive: "#808000",
+    purple: "#800080",
+    teal: "#008080",
+    gray: "#808080",
+    grey: "#808080",
+    silver: "#c0c0c0",
+    orange: "#ffa500",
+    darkblue: "#00008b",
+    darkcyan: "#008b8b",
+    darkgreen: "#006400",
+    darkmagenta: "#8b008b",
+    darkred: "#8b0000",
+    darkyellow: "#808000",
+    darkgray: "#a9a9a9",
+    lightgrey: "#d3d3d3",
+    lightgray: "#d3d3d3"
+  };
+  var hex2 = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+  function cssColor(value2) {
+    const v = String(value2).trim().toLowerCase();
+    if (NAMES[v]) return NAMES[v];
+    if (/^#[0-9a-f]{6}$/.test(v)) return v;
+    if (/^#[0-9a-f]{3}$/.test(v)) return `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`;
+    const m = /^rgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*(?:[,/]\s*([\d.]+)(%?)\s*)?\)$/.exec(v);
+    if (!m || m[4] !== void 0 && Number(m[4]) === 0) return null;
+    return `#${hex2(+m[1])}${hex2(+m[2])}${hex2(+m[3])}`;
+  }
+  function halfPoints(value2) {
+    const m = /^([\d.]+)(pt|px)$/.exec(String(value2).trim().toLowerCase());
+    if (!m) return null;
+    const n = Math.round(Number(m[1]) * (m[2] === "px" ? 0.75 : 1) * 2);
+    return n >= 2 && n <= 1638 ? n : null;
+  }
+  function declarations(text2) {
+    return String(text2).split(";").map((d) => {
+      const at = d.indexOf(":");
+      return at < 0 ? null : [d.slice(0, at).trim().toLowerCase(), d.slice(at + 1).replace(/!important/i, "").trim()];
+    }).filter(Boolean);
+  }
+  function applyStyle(look, text2) {
+    for (const [name, value2] of declarations(text2)) {
+      const v = value2.toLowerCase();
+      if (v === "inherit") continue;
+      switch (name) {
+        case "font-weight":
+          look.bold = v === "bold" || v === "bolder" || Number(v) >= 600;
+          break;
+        case "font-style":
+          look.italic = v === "italic" || v === "oblique";
+          break;
+        case "text-decoration":
+        case "text-decoration-line":
+          if (/\bunderline\b/.test(v)) look.underline = true;
+          else if (v === "none") look.underline = false;
+          if (/\bline-through\b/.test(v)) look.strike = true;
+          break;
+        case "color":
+          look.color = cssColor(v);
+          break;
+        case "background":
+        case "background-color":
+        case "mso-highlight": {
+          const c = cssColor(name === "background" ? v.split(/\s+(?![^(]*\))/)[0] : v);
+          if (c || name === "mso-highlight") look.highlight = c;
+          break;
+        }
+        case "font-family": {
+          const font = value2.split(",")[0].replace(/["']/g, "").trim();
+          look.font = /^[A-Za-z0-9 ]{1,64}$/.test(font) ? font : null;
+          break;
+        }
+        case "font-size":
+          look.size = halfPoints(v);
+          break;
+        case "text-align":
+          look.align = ["start", "center", "end", "justify", "left", "right"].includes(v) ? v : null;
+          break;
+        case "display":
+          if (v === "none") look.hidden = true;
+          break;
+        case "mso-hide":
+          if (v === "all") look.hidden = true;
+          break;
+        case "mso-list":
+          look.list = value2;
+          break;
+        default:
+      }
+    }
+    return look;
+  }
+  function readSheet(text2) {
+    const rules = /* @__PURE__ */ new Map();
+    const css = String(text2).slice(0, MAX_SHEET).replace(/<!--|-->/g, " ").replace(/\/\*[^]*?\*\//g, " ").replace(/@[^{};]*(?:;|\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\})/g, " ");
+    const rule = /([^{}]+)\{([^{}]*)\}/g;
+    for (let m = rule.exec(css); m && rules.size < MAX_RULES; m = rule.exec(css)) {
+      for (const raw of m[1].split(",")) {
+        const sel = raw.trim();
+        if (!/^(?:[a-z][a-z0-9]*)?(?:\.[A-Za-z0-9_-]+)?$/i.test(sel) || !sel) continue;
+        const [tag, cls] = sel.split(".");
+        const key = cls ? `${tag.toLowerCase()}.${cls}` : tag.toLowerCase();
+        rules.set(key, `${rules.get(key) || ""};${m[2]}`);
+      }
+    }
+    return rules;
+  }
+  function applyElement(look, el, sheet) {
+    const tag = el.localName;
+    const classes = (el.getAttribute("class") || "").split(/\s+/).filter(Boolean).slice(0, 8);
+    for (const key of [tag, ...classes.map((c) => `.${c}`), ...classes.map((c) => `${tag}.${c}`)]) {
+      const rule = sheet.get(key);
+      if (rule) applyStyle(look, rule);
+    }
+    const own = el.getAttribute("style");
+    if (own) applyStyle(look, own);
+    return look;
   }
 
   // src/paste.js
@@ -13321,8 +13623,6 @@
     "embed",
     "applet",
     "param",
-    "img",
-    "picture",
     "source",
     "video",
     "audio",
@@ -13341,40 +13641,204 @@
     "dialog",
     "portal",
     "xml",
-    "slot"
+    "slot",
+    "hr",
+    "colgroup",
+    "col"
   ]);
-  var KEEP = /* @__PURE__ */ new Set([
+  var HEADINGS = /* @__PURE__ */ new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
+  var PARAGRAPHS = /* @__PURE__ */ new Set([
     "p",
-    "br",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "ul",
-    "ol",
-    "li",
-    "blockquote",
     "pre",
-    "b",
-    "strong",
-    "i",
-    "em",
-    "u",
-    "ins",
-    "s",
-    "strike",
-    "del",
-    "a"
+    "blockquote",
+    "div",
+    "section",
+    "article",
+    "header",
+    "footer",
+    "aside",
+    "main",
+    "nav",
+    "figure",
+    "figcaption",
+    "dt",
+    "dd",
+    "caption",
+    "address",
+    "li",
+    "tr",
+    "td",
+    "th"
   ]);
-  var AS_PARAGRAPH = /* @__PURE__ */ new Set(["div", "section", "article", "header", "footer", "aside", "main", "nav", "figure", "figcaption", "tr", "dt", "dd", "caption", "address"]);
+  var BLOCKS = [...HEADINGS, ...PARAGRAPHS, "ul", "ol", "table"].join(",");
+  var TAG_LOOK = {
+    b: { bold: true },
+    strong: { bold: true },
+    i: { italic: true },
+    em: { italic: true },
+    u: { underline: true },
+    ins: { underline: true },
+    s: { strike: true },
+    strike: { strike: true },
+    del: { strike: true }
+  };
   var OWN = [
     ["div", "data-kind", ["data-kind", "data-json"]],
     ["span", "data-ref", ["class", "data-ref"]],
+    ["span", "data-cite", ["class", "data-cite", "data-cite-pages"]],
+    ["span", "data-spark", ["class", "data-spark", "data-spark-style", "data-spark-color"]],
     ["span", "data-latex", ["class", "data-latex"]],
     ["span", "data-target", ["class", "data-target"]]
   ];
+  var MAX_TABLE_CELLS = 1e4;
+  var MAX_TABLE_COLUMNS = 200;
+  var MAX_PICTURES = 50;
+  var MAX_ALT = 200;
+  var CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
+  var squeeze = (text2) => text2.replace(CONTROL, "").replace(/[\s\u00a0]+/g, " ").trim();
+  function cleanHtml(html, { keep = false, embeds = false, fonts = null } = {}) {
+    const parsed = new DOMParser().parseFromString(String(html), "text/html");
+    const doc3 = document.implementation.createHTMLDocument("");
+    const body = doc3.createElement("div");
+    const sheet = readSheet(Array.from(parsed.querySelectorAll("style"), (s) => s.textContent).join("\n"));
+    const paste = { doc: doc3, sheet, keep, embeds, fonts, tables: [], pictures: [], cells: 0, left: { web: 0, other: 0, tables: 0 } };
+    wordLists(parsed.body);
+    walk(parsed.body, body, applyElement({}, parsed.body, sheet), { paste });
+    return { body, tables: paste.tables, pictures: paste.pictures, left: paste.left };
+  }
+  function toHtml(body) {
+    const serializer = new XMLSerializer();
+    return Array.from(body.childNodes, (n) => serializer.serializeToString(n)).join("");
+  }
+  function sanitizeHtml(html) {
+    return toHtml(cleanHtml(html).body);
+  }
+  function fillSlot(slot2, kind = null, attrs = null) {
+    if (!kind) {
+      slot2.remove();
+      return;
+    }
+    slot2.setAttribute("data-kind", kind);
+    slot2.setAttribute("data-json", JSON.stringify(attrs));
+  }
+  function walk(src, out, look, at) {
+    for (const node of Array.from(src.childNodes)) {
+      if (node.nodeType === 3) text(node.nodeValue, out, look, at);
+      else if (node.nodeType === 1) element(node, out, look, at);
+    }
+  }
+  function element(node, out, outer, at) {
+    const { paste } = at;
+    const { doc: doc3 } = paste;
+    const tag = node.localName;
+    if (DROP.has(tag)) return;
+    const own = ownElement(node, doc3);
+    if (own) {
+      (own.localName === "div" && at.after ? at.after : out).append(own);
+      return;
+    }
+    const look = lookOf(node, outer, paste);
+    if (look.hidden) return;
+    if (tag === "img") {
+      picture(node, out, at);
+    } else if (tag === "br") {
+      const gap = !at.inline && !out.localName.match(/^(?:p|pre|h\d|a)$/) && (!out.lastChild || /^(?:p|pre|h\d|div|ul|ol)$/.test(out.lastChild.localName || ""));
+      if (!gap && !/page-break|section-break/i.test(node.getAttribute("style") || "")) out.appendChild(doc3.createElement("br"));
+    } else if (tag === "table") {
+      table(node, out, look, at);
+    } else if (tag === "ul" || tag === "ol") {
+      if (at.lists) at.lists.push([node, look]);
+      else if (at.inline) walk(node, out, look, at);
+      else list(node, out, look, at);
+    } else if (HEADINGS.has(tag)) {
+      block(node, tag, out, look, { ...at, heading: !at.inline });
+    } else if (PARAGRAPHS.has(tag)) {
+      const quote = at.quote || tag === "blockquote";
+      if (!at.inline && node.querySelector(BLOCKS)) walk(node, out, look, { ...at, quote });
+      else block(node, tag === "pre" ? "pre" : "p", out, look, { ...at, quote });
+    } else if (tag === "a" || node.classList.contains("safe-link")) {
+      const href = node.getAttribute(tag === "a" ? "href" : "data-href");
+      if (at.link || !isSafeLink(href) || href.startsWith("#")) {
+        walk(node, out, look, at);
+        return;
+      }
+      const a = doc3.createElement("a");
+      a.setAttribute("href", href);
+      walk(node, a, look, { ...at, link: true });
+      out.appendChild(a);
+    } else if (node.classList.contains("index-mark") && !at.index) {
+      const mark3 = doc3.createElement("span");
+      mark3.className = "index-mark";
+      for (const name of ["data-index", "data-index-sub"]) if (node.hasAttribute(name)) mark3.setAttribute(name, node.getAttribute(name));
+      walk(node, mark3, look, { ...at, index: true });
+      out.appendChild(mark3);
+    } else if (tag !== "o:p" || squeeze(node.textContent)) {
+      walk(node, out, look, at);
+    }
+  }
+  function block(node, tag, out, look, at) {
+    const { doc: doc3, keep } = at.paste;
+    if (at.inline) {
+      if (out.hasChildNodes() && out.lastChild.localName !== "br") out.appendChild(doc3.createElement("br"));
+      walk(node, out, look, at);
+      return;
+    }
+    const el = doc3.createElement(tag);
+    const rtl = (node.closest("[dir]")?.getAttribute("dir") || "").toLowerCase() === "rtl";
+    if (rtl) el.setAttribute("dir", "rtl");
+    if (tag === "p") {
+      const mine = node.classList.contains("doc-p") ? node.className : "";
+      const style = /\bstyle-(callout|quote)\b/.exec(mine)?.[1] || (at.quote ? "quote" : null);
+      const align = /\balign-(center|end|justify)\b/.exec(mine)?.[1] || (keep ? paragraphAlign(look.align, rtl) : null);
+      if (style) el.setAttribute("data-style", style);
+      if (align) el.setAttribute("data-align", align);
+    }
+    const after = doc3.createDocumentFragment();
+    walk(node, el, look, { ...at, after });
+    if (!after.hasChildNodes() || squeeze(el.textContent)) out.appendChild(el);
+    out.appendChild(after);
+  }
+  function paragraphAlign(align, rtl) {
+    if (align === "center" || align === "justify" || align === "end") return align;
+    return align === (rtl ? "left" : "right") ? "end" : null;
+  }
+  function text(value2, out, look, at) {
+    const { doc: doc3, keep, fonts } = at.paste;
+    let node = doc3.createTextNode(value2.replace(CONTROL, ""));
+    const wrap2 = (tag, name, v) => {
+      const el = doc3.createElement(tag);
+      if (name) el.setAttribute(name, String(v));
+      el.appendChild(node);
+      node = el;
+    };
+    if (squeeze(value2) || value2.includes(" ") || look.underline || look.highlight) {
+      if (keep) {
+        if (look.color && look.color !== "#000000" && !at.link) wrap2("span", "data-color", look.color);
+        if (look.highlight && look.highlight !== "#ffffff") wrap2("span", "data-highlight", look.highlight);
+        if (look.font && (!fonts || fonts.has(look.font))) wrap2("span", "data-font", look.font);
+        if (look.size) wrap2("span", "data-size", look.size);
+      }
+      if (look.strike) wrap2("s");
+      if (look.underline && !at.link) wrap2("u");
+      if (look.italic) wrap2("em");
+      if (look.bold && !at.heading) wrap2("strong");
+    }
+    out.appendChild(node);
+  }
+  function lookOf(node, outer, { sheet }) {
+    const tag = node.localName;
+    const look = { ...outer, ...TAG_LOOK[tag] };
+    const aligned = (node.getAttribute("align") || "").toLowerCase();
+    if (["left", "center", "right", "justify"].includes(aligned)) look.align = aligned;
+    if (tag === "font") {
+      if (node.hasAttribute("color")) look.color = cssColor(node.getAttribute("color"));
+      if (/^[A-Za-z0-9 ]{1,64}$/.test(node.getAttribute("face") || "")) look.font = node.getAttribute("face");
+    }
+    const highlight = outer.highlight;
+    applyElement(look, node, sheet);
+    if (PARAGRAPHS.has(tag) || HEADINGS.has(tag) || tag === "table" || tag === "body") look.highlight = highlight;
+    return look;
+  }
   function ownElement(node, doc3) {
     for (const [tag, marker, attrs] of OWN) {
       if (node.localName !== tag || !node.hasAttribute(marker)) continue;
@@ -13388,53 +13852,196 @@
     }
     return null;
   }
-  function clean(src, out, doc3) {
-    for (const node of Array.from(src.childNodes)) {
-      if (node.nodeType === 3) {
-        out.appendChild(doc3.createTextNode(node.nodeValue));
+  function list(node, out, look, at, nested = false) {
+    const { doc: doc3 } = at.paste;
+    const el = doc3.createElement(nested ? "ul" : node.localName);
+    if (nested) el.className = "sublist";
+    const after = at.after || doc3.createDocumentFragment();
+    items(node, el, look, { ...at, after });
+    if (el.hasChildNodes()) out.appendChild(el);
+    if (!at.after) out.appendChild(after);
+  }
+  function items(node, el, look, at) {
+    const { doc: doc3 } = at.paste;
+    for (const child of Array.from(node.children)) {
+      if (DROP.has(child.localName)) continue;
+      const own = lookOf(child, look, at.paste);
+      if (own.hidden) continue;
+      const inList = child.localName === "ul" || child.localName === "ol";
+      if (inList && el.lastChild) {
+        sublist(el.lastChild, [[child, own]], at);
         continue;
       }
-      if (node.nodeType !== 1) continue;
-      const tag = node.localName;
-      if (DROP.has(tag)) continue;
-      const own = ownElement(node, doc3);
-      if (own) {
-        out.appendChild(own);
-        continue;
-      }
-      if (KEEP.has(tag)) {
-        const el = doc3.createElement(tag);
-        if (tag === "a") {
-          const href = node.getAttribute("href");
-          if (!isSafeLink(href) || href.startsWith("#")) {
-            clean(node, out, doc3);
-            continue;
-          }
-          el.setAttribute("href", href);
+      const li = doc3.createElement("li");
+      const line = doc3.createElement("div");
+      line.className = "li-text";
+      const lists2 = inList ? [[child, own]] : [];
+      if (!inList) walk(child, line, own, { ...at, inline: true, lists: lists2 });
+      li.appendChild(line);
+      el.appendChild(li);
+      sublist(li, lists2, at);
+    }
+  }
+  function sublist(li, lists2, at) {
+    for (const [node, look] of lists2) {
+      const there = li.lastChild.localName === "ul" ? li.lastChild : null;
+      if (there) items(node, there, look, { ...at, lists: null });
+      else list(node, li, look, { ...at, inline: false, lists: null }, true);
+    }
+  }
+  function wordLists(body) {
+    const at = (p) => p && p.localName === "p" ? /mso-list:\s*l\d+\s+level(\d)/i.exec(p.getAttribute("style") || "") : null;
+    for (const first of Array.from(body.querySelectorAll('p[style*="mso-list"]'))) {
+      if (!first.parentNode || !at(first)) continue;
+      let open3 = [];
+      for (let p = first; at(p); ) {
+        const next = p.nextElementSibling;
+        const level = Number(at(p)[1]);
+        const mark3 = Array.from(p.querySelectorAll('span[style*="mso-list"]')).find((s) => /mso-list:\s*ignore/i.test(s.getAttribute("style")));
+        const tag = /^\(?[0-9A-Za-z\u09e6-\u09ef]{1,5}[.)]/.test(squeeze(mark3?.textContent || "")) ? "ol" : "ul";
+        if (mark3) mark3.remove();
+        while (open3.length && (open3.at(-1)[0] > level || open3.at(-1)[0] === level && open3.at(-1)[1].localName !== tag)) open3.pop();
+        if (!open3.length || open3.at(-1)[0] < level) {
+          const el = body.ownerDocument.createElement(tag);
+          if (open3.length) open3.at(-1)[1].lastElementChild.appendChild(el);
+          else p.before(el);
+          open3 = [...open3, [level, el]];
         }
-        clean(node, el, doc3);
-        out.appendChild(el);
-      } else if (AS_PARAGRAPH.has(tag)) {
-        const p = doc3.createElement("p");
-        clean(node, p, doc3);
-        out.appendChild(p);
-      } else if (tag === "td" || tag === "th") {
-        clean(node, out, doc3);
-        out.appendChild(doc3.createTextNode("	"));
-      } else {
-        clean(node, out, doc3);
+        const li = body.ownerDocument.createElement("li");
+        for (const name of ["class", "style", "dir", "align"]) if (p.hasAttribute(name)) li.setAttribute(name, p.getAttribute(name));
+        li.append(...p.childNodes);
+        open3.at(-1)[1].appendChild(li);
+        p.remove();
+        p = next;
       }
     }
   }
-  function sanitizeHtml(html) {
-    const parsed = new DOMParser().parseFromString(String(html), "text/html");
-    const target = document.implementation.createHTMLDocument("");
-    const wrap2 = target.createElement("div");
-    clean(parsed.body, wrap2, target);
-    return new XMLSerializer().serializeToString(wrap2);
+  function table(node, out, look, at) {
+    const { paste } = at;
+    const { doc: doc3 } = paste;
+    const rows = Array.from(node.rows).filter((r) => !lookOf(r, look, paste).hidden);
+    if (node.querySelector("table") || node.getAttribute("role") === "presentation" || rows.reduce((n, r) => n + r.cells.length, 0) <= 1) {
+      for (const row of rows) for (const cell of Array.from(row.cells)) walk(cell, out, cellLook(cell, look, paste), at);
+      return;
+    }
+    const grid = paste.embeds && !at.inline ? tableGrid(rows, look, paste) : null;
+    const cells = grid ? grid.length * grid[0].length : 0;
+    if (grid && grid[0].length <= MAX_TABLE_COLUMNS && paste.cells + cells <= MAX_TABLE_CELLS) {
+      paste.cells += cells;
+      const slot2 = doc3.createElement("div");
+      out.appendChild(slot2);
+      paste.tables.push({ slot: slot2, header: holdsNames(rows[0], grid), cells: grid });
+      return;
+    }
+    if (paste.embeds && !at.inline) {
+      if (!grid) return;
+      paste.left.tables += 1;
+    }
+    for (const row of rows) {
+      const line = at.inline ? out : doc3.createElement("p");
+      if (at.inline && out.hasChildNodes()) out.appendChild(doc3.createElement("br"));
+      for (const cell of Array.from(row.cells)) {
+        walk(cell, line, cellLook(cell, look, paste), { ...at, inline: true, after: null });
+        line.appendChild(doc3.createTextNode("	"));
+      }
+      if (!at.inline) out.appendChild(line);
+    }
+  }
+  var cellLook = (cell, look, paste) => lookOf(cell, lookOf(cell.parentNode, look, paste), paste);
+  function tableGrid(rows, look, paste) {
+    const grid = [];
+    const taken = [];
+    for (const row of rows) {
+      const line = [];
+      const skip = () => {
+        while (taken[line.length] > 0) {
+          taken[line.length] -= 1;
+          line.push({ text: "", look: {} });
+        }
+      };
+      for (const cell of Array.from(row.cells)) {
+        skip();
+        if (line.length > MAX_TABLE_COLUMNS) break;
+        const across = Math.min(Math.max(1, cell.colSpan || 1), MAX_TABLE_COLUMNS + 1);
+        const down = Math.max(1, cell.rowSpan || 1);
+        for (let i2 = 0; i2 < across; i2 += 1) {
+          taken[line.length] = down - 1;
+          line.push(i2 === 0 ? cellValue(cell, look, paste) : { text: "", look: {} });
+        }
+      }
+      skip();
+      grid.push(line);
+      if (grid.length > MAX_TABLE_CELLS) break;
+    }
+    while (grid.length && grid.at(-1).every((c) => !c.text)) grid.pop();
+    const width = Math.max(0, ...grid.map((r) => r.findLastIndex((c) => c.text) + 1));
+    if (!width) return null;
+    return grid.map((r) => Array.from({ length: width }, (_, i2) => r[i2] || { text: "", look: {} }));
+  }
+  function cellValue(cell, look, paste) {
+    const runs = [];
+    const collect = (el, outer) => {
+      for (const node of Array.from(el.childNodes)) {
+        if (node.nodeType === 3) runs.push([node.nodeValue, outer]);
+        if (node.nodeType !== 1 || DROP.has(node.localName)) continue;
+        const own = lookOf(node, outer, paste);
+        if (own.hidden) continue;
+        const line = node.localName === "br" || PARAGRAPHS.has(node.localName);
+        if (line) runs.push([" ", own]);
+        collect(node, own);
+      }
+    };
+    const base2 = cellLook(cell, look, paste);
+    collect(cell, base2);
+    const value2 = { text: squeeze(runs.map((r) => r[0]).join("")), look: {} };
+    if (!paste.keep) return value2;
+    const shown = runs.filter((r) => squeeze(r[0]));
+    if (shown.length && shown.every((r) => r[1].bold)) value2.look.bold = true;
+    if (shown.length && shown.every((r) => r[1].italic)) value2.look.italic = true;
+    const align = shown.length ? shown[0][1].align : base2.align;
+    if (["left", "center", "right"].includes(align)) value2.look.align = align;
+    const fill2 = {};
+    for (const el of [cell.parentNode, cell]) applyElement(fill2, el, paste.sheet);
+    const color = fill2.highlight || cssColor(cell.getAttribute("bgcolor") || "");
+    if (color && color !== "#ffffff") value2.look.fill = color;
+    return value2;
+  }
+  function holdsNames(row, grid) {
+    if (grid.length < 2) return false;
+    if (Array.from(row.cells).every((c) => c.localName === "th")) return true;
+    const number = (t) => /^[-(]?[\d,]*\.?\d+%?\)?$/.test(t) && !/^(?:19|20)\d\d$/.test(t);
+    return grid[0].some((c) => c.text) && !grid[0].some((c) => number(c.text));
+  }
+  function picture(node, out, at) {
+    const { doc: doc3, embeds, pictures: pictures2, left } = at.paste;
+    if (!embeds) return;
+    const style = node.getAttribute("style") || "";
+    const size = (name) => {
+      const n = Number.parseFloat(node.getAttribute(name) || new RegExp(`(?:^|;)\\s*${name}:\\s*([\\d.]+)px`, "i").exec(style)?.[1]);
+      return Number.isNaN(n) ? null : n;
+    };
+    const [width, height] = [size("width"), size("height")];
+    if (width !== null && width <= 2 || height !== null && height <= 2) return;
+    const src = node.getAttribute("src") || "";
+    const data2 = /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/=\s]+)$/i.exec(src);
+    if (/^(?:https?:)?\/\//i.test(src)) {
+      left.web += 1;
+      return;
+    }
+    if (!data2 && !/^(?:file|cid):/i.test(src) || pictures2.length >= MAX_PICTURES) {
+      left.other += 1;
+      return;
+    }
+    const slot2 = doc3.createElement("div");
+    (at.after || out).append(slot2);
+    pictures2.push({ slot: slot2, base64: data2 ? data2[1].replace(/\s+/g, "") : null, alt: altText(node), width });
+  }
+  function altText(node) {
+    const alt = squeeze(node.getAttribute("alt") || "");
+    return alt.replace(/\s*(?:Description automatically generated|AI-generated content may be incorrect\.?)$/i, "").slice(0, MAX_ALT);
   }
   function sanitizeSlice(slice, schema2) {
-    const fix = (fragment) => {
+    const fix2 = (fragment) => {
       const nodes = [];
       fragment.forEach((node) => {
         let n = node;
@@ -13442,7 +14049,7 @@
           const marks = n.marks.filter((m) => m.type !== schema2.marks.link || isSafeLink(m.attrs.href));
           n = n.mark(marks);
         } else if (n.content.size) {
-          n = n.copy(fix(n.content));
+          n = n.copy(fix2(n.content));
         }
         if (n.type.spec.attrs && "id" in n.type.spec.attrs && n.type.name !== "section") {
           n = n.type.create({ ...n.attrs, id: null }, n.content, n.marks);
@@ -13451,7 +14058,7 @@
       });
       return Fragment.from(nodes);
     };
-    return new Slice(fix(slice.content), slice.openStart, slice.openEnd);
+    return new Slice(fix2(slice.content), slice.openStart, slice.openEnd);
   }
 
   // src/colors.js
@@ -13523,10 +14130,10 @@
     return rows;
   }
   var MAX_RECENT = 10;
-  function withRecent(list, hex) {
+  function withRecent(list2, hex) {
     const c = normalHex(hex);
-    if (!c) return list;
-    return [c, ...list.filter((x) => x !== c)].slice(0, MAX_RECENT);
+    if (!c) return list2;
+    return [c, ...list2.filter((x) => x !== c)].slice(0, MAX_RECENT);
   }
 
   // src/colorpicker.js
@@ -13548,7 +14155,7 @@
   }
   function colorPanel({ current: current3 = "", used = [], noneLabel = "", pick }) {
     const cur = normalHex(current3);
-    const choose = (hex) => {
+    const choose2 = (hex) => {
       if (hex) rememberColor(hex);
       pick(hex);
     };
@@ -13579,7 +14186,7 @@
         code2.focus();
         return;
       }
-      choose(hex);
+      choose2(hex);
     };
     code2.addEventListener("input", () => {
       code2.classList.remove("invalid");
@@ -13601,16 +14208,2000 @@
       h(
         "div",
         { class: "cp-theme", role: "group", "aria-label": "Theme colours" },
-        grid.map((row, r) => h("div", { class: `cp-row${r === 0 ? " cp-row-base" : ""}` }, row.map((c) => swatch(c.hex, c.name, cur, choose))))
+        grid.map((row, r) => h("div", { class: `cp-row${r === 0 ? " cp-row-base" : ""}` }, row.map((c) => swatch(c.hex, c.name, cur, choose2))))
       ),
       h("div", { class: "panel-label" }, "Standard colours"),
-      h("div", { class: "cp-row", role: "group", "aria-label": "Standard colours" }, STANDARD.map(([hex, name]) => swatch(hex, name, cur, choose))),
+      h("div", { class: "cp-row", role: "group", "aria-label": "Standard colours" }, STANDARD.map(([hex, name]) => swatch(hex, name, cur, choose2))),
       recents.length ? [
         h("div", { class: "panel-label" }, "Recent colours"),
-        h("div", { class: "cp-row cp-recent", role: "group", "aria-label": "Recent colours" }, recents.map((hex) => swatch(hex, "Recent", cur, choose)))
+        h("div", { class: "cp-row cp-recent", role: "group", "aria-label": "Recent colours" }, recents.map((hex) => swatch(hex, "Recent", cur, choose2)))
       ] : null,
       h("div", { class: "panel-label" }, "More colours"),
       h("div", { class: "cp-more" }, chooser, code2, h("button", { class: "btn-primary", type: "button", onclick: useCode }, "Use"))
+    );
+  }
+
+  // src/columnlist.js
+  function columnList(tables, pick) {
+    if (!tables.length) return h("div", { class: "muted" }, "No tables yet. Make one in Tables & Calc or send data from the Data Panel.");
+    const button = (reference, column) => h("button", { class: "picker-item", type: "button", onclick: () => pick(reference) }, column);
+    return tables.map((t) => h("div", { class: "picker-group" }, h("div", { class: "picker-title" }, t.name), t.columns.map((c) => button(`${t.name}[${c}]`, c))));
+  }
+
+  // src/functions.js
+  var GROUPS = [
+    ["Financial", "ACCRINT(issue,first_interest,settlement,rate,par,frequency,[basis],[calc_method]);ACCRINTM(issue,settlement,rate,par,[basis]);AMORDEGRC(cost,date_purchased,first_period,salvage,period,rate,[basis]);AMORLINC(cost,date_purchased,first_period,salvage,period,rate,[basis]);COUPDAYBS(settlement,maturity,frequency,[basis]);COUPDAYS(settlement,maturity,frequency,[basis]);COUPDAYSNC(settlement,maturity,frequency,[basis]);COUPNCD(settlement,maturity,frequency,[basis]);COUPNUM(settlement,maturity,frequency,[basis]);COUPPCD(settlement,maturity,frequency,[basis]);CUMIPMT(rate,nper,pv,start_period,end_period,type);CUMPRINC(rate,nper,pv,start_period,end_period,type);DB(cost,salvage,life,period,[month]);DDB(cost,salvage,life,period,[factor]);DISC(settlement,maturity,pr,redemption,[basis]);DOLLARDE(fractional_dollar,fraction);DOLLARFR(decimal_dollar,fraction);DURATION(settlement,maturity,coupon,yld,frequency,[basis]);EFFECT(nominal_rate,npery);FV(rate,nper,pmt,[pv],[type]);FVSCHEDULE(principal,schedule);INTRATE(settlement,maturity,investment,redemption,[basis]);IPMT(rate,per,nper,pv,[fv],[type]);IRR(values,[guess]);ISPMT(rate,per,nper,pv);MDURATION(settlement,maturity,coupon,yld,frequency,[basis]);MIRR(values,finance_rate,reinvest_rate);NOMINAL(effect_rate,npery);NPER(rate,pmt,pv,[fv],[type]);NPV(rate,value1,[value2],...);ODDFPRICE(settlement,maturity,issue,first_coupon,rate,yld,redemption,frequency,[basis]);ODDFYIELD(settlement,maturity,issue,first_coupon,rate,pr,redemption,frequency,[basis]);ODDLPRICE(settlement,maturity,last_interest,rate,yld,redemption,frequency,[basis]);ODDLYIELD(settlement,maturity,last_interest,rate,pr,redemption,frequency,[basis]);PDURATION(rate,pv,fv);PMT(rate,nper,pv,[fv],[type]);PPMT(rate,per,nper,pv,[fv],[type]);PRICE(settlement,maturity,rate,yld,redemption,frequency,[basis]);PRICEDISC(settlement,maturity,discount,redemption,[basis]);PRICEMAT(settlement,maturity,issue,rate,yld,[basis]);PV(rate,nper,pmt,[fv],[type]);RATE(nper,pmt,pv,[fv],[type],[guess]);RECEIVED(settlement,maturity,investment,discount,[basis]);RRI(nper,pv,fv);SLN(cost,salvage,life);SYD(cost,salvage,life,per);TBILLEQ(settlement,maturity,discount);TBILLPRICE(settlement,maturity,discount);TBILLYIELD(settlement,maturity,pr);VDB(cost,salvage,life,start_period,end_period,[factor],[no_switch]);XIRR(values,dates,[guess]);XNPV(rate,values,dates);YIELD(settlement,maturity,rate,pr,redemption,frequency,[basis]);YIELDDISC(settlement,maturity,pr,redemption,[basis]);YIELDMAT(settlement,maturity,issue,rate,pr,[basis])"],
+    ["Logical", "AND(logical1,[logical2],...);BYCOL(array,lambda);BYROW(array,lambda);FALSE();IF(logical_test,[value_if_true],[value_if_false]);IFERROR(value,value_if_error);IFNA(value,value_if_na);IFS(logical_test1,value_if_true1,...);LAMBDA([parameter1],...,calculation);LET(name1,name_value1,...,calculation);MAKEARRAY(rows,columns,lambda);MAP(array1,...,lambda);NOT(logical);OR(logical1,[logical2],...);REDUCE(initial_value,array,lambda);SCAN(initial_value,array,lambda);SWITCH(expression,value1,result1,...,[default]);TRUE();XOR(logical1,[logical2],...)"],
+    ["Text", "ARRAYTOTEXT(array,[format]);ASC(text);CHAR(number);CLEAN(text);CODE(text);CONCAT(text1,[text2],...);CONCATENATE(text1,[text2],...);DOLLAR(number,[decimals]);ENCODEURL(text);EXACT(text1,text2);FIND(find_text,within_text,[start_num]);FINDB(find_text,within_text,[start_num]);FIXED(number,[decimals],[no_commas]);LEFT(text,[num_chars]);LEFTB(text,[num_bytes]);LEN(text);LENB(text);LOWER(text);MID(text,start_num,num_chars);MIDB(text,start_num,num_bytes);NUMBERVALUE(text,[decimal_separator],[group_separator]);PROPER(text);REGEXEXTRACT(text,pattern,[return_mode],[case_sensitivity]);REGEXREPLACE(text,pattern,replacement,[occurrence],[case_sensitivity]);REGEXTEST(text,pattern,[case_sensitivity]);REPLACE(old_text,start_num,num_chars,new_text);REPLACEB(old_text,start_num,num_bytes,new_text);REPT(text,number_times);RIGHT(text,[num_chars]);RIGHTB(text,[num_bytes]);SEARCH(find_text,within_text,[start_num]);SEARCHB(find_text,within_text,[start_num]);SUBSTITUTE(text,old_text,new_text,[instance_num]);T(value);TEXT(value,format_text);TEXTAFTER(text,delimiter,[instance_num],[match_mode],[match_end],[if_not_found]);TEXTBEFORE(text,delimiter,[instance_num],[match_mode],[match_end],[if_not_found]);TEXTJOIN(delimiter,ignore_empty,text1,...);TEXTSPLIT(text,col_delimiter,[row_delimiter],[ignore_empty],[match_mode],[pad_with]);TRIM(text);UNICHAR(number);UNICODE(text);UPPER(text);VALUE(text);VALUETOTEXT(value,[format])"],
+    ["Date & Time", "DATE(year,month,day);DATEDIF(start_date,end_date,unit);DATEVALUE(date_text);DAY(serial_number);DAYS(end_date,start_date);DAYS360(start_date,end_date,[method]);EDATE(start_date,months);EOMONTH(start_date,months);HOUR(serial_number);ISOWEEKNUM(date);MINUTE(serial_number);MONTH(serial_number);NETWORKDAYS(start_date,end_date,[holidays]);NETWORKDAYS.INTL(start_date,end_date,[weekend],[holidays]);NOW();SECOND(serial_number);TIME(hour,minute,second);TIMEVALUE(time_text);TODAY();WEEKDAY(serial_number,[return_type]);WEEKNUM(serial_number,[return_type]);WORKDAY(start_date,days,[holidays]);WORKDAY.INTL(start_date,days,[weekend],[holidays]);YEAR(serial_number);YEARFRAC(start_date,end_date,[basis])"],
+    ["Lookup & Reference", "ADDRESS(row_num,column_num,[abs_num],[a1],[sheet_text]);AREAS(reference);CHOOSE(index_num,value1,[value2],...);CHOOSECOLS(array,col_num1,...);CHOOSEROWS(array,row_num1,...);COLUMN([reference]);COLUMNS(array);DROP(array,rows,[columns]);EXPAND(array,rows,[columns],[pad_with]);FILTER(array,include,[if_empty]);HLOOKUP(lookup_value,table_array,row_index_num,[range_lookup]);HSTACK(array1,[array2],...);HYPERLINK(link_location,[friendly_name]);INDEX(array,row_num,[column_num]);INDIRECT(ref_text,[a1]);LOOKUP(lookup_value,lookup_vector,[result_vector]);MATCH(lookup_value,lookup_array,[match_type]);OFFSET(reference,rows,cols,[height],[width]);ROW([reference]);ROWS(array);SORT(array,[sort_index],[sort_order],[by_col]);SORTBY(array,by_array1,[sort_order1],...);TAKE(array,rows,[columns]);TOCOL(array,[ignore],[scan_by_column]);TOROW(array,[ignore],[scan_by_column]);TRANSPOSE(array);TRIMRANGE(range,[trim_rows],[trim_cols]);UNIQUE(array,[by_col],[exactly_once]);VLOOKUP(lookup_value,table_array,col_index_num,[range_lookup]);VSTACK(array1,[array2],...);WRAPCOLS(vector,wrap_count,[pad_with]);WRAPROWS(vector,wrap_count,[pad_with]);XLOOKUP(lookup_value,lookup_array,return_array,[if_not_found],[match_mode],[search_mode]);XMATCH(lookup_value,lookup_array,[match_mode],[search_mode])"],
+    ["Math & Trig", "ABS(number);ACOS(number);ACOSH(number);ACOT(number);ACOTH(number);ARABIC(text);ASIN(number);ASINH(number);ATAN(number);ATAN2(x_num,y_num);ATANH(number);BASE(number,radix,[min_length]);CEILING(number,significance);CEILING.MATH(number,[significance],[mode]);CEILING.PRECISE(number,[significance]);COMBIN(number,number_chosen);COMBINA(number,number_chosen);COS(number);COSH(number);COT(number);COTH(number);CSC(number);CSCH(number);DECIMAL(text,radix);DEGREES(angle);ECMA.CEILING(number,significance);EVEN(number);EXP(number);FACT(number);FACTDOUBLE(number);FLOOR(number,significance);FLOOR.MATH(number,[significance],[mode]);FLOOR.PRECISE(number,[significance]);GCD(number1,[number2],...);INT(number);ISO.CEILING(number,[significance]);LCM(number1,[number2],...);LN(number);LOG(number,[base]);LOG10(number);MDETERM(array);MINVERSE(array);MMULT(array1,array2);MOD(number,divisor);MROUND(number,multiple);MULTINOMIAL(number1,[number2],...);MUNIT(dimension);ODD(number);PERCENTOF(data_subset,data_all);PI();POWER(number,power);PRODUCT(number1,[number2],...);QUOTIENT(numerator,denominator);RADIANS(angle);RAND();RANDARRAY([rows],[columns],[min],[max],[whole_number]);RANDBETWEEN(bottom,top);ROMAN(number,[form]);ROUND(number,num_digits);ROUNDDOWN(number,num_digits);ROUNDUP(number,num_digits);SEC(number);SECH(number);SEQUENCE(rows,[columns],[start],[step]);SERIESSUM(x,n,m,coefficients);SIGN(number);SIN(number);SINH(number);SQRT(number);SQRTPI(number);SUBTOTAL(function_num,ref1,[ref2],...);SUM(number1,[number2],...);SUMIF(range,criteria,[sum_range]);SUMIFS(sum_range,criteria_range1,criteria1,...);SUMPRODUCT(array1,[array2],...);SUMSQ(number1,[number2],...);SUMX2MY2(array_x,array_y);SUMX2PY2(array_x,array_y);SUMXMY2(array_x,array_y);TAN(number);TANH(number);TRUNC(number,[num_digits])"],
+    ["Statistical", "AVEDEV(number1,[number2],...);AVERAGE(number1,[number2],...);AVERAGEA(value1,[value2],...);AVERAGEIF(range,criteria,[average_range]);AVERAGEIFS(average_range,criteria_range1,criteria1,...);BETA.DIST(x,alpha,beta,cumulative,[a],[b]);BETA.INV(probability,alpha,beta,[a],[b]);BINOM.DIST(number_s,trials,probability_s,cumulative);BINOM.DIST.RANGE(trials,probability_s,number_s,[number_s2]);BINOM.INV(trials,probability_s,alpha);CHISQ.DIST(x,deg_freedom,cumulative);CHISQ.DIST.RT(x,deg_freedom);CHISQ.INV(probability,deg_freedom);CHISQ.INV.RT(probability,deg_freedom);CHISQ.TEST(actual_range,expected_range);CONFIDENCE.NORM(alpha,standard_dev,size);CONFIDENCE.T(alpha,standard_dev,size);CORREL(array1,array2);COUNT(value1,[value2],...);COUNTA(value1,[value2],...);COUNTBLANK(range);COUNTIF(range,criteria);COUNTIFS(criteria_range1,criteria1,...);COVARIANCE.P(array1,array2);COVARIANCE.S(array1,array2);DEVSQ(number1,[number2],...);EXPON.DIST(x,lambda,cumulative);F.DIST(x,deg_freedom1,deg_freedom2,cumulative);F.DIST.RT(x,deg_freedom1,deg_freedom2);F.INV(probability,deg_freedom1,deg_freedom2);F.INV.RT(probability,deg_freedom1,deg_freedom2);F.TEST(array1,array2);FISHER(x);FISHERINV(y);FORECAST(x,known_ys,known_xs);FORECAST.ETS(target_date,values,timeline,[seasonality],[data_completion],[aggregation]);FORECAST.ETS.CONFINT(target_date,values,timeline,[confidence_level],[seasonality],[data_completion],[aggregation]);FORECAST.ETS.SEASONALITY(values,timeline,[data_completion],[aggregation]);FORECAST.ETS.STAT(values,timeline,statistic_type,[seasonality],[data_completion],[aggregation]);FORECAST.LINEAR(x,known_ys,known_xs);FREQUENCY(data_array,bins_array);GAMMA(x);GAMMA.DIST(x,alpha,beta,cumulative);GAMMA.INV(probability,alpha,beta);GAMMALN(x);GAMMALN.PRECISE(x);GAUSS(z);GEOMEAN(number1,[number2],...);GROWTH(known_ys,[known_xs],[new_xs],[const]);HARMEAN(number1,[number2],...);HYPGEOM.DIST(sample_s,number_sample,population_s,number_pop,cumulative);INTERCEPT(known_ys,known_xs);KURT(number1,[number2],...);LARGE(array,k);LINEST(known_ys,[known_xs],[const],[stats]);LOGEST(known_ys,[known_xs],[const],[stats]);LOGNORM.DIST(x,mean,standard_dev,cumulative);LOGNORM.INV(probability,mean,standard_dev);MAX(number1,[number2],...);MAXA(value1,[value2],...);MAXIFS(max_range,criteria_range1,criteria1,...);MEDIAN(number1,[number2],...);MIN(number1,[number2],...);MINA(value1,[value2],...);MINIFS(min_range,criteria_range1,criteria1,...);MODE.MULT(number1,[number2],...);MODE.SNGL(number1,[number2],...);NEGBINOM.DIST(number_f,number_s,probability_s,cumulative);NORM.DIST(x,mean,standard_dev,cumulative);NORM.INV(probability,mean,standard_dev);NORM.S.DIST(z,cumulative);NORM.S.INV(probability);PEARSON(array1,array2);PERCENTILE.EXC(array,k);PERCENTILE.INC(array,k);PERCENTRANK.EXC(array,x,[significance]);PERCENTRANK.INC(array,x,[significance]);PERMUT(number,number_chosen);PERMUTATIONA(number,number_chosen);PHI(x);POISSON.DIST(x,mean,cumulative);PROB(x_range,prob_range,[lower_limit],[upper_limit]);QUARTILE.EXC(array,quart);QUARTILE.INC(array,quart);RANK.AVG(number,ref,[order]);RANK.EQ(number,ref,[order]);RSQ(known_ys,known_xs);SKEW(number1,[number2],...);SKEW.P(number1,[number2],...);SLOPE(known_ys,known_xs);SMALL(array,k);STANDARDIZE(x,mean,standard_dev);STDEV(number1,[number2],...);STDEV.P(number1,[number2],...);STDEV.S(number1,[number2],...);STDEVA(value1,[value2],...);STDEVPA(value1,[value2],...);STEYX(known_ys,known_xs);T.DIST(x,deg_freedom,cumulative);T.DIST.2T(x,deg_freedom);T.DIST.RT(x,deg_freedom);T.INV(probability,deg_freedom);T.INV.2T(probability,deg_freedom);T.TEST(array1,array2,tails,type);TREND(known_ys,[known_xs],[new_xs],[const]);TRIMMEAN(array,percent);VAR.P(number1,[number2],...);VAR.S(number1,[number2],...);VARA(value1,[value2],...);VARPA(value1,[value2],...);WEIBULL.DIST(x,alpha,beta,cumulative);Z.TEST(array,x,[sigma])"],
+    ["Engineering", "BESSELI(x,n);BESSELJ(x,n);BESSELK(x,n);BESSELY(x,n);BIN2DEC(number);BIN2HEX(number,[places]);BIN2OCT(number,[places]);BITAND(number1,number2);BITLSHIFT(number,shift_amount);BITOR(number1,number2);BITRSHIFT(number,shift_amount);BITXOR(number1,number2);COMPLEX(real_num,i_num,[suffix]);CONVERT(number,from_unit,to_unit);DEC2BIN(number,[places]);DEC2HEX(number,[places]);DEC2OCT(number,[places]);DELTA(number1,[number2]);ERF(lower_limit,[upper_limit]);ERF.PRECISE(x);ERFC(x);ERFC.PRECISE(x);GESTEP(number,[step]);HEX2BIN(number,[places]);HEX2DEC(number);HEX2OCT(number,[places]);IMABS(inumber);IMAGINARY(inumber);IMARGUMENT(inumber);IMCONJUGATE(inumber);IMCOS(inumber);IMCOSH(inumber);IMCOT(inumber);IMCSC(inumber);IMCSCH(inumber);IMDIV(inumber1,inumber2);IMEXP(inumber);IMLN(inumber);IMLOG10(inumber);IMLOG2(inumber);IMPOWER(inumber,number);IMPRODUCT(inumber1,[inumber2],...);IMREAL(inumber);IMSEC(inumber);IMSECH(inumber);IMSIN(inumber);IMSINH(inumber);IMSQRT(inumber);IMSUB(inumber1,inumber2);IMSUM(inumber1,[inumber2],...);IMTAN(inumber);OCT2BIN(number,[places]);OCT2DEC(number);OCT2HEX(number,[places])"],
+    ["Information", "CELL(info_type,[reference]);ERROR.TYPE(error_val);FORMULATEXT(reference);INFO(type_text);ISBLANK(value);ISERR(value);ISERROR(value);ISEVEN(number);ISFORMULA(reference);ISLOGICAL(value);ISNA(value);ISNONTEXT(value);ISNUMBER(value);ISODD(number);ISOMITTED(argument);ISREF(value);ISTEXT(value);N(value);NA();SHEET([value]);SHEETS([reference]);TYPE(value)"],
+    ["Database", "DAVERAGE(database,field,criteria);DCOUNT(database,field,criteria);DCOUNTA(database,field,criteria);DGET(database,field,criteria);DMAX(database,field,criteria);DMIN(database,field,criteria);DPRODUCT(database,field,criteria);DSTDEV(database,field,criteria);DSTDEVP(database,field,criteria);DSUM(database,field,criteria);DVAR(database,field,criteria);DVARP(database,field,criteria)"],
+    ["Compatibility", "BETADIST(x,alpha,beta,[a],[b]);BETAINV(probability,alpha,beta,[a],[b]);BINOMDIST(number_s,trials,probability_s,cumulative);CHIDIST(x,deg_freedom);CHIINV(probability,deg_freedom);CHITEST(actual_range,expected_range);CONFIDENCE(alpha,standard_dev,size);COVAR(array1,array2);CRITBINOM(trials,probability_s,alpha);EXPONDIST(x,lambda,cumulative);FDIST(x,deg_freedom1,deg_freedom2);FINV(probability,deg_freedom1,deg_freedom2);FTEST(array1,array2);GAMMADIST(x,alpha,beta,cumulative);GAMMAINV(probability,alpha,beta);HYPGEOMDIST(sample_s,number_sample,population_s,number_pop);LOGINV(probability,mean,standard_dev);LOGNORMDIST(x,mean,standard_dev);MODE(number1,[number2],...);NEGBINOMDIST(number_f,number_s,probability_s);NORMDIST(x,mean,standard_dev,cumulative);NORMINV(probability,mean,standard_dev);NORMSDIST(z);NORMSINV(probability);PERCENTILE(array,k);PERCENTRANK(array,x,[significance]);POISSON(x,mean,cumulative);QUARTILE(array,quart);RANK(number,ref,[order]);STDEVP(number1,[number2],...);TDIST(x,deg_freedom,tails);TINV(probability,deg_freedom);TTEST(array1,array2,tails,type);VAR(number1,[number2],...);VARP(number1,[number2],...);WEIBULL(x,alpha,beta,cumulative);ZTEST(array,x,[sigma])"]
+  ];
+  var MAIN_GROUPS = ["Financial", "Logical", "Text", "Date & Time", "Lookup & Reference", "Math & Trig"];
+  var MORE_GROUPS = ["Statistical", "Engineering", "Information", "Database", "Compatibility"];
+  var FUNCTIONS = /* @__PURE__ */ new Map();
+  var BY_GROUP = /* @__PURE__ */ new Map();
+  for (const [group, list2] of GROUPS) {
+    const fns = [];
+    for (const sig of list2.split(";")) {
+      const open3 = sig.indexOf("(");
+      const name = sig.slice(0, open3);
+      const inner = sig.slice(open3 + 1, -1);
+      const fn = { name, group, args: inner ? inner.split(",") : [] };
+      FUNCTIONS.set(name, fn);
+      fns.push(fn);
+    }
+    BY_GROUP.set(group, fns);
+  }
+  function syntaxText(fn) {
+    return `${fn.name}(${fn.args.join(", ")})`;
+  }
+  function argumentSlot(fn, index) {
+    const dots = fn.args.indexOf("...");
+    if (dots < 0) return Math.min(index, fn.args.length - 1);
+    if (index < dots) return index;
+    const pre = fn.args.slice(0, dots);
+    let size = 1;
+    if (!/2\]?$/.test(pre[pre.length - 1] || "")) {
+      size = 0;
+      for (let k = pre.length - 1; k >= 0 && /1\]?$/.test(pre[k]); k -= 1) size += 1;
+      size = Math.max(1, size);
+    }
+    const start2 = dots - size;
+    return start2 + (index - start2) % size;
+  }
+  function formulaContext(text2, caret = text2.length) {
+    const before = text2.slice(0, caret);
+    if (!before.startsWith("=")) return { call: null, typing: "" };
+    const stack = [];
+    let i2 = 1;
+    while (i2 < before.length) {
+      const c = before[i2];
+      if (c === '"' || c === "'") {
+        const end = before.indexOf(c, i2 + 1);
+        if (end < 0) return { call: null, typing: "" };
+        i2 = end + 1;
+        continue;
+      }
+      if (c === "(") {
+        const m2 = /([A-Za-z_][A-Za-z0-9_.]*)$/.exec(before.slice(0, i2));
+        stack.push({ name: m2 ? m2[1].toUpperCase().replace(/^_XLFN\./, "") : "", index: 0, brace: 0 });
+      } else if (c === ")") {
+        stack.pop();
+      } else if (c === "{") {
+        if (stack.length) stack[stack.length - 1].brace += 1;
+      } else if (c === "}") {
+        if (stack.length) stack[stack.length - 1].brace -= 1;
+      } else if (c === "," && stack.length && stack[stack.length - 1].brace <= 0) {
+        stack[stack.length - 1].index += 1;
+      }
+      i2 += 1;
+    }
+    const m = /(?:^|[^A-Za-z0-9_.$!:'])([A-Za-z][A-Za-z0-9.]*)$/.exec(before);
+    const typing = m ? m[1].toUpperCase() : "";
+    for (let k = stack.length - 1; k >= 0; k -= 1) {
+      if (FUNCTIONS.has(stack[k].name)) return { call: { name: stack[k].name, index: stack[k].index }, typing };
+    }
+    return { call: null, typing };
+  }
+  function matchingNames(typing, max = 8) {
+    if (!typing) return [];
+    const out = [];
+    for (const name of FUNCTIONS.keys()) if (name.startsWith(typing)) out.push(name);
+    out.sort((a, b) => a.length - b.length || a.localeCompare(b));
+    return out.slice(0, max);
+  }
+
+  // src/fxhelp.js
+  var tip = { el: null, input: null, names: [], pick: 0 };
+  function tipElement() {
+    if (!tip.el) {
+      tip.el = h("div", { id: "fx-tip", class: "fx-tip hidden", role: "tooltip" });
+      document.body.appendChild(tip.el);
+    }
+    return tip.el;
+  }
+  function hideFormulaHelp() {
+    if (tip.el) show(tip.el, false);
+    tip.input = null;
+    tip.names = [];
+  }
+  function syntaxLine(fn, index) {
+    const slot2 = argumentSlot(fn, index);
+    const parts = [h("span", { class: "fx-name" }, fn.name), "("];
+    fn.args.forEach((arg, i2) => {
+      if (i2) parts.push(", ");
+      parts.push(i2 === slot2 ? h("b", { class: "fx-arg-now" }, arg) : h("span", null, arg));
+    });
+    parts.push(")");
+    return h("div", { class: "fx-syntax", "aria-label": `${fn.name} syntax` }, parts);
+  }
+  function nameList() {
+    return h(
+      "div",
+      { class: "fx-names", role: "listbox", "aria-label": "Functions" },
+      tip.names.map(
+        (name, i2) => h(
+          "button",
+          {
+            type: "button",
+            class: i2 === tip.pick ? "fx-pick picked" : "fx-pick",
+            role: "option",
+            "aria-selected": i2 === tip.pick ? "true" : "false",
+            title: `${name}(${FUNCTIONS.get(name).args.join(", ")})`,
+            onmousedown: (e) => e.preventDefault(),
+            onclick: () => acceptName(name)
+          },
+          h("span", { class: "fx-name" }, name),
+          h("span", { class: "fx-group" }, FUNCTIONS.get(name).group)
+        )
+      )
+    );
+  }
+  function updateFormulaHelp(input) {
+    const el = tipElement();
+    const text2 = input.value;
+    const caret = input.selectionStart ?? text2.length;
+    if (input.selectionEnd !== caret) {
+      hideFormulaHelp();
+      return;
+    }
+    const { call: call2, typing } = formulaContext(text2, caret);
+    const before = tip.names;
+    tip.names = matchingNames(typing).filter((n) => n !== typing || !text2.slice(caret).startsWith("("));
+    if (tip.names.join() !== before.join()) tip.pick = 0;
+    if (!call2 && !tip.names.length) {
+      hideFormulaHelp();
+      return;
+    }
+    tip.input = input;
+    el.replaceChildren(...[call2 ? syntaxLine(FUNCTIONS.get(call2.name), call2.index) : null, tip.names.length ? nameList() : null].filter(Boolean));
+    placeNear(el, input.getBoundingClientRect());
+  }
+  function acceptName(name) {
+    const input = tip.input;
+    if (!input) return;
+    const caret = input.selectionStart ?? input.value.length;
+    const { typing } = formulaContext(input.value, caret);
+    const start2 = caret - typing.length;
+    const after = input.value.slice(caret);
+    const insert2 = after.startsWith("(") ? name : `${name}(`;
+    input.value = input.value.slice(0, start2) + insert2 + after;
+    const at = start2 + insert2.length + (after.startsWith("(") ? 1 : 0);
+    input.setSelectionRange(at, at);
+    input.focus();
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function attachFormulaHelp(input) {
+    const refresh2 = () => updateFormulaHelp(input);
+    input.addEventListener("input", refresh2);
+    input.addEventListener("click", refresh2);
+    input.addEventListener("keyup", (e) => {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) refresh2();
+    });
+    input.addEventListener("focus", refresh2);
+    input.addEventListener("blur", () => {
+      if (tip.input === input) hideFormulaHelp();
+    });
+    input.addEventListener("keydown", (e) => {
+      if (tip.input !== input || !tip.names.length || e.isComposing) return;
+      let handled = true;
+      if (e.key === "Tab" && !e.shiftKey) acceptName(tip.names[tip.pick]);
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const n = tip.names.length;
+        tip.pick = (tip.pick + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+        refresh2();
+      } else if (e.key === "Escape") {
+        tip.names = [];
+        show(tipElement(), false);
+      } else handled = false;
+      if (handled) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    });
+  }
+
+  // src/calc.js
+  var PAGE_ROWS = 40;
+  var PAGE_COLS = 12;
+  var MAX_PASTE = 1e4;
+  var HEX = /^#[0-9A-Fa-f]{6}$/;
+  var calc = {
+    sheet: null,
+    back: null,
+    // document block to go back to (opened from a table block)
+    // Rows and columns count from 1, as in the workbook.
+    top: 1,
+    left: 1,
+    rows: PAGE_ROWS,
+    view: null,
+    // the last calc_cells answer
+    sel: null,
+    // { row, col }
+    anchor: null,
+    // range start for Shift+click
+    table: null,
+    // table under the selection
+    editing: null,
+    // { row, col, input }
+    dragging: null,
+    // 'select' or 'point' while the mouse button is down
+    point: null,
+    // { input, start, end, from } while a formula picks cells
+    holdEdit: false,
+    // a cell edit stays open while the Insert function box is up
+    clip: null
+    // { text, sheet, range, cut }: cells copied in Calc, held in Rust for a paste
+  };
+  function tableAt(row, col2, sheet = calc.sheet) {
+    if (!store.overview) return null;
+    return store.overview.tables.find(
+      (t) => t.sheet === sheet && row >= t.header_row && row <= t.header_row + t.rows && col2 >= t.left_col && col2 < t.left_col + t.columns.length
+    ) || null;
+  }
+  function selRange() {
+    if (!calc.sel) return null;
+    const a = calc.anchor || calc.sel;
+    return {
+      top: Math.min(a.row, calc.sel.row),
+      left: Math.min(a.col, calc.sel.col),
+      bottom: Math.max(a.row, calc.sel.row),
+      right: Math.max(a.col, calc.sel.col)
+    };
+  }
+  function rangeText(r) {
+    const a = `${columnLetter(r.left)}${r.top}`;
+    return r.top === r.bottom && r.left === r.right ? a : `${a}:${columnLetter(r.right)}${r.bottom}`;
+  }
+  function absolute(r) {
+    const one = (row, col2) => `$${columnLetter(col2)}$${row}`;
+    return r.top === r.bottom && r.left === r.right ? one(r.top, r.left) : `${one(r.top, r.left)}:${one(r.bottom, r.right)}`;
+  }
+  function quoteSheet(name) {
+    return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? name : `'${name.replace(/'/g, "''")}'`;
+  }
+  async function change(cmd, args = {}) {
+    const r = await callInOrder(cmd, args);
+    if (r.kind === "error") {
+      toast(r.message, "error");
+      return null;
+    }
+    absorb(r);
+    if (r.document) setDocument(r.document, true);
+    if (r.message) toast(r.message);
+    await loadOverview();
+    await loadGrid();
+    emit("calc-changed", "calc");
+    return r;
+  }
+  async function loadOverview() {
+    const ov = await call("calc_overview");
+    if (ov.kind !== "calc_overview") return;
+    store.overview = ov;
+    if (!calc.sheet || !ov.sheets.some((s) => s.name === calc.sheet)) {
+      const first = ov.sheets.find((s) => !s.hidden) || ov.sheets[0];
+      calc.sheet = first ? first.name : null;
+    }
+    renderNavigator();
+  }
+  function navItem(label2, meta, active2, onclick, extra, color) {
+    const el = h(
+      "div",
+      {
+        class: `table-nav-item${active2 ? " active" : ""}`,
+        role: "button",
+        tabindex: "0",
+        onclick,
+        onkeydown: (e) => e.key === "Enter" && onclick()
+      },
+      h("div", { class: "nav-item-text" }, h("strong", null, label2), meta ? h("div", { class: "tabular muted" }, meta) : null),
+      extra
+    );
+    if (color && HEX.test(color)) el.style.borderInlineStart = `4px solid ${color}`;
+    return el;
+  }
+  function renderNavigator() {
+    const ov = store.overview;
+    const sheetRow = (s) => {
+      const toggle2 = h(
+        "button",
+        {
+          class: "btn-subtle btn-xs",
+          type: "button",
+          title: s.hidden ? "Show in the navigator" : "Hide in the background",
+          onclick: (e) => {
+            e.stopPropagation();
+            change("calc_set_sheet_hidden", { sheet: s.name, hidden: !s.hidden });
+          }
+        },
+        s.hidden ? "Show" : "Hide"
+      );
+      const tables = ov.tables.filter((t) => t.sheet === s.name).map((t) => `${t.name} (${t.rows})`);
+      const item2 = navItem(s.name, tables.join(" · ") || "No tables", s.name === calc.sheet, () => selectSheet(s.name), toggle2, s.color);
+      item2.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        sheetMenu(s.name, e.clientX, e.clientY);
+      });
+      return item2;
+    };
+    fill($("nav-shown-tables"), ov.sheets.filter((s) => !s.hidden).map(sheetRow));
+    fill($("nav-hidden-tables"), ov.sheets.filter((s) => s.hidden).map(sheetRow));
+    const names = ov.names || [];
+    fill(
+      $("nav-names"),
+      names.length ? names.map((n) => navItem(n.name, n.refers_to, false, () => goTo(n.name))) : h("div", { class: "muted" }, "Select cells and type a name in the name box.")
+    );
+  }
+  function sheetMenu(sheet, x, y) {
+    popMenu(
+      [
+        ["Rename…", () => renameSheet(sheet)],
+        ["Duplicate", () => change("calc_duplicate_sheet", { sheet })],
+        ["Move up", () => change("calc_move_sheet", { sheet, by: -1 })],
+        ["Move down", () => change("calc_move_sheet", { sheet, by: 1 })],
+        ["Tab colour…", () => sheetColor(sheet)],
+        ["Delete…", () => deleteSheet(sheet)]
+      ],
+      x,
+      y,
+      "Sheet"
+    );
+  }
+  function selectSheet(name) {
+    calc.sheet = name;
+    calc.top = 1;
+    calc.left = 1;
+    calc.rows = PAGE_ROWS;
+    calc.sel = null;
+    calc.anchor = null;
+    renderNavigator();
+    loadGrid();
+  }
+  async function loadGrid() {
+    if (!calc.sheet) {
+      fill($("calc-grid-container"), h("div", { class: "empty-state" }, "No sheets yet."));
+      return;
+    }
+    const want = { sheet: calc.sheet, top: calc.top, left: calc.left, rows: calc.rows, cols: PAGE_COLS };
+    const r = await call("calc_cells", want);
+    if (want.sheet !== calc.sheet || want.top !== calc.top || want.left !== calc.left) return;
+    if (r.kind !== "calc_cells") {
+      if (r.kind === "error") toast(r.message, "error");
+      return;
+    }
+    calc.view = r;
+    renderGrid();
+    if (calc.sel) showSelection();
+  }
+  function inRange(row, col2) {
+    const r = selRange();
+    return Boolean(r) && row >= r.top && row <= r.bottom && col2 >= r.left && col2 <= r.right;
+  }
+  function applyLook(td, look) {
+    if (!look) return;
+    if (look.bold) td.style.fontWeight = "700";
+    if (look.italic) td.style.fontStyle = "italic";
+    if (look.fill && HEX.test(look.fill)) td.style.backgroundColor = look.fill;
+    if (["left", "center", "right"].includes(look.align)) td.style.textAlign = look.align;
+  }
+  function renderGrid() {
+    const v = calc.view;
+    const cols = h(
+      "colgroup",
+      null,
+      h("col", { class: "row-num-col" }),
+      v.col_numbers.map((c, i2) => {
+        const col2 = h("col", { dataset: { col: c } });
+        col2.style.width = `${Math.round(v.widths[i2] || 90)}px`;
+        return col2;
+      })
+    );
+    const head = h(
+      "tr",
+      null,
+      h("th", { class: "row-num" }, ""),
+      v.col_numbers.map(
+        (c) => h("th", { class: c <= v.frozen_columns ? "frozen-col" : null, onmousedown: (e) => selectColumn(c, e.shiftKey) }, columnLetter(c))
+      )
+    );
+    const body = v.cells.map((row, r) => {
+      const R = v.row_numbers[r];
+      return h(
+        "tr",
+        { class: R <= v.frozen_rows ? "frozen-row" : null },
+        h("td", { class: "row-num", onmousedown: (e) => selectRow(R, e.shiftKey) }, String(R)),
+        row.map((cell, c) => {
+          const C = v.col_numbers[c];
+          const t = tableAt(R, C);
+          const cls = ["excel-cell-static"];
+          if (cell.kind === "number") cls.push("num");
+          if (cell.kind === "error") cls.push("cell-error");
+          if (cell.formula) cls.push("excel-cell-formula");
+          if (t && R === t.header_row) cls.push("cell-header");
+          else if (t) cls.push("cell-in-table");
+          if (C <= v.frozen_columns) cls.push("frozen-col");
+          if (inRange(R, C)) cls.push("cell-selected");
+          if (inCopied(R, C)) cls.push(calc.clip.cut ? "cell-cut" : "cell-copied");
+          const td = h(
+            "td",
+            {
+              class: cls.join(" "),
+              dataset: { row: R, col: C },
+              title: cell.formula || null,
+              onmousedown: (e) => {
+                if (e.button !== 0) return;
+                if (calc.editing && calc.editing.row === R && calc.editing.col === C) return;
+                if (pointTarget()) {
+                  e.preventDefault();
+                  pointAt(R, C, e.shiftKey);
+                  calc.dragging = "point";
+                  return;
+                }
+                selectCell(R, C, e.shiftKey);
+                calc.dragging = "select";
+                $("calc-grid-container").focus({ preventScroll: true });
+              },
+              ondblclick: () => editCell(R, C)
+            },
+            cell.text
+          );
+          applyLook(td, cell.look);
+          return td;
+        })
+      );
+    });
+    const table2 = h("table", { class: "excel-grid", role: "grid", "aria-label": `Sheet ${calc.sheet}` }, cols, h("thead", null, head), h("tbody", null, body));
+    const more = h(
+      "div",
+      { class: "grid-pager" },
+      h("button", { class: "btn-subtle", type: "button", onclick: () => page(-PAGE_ROWS, 0), disabled: calc.top === 1 }, "↑ Rows"),
+      h("button", { class: "btn-subtle", type: "button", onclick: () => page(PAGE_ROWS, 0) }, "↓ Rows"),
+      h("button", { class: "btn-subtle", type: "button", onclick: () => page(0, -PAGE_COLS), disabled: calc.left === 1 }, "← Columns"),
+      h("button", { class: "btn-subtle", type: "button", onclick: () => page(0, PAGE_COLS) }, "→ Columns"),
+      h("button", { class: "btn-subtle", type: "button", onclick: addSheet }, "+ Sheet")
+    );
+    fill($("calc-grid-container"), table2, more);
+    stickPanes(table2);
+  }
+  function stickPanes(table2) {
+    const v = calc.view;
+    if (!v.frozen_rows && !v.frozen_columns) return;
+    let top = table2.tHead.offsetHeight;
+    for (const tr of table2.tBodies[0].rows) {
+      if (!tr.classList.contains("frozen-row")) break;
+      for (const td of tr.cells) td.style.top = `${top}px`;
+      top += tr.offsetHeight;
+    }
+    const lefts = [];
+    let left = 0;
+    for (const cell of table2.tHead.rows[0].cells) {
+      lefts.push(left);
+      left += cell.offsetWidth;
+    }
+    for (const tr of [...table2.tHead.rows, ...table2.tBodies[0].rows]) {
+      [...tr.cells].forEach((cell, i2) => {
+        if (i2 === 0 || cell.classList.contains("frozen-col")) {
+          if (i2 === 0 && !v.frozen_columns) return;
+          cell.style.left = `${lefts[i2]}px`;
+          if (i2 === 0) cell.classList.add("frozen-col");
+        }
+      });
+    }
+  }
+  function page(dr, dc) {
+    calc.top = Math.max(1, calc.top + dr);
+    calc.left = Math.max(1, calc.left + dc);
+    loadGrid();
+  }
+  function cellAt(row, col2) {
+    const v = calc.view;
+    if (!v) return null;
+    const r = v.row_numbers.indexOf(row);
+    const c = v.col_numbers.indexOf(col2);
+    return r >= 0 && c >= 0 ? v.cells[r][c] : null;
+  }
+  function editText(cell) {
+    return cell ? cell.formula || (cell.kind === "empty" ? "" : cell.text) : "";
+  }
+  var POINT_AFTER = /[=+\-*/^(,:;&<>]$/;
+  function pointTarget() {
+    const bar3 = $("calc-formula-display");
+    const input = calc.editing ? calc.editing.input : document.activeElement === bar3 && calc.sel ? bar3 : null;
+    if (!input || !input.value.startsWith("=")) return null;
+    const caret = input.selectionStart ?? input.value.length;
+    const p = calc.point;
+    if (p && p.input === input && p.end === caret && input.selectionEnd === caret) return input;
+    if (POINT_AFTER.test(input.value.slice(0, caret))) {
+      calc.point = { input, start: caret, end: input.selectionEnd ?? caret, from: null };
+      return input;
+    }
+    return null;
+  }
+  function pointAt(row, col2, extend) {
+    const p = calc.point;
+    if (!p) return;
+    if (!extend || !p.from) p.from = { row, col: col2 };
+    const r = {
+      top: Math.min(p.from.row, row),
+      left: Math.min(p.from.col, col2),
+      bottom: Math.max(p.from.row, row),
+      right: Math.max(p.from.col, col2)
+    };
+    const ref = rangeText(r);
+    const v = p.input.value;
+    p.input.value = v.slice(0, p.start) + ref + v.slice(p.end);
+    p.end = p.start + ref.length;
+    p.input.setSelectionRange(p.end, p.end);
+    const bar3 = $("calc-formula-display");
+    if (p.input !== bar3) bar3.value = p.input.value;
+    markPointed(r);
+  }
+  function markPointed(r) {
+    for (const td of document.querySelectorAll("#calc-grid-container td[data-row]")) {
+      const R = Number(td.dataset.row);
+      const C = Number(td.dataset.col);
+      td.classList.toggle("cell-pointed", Boolean(r) && R >= r.top && R <= r.bottom && C >= r.left && C <= r.right);
+    }
+  }
+  function stopPointing() {
+    calc.point = null;
+    markPointed(null);
+  }
+  function dragOver(e) {
+    if (!calc.dragging) return;
+    if (!(e.buttons & 1)) {
+      calc.dragging = null;
+      return;
+    }
+    const td = e.target.closest && e.target.closest("td[data-row]");
+    if (!td) return;
+    const row = Number(td.dataset.row);
+    const col2 = Number(td.dataset.col);
+    if (calc.dragging === "point") {
+      pointAt(row, col2, true);
+      return;
+    }
+    if (!calc.sel || calc.sel.row === row && calc.sel.col === col2) return;
+    if (!calc.anchor) calc.anchor = calc.sel;
+    calc.sel = { row, col: col2 };
+    showSelection();
+  }
+  function showSelection() {
+    const r = selRange();
+    const box = $("calc-cell-ref");
+    if (document.activeElement !== box) box.value = r ? rangeText(r) : "";
+    const cell = calc.sel ? cellAt(calc.sel.row, calc.sel.col) : null;
+    $("calc-formula-display").value = editText(cell);
+    for (const td of document.querySelectorAll("#calc-grid-container td[data-row]")) {
+      td.classList.toggle("cell-selected", inRange(Number(td.dataset.row), Number(td.dataset.col)));
+    }
+    const t = calc.sel ? tableAt(calc.sel.row, calc.sel.col) : null;
+    if (t !== calc.table) {
+      calc.table = t;
+      renderImpact();
+    }
+  }
+  function selectCell(row, col2, extend) {
+    if (extend && calc.sel) {
+      if (!calc.anchor) calc.anchor = calc.sel;
+    } else calc.anchor = null;
+    calc.sel = { row, col: col2 };
+    showSelection();
+  }
+  function selectRow(row, extend) {
+    if (!extend || !calc.sel) calc.anchor = { row, col: 1 };
+    calc.sel = { row, col: 16384 };
+    showSelection();
+  }
+  function selectColumn(col2, extend) {
+    if (!extend || !calc.sel) calc.anchor = { row: 1, col: col2 };
+    calc.sel = { row: 1048576, col: col2 };
+    showSelection();
+  }
+  async function move(dr, dc, extend) {
+    if (!calc.sel) {
+      selectCell(calc.top, calc.left, false);
+      return;
+    }
+    const v = calc.view;
+    const step = (list2, at, d, max) => {
+      const i2 = list2.indexOf(at);
+      if (i2 >= 0 && list2[i2 + d] !== void 0) return list2[i2 + d];
+      return Math.min(max, Math.max(1, at + d));
+    };
+    const row = dr ? step(v.row_numbers, calc.sel.row, dr, 1048576) : calc.sel.row;
+    const col2 = dc ? step(v.col_numbers, calc.sel.col, dc, 16384) : calc.sel.col;
+    if (extend) {
+      if (!calc.anchor) calc.anchor = calc.sel;
+    } else calc.anchor = null;
+    calc.sel = { row, col: col2 };
+    const lastRow = v.row_numbers[v.row_numbers.length - 1];
+    const lastCol = v.col_numbers[v.col_numbers.length - 1];
+    const firstRow = v.row_numbers[v.frozen_rows] ?? v.row_numbers[0];
+    const firstCol = v.col_numbers[v.frozen_columns] ?? v.col_numbers[0];
+    let reload = false;
+    if (row > lastRow) {
+      calc.top += row - lastRow;
+      reload = true;
+    } else if (row < firstRow && row > v.frozen_rows) {
+      calc.top = row;
+      reload = true;
+    }
+    if (col2 > lastCol) {
+      calc.left += col2 - lastCol;
+      reload = true;
+    } else if (col2 < firstCol && col2 > v.frozen_columns) {
+      calc.left = col2;
+      reload = true;
+    }
+    if (reload) await loadGrid();
+    else showSelection();
+  }
+  function editCell(row, col2, first) {
+    const td = document.querySelector(`#calc-grid-container td[data-row="${row}"][data-col="${col2}"]`);
+    if (!td) return;
+    selectCell(row, col2, false);
+    const input = h("input", { class: "excel-cell-input", type: "text", "aria-label": `Cell ${columnLetter(col2)}${row}` });
+    input.value = first !== void 0 ? first : editText(cellAt(row, col2));
+    td.replaceChildren(input);
+    attachFormulaHelp(input);
+    input.focus();
+    if (first === void 0) input.select();
+    calc.editing = { row, col: col2, input };
+    let done = false;
+    const finish = async (commit, dr, dc) => {
+      if (done) return;
+      done = true;
+      calc.editing = null;
+      hideFormulaHelp();
+      stopPointing();
+      if (commit) await setCell(row, col2, input.value);
+      else renderGrid();
+      $("calc-grid-container").focus({ preventScroll: true });
+      if (dr || dc) await move(dr, dc, false);
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finish(true, e.shiftKey ? -1 : 1, 0);
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        finish(true, 0, e.shiftKey ? -1 : 1);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        finish(false);
+      } else if (e.key === "F3" && e.shiftKey) {
+        e.preventDefault();
+        insertFunctionDialog();
+      }
+    });
+    input.addEventListener("input", () => {
+      $("calc-formula-display").value = input.value;
+      if (calc.point) markPointed(null);
+    });
+    input.addEventListener("blur", () => {
+      if (calc.dragging === "point") {
+        input.focus();
+        return;
+      }
+      if (calc.holdEdit) return;
+      finish(true);
+    });
+  }
+  async function setCell(row, col2, input) {
+    const before = cellAt(row, col2);
+    if (before && editText(before) === input) {
+      renderGrid();
+      return;
+    }
+    const r = await callInOrder("calc_set_cell", { sheet: calc.sheet, row, col: col2, input });
+    if (r.kind === "error") {
+      toast(r.message, "error");
+      renderGrid();
+      return;
+    }
+    absorb(r);
+    await loadOverview();
+    await loadGrid();
+    emit("calc-changed", "calc");
+  }
+  function selectionText() {
+    const r = selRange();
+    if (!r) return "";
+    const lines = [];
+    for (const R of calc.view.row_numbers) {
+      if (R < r.top || R > r.bottom) continue;
+      const line = [];
+      for (const C of calc.view.col_numbers) {
+        if (C < r.left || C > r.right) continue;
+        const cell = cellAt(R, C);
+        line.push(cell ? cell.text : "");
+      }
+      lines.push(line.join("	"));
+    }
+    return lines.join("\r\n");
+  }
+  async function pasteText(text2) {
+    if (!calc.sel || !text2) return;
+    const rows = text2.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").map((l) => l.split("	"));
+    const count2 = rows.reduce((n, r2) => n + r2.length, 0);
+    if (count2 > MAX_PASTE) {
+      toast(`That is ${count2.toLocaleString()} cells; one paste takes up to 10,000.`, "error");
+      return;
+    }
+    const r = selRange();
+    await change("calc_set_cells", { sheet: calc.sheet, top: r.top, left: r.left, rows });
+  }
+  function inCopied(row, col2) {
+    const c = calc.clip;
+    if (!c || c.sheet !== calc.sheet) return false;
+    const r = c.range;
+    return row >= r.top && row <= r.bottom && col2 >= r.left && col2 <= r.right;
+  }
+  function markCopied() {
+    for (const td of document.querySelectorAll("#calc-grid-container td[data-row]")) {
+      const on2 = inCopied(Number(td.dataset.row), Number(td.dataset.col));
+      td.classList.toggle("cell-copied", on2 && !calc.clip.cut);
+      td.classList.toggle("cell-cut", on2 && calc.clip.cut);
+    }
+  }
+  function forgetCopy() {
+    if (!calc.clip) return;
+    calc.clip = null;
+    markCopied();
+  }
+  function sameText(a, b) {
+    const norm = (t) => String(t).replace(/\r\n?/g, "\n").replace(/\n$/, "");
+    return norm(a) === norm(b);
+  }
+  function copyCells(e, cut) {
+    if (calc.editing || !calc.sel) return;
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", selectionText());
+    holdCopy(cut);
+  }
+  async function holdCopy(cut) {
+    const r = await call("calc_copy", { sheet: calc.sheet, range: selRange(), cut });
+    if (r.kind === "error") {
+      toast(r.message, "error");
+      return;
+    }
+    calc.clip = { text: r.text, sheet: r.sheet, range: r.range, cut: r.cut };
+    markCopied();
+    try {
+      await navigator.clipboard.writeText(r.text);
+    } catch {
+    }
+  }
+  function onPaste(e) {
+    if (calc.editing || !calc.sel) return;
+    e.preventDefault();
+    const text2 = e.clipboardData.getData("text/plain");
+    if (calc.clip && sameText(text2, calc.clip.text)) {
+      pasteCopied("all", false);
+      return;
+    }
+    forgetCopy();
+    pasteText(text2);
+  }
+  var NOTHING_COPIED = "Copy cells in Calc first (Ctrl+C). Text from other apps pastes with Ctrl+V.";
+  async function pasteCopied(mode, transpose) {
+    if (!needSel()) return;
+    if (!calc.clip) {
+      toast(NOTHING_COPIED);
+      return;
+    }
+    const r = selRange();
+    const cut = calc.clip.cut;
+    const done = await change("calc_paste", { sheet: calc.sheet, top: r.top, left: r.left, mode, transpose });
+    if (done && cut) forgetCopy();
+  }
+  function pasteMenu(x, y) {
+    if (!needSel()) return;
+    const c = calc.clip;
+    if (!c) {
+      toast(NOTHING_COPIED);
+      return;
+    }
+    const whole = (run2) => c.cut ? null : run2;
+    const why = c.cut ? "Cut cells paste as they are; copy them instead to paste part of them" : null;
+    const from = `${c.cut ? "Cut" : "Copied"}: ${quoteSheet(c.sheet)}!${rangeText(c.range)}`;
+    popMenu(
+      [
+        ["Paste", () => pasteCopied("all", false), `${from}. Formulas, values and formatting (Ctrl+V)`],
+        ["Formulas", whole(() => pasteCopied("formulas", false)), why || "Formulas and values; the formatting here stays"],
+        ["Values only", whole(() => pasteCopied("values", false)), why || "The results, without formulas or formatting"],
+        ["Formatting only", whole(() => pasteCopied("formats", false)), why || "The look only; what the cells hold stays"],
+        null,
+        ["Transpose", whole(() => pasteCopied("all", true)), why || "Rows become columns and columns rows"]
+      ],
+      x,
+      y,
+      `Paste. ${from}`
+    );
+  }
+  function pasteMenuAt(target) {
+    const grid = $("calc-grid-container");
+    const box = (target || grid.querySelector("td.cell-selected") || grid).getBoundingClientRect();
+    pasteMenu(box.left, box.bottom + 2);
+  }
+  function gridKeys(e) {
+    if (calc.editing || !calc.sheet) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key;
+    const arrows = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    if (arrows[k]) {
+      e.preventDefault();
+      const [dr, dc] = arrows[k];
+      if (mod && calc.sel) {
+        const v = calc.view;
+        calc.anchor = e.shiftKey ? calc.anchor || calc.sel : null;
+        if (dr) calc.sel = { row: dr < 0 ? 1 : v.row_numbers[v.row_numbers.length - 1], col: calc.sel.col };
+        else calc.sel = { row: calc.sel.row, col: dc < 0 ? 1 : v.col_numbers[v.col_numbers.length - 1] };
+        if (dr < 0) calc.top = 1;
+        if (dc < 0) calc.left = 1;
+        if (dr < 0 || dc < 0) loadGrid();
+        else showSelection();
+        return;
+      }
+      move(dr, dc, e.shiftKey);
+    } else if (k === "Enter") {
+      e.preventDefault();
+      move(e.shiftKey ? -1 : 1, 0, false);
+    } else if (k === "Tab") {
+      e.preventDefault();
+      move(0, e.shiftKey ? -1 : 1, false);
+    } else if (k === "F3" && e.shiftKey && calc.sel) {
+      e.preventDefault();
+      insertFunctionDialog();
+    } else if (k === "F2" && calc.sel) {
+      e.preventDefault();
+      editCell(calc.sel.row, calc.sel.col);
+    } else if (k === "Escape" && calc.clip) {
+      e.preventDefault();
+      forgetCopy();
+    } else if (mod && e.altKey && k.toLowerCase() === "v" && calc.sel) {
+      e.preventDefault();
+      pasteMenuAt(null);
+    } else if ((k === "Delete" || k === "Backspace") && calc.sel) {
+      e.preventDefault();
+      clearCells();
+    } else if (mod && k.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) calcRedo();
+      else calcUndo();
+    } else if (mod && k.toLowerCase() === "y") {
+      e.preventDefault();
+      calcRedo();
+    } else if (mod && k.toLowerCase() === "b") {
+      e.preventDefault();
+      toggleLook("bold");
+    } else if (mod && k.toLowerCase() === "i") {
+      e.preventDefault();
+      toggleLook("italic");
+    } else if (mod && k === "Home") {
+      e.preventDefault();
+      calc.top = 1;
+      calc.left = 1;
+      calc.sel = { row: 1, col: 1 };
+      calc.anchor = null;
+      loadGrid();
+    } else if (!mod && !e.altKey && k.length === 1 && calc.sel) {
+      e.preventDefault();
+      editCell(calc.sel.row, calc.sel.col, k);
+    }
+  }
+  async function setCellFromPages(sheet, row, col2, input) {
+    return change("calc_set_cell", { sheet, row, col: col2, input });
+  }
+  async function tableEditFromPages(table2, edit, row, col2) {
+    return change("calc_table_edit", { table: table2, edit, row, col: col2 });
+  }
+  async function calcUndo() {
+    await change("calc_undo");
+  }
+  async function calcRedo() {
+    await change("calc_redo");
+  }
+  function dialog(title, intro, fields, okLabel, done, danger = false) {
+    const modal = $("modal-calc");
+    const inputs = {};
+    const rows = fields.map((f) => {
+      let input;
+      if (f.type === "checkbox") {
+        input = h("input", { id: `cd-${f.id}`, type: "checkbox", checked: Boolean(f.value) });
+      } else if (f.type === "textarea") {
+        input = h("textarea", { id: `cd-${f.id}`, rows: 5, spellcheck: "false", placeholder: f.placeholder || "" });
+        input.value = f.value ?? "";
+      } else if (f.type === "select") {
+        input = h("select", { id: `cd-${f.id}` }, f.options.map(([value2, label2]) => h("option", { value: value2 }, label2)));
+        input.value = f.value;
+      } else {
+        input = h("input", { id: `cd-${f.id}`, type: f.type || "text", min: f.min, max: f.max });
+        input.value = f.value ?? "";
+      }
+      inputs[f.id] = input;
+      return f.type === "checkbox" ? h("label", { class: "check-row" }, input, " ", f.label) : h("label", { class: "field" }, h("span", { class: "panel-label" }, f.label), input);
+    });
+    const ok = h("button", { class: danger ? "btn-danger" : "btn-primary", type: "button" }, okLabel);
+    const cancel = h("button", { class: "btn-subtle", type: "button" }, "Cancel");
+    const close3 = () => {
+      show(modal, false);
+      modal.onkeydown = null;
+      if (store.workspace === "calc") $("calc-grid-container").focus({ preventScroll: true });
+    };
+    const submit2 = async () => {
+      const values = {};
+      for (const [id, el] of Object.entries(inputs)) {
+        if (el.type === "checkbox") values[id] = el.checked;
+        else if (el.tagName === "TEXTAREA") values[id] = el.value;
+        else if (el.type === "number") values[id] = Number(el.value);
+        else values[id] = el.value.trim();
+      }
+      if (await done(values)) close3();
+    };
+    ok.onclick = submit2;
+    cancel.onclick = close3;
+    fill(
+      $("modal-calc-card"),
+      h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
+      h("div", { class: "modal-body" }, typeof intro === "string" ? h("p", null, intro) : intro, rows),
+      h("div", { class: "modal-footer" }, fields.length || okLabel !== "Close" ? cancel : null, ok)
+    );
+    modal.onkeydown = (e) => {
+      if (e.key === "Escape") close3();
+      else if (e.key === "Enter" && e.target.tagName === "INPUT") submit2();
+    };
+    show(modal, true);
+    const first = Object.values(inputs)[0];
+    (first || ok).focus();
+    if (first && first.select) first.select();
+  }
+  async function impactLines(type, name) {
+    const r = await call("calc_impact", { target: { type, name } });
+    if (r.kind !== "impact") return [h("p", null, r.message || "")];
+    const lines = [h("p", null, r.summary)];
+    if (r.formula_cells.length) {
+      const more = r.formula_cells.length > 8 ? "…" : "";
+      lines.push(h("p", { class: "muted" }, `Formulas: ${r.formula_cells.slice(0, 8).join(", ")}${more}`));
+    }
+    return lines;
+  }
+  function needSel() {
+    if (!calc.sel) toast("Select some cells first.");
+    return Boolean(calc.sel);
+  }
+  function needTable() {
+    if (!calc.table) toast("Select a cell inside a table first.");
+    return calc.table;
+  }
+  function newTable(blank) {
+    if (!calc.sheet) return;
+    const r = selRange() || { top: 1, left: 1, bottom: 1, right: 1 };
+    const fields = [{ id: "name", label: "Table name", value: store.overview?.next_table_name || "Table1" }];
+    if (blank) {
+      fields.push({ id: "columns", label: "Columns", type: "number", value: 3, min: 1, max: 50 });
+      fields.push({ id: "rows", label: "Rows", type: "number", value: 5, min: 1, max: 1e3 });
+    } else {
+      fields.push({ id: "header", label: "The first row holds the column names", type: "checkbox", value: true });
+    }
+    const where = blank ? `starting at ${columnLetter(r.left)}${r.top}` : `from ${rangeText(r)}`;
+    dialog(
+      blank ? "New blank table" : "Make a table",
+      `A table ${where}. The report can use it as soon as it exists. Names start with a letter and use letters, digits, _ or .`,
+      fields,
+      "Create",
+      async (v) => {
+        const args = { sheet: calc.sheet, range: r, name: v.name, header: Boolean(v.header) };
+        if (blank) args.blank = { columns: v.columns, rows: v.rows };
+        return Boolean(await change("calc_create_table", args));
+      }
+    );
+  }
+  async function renameTable() {
+    const t = needTable();
+    if (!t) return;
+    const intro = await impactLines("table", t.name);
+    intro.push(h("p", null, "Every use in the report follows the new name. Undo puts both back."));
+    dialog(
+      "Rename table",
+      intro,
+      [{ id: "name", label: "New name", value: t.name }],
+      "Rename",
+      async (v) => Boolean(await change("calc_rename_table", { table: t.name, name: v.name }))
+    );
+  }
+  async function deleteTable() {
+    const t = needTable();
+    if (!t) return;
+    const intro = await impactLines("table", t.name);
+    intro.push(h("p", null, "Uses of it in the report show as broken until you fix them. Undo brings it back."));
+    dialog(
+      `Delete ${t.name}`,
+      intro,
+      [{ id: "keep", label: "Keep the cell values on the sheet", type: "checkbox", value: true }],
+      "Delete",
+      async (v) => Boolean(await change("calc_delete_table", { table: t.name, keep_cells: v.keep })),
+      true
+    );
+  }
+  async function convertTable() {
+    const t = needTable();
+    if (!t) return;
+    const intro = await impactLines("table", t.name);
+    intro.push(h("p", null, "The cells and formulas stay; the table name goes, so uses of it in the report break."));
+    dialog("Convert to a range", intro, [], "Convert", async () => Boolean(await change("calc_convert_table", { table: t.name })));
+  }
+  function resizeTable() {
+    const t = needTable();
+    if (!t) return;
+    dialog(
+      `Resize ${t.name}`,
+      `It has ${t.rows} data rows and ${t.columns.length} columns now.`,
+      [
+        { id: "rows", label: "Data rows", type: "number", value: t.rows, min: 0 },
+        { id: "columns", label: "Columns", type: "number", value: t.columns.length, min: 1 }
+      ],
+      "Resize",
+      async (v) => Boolean(await change("calc_resize_table", { table: t.name, rows: v.rows, columns: v.columns }))
+    );
+  }
+  async function renameSheet(sheet = calc.sheet) {
+    if (!sheet) return;
+    const intro = await impactLines("sheet", sheet);
+    dialog("Rename sheet", intro, [{ id: "name", label: "New name", value: sheet }], "Rename", async (v) => {
+      const wasCurrent = calc.sheet === sheet;
+      const r = await change("calc_rename_sheet", { sheet, name: v.name });
+      if (r && wasCurrent) selectSheet(v.name);
+      return Boolean(r);
+    });
+  }
+  async function deleteSheet(sheet = calc.sheet) {
+    if (!sheet) return;
+    const intro = await impactLines("sheet", sheet);
+    intro.push(h("p", null, "Tables on the sheet go with it. Undo brings it all back."));
+    dialog(`Delete ${sheet}`, intro, [], "Delete sheet", async () => Boolean(await change("calc_delete_sheet", { sheet })), true);
+  }
+  function colorDialog(title, current3, noneLabel, apply2) {
+    const modal = $("modal-calc");
+    const close3 = () => {
+      show(modal, false);
+      modal.onkeydown = null;
+      $("calc-grid-container").focus({ preventScroll: true });
+    };
+    const used = (store.overview?.sheets || []).map((s) => s.color).filter(Boolean);
+    const panel = colorPanel({
+      current: current3,
+      used,
+      noneLabel,
+      pick: (c) => {
+        close3();
+        apply2(c && HEX.test(c) ? c.toUpperCase() : null);
+      }
+    });
+    fill(
+      $("modal-calc-card"),
+      h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
+      h("div", { class: "modal-body" }, panel),
+      h("div", { class: "modal-footer" }, h("button", { class: "btn-subtle", type: "button", onclick: close3 }, "Cancel"))
+    );
+    modal.onkeydown = (e) => {
+      if (e.key === "Escape") close3();
+    };
+    show(modal, true);
+    (panel.querySelector(".swatch.active") || panel.querySelector(".swatch")).focus();
+  }
+  function sheetColor(sheet = calc.sheet) {
+    if (!sheet) return;
+    const current3 = store.overview.sheets.find((s) => s.name === sheet)?.color || "";
+    colorDialog("Tab colour", current3, "No colour", (c) => change("calc_set_sheet_color", { sheet, color: c }));
+  }
+  function clearCells() {
+    if (needSel()) change("calc_clear", { sheet: calc.sheet, range: selRange() });
+  }
+  function rowsOrColumns(kind, insert2) {
+    if (!needSel()) return;
+    const r = selRange();
+    const columns = kind === "columns";
+    const at = columns ? r.left : r.top;
+    const count2 = columns ? r.right - r.left + 1 : r.bottom - r.top + 1;
+    if (count2 > 1e4) {
+      toast("Select fewer rows or columns.", "error");
+      return;
+    }
+    change(`calc_${insert2 ? "insert" : "delete"}_${kind}`, { sheet: calc.sheet, at, count: count2 });
+  }
+  function setSize(columns) {
+    if (!needSel()) return;
+    const r = selRange();
+    dialog(
+      columns ? "Column width" : "Row height",
+      columns ? "Width in pixels, 10 to 800." : "Height in pixels, 8 to 400.",
+      [{ id: "size", label: columns ? "Width" : "Height", type: "number", value: columns ? 90 : 20 }],
+      "Set",
+      async (v) => Boolean(
+        await change("calc_set_size", {
+          sheet: calc.sheet,
+          columns,
+          from: columns ? r.left : r.top,
+          to: columns ? r.right : r.bottom,
+          size: v.size
+        })
+      )
+    );
+  }
+  function setHidden(columns, hidden2) {
+    if (!needSel()) return;
+    const r = selRange();
+    const from = columns ? r.left : r.top;
+    const to = columns ? r.right : r.bottom;
+    change("calc_set_hidden", { sheet: calc.sheet, columns, from, to, hidden: hidden2 });
+  }
+  function freeze(kind) {
+    if (!calc.sheet) return;
+    let rows = 0;
+    let columns = 0;
+    if (kind === "row") rows = 1;
+    else if (kind === "column") columns = 1;
+    else if (kind === "here") {
+      if (!needSel()) return;
+      rows = calc.sel.row - 1;
+      columns = calc.sel.col - 1;
+    }
+    change("calc_freeze", { sheet: calc.sheet, rows, columns });
+  }
+  function format(type, value2) {
+    if (needSel()) change("calc_format", { sheet: calc.sheet, range: selRange(), change: { type, value: value2 } });
+  }
+  function toggleLook(which) {
+    if (!needSel()) return;
+    const cell = cellAt(calc.sel.row, calc.sel.col);
+    format(which, !(cell && cell.look && cell.look[which]));
+  }
+  function fillColor() {
+    if (!needSel()) return;
+    const cell = cellAt(calc.sel.row, calc.sel.col);
+    colorDialog("Fill colour", cell?.look?.fill || "", "No fill", (c) => format("fill", c));
+  }
+  async function goTo(text2) {
+    const r = await call("calc_locate", { sheet: calc.sheet, text: text2 });
+    if (r.kind !== "location") {
+      toast(r.message || `${text2} is not a cell, table or name.`, "error");
+      return;
+    }
+    if (r.sheet !== calc.sheet) {
+      calc.sheet = r.sheet;
+      renderNavigator();
+    }
+    calc.top = Math.max(1, r.range.top - 2);
+    calc.left = Math.max(1, r.range.left - 1);
+    calc.anchor = { row: r.range.top, col: r.range.left };
+    calc.sel = { row: r.range.bottom, col: r.range.right };
+    await loadGrid();
+    $("calc-grid-container").focus({ preventScroll: true });
+  }
+  async function nameBoxEnter(text2) {
+    const t = text2.trim();
+    if (!t) return;
+    const ov = store.overview;
+    const lower = t.toLowerCase();
+    const known2 = (ov.names || []).some((n) => n.name.toLowerCase() === lower) || ov.tables.some((x) => x.name.toLowerCase() === lower);
+    const newName = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(t) && !/^[A-Za-z]{1,3}[0-9]+$/.test(t) && !known2;
+    if (calc.sel && newName) {
+      const r = await change("calc_define_name", { name: t, refers_to: `${quoteSheet(calc.sheet)}!${absolute(selRange())}` });
+      if (r) toast(`Named ${t}. In the report, type = and ${t} to show its value.`);
+      $("calc-grid-container").focus({ preventScroll: true });
+      return;
+    }
+    await goTo(t);
+  }
+  function defineName() {
+    if (!needSel()) return;
+    const ref = `${quoteSheet(calc.sheet)}!${absolute(selRange())}`;
+    dialog(
+      "Name these cells",
+      `${ref}. In the report, type = and the name to show its value.`,
+      [{ id: "name", label: "Name", value: "" }],
+      "Name",
+      async (v) => Boolean(await change("calc_define_name", { name: v.name, refers_to: ref }))
+    );
+  }
+  function nameManager() {
+    const names = store.overview?.names || [];
+    const close3 = () => show($("modal-calc"), false);
+    const list2 = names.length ? names.map(
+      (n) => h(
+        "div",
+        { class: "impact-item name-row" },
+        h("strong", null, n.name),
+        h("span", { class: "muted mono" }, ` ${n.refers_to} `),
+        h("button", { class: "btn-subtle btn-xs", type: "button", onclick: () => editName(n) }, "Edit"),
+        h("button", { class: "btn-subtle btn-xs", type: "button", onclick: () => deleteName(n) }, "Delete"),
+        h(
+          "button",
+          {
+            class: "btn-subtle btn-xs",
+            type: "button",
+            onclick: () => {
+              close3();
+              goTo(n.name);
+            }
+          },
+          "Go to"
+        )
+      )
+    ) : [h("p", { class: "muted" }, "No named cells yet.")];
+    dialog("Named cells", list2, [], "Close", async () => true);
+  }
+  async function editName(n) {
+    const intro = await impactLines("name", n.name);
+    dialog(
+      `Change ${n.name}`,
+      intro,
+      [
+        { id: "name", label: "Name", value: n.name },
+        { id: "refers", label: "Refers to", value: n.refers_to }
+      ],
+      "Save",
+      async (v) => Boolean(await change("calc_update_name", { name: n.name, new_name: v.name, refers_to: v.refers }))
+    );
+  }
+  async function deleteName(n) {
+    const intro = await impactLines("name", n.name);
+    dialog(`Delete ${n.name}`, intro, [], "Delete", async () => Boolean(await change("calc_delete_name", { name: n.name })), true);
+  }
+  async function unsupportedFunctions() {
+    const r = await call("calc_unsupported");
+    if (r.kind !== "functions") return;
+    const intro = r.names.length ? [h("p", null, "This workbook uses these, but Calc cannot work them out; their cells show an error:"), h("p", { class: "mono" }, r.names.join(", "))] : [h("p", null, "Every function used in this workbook is supported.")];
+    dialog("Unsupported functions", intro, [], "Close", async () => true);
+  }
+  function addSheet() {
+    promptText("New sheet name", "", async (name) => {
+      if (!name) return;
+      const r = await callInOrder("calc_add_sheet", { name });
+      if (r.kind === "error") toast(r.message, "error");
+      else {
+        store.overview = r;
+        selectSheet(name);
+      }
+    });
+  }
+  function chartFromSelection() {
+    if (!calc.sel || !calc.table) {
+      toast("Select some columns inside a table first.");
+      return;
+    }
+    const r = selRange();
+    const t = calc.table;
+    const from = Math.max(r.left, t.left_col);
+    const to = Math.min(r.right, t.left_col + t.columns.length - 1);
+    emit("new-chart", { table: t.name, columns: t.columns.slice(from - t.left_col, to - t.left_col + 1) });
+  }
+  async function renderImpact() {
+    const list2 = $("calc-impact-list");
+    if (!calc.table) {
+      fill(list2, h("div", { class: "muted" }, "Select a cell in a table to see where the report uses it."));
+      return;
+    }
+    const r = await call("calc_referenced_by", { table: calc.table.name });
+    if (r.kind !== "referenced_by") return;
+    fill(
+      list2,
+      h("div", { class: "panel-label" }, calc.table.name),
+      calc.table.source ? h("div", { class: "muted" }, "Filled from the Data Panel") : null,
+      r.uses.length ? r.uses.map((u) => h("div", { class: "impact-item" }, u)) : h("div", { class: "muted" }, "Not used in the report yet."),
+      h("button", { class: "btn-subtle", type: "button", onclick: () => emit("insert-table", calc.table.name) }, "Insert this table in the report")
+    );
+  }
+  function formulaInput() {
+    const bar3 = $("calc-formula-display");
+    if (calc.editing) return calc.editing.input;
+    return document.activeElement === bar3 && calc.sel ? bar3 : null;
+  }
+  function insertFunction(name, target = formulaInput(), args = "") {
+    let input = target && target.isConnected ? target : null;
+    if (!input) {
+      if (!calc.sel) {
+        toast("Select a cell first.");
+        return;
+      }
+      editCell(calc.sel.row, calc.sel.col, "=");
+      input = calc.editing && calc.editing.input;
+      if (!input) return;
+    }
+    let v = input.value;
+    let start2 = input.selectionStart ?? v.length;
+    let end = input.selectionEnd ?? start2;
+    if (!v.startsWith("=")) {
+      v = "=";
+      start2 = 1;
+      end = 1;
+    }
+    const lead = POINT_AFTER.test(v.slice(0, start2)) ? "" : "+";
+    const head = `${lead}${name}(${args}`;
+    input.value = v.slice(0, start2) + head + ")" + v.slice(end);
+    input.focus();
+    const caret = start2 + head.length;
+    input.setSelectionRange(args ? start2 + lead.length + name.length + 1 : caret, caret);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function autoSum() {
+    const target = formulaInput();
+    if (target || !calc.sel) {
+      insertFunction("SUM", target);
+      return;
+    }
+    const { row, col: col2 } = calc.sel;
+    const isNumber = (r2, c) => cellAt(r2, c)?.kind === "number";
+    let r = row - 1;
+    while (r >= 1 && isNumber(r, col2)) r -= 1;
+    let range = "";
+    if (r < row - 1) range = rangeText({ top: r + 1, left: col2, bottom: row - 1, right: col2 });
+    else {
+      let c = col2 - 1;
+      while (c >= 1 && isNumber(row, c)) c -= 1;
+      if (c < col2 - 1) range = rangeText({ top: row, left: c + 1, bottom: row, right: col2 - 1 });
+    }
+    insertFunction("SUM", null, range);
+  }
+  var fxMenuClose = null;
+  function closeFunctionMenu() {
+    if (fxMenuClose) fxMenuClose();
+  }
+  function functionMenu(group, button) {
+    closeFunctionMenu();
+    const target = formulaInput();
+    const menu = h("div", { id: "fx-menu", class: "fx-menu", role: "menu", "aria-label": `${group} functions` });
+    const keep = (e) => e.preventDefault();
+    const onKey4 = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFunctionMenu();
+        if (target) target.focus();
+        return;
+      }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const items2 = [...menu.querySelectorAll('[role="menuitem"]')];
+      if (!items2.length) return;
+      e.preventDefault();
+      const at = items2.indexOf(document.activeElement);
+      const next = at < 0 ? 0 : (at + (e.key === "ArrowDown" ? 1 : items2.length - 1)) % items2.length;
+      items2[next].focus();
+    };
+    const outside = (e) => {
+      if (!menu.contains(e.target) && e.target !== button && !button.contains(e.target)) closeFunctionMenu();
+    };
+    const item2 = (label2, title, run2, cls = "fx-item") => h("button", { type: "button", class: cls, role: "menuitem", title, onmousedown: keep, onclick: run2 }, label2);
+    const fillMenu = (name) => {
+      const back2 = MORE_GROUPS.includes(name) && group === "More functions";
+      menu.replaceChildren(
+        back2 ? item2(`← ${name}`, "Back to all groups", () => fillMenu("More functions"), "fx-item fx-back") : null,
+        ...name === "More functions" ? MORE_GROUPS.map((g) => item2(`${g} ›`, `${BY_GROUP.get(g).length} functions`, () => fillMenu(g), "fx-item fx-sub")) : BY_GROUP.get(name).map(
+          (fn) => item2(fn.name, syntaxText(fn), () => {
+            closeFunctionMenu();
+            insertFunction(fn.name, target);
+          })
+        )
+      );
+      menu.setAttribute("aria-label", `${name} functions`);
+      if (!target) menu.querySelector('[role="menuitem"]')?.focus();
+    };
+    document.body.appendChild(menu);
+    fillMenu(group);
+    placeNear(menu, button.getBoundingClientRect());
+    button.setAttribute("aria-expanded", "true");
+    document.addEventListener("mousedown", outside, true);
+    document.addEventListener("keydown", onKey4, true);
+    fxMenuClose = () => {
+      fxMenuClose = null;
+      document.removeEventListener("mousedown", outside, true);
+      document.removeEventListener("keydown", onKey4, true);
+      button.setAttribute("aria-expanded", "false");
+      menu.remove();
+    };
+  }
+  function insertFunctionDialog() {
+    closeFunctionMenu();
+    const target = formulaInput();
+    const modal = $("modal-calc");
+    const search2 = h("input", { id: "fx-search", type: "search", "aria-label": "Search for a function", placeholder: "Search, e.g. LOOKUP" });
+    const groups = h(
+      "select",
+      { id: "fx-group", "aria-label": "Function group" },
+      h("option", { value: "" }, "All"),
+      [...MAIN_GROUPS, ...MORE_GROUPS].map((g) => h("option", { value: g }, g))
+    );
+    const list2 = h("select", { id: "fx-list", size: 10, "aria-label": "Functions" });
+    const syntax = h("p", { id: "fx-syntax", class: "mono fx-dialog-syntax", "aria-live": "polite" });
+    const showSyntax = () => {
+      const fn = FUNCTIONS.get(list2.value);
+      syntax.textContent = fn ? `${syntaxText(fn)} · ${fn.group}` : "";
+    };
+    const refill = () => {
+      const q = search2.value.trim().toUpperCase();
+      const names = [...FUNCTIONS.values()].filter((fn) => (!groups.value || fn.group === groups.value) && (!q || fn.name.includes(q))).sort((a, b) => (q ? Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)) : 0) || a.name.localeCompare(b.name));
+      list2.replaceChildren(...names.map((fn) => h("option", { value: fn.name }, fn.name)));
+      if (names.length) list2.selectedIndex = 0;
+      showSyntax();
+    };
+    search2.addEventListener("input", refill);
+    groups.addEventListener("change", refill);
+    list2.addEventListener("change", showSyntax);
+    calc.holdEdit = Boolean(calc.editing);
+    const close3 = (name) => {
+      show(modal, false);
+      modal.onkeydown = null;
+      calc.holdEdit = false;
+      if (name) insertFunction(name, target);
+      else if (target && target.isConnected) target.focus();
+      else $("calc-grid-container").focus({ preventScroll: true });
+    };
+    const ok = h("button", { id: "fx-insert", class: "btn-primary", type: "button", onclick: () => list2.value && close3(list2.value) }, "Insert");
+    const cancel = h("button", { class: "btn-subtle", type: "button", onclick: () => close3(null) }, "Cancel");
+    list2.addEventListener("dblclick", () => list2.value && close3(list2.value));
+    fill(
+      $("modal-calc-card"),
+      h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, "Insert function")),
+      h("div", { class: "modal-body fx-dialog" }, h("div", { class: "fx-dialog-find" }, search2, groups), list2, syntax),
+      h("div", { class: "modal-footer" }, cancel, ok)
+    );
+    modal.onkeydown = (e) => {
+      if (e.key === "Escape") close3(null);
+      else if (e.key === "Enter" && list2.value) {
+        e.preventDefault();
+        close3(list2.value);
+      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.target === search2) {
+        e.preventDefault();
+        list2.focus();
+      }
+    };
+    refill();
+    show(modal, true);
+    search2.focus();
+  }
+  var calcCommands = {
+    undo: calcUndo,
+    redo: calcRedo,
+    clear: clearCells,
+    paste: (e) => pasteMenuAt(e && e.currentTarget),
+    bold: () => toggleLook("bold"),
+    italic: () => toggleLook("italic"),
+    fill: fillColor,
+    noFill: () => format("fill", null),
+    align: (a) => () => format("align", a),
+    numberFormat: (preset) => () => format("number_format", preset),
+    decimals: (by) => () => format("decimals", by),
+    newTable: () => newTable(false),
+    blankTable: () => newTable(true),
+    renameTable,
+    resizeTable,
+    convertTable,
+    deleteTable,
+    insertRows: () => rowsOrColumns("rows", true),
+    deleteRows: () => rowsOrColumns("rows", false),
+    insertColumns: () => rowsOrColumns("columns", true),
+    insertFunction: () => insertFunctionDialog(),
+    autoSum,
+    functionMenu: (group) => (e) => functionMenu(group, e.currentTarget),
+    deleteColumns: () => rowsOrColumns("columns", false),
+    columnWidth: () => setSize(true),
+    rowHeight: () => setSize(false),
+    hideRows: () => setHidden(false, true),
+    showRows: () => setHidden(false, false),
+    hideColumns: () => setHidden(true, true),
+    showColumns: () => setHidden(true, false),
+    freezeRow: () => freeze("row"),
+    freezeColumn: () => freeze("column"),
+    freezeHere: () => freeze("here"),
+    unfreeze: () => freeze("none"),
+    renameSheet: () => renameSheet(),
+    duplicateSheet: () => calc.sheet && change("calc_duplicate_sheet", { sheet: calc.sheet }),
+    moveSheetUp: () => calc.sheet && change("calc_move_sheet", { sheet: calc.sheet, by: -1 }),
+    moveSheetDown: () => calc.sheet && change("calc_move_sheet", { sheet: calc.sheet, by: 1 }),
+    sheetColor: () => sheetColor(),
+    deleteSheet: () => deleteSheet(),
+    defineName,
+    nameManager,
+    unsupported: unsupportedFunctions,
+    chart: chartFromSelection,
+    newSheet: addSheet,
+    goToNameBox: () => $("calc-cell-ref").focus()
+  };
+  function initCalc() {
+    on("workspace", async (name) => {
+      if (name !== "calc") return;
+      await loadOverview();
+      await loadGrid();
+      renderImpact();
+    });
+    on("document-loaded", () => {
+      calc.sheet = null;
+      store.overview = null;
+    });
+    on("calc-changed", (from) => {
+      if (from !== "calc" && store.workspace === "calc") loadOverview().then(loadGrid);
+    });
+    on("open-table", async (what) => {
+      const name = typeof what === "object" && what ? what.name : what;
+      calc.back = typeof what === "object" && what ? what.back : null;
+      show($("btn-calc-back"), Boolean(calc.back));
+      emit("show-workspace", "calc");
+      await loadOverview();
+      const t = store.overview.tables.find((x) => x.name.toLowerCase() === String(name).toLowerCase());
+      const sheet = t ? t.sheet : store.overview.sheets.find((s) => s.name === name)?.name;
+      if (!sheet) {
+        toast(`There is no table or sheet named ${name}.`, "error");
+        return;
+      }
+      calc.sheet = sheet;
+      calc.top = t ? Math.max(1, t.header_row - 1) : 1;
+      calc.left = t ? Math.max(1, t.left_col - 1) : 1;
+      renderNavigator();
+      await loadGrid();
+      if (t) selectCell(t.header_row, t.left_col, false);
+    });
+    $("btn-calc-back").addEventListener("click", () => {
+      const back2 = calc.back;
+      calc.back = null;
+      show($("btn-calc-back"), false);
+      emit("show-workspace", "document");
+      if (back2) emit("go-to-block", back2);
+    });
+    on("document-loaded", () => {
+      calc.back = null;
+      show($("btn-calc-back"), false);
+    });
+    const grid = $("calc-grid-container");
+    grid.setAttribute("tabindex", "0");
+    grid.addEventListener("keydown", gridKeys);
+    grid.addEventListener("mouseover", dragOver);
+    document.addEventListener("mouseup", () => {
+      calc.dragging = null;
+    });
+    grid.addEventListener("copy", (e) => copyCells(e, false));
+    grid.addEventListener("cut", (e) => copyCells(e, true));
+    grid.addEventListener("paste", onPaste);
+    on("document-loaded", () => {
+      calc.clip = null;
+    });
+    const box = $("calc-cell-ref");
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        nameBoxEnter(box.value);
+      } else if (e.key === "Escape") {
+        showSelection();
+        grid.focus({ preventScroll: true });
+      }
+    });
+    box.addEventListener("focus", () => box.select());
+    const bar3 = $("calc-formula-display");
+    attachFormulaHelp(bar3);
+    bar3.addEventListener("input", () => {
+      if (calc.point) markPointed(null);
+    });
+    bar3.addEventListener("blur", () => {
+      if (calc.dragging === "point") bar3.focus();
+      else if (calc.point && calc.point.input === bar3) stopPointing();
+    });
+    bar3.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && calc.sel) {
+        e.preventDefault();
+        hideFormulaHelp();
+        stopPointing();
+        setCell(calc.sel.row, calc.sel.col, e.target.value).then(() => grid.focus({ preventScroll: true }));
+      } else if (e.key === "F3" && e.shiftKey && calc.sel) {
+        e.preventDefault();
+        insertFunctionDialog();
+      } else if (e.key === "Escape") {
+        hideFormulaHelp();
+        stopPointing();
+        showSelection();
+        grid.focus({ preventScroll: true });
+      }
+    });
+    $("btn-chart-from-selection").addEventListener("click", chartFromSelection);
+    show(grid, true);
+  }
+
+  // src/sparklines.js
+  var views = /* @__PURE__ */ new Set();
+  var pictures = /* @__PURE__ */ new Map();
+  var timer = 0;
+  var latest = 0;
+  function sparklineView(attrs, edit) {
+    const spark = toAst(attrs);
+    const el = h("span", { class: "inline-sparkline", title: `Sparkline of ${attrs.reference} (click to edit)` });
+    const v = { spark, key: JSON.stringify(spark), el };
+    views.add(v);
+    if (pictures.has(v.key)) paint(v);
+    else drawSoon();
+    el.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      edit();
+    });
+    return { dom: el, ignoreMutation: () => true, destroy: () => views.delete(v) };
+  }
+  function paint({ key, el }) {
+    const url = pictures.get(key);
+    el.classList.toggle("broken", url === null);
+    fill(el, url === null ? "#REF!" : url ? h("img", { src: url, alt: "" }) : "…");
+  }
+  function drawSoon() {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(drawAll, 50);
+  }
+  async function drawAll() {
+    latest += 1;
+    const mine = latest;
+    const wanted = [...new Map([...views].map((v) => [v.key, v.spark]))];
+    const r = wanted.length ? await call("draw_sparklines", { sparklines: wanted.map(([, spark]) => spark) }) : { kind: "sparklines", svgs: [] };
+    if (r.kind !== "sparklines" || mine !== latest) return;
+    const old = [...pictures.values()];
+    pictures.clear();
+    wanted.forEach(([key], i2) => pictures.set(key, r.svgs[i2] && svgUrl(r.svgs[i2])));
+    views.forEach(paint);
+    old.forEach((url) => url && URL.revokeObjectURL(url));
+  }
+  on("calc-changed", drawSoon);
+  on("document-loaded", drawSoon);
+  async function openSparkline(attrs, done) {
+    const overview = await call("calc_overview");
+    if (overview.kind === "calc_overview") store.overview = overview;
+    const start2 = attrs || { reference: "", style: "line", color: null };
+    const preview = h("div", { id: "spark-preview", class: "spark-preview", "aria-live": "polite" });
+    const values = () => toAttrs({ reference: $("cd-reference").value, style: $("cd-style").value, color: $("cd-color").value });
+    let shown = 0;
+    const check = async () => {
+      shown += 1;
+      const mine = shown;
+      const now = values();
+      const r = now.reference ? await call("draw_sparklines", { sparklines: [toAst(now)] }) : null;
+      const svg2 = r?.kind === "sparklines" ? r.svgs[0] : null;
+      if (mine === shown) {
+        preview.classList.toggle("error", Boolean(now.reference) && !svg2);
+        if (svg2) fill(preview, h("img", { src: svgUrl(svg2), alt: "Preview", onload: (e) => URL.revokeObjectURL(e.target.src) }));
+        else fill(preview, r?.message || (now.reference ? "This is not one row or column with at least two numbers." : "Pick a column, or type a range such as Summary!B2:M2."));
+      }
+      return Boolean(svg2);
+    };
+    const pick = (reference) => {
+      $("cd-reference").value = reference;
+      check();
+    };
+    dialog(
+      attrs ? "Change sparkline" : "Sparkline",
+      h("div", null, h("p", null, "A small chart in the line of text. It follows its numbers in Calc."), preview, h("div", { class: "picker-list" }, columnList(store.overview?.tables || [], pick))),
+      [
+        { id: "reference", label: "Numbers", value: start2.reference },
+        { id: "style", label: "Shape", type: "select", value: start2.style, options: [["line", "Line"], ["bars", "Bars"]] },
+        { id: "color", label: "Colour", type: "color", value: (start2.color || DEFAULT_COLOR).toLowerCase() }
+      ],
+      attrs ? "Change" : "Insert",
+      async () => {
+        if (!await check()) return false;
+        done(values());
+        return true;
+      }
+    );
+    let typing = 0;
+    $("cd-reference").oninput = () => {
+      window.clearTimeout(typing);
+      typing = window.setTimeout(check, 250);
+    };
+    $("cd-style").onchange = check;
+    $("cd-color").onchange = check;
+    check();
+  }
+
+  // src/indexing.js
+  var views2 = /* @__PURE__ */ new Set();
+  var timer2 = 0;
+  function refreshSoon() {
+    if (!views2.size) return;
+    window.clearTimeout(timer2);
+    timer2 = window.setTimeout(async () => {
+      const r = await call("index_terms");
+      if (r.kind !== "index_terms") return;
+      const lines = indexLines(r.terms);
+      for (const el of views2) {
+        fill(el, lines.length ? lines.map((l) => h("p", { class: l.sub ? "index-line sub" : "index-line" }, l.text)) : h("p", { class: "muted" }, "No terms are marked for the index yet."));
+      }
+    }, 150);
+  }
+  on("state", refreshSoon);
+  on("document-loaded", refreshSoon);
+  function indexView(node) {
+    const body = h("div", { class: "index-lines" });
+    const dom = h("div", { class: "doc-block embed index-list", "data-id": node.attrs.id, title: "Index (the pages show the page numbers)" }, h("div", { class: "embed-label" }, "Index"), body);
+    views2.add(body);
+    refreshSoon();
+    return { dom, ignoreMutation: () => true, destroy: () => views2.delete(body) };
+  }
+  function openIndexTerm(words2, now, put) {
+    const fields = [
+      { id: "term", label: "Listed as", value: now?.term ?? [...words2].slice(0, 100).join("") },
+      { id: "sub", label: "And under that, as (optional)", value: now?.sub ?? "" },
+      { id: "all", label: `Do this wherever the text says “${words2}”`, type: "checkbox", value: false }
+    ];
+    if (now) fields.push({ id: "out", label: "Take it out of the index", type: "checkbox", value: false });
+    dialog(
+      now ? "Change index term" : "Mark for index",
+      "The words stay as they are. The index (Insert > Index) lists the term with its page numbers.",
+      fields,
+      now ? "Change" : "Mark",
+      async (values) => {
+        const made = values.out ? { attrs: null } : termFromForm(values);
+        if (made.error) {
+          toast(made.error, "error");
+          return false;
+        }
+        let places = [];
+        if (values.all) {
+          const r = await call("find", { text: words2, match_case: false, whole_words: true });
+          if (r.kind !== "found") {
+            toast(r.message || "The report could not be searched.", "error");
+            return false;
+          }
+          places = r.matches.map((m) => m.at);
+        }
+        const n = put(made.attrs, places);
+        const where = n > 1 ? ` in ${n} places` : "";
+        toast(made.attrs ? `Marked for the index${where}: ${termLabel(made.attrs)}` : `Taken out of the index${where}.`);
+        return true;
+      }
+    );
+  }
+
+  // src/citemodel.js
+  var KINDS = [
+    ["report", "Report or circular"],
+    ["book", "Book"],
+    ["article", "Article or chapter"],
+    ["web", "Web page"],
+    ["law", "Law or regulation"],
+    ["other", "Other"]
+  ];
+  function citeLabel(style, short, pages) {
+    const p = (pages || "").trim();
+    const at = p ? `${/[-–,]/.test(p) ? "pp." : "p."} ${p}` : "";
+    const inner = at ? `${short}, ${at}` : short;
+    return style === "numbered" ? `[${inner}]` : `(${inner})`;
+  }
+  var ID_RE2 = /^[A-Za-z0-9_-]{1,64}$/;
+  function suggestId(authors, title, year, ids) {
+    const first = (authors[0] || title || "source").split(",")[0];
+    const base2 = (first.normalize("NFKD").replace(/[^A-Za-z0-9]/g, "").toLowerCase().slice(0, 40) || "source") + (year || "");
+    let id = base2;
+    for (let n = 2; ids.includes(id); n += 1) id = `${base2}-${n}`;
+    return id;
+  }
+  function sourceFromForm(values, ids, id = null) {
+    const authors = (values.authors || "").split("\n").map((a) => a.trim()).filter(Boolean);
+    const title = (values.title || "").trim();
+    if (!title) return { error: "A source needs a title." };
+    if (authors.length > 100) return { error: "A source has at most 100 authors." };
+    const yearText = String(values.year ?? "").trim();
+    let year = null;
+    if (yearText) {
+      year = Number(yearText);
+      if (!Number.isInteger(year) || year < 1 || year > 9999) return { error: "The year is a number such as 2023, or left empty." };
+    }
+    const url = (values.url || "").trim();
+    if (url && !/^https:\/\/[^\s"<>\\]+$/.test(url)) return { error: "The address must start with https://" };
+    const key = id || (values.id || "").trim() || suggestId(authors, title, year, ids);
+    if (!ID_RE2.test(key)) return { error: "The key is 1 to 64 letters, digits, - or _." };
+    if (!id && ids.includes(key)) return { error: `Another source has the key ${key}.` };
+    const source = { id: key, kind: values.kind || "report", title };
+    if (authors.length) source.authors = authors;
+    if (year !== null) source.year = year;
+    for (const name of ["container", "publisher"]) {
+      const v = (values[name] || "").trim();
+      if (v) source[name] = v;
+    }
+    if (url) source.url = url;
+    return { source };
+  }
+  function sourceLine(view2) {
+    return `${view2.short} — ${view2.source.title}`;
+  }
+
+  // src/citations.js
+  var known = { style: "author_date", sources: [], list: [], list_all: [] };
+  var cites = /* @__PURE__ */ new Set();
+  var lists = /* @__PURE__ */ new Set();
+  var timer3 = 0;
+  var asked = 0;
+  function refreshSoon2() {
+    if (!cites.size && !lists.size) return;
+    window.clearTimeout(timer3);
+    timer3 = window.setTimeout(refresh, 150);
+  }
+  async function refresh() {
+    asked += 1;
+    const mine = asked;
+    const r = await call("citations");
+    if (r.kind !== "citations" || mine !== asked) return known;
+    known = r;
+    cites.forEach(paintCite);
+    lists.forEach(paintList);
+    return known;
+  }
+  on("state", refreshSoon2);
+  on("document-loaded", refreshSoon2);
+  function paintCite(v) {
+    const s = known.sources.find((x) => x.source.id === v.attrs.source);
+    v.el.classList.toggle("broken", !s);
+    v.el.textContent = s ? citeLabel(known.style, s.short, v.attrs.pages) : `[${v.attrs.source}?]`;
+    v.el.title = s ? `${s.source.title} (click to change)` : "This source is not in the report (click to change)";
+  }
+  function paintList(v) {
+    const entries = v.all ? known.list_all : known.list;
+    fill(v.el, entries.length ? entries.map((e) => h("p", { class: "ref-entry" }, e)) : h("p", { class: "muted" }, "No sources are cited yet."));
+  }
+  function citationView(attrs, edit) {
+    const v = { attrs, el: h("span", { class: "citation" }) };
+    cites.add(v);
+    paintCite(v);
+    refreshSoon2();
+    v.el.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      edit();
+    });
+    return { dom: v.el, ignoreMutation: () => true, destroy: () => cites.delete(v) };
+  }
+  function bibliographyView(node, edit) {
+    const body = h("div", { class: "ref-list" });
+    const dom = h("div", { class: "doc-block embed bibliography", "data-id": node.attrs.id, title: "Reference list (click to change)" }, h("div", { class: "embed-label" }, "References"), body);
+    const v = { all: node.attrs.all, el: body };
+    lists.add(v);
+    paintList(v);
+    refreshSoon2();
+    dom.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      edit();
+    });
+    return { dom, ignoreMutation: () => true, destroy: () => lists.delete(v) };
+  }
+  async function editSources(label2, commands) {
+    const r = await callInOrder("edit", { label: label2, commands });
+    if (r.kind === "error") {
+      toast(r.message, "error");
+      return false;
+    }
+    absorb(r);
+    await refresh();
+    return true;
+  }
+  function editSource(view2, done = () => {
+  }) {
+    const s = view2?.source || { kind: "report", title: "", authors: [] };
+    const ids = known.sources.map((x) => x.source.id);
+    const fields = [
+      { id: "kind", label: "Kind", type: "select", value: s.kind || "report", options: KINDS },
+      { id: "authors", label: "Authors, one a line (people as Family, Given)", type: "textarea", value: (s.authors || []).join("\n") },
+      { id: "title", label: "Title", value: s.title },
+      { id: "year", label: "Year", value: s.year ?? "" },
+      { id: "container", label: "Journal, book or website it is in", value: s.container || "" },
+      { id: "publisher", label: "Publisher", value: s.publisher || "" },
+      { id: "url", label: "Address (https://)", value: s.url || "" }
+    ];
+    if (!view2) fields.push({ id: "id", label: "Key (made from the author and year when left empty)", value: "" });
+    dialog(view2 ? "Change source" : "New source", view2 ? `Cited ${view2.uses} times.` : "A work the report cites.", fields, view2 ? "Change" : "Add", async (values) => {
+      const made = sourceFromForm(values, ids, view2?.source.id);
+      if (made.error) {
+        toast(made.error, "error");
+        return false;
+      }
+      if (!await editSources(view2 ? "Change source" : "Add source", [{ op: "save_source", source: made.source }])) return false;
+      window.setTimeout(() => done(made.source.id), 0);
+      return true;
+    });
+  }
+  async function openCitation(attrs, put, change2 = Boolean(attrs)) {
+    await refresh();
+    if (!known.sources.length) {
+      editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put, change2));
+      return;
+    }
+    const options = known.sources.map((v) => [v.source.id, sourceLine(v)]);
+    const first = attrs?.source && known.sources.some((v) => v.source.id === attrs.source) ? attrs.source : known.sources[0].source.id;
+    const add = h("button", { class: "btn-subtle", type: "button" }, "New source…");
+    add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put, change2));
+    dialog(
+      change2 ? "Change citation" : "Citation",
+      h("div", null, h("p", null, "Cites a work. The reference list (Insert > Reference list) lists the works cited."), add),
+      [
+        { id: "source", label: "Source", type: "select", value: first, options },
+        { id: "pages", label: "Pages (optional), such as 12 or 12-14", value: attrs?.pages || "" }
+      ],
+      change2 ? "Change" : "Insert",
+      (values) => {
+        const pages = values.pages.trim();
+        if ([...pages].length > 40) {
+          toast("The pages are 40 characters at most.", "error");
+          return false;
+        }
+        put({ source: values.source, pages: pages || null });
+        return true;
+      }
+    );
+  }
+  function openBibliography(attrs, change2) {
+    dialog(
+      "Reference list",
+      "Made from the report’s sources. Insert > Sources adds and changes them.",
+      [{ id: "all", label: "List every source, not only those cited", type: "checkbox", value: attrs.all }],
+      "Change",
+      (values) => {
+        change2({ all: values.all });
+        return true;
+      }
+    );
+  }
+  async function openSources() {
+    await refresh();
+    const rows = known.sources.map((v) => {
+      const change2 = h("button", { class: "btn-subtle", type: "button" }, "Change");
+      change2.onclick = () => editSource(v, () => openSources());
+      const drop = h("button", { class: "btn-subtle", type: "button" }, "Delete");
+      drop.onclick = async () => {
+        if (v.uses) {
+          toast(`The report cites ${v.source.id} ${v.uses} times. Delete those citations first.`, "error");
+          return;
+        }
+        if (await editSources("Delete source", [{ op: "remove_source", source: v.source.id }])) openSources();
+      };
+      return h("div", { class: "source-row" }, h("span", { class: "source-line" }, sourceLine(v), h("span", { class: "muted" }, v.uses ? ` · cited ${v.uses}×` : " · not cited")), change2, drop);
+    });
+    const add = h("button", { class: "btn-subtle", type: "button" }, "New source…");
+    add.onclick = () => editSource(null, () => openSources());
+    dialog(
+      "Sources",
+      h("div", null, h("div", { class: "source-list" }, rows.length ? rows : h("p", { class: "muted" }, "No sources yet.")), add),
+      [
+        {
+          id: "style",
+          label: "Citation style",
+          type: "select",
+          value: known.style,
+          options: [
+            ["author_date", "Author and year: (Bangladesh Bank, 2023, p. 4)"],
+            ["numbered", "Numbered: [3, p. 4]"]
+          ]
+        }
+      ],
+      "Done",
+      async (values) => values.style === known.style ? true : editSources("Citation style", [{ op: "set_citation_style", style: values.style }])
     );
   }
 
@@ -13643,8 +16234,8 @@
         })
       });
     }
-    const known = /* @__PURE__ */ new Set([...bundled, ...installed.map((f) => f.family)]);
-    if (current3 && !known.has(current3)) {
+    const known2 = /* @__PURE__ */ new Set([...bundled, ...installed.map((f) => f.family)]);
+    if (current3 && !known2.has(current3)) {
       groups.push({
         label: "In this document",
         options: [
@@ -13677,7 +16268,7 @@
     return NUMBER_SAMPLE[numbering] || "1";
   }
   function roman(n) {
-    const table = [
+    const table2 = [
       [1e3, "M"],
       [900, "CM"],
       [500, "D"],
@@ -13693,7 +16284,7 @@
       [1, "I"]
     ];
     let out = "";
-    for (const [v, s] of table) {
+    for (const [v, s] of table2) {
       while (n >= v) {
         out += s;
         n -= v;
@@ -13816,7 +16407,7 @@
   var pageMap = null;
   function setPageMap(map) {
     pageMap = map;
-    for (const s of sheets) paint(s);
+    for (const s of sheets) paint2(s);
     schedulePageLayout();
   }
   function currentPageMap() {
@@ -13860,8 +16451,8 @@
     list_of_tables: ["tables_title", "List of Tables"],
     list_of_figures: ["figures_title", "List of Figures"]
   };
-  function paint(s) {
-    const { node, dom, header, footer, tag, top, mark } = s;
+  function paint2(s) {
+    const { node, dom, header, footer, tag, top, mark: mark3 } = s;
     const a = node.attrs;
     dom.dataset.section = a.id || "";
     dom.dataset.master = a.master_page;
@@ -13883,7 +16474,7 @@
       running(header, null);
       running(footer, null);
       fill(top);
-      mark.classList.add("hidden");
+      mark3.classList.add("hidden");
       return;
     }
     dom.classList.remove("sheet-unknown");
@@ -13922,13 +16513,13 @@
     top.classList.toggle("hidden", !look.show_document_title && !(look.generated || []).length);
     const w = look.watermark;
     if (w && w.text) {
-      mark.classList.remove("hidden");
-      mark.textContent = w.text;
-      mark.style.top = g.watermarkTop;
-      if (/^#[0-9A-Fa-f]{6}$/.test(w.color)) mark.style.color = w.color;
-      mark.style.opacity = String(Math.min(100, Math.max(0, w.opacity_percent)) / 100);
+      mark3.classList.remove("hidden");
+      mark3.textContent = w.text;
+      mark3.style.top = g.watermarkTop;
+      if (/^#[0-9A-Fa-f]{6}$/.test(w.color)) mark3.style.color = w.color;
+      mark3.style.opacity = String(Math.min(100, Math.max(0, w.opacity_percent)) / 100);
     } else {
-      mark.classList.add("hidden");
+      mark3.classList.add("hidden");
     }
   }
   function sectionView(node) {
@@ -13937,19 +16528,19 @@
     const header = drawn("sheet-header");
     const footer = drawn("sheet-footer");
     const top = drawn("sheet-top");
-    const mark = drawn("sheet-watermark hidden");
+    const mark3 = drawn("sheet-watermark hidden");
     const body = h("div", { class: "sheet-body" });
-    const dom = h("section", { class: "doc-section sheet" }, tag, mark, header, top, body, footer);
-    const s = { node, dom, header, footer, tag, top, mark };
+    const dom = h("section", { class: "doc-section sheet" }, tag, mark3, header, top, body, footer);
+    const s = { node, dom, header, footer, tag, top, mark: mark3 };
     sheets.add(s);
-    paint(s);
+    paint2(s);
     return {
       dom,
       contentDOM: body,
       update(next) {
         if (next.type !== node.type) return false;
         s.node = next;
-        paint(s);
+        paint2(s);
         return true;
       },
       ignoreMutation(m) {
@@ -13962,7 +16553,7 @@
     };
   }
   function repaintSheets() {
-    for (const s of sheets) paint(s);
+    for (const s of sheets) paint2(s);
     applyTypeLook();
     schedulePageLayout();
   }
@@ -14147,16 +16738,16 @@
     if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
     return { b: "bold", i: "italic", u: "underline" }[e.key.toLowerCase()] || null;
   }
-  function editPlainText(text, anchor, head, kind, key = "") {
-    const from = Math.max(0, Math.min(anchor, head, text.length));
-    const to = Math.min(Math.max(anchor, head), text.length);
-    const cut = (a, b) => ({ text: text.slice(0, a) + text.slice(b), caret: a });
-    if (kind === "text") return { text: text.slice(0, from) + key + text.slice(to), caret: from + key.length };
+  function editPlainText(text2, anchor, head, kind, key = "") {
+    const from = Math.max(0, Math.min(anchor, head, text2.length));
+    const to = Math.min(Math.max(anchor, head), text2.length);
+    const cut = (a, b) => ({ text: text2.slice(0, a) + text2.slice(b), caret: a });
+    if (kind === "text") return { text: text2.slice(0, from) + key + text2.slice(to), caret: from + key.length };
     if (kind !== "back" && kind !== "delete") return null;
     if (from < to) return cut(from, to);
-    const pair = (i2) => /[\ud800-\udbff]/.test(text[i2] || "") && /[\udc00-\udfff]/.test(text[i2 + 1] || "");
-    if (kind === "back") return from === 0 ? { text, caret: 0 } : cut(from - (pair(from - 2) ? 2 : 1), from);
-    return from === text.length ? { text, caret: from } : cut(from, from + (pair(from) ? 2 : 1));
+    const pair = (i2) => /[\ud800-\udbff]/.test(text2[i2] || "") && /[\udc00-\udfff]/.test(text2[i2 + 1] || "");
+    if (kind === "back") return from === 0 ? { text: text2, caret: 0 } : cut(from - (pair(from - 2) ? 2 : 1), from);
+    return from === text2.length ? { text: text2, caret: from } : cut(from, from + (pair(from) ? 2 : 1));
   }
   function isSelectAllKey(e) {
     return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === "a" || e.key === "A");
@@ -14169,13 +16760,13 @@
   function isInputMethodKey(e) {
     return Boolean(e.isComposing) || e.key === "Process" || e.keyCode === 229;
   }
-  function firstLetterLength(text) {
-    if (!text) return 0;
+  function firstLetterLength(text2) {
+    if (!text2) return 0;
     if (typeof Intl !== "undefined" && Intl.Segmenter) {
-      const first = new Intl.Segmenter(void 0, { granularity: "grapheme" }).segment(text)[Symbol.iterator]().next();
+      const first = new Intl.Segmenter(void 0, { granularity: "grapheme" }).segment(text2)[Symbol.iterator]().next();
       if (!first.done) return first.value.segment.length;
     }
-    return text.codePointAt(0) > 65535 ? 2 : 1;
+    return text2.codePointAt(0) > 65535 ? 2 : 1;
   }
   function cellStep(cell, key, shift2, { rows, columns }) {
     const at = (row, col2) => row >= 0 && row <= rows && col2 >= 0 && col2 < columns ? { row, col: col2 } : null;
@@ -14232,10 +16823,10 @@
       return f ? f[1] : "";
     }).join("");
   }
-  function textToRunning(text) {
+  function textToRunning(text2) {
     const out = [];
     const tokens = new RegExp(`(${RUNNING_FIELDS.map(([, t]) => t.replace(/[{}]/g, "\\$&")).join("|")})`);
-    for (const piece of String(text || "").split(tokens)) {
+    for (const piece of String(text2 || "").split(tokens)) {
       if (!piece) continue;
       const f = RUNNING_FIELDS.find(([, t]) => t === piece);
       if (f) out.push({ type: f[0] });
@@ -14260,8 +16851,8 @@
   }
   function columnWidthPt(look) {
     if (!look || !look.margins) return 0;
-    const text = Math.max(10, look.width_mm - look.margins.left - look.margins.right);
-    return text / Math.max(1, look.columns || 1) * PT_PER_MM;
+    const text2 = Math.max(10, look.width_mm - look.margins.left - look.margins.right);
+    return text2 / Math.max(1, look.columns || 1) * PT_PER_MM;
   }
   function draggedWidth(width, handle, dx) {
     const sign = handle.includes("w") ? -1 : 1;
@@ -14286,6 +16877,37 @@
     if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") return "out";
     if (e.key === "0" || e.code === "Numpad0") return "reset";
     return null;
+  }
+  var PAGE_GAP = 18;
+  function fitZoom(widths, room, two) {
+    const widest = (from, step) => widths.reduce((most, w, i2) => i2 % step === from ? Math.max(most, w) : most, 0);
+    const across = two ? widest(0, 2) + widest(1, 2) : widest(0, 1);
+    const gap = two && widths.length > 1 ? PAGE_GAP : 0;
+    const zoom = (room - gap) / (across * PX_PER_PT || 1);
+    return clamp(zoom, ZOOMS[0], ZOOMS[ZOOMS.length - 1]);
+  }
+  function pageUnder(rects, x, y) {
+    let best = -1;
+    let least = Infinity;
+    rects.forEach((r, i2) => {
+      if (y < r.top || y > r.bottom) return;
+      const off = Math.max(r.left - x, x - r.right, 0);
+      if (off < least) [best, least] = [i2, off];
+    });
+    return best;
+  }
+  function pageShown(boxes, view2) {
+    const line = view2.top + (view2.bottom - view2.top) / 3;
+    const found2 = boxes.find(([, box]) => box.bottom > line) || boxes[boxes.length - 1];
+    return found2 ? found2[0] : 0;
+  }
+  function thumbSize([w, h2], most = { width: 132, height: 160 }) {
+    const k = Math.min(most.width / w, most.height / h2);
+    return { width: Math.round(w * k), height: Math.round(h2 * k) };
+  }
+  function thumbStep(key, at, count2) {
+    const to = { ArrowUp: at - 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowRight: at + 1, PageUp: at - 5, PageDown: at + 5, Home: 0, End: count2 - 1, Enter: at, " ": at }[key];
+    return to === void 0 || !count2 ? null : clamp(to, 0, count2 - 1);
   }
 
   // src/editor.js
@@ -14317,11 +16939,11 @@
           tr.setNodeMarkup(secOffset, null, { ...sec.attrs, id: sid });
         }
         seen.add(sid);
-        sec.forEach((block2, blockOffset) => {
-          const id = block2.attrs.id;
+        sec.forEach((block3, blockOffset) => {
+          const id = block3.attrs.id;
           if (!id || seen.has(id)) {
             tr = tr || state.tr;
-            tr.setNodeMarkup(secOffset + 1 + blockOffset, null, { ...block2.attrs, id: newBlockId() });
+            tr.setNodeMarkup(secOffset + 1 + blockOffset, null, { ...block3.attrs, id: newBlockId() });
             seen.add(tr.doc.nodeAt(secOffset + 1 + blockOffset).attrs.id);
           } else {
             seen.add(id);
@@ -14331,7 +16953,7 @@
       return tr;
     }
   });
-  function sendChanges(state, label2) {
+  function sendChanges(state, label2, tables = []) {
     const after = snapshot(state.doc);
     const live2 = after.map((s) => ({ ...s, blocks: s.blocks.filter((b) => !isUntouchedPlaceholder(b)) }));
     const cmds = diff(synced, live2);
@@ -14342,7 +16964,8 @@
     callInOrder("edit", {
       label: label2 || (typing ? "Typing" : "Edit"),
       commands: cmds,
-      coalesce: typing ? `typing:${cmds[0].block.id}` : null
+      coalesce: typing && !label2 ? `typing:${cmds[0].block.id}` : null,
+      ...tables.length ? { tables } : {}
     }).then((resp) => {
       if (gen !== generation) return;
       if (resp.kind === "error") {
@@ -14352,6 +16975,7 @@
       }
       absorb(resp);
       emit("document-changed");
+      if (tables.length) emit("calc-changed", "document");
       schedulePills();
     });
     window.clearTimeout(sealTimer);
@@ -14382,6 +17006,7 @@
     if (view && keepSelection) {
       let pos = view.state.selection.from;
       if (keepSelection === "change") pos = changeEnd(view.state.doc, doc3) ?? pos;
+      else if (keepSelection !== true) pos = keepSelection;
       pos = Math.min(pos, doc3.content.size - 1);
       selection = TextSelection.near(doc3.resolve(Math.max(1, pos)));
     }
@@ -14414,10 +17039,13 @@
     return undoOrRedo("redo", atChange);
   }
   async function undoOrRedo(kind, atChange) {
+    const calcStep = store.state && store.state.calc_undo_label;
+    const corrected = kind === "undo" && lastCorrection?.after === view.state.doc ? lastCorrection.caret : null;
     const resp = await callInOrder(kind);
     if (resp.kind === "document") {
       setState(resp.state);
-      setDocument(resp.document, atChange ? "change" : true);
+      setDocument(resp.document, corrected ?? (atChange ? "change" : true));
+      if (resp.state.calc_undo_label !== calcStep) emit("calc-changed", "document");
       return true;
     }
     if (resp.kind === "error") toast(resp.message, "error");
@@ -14461,8 +17089,8 @@
     input.addEventListener("change", () => {
       const pos = getPos();
       const current3 = view.state.doc.nodeAt(pos);
-      const text = input.value.trim();
-      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current3.attrs, caption: text ? [{ type: "text", text }] : [] }));
+      const text2 = input.value.trim();
+      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current3.attrs, caption: text2 ? [{ type: "text", text: text2 }] : [] }));
     });
     return input;
   }
@@ -14508,6 +17136,10 @@
       });
       return { dom: el, destroy: () => pillEls.delete(p) };
     },
+    sparkline: (node, v, getPos) => sparklineView(node.attrs, () => editSparkline(getPos())),
+    citation: (node, v, getPos) => citationView(node.attrs, () => editCitation(getPos())),
+    index: (node) => indexView(node),
+    bibliography: (node, v, getPos) => bibliographyView(node, () => editAtom(getPos(), openBibliography, "Change reference list")),
     math_inline(node, v, getPos) {
       const el = h("span", { class: "math-inline", title: "Equation (click to edit)" }, node.attrs.latex);
       el.addEventListener("mousedown", (e) => {
@@ -14520,8 +17152,8 @@
       return { dom: h("span", { class: "cross-ref", title: `Cross-reference to ${node.attrs.target}` }, "see ↗") };
     },
     footnote(node, v, getPos) {
-      const text = (node.attrs.inlines || []).map((i2) => i2.text || "").join("");
-      const el = h("sup", { class: "footnote-mark", title: text || "Footnote" }, "†");
+      const text2 = (node.attrs.inlines || []).map((i2) => i2.text || "").join("");
+      const el = h("sup", { class: "footnote-mark", title: text2 || "Footnote" }, "†");
       el.addEventListener("mousedown", (e) => {
         e.preventDefault();
         editFootnote(getPos(), node);
@@ -14551,12 +17183,12 @@
       );
       layout.addEventListener("change", () => setAttr(getPos, { layout: layout.value }));
       const openInCalc = () => emit("open-table", { name: node.attrs.table, back: node.attrs.id });
-      const open2 = h("button", { class: "btn-subtle", type: "button", onclick: openInCalc, title: "Edit this table in Tables & Calc (or double-click the table)" }, "Open in Calc");
+      const open3 = h("button", { class: "btn-subtle", type: "button", onclick: openInCalc, title: "Edit this table in Tables & Calc (or double-click the table)" }, "Open in Calc");
       const body = h("div", { class: "embed-body", dataset: { table: node.attrs.table }, title: "Double-click to edit in Tables & Calc", ondblclick: openInCalc }, "Loading table…");
       const dom = h(
         "div",
         { class: "doc-block embed-frame", "data-id": node.attrs.id },
-        h("div", { class: "embed-toolbar" }, h("strong", null, `Table · ${node.attrs.table}`), h("span", { class: "spacer" }), layout, open2),
+        h("div", { class: "embed-toolbar" }, h("strong", null, `Table · ${node.attrs.table}`), h("span", { class: "spacer" }), layout, open3),
         body,
         captionInput(node, getPos, "Table caption")
       );
@@ -14632,7 +17264,7 @@
       if (["left", "center", "right"].includes(look.align)) el.style.textAlign = look.align;
       return el;
     };
-    const table = h(
+    const table2 = h(
       "table",
       { class: "embed-table" },
       h("thead", null, h("tr", null, cells.cells[0].map((c) => styled(h("th", null, c.text), c.look)))),
@@ -14642,7 +17274,7 @@
         cells.cells.slice(1).map((row) => h("tr", null, row.map((c) => styled(h("td", { class: c.kind === "number" ? "num" : null }, c.text), c.look))))
       )
     );
-    fill(body, table, t.rows > 8 ? h("div", { class: "embed-more" }, `${t.rows - 8} more rows in the PDF`) : null);
+    fill(body, table2, t.rows > 8 ? h("div", { class: "embed-more" }, `${t.rows - 8} more rows in the PDF`) : null);
   }
   var isMac = /Mac/.test(navigator.platform);
   function currentBlock(state) {
@@ -14659,7 +17291,7 @@
     view.dispatch(view.state.tr.setNodeMarkup(b.pos, null, { ...b.node.attrs, ...attrs }));
     view.focus();
   }
-  function applyStyle(value2) {
+  function applyStyle2(value2) {
     const b = currentBlock(view.state);
     if (!b) return;
     const { id, dir, lang, span } = b.node.attrs;
@@ -14693,10 +17325,10 @@
       });
       view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));
     } else if (b.node.isTextblock) {
-      const list = schema.nodes.list.create({ id, dir, lang, span, ordered }, [
+      const list2 = schema.nodes.list.create({ id, dir, lang, span, ordered }, [
         schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, b.node.content)])
       ]);
-      const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, list);
+      const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, list2);
       tr.setSelection(TextSelection.near(tr.doc.resolve(b.pos + 3)));
       view.dispatch(tr);
     }
@@ -14708,14 +17340,14 @@
     const item2 = $from.node($from.depth - 1);
     if ($from.parent.content.size === 0 && item2.childCount === 1) {
       const listDepth = $from.depth - 2;
-      const list = $from.node(listDepth);
-      if (list.type !== schema.nodes.list) return false;
+      const list2 = $from.node(listDepth);
+      if (list2.type !== schema.nodes.list) return false;
       if (dispatch) {
         const itemStart = $from.before($from.depth - 1);
         const listEnd = $from.after(listDepth);
         const tr = state.tr;
         tr.insert(listEnd, schema.nodes.paragraph.create());
-        if (list.childCount > 1) tr.delete(itemStart, itemStart + item2.nodeSize);
+        if (list2.childCount > 1) tr.delete(itemStart, itemStart + item2.nodeSize);
         else tr.delete($from.before(listDepth), listEnd);
         const pos = tr.mapping.map(listEnd);
         tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(pos + 1, tr.doc.content.size))));
@@ -14754,6 +17386,23 @@
     view.dispatch(tr.scrollIntoView());
     view.focus();
   }
+  function insertBlocks(blocks, label2) {
+    const nodes = Fragment.from(blocks.map((b) => blockToNode({ ...b, id: null })));
+    insertRunner(() => {
+      const { doc: doc3, tr } = view.state;
+      const b = currentBlock(view.state);
+      let from = doc3.firstChild.nodeSize - 1;
+      let to = from;
+      if (b) {
+        to = b.pos + b.node.nodeSize;
+        from = b.node.type === schema.nodes.paragraph && !b.node.content.size ? b.pos : to;
+      }
+      tr.replaceWith(from, to, nodes);
+      tr.setSelection(TextSelection.near(tr.doc.resolve(from + nodes.size), -1));
+      view.dispatch(tr.setMeta("label", label2).scrollIntoView());
+      view.focus();
+    }, "block");
+  }
   function insertInline(node) {
     insertRunner(() => {
       view.dispatch(view.state.tr.replaceSelectionWith(node, true).scrollIntoView());
@@ -14788,7 +17437,7 @@
     underline: () => toggleMark(schema.marks.underline)(view.state, view.dispatch),
     strike: () => toggleMark(schema.marks.strike)(view.state, view.dispatch),
     clear: clearFormatting,
-    style: applyStyle,
+    style: applyStyle2,
     font: (v) => applyMark("font", v ? { value: v } : null),
     size: (v) => applyMark("size", v ? { value: Number(v) } : null),
     align: (v) => {
@@ -14816,7 +17465,7 @@
     /** Opens the page columns menu for the section the cursor is in. */
     columnsMenu: (e) => openColumnsMenu(e && e.currentTarget),
     /** 1 = no columns; 2 to 4 = that many columns with the gap in mm. */
-    setColumns: (count, gapMm) => setSectionColumns(count, gapMm),
+    setColumns: (count2, gapMm) => setSectionColumns(count2, gapMm),
     /** Turns "Span columns" on or off for the block at the cursor. */
     toggleSpan: () => {
       const b = currentBlock(view.state);
@@ -14838,12 +17487,17 @@
     equation: () => openMath(cursorRect(), { inline: false, latex: "" }),
     inlineMath: () => openMath(cursorRect(), { inline: true, latex: "" }),
     value: () => openValuePicker(),
+    sparkline: () => openSparkline(null, (attrs) => insertInline(schema.nodes.sparkline.create(attrs))),
+    citation: () => openCitation(null, (attrs) => insertInline(schema.nodes.citation.create(attrs))),
+    bibliography: () => insertBlockAfter(schema.nodes.bibliography.create({ id: null, all: false })),
+    markIndex: () => insertRunner(markIndex, "selection"),
+    index: () => insertBlockAfter(schema.nodes.index.create({ id: null })),
     table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
     chart: (id, caption2) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption2 ? [{ type: "text", text: caption2 }] : [] })),
     image: async () => {
       const r = await call("insert_image");
       if (r.kind === "image") {
-        blobUrls.set(`asset:${r.asset}`, base64Url(r.data_base64, r.mime));
+        rememberPicture(r);
         insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: "" }));
         absorb(await call("state"));
       } else if (r.kind === "error") toast(r.message, "error");
@@ -14928,32 +17582,31 @@
     for (let d = 2; d < $pos.depth; d += 2) path.push($pos.index(d));
     return { block: $pos.node(2).attrs.id, slot: { item: path }, offset: $pos.parentOffset };
   }
-  function textPos(place2) {
-    const at = blockPosById(place2.block);
-    const block2 = at >= 0 ? view.state.doc.nodeAt(at) : null;
-    if (!block2 || place2.offset === null || place2.offset === void 0) return null;
-    let text = null;
+  function textPos(place2, at = blockPosById(place2.block)) {
+    const block3 = at >= 0 ? view.state.doc.nodeAt(at) : null;
+    if (!block3 || place2.offset === null || place2.offset === void 0) return null;
+    let text2 = null;
     let start2 = at + 1;
     const slot2 = place2.slot || "body";
-    if (slot2 === "body" && (block2.type === schema.nodes.paragraph || block2.type === schema.nodes.heading)) {
-      text = block2;
-    } else if (slot2.item && slot2.item.length && block2.type === schema.nodes.list) {
-      let list = block2;
+    if (slot2 === "body" && (block3.type === schema.nodes.paragraph || block3.type === schema.nodes.heading)) {
+      text2 = block3;
+    } else if (slot2.item && slot2.item.length && block3.type === schema.nodes.list) {
+      let list2 = block3;
       for (const [n, index] of slot2.item.entries()) {
-        if (!list || index >= list.childCount) return null;
-        for (let i2 = 0; i2 < index; i2 += 1) start2 += list.child(i2).nodeSize;
-        const item2 = list.child(index);
+        if (!list2 || index >= list2.childCount) return null;
+        for (let i2 = 0; i2 < index; i2 += 1) start2 += list2.child(i2).nodeSize;
+        const item2 = list2.child(index);
         start2 += 1;
         if (n === slot2.item.length - 1) {
-          text = item2.firstChild;
+          text2 = item2.firstChild;
           start2 += 1;
         } else {
-          list = item2.childCount > 1 ? item2.child(1) : null;
+          list2 = item2.childCount > 1 ? item2.child(1) : null;
           start2 += item2.firstChild.nodeSize + 1;
         }
       }
     }
-    if (!text || place2.offset > text.content.size) return null;
+    if (!text2 || place2.offset > text2.content.size) return null;
     return start2 + place2.offset;
   }
   var CAPTIONED = () => [schema.nodes.table_ref, schema.nodes.chart_ref, schema.nodes.image];
@@ -14976,8 +17629,8 @@
       return anchor && head ? { anchor, head } : null;
     },
     /** Types `text` over the selection. */
-    insert(text) {
-      view.dispatch(view.state.tr.insertText(text));
+    insert(text2) {
+      typeIn(view, view.state.tr.insertText(text2), text2);
     },
     /** Backspace (`back`) or Delete, as in the classic editor: a letter, the
      * selection, or joining with the block next to it. False, with nothing
@@ -15003,28 +17656,24 @@
      * a list (part 3) as in the classic editor: a new item, or on an empty
      * item the end of the list. */
     split() {
+      wordEnds();
       const sel = view.state.selection;
       if (!sel.empty && sel.$from.parent.type === schema.nodes.item_text && !runInText(deleteSelection)) return false;
       return runInText(chainCommands(splitListItem, splitBlock));
     },
     /** Shift+Enter: a line break in the same paragraph. */
     lineBreak() {
+      wordEnds();
       return runInText((state, dispatch) => {
         if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()));
         return true;
       });
     },
-    /** Pastes `html` (or, failing that, `text`) at the selection, cleaned as
-     * a paste into this editor is. */
-    paste(html, text) {
-      if (html) view.pasteHTML(html);
-      else view.pasteText(text);
-    },
     /** A table's, chart's or picture's caption as plain text (Phase 9 part
      * 3), or null when the block has none or the caption holds more than
      * plain text (the pages then leave it to the classic editor). */
-    caption(block2) {
-      const at = blockPosById(block2);
+    caption(block3) {
+      const at = blockPosById(block3);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
       if (!node || !CAPTIONED().includes(node.type)) return null;
       const caption2 = node.attrs.caption || [];
@@ -15032,19 +17681,312 @@
       return caption2.every(plain) ? caption2.map((i2) => i2.text).join("") : null;
     },
     /** Sets a caption's text, as the classic editor's caption box does. */
-    setCaption(block2, text) {
-      const at = blockPosById(block2);
+    setCaption(block3, text2) {
+      const at = blockPosById(block3);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
       if (!node || !CAPTIONED().includes(node.type)) return;
-      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, caption: text ? [{ type: "text", text }] : [] }));
+      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, caption: text2 ? [{ type: "text", text: text2 }] : [] }));
     }
   };
+  function rangeText2(from, to) {
+    const lines = [];
+    const plain = (inlines) => inlines.map((i2) => i2.type === "text" ? i2.text : i2.type === "data_pill" ? store.pills.get(i2.reference) || "" : "").join("");
+    view.state.doc.nodesBetween(from, to, (node, pos) => {
+      if (CAPTIONED().includes(node.type)) lines.push(plain(node.attrs.caption || []));
+      if (!node.isTextblock) return true;
+      let line = "";
+      node.forEach((child, offset) => {
+        const start2 = pos + 1 + offset;
+        if (start2 >= to || start2 + child.nodeSize <= from) return;
+        if (child.isText) line += child.text.slice(Math.max(0, from - start2), to - start2);
+        else if (child.type === schema.nodes.data_pill) line += store.pills.get(child.attrs.reference) || "";
+        else if (child.type === schema.nodes.line_break) line += "\n";
+        else if (child.type === schema.nodes.footnote) lines.push(plain(child.attrs.inlines));
+      });
+      lines.push(line);
+      return false;
+    });
+    return lines.join("\n");
+  }
+  function selectedText(anchor = null, head = null) {
+    if (!anchor) {
+      const sel = view.state.selection;
+      return sel.empty || sel instanceof NodeSelection ? "" : rangeText2(sel.from, sel.to);
+    }
+    const a = textPos(anchor);
+    const b = textPos(head);
+    return a === null || b === null ? null : rangeText2(Math.min(a, b), Math.max(a, b));
+  }
+  function marksPlugin(key) {
+    return new Plugin({
+      key,
+      state: {
+        init: () => DecorationSet.empty,
+        apply: (tr, marks) => tr.getMeta(key) || marks.map(tr.mapping, tr.doc)
+      },
+      props: { decorations: (state) => key.getState(state) }
+    });
+  }
+  var findKey = new PluginKey("find");
+  var findPlugin = marksPlugin(findKey);
+  var reportFind = {
+    /** Each match's `{ from, to, whole }`, or null when it is gone. A match
+     * in a caption or a footnote gives the block or the footnote (`whole`),
+     * as neither is text of its own here. */
+    spots(places) {
+      const blocks = /* @__PURE__ */ new Map();
+      view.state.doc.forEach((sec, off) => sec.forEach((b, o) => blocks.set(b.attrs.id, off + 1 + o)));
+      return places.map((p) => {
+        const at = blocks.get(p.block);
+        if (at === void 0) return null;
+        if (p.slot === "caption") return { from: at, to: at + view.state.doc.nodeAt(at).nodeSize, whole: true };
+        const pos = (offset) => textPos({ block: p.block, slot: p.slot, offset }, at);
+        const note = p.footnote !== void 0;
+        const from = pos(note ? p.footnote : p.start);
+        const to = note ? from + 1 : pos(p.end);
+        return from === null || to === null ? null : { from, to, whole: note };
+      });
+    },
+    /** Where the selection starts: a search goes on from there. */
+    start: () => view.state.selection.from,
+    selected() {
+      const sel = view.state.selection;
+      return sel instanceof TextSelection ? view.state.doc.textBetween(sel.from, sel.to, "\n", "￼") : "";
+    },
+    /** Marks the matches, `current` stronger; `go` also selects that one and
+     * scrolls to it. An empty list takes the marks off. */
+    mark(places, current3, go2) {
+      const spots = reportFind.spots(places);
+      const { doc: doc3, tr } = view.state;
+      const marks = spots.flatMap((s, i2) => {
+        if (!s) return [];
+        const look = { class: i2 === current3 ? "found found-now" : "found" };
+        return [s.whole ? Decoration.node(s.from, s.to, look) : Decoration.inline(s.from, s.to, look)];
+      });
+      tr.setMeta(findKey, DecorationSet.create(doc3, marks));
+      const now = go2 && spots[current3];
+      if (now) tr.setSelection(now.whole ? NodeSelection.create(doc3, now.from) : TextSelection.create(doc3, now.from, now.to));
+      view.dispatch(tr);
+      const el = now && view.dom.querySelector(".found-now");
+      if (el) el.scrollIntoView({ block: "center" });
+    }
+  };
+  var typedAt = null;
+  function typeIn(v, tr, text2) {
+    v.dispatch(tr);
+    typedAt = v.state.selection.head;
+    emit("typed", text2);
+  }
+  function wordEnds() {
+    if (view.state.selection instanceof TextSelection && view.state.selection.empty) emit("typed", "\n");
+  }
+  var lastCorrection = null;
+  var reportTyping = {
+    /** The text before the cursor in its paragraph, at most `most` letters
+     * (anything that is not text is U+FFFC, a line break a line end), and
+     * whether the paragraph is set to Arabic. */
+    before(most) {
+      const { $head } = view.state.selection;
+      const { lang, dir } = $head.node(2).attrs;
+      const at = $head.parentOffset;
+      return {
+        text: $head.parent.textBetween(Math.max(0, at - most), at, null, (leaf) => leaf.type === schema.nodes.line_break ? "\n" : "￼"),
+        arabic: lang ? lang === "ar" : dir === "rtl"
+      };
+    },
+    /** Makes `changes`, `{ back, length, put }` in reading order: `length`
+     * letters, from `back` before the cursor, become `put`. One undo step. */
+    correct(changes, label2) {
+      const caret = view.state.selection.head;
+      const { tr } = view.state;
+      for (const { back: back2, length, put } of [...changes].reverse()) tr.insertText(put, caret - back2, caret - back2 + length);
+      view.dispatch(tr.setMeta("label", label2));
+      typedAt = view.state.selection.head;
+      lastCorrection = { after: view.state.doc, caret };
+    }
+  };
+  var proofKey = new PluginKey("proof");
+  var proofPlugin = new Plugin({
+    key: proofKey,
+    state: {
+      init: () => DecorationSet.empty,
+      apply: (tr, marks) => tr.getMeta(proofKey) || marks.map(tr.mapping, tr.doc)
+    },
+    props: {
+      decorations(state) {
+        const marks = proofKey.getState(state);
+        const { head } = state.selection;
+        return head === typedAt ? marks.remove(marks.find(head, head).filter((d) => d.to === head)) : marks;
+      },
+      handleTextInput(v, from, to, text2, insert2) {
+        typeIn(v, insert2(), text2);
+        return true;
+      }
+    }
+  });
+  var reportProof = {
+    /** The blocks that differ from those in `checked` (a Map of block id to
+     * `{ node }`), as `{ id, node }`; those gone from the report are taken
+     * out of it. */
+    changed(checked) {
+      const out = [];
+      const here = /* @__PURE__ */ new Set();
+      view.state.doc.forEach(
+        (sec) => sec.forEach((node) => {
+          const { id } = node.attrs;
+          here.add(id);
+          const before = checked.get(id);
+          if (!before || before.node !== node && !before.node.eq(node)) out.push({ id, node });
+        })
+      );
+      for (const id of checked.keys()) if (!here.has(id)) checked.delete(id);
+      return out;
+    },
+    /** Every block's id, from the one at editor position `from` on, round the
+     * end of the report. */
+    blocksFrom(from) {
+      const before = [];
+      const after = [];
+      view.state.doc.forEach(
+        (sec, off) => sec.forEach((node, o) => (off + 1 + o + node.nodeSize > from ? after : before).push(node.attrs.id))
+      );
+      return [...after, ...before];
+    },
+    /** Underlines `issues`, in place of those before. */
+    mark(issues) {
+      const { doc: doc3, tr } = view.state;
+      const spots = reportFind.spots(issues.map((i2) => i2.at));
+      const marks = spots.flatMap((s, i2) => {
+        if (!s) return [];
+        const issue = issues[i2];
+        const look = { class: `proof proof-${issue.kind}${s.whole ? " proof-whole" : ""}` };
+        return [s.whole ? Decoration.node(s.from, s.to, look, { issue }) : Decoration.inline(s.from, s.to, look, { issue })];
+      });
+      view.dispatch(tr.setMeta(proofKey, DecorationSet.create(doc3, marks)));
+    },
+    /** The issue at a point on screen, with its place as the text is now, or
+     * null. */
+    at(clientX, clientY) {
+      const hit = view.posAtCoords({ left: clientX, top: clientY });
+      const mark3 = hit && proofKey.getState(view.state).find(hit.pos, hit.pos)[0];
+      if (!mark3) return null;
+      const { issue } = mark3.spec;
+      const place2 = textPlace(view.state.doc.resolve(mark3.from));
+      return place2 && issue.at.footnote === void 0 ? { ...issue, at: { block: place2.block, slot: place2.slot, start: place2.offset, end: place2.offset + mark3.to - mark3.from } } : issue;
+    },
+    /** Puts `text` in place of the issue's; false, with nothing done, when
+     * its text is not (or no longer) there. */
+    put(issue, text2, label2) {
+      const [s] = reportFind.spots([issue.at]);
+      if (!s || s.whole || view.state.doc.textBetween(s.from, s.to, "\n", "￼") !== issue.text) return false;
+      view.dispatch(view.state.tr.insertText(text2, s.from, s.to).setMeta("label", label2));
+      return true;
+    },
+    /** Where letters were just typed, as a text place, or null. */
+    typedAt: () => typedAt === null ? null : textPlace(view.state.doc.resolve(typedAt))
+  };
+  var hiddenKey = new PluginKey("hidden");
+  var hiddenPlugin = marksPlugin(hiddenKey);
+  function blocksOnScreen() {
+    const screen = $("classic-editor").getBoundingClientRect();
+    const near = screen.height;
+    const out = [];
+    view.state.doc.forEach(
+      (sec, off) => sec.forEach((node, o) => {
+        const pos = off + 1 + o;
+        const box = view.nodeDOM(pos)?.getBoundingClientRect?.();
+        if (box && box.bottom >= screen.top - near && box.top <= screen.bottom + near) out.push({ node, pos });
+      })
+    );
+    return out;
+  }
+  var lineBreakSign = () => h("span", { class: "hidden-line", "aria-hidden": "true" }, "↵");
+  var reportHidden = {
+    /** Marks those in `blocks` (`blocksOnScreen`), in place of those before. */
+    mark(blocks) {
+      const marks = [];
+      for (const { node, pos } of blocks) {
+        node.descendants((child, offset) => {
+          const at = pos + 1 + offset;
+          if (child.type === schema.nodes.line_break) marks.push(Decoration.widget(at, lineBreakSign, { side: -1, ignoreSelection: true, key: "line" }));
+          if (!child.isText) return;
+          for (const { index, 0: c } of child.text.matchAll(/[ \u00a0]/g)) {
+            marks.push(Decoration.inline(at + index, at + index + 1, { class: c === " " ? "hidden-space" : "hidden-space fixed" }));
+          }
+        });
+      }
+      const { doc: doc3, tr } = view.state;
+      view.dispatch(tr.setMeta(hiddenKey, DecorationSet.create(doc3, marks)));
+    }
+  };
+  var pasteUnderWay = null;
+  var reportPaste = {
+    /** Puts clean `html` (paste.js `toHtml`) or plain `text` in at the
+     * selection, as one undo step with the Calc `tables` it shows. Answers
+     * what `takeBack` needs. */
+    insert({ html, text: text2, tables = [] }) {
+      const { from, to } = view.state.selection;
+      pasteUnderWay = { tables };
+      try {
+        if (html) {
+          const roomy = endsWithRoom(html, view.state);
+          takeEmptyLine(html);
+          view.pasteHTML(roomy);
+        } else view.pasteText(text2);
+      } finally {
+        pasteUnderWay = null;
+      }
+      return { from, to, doc: view.state.doc };
+    },
+    /** Whether nothing has changed since that paste. */
+    unchanged: (done) => view !== null && view.state.doc === done.doc,
+    /** Undoes that paste and selects what was selected before it. */
+    async takeBack(done) {
+      if (!reportPaste.unchanged(done) || !await undo()) return false;
+      const { doc: doc3, tr } = view.state;
+      const at = (pos) => doc3.resolve(Math.min(pos, doc3.content.size));
+      view.dispatch(tr.setSelection(TextSelection.between(at(done.from), at(done.to))));
+      return true;
+    },
+    focus: () => view.focus()
+  };
+  function takeEmptyLine(html) {
+    const { $from, empty: empty2 } = view.state.selection;
+    const words2 = /^(?:<p[^>]*>)?(?:(?!<p|<div|<h\d|<[uo]l).)*$/s.test(html);
+    if (!empty2 || $from.depth !== 2 || $from.parent.content.size || words2) return;
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, $from.before(2))));
+  }
+  function endsWithRoom(html, state) {
+    const { $to } = state.selection;
+    const last = $to.depth < 2 || $to.index(1) === $to.node(1).childCount - 1 && $to.pos >= $to.end(2);
+    return last && /<div [^>]*><\/div>$/.test(html) ? `${html}<p></p>` : html;
+  }
+  function caretBox() {
+    return cursorRect();
+  }
+  function columnWidthHere() {
+    const sec = currentSection();
+    const looks = store.state && store.state.page_looks || {};
+    return columnWidthPt(sec && looks[sec.node.attrs.master_page]);
+  }
+  function rememberPicture(r) {
+    blobUrls.set(`asset:${r.asset}`, base64Url(r.data_base64, r.mime));
+  }
   var formatRunner = (command) => command();
   function setFormatRunner(run2) {
     formatRunner = run2;
   }
-  function format(command) {
+  function format2(command) {
     formatRunner(command);
+  }
+  var formatSelection = format2;
+  var dropRunner = () => false;
+  function setDropRunner(run2) {
+    dropRunner = run2;
+  }
+  function dropAt(place2, copy2) {
+    const at = textPos(place2);
+    return at !== null && dropRunner(view, at, copy2);
   }
   function runInText(command) {
     let tr = null;
@@ -15082,10 +18024,10 @@
     const para = $s.parent;
     const pos = $s.before();
     const rest = para.content.cut(end - $s.start());
-    const list = schema.nodes.list.create({ id: para.attrs.id, dir: para.attrs.dir, lang: para.attrs.lang, span: para.attrs.span, ordered }, [
+    const list2 = schema.nodes.list.create({ id: para.attrs.id, dir: para.attrs.dir, lang: para.attrs.lang, span: para.attrs.span, ordered }, [
       schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, rest)])
     ]);
-    const tr = state.tr.replaceWith(pos, pos + para.nodeSize, list);
+    const tr = state.tr.replaceWith(pos, pos + para.nodeSize, list2);
     return tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 3)));
   }
   function plugins() {
@@ -15131,16 +18073,21 @@
           editorCommands.columnBreak();
           return true;
         },
-        "Shift-Enter": chainCommands(exitCode, (state, dispatch) => {
-          if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()).scrollIntoView());
-          return true;
-        }),
-        Enter: splitListItem
+        "Shift-Enter": afterWord(
+          chainCommands(exitCode, (state, dispatch) => {
+            if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()).scrollIntoView());
+            return true;
+          })
+        ),
+        Enter: afterWord(splitListItem)
       }),
       keymap(baseKeymap),
       idPlugin,
       columnsPlugin,
       pagesPlugin,
+      findPlugin,
+      proofPlugin,
+      hiddenPlugin,
       new Plugin({
         view: () => ({
           update: (v, prev) => {
@@ -15152,30 +18099,41 @@
       })
     ];
   }
+  function afterWord(command) {
+    return (_state, dispatch, v) => {
+      wordEnds();
+      return command(v.state, dispatch, v);
+    };
+  }
   function mount(state) {
     const target = $("editor");
     return new EditorView(target, {
       state,
       nodeViews,
-      attributes: { class: "pm-editor", spellcheck: "true", "aria-label": "Document" },
-      transformPastedHTML: sanitizeHtml,
+      attributes: { class: "pm-editor", spellcheck: "false", "aria-label": "Document" },
+      // A paste comes in clean (pasting.js); this is for a drop.
+      transformPastedHTML: (html) => pasteUnderWay ? html : sanitizeHtml(html),
       transformPasted: (slice) => sanitizeSlice(slice, schema),
       // Dropped files never load in the page.
-      handleDrop: (v, event) => {
+      handleDrop: (v, event, _slice, moved) => {
         if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
           event.preventDefault();
           toast("Use + Image to add pictures; dropped files are not read.");
           return true;
         }
-        return false;
+        if (!v.dragging || !(v.state.selection instanceof TextSelection)) return false;
+        const at = v.posAtCoords({ left: event.clientX, top: event.clientY });
+        if (at) dropRunner(v, at.pos, !moved);
+        event.preventDefault();
+        return true;
       },
-      handleTextInput: (v, from, to, text) => {
+      handleTextInput: (v, from, to, text2) => {
         const before = v.state.doc.textBetween(Math.max(0, from - 1), from, "\n", "\n");
-        if (text === "=" && (from === v.state.selection.$from.start() || /\s/.test(before))) {
+        if (text2 === "=" && (from === v.state.selection.$from.start() || /\s/.test(before))) {
           openValuePicker();
           return true;
         }
-        if (text === "$" && before === "$") {
+        if (text2 === "$" && before === "$") {
           v.dispatch(v.state.tr.delete(from - 1, from));
           editorCommands.inlineMath();
           return true;
@@ -15191,15 +18149,20 @@
         return false;
       },
       dispatchTransaction(tr) {
+        if (tr.docChanged || tr.selectionSet) typedAt = null;
         const state2 = view.state.apply(tr);
         view.updateState(state2);
-        if (tr.docChanged && !tr.getMeta("remote")) sendChanges(state2, tr.getMeta("label"));
+        if (tr.docChanged && !tr.getMeta("remote")) {
+          if (pasteUnderWay) sendChanges(state2, "Paste", pasteUnderWay.tables);
+          else sendChanges(state2, tr.getMeta("label"));
+        }
         const id = blockIdAt(state2);
         if (id !== lastBlockId) {
           lastBlockId = id;
           callInOrder("seal_step");
           renderOutlineActive();
         }
+        emit("selection-changed");
       }
     });
   }
@@ -15257,17 +18220,17 @@
   function showColorPopover(anchor, kind) {
     const pop = $("popover-color");
     const { from } = view.state.selection;
-    const mark = view.state.doc.resolve(from).marks().find((m) => m.type.name === kind);
+    const mark3 = view.state.doc.resolve(from).marks().find((m) => m.type.name === kind);
     fill(
       pop,
       h("div", { class: "panel-label" }, kind === "highlight" ? "Highlight colour" : "Text colour"),
       colorPanel({
-        current: mark ? mark.attrs.value : "",
+        current: mark3 ? mark3.attrs.value : "",
         used: usedColors(kind),
         noneLabel: kind === "highlight" ? "No highlight" : "Automatic",
         pick: (c) => {
           show(pop, false);
-          format(() => applyMark(kind, c && COLOR_RE.test(c) ? { value: c } : null));
+          format2(() => applyMark(kind, c && COLOR_RE.test(c) ? { value: c } : null));
         }
       })
     );
@@ -15275,26 +18238,26 @@
     hideOnOutsideClick(pop);
   }
   function editFootnote(pos, node) {
-    const text = (node.attrs.inlines || []).map((i2) => i2.text || "").join("");
-    promptText("Footnote", text, (value2) => {
+    const text2 = (node.attrs.inlines || []).map((i2) => i2.text || "").join("");
+    promptText("Footnote", text2, (value2) => {
       view.dispatch(view.state.tr.setNodeMarkup(pos, null, { inlines: value2 ? [{ type: "text", text: value2 }] : [] }));
     });
   }
-  function linkRange($pos) {
-    const isLinked = (n) => n && n.isText ? schema.marks.link.isInSet(n.marks) : null;
-    const mark = isLinked($pos.nodeAfter) || isLinked($pos.nodeBefore);
-    if (!mark) return null;
+  function linkRange($pos, type = schema.marks.link) {
+    const isLinked = (n) => n && n.isText ? type.isInSet(n.marks) : null;
+    const mark3 = isLinked($pos.nodeAfter) || isLinked($pos.nodeBefore);
+    if (!mark3) return null;
     const at = $pos.parentOffset;
     let run2 = null;
     let found2 = null;
     $pos.parent.forEach((child, offset) => {
       if (found2) return;
-      const linked = child.isText && mark.isInSet(child.marks);
+      const linked = child.isText && mark3.isInSet(child.marks);
       if (linked) run2 = run2 ? { from: run2.from, to: offset + child.nodeSize } : { from: offset, to: offset + child.nodeSize };
       else run2 = null;
       if (run2 && at >= run2.from && at <= run2.to) {
         const next = $pos.parent.childAfter(run2.to).node;
-        if (!next || !next.isText || !mark.isInSet(next.marks)) found2 = run2;
+        if (!next || !next.isText || !mark3.isInSet(next.marks)) found2 = run2;
       }
     });
     return found2 ? { from: $pos.start() + found2.from, to: $pos.start() + found2.to } : null;
@@ -15308,8 +18271,8 @@
       return true;
     }
     if (Math.abs(dx) < ITEM_SLACK_PT) return false;
-    const block2 = $c.depth >= 2 ? $c.node(2).attrs : {};
-    const rtl = block2.dir === "rtl" || block2.dir === "auto" && block2.lang === "ar";
+    const block3 = $c.depth >= 2 ? $c.node(2).attrs : {};
+    const rtl = block3.dir === "rtl" || block3.dir === "auto" && block3.lang === "ar";
     const side = dx > 0 !== rtl ? 1 : -1;
     const node = side > 0 ? $c.nodeAfter : $c.nodeBefore;
     const pos = node && side < 0 ? $c.pos - node.nodeSize : $c.pos;
@@ -15319,6 +18282,14 @@
     }
     if (node && node.type === schema.nodes.data_pill) {
       openValuePicker({ pos, reference: node.attrs.reference });
+      return true;
+    }
+    if (node && node.type === schema.nodes.sparkline) {
+      editSparkline(pos);
+      return true;
+    }
+    if (node && node.type === schema.nodes.citation) {
+      editCitation(pos);
       return true;
     }
     if (node && node.type === schema.nodes.footnote) {
@@ -15334,6 +18305,43 @@
     if (!node || node.type !== schema.nodes.equation) return false;
     openMath(rect, { inline: false, latex: node.attrs.latex, pos });
     return true;
+  }
+  function editCitation(pos) {
+    editAtom(pos, openCitation, "Change citation");
+  }
+  function editAtom(pos, open3, label2) {
+    const type = view.state.doc.nodeAt(pos).type;
+    open3(view.state.doc.nodeAt(pos).attrs, (attrs) => {
+      const node = view.state.doc.nodeAt(pos);
+      if (node && node.type === type) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, ...attrs }).setMeta("label", label2));
+    });
+  }
+  function editSparkline(pos) {
+    editAtom(pos, openSparkline, "Change sparkline");
+  }
+  function markIndex() {
+    const type = schema.marks.index_term;
+    const { selection } = view.state;
+    const { from, to } = selection.empty && linkRange(selection.$head, type) || selection;
+    const words2 = view.state.doc.textBetween(from, to, " ", " ").trim();
+    if (!words2) {
+      toast("Select the words to list in the index first.");
+      return;
+    }
+    let now = null;
+    view.state.doc.nodesBetween(from, to, (n) => {
+      now ??= type.isInSet(n.marks)?.attrs ?? null;
+    });
+    openIndexTerm(words2, now, (attrs, places) => {
+      const { tr } = view.state;
+      const spots = reportFind.spots(places).filter((s) => s && !s.whole);
+      for (const s of [{ from, to }, ...spots]) {
+        tr.removeMark(s.from, s.to, type);
+        if (attrs) tr.addMark(s.from, s.to, type.create(attrs));
+      }
+      view.dispatch(tr.setMeta("label", attrs ? "Mark for index" : "Take out of index"));
+      return 1 + spots.filter((s) => s.from >= to || s.to <= from).length;
+    });
   }
   function editLink() {
     const range = view.state.selection.empty ? linkRange(view.state.selection.$head) : null;
@@ -15378,9 +18386,9 @@
     $("pt-meta").textContent = v === null ? "This reference does not resolve to one value. Fix it before export." : `Current value: ${v ?? "…"}`;
     $("pt-open").onclick = () => {
       show(pop, false);
-      const table = ref.includes("[") ? ref.slice(0, ref.indexOf("[")) : null;
+      const table2 = ref.includes("[") ? ref.slice(0, ref.indexOf("[")) : null;
       const sheet = ref.includes("!") ? ref.slice(0, ref.indexOf("!")).replace(/^'|'$/g, "") : null;
-      emit("open-table", table || sheet);
+      emit("open-table", table2 || sheet);
     };
     placeNear(pop, anchor.getBoundingClientRect());
     hideOnOutsideClick(pop);
@@ -15411,7 +18419,7 @@
     const pop = $("popover-value");
     const input = $("val-ref");
     const result = $("val-result");
-    const list = $("val-picker-list");
+    const list2 = $("val-picker-list");
     input.value = edit ? edit.reference : "";
     result.textContent = "Type a reference such as Capital[Total] or Summary!C2, or pick a column.";
     placeNear(pop, view ? cursorRect() : { left: 200, right: 200, top: 200, bottom: 200 });
@@ -15420,31 +18428,14 @@
     if (ov.kind === "calc_overview") {
       store.overview = ov;
       fill(
-        list,
-        ov.tables.length ? ov.tables.map(
-          (t) => h(
-            "div",
-            { class: "picker-group" },
-            h("div", { class: "picker-title" }, t.name),
-            t.columns.map(
-              (c) => h(
-                "button",
-                {
-                  class: "picker-item",
-                  type: "button",
-                  onclick: () => {
-                    input.value = `${t.name}[${c}]`;
-                    check();
-                  }
-                },
-                c
-              )
-            )
-          )
-        ) : h("div", { class: "muted" }, "No tables yet. Make one in Tables & Calc or send data from the Data Panel.")
+        list2,
+        columnList(ov.tables, (reference) => {
+          input.value = reference;
+          check();
+        })
       );
     }
-    let timer = 0;
+    let timer4 = 0;
     async function check() {
       const ref = input.value.trim();
       if (!ref) return null;
@@ -15455,8 +18446,8 @@
       return v;
     }
     input.oninput = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(check, 250);
+      window.clearTimeout(timer4);
+      timer4 = window.setTimeout(check, 250);
     };
     const insert2 = () => {
       const ref = input.value.trim();
@@ -15486,7 +18477,7 @@
     $("math-title").textContent = inline2 ? "Inline equation" : "Display equation";
     placeNear(pop, rect);
     input.focus();
-    let timer = 0;
+    let timer4 = 0;
     const check = async () => {
       const r = await call("check_equation", { latex: input.value });
       if (r.kind !== "equation") return;
@@ -15494,8 +18485,8 @@
       status.classList.toggle("error", !r.ok);
     };
     input.oninput = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(check, 300);
+      window.clearTimeout(timer4);
+      timer4 = window.setTimeout(check, 300);
     };
     if (input.value) check();
     else status.textContent = "LaTeX, e.g. \\frac{a}{b}. Use {{Table[Column]}} for live values.";
@@ -15736,6 +18727,7 @@
       pageMapBusy = false;
       if (seq !== pageMapSeq || !r || r.kind !== "page_map" || !view) return;
       setPageMap(r);
+      emit("page-count", r.numbers.length);
       view.dispatch(view.state.tr.setMeta(pagesKey, seq).setMeta("addToHistory", false));
     }, PAGE_MAP_PAUSE_MS);
   }
@@ -15809,8 +18801,8 @@
     renderOutline();
   }
   var COL_GAP_DEFAULT = 6;
-  function setSectionColumns(count, gapMm, line = false) {
-    const n = Number(count);
+  function setSectionColumns(count2, gapMm, line = false) {
+    const n = Number(count2);
     if (n === 1) {
       updateSection({ columns: null });
       return;
@@ -15901,31 +18893,31 @@
     const formatting = /* @__PURE__ */ new Set(["bold", "italic", "underline", "strike", "clear", "dir"]);
     for (const [id, cmd] of strip) {
       $(id).addEventListener("mousedown", (e) => e.preventDefault());
-      $(id).addEventListener("click", () => formatting.has(cmd) ? format(() => editorCommands[cmd]()) : editorCommands[cmd]());
+      $(id).addEventListener("click", () => formatting.has(cmd) ? format2(() => editorCommands[cmd]()) : editorCommands[cmd]());
     }
     for (const btn of document.querySelectorAll("[data-align]")) {
       btn.addEventListener("mousedown", (e) => e.preventDefault());
-      btn.addEventListener("click", () => format(() => editorCommands.align(btn.dataset.align)));
+      btn.addEventListener("click", () => format2(() => editorCommands.align(btn.dataset.align)));
     }
     for (const btn of document.querySelectorAll("[data-list]")) {
       btn.addEventListener("mousedown", (e) => e.preventDefault());
-      btn.addEventListener("click", () => format(() => editorCommands.list(btn.dataset.list === "ordered")));
+      btn.addEventListener("click", () => format2(() => editorCommands.list(btn.dataset.list === "ordered")));
     }
     $("fmt-style").addEventListener("change", (e) => {
       const v = e.target.value;
-      format(() => editorCommands.style(v));
+      format2(() => editorCommands.style(v));
     });
     $("fmt-font").addEventListener("change", (e) => {
       const v = e.target.value;
-      format(() => editorCommands.font(v));
+      format2(() => editorCommands.font(v));
     });
     $("fmt-size").addEventListener("change", (e) => {
       const v = e.target.value;
-      format(() => editorCommands.size(v));
+      format2(() => editorCommands.size(v));
     });
     $("fmt-lang").addEventListener("change", (e) => {
       const v = e.target.value;
-      format(() => editorCommands.lang(v));
+      format2(() => editorCommands.lang(v));
     });
     $("fmt-color").addEventListener("click", (e) => showColorPopover(e.currentTarget, "color"));
     $("fmt-highlight").addEventListener("click", (e) => showColorPopover(e.currentTarget, "highlight"));
@@ -15960,6 +18952,7 @@
         else editorCommands[what]();
       });
     }
+    $("editor").addEventListener("mouseup", () => window.setTimeout(() => emit("mouse-selected"), 0));
     $("paper-title").addEventListener("change", (e) => {
       const title = e.target.value.trim() || "Untitled report";
       callInOrder("edit", { label: "Rename", commands: [{ op: "set_title", title }] }).then((r) => {
@@ -16038,1538 +19031,6 @@
   }
   function focusEditor() {
     if (view) view.focus();
-  }
-
-  // src/functions.js
-  var GROUPS = [
-    ["Financial", "ACCRINT(issue,first_interest,settlement,rate,par,frequency,[basis],[calc_method]);ACCRINTM(issue,settlement,rate,par,[basis]);AMORDEGRC(cost,date_purchased,first_period,salvage,period,rate,[basis]);AMORLINC(cost,date_purchased,first_period,salvage,period,rate,[basis]);COUPDAYBS(settlement,maturity,frequency,[basis]);COUPDAYS(settlement,maturity,frequency,[basis]);COUPDAYSNC(settlement,maturity,frequency,[basis]);COUPNCD(settlement,maturity,frequency,[basis]);COUPNUM(settlement,maturity,frequency,[basis]);COUPPCD(settlement,maturity,frequency,[basis]);CUMIPMT(rate,nper,pv,start_period,end_period,type);CUMPRINC(rate,nper,pv,start_period,end_period,type);DB(cost,salvage,life,period,[month]);DDB(cost,salvage,life,period,[factor]);DISC(settlement,maturity,pr,redemption,[basis]);DOLLARDE(fractional_dollar,fraction);DOLLARFR(decimal_dollar,fraction);DURATION(settlement,maturity,coupon,yld,frequency,[basis]);EFFECT(nominal_rate,npery);FV(rate,nper,pmt,[pv],[type]);FVSCHEDULE(principal,schedule);INTRATE(settlement,maturity,investment,redemption,[basis]);IPMT(rate,per,nper,pv,[fv],[type]);IRR(values,[guess]);ISPMT(rate,per,nper,pv);MDURATION(settlement,maturity,coupon,yld,frequency,[basis]);MIRR(values,finance_rate,reinvest_rate);NOMINAL(effect_rate,npery);NPER(rate,pmt,pv,[fv],[type]);NPV(rate,value1,[value2],...);ODDFPRICE(settlement,maturity,issue,first_coupon,rate,yld,redemption,frequency,[basis]);ODDFYIELD(settlement,maturity,issue,first_coupon,rate,pr,redemption,frequency,[basis]);ODDLPRICE(settlement,maturity,last_interest,rate,yld,redemption,frequency,[basis]);ODDLYIELD(settlement,maturity,last_interest,rate,pr,redemption,frequency,[basis]);PDURATION(rate,pv,fv);PMT(rate,nper,pv,[fv],[type]);PPMT(rate,per,nper,pv,[fv],[type]);PRICE(settlement,maturity,rate,yld,redemption,frequency,[basis]);PRICEDISC(settlement,maturity,discount,redemption,[basis]);PRICEMAT(settlement,maturity,issue,rate,yld,[basis]);PV(rate,nper,pmt,[fv],[type]);RATE(nper,pmt,pv,[fv],[type],[guess]);RECEIVED(settlement,maturity,investment,discount,[basis]);RRI(nper,pv,fv);SLN(cost,salvage,life);SYD(cost,salvage,life,per);TBILLEQ(settlement,maturity,discount);TBILLPRICE(settlement,maturity,discount);TBILLYIELD(settlement,maturity,pr);VDB(cost,salvage,life,start_period,end_period,[factor],[no_switch]);XIRR(values,dates,[guess]);XNPV(rate,values,dates);YIELD(settlement,maturity,rate,pr,redemption,frequency,[basis]);YIELDDISC(settlement,maturity,pr,redemption,[basis]);YIELDMAT(settlement,maturity,issue,rate,pr,[basis])"],
-    ["Logical", "AND(logical1,[logical2],...);BYCOL(array,lambda);BYROW(array,lambda);FALSE();IF(logical_test,[value_if_true],[value_if_false]);IFERROR(value,value_if_error);IFNA(value,value_if_na);IFS(logical_test1,value_if_true1,...);LAMBDA([parameter1],...,calculation);LET(name1,name_value1,...,calculation);MAKEARRAY(rows,columns,lambda);MAP(array1,...,lambda);NOT(logical);OR(logical1,[logical2],...);REDUCE(initial_value,array,lambda);SCAN(initial_value,array,lambda);SWITCH(expression,value1,result1,...,[default]);TRUE();XOR(logical1,[logical2],...)"],
-    ["Text", "ARRAYTOTEXT(array,[format]);ASC(text);CHAR(number);CLEAN(text);CODE(text);CONCAT(text1,[text2],...);CONCATENATE(text1,[text2],...);DOLLAR(number,[decimals]);ENCODEURL(text);EXACT(text1,text2);FIND(find_text,within_text,[start_num]);FINDB(find_text,within_text,[start_num]);FIXED(number,[decimals],[no_commas]);LEFT(text,[num_chars]);LEFTB(text,[num_bytes]);LEN(text);LENB(text);LOWER(text);MID(text,start_num,num_chars);MIDB(text,start_num,num_bytes);NUMBERVALUE(text,[decimal_separator],[group_separator]);PROPER(text);REGEXEXTRACT(text,pattern,[return_mode],[case_sensitivity]);REGEXREPLACE(text,pattern,replacement,[occurrence],[case_sensitivity]);REGEXTEST(text,pattern,[case_sensitivity]);REPLACE(old_text,start_num,num_chars,new_text);REPLACEB(old_text,start_num,num_bytes,new_text);REPT(text,number_times);RIGHT(text,[num_chars]);RIGHTB(text,[num_bytes]);SEARCH(find_text,within_text,[start_num]);SEARCHB(find_text,within_text,[start_num]);SUBSTITUTE(text,old_text,new_text,[instance_num]);T(value);TEXT(value,format_text);TEXTAFTER(text,delimiter,[instance_num],[match_mode],[match_end],[if_not_found]);TEXTBEFORE(text,delimiter,[instance_num],[match_mode],[match_end],[if_not_found]);TEXTJOIN(delimiter,ignore_empty,text1,...);TEXTSPLIT(text,col_delimiter,[row_delimiter],[ignore_empty],[match_mode],[pad_with]);TRIM(text);UNICHAR(number);UNICODE(text);UPPER(text);VALUE(text);VALUETOTEXT(value,[format])"],
-    ["Date & Time", "DATE(year,month,day);DATEDIF(start_date,end_date,unit);DATEVALUE(date_text);DAY(serial_number);DAYS(end_date,start_date);DAYS360(start_date,end_date,[method]);EDATE(start_date,months);EOMONTH(start_date,months);HOUR(serial_number);ISOWEEKNUM(date);MINUTE(serial_number);MONTH(serial_number);NETWORKDAYS(start_date,end_date,[holidays]);NETWORKDAYS.INTL(start_date,end_date,[weekend],[holidays]);NOW();SECOND(serial_number);TIME(hour,minute,second);TIMEVALUE(time_text);TODAY();WEEKDAY(serial_number,[return_type]);WEEKNUM(serial_number,[return_type]);WORKDAY(start_date,days,[holidays]);WORKDAY.INTL(start_date,days,[weekend],[holidays]);YEAR(serial_number);YEARFRAC(start_date,end_date,[basis])"],
-    ["Lookup & Reference", "ADDRESS(row_num,column_num,[abs_num],[a1],[sheet_text]);AREAS(reference);CHOOSE(index_num,value1,[value2],...);CHOOSECOLS(array,col_num1,...);CHOOSEROWS(array,row_num1,...);COLUMN([reference]);COLUMNS(array);DROP(array,rows,[columns]);EXPAND(array,rows,[columns],[pad_with]);FILTER(array,include,[if_empty]);HLOOKUP(lookup_value,table_array,row_index_num,[range_lookup]);HSTACK(array1,[array2],...);HYPERLINK(link_location,[friendly_name]);INDEX(array,row_num,[column_num]);INDIRECT(ref_text,[a1]);LOOKUP(lookup_value,lookup_vector,[result_vector]);MATCH(lookup_value,lookup_array,[match_type]);OFFSET(reference,rows,cols,[height],[width]);ROW([reference]);ROWS(array);SORT(array,[sort_index],[sort_order],[by_col]);SORTBY(array,by_array1,[sort_order1],...);TAKE(array,rows,[columns]);TOCOL(array,[ignore],[scan_by_column]);TOROW(array,[ignore],[scan_by_column]);TRANSPOSE(array);TRIMRANGE(range,[trim_rows],[trim_cols]);UNIQUE(array,[by_col],[exactly_once]);VLOOKUP(lookup_value,table_array,col_index_num,[range_lookup]);VSTACK(array1,[array2],...);WRAPCOLS(vector,wrap_count,[pad_with]);WRAPROWS(vector,wrap_count,[pad_with]);XLOOKUP(lookup_value,lookup_array,return_array,[if_not_found],[match_mode],[search_mode]);XMATCH(lookup_value,lookup_array,[match_mode],[search_mode])"],
-    ["Math & Trig", "ABS(number);ACOS(number);ACOSH(number);ACOT(number);ACOTH(number);ARABIC(text);ASIN(number);ASINH(number);ATAN(number);ATAN2(x_num,y_num);ATANH(number);BASE(number,radix,[min_length]);CEILING(number,significance);CEILING.MATH(number,[significance],[mode]);CEILING.PRECISE(number,[significance]);COMBIN(number,number_chosen);COMBINA(number,number_chosen);COS(number);COSH(number);COT(number);COTH(number);CSC(number);CSCH(number);DECIMAL(text,radix);DEGREES(angle);ECMA.CEILING(number,significance);EVEN(number);EXP(number);FACT(number);FACTDOUBLE(number);FLOOR(number,significance);FLOOR.MATH(number,[significance],[mode]);FLOOR.PRECISE(number,[significance]);GCD(number1,[number2],...);INT(number);ISO.CEILING(number,[significance]);LCM(number1,[number2],...);LN(number);LOG(number,[base]);LOG10(number);MDETERM(array);MINVERSE(array);MMULT(array1,array2);MOD(number,divisor);MROUND(number,multiple);MULTINOMIAL(number1,[number2],...);MUNIT(dimension);ODD(number);PERCENTOF(data_subset,data_all);PI();POWER(number,power);PRODUCT(number1,[number2],...);QUOTIENT(numerator,denominator);RADIANS(angle);RAND();RANDARRAY([rows],[columns],[min],[max],[whole_number]);RANDBETWEEN(bottom,top);ROMAN(number,[form]);ROUND(number,num_digits);ROUNDDOWN(number,num_digits);ROUNDUP(number,num_digits);SEC(number);SECH(number);SEQUENCE(rows,[columns],[start],[step]);SERIESSUM(x,n,m,coefficients);SIGN(number);SIN(number);SINH(number);SQRT(number);SQRTPI(number);SUBTOTAL(function_num,ref1,[ref2],...);SUM(number1,[number2],...);SUMIF(range,criteria,[sum_range]);SUMIFS(sum_range,criteria_range1,criteria1,...);SUMPRODUCT(array1,[array2],...);SUMSQ(number1,[number2],...);SUMX2MY2(array_x,array_y);SUMX2PY2(array_x,array_y);SUMXMY2(array_x,array_y);TAN(number);TANH(number);TRUNC(number,[num_digits])"],
-    ["Statistical", "AVEDEV(number1,[number2],...);AVERAGE(number1,[number2],...);AVERAGEA(value1,[value2],...);AVERAGEIF(range,criteria,[average_range]);AVERAGEIFS(average_range,criteria_range1,criteria1,...);BETA.DIST(x,alpha,beta,cumulative,[a],[b]);BETA.INV(probability,alpha,beta,[a],[b]);BINOM.DIST(number_s,trials,probability_s,cumulative);BINOM.DIST.RANGE(trials,probability_s,number_s,[number_s2]);BINOM.INV(trials,probability_s,alpha);CHISQ.DIST(x,deg_freedom,cumulative);CHISQ.DIST.RT(x,deg_freedom);CHISQ.INV(probability,deg_freedom);CHISQ.INV.RT(probability,deg_freedom);CHISQ.TEST(actual_range,expected_range);CONFIDENCE.NORM(alpha,standard_dev,size);CONFIDENCE.T(alpha,standard_dev,size);CORREL(array1,array2);COUNT(value1,[value2],...);COUNTA(value1,[value2],...);COUNTBLANK(range);COUNTIF(range,criteria);COUNTIFS(criteria_range1,criteria1,...);COVARIANCE.P(array1,array2);COVARIANCE.S(array1,array2);DEVSQ(number1,[number2],...);EXPON.DIST(x,lambda,cumulative);F.DIST(x,deg_freedom1,deg_freedom2,cumulative);F.DIST.RT(x,deg_freedom1,deg_freedom2);F.INV(probability,deg_freedom1,deg_freedom2);F.INV.RT(probability,deg_freedom1,deg_freedom2);F.TEST(array1,array2);FISHER(x);FISHERINV(y);FORECAST(x,known_ys,known_xs);FORECAST.ETS(target_date,values,timeline,[seasonality],[data_completion],[aggregation]);FORECAST.ETS.CONFINT(target_date,values,timeline,[confidence_level],[seasonality],[data_completion],[aggregation]);FORECAST.ETS.SEASONALITY(values,timeline,[data_completion],[aggregation]);FORECAST.ETS.STAT(values,timeline,statistic_type,[seasonality],[data_completion],[aggregation]);FORECAST.LINEAR(x,known_ys,known_xs);FREQUENCY(data_array,bins_array);GAMMA(x);GAMMA.DIST(x,alpha,beta,cumulative);GAMMA.INV(probability,alpha,beta);GAMMALN(x);GAMMALN.PRECISE(x);GAUSS(z);GEOMEAN(number1,[number2],...);GROWTH(known_ys,[known_xs],[new_xs],[const]);HARMEAN(number1,[number2],...);HYPGEOM.DIST(sample_s,number_sample,population_s,number_pop,cumulative);INTERCEPT(known_ys,known_xs);KURT(number1,[number2],...);LARGE(array,k);LINEST(known_ys,[known_xs],[const],[stats]);LOGEST(known_ys,[known_xs],[const],[stats]);LOGNORM.DIST(x,mean,standard_dev,cumulative);LOGNORM.INV(probability,mean,standard_dev);MAX(number1,[number2],...);MAXA(value1,[value2],...);MAXIFS(max_range,criteria_range1,criteria1,...);MEDIAN(number1,[number2],...);MIN(number1,[number2],...);MINA(value1,[value2],...);MINIFS(min_range,criteria_range1,criteria1,...);MODE.MULT(number1,[number2],...);MODE.SNGL(number1,[number2],...);NEGBINOM.DIST(number_f,number_s,probability_s,cumulative);NORM.DIST(x,mean,standard_dev,cumulative);NORM.INV(probability,mean,standard_dev);NORM.S.DIST(z,cumulative);NORM.S.INV(probability);PEARSON(array1,array2);PERCENTILE.EXC(array,k);PERCENTILE.INC(array,k);PERCENTRANK.EXC(array,x,[significance]);PERCENTRANK.INC(array,x,[significance]);PERMUT(number,number_chosen);PERMUTATIONA(number,number_chosen);PHI(x);POISSON.DIST(x,mean,cumulative);PROB(x_range,prob_range,[lower_limit],[upper_limit]);QUARTILE.EXC(array,quart);QUARTILE.INC(array,quart);RANK.AVG(number,ref,[order]);RANK.EQ(number,ref,[order]);RSQ(known_ys,known_xs);SKEW(number1,[number2],...);SKEW.P(number1,[number2],...);SLOPE(known_ys,known_xs);SMALL(array,k);STANDARDIZE(x,mean,standard_dev);STDEV(number1,[number2],...);STDEV.P(number1,[number2],...);STDEV.S(number1,[number2],...);STDEVA(value1,[value2],...);STDEVPA(value1,[value2],...);STEYX(known_ys,known_xs);T.DIST(x,deg_freedom,cumulative);T.DIST.2T(x,deg_freedom);T.DIST.RT(x,deg_freedom);T.INV(probability,deg_freedom);T.INV.2T(probability,deg_freedom);T.TEST(array1,array2,tails,type);TREND(known_ys,[known_xs],[new_xs],[const]);TRIMMEAN(array,percent);VAR.P(number1,[number2],...);VAR.S(number1,[number2],...);VARA(value1,[value2],...);VARPA(value1,[value2],...);WEIBULL.DIST(x,alpha,beta,cumulative);Z.TEST(array,x,[sigma])"],
-    ["Engineering", "BESSELI(x,n);BESSELJ(x,n);BESSELK(x,n);BESSELY(x,n);BIN2DEC(number);BIN2HEX(number,[places]);BIN2OCT(number,[places]);BITAND(number1,number2);BITLSHIFT(number,shift_amount);BITOR(number1,number2);BITRSHIFT(number,shift_amount);BITXOR(number1,number2);COMPLEX(real_num,i_num,[suffix]);CONVERT(number,from_unit,to_unit);DEC2BIN(number,[places]);DEC2HEX(number,[places]);DEC2OCT(number,[places]);DELTA(number1,[number2]);ERF(lower_limit,[upper_limit]);ERF.PRECISE(x);ERFC(x);ERFC.PRECISE(x);GESTEP(number,[step]);HEX2BIN(number,[places]);HEX2DEC(number);HEX2OCT(number,[places]);IMABS(inumber);IMAGINARY(inumber);IMARGUMENT(inumber);IMCONJUGATE(inumber);IMCOS(inumber);IMCOSH(inumber);IMCOT(inumber);IMCSC(inumber);IMCSCH(inumber);IMDIV(inumber1,inumber2);IMEXP(inumber);IMLN(inumber);IMLOG10(inumber);IMLOG2(inumber);IMPOWER(inumber,number);IMPRODUCT(inumber1,[inumber2],...);IMREAL(inumber);IMSEC(inumber);IMSECH(inumber);IMSIN(inumber);IMSINH(inumber);IMSQRT(inumber);IMSUB(inumber1,inumber2);IMSUM(inumber1,[inumber2],...);IMTAN(inumber);OCT2BIN(number,[places]);OCT2DEC(number);OCT2HEX(number,[places])"],
-    ["Information", "CELL(info_type,[reference]);ERROR.TYPE(error_val);FORMULATEXT(reference);INFO(type_text);ISBLANK(value);ISERR(value);ISERROR(value);ISEVEN(number);ISFORMULA(reference);ISLOGICAL(value);ISNA(value);ISNONTEXT(value);ISNUMBER(value);ISODD(number);ISOMITTED(argument);ISREF(value);ISTEXT(value);N(value);NA();SHEET([value]);SHEETS([reference]);TYPE(value)"],
-    ["Database", "DAVERAGE(database,field,criteria);DCOUNT(database,field,criteria);DCOUNTA(database,field,criteria);DGET(database,field,criteria);DMAX(database,field,criteria);DMIN(database,field,criteria);DPRODUCT(database,field,criteria);DSTDEV(database,field,criteria);DSTDEVP(database,field,criteria);DSUM(database,field,criteria);DVAR(database,field,criteria);DVARP(database,field,criteria)"],
-    ["Compatibility", "BETADIST(x,alpha,beta,[a],[b]);BETAINV(probability,alpha,beta,[a],[b]);BINOMDIST(number_s,trials,probability_s,cumulative);CHIDIST(x,deg_freedom);CHIINV(probability,deg_freedom);CHITEST(actual_range,expected_range);CONFIDENCE(alpha,standard_dev,size);COVAR(array1,array2);CRITBINOM(trials,probability_s,alpha);EXPONDIST(x,lambda,cumulative);FDIST(x,deg_freedom1,deg_freedom2);FINV(probability,deg_freedom1,deg_freedom2);FTEST(array1,array2);GAMMADIST(x,alpha,beta,cumulative);GAMMAINV(probability,alpha,beta);HYPGEOMDIST(sample_s,number_sample,population_s,number_pop);LOGINV(probability,mean,standard_dev);LOGNORMDIST(x,mean,standard_dev);MODE(number1,[number2],...);NEGBINOMDIST(number_f,number_s,probability_s);NORMDIST(x,mean,standard_dev,cumulative);NORMINV(probability,mean,standard_dev);NORMSDIST(z);NORMSINV(probability);PERCENTILE(array,k);PERCENTRANK(array,x,[significance]);POISSON(x,mean,cumulative);QUARTILE(array,quart);RANK(number,ref,[order]);STDEVP(number1,[number2],...);TDIST(x,deg_freedom,tails);TINV(probability,deg_freedom);TTEST(array1,array2,tails,type);VAR(number1,[number2],...);VARP(number1,[number2],...);WEIBULL(x,alpha,beta,cumulative);ZTEST(array,x,[sigma])"]
-  ];
-  var MAIN_GROUPS = ["Financial", "Logical", "Text", "Date & Time", "Lookup & Reference", "Math & Trig"];
-  var MORE_GROUPS = ["Statistical", "Engineering", "Information", "Database", "Compatibility"];
-  var FUNCTIONS = /* @__PURE__ */ new Map();
-  var BY_GROUP = /* @__PURE__ */ new Map();
-  for (const [group, list] of GROUPS) {
-    const fns = [];
-    for (const sig of list.split(";")) {
-      const open2 = sig.indexOf("(");
-      const name = sig.slice(0, open2);
-      const inner = sig.slice(open2 + 1, -1);
-      const fn = { name, group, args: inner ? inner.split(",") : [] };
-      FUNCTIONS.set(name, fn);
-      fns.push(fn);
-    }
-    BY_GROUP.set(group, fns);
-  }
-  function syntaxText(fn) {
-    return `${fn.name}(${fn.args.join(", ")})`;
-  }
-  function argumentSlot(fn, index) {
-    const dots = fn.args.indexOf("...");
-    if (dots < 0) return Math.min(index, fn.args.length - 1);
-    if (index < dots) return index;
-    const pre = fn.args.slice(0, dots);
-    let size = 1;
-    if (!/2\]?$/.test(pre[pre.length - 1] || "")) {
-      size = 0;
-      for (let k = pre.length - 1; k >= 0 && /1\]?$/.test(pre[k]); k -= 1) size += 1;
-      size = Math.max(1, size);
-    }
-    const start2 = dots - size;
-    return start2 + (index - start2) % size;
-  }
-  function formulaContext(text, caret = text.length) {
-    const before = text.slice(0, caret);
-    if (!before.startsWith("=")) return { call: null, typing: "" };
-    const stack = [];
-    let i2 = 1;
-    while (i2 < before.length) {
-      const c = before[i2];
-      if (c === '"' || c === "'") {
-        const end = before.indexOf(c, i2 + 1);
-        if (end < 0) return { call: null, typing: "" };
-        i2 = end + 1;
-        continue;
-      }
-      if (c === "(") {
-        const m2 = /([A-Za-z_][A-Za-z0-9_.]*)$/.exec(before.slice(0, i2));
-        stack.push({ name: m2 ? m2[1].toUpperCase().replace(/^_XLFN\./, "") : "", index: 0, brace: 0 });
-      } else if (c === ")") {
-        stack.pop();
-      } else if (c === "{") {
-        if (stack.length) stack[stack.length - 1].brace += 1;
-      } else if (c === "}") {
-        if (stack.length) stack[stack.length - 1].brace -= 1;
-      } else if (c === "," && stack.length && stack[stack.length - 1].brace <= 0) {
-        stack[stack.length - 1].index += 1;
-      }
-      i2 += 1;
-    }
-    const m = /(?:^|[^A-Za-z0-9_.$!:'])([A-Za-z][A-Za-z0-9.]*)$/.exec(before);
-    const typing = m ? m[1].toUpperCase() : "";
-    for (let k = stack.length - 1; k >= 0; k -= 1) {
-      if (FUNCTIONS.has(stack[k].name)) return { call: { name: stack[k].name, index: stack[k].index }, typing };
-    }
-    return { call: null, typing };
-  }
-  function matchingNames(typing, max = 8) {
-    if (!typing) return [];
-    const out = [];
-    for (const name of FUNCTIONS.keys()) if (name.startsWith(typing)) out.push(name);
-    out.sort((a, b) => a.length - b.length || a.localeCompare(b));
-    return out.slice(0, max);
-  }
-
-  // src/fxhelp.js
-  var tip = { el: null, input: null, names: [], pick: 0 };
-  function tipElement() {
-    if (!tip.el) {
-      tip.el = h("div", { id: "fx-tip", class: "fx-tip hidden", role: "tooltip" });
-      document.body.appendChild(tip.el);
-    }
-    return tip.el;
-  }
-  function hideFormulaHelp() {
-    if (tip.el) show(tip.el, false);
-    tip.input = null;
-    tip.names = [];
-  }
-  function syntaxLine(fn, index) {
-    const slot2 = argumentSlot(fn, index);
-    const parts = [h("span", { class: "fx-name" }, fn.name), "("];
-    fn.args.forEach((arg, i2) => {
-      if (i2) parts.push(", ");
-      parts.push(i2 === slot2 ? h("b", { class: "fx-arg-now" }, arg) : h("span", null, arg));
-    });
-    parts.push(")");
-    return h("div", { class: "fx-syntax", "aria-label": `${fn.name} syntax` }, parts);
-  }
-  function nameList() {
-    return h(
-      "div",
-      { class: "fx-names", role: "listbox", "aria-label": "Functions" },
-      tip.names.map(
-        (name, i2) => h(
-          "button",
-          {
-            type: "button",
-            class: i2 === tip.pick ? "fx-pick picked" : "fx-pick",
-            role: "option",
-            "aria-selected": i2 === tip.pick ? "true" : "false",
-            title: `${name}(${FUNCTIONS.get(name).args.join(", ")})`,
-            onmousedown: (e) => e.preventDefault(),
-            onclick: () => acceptName(name)
-          },
-          h("span", { class: "fx-name" }, name),
-          h("span", { class: "fx-group" }, FUNCTIONS.get(name).group)
-        )
-      )
-    );
-  }
-  function updateFormulaHelp(input) {
-    const el = tipElement();
-    const text = input.value;
-    const caret = input.selectionStart ?? text.length;
-    if (input.selectionEnd !== caret) {
-      hideFormulaHelp();
-      return;
-    }
-    const { call: call2, typing } = formulaContext(text, caret);
-    const before = tip.names;
-    tip.names = matchingNames(typing).filter((n) => n !== typing || !text.slice(caret).startsWith("("));
-    if (tip.names.join() !== before.join()) tip.pick = 0;
-    if (!call2 && !tip.names.length) {
-      hideFormulaHelp();
-      return;
-    }
-    tip.input = input;
-    el.replaceChildren(...[call2 ? syntaxLine(FUNCTIONS.get(call2.name), call2.index) : null, tip.names.length ? nameList() : null].filter(Boolean));
-    placeNear(el, input.getBoundingClientRect());
-  }
-  function acceptName(name) {
-    const input = tip.input;
-    if (!input) return;
-    const caret = input.selectionStart ?? input.value.length;
-    const { typing } = formulaContext(input.value, caret);
-    const start2 = caret - typing.length;
-    const after = input.value.slice(caret);
-    const insert2 = after.startsWith("(") ? name : `${name}(`;
-    input.value = input.value.slice(0, start2) + insert2 + after;
-    const at = start2 + insert2.length + (after.startsWith("(") ? 1 : 0);
-    input.setSelectionRange(at, at);
-    input.focus();
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-  function attachFormulaHelp(input) {
-    const refresh = () => updateFormulaHelp(input);
-    input.addEventListener("input", refresh);
-    input.addEventListener("click", refresh);
-    input.addEventListener("keyup", (e) => {
-      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) refresh();
-    });
-    input.addEventListener("focus", refresh);
-    input.addEventListener("blur", () => {
-      if (tip.input === input) hideFormulaHelp();
-    });
-    input.addEventListener("keydown", (e) => {
-      if (tip.input !== input || !tip.names.length || e.isComposing) return;
-      let handled = true;
-      if (e.key === "Tab" && !e.shiftKey) acceptName(tip.names[tip.pick]);
-      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        const n = tip.names.length;
-        tip.pick = (tip.pick + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
-        refresh();
-      } else if (e.key === "Escape") {
-        tip.names = [];
-        show(tipElement(), false);
-      } else handled = false;
-      if (handled) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-      }
-    });
-  }
-
-  // src/calc.js
-  var PAGE_ROWS = 40;
-  var PAGE_COLS = 12;
-  var MAX_PASTE = 1e4;
-  var HEX = /^#[0-9A-Fa-f]{6}$/;
-  var calc = {
-    sheet: null,
-    back: null,
-    // document block to go back to (opened from a table block)
-    // Rows and columns count from 1, as in the workbook.
-    top: 1,
-    left: 1,
-    rows: PAGE_ROWS,
-    view: null,
-    // the last calc_cells answer
-    sel: null,
-    // { row, col }
-    anchor: null,
-    // range start for Shift+click
-    table: null,
-    // table under the selection
-    editing: null,
-    // { row, col, input }
-    dragging: null,
-    // 'select' or 'point' while the mouse button is down
-    point: null,
-    // { input, start, end, from } while a formula picks cells
-    holdEdit: false
-    // a cell edit stays open while the Insert function box is up
-  };
-  function tableAt(row, col2, sheet = calc.sheet) {
-    if (!store.overview) return null;
-    return store.overview.tables.find(
-      (t) => t.sheet === sheet && row >= t.header_row && row <= t.header_row + t.rows && col2 >= t.left_col && col2 < t.left_col + t.columns.length
-    ) || null;
-  }
-  function selRange() {
-    if (!calc.sel) return null;
-    const a = calc.anchor || calc.sel;
-    return {
-      top: Math.min(a.row, calc.sel.row),
-      left: Math.min(a.col, calc.sel.col),
-      bottom: Math.max(a.row, calc.sel.row),
-      right: Math.max(a.col, calc.sel.col)
-    };
-  }
-  function rangeText(r) {
-    const a = `${columnLetter(r.left)}${r.top}`;
-    return r.top === r.bottom && r.left === r.right ? a : `${a}:${columnLetter(r.right)}${r.bottom}`;
-  }
-  function absolute(r) {
-    const one = (row, col2) => `$${columnLetter(col2)}$${row}`;
-    return r.top === r.bottom && r.left === r.right ? one(r.top, r.left) : `${one(r.top, r.left)}:${one(r.bottom, r.right)}`;
-  }
-  function quoteSheet(name) {
-    return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? name : `'${name.replace(/'/g, "''")}'`;
-  }
-  async function change(cmd, args = {}) {
-    const r = await callInOrder(cmd, args);
-    if (r.kind === "error") {
-      toast(r.message, "error");
-      return null;
-    }
-    absorb(r);
-    if (r.document) setDocument(r.document, true);
-    if (r.message) toast(r.message);
-    await loadOverview();
-    await loadGrid();
-    emit("calc-changed", "calc");
-    return r;
-  }
-  async function loadOverview() {
-    const ov = await call("calc_overview");
-    if (ov.kind !== "calc_overview") return;
-    store.overview = ov;
-    if (!calc.sheet || !ov.sheets.some((s) => s.name === calc.sheet)) {
-      const first = ov.sheets.find((s) => !s.hidden) || ov.sheets[0];
-      calc.sheet = first ? first.name : null;
-    }
-    renderNavigator();
-  }
-  function navItem(label2, meta, active, onclick, extra, color) {
-    const el = h(
-      "div",
-      {
-        class: `table-nav-item${active ? " active" : ""}`,
-        role: "button",
-        tabindex: "0",
-        onclick,
-        onkeydown: (e) => e.key === "Enter" && onclick()
-      },
-      h("div", { class: "nav-item-text" }, h("strong", null, label2), meta ? h("div", { class: "tabular muted" }, meta) : null),
-      extra
-    );
-    if (color && HEX.test(color)) el.style.borderInlineStart = `4px solid ${color}`;
-    return el;
-  }
-  function renderNavigator() {
-    const ov = store.overview;
-    const sheetRow = (s) => {
-      const toggle2 = h(
-        "button",
-        {
-          class: "btn-subtle btn-xs",
-          type: "button",
-          title: s.hidden ? "Show in the navigator" : "Hide in the background",
-          onclick: (e) => {
-            e.stopPropagation();
-            change("calc_set_sheet_hidden", { sheet: s.name, hidden: !s.hidden });
-          }
-        },
-        s.hidden ? "Show" : "Hide"
-      );
-      const tables = ov.tables.filter((t) => t.sheet === s.name).map((t) => `${t.name} (${t.rows})`);
-      const item2 = navItem(s.name, tables.join(" · ") || "No tables", s.name === calc.sheet, () => selectSheet(s.name), toggle2, s.color);
-      item2.addEventListener("contextmenu", (e) => {
-        e.preventDefault();
-        sheetMenu(s.name, e.clientX, e.clientY);
-      });
-      return item2;
-    };
-    fill($("nav-shown-tables"), ov.sheets.filter((s) => !s.hidden).map(sheetRow));
-    fill($("nav-hidden-tables"), ov.sheets.filter((s) => s.hidden).map(sheetRow));
-    const names = ov.names || [];
-    fill(
-      $("nav-names"),
-      names.length ? names.map((n) => navItem(n.name, n.refers_to, false, () => goTo(n.name))) : h("div", { class: "muted" }, "Select cells and type a name in the name box.")
-    );
-  }
-  function sheetMenu(sheet, x, y) {
-    const menu = $("calc-context-menu");
-    const item2 = (label2, run2) => h(
-      "button",
-      {
-        class: "menu-item",
-        type: "button",
-        role: "menuitem",
-        onclick: () => {
-          show(menu, false);
-          run2();
-        }
-      },
-      label2
-    );
-    fill(
-      menu,
-      item2("Rename…", () => renameSheet(sheet)),
-      item2("Duplicate", () => change("calc_duplicate_sheet", { sheet })),
-      item2("Move up", () => change("calc_move_sheet", { sheet, by: -1 })),
-      item2("Move down", () => change("calc_move_sheet", { sheet, by: 1 })),
-      item2("Tab colour…", () => sheetColor(sheet)),
-      item2("Delete…", () => deleteSheet(sheet))
-    );
-    menu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
-    menu.style.top = `${Math.min(y, window.innerHeight - 240)}px`;
-    show(menu, true);
-    menu.querySelector("button").focus();
-    const close3 = (e) => {
-      if (e.type === "keydown" ? e.key === "Escape" : !menu.contains(e.target)) {
-        show(menu, false);
-        document.removeEventListener("mousedown", close3, true);
-        document.removeEventListener("keydown", close3, true);
-      }
-    };
-    document.addEventListener("mousedown", close3, true);
-    document.addEventListener("keydown", close3, true);
-  }
-  function selectSheet(name) {
-    calc.sheet = name;
-    calc.top = 1;
-    calc.left = 1;
-    calc.rows = PAGE_ROWS;
-    calc.sel = null;
-    calc.anchor = null;
-    renderNavigator();
-    loadGrid();
-  }
-  async function loadGrid() {
-    if (!calc.sheet) {
-      fill($("calc-grid-container"), h("div", { class: "empty-state" }, "No sheets yet."));
-      return;
-    }
-    const want = { sheet: calc.sheet, top: calc.top, left: calc.left, rows: calc.rows, cols: PAGE_COLS };
-    const r = await call("calc_cells", want);
-    if (want.sheet !== calc.sheet || want.top !== calc.top || want.left !== calc.left) return;
-    if (r.kind !== "calc_cells") {
-      if (r.kind === "error") toast(r.message, "error");
-      return;
-    }
-    calc.view = r;
-    renderGrid();
-    if (calc.sel) showSelection();
-  }
-  function inRange(row, col2) {
-    const r = selRange();
-    return Boolean(r) && row >= r.top && row <= r.bottom && col2 >= r.left && col2 <= r.right;
-  }
-  function applyLook(td, look) {
-    if (!look) return;
-    if (look.bold) td.style.fontWeight = "700";
-    if (look.italic) td.style.fontStyle = "italic";
-    if (look.fill && HEX.test(look.fill)) td.style.backgroundColor = look.fill;
-    if (["left", "center", "right"].includes(look.align)) td.style.textAlign = look.align;
-  }
-  function renderGrid() {
-    const v = calc.view;
-    const cols = h(
-      "colgroup",
-      null,
-      h("col", { class: "row-num-col" }),
-      v.col_numbers.map((c, i2) => {
-        const col2 = h("col", { dataset: { col: c } });
-        col2.style.width = `${Math.round(v.widths[i2] || 90)}px`;
-        return col2;
-      })
-    );
-    const head = h(
-      "tr",
-      null,
-      h("th", { class: "row-num" }, ""),
-      v.col_numbers.map(
-        (c) => h("th", { class: c <= v.frozen_columns ? "frozen-col" : null, onmousedown: (e) => selectColumn(c, e.shiftKey) }, columnLetter(c))
-      )
-    );
-    const body = v.cells.map((row, r) => {
-      const R = v.row_numbers[r];
-      return h(
-        "tr",
-        { class: R <= v.frozen_rows ? "frozen-row" : null },
-        h("td", { class: "row-num", onmousedown: (e) => selectRow(R, e.shiftKey) }, String(R)),
-        row.map((cell, c) => {
-          const C = v.col_numbers[c];
-          const t = tableAt(R, C);
-          const cls = ["excel-cell-static"];
-          if (cell.kind === "number") cls.push("num");
-          if (cell.kind === "error") cls.push("cell-error");
-          if (cell.formula) cls.push("excel-cell-formula");
-          if (t && R === t.header_row) cls.push("cell-header");
-          else if (t) cls.push("cell-in-table");
-          if (C <= v.frozen_columns) cls.push("frozen-col");
-          if (inRange(R, C)) cls.push("cell-selected");
-          const td = h(
-            "td",
-            {
-              class: cls.join(" "),
-              dataset: { row: R, col: C },
-              title: cell.formula || null,
-              onmousedown: (e) => {
-                if (e.button !== 0) return;
-                if (calc.editing && calc.editing.row === R && calc.editing.col === C) return;
-                if (pointTarget()) {
-                  e.preventDefault();
-                  pointAt(R, C, e.shiftKey);
-                  calc.dragging = "point";
-                  return;
-                }
-                selectCell(R, C, e.shiftKey);
-                calc.dragging = "select";
-                $("calc-grid-container").focus({ preventScroll: true });
-              },
-              ondblclick: () => editCell(R, C)
-            },
-            cell.text
-          );
-          applyLook(td, cell.look);
-          return td;
-        })
-      );
-    });
-    const table = h("table", { class: "excel-grid", role: "grid", "aria-label": `Sheet ${calc.sheet}` }, cols, h("thead", null, head), h("tbody", null, body));
-    const more = h(
-      "div",
-      { class: "grid-pager" },
-      h("button", { class: "btn-subtle", type: "button", onclick: () => page(-PAGE_ROWS, 0), disabled: calc.top === 1 }, "↑ Rows"),
-      h("button", { class: "btn-subtle", type: "button", onclick: () => page(PAGE_ROWS, 0) }, "↓ Rows"),
-      h("button", { class: "btn-subtle", type: "button", onclick: () => page(0, -PAGE_COLS), disabled: calc.left === 1 }, "← Columns"),
-      h("button", { class: "btn-subtle", type: "button", onclick: () => page(0, PAGE_COLS) }, "→ Columns"),
-      h("button", { class: "btn-subtle", type: "button", onclick: addSheet }, "+ Sheet")
-    );
-    fill($("calc-grid-container"), table, more);
-    stickPanes(table);
-  }
-  function stickPanes(table) {
-    const v = calc.view;
-    if (!v.frozen_rows && !v.frozen_columns) return;
-    let top = table.tHead.offsetHeight;
-    for (const tr of table.tBodies[0].rows) {
-      if (!tr.classList.contains("frozen-row")) break;
-      for (const td of tr.cells) td.style.top = `${top}px`;
-      top += tr.offsetHeight;
-    }
-    const lefts = [];
-    let left = 0;
-    for (const cell of table.tHead.rows[0].cells) {
-      lefts.push(left);
-      left += cell.offsetWidth;
-    }
-    for (const tr of [...table.tHead.rows, ...table.tBodies[0].rows]) {
-      [...tr.cells].forEach((cell, i2) => {
-        if (i2 === 0 || cell.classList.contains("frozen-col")) {
-          if (i2 === 0 && !v.frozen_columns) return;
-          cell.style.left = `${lefts[i2]}px`;
-          if (i2 === 0) cell.classList.add("frozen-col");
-        }
-      });
-    }
-  }
-  function page(dr, dc) {
-    calc.top = Math.max(1, calc.top + dr);
-    calc.left = Math.max(1, calc.left + dc);
-    loadGrid();
-  }
-  function cellAt(row, col2) {
-    const v = calc.view;
-    if (!v) return null;
-    const r = v.row_numbers.indexOf(row);
-    const c = v.col_numbers.indexOf(col2);
-    return r >= 0 && c >= 0 ? v.cells[r][c] : null;
-  }
-  function editText(cell) {
-    return cell ? cell.formula || (cell.kind === "empty" ? "" : cell.text) : "";
-  }
-  var POINT_AFTER = /[=+\-*/^(,:;&<>]$/;
-  function pointTarget() {
-    const bar = $("calc-formula-display");
-    const input = calc.editing ? calc.editing.input : document.activeElement === bar && calc.sel ? bar : null;
-    if (!input || !input.value.startsWith("=")) return null;
-    const caret = input.selectionStart ?? input.value.length;
-    const p = calc.point;
-    if (p && p.input === input && p.end === caret && input.selectionEnd === caret) return input;
-    if (POINT_AFTER.test(input.value.slice(0, caret))) {
-      calc.point = { input, start: caret, end: input.selectionEnd ?? caret, from: null };
-      return input;
-    }
-    return null;
-  }
-  function pointAt(row, col2, extend) {
-    const p = calc.point;
-    if (!p) return;
-    if (!extend || !p.from) p.from = { row, col: col2 };
-    const r = {
-      top: Math.min(p.from.row, row),
-      left: Math.min(p.from.col, col2),
-      bottom: Math.max(p.from.row, row),
-      right: Math.max(p.from.col, col2)
-    };
-    const ref = rangeText(r);
-    const v = p.input.value;
-    p.input.value = v.slice(0, p.start) + ref + v.slice(p.end);
-    p.end = p.start + ref.length;
-    p.input.setSelectionRange(p.end, p.end);
-    const bar = $("calc-formula-display");
-    if (p.input !== bar) bar.value = p.input.value;
-    markPointed(r);
-  }
-  function markPointed(r) {
-    for (const td of document.querySelectorAll("#calc-grid-container td[data-row]")) {
-      const R = Number(td.dataset.row);
-      const C = Number(td.dataset.col);
-      td.classList.toggle("cell-pointed", Boolean(r) && R >= r.top && R <= r.bottom && C >= r.left && C <= r.right);
-    }
-  }
-  function stopPointing() {
-    calc.point = null;
-    markPointed(null);
-  }
-  function dragOver(e) {
-    if (!calc.dragging) return;
-    if (!(e.buttons & 1)) {
-      calc.dragging = null;
-      return;
-    }
-    const td = e.target.closest && e.target.closest("td[data-row]");
-    if (!td) return;
-    const row = Number(td.dataset.row);
-    const col2 = Number(td.dataset.col);
-    if (calc.dragging === "point") {
-      pointAt(row, col2, true);
-      return;
-    }
-    if (!calc.sel || calc.sel.row === row && calc.sel.col === col2) return;
-    if (!calc.anchor) calc.anchor = calc.sel;
-    calc.sel = { row, col: col2 };
-    showSelection();
-  }
-  function showSelection() {
-    const r = selRange();
-    const box = $("calc-cell-ref");
-    if (document.activeElement !== box) box.value = r ? rangeText(r) : "";
-    const cell = calc.sel ? cellAt(calc.sel.row, calc.sel.col) : null;
-    $("calc-formula-display").value = editText(cell);
-    for (const td of document.querySelectorAll("#calc-grid-container td[data-row]")) {
-      td.classList.toggle("cell-selected", inRange(Number(td.dataset.row), Number(td.dataset.col)));
-    }
-    const t = calc.sel ? tableAt(calc.sel.row, calc.sel.col) : null;
-    if (t !== calc.table) {
-      calc.table = t;
-      renderImpact();
-    }
-  }
-  function selectCell(row, col2, extend) {
-    if (extend && calc.sel) {
-      if (!calc.anchor) calc.anchor = calc.sel;
-    } else calc.anchor = null;
-    calc.sel = { row, col: col2 };
-    showSelection();
-  }
-  function selectRow(row, extend) {
-    if (!extend || !calc.sel) calc.anchor = { row, col: 1 };
-    calc.sel = { row, col: 16384 };
-    showSelection();
-  }
-  function selectColumn(col2, extend) {
-    if (!extend || !calc.sel) calc.anchor = { row: 1, col: col2 };
-    calc.sel = { row: 1048576, col: col2 };
-    showSelection();
-  }
-  async function move(dr, dc, extend) {
-    if (!calc.sel) {
-      selectCell(calc.top, calc.left, false);
-      return;
-    }
-    const v = calc.view;
-    const step = (list, at, d, max) => {
-      const i2 = list.indexOf(at);
-      if (i2 >= 0 && list[i2 + d] !== void 0) return list[i2 + d];
-      return Math.min(max, Math.max(1, at + d));
-    };
-    const row = dr ? step(v.row_numbers, calc.sel.row, dr, 1048576) : calc.sel.row;
-    const col2 = dc ? step(v.col_numbers, calc.sel.col, dc, 16384) : calc.sel.col;
-    if (extend) {
-      if (!calc.anchor) calc.anchor = calc.sel;
-    } else calc.anchor = null;
-    calc.sel = { row, col: col2 };
-    const lastRow = v.row_numbers[v.row_numbers.length - 1];
-    const lastCol = v.col_numbers[v.col_numbers.length - 1];
-    const firstRow = v.row_numbers[v.frozen_rows] ?? v.row_numbers[0];
-    const firstCol = v.col_numbers[v.frozen_columns] ?? v.col_numbers[0];
-    let reload = false;
-    if (row > lastRow) {
-      calc.top += row - lastRow;
-      reload = true;
-    } else if (row < firstRow && row > v.frozen_rows) {
-      calc.top = row;
-      reload = true;
-    }
-    if (col2 > lastCol) {
-      calc.left += col2 - lastCol;
-      reload = true;
-    } else if (col2 < firstCol && col2 > v.frozen_columns) {
-      calc.left = col2;
-      reload = true;
-    }
-    if (reload) await loadGrid();
-    else showSelection();
-  }
-  function editCell(row, col2, first) {
-    const td = document.querySelector(`#calc-grid-container td[data-row="${row}"][data-col="${col2}"]`);
-    if (!td) return;
-    selectCell(row, col2, false);
-    const input = h("input", { class: "excel-cell-input", type: "text", "aria-label": `Cell ${columnLetter(col2)}${row}` });
-    input.value = first !== void 0 ? first : editText(cellAt(row, col2));
-    td.replaceChildren(input);
-    attachFormulaHelp(input);
-    input.focus();
-    if (first === void 0) input.select();
-    calc.editing = { row, col: col2, input };
-    let done = false;
-    const finish = async (commit, dr, dc) => {
-      if (done) return;
-      done = true;
-      calc.editing = null;
-      hideFormulaHelp();
-      stopPointing();
-      if (commit) await setCell(row, col2, input.value);
-      else renderGrid();
-      $("calc-grid-container").focus({ preventScroll: true });
-      if (dr || dc) await move(dr, dc, false);
-    };
-    input.addEventListener("keydown", (e) => {
-      e.stopPropagation();
-      if (e.key === "Enter") {
-        e.preventDefault();
-        finish(true, e.shiftKey ? -1 : 1, 0);
-      } else if (e.key === "Tab") {
-        e.preventDefault();
-        finish(true, 0, e.shiftKey ? -1 : 1);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        finish(false);
-      } else if (e.key === "F3" && e.shiftKey) {
-        e.preventDefault();
-        insertFunctionDialog();
-      }
-    });
-    input.addEventListener("input", () => {
-      $("calc-formula-display").value = input.value;
-      if (calc.point) markPointed(null);
-    });
-    input.addEventListener("blur", () => {
-      if (calc.dragging === "point") {
-        input.focus();
-        return;
-      }
-      if (calc.holdEdit) return;
-      finish(true);
-    });
-  }
-  async function setCell(row, col2, input) {
-    const before = cellAt(row, col2);
-    if (before && editText(before) === input) {
-      renderGrid();
-      return;
-    }
-    const r = await callInOrder("calc_set_cell", { sheet: calc.sheet, row, col: col2, input });
-    if (r.kind === "error") {
-      toast(r.message, "error");
-      renderGrid();
-      return;
-    }
-    absorb(r);
-    await loadOverview();
-    await loadGrid();
-    emit("calc-changed", "calc");
-  }
-  function selectionText() {
-    const r = selRange();
-    if (!r) return "";
-    const lines = [];
-    for (const R of calc.view.row_numbers) {
-      if (R < r.top || R > r.bottom) continue;
-      const line = [];
-      for (const C of calc.view.col_numbers) {
-        if (C < r.left || C > r.right) continue;
-        const cell = cellAt(R, C);
-        line.push(cell ? cell.text : "");
-      }
-      lines.push(line.join("	"));
-    }
-    return lines.join("\r\n");
-  }
-  async function pasteText(text) {
-    if (!calc.sel || !text) return;
-    const rows = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").map((l) => l.split("	"));
-    const count = rows.reduce((n, r2) => n + r2.length, 0);
-    if (count > MAX_PASTE) {
-      toast(`That is ${count.toLocaleString()} cells; one paste takes up to 10,000.`, "error");
-      return;
-    }
-    const r = selRange();
-    await change("calc_set_cells", { sheet: calc.sheet, top: r.top, left: r.left, rows });
-  }
-  function gridKeys(e) {
-    if (calc.editing || !calc.sheet) return;
-    const mod = e.ctrlKey || e.metaKey;
-    const k = e.key;
-    const arrows = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
-    if (arrows[k]) {
-      e.preventDefault();
-      const [dr, dc] = arrows[k];
-      if (mod && calc.sel) {
-        const v = calc.view;
-        calc.anchor = e.shiftKey ? calc.anchor || calc.sel : null;
-        if (dr) calc.sel = { row: dr < 0 ? 1 : v.row_numbers[v.row_numbers.length - 1], col: calc.sel.col };
-        else calc.sel = { row: calc.sel.row, col: dc < 0 ? 1 : v.col_numbers[v.col_numbers.length - 1] };
-        if (dr < 0) calc.top = 1;
-        if (dc < 0) calc.left = 1;
-        if (dr < 0 || dc < 0) loadGrid();
-        else showSelection();
-        return;
-      }
-      move(dr, dc, e.shiftKey);
-    } else if (k === "Enter") {
-      e.preventDefault();
-      move(e.shiftKey ? -1 : 1, 0, false);
-    } else if (k === "Tab") {
-      e.preventDefault();
-      move(0, e.shiftKey ? -1 : 1, false);
-    } else if (k === "F3" && e.shiftKey && calc.sel) {
-      e.preventDefault();
-      insertFunctionDialog();
-    } else if (k === "F2" && calc.sel) {
-      e.preventDefault();
-      editCell(calc.sel.row, calc.sel.col);
-    } else if ((k === "Delete" || k === "Backspace") && calc.sel) {
-      e.preventDefault();
-      clearCells();
-    } else if (mod && k.toLowerCase() === "z") {
-      e.preventDefault();
-      if (e.shiftKey) calcRedo();
-      else calcUndo();
-    } else if (mod && k.toLowerCase() === "y") {
-      e.preventDefault();
-      calcRedo();
-    } else if (mod && k.toLowerCase() === "b") {
-      e.preventDefault();
-      toggleLook("bold");
-    } else if (mod && k.toLowerCase() === "i") {
-      e.preventDefault();
-      toggleLook("italic");
-    } else if (mod && k === "Home") {
-      e.preventDefault();
-      calc.top = 1;
-      calc.left = 1;
-      calc.sel = { row: 1, col: 1 };
-      calc.anchor = null;
-      loadGrid();
-    } else if (!mod && !e.altKey && k.length === 1 && calc.sel) {
-      e.preventDefault();
-      editCell(calc.sel.row, calc.sel.col, k);
-    }
-  }
-  async function setCellFromPages(sheet, row, col2, input) {
-    return change("calc_set_cell", { sheet, row, col: col2, input });
-  }
-  async function tableEditFromPages(table, edit, row, col2) {
-    return change("calc_table_edit", { table, edit, row, col: col2 });
-  }
-  async function calcUndo() {
-    await change("calc_undo");
-  }
-  async function calcRedo() {
-    await change("calc_redo");
-  }
-  function dialog(title, intro, fields, okLabel, done, danger = false) {
-    const modal = $("modal-calc");
-    const inputs = {};
-    const rows = fields.map((f) => {
-      let input;
-      if (f.type === "checkbox") {
-        input = h("input", { id: `cd-${f.id}`, type: "checkbox", checked: Boolean(f.value) });
-      } else if (f.type === "textarea") {
-        input = h("textarea", { id: `cd-${f.id}`, rows: 5, spellcheck: "false", placeholder: f.placeholder || "" });
-        input.value = f.value ?? "";
-      } else {
-        input = h("input", { id: `cd-${f.id}`, type: f.type || "text", min: f.min, max: f.max });
-        input.value = f.value ?? "";
-      }
-      inputs[f.id] = input;
-      return f.type === "checkbox" ? h("label", { class: "check-row" }, input, " ", f.label) : h("label", { class: "field" }, h("span", { class: "panel-label" }, f.label), input);
-    });
-    const ok = h("button", { class: danger ? "btn-danger" : "btn-primary", type: "button" }, okLabel);
-    const cancel = h("button", { class: "btn-subtle", type: "button" }, "Cancel");
-    const close3 = () => {
-      show(modal, false);
-      modal.onkeydown = null;
-      if (store.workspace === "calc") $("calc-grid-container").focus({ preventScroll: true });
-    };
-    const submit2 = async () => {
-      const values = {};
-      for (const [id, el] of Object.entries(inputs)) {
-        if (el.type === "checkbox") values[id] = el.checked;
-        else if (el.tagName === "TEXTAREA") values[id] = el.value;
-        else if (el.type === "number") values[id] = Number(el.value);
-        else values[id] = el.value.trim();
-      }
-      if (await done(values)) close3();
-    };
-    ok.onclick = submit2;
-    cancel.onclick = close3;
-    fill(
-      $("modal-calc-card"),
-      h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
-      h("div", { class: "modal-body" }, typeof intro === "string" ? h("p", null, intro) : intro, rows),
-      h("div", { class: "modal-footer" }, fields.length || okLabel !== "Close" ? cancel : null, ok)
-    );
-    modal.onkeydown = (e) => {
-      if (e.key === "Escape") close3();
-      else if (e.key === "Enter" && e.target.tagName === "INPUT") submit2();
-    };
-    show(modal, true);
-    const first = Object.values(inputs)[0];
-    (first || ok).focus();
-    if (first && first.select) first.select();
-  }
-  async function impactLines(type, name) {
-    const r = await call("calc_impact", { target: { type, name } });
-    if (r.kind !== "impact") return [h("p", null, r.message || "")];
-    const lines = [h("p", null, r.summary)];
-    if (r.formula_cells.length) {
-      const more = r.formula_cells.length > 8 ? "…" : "";
-      lines.push(h("p", { class: "muted" }, `Formulas: ${r.formula_cells.slice(0, 8).join(", ")}${more}`));
-    }
-    return lines;
-  }
-  function needSel() {
-    if (!calc.sel) toast("Select some cells first.");
-    return Boolean(calc.sel);
-  }
-  function needTable() {
-    if (!calc.table) toast("Select a cell inside a table first.");
-    return calc.table;
-  }
-  function newTable(blank) {
-    if (!calc.sheet) return;
-    const r = selRange() || { top: 1, left: 1, bottom: 1, right: 1 };
-    const fields = [{ id: "name", label: "Table name", value: store.overview?.next_table_name || "Table1" }];
-    if (blank) {
-      fields.push({ id: "columns", label: "Columns", type: "number", value: 3, min: 1, max: 50 });
-      fields.push({ id: "rows", label: "Rows", type: "number", value: 5, min: 1, max: 1e3 });
-    } else {
-      fields.push({ id: "header", label: "The first row holds the column names", type: "checkbox", value: true });
-    }
-    const where = blank ? `starting at ${columnLetter(r.left)}${r.top}` : `from ${rangeText(r)}`;
-    dialog(
-      blank ? "New blank table" : "Make a table",
-      `A table ${where}. The report can use it as soon as it exists. Names start with a letter and use letters, digits, _ or .`,
-      fields,
-      "Create",
-      async (v) => {
-        const args = { sheet: calc.sheet, range: r, name: v.name, header: Boolean(v.header) };
-        if (blank) args.blank = { columns: v.columns, rows: v.rows };
-        return Boolean(await change("calc_create_table", args));
-      }
-    );
-  }
-  async function renameTable() {
-    const t = needTable();
-    if (!t) return;
-    const intro = await impactLines("table", t.name);
-    intro.push(h("p", null, "Every use in the report follows the new name. Undo puts both back."));
-    dialog(
-      "Rename table",
-      intro,
-      [{ id: "name", label: "New name", value: t.name }],
-      "Rename",
-      async (v) => Boolean(await change("calc_rename_table", { table: t.name, name: v.name }))
-    );
-  }
-  async function deleteTable() {
-    const t = needTable();
-    if (!t) return;
-    const intro = await impactLines("table", t.name);
-    intro.push(h("p", null, "Uses of it in the report show as broken until you fix them. Undo brings it back."));
-    dialog(
-      `Delete ${t.name}`,
-      intro,
-      [{ id: "keep", label: "Keep the cell values on the sheet", type: "checkbox", value: true }],
-      "Delete",
-      async (v) => Boolean(await change("calc_delete_table", { table: t.name, keep_cells: v.keep })),
-      true
-    );
-  }
-  async function convertTable() {
-    const t = needTable();
-    if (!t) return;
-    const intro = await impactLines("table", t.name);
-    intro.push(h("p", null, "The cells and formulas stay; the table name goes, so uses of it in the report break."));
-    dialog("Convert to a range", intro, [], "Convert", async () => Boolean(await change("calc_convert_table", { table: t.name })));
-  }
-  function resizeTable() {
-    const t = needTable();
-    if (!t) return;
-    dialog(
-      `Resize ${t.name}`,
-      `It has ${t.rows} data rows and ${t.columns.length} columns now.`,
-      [
-        { id: "rows", label: "Data rows", type: "number", value: t.rows, min: 0 },
-        { id: "columns", label: "Columns", type: "number", value: t.columns.length, min: 1 }
-      ],
-      "Resize",
-      async (v) => Boolean(await change("calc_resize_table", { table: t.name, rows: v.rows, columns: v.columns }))
-    );
-  }
-  async function renameSheet(sheet = calc.sheet) {
-    if (!sheet) return;
-    const intro = await impactLines("sheet", sheet);
-    dialog("Rename sheet", intro, [{ id: "name", label: "New name", value: sheet }], "Rename", async (v) => {
-      const wasCurrent = calc.sheet === sheet;
-      const r = await change("calc_rename_sheet", { sheet, name: v.name });
-      if (r && wasCurrent) selectSheet(v.name);
-      return Boolean(r);
-    });
-  }
-  async function deleteSheet(sheet = calc.sheet) {
-    if (!sheet) return;
-    const intro = await impactLines("sheet", sheet);
-    intro.push(h("p", null, "Tables on the sheet go with it. Undo brings it all back."));
-    dialog(`Delete ${sheet}`, intro, [], "Delete sheet", async () => Boolean(await change("calc_delete_sheet", { sheet })), true);
-  }
-  function colorDialog(title, current3, noneLabel, apply2) {
-    const modal = $("modal-calc");
-    const close3 = () => {
-      show(modal, false);
-      modal.onkeydown = null;
-      $("calc-grid-container").focus({ preventScroll: true });
-    };
-    const used = (store.overview?.sheets || []).map((s) => s.color).filter(Boolean);
-    const panel = colorPanel({
-      current: current3,
-      used,
-      noneLabel,
-      pick: (c) => {
-        close3();
-        apply2(c && HEX.test(c) ? c.toUpperCase() : null);
-      }
-    });
-    fill(
-      $("modal-calc-card"),
-      h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
-      h("div", { class: "modal-body" }, panel),
-      h("div", { class: "modal-footer" }, h("button", { class: "btn-subtle", type: "button", onclick: close3 }, "Cancel"))
-    );
-    modal.onkeydown = (e) => {
-      if (e.key === "Escape") close3();
-    };
-    show(modal, true);
-    (panel.querySelector(".swatch.active") || panel.querySelector(".swatch")).focus();
-  }
-  function sheetColor(sheet = calc.sheet) {
-    if (!sheet) return;
-    const current3 = store.overview.sheets.find((s) => s.name === sheet)?.color || "";
-    colorDialog("Tab colour", current3, "No colour", (c) => change("calc_set_sheet_color", { sheet, color: c }));
-  }
-  function clearCells() {
-    if (needSel()) change("calc_clear", { sheet: calc.sheet, range: selRange() });
-  }
-  function rowsOrColumns(kind, insert2) {
-    if (!needSel()) return;
-    const r = selRange();
-    const columns = kind === "columns";
-    const at = columns ? r.left : r.top;
-    const count = columns ? r.right - r.left + 1 : r.bottom - r.top + 1;
-    if (count > 1e4) {
-      toast("Select fewer rows or columns.", "error");
-      return;
-    }
-    change(`calc_${insert2 ? "insert" : "delete"}_${kind}`, { sheet: calc.sheet, at, count });
-  }
-  function setSize(columns) {
-    if (!needSel()) return;
-    const r = selRange();
-    dialog(
-      columns ? "Column width" : "Row height",
-      columns ? "Width in pixels, 10 to 800." : "Height in pixels, 8 to 400.",
-      [{ id: "size", label: columns ? "Width" : "Height", type: "number", value: columns ? 90 : 20 }],
-      "Set",
-      async (v) => Boolean(
-        await change("calc_set_size", {
-          sheet: calc.sheet,
-          columns,
-          from: columns ? r.left : r.top,
-          to: columns ? r.right : r.bottom,
-          size: v.size
-        })
-      )
-    );
-  }
-  function setHidden(columns, hidden) {
-    if (!needSel()) return;
-    const r = selRange();
-    const from = columns ? r.left : r.top;
-    const to = columns ? r.right : r.bottom;
-    change("calc_set_hidden", { sheet: calc.sheet, columns, from, to, hidden });
-  }
-  function freeze(kind) {
-    if (!calc.sheet) return;
-    let rows = 0;
-    let columns = 0;
-    if (kind === "row") rows = 1;
-    else if (kind === "column") columns = 1;
-    else if (kind === "here") {
-      if (!needSel()) return;
-      rows = calc.sel.row - 1;
-      columns = calc.sel.col - 1;
-    }
-    change("calc_freeze", { sheet: calc.sheet, rows, columns });
-  }
-  function format2(type, value2) {
-    if (needSel()) change("calc_format", { sheet: calc.sheet, range: selRange(), change: { type, value: value2 } });
-  }
-  function toggleLook(which) {
-    if (!needSel()) return;
-    const cell = cellAt(calc.sel.row, calc.sel.col);
-    format2(which, !(cell && cell.look && cell.look[which]));
-  }
-  function fillColor() {
-    if (!needSel()) return;
-    const cell = cellAt(calc.sel.row, calc.sel.col);
-    colorDialog("Fill colour", cell?.look?.fill || "", "No fill", (c) => format2("fill", c));
-  }
-  async function goTo(text) {
-    const r = await call("calc_locate", { sheet: calc.sheet, text });
-    if (r.kind !== "location") {
-      toast(r.message || `${text} is not a cell, table or name.`, "error");
-      return;
-    }
-    if (r.sheet !== calc.sheet) {
-      calc.sheet = r.sheet;
-      renderNavigator();
-    }
-    calc.top = Math.max(1, r.range.top - 2);
-    calc.left = Math.max(1, r.range.left - 1);
-    calc.anchor = { row: r.range.top, col: r.range.left };
-    calc.sel = { row: r.range.bottom, col: r.range.right };
-    await loadGrid();
-    $("calc-grid-container").focus({ preventScroll: true });
-  }
-  async function nameBoxEnter(text) {
-    const t = text.trim();
-    if (!t) return;
-    const ov = store.overview;
-    const lower = t.toLowerCase();
-    const known = (ov.names || []).some((n) => n.name.toLowerCase() === lower) || ov.tables.some((x) => x.name.toLowerCase() === lower);
-    const newName = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(t) && !/^[A-Za-z]{1,3}[0-9]+$/.test(t) && !known;
-    if (calc.sel && newName) {
-      const r = await change("calc_define_name", { name: t, refers_to: `${quoteSheet(calc.sheet)}!${absolute(selRange())}` });
-      if (r) toast(`Named ${t}. In the report, type = and ${t} to show its value.`);
-      $("calc-grid-container").focus({ preventScroll: true });
-      return;
-    }
-    await goTo(t);
-  }
-  function defineName() {
-    if (!needSel()) return;
-    const ref = `${quoteSheet(calc.sheet)}!${absolute(selRange())}`;
-    dialog(
-      "Name these cells",
-      `${ref}. In the report, type = and the name to show its value.`,
-      [{ id: "name", label: "Name", value: "" }],
-      "Name",
-      async (v) => Boolean(await change("calc_define_name", { name: v.name, refers_to: ref }))
-    );
-  }
-  function nameManager() {
-    const names = store.overview?.names || [];
-    const close3 = () => show($("modal-calc"), false);
-    const list = names.length ? names.map(
-      (n) => h(
-        "div",
-        { class: "impact-item name-row" },
-        h("strong", null, n.name),
-        h("span", { class: "muted mono" }, ` ${n.refers_to} `),
-        h("button", { class: "btn-subtle btn-xs", type: "button", onclick: () => editName(n) }, "Edit"),
-        h("button", { class: "btn-subtle btn-xs", type: "button", onclick: () => deleteName(n) }, "Delete"),
-        h(
-          "button",
-          {
-            class: "btn-subtle btn-xs",
-            type: "button",
-            onclick: () => {
-              close3();
-              goTo(n.name);
-            }
-          },
-          "Go to"
-        )
-      )
-    ) : [h("p", { class: "muted" }, "No named cells yet.")];
-    dialog("Named cells", list, [], "Close", async () => true);
-  }
-  async function editName(n) {
-    const intro = await impactLines("name", n.name);
-    dialog(
-      `Change ${n.name}`,
-      intro,
-      [
-        { id: "name", label: "Name", value: n.name },
-        { id: "refers", label: "Refers to", value: n.refers_to }
-      ],
-      "Save",
-      async (v) => Boolean(await change("calc_update_name", { name: n.name, new_name: v.name, refers_to: v.refers }))
-    );
-  }
-  async function deleteName(n) {
-    const intro = await impactLines("name", n.name);
-    dialog(`Delete ${n.name}`, intro, [], "Delete", async () => Boolean(await change("calc_delete_name", { name: n.name })), true);
-  }
-  async function unsupportedFunctions() {
-    const r = await call("calc_unsupported");
-    if (r.kind !== "functions") return;
-    const intro = r.names.length ? [h("p", null, "This workbook uses these, but Calc cannot work them out; their cells show an error:"), h("p", { class: "mono" }, r.names.join(", "))] : [h("p", null, "Every function used in this workbook is supported.")];
-    dialog("Unsupported functions", intro, [], "Close", async () => true);
-  }
-  function addSheet() {
-    promptText("New sheet name", "", async (name) => {
-      if (!name) return;
-      const r = await callInOrder("calc_add_sheet", { name });
-      if (r.kind === "error") toast(r.message, "error");
-      else {
-        store.overview = r;
-        selectSheet(name);
-      }
-    });
-  }
-  function chartFromSelection() {
-    if (!calc.sel || !calc.table) {
-      toast("Select some columns inside a table first.");
-      return;
-    }
-    const r = selRange();
-    const t = calc.table;
-    const from = Math.max(r.left, t.left_col);
-    const to = Math.min(r.right, t.left_col + t.columns.length - 1);
-    emit("new-chart", { table: t.name, columns: t.columns.slice(from - t.left_col, to - t.left_col + 1) });
-  }
-  async function renderImpact() {
-    const list = $("calc-impact-list");
-    if (!calc.table) {
-      fill(list, h("div", { class: "muted" }, "Select a cell in a table to see where the report uses it."));
-      return;
-    }
-    const r = await call("calc_referenced_by", { table: calc.table.name });
-    if (r.kind !== "referenced_by") return;
-    fill(
-      list,
-      h("div", { class: "panel-label" }, calc.table.name),
-      calc.table.source ? h("div", { class: "muted" }, "Filled from the Data Panel") : null,
-      r.uses.length ? r.uses.map((u) => h("div", { class: "impact-item" }, u)) : h("div", { class: "muted" }, "Not used in the report yet."),
-      h("button", { class: "btn-subtle", type: "button", onclick: () => emit("insert-table", calc.table.name) }, "Insert this table in the report")
-    );
-  }
-  function formulaInput() {
-    const bar = $("calc-formula-display");
-    if (calc.editing) return calc.editing.input;
-    return document.activeElement === bar && calc.sel ? bar : null;
-  }
-  function insertFunction(name, target = formulaInput(), args = "") {
-    let input = target && target.isConnected ? target : null;
-    if (!input) {
-      if (!calc.sel) {
-        toast("Select a cell first.");
-        return;
-      }
-      editCell(calc.sel.row, calc.sel.col, "=");
-      input = calc.editing && calc.editing.input;
-      if (!input) return;
-    }
-    let v = input.value;
-    let start2 = input.selectionStart ?? v.length;
-    let end = input.selectionEnd ?? start2;
-    if (!v.startsWith("=")) {
-      v = "=";
-      start2 = 1;
-      end = 1;
-    }
-    const lead = POINT_AFTER.test(v.slice(0, start2)) ? "" : "+";
-    const head = `${lead}${name}(${args}`;
-    input.value = v.slice(0, start2) + head + ")" + v.slice(end);
-    input.focus();
-    const caret = start2 + head.length;
-    input.setSelectionRange(args ? start2 + lead.length + name.length + 1 : caret, caret);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-  function autoSum() {
-    const target = formulaInput();
-    if (target || !calc.sel) {
-      insertFunction("SUM", target);
-      return;
-    }
-    const { row, col: col2 } = calc.sel;
-    const isNumber = (r2, c) => cellAt(r2, c)?.kind === "number";
-    let r = row - 1;
-    while (r >= 1 && isNumber(r, col2)) r -= 1;
-    let range = "";
-    if (r < row - 1) range = rangeText({ top: r + 1, left: col2, bottom: row - 1, right: col2 });
-    else {
-      let c = col2 - 1;
-      while (c >= 1 && isNumber(row, c)) c -= 1;
-      if (c < col2 - 1) range = rangeText({ top: row, left: c + 1, bottom: row, right: col2 - 1 });
-    }
-    insertFunction("SUM", null, range);
-  }
-  var fxMenuClose = null;
-  function closeFunctionMenu() {
-    if (fxMenuClose) fxMenuClose();
-  }
-  function functionMenu(group, button) {
-    closeFunctionMenu();
-    const target = formulaInput();
-    const menu = h("div", { id: "fx-menu", class: "fx-menu", role: "menu", "aria-label": `${group} functions` });
-    const keep = (e) => e.preventDefault();
-    const onKey2 = (e) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        closeFunctionMenu();
-        if (target) target.focus();
-        return;
-      }
-      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-      const items = [...menu.querySelectorAll('[role="menuitem"]')];
-      if (!items.length) return;
-      e.preventDefault();
-      const at = items.indexOf(document.activeElement);
-      const next = at < 0 ? 0 : (at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
-      items[next].focus();
-    };
-    const outside = (e) => {
-      if (!menu.contains(e.target) && e.target !== button && !button.contains(e.target)) closeFunctionMenu();
-    };
-    const item2 = (label2, title, run2, cls = "fx-item") => h("button", { type: "button", class: cls, role: "menuitem", title, onmousedown: keep, onclick: run2 }, label2);
-    const fillMenu = (name) => {
-      const back2 = MORE_GROUPS.includes(name) && group === "More functions";
-      menu.replaceChildren(
-        back2 ? item2(`← ${name}`, "Back to all groups", () => fillMenu("More functions"), "fx-item fx-back") : null,
-        ...name === "More functions" ? MORE_GROUPS.map((g) => item2(`${g} ›`, `${BY_GROUP.get(g).length} functions`, () => fillMenu(g), "fx-item fx-sub")) : BY_GROUP.get(name).map(
-          (fn) => item2(fn.name, syntaxText(fn), () => {
-            closeFunctionMenu();
-            insertFunction(fn.name, target);
-          })
-        )
-      );
-      menu.setAttribute("aria-label", `${name} functions`);
-      if (!target) menu.querySelector('[role="menuitem"]')?.focus();
-    };
-    document.body.appendChild(menu);
-    fillMenu(group);
-    placeNear(menu, button.getBoundingClientRect());
-    button.setAttribute("aria-expanded", "true");
-    document.addEventListener("mousedown", outside, true);
-    document.addEventListener("keydown", onKey2, true);
-    fxMenuClose = () => {
-      fxMenuClose = null;
-      document.removeEventListener("mousedown", outside, true);
-      document.removeEventListener("keydown", onKey2, true);
-      button.setAttribute("aria-expanded", "false");
-      menu.remove();
-    };
-  }
-  function insertFunctionDialog() {
-    closeFunctionMenu();
-    const target = formulaInput();
-    const modal = $("modal-calc");
-    const search = h("input", { id: "fx-search", type: "search", "aria-label": "Search for a function", placeholder: "Search, e.g. LOOKUP" });
-    const groups = h(
-      "select",
-      { id: "fx-group", "aria-label": "Function group" },
-      h("option", { value: "" }, "All"),
-      [...MAIN_GROUPS, ...MORE_GROUPS].map((g) => h("option", { value: g }, g))
-    );
-    const list = h("select", { id: "fx-list", size: 10, "aria-label": "Functions" });
-    const syntax = h("p", { id: "fx-syntax", class: "mono fx-dialog-syntax", "aria-live": "polite" });
-    const showSyntax = () => {
-      const fn = FUNCTIONS.get(list.value);
-      syntax.textContent = fn ? `${syntaxText(fn)} · ${fn.group}` : "";
-    };
-    const refill = () => {
-      const q = search.value.trim().toUpperCase();
-      const names = [...FUNCTIONS.values()].filter((fn) => (!groups.value || fn.group === groups.value) && (!q || fn.name.includes(q))).sort((a, b) => (q ? Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)) : 0) || a.name.localeCompare(b.name));
-      list.replaceChildren(...names.map((fn) => h("option", { value: fn.name }, fn.name)));
-      if (names.length) list.selectedIndex = 0;
-      showSyntax();
-    };
-    search.addEventListener("input", refill);
-    groups.addEventListener("change", refill);
-    list.addEventListener("change", showSyntax);
-    calc.holdEdit = Boolean(calc.editing);
-    const close3 = (name) => {
-      show(modal, false);
-      modal.onkeydown = null;
-      calc.holdEdit = false;
-      if (name) insertFunction(name, target);
-      else if (target && target.isConnected) target.focus();
-      else $("calc-grid-container").focus({ preventScroll: true });
-    };
-    const ok = h("button", { id: "fx-insert", class: "btn-primary", type: "button", onclick: () => list.value && close3(list.value) }, "Insert");
-    const cancel = h("button", { class: "btn-subtle", type: "button", onclick: () => close3(null) }, "Cancel");
-    list.addEventListener("dblclick", () => list.value && close3(list.value));
-    fill(
-      $("modal-calc-card"),
-      h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, "Insert function")),
-      h("div", { class: "modal-body fx-dialog" }, h("div", { class: "fx-dialog-find" }, search, groups), list, syntax),
-      h("div", { class: "modal-footer" }, cancel, ok)
-    );
-    modal.onkeydown = (e) => {
-      if (e.key === "Escape") close3(null);
-      else if (e.key === "Enter" && list.value) {
-        e.preventDefault();
-        close3(list.value);
-      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.target === search) {
-        e.preventDefault();
-        list.focus();
-      }
-    };
-    refill();
-    show(modal, true);
-    search.focus();
-  }
-  var calcCommands = {
-    undo: calcUndo,
-    redo: calcRedo,
-    clear: clearCells,
-    bold: () => toggleLook("bold"),
-    italic: () => toggleLook("italic"),
-    fill: fillColor,
-    noFill: () => format2("fill", null),
-    align: (a) => () => format2("align", a),
-    numberFormat: (preset) => () => format2("number_format", preset),
-    decimals: (by) => () => format2("decimals", by),
-    newTable: () => newTable(false),
-    blankTable: () => newTable(true),
-    renameTable,
-    resizeTable,
-    convertTable,
-    deleteTable,
-    insertRows: () => rowsOrColumns("rows", true),
-    deleteRows: () => rowsOrColumns("rows", false),
-    insertColumns: () => rowsOrColumns("columns", true),
-    insertFunction: () => insertFunctionDialog(),
-    autoSum,
-    functionMenu: (group) => (e) => functionMenu(group, e.currentTarget),
-    deleteColumns: () => rowsOrColumns("columns", false),
-    columnWidth: () => setSize(true),
-    rowHeight: () => setSize(false),
-    hideRows: () => setHidden(false, true),
-    showRows: () => setHidden(false, false),
-    hideColumns: () => setHidden(true, true),
-    showColumns: () => setHidden(true, false),
-    freezeRow: () => freeze("row"),
-    freezeColumn: () => freeze("column"),
-    freezeHere: () => freeze("here"),
-    unfreeze: () => freeze("none"),
-    renameSheet: () => renameSheet(),
-    duplicateSheet: () => calc.sheet && change("calc_duplicate_sheet", { sheet: calc.sheet }),
-    moveSheetUp: () => calc.sheet && change("calc_move_sheet", { sheet: calc.sheet, by: -1 }),
-    moveSheetDown: () => calc.sheet && change("calc_move_sheet", { sheet: calc.sheet, by: 1 }),
-    sheetColor: () => sheetColor(),
-    deleteSheet: () => deleteSheet(),
-    defineName,
-    nameManager,
-    unsupported: unsupportedFunctions,
-    chart: chartFromSelection,
-    newSheet: addSheet,
-    goToNameBox: () => $("calc-cell-ref").focus()
-  };
-  function initCalc() {
-    on("workspace", async (name) => {
-      if (name !== "calc") return;
-      await loadOverview();
-      await loadGrid();
-      renderImpact();
-    });
-    on("document-loaded", () => {
-      calc.sheet = null;
-      store.overview = null;
-    });
-    on("calc-changed", (from) => {
-      if (from !== "calc" && store.workspace === "calc") loadOverview().then(loadGrid);
-    });
-    on("open-table", async (what) => {
-      const name = typeof what === "object" && what ? what.name : what;
-      calc.back = typeof what === "object" && what ? what.back : null;
-      show($("btn-calc-back"), Boolean(calc.back));
-      emit("show-workspace", "calc");
-      await loadOverview();
-      const t = store.overview.tables.find((x) => x.name.toLowerCase() === String(name).toLowerCase());
-      const sheet = t ? t.sheet : store.overview.sheets.find((s) => s.name === name)?.name;
-      if (!sheet) {
-        toast(`There is no table or sheet named ${name}.`, "error");
-        return;
-      }
-      calc.sheet = sheet;
-      calc.top = t ? Math.max(1, t.header_row - 1) : 1;
-      calc.left = t ? Math.max(1, t.left_col - 1) : 1;
-      renderNavigator();
-      await loadGrid();
-      if (t) selectCell(t.header_row, t.left_col, false);
-    });
-    $("btn-calc-back").addEventListener("click", () => {
-      const back2 = calc.back;
-      calc.back = null;
-      show($("btn-calc-back"), false);
-      emit("show-workspace", "document");
-      if (back2) emit("go-to-block", back2);
-    });
-    on("document-loaded", () => {
-      calc.back = null;
-      show($("btn-calc-back"), false);
-    });
-    const grid = $("calc-grid-container");
-    grid.setAttribute("tabindex", "0");
-    grid.addEventListener("keydown", gridKeys);
-    grid.addEventListener("mouseover", dragOver);
-    document.addEventListener("mouseup", () => {
-      calc.dragging = null;
-    });
-    grid.addEventListener("copy", (e) => {
-      if (calc.editing || !calc.sel) return;
-      e.preventDefault();
-      e.clipboardData.setData("text/plain", selectionText());
-    });
-    grid.addEventListener("cut", (e) => {
-      if (calc.editing || !calc.sel) return;
-      e.preventDefault();
-      e.clipboardData.setData("text/plain", selectionText());
-      clearCells();
-    });
-    grid.addEventListener("paste", (e) => {
-      if (calc.editing || !calc.sel) return;
-      e.preventDefault();
-      pasteText(e.clipboardData.getData("text/plain"));
-    });
-    const box = $("calc-cell-ref");
-    box.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        nameBoxEnter(box.value);
-      } else if (e.key === "Escape") {
-        showSelection();
-        grid.focus({ preventScroll: true });
-      }
-    });
-    box.addEventListener("focus", () => box.select());
-    const bar = $("calc-formula-display");
-    attachFormulaHelp(bar);
-    bar.addEventListener("input", () => {
-      if (calc.point) markPointed(null);
-    });
-    bar.addEventListener("blur", () => {
-      if (calc.dragging === "point") bar.focus();
-      else if (calc.point && calc.point.input === bar) stopPointing();
-    });
-    bar.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && calc.sel) {
-        e.preventDefault();
-        hideFormulaHelp();
-        stopPointing();
-        setCell(calc.sel.row, calc.sel.col, e.target.value).then(() => grid.focus({ preventScroll: true }));
-      } else if (e.key === "F3" && e.shiftKey && calc.sel) {
-        e.preventDefault();
-        insertFunctionDialog();
-      } else if (e.key === "Escape") {
-        hideFormulaHelp();
-        stopPointing();
-        showSelection();
-        grid.focus({ preventScroll: true });
-      }
-    });
-    $("btn-chart-from-selection").addEventListener("click", chartFromSelection);
-    show(grid, true);
   }
 
   // src/pickcols.js
@@ -17756,57 +19217,57 @@
     ["with"],
     ["window"]
   ];
-  function tokenize(text) {
+  function tokenize(text2) {
     const out = [];
     let i2 = 0;
-    const n = text.length;
-    const push = (kind, end, open2 = false) => {
-      out.push({ kind, text: text.slice(i2, end), start: i2, open: open2 });
+    const n = text2.length;
+    const push = (kind, end, open3 = false) => {
+      out.push({ kind, text: text2.slice(i2, end), start: i2, open: open3 });
       i2 = end;
     };
     while (i2 < n) {
-      const c = text[i2];
-      const next = text[i2 + 1];
+      const c = text2[i2];
+      const next = text2[i2 + 1];
       if (/\s/.test(c)) {
         let j = i2 + 1;
-        while (j < n && /\s/.test(text[j])) j += 1;
+        while (j < n && /\s/.test(text2[j])) j += 1;
         push("ws", j);
       } else if (c === "-" && next === "-") {
-        const j = text.indexOf("\n", i2);
+        const j = text2.indexOf("\n", i2);
         push("comment", j < 0 ? n : j, j < 0);
       } else if (c === "/" && next === "*") {
-        const j = text.indexOf("*/", i2 + 2);
+        const j = text2.indexOf("*/", i2 + 2);
         push("comment", j < 0 ? n : j + 2, j < 0);
       } else if (c === "'" || c === '"') {
         let j = i2 + 1;
-        let open2 = true;
+        let open3 = true;
         while (j < n) {
-          if (text[j] === c) {
-            if (text[j + 1] === c) {
+          if (text2[j] === c) {
+            if (text2[j + 1] === c) {
               j += 2;
               continue;
             }
             j += 1;
-            open2 = false;
+            open3 = false;
             break;
           }
           j += 1;
         }
-        push(c === "'" ? "str" : "ident", j, open2);
+        push(c === "'" ? "str" : "ident", j, open3);
       } else if (/[0-9]/.test(c) || c === "." && /[0-9]/.test(next || "")) {
         let j = i2 + 1;
-        while (j < n && /[0-9._eE]/.test(text[j])) {
-          if ((text[j] === "e" || text[j] === "E") && (text[j + 1] === "-" || text[j + 1] === "+")) j += 1;
+        while (j < n && /[0-9._eE]/.test(text2[j])) {
+          if ((text2[j] === "e" || text2[j] === "E") && (text2[j + 1] === "-" || text2[j + 1] === "+")) j += 1;
           j += 1;
         }
         push("num", j);
       } else if (/[A-Za-z_\u0080-￿]/.test(c)) {
         let j = i2 + 1;
-        while (j < n && /[A-Za-z0-9_$\u0080-￿]/.test(text[j])) j += 1;
+        while (j < n && /[A-Za-z0-9_$\u0080-￿]/.test(text2[j])) j += 1;
         push("word", j);
       } else if ((c === "$" || c === "?") && /[0-9A-Za-z_]/.test(next || "")) {
         let j = i2 + 1;
-        while (j < n && /[0-9A-Za-z_]/.test(text[j])) j += 1;
+        while (j < n && /[0-9A-Za-z_]/.test(text2[j])) j += 1;
         push("param", j);
       } else {
         push("op", i2 + 1);
@@ -17820,8 +19281,8 @@
     }
     return null;
   }
-  function classify(text, names = /* @__PURE__ */ new Set(), functions = /* @__PURE__ */ new Set(), keywords = KEYWORD_SET) {
-    const tokens = tokenize(text);
+  function classify(text2, names = /* @__PURE__ */ new Set(), functions = /* @__PURE__ */ new Set(), keywords = KEYWORD_SET) {
+    const tokens = tokenize(text2);
     return tokens.map((t, k) => {
       if (t.kind !== "word") return { ...t, cls: t.kind === "ws" ? "" : t.kind };
       const low = t.text.toLowerCase();
@@ -17834,13 +19295,13 @@
       return { ...t, cls: "" };
     });
   }
-  function wordAt(text, pos) {
+  function wordAt(text2, pos) {
     let start2 = pos;
-    while (start2 > 0 && /[A-Za-z0-9_]/.test(text[start2 - 1])) start2 -= 1;
-    return { start: start2, prefix: text.slice(start2, pos) };
+    while (start2 > 0 && /[A-Za-z0-9_]/.test(text2[start2 - 1])) start2 -= 1;
+    return { start: start2, prefix: text2.slice(start2, pos) };
   }
-  function insideLiteral(text, pos) {
-    for (const t of tokenize(text)) {
+  function insideLiteral(text2, pos) {
+    for (const t of tokenize(text2)) {
       const end = t.start + t.text.length;
       if (t.start >= pos) return false;
       if (end < pos) continue;
@@ -17849,8 +19310,8 @@
     }
     return false;
   }
-  function keywordBefore(text, pos) {
-    const tokens = tokenize(text.slice(0, pos)).filter((t) => t.kind !== "ws" && t.kind !== "comment");
+  function keywordBefore(text2, pos) {
+    const tokens = tokenize(text2.slice(0, pos)).filter((t) => t.kind !== "ws" && t.kind !== "comment");
     for (let k = tokens.length - 1; k >= 0; k -= 1) {
       const low = tokens[k].text.toLowerCase();
       if (tokens[k].kind === "word" && KEYWORD_SET.has(low)) return low;
@@ -17859,38 +19320,38 @@
     }
     return null;
   }
-  function tablesIn(text, names) {
+  function tablesIn(text2, names) {
     const seen = [];
-    for (const t of tokenize(text)) {
+    for (const t of tokenize(text2)) {
       const low = t.text.toLowerCase();
       if (t.kind === "word" && names.has(low) && !seen.includes(low)) seen.push(low);
     }
     return seen;
   }
-  function suggest(text, pos, ctx, max = 12, force = false) {
-    if (insideLiteral(text, pos)) return { start: pos, items: [] };
-    const { start: start2, prefix } = wordAt(text, pos);
+  function suggest(text2, pos, ctx, max = 12, force = false) {
+    if (insideLiteral(text2, pos)) return { start: pos, items: [] };
+    const { start: start2, prefix } = wordAt(text2, pos);
     const low = prefix.toLowerCase();
     const tableNames = new Set(ctx.tables.map((t) => t.name.toLowerCase()));
-    const items = [];
+    const items2 = [];
     const add = (label2, kind) => {
-      if (items.some((x) => x.label.toLowerCase() === label2.toLowerCase())) return;
+      if (items2.some((x) => x.label.toLowerCase() === label2.toLowerCase())) return;
       if (!label2.toLowerCase().startsWith(low) || low && label2.toLowerCase() === low) return;
-      items.push({ label: label2, kind });
+      items2.push({ label: label2, kind });
     };
-    if (text[start2 - 1] === ".") {
-      const { prefix: owner } = wordAt(text, start2 - 1);
+    if (text2[start2 - 1] === ".") {
+      const { prefix: owner } = wordAt(text2, start2 - 1);
       const cols = ctx.columns.get(owner.toLowerCase());
       if (cols) for (const c of cols) add(c, "column");
-      return { start: start2, items: items.slice(0, max) };
+      return { start: start2, items: items2.slice(0, max) };
     }
     if (!prefix && !force) return { start: start2, items: [] };
-    const kw = keywordBefore(text, start2);
+    const kw = keywordBefore(text2, start2);
     const tableFirst = ["from", "join", "into", "update", "table", "describe", "summarize", "view"].includes(kw);
     const tables = () => ctx.tables.forEach((t) => add(t.name, t.kind || "table"));
     const columns = () => {
       for (const c of ctx.always || []) add(c, "column");
-      for (const t of tablesIn(text, tableNames)) for (const c of ctx.columns.get(t) || []) add(c, "column");
+      for (const t of tablesIn(text2, tableNames)) for (const c of ctx.columns.get(t) || []) add(c, "column");
     };
     if (tableFirst) {
       tables();
@@ -17903,11 +19364,11 @@
       for (const k of ctx.keywords || KEYWORDS) add(k.toUpperCase(), "keyword");
       for (const f of ctx.functions) add(f, "function");
     }
-    return { start: start2, items: items.slice(0, max) };
+    return { start: start2, items: items2.slice(0, max) };
   }
-  function formatSql(text) {
-    const tokens = tokenize(text.trim());
-    const words = tokens.map((t) => t.kind === "word" ? t.text.toLowerCase() : null);
+  function formatSql(text2) {
+    const tokens = tokenize(text2.trim());
+    const words2 = tokens.map((t) => t.kind === "word" ? t.text.toLowerCase() : null);
     let out = "";
     let depth = 0;
     const solid = [];
@@ -17918,7 +19379,7 @@
       if (tokens[k].kind !== "word") return 0;
       const pos = solid.indexOf(k);
       for (const c of CLAUSES) {
-        if (c.every((w, j) => pos + j < solid.length && words[solid[pos + j]] === w)) return c.length;
+        if (c.every((w, j) => pos + j < solid.length && words2[solid[pos + j]] === w)) return c.length;
       }
       return 0;
     };
@@ -17961,8 +19422,8 @@
     if (m) return { line: Number(m[1]), col: 1 };
     return null;
   }
-  function offsetOf(text, { line, col: col2 }) {
-    const lines = text.split("\n");
+  function offsetOf(text2, { line, col: col2 }) {
+    const lines = text2.split("\n");
     const l = Math.min(Math.max(1, line), lines.length);
     let at = 0;
     for (let k = 0; k < l - 1; k += 1) at += lines[k].length + 1;
@@ -17982,16 +19443,16 @@
     box.setAttribute("aria-autocomplete", "list");
     box.setAttribute("aria-controls", "dd-sql-complete");
     box.setAttribute("wrap", "off");
-    const paint2 = h("pre", { class: "sql-hl", "aria-hidden": "true" });
+    const paint7 = h("pre", { class: "sql-hl", "aria-hidden": "true" });
     const gutter = h("pre", { class: "sql-gutter", "aria-hidden": "true" });
-    const el = h("div", { class: "sql-editor" }, gutter, paint2, box);
+    const el = h("div", { class: "sql-editor" }, gutter, paint7, box);
     const strip = h("div", { id: "dd-sql-complete", class: "sql-complete", role: "listbox", "aria-label": "Suggestions" });
     const hint = "Suggestions show here as you type. Tab picks one; Ctrl+Space asks for them.";
     let errorAt = null;
-    let list = { start: 0, items: [] };
+    let list2 = { start: 0, items: [] };
     let chosen = 0;
     let moved = false;
-    const draw2 = () => {
+    const draw4 = () => {
       const c = ctx();
       const names = new Set(c.tables.map((t) => t.name.toLowerCase()));
       const fns = new Set(c.functions.map((f) => f.toLowerCase()));
@@ -18002,7 +19463,7 @@
         const cls = [t.cls ? `sq-${t.cls}` : "", bad ? "sq-err" : ""].filter(Boolean).join(" ");
         return cls ? h("span", { class: cls }, t.text) : t.text;
       });
-      fill(paint2, parts, box.value.endsWith("\n") || !box.value ? " " : null);
+      fill(paint7, parts, box.value.endsWith("\n") || !box.value ? " " : null);
       const lines = box.value.split("\n").length;
       const errLine = errorAt === null ? 0 : box.value.slice(0, errorAt).split("\n").length;
       const numbers = [];
@@ -18013,25 +19474,25 @@
       sync2();
     };
     const sync2 = () => {
-      paint2.scrollTop = box.scrollTop;
-      paint2.scrollLeft = box.scrollLeft;
+      paint7.scrollTop = box.scrollTop;
+      paint7.scrollLeft = box.scrollLeft;
       gutter.scrollTop = box.scrollTop;
     };
     const close3 = () => {
-      list = { start: 0, items: [] };
+      list2 = { start: 0, items: [] };
       moved = false;
       box.removeAttribute("aria-activedescendant");
       fill(strip, h("span", { class: "muted" }, hint));
     };
     const accept = (k = chosen) => {
-      const item2 = list.items[k];
+      const item2 = list2.items[k];
       if (!item2) return;
       const pos = box.selectionStart;
       const word = /^[A-Za-z_][A-Za-z0-9_]*$/.test(item2.label) ? item2.label : `"${item2.label.replaceAll('"', '""')}"`;
       const tail = item2.kind === "function" ? "(" : "";
-      box.setRangeText(word + tail, list.start, pos, "end");
+      box.setRangeText(word + tail, list2.start, pos, "end");
       close3();
-      draw2();
+      draw4();
       box.focus();
       wantColumns(box.value);
     };
@@ -18040,17 +19501,17 @@
         close3();
         return;
       }
-      list = suggest(box.value, box.selectionStart, ctx(), 12, force);
+      list2 = suggest(box.value, box.selectionStart, ctx(), 12, force);
       chosen = 0;
       moved = false;
-      if (!list.items.length) {
+      if (!list2.items.length) {
         close3();
         if (force) fill(strip, h("span", { class: "muted" }, "No suggestions here."));
         return;
       }
       fill(
         strip,
-        list.items.map(
+        list2.items.map(
           (item2, k) => h(
             "button",
             {
@@ -18071,8 +19532,8 @@
       );
       box.setAttribute("aria-activedescendant", "dd-sql-opt-0");
     };
-    const choose = (k) => {
-      const n = list.items.length;
+    const choose2 = (k) => {
+      const n = list2.items.length;
       chosen = (k + n) % n;
       moved = true;
       [...strip.children].forEach((b, j) => {
@@ -18082,14 +19543,14 @@
       strip.children[chosen]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       box.setAttribute("aria-activedescendant", `dd-sql-opt-${chosen}`);
     };
-    let timer = null;
+    let timer4 = null;
     box.addEventListener("input", (e) => {
       errorAt = null;
-      draw2();
+      draw4();
       if (e.inputType === "insertText" || e.inputType === "insertCompositionText") show2();
       else close3();
-      clearTimeout(timer);
-      timer = setTimeout(() => wantColumns(box.value), 400);
+      clearTimeout(timer4);
+      timer4 = setTimeout(() => wantColumns(box.value), 400);
     });
     box.addEventListener("scroll", sync2);
     let blurTimer = null;
@@ -18101,47 +19562,47 @@
     });
     box.addEventListener("focus", () => clearTimeout(blurTimer));
     box.addEventListener("keydown", (e) => {
-      const open2 = list.items.length > 0;
+      const open3 = list2.items.length > 0;
       if (e.key === " " && e.ctrlKey) {
         e.preventDefault();
         show2(true);
-      } else if (open2 && e.key === "Tab" && !e.shiftKey) {
+      } else if (open3 && e.key === "Tab" && !e.shiftKey) {
         e.preventDefault();
         accept();
-      } else if (open2 && e.key === "Enter" && moved && !e.ctrlKey && !e.metaKey) {
+      } else if (open3 && e.key === "Enter" && moved && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         accept();
-      } else if (open2 && (e.key === "ArrowDown" || e.key === "ArrowUp") && !e.ctrlKey) {
+      } else if (open3 && (e.key === "ArrowDown" || e.key === "ArrowUp") && !e.ctrlKey) {
         e.preventDefault();
-        choose(chosen + (e.key === "ArrowDown" ? 1 : -1));
-      } else if (open2 && e.key === "Escape") {
+        choose2(chosen + (e.key === "ArrowDown" ? 1 : -1));
+      } else if (open3 && e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
         close3();
-      } else if (open2 && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End")) {
+      } else if (open3 && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End")) {
         close3();
       }
     });
     close3();
-    draw2();
+    draw4();
     return {
       el,
       strip,
-      refresh: draw2,
+      refresh: draw4,
       close: close3,
       /** Marks where an error message points, if it says, and puts the caret there. */
       showError(message, base2 = 0) {
         const at = errorPosition(message);
         if (!at) return false;
         errorAt = base2 + offsetOf(box.value.slice(base2), at);
-        draw2();
+        draw4();
         box.focus();
         box.setSelectionRange(errorAt, errorAt);
         return true;
       },
       clearError() {
         errorAt = null;
-        draw2();
+        draw4();
       }
     };
   }
@@ -18173,14 +19634,14 @@
     }
     return out;
   }
-  function relatedNames(table, columns, taken) {
+  function relatedNames(table2, columns, taken) {
     const free = (name) => {
       let out = name;
       for (let i2 = 2; taken.has(out.toLowerCase()); i2 += 1) out = `${name} (${i2})`;
       taken.add(out.toLowerCase());
       return out;
     };
-    return columns.map((c) => taken.has(c.toLowerCase()) ? free(`${table} ${c}`) : free(c));
+    return columns.map((c) => taken.has(c.toLowerCase()) ? free(`${table2} ${c}`) : free(c));
   }
   function relatedSteps(used, fields) {
     const steps = /* @__PURE__ */ new Map();
@@ -18253,7 +19714,7 @@
   }
   function renderSources() {
     const v = data.view;
-    const items = v.pipelines.map((p) => {
+    const items2 = v.pipelines.map((p) => {
       const s = sourceOf(p);
       const name = pipelineLabel(p);
       const from = !s && data.view.pipelines.find((x) => x.id === p.input);
@@ -18293,18 +19754,18 @@
         ) : null
       );
     });
-    fill($("data-source-list"), items.length ? items : h("div", { class: "muted" }, "No data yet. Link a file or paste a table."));
+    fill($("data-source-list"), items2.length ? items2 : h("div", { class: "muted" }, "No data yet. Link a file or paste a table."));
   }
   var col = (name) => ({ kind: "column", name });
-  function value(text) {
-    const t = String(text).trim();
+  function value(text2) {
+    const t = String(text2).trim();
     if (/^-?\d+$/.test(t)) return Number(t);
     if (/^-?\d*\.\d+$/.test(t)) return Number(t);
     if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return { date: t };
     if (t === "true" || t === "false") return t === "true";
-    return String(text);
+    return String(text2);
   }
-  var literal = (text) => ({ kind: "literal", value: value(text) });
+  var literal = (text2) => ({ kind: "literal", value: value(text2) });
   var valueText = (v) => v === null ? "" : v && typeof v === "object" ? v.date : String(v);
   var FUNCTION_LABELS = {
     year: "Year",
@@ -18462,10 +19923,10 @@
   }
   function renderSteps() {
     const p = currentPipeline();
-    const list = $("applied-steps-list");
+    const list2 = $("applied-steps-list");
     show($("btn-edit-pivot"), Boolean(p && p.pivot));
     if (!p) {
-      fill(list, h("div", { class: "muted" }, "Pick a source to see its steps."));
+      fill(list2, h("div", { class: "muted" }, "Pick a source to see its steps."));
       return;
     }
     const s = sourceOf(p);
@@ -18479,7 +19940,7 @@
       h("div", { class: "step-text" }, h("strong", null, "Source"), h("div", { class: "muted" }, s ? s.display_name : p.input))
     );
     fill(
-      list,
+      list2,
       source,
       p.steps.map((step, i2) => {
         const [title, detail] = stepText(step);
@@ -18578,8 +20039,8 @@
     el.value = v;
     return el;
   }
-  function caption(text) {
-    return h("span", { class: "panel-label" }, text);
+  function caption(text2) {
+    return h("span", { class: "panel-label" }, text2);
   }
   var chosenCols = (id) => [...$(id).selectedOptions].map((o) => o.value);
   function otherPipelines() {
@@ -18873,10 +20334,10 @@
       label: "Pivot (values to columns)",
       wide: true,
       fields: (s, at) => {
-        const list = h("div", { id: "sf-values", class: "value-list" });
+        const list2 = h("div", { id: "sf-values", class: "value-list" });
         const showValues = (values, ticked, more) => {
           fill(
-            list,
+            list2,
             values.map(
               (v) => h("label", { class: "check-row" }, h("input", { type: "checkbox", checked: ticked(v), dataset: { value: JSON.stringify(v) } }), " ", valueText(v))
             ),
@@ -18890,7 +20351,7 @@
             toast(r.message || "Could not list the values.", "error");
             return;
           }
-          const had = new Set([...list.querySelectorAll("input:checked")].map((i2) => i2.dataset.value));
+          const had = new Set([...list2.querySelectorAll("input:checked")].map((i2) => i2.dataset.value));
           showValues(r.values, (v) => !had.size || had.has(JSON.stringify(v)), r.more);
         };
         return [
@@ -18899,7 +20360,7 @@
           caption("Column whose values become columns"),
           columnSelect("sf-pcol", false, s ? s.pivot_column : ""),
           h("button", { id: "sf-find", class: "btn-subtle btn-xs", type: "button", onclick: find2 }, "Find values"),
-          list,
+          list2,
           caption("Fill each cell with"),
           choice("sf-op", Object.fromEntries(AGGREGATES.filter((f) => f !== "count_distinct").map((f) => [f, f])), s ? s.function : "sum", "Summary"),
           columnSelect("sf-col", false, s ? s.column || "" : "")
@@ -19172,7 +20633,7 @@
       } else if (key === "filters") {
         const f = { column, values: null, ticked: /* @__PURE__ */ new Set(), more: false };
         pb.filters.push(f);
-        draw2();
+        draw4();
         const r = await call("data_distinct", { pipeline: pb.source, column, steps: linkSteps([column]) });
         if (r.kind !== "values") {
           toast(r.message || "Could not list the values.", "error");
@@ -19184,18 +20645,18 @@
       } else {
         pb[key].push({ column });
       }
-      draw2();
+      draw4();
     };
     const move2 = (key, i2, d) => {
-      const list = pb[key];
+      const list2 = pb[key];
       const k = i2 + d;
-      if (k < 0 || k >= list.length) return;
-      [list[i2], list[k]] = [list[k], list[i2]];
-      draw2();
+      if (k < 0 || k >= list2.length) return;
+      [list2[i2], list2[k]] = [list2[k], list2[i2]];
+      draw4();
     };
     const remove2 = (key, i2) => {
       pb[key].splice(i2, 1);
-      draw2();
+      draw4();
     };
     function chip(key, title, item2, i2) {
       const n = pb[key].length;
@@ -19209,7 +20670,7 @@
               "aria-label": `Summary for ${item2.column}`,
               onchange: (e) => {
                 item2.fn = e.target.value;
-                draw2();
+                draw4();
               }
             },
             Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item2.fn))
@@ -19255,7 +20716,7 @@
       }
       return row;
     }
-    function draw2() {
+    function draw4() {
       fill(
         fieldList,
         pb.fields.length ? null : h("div", { class: "muted" }, "This source has no columns."),
@@ -19283,7 +20744,7 @@
       const p = p0();
       if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : "data"}`;
       Object.assign(pb, { fields: [], types: [], related: /* @__PURE__ */ new Map(), filters: [], rows: [], cols: [], values: [] });
-      draw2();
+      draw4();
       const r = await call("data_preview", { pipeline: pb.source, offset: 0, limit: 1 });
       if (r.kind !== "rows") {
         fill(fieldList, h("div", { class: "preview-warning" }, r.message || "This source could not be read."));
@@ -19295,13 +20756,13 @@
       for (const l of usableLinks(data.view, pb.source, r.columns)) {
         const o = await call("data_preview", { pipeline: l.other, offset: 0, limit: 1 });
         if (o.kind !== "rows") continue;
-        const table = inputName({ pipeline: l.other });
+        const table2 = inputName({ pipeline: l.other });
         const keep = o.columns.map((c, i2) => [c, i2]).filter(([c]) => c.toLowerCase() !== l.otherColumn.toLowerCase());
-        const names = relatedNames(table, keep.map(([c]) => c), taken);
+        const names = relatedNames(table2, keep.map(([c]) => c), taken);
         keep.forEach(([c, i2], k) => {
           pb.fields.push(names[k]);
           pb.types.push(o.types[i2]);
-          pb.related.set(names[k], { link: l.link, reverse: l.reverse, column: c, table });
+          pb.related.set(names[k], { link: l.link, reverse: l.reverse, column: c, table: table2 });
         });
       }
       if (layout) {
@@ -19309,7 +20770,7 @@
         layout = null;
         await applyLayout(saved);
       }
-      draw2();
+      draw4();
     }
     async function applyLayout(saved) {
       const has = (c) => pb.fields.includes(c);
@@ -19481,7 +20942,7 @@
     const v = data.view;
     const name = (id) => inputName({ pipeline: id });
     const links = v.relationships || [];
-    const list = h(
+    const list2 = h(
       "div",
       { id: "dd-rel-list", class: "rel-list" },
       links.length ? links.map(
@@ -19559,7 +21020,7 @@
       { class: "rel-dialog" },
       h("p", { class: "muted" }, "Link two tables once. Pivot tables, pivot charts and the Related columns step then read the other table’s columns without a Merge step."),
       caption("Links"),
-      list,
+      list2,
       caption("New link"),
       h(
         "div",
@@ -19598,9 +21059,9 @@
     box.value = sqlText;
     let columns = /* @__PURE__ */ new Map();
     const ctx = () => ({ tables: t.tables.map((x) => ({ name: x.name, kind: x.view ? "view" : "table" })), columns, functions: sqlFunctions });
-    const wantColumns = async (text) => {
-      const known = new Set(t.tables.map((x) => x.name.toLowerCase()));
-      for (const name of tablesIn(text, known)) {
+    const wantColumns = async (text2) => {
+      const known2 = new Set(t.tables.map((x) => x.name.toLowerCase()));
+      for (const name of tablesIn(text2, known2)) {
         if (columns.has(name)) continue;
         const cache = columns;
         cache.set(name, []);
@@ -19610,8 +21071,8 @@
     };
     const editor = sqlEditor(box, ctx, wantColumns);
     editor.el.classList.add("sql-main");
-    const setText = (text) => {
-      box.value = text;
+    const setText = (text2) => {
+      box.value = text2;
       editor.close();
       editor.refresh();
       box.focus();
@@ -19630,8 +21091,8 @@
     const names = h("div", { id: "dd-sql-tables", class: "sql-tables" });
     const undo2 = h("button", { id: "dd-sql-undo", class: "btn-subtle btn-xs", type: "button", title: "Undo the last change to a SQL table or view" }, "Undo last change");
     const logBtn = h("button", { id: "dd-sql-log", class: "btn-subtle btn-xs", type: "button", title: "Show the change log saved in this file" }, "Change log");
-    const showTables = (list) => {
-      t = list;
+    const showTables = (list2) => {
+      t = list2;
       fill(
         names,
         t.tables.map(
@@ -19651,9 +21112,9 @@
       logBtn.textContent = t.log_entries ? `Change log (${t.log_entries})` : "Change log";
     };
     showTables(t);
-    const refresh = async () => {
-      const list = await call("data_sql_tables");
-      if (list.kind === "sql_tables") showTables(list);
+    const refresh2 = async () => {
+      const list2 = await call("data_sql_tables");
+      if (list2.kind === "sql_tables") showTables(list2);
       columns = /* @__PURE__ */ new Map();
       editor.refresh();
     };
@@ -19661,7 +21122,7 @@
       status.className = "muted";
       status.textContent = r.message;
       fill(result);
-      await refresh();
+      await refresh2();
       await loadData();
     };
     undo2.onclick = async () => {
@@ -19715,7 +21176,7 @@
             onclick: async () => {
               const c = await call("data_sql_clear_log");
               if (c.kind === "error") toast(c.message, "error");
-              await refresh();
+              await refresh2();
               await showLog();
             }
           },
@@ -20065,7 +21526,7 @@
       ),
       h("pre", { class: "mono steps-examples" }, STEP_EXAMPLES.join("\n"))
     );
-    const views = r.views.length ? h("p", { id: "dd-steps-views", class: "muted" }, "Other views: ", h("span", { class: "mono" }, r.views.join(", "))) : null;
+    const views3 = r.views.length ? h("p", { id: "dd-steps-views", class: "muted" }, "Other views: ", h("span", { class: "mono" }, r.views.join(", "))) : null;
     const popOut = popOutButton("steps", { pipeline: p.id }, () => {
       if (box.value === saved) return true;
       status.className = "sql-error";
@@ -20082,7 +21543,7 @@
         editor.el,
         editor.strip,
         h("div", { class: "sql-bar" }, status, tidyBtn, popOut.btn),
-        views,
+        views3,
         help
       ),
       [["Save", (close3) => save3(close3)]]
@@ -20195,13 +21656,13 @@
       samples: sampleValues(rows.rows, i2)
     }));
     const status = h("p", { id: "dd-pick-status", class: "muted", role: "status" });
-    const count = () => {
+    const count2 = () => {
       const n = cols.filter((c) => c.keep).length;
       status.className = "muted";
       status.textContent = `${n} of ${cols.length} column${cols.length === 1 ? "" : "s"} kept.`;
     };
     const boxes = [];
-    const list = h(
+    const list2 = h(
       "div",
       { id: "dd-pick-list", class: "pick-list", role: "list" },
       cols.map((c, i2) => {
@@ -20210,7 +21671,7 @@
         keep.onchange = () => {
           c.keep = keep.checked;
           row.classList.toggle("left-out", !c.keep);
-          count();
+          count2();
         };
         boxes.push(keep);
         const rename2 = h("input", { type: "text", class: "pick-rename", hidden: true, maxlength: 128, "aria-label": `New name for ${c.name}`, placeholder: c.name });
@@ -20250,16 +21711,16 @@
         cols[i2].keep = on2;
         b.closest(".pick-row").classList.toggle("left-out", !on2);
       }
-      count();
+      count2();
     };
-    const bar = h(
+    const bar3 = h(
       "div",
       { class: "pick-bar" },
       h("button", { id: "dd-pick-all", class: "btn-subtle btn-xs", type: "button", onclick: () => all(true) }, "Include All"),
       h("button", { id: "dd-pick-none", class: "btn-subtle btn-xs", type: "button", onclick: () => all(false) }, "Exclude All"),
       status
     );
-    count();
+    count2();
     const name = inputName({ pipeline: added.id });
     return new Promise((resolve) => {
       let busy = false;
@@ -20269,8 +21730,8 @@
           "div",
           { class: "pick-box" },
           h("p", { class: "muted" }, `Choose the columns to bring in. Each type is the one DocuGrid read from the file; the values are a few picked at random from its first ${PICK_ROWS} rows. Your choices become the first Applied Steps, so you can change them later.`),
-          bar,
-          list
+          bar3,
+          list2
         ),
         [
           [
@@ -20303,14 +21764,14 @@
         () => resolve(false)
       );
       $("modal-data-card").classList.add("wide");
-      list.querySelector("input").focus();
+      list2.querySelector("input").focus();
     });
   }
   async function pasteData() {
     const name = $("paste-name").value.trim() || "Pasted table";
-    const text = $("paste-text").value;
-    if (!text.trim()) return;
-    const r = await callInOrder("data_paste", { name, text });
+    const text2 = $("paste-text").value;
+    if (!text2.trim()) return;
+    const r = await callInOrder("data_paste", { name, text: text2 });
     if (r.kind === "error") {
       $("paste-error").textContent = r.message;
       return;
@@ -20329,9 +21790,9 @@
     if (!p) return;
     const s = sourceOf(p);
     const suggestion = (p.tables[0] || p.name || (s ? s.display_name : "Data")).replace(/\.[a-z]+$/i, "").replace(/[^A-Za-z0-9_]+/g, "_").replace(/^(\d)/, "T$1");
-    promptText("Calc table name", suggestion, async (table) => {
-      if (!table) return;
-      const r = await callInOrder("data_send_to_calc", { pipeline: p.id, table });
+    promptText("Calc table name", suggestion, async (table2) => {
+      if (!table2) return;
+      const r = await callInOrder("data_send_to_calc", { pipeline: p.id, table: table2 });
       if (r.kind === "too_many_rows") {
         $("row-guard-msg").textContent = `This step list gives ${r.rows.toLocaleString()} rows. Calc tables hold up to ${r.limit.toLocaleString()} rows so the report stays fast. Add a Group, Filter or Keep first rows step to bring it under the limit, then send it again.`;
         show($("modal-row-guard"), true);
@@ -20352,8 +21813,8 @@
       b.addEventListener("click", () => {
         const panel = $(b.dataset.fold);
         panel.classList.toggle("folded");
-        const open2 = !panel.classList.contains("folded");
-        panel.querySelector(open2 ? ".panel-fold" : ".panel-unfold").focus();
+        const open3 = !panel.classList.contains("folded");
+        panel.querySelector(open3 ? ".panel-fold" : ".panel-unfold").focus();
       });
     }
     on("workspace", (name) => {
@@ -20406,23 +21867,23 @@
   // src/trust.js
   function trustBannerText(pending) {
     const files = pending.filter((f) => f.sql == null);
-    const views = pending.filter((f) => f.sql != null);
+    const views3 = pending.filter((f) => f.sql != null);
     const parts = [];
     if (files.length === 1) parts.push(`reads 1 file from your computer (${files[0].file_name})`);
     else if (files.length > 1) parts.push(`reads ${files.length} files from your computer`);
-    if (views.length === 1) parts.push("has 1 saved SQL view from another computer or person");
-    else if (views.length > 1) parts.push(`has ${views.length} saved SQL views from another computer or person`);
-    const what = files.length + views.length === 1 ? "it" : "them";
+    if (views3.length === 1) parts.push("has 1 saved SQL view from another computer or person");
+    else if (views3.length > 1) parts.push(`has ${views3.length} saved SQL views from another computer or person`);
+    const what = files.length + views3.length === 1 ? "it" : "them";
     return `This report ${parts.join(" and ")}. Nothing is read or run until you allow ${what}.`;
   }
-  function agentLine(count, last) {
-    if (!count) return "– No agent has changed this file";
+  function agentLine(count2, last) {
+    if (!count2) return "– No agent has changed this file";
     const when = typeof last === "string" ? ` (last ${last.slice(0, 16).replace("T", " ")} UTC)` : "";
-    return `! An agent used dgd on this file: ${count} ${count === 1 ? "command" : "commands"}${when}`;
+    return `! An agent used dgd on this file: ${count2} ${count2 === 1 ? "command" : "commands"}${when}`;
   }
 
   // src/charts.js
-  var KINDS = [
+  var KINDS2 = [
     ["bar", "Bar"],
     ["horizontal_bar", "Horizontal bar"],
     ["stacked_bar", "Stacked bar"],
@@ -20457,34 +21918,34 @@
   }
   function glyph(kind) {
     const s = svgEl("svg", { viewBox: "0 0 40 28", width: 40, height: 28, "aria-hidden": "true", class: "thumb-glyph" });
-    const bar = (x, y, w, hgt) => s.appendChild(svgEl("rect", { x, y, width: w, height: hgt, rx: 1 }));
+    const bar3 = (x, y, w, hgt) => s.appendChild(svgEl("rect", { x, y, width: w, height: hgt, rx: 1 }));
     const line = (pts) => s.appendChild(svgEl("polyline", { points: pts, fill: "none", "stroke-width": 2 }));
     switch (kind) {
       case "horizontal_bar":
-        bar(4, 4, 28, 5);
-        bar(4, 12, 20, 5);
-        bar(4, 20, 12, 5);
+        bar3(4, 4, 28, 5);
+        bar3(4, 12, 20, 5);
+        bar3(4, 20, 12, 5);
         break;
       case "stacked_bar":
-        bar(6, 10, 7, 16);
-        bar(17, 4, 7, 22);
-        bar(28, 14, 7, 12);
+        bar3(6, 10, 7, 16);
+        bar3(17, 4, 7, 22);
+        bar3(28, 14, 7, 12);
         s.appendChild(svgEl("rect", { x: 6, y: 18, width: 29, height: 1.5, class: "thumb-accent" }));
         break;
       case "line":
         line("3,22 13,14 23,17 37,5");
         break;
       case "dual_axis_combo":
-        bar(5, 14, 7, 12);
-        bar(16, 10, 7, 16);
-        bar(27, 16, 7, 10);
+        bar3(5, 14, 7, 12);
+        bar3(16, 10, 7, 16);
+        bar3(27, 16, 7, 10);
         line("5,8 18,4 33,9");
         break;
       case "waterfall":
-        bar(3, 6, 6, 20);
-        bar(12, 6, 6, 6);
-        bar(21, 12, 6, 5);
-        bar(30, 10, 6, 16);
+        bar3(3, 6, 6, 20);
+        bar3(12, 6, 6, 6);
+        bar3(21, 12, 6, 5);
+        bar3(30, 10, 6, 16);
         break;
       case "pie":
       case "donut":
@@ -20502,16 +21963,16 @@
         for (const [x, y] of [[6, 20], [12, 15], [18, 18], [24, 9], [30, 11], [35, 5]]) s.appendChild(svgEl("circle", { cx: x, cy: y, r: 2 }));
         break;
       default:
-        bar(5, 12, 7, 14);
-        bar(16, 5, 7, 21);
-        bar(27, 16, 7, 10);
+        bar3(5, 12, 7, 14);
+        bar3(16, 5, 7, 21);
+        bar3(27, 16, 7, 10);
     }
     return s;
   }
   function renderThumbs() {
     fill(
       $("cc-thumb-grid"),
-      KINDS.map(
+      KINDS2.map(
         ([kind, label2]) => h(
           "button",
           {
@@ -20762,7 +22223,7 @@
   }
 
   // src/chartspanel.js
-  var KIND_LABEL = new Map(KINDS);
+  var KIND_LABEL = new Map(KINDS2);
   var cp = {
     charts: [],
     selected: null,
@@ -20918,10 +22379,10 @@
   function goTo2() {
     const c = current();
     if (!c || !c.blocks.length) return;
-    const block2 = c.blocks[cp.gotoIndex % c.blocks.length];
+    const block3 = c.blocks[cp.gotoIndex % c.blocks.length];
     cp.gotoIndex += 1;
     emit("show-workspace", "document");
-    emit("go-to-block", block2);
+    emit("go-to-block", block3);
   }
   function initChartsPanel() {
     on("workspace", (name) => {
@@ -20951,8 +22412,8 @@
   }
 
   // src/doctables.js
-  function splitCells(text) {
-    const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  function splitCells(text2) {
+    const lines = text2.replace(/\r\n?/g, "\n").split("\n");
     while (lines.length && lines[lines.length - 1].trim() === "") lines.pop();
     return lines.map((l) => l.split("	"));
   }
@@ -20999,6 +22460,3253 @@
     on("new-doc-table", newDocTable);
   }
 
+  // src/pastertf.js
+  var MAX_PICTURES2 = 100;
+  var SKIP = /^\{(?:\\\*)?\\(?:nonshppict|listpicture|header[lrf]?|footer[lrf]?|background|template|themedata|datastore|colorschememapping)\b/;
+  function rtfPictures(rtf) {
+    const text2 = String(rtf);
+    const found2 = [];
+    if (!text2.startsWith("{\\rtf")) return found2;
+    let depth = 0;
+    let skipFrom = 0;
+    const mark3 = /[{}\\]/g;
+    for (let m = mark3.exec(text2); m && found2.length < MAX_PICTURES2; m = mark3.exec(text2)) {
+      const at = m.index;
+      if (m[0] === "\\") {
+        mark3.lastIndex = at + 2;
+        continue;
+      }
+      if (m[0] === "}") {
+        if (depth === skipFrom) skipFrom = 0;
+        depth -= 1;
+        continue;
+      }
+      depth += 1;
+      if (skipFrom) continue;
+      const head = text2.slice(at, at + 40);
+      if (SKIP.test(head)) {
+        skipFrom = depth;
+      } else if (/^\{\\pict\b/.test(head)) {
+        const end = groupEnd(text2, at);
+        found2.push(readPicture(text2.slice(at + 1, end)));
+        depth -= 1;
+        mark3.lastIndex = end + 1;
+      }
+    }
+    return found2;
+  }
+  function groupEnd(text2, at) {
+    let depth = 0;
+    const mark3 = /[{}\\]/g;
+    mark3.lastIndex = at;
+    for (let m = mark3.exec(text2); m; m = mark3.exec(text2)) {
+      if (m[0] === "\\") mark3.lastIndex = m.index + 2;
+      else depth += m[0] === "{" ? 1 : -1;
+      if (depth === 0) return m.index;
+    }
+    return text2.length;
+  }
+  function readPicture(group) {
+    let body = group;
+    for (let before = null; before !== body; ) {
+      before = body;
+      body = body.replace(/\{[^{}]*\}/g, " ");
+    }
+    const kind = /\\(pngblip|jpegblip)\b/.exec(body);
+    if (!kind || /\\bin\d/.test(body)) return null;
+    const hex = body.replace(/\\[a-z]+-?\d* ?/gi, "").replace(/\s+/g, "");
+    if (hex.length < 16 || hex.length % 2 || /[^0-9a-f]/i.test(hex)) return null;
+    return { mime: kind[1] === "pngblip" ? "image/png" : "image/jpeg", base64: hexToBase64(hex) };
+  }
+  function hexToBase64(hex) {
+    const bytes = new Uint8Array(hex.length / 2);
+    for (let i2 = 0; i2 < bytes.length; i2 += 1) bytes[i2] = parseInt(hex.substr(i2 * 2, 2), 16);
+    return base64Of(bytes);
+  }
+
+  // src/pasting.js
+  var MODES = [
+    ["keep", "Keep the formatting", "Fonts, sizes, colours and alignment come along, with tables and pictures (as Ctrl+V does)"],
+    ["match", "Match the report's style", "Headings, lists, tables, pictures, bold and italic stay; fonts and colours are the report's"],
+    ["text", "Text only", "Plain text without tables or pictures (Ctrl+Shift+V)"],
+    ["picture", "As a picture", "A picture of what was copied, when the other app gives one (Excel cells and charts, screenshots)"]
+  ];
+  var labelOf = (mode) => MODES.find((m) => m[0] === mode)[1];
+  var MAX_PICTURE = 30 * 1024 * 1024;
+  var pasting = {
+    /** How the next paste comes in, chosen in the Paste menu, or null. */
+    next: null,
+    /** Ctrl+Shift+V is down: this paste is text only. */
+    plain: false,
+    /** The last paste, `{ clip, mode, done }`, while it can be changed. */
+    last: null
+  };
+  var runner = { run: (command) => command(), focus: () => reportPaste.focus() };
+  function setPasteRunner(own) {
+    runner = own;
+  }
+  function readClip(data2) {
+    const image = Array.from(data2.files || []).find((f) => /^image\/(png|jpeg)$/.test(f.type)) || null;
+    return {
+      html: data2.getData("text/html"),
+      text: data2.getData("text/plain"),
+      rtf: data2.getData("text/rtf"),
+      image,
+      files: (data2.files || []).length > 0
+    };
+  }
+  function takeMode() {
+    const mode = pasting.plain ? "text" : pasting.next || "keep";
+    choose(null);
+    return mode;
+  }
+  async function preparePaste(clip, mode) {
+    if (mode === "picture") return clip.image ? pictureAlone(clip.image) : refuse(clip);
+    if (mode === "text") {
+      const text2 = clip.text || (clip.html ? cleanHtml(clip.html).body.textContent.trim() : "");
+      return text2 ? { text: text2 } : refuse(clip);
+    }
+    if (!clip.html) {
+      if (clip.text) return { text: clip.text };
+      return clip.image ? pictureAlone(clip.image) : refuse(clip);
+    }
+    const clean = cleanHtml(clip.html, { keep: mode === "keep", embeds: true, fonts: usableFonts() });
+    const { body, tables, pictures: pictures2, left } = clean;
+    if (clip.image && !tables.length && !body.textContent.trim()) return pictureAlone(clip.image);
+    takeRtfPictures(pictures2, clip.rtf);
+    for (const p of pictures2) if (!await placePicture(p)) left.other += 1;
+    const names = tables.length ? await freeTableNames(tables.length) : [];
+    tables.forEach((t, i2) => fillSlot(t.slot, "table", { table: names[i2], layout: "fit_margin", caption: [] }));
+    tellWhatStayedOut(left);
+    if (!body.textContent.trim() && !body.querySelector("[data-kind]")) return null;
+    return { html: toHtml(body), tables: tables.map((t, i2) => ({ name: names[i2], header: t.header, cells: t.cells })) };
+  }
+  function refuse(clip) {
+    if (clip.files && !clip.image) toast("Only PNG and JPEG pictures can be pasted as files. Use Insert > Image, or link data files in the Data panel.");
+    else if (clip.html || clip.text) toast("The app you copied from gave no picture of it. Paste it another way, or take a screenshot and paste that.");
+    else if (clip.image) toast("What you copied is a picture, with no text in it.");
+    else toast("There is nothing to paste.");
+    return null;
+  }
+  function usableFonts() {
+    const f = store.fonts || {};
+    return /* @__PURE__ */ new Set([...f.families || [], ...(f.installed || []).filter((i2) => i2.embedding !== "never").map((i2) => i2.family)]);
+  }
+  async function freeTableNames(count2) {
+    const ov = await call("calc_overview");
+    if (ov.kind !== "calc_overview") return Array.from({ length: count2 }, (_, i2) => `Table${i2 + 1}`);
+    store.overview = ov;
+    const taken = new Set([...ov.tables, ...ov.names].map((t) => t.name.toLowerCase()));
+    const names = [ov.next_table_name];
+    const [, stem, first] = /^(.*?)(\d*)$/.exec(ov.next_table_name);
+    for (let n = Number(first) + 1; names.length < count2; n += 1) {
+      if (!taken.has(`${stem}${n}`.toLowerCase())) names.push(`${stem}${n}`);
+    }
+    return names;
+  }
+  function takeRtfPictures(pictures2, rtf) {
+    const wanted = pictures2.filter((p) => !p.base64);
+    if (!wanted.length || !rtf) return;
+    const found2 = rtfPictures(rtf);
+    if (found2.length !== wanted.length) return;
+    wanted.forEach((p, i2) => {
+      p.base64 = found2[i2] && found2[i2].base64;
+    });
+  }
+  async function placePicture({ slot: slot2, base64, alt, width }) {
+    const asset = await importPicture(base64);
+    if (!asset) {
+      fillSlot(slot2);
+      return false;
+    }
+    fillSlot(slot2, "image", imageAttrs(asset, alt, width));
+    return true;
+  }
+  async function importPicture(base64) {
+    if (!base64 || base64.length > MAX_PICTURE) return null;
+    const r = await call("add_image", { data_base64: base64 });
+    if (r.kind !== "image") return null;
+    rememberPicture(r);
+    absorb(await call("state"));
+    return r.asset;
+  }
+  function imageAttrs(asset, alt = "", width = null) {
+    const column = columnWidthHere();
+    return { asset, alt, crop: null, width: width && column ? widthPercent(width * 0.75, column) : null, caption: [] };
+  }
+  async function pictureAlone(file) {
+    const asset = await importPicture(base64Of(new Uint8Array(await file.arrayBuffer())));
+    if (!asset) {
+      toast("The picture could not be read. Save it as a PNG or JPEG file and use Insert > Image.", "error");
+      return null;
+    }
+    const body = document.implementation.createHTMLDocument("").createElement("div");
+    const slot2 = body.appendChild(body.ownerDocument.createElement("div"));
+    fillSlot(slot2, "image", imageAttrs(asset));
+    return { html: toHtml(body) };
+  }
+  var count = (n, one) => n === 1 ? `1 ${one} was` : `${n} ${one}s were`;
+  function tellWhatStayedOut({ web, other, tables }) {
+    const notes = [];
+    if (web) notes.push(`${count(web, "picture")} left out: DocuGrid never downloads from the web. Copy the picture itself and paste it.`);
+    if (other) notes.push(`${count(other, "picture")} left out because the copy did not hold it in a usable form. Copy each one by itself and paste it.`);
+    if (tables) notes.push(`${count(tables, "table")} too big for one paste and came in as text. Link the file in the Data panel instead.`);
+    if (notes.length) toast(notes.join(" "), "error");
+  }
+  function pasted(clip, mode, done) {
+    pasting.last = done && clip.html ? { clip, mode, done } : null;
+    showOptions();
+  }
+  async function pasteHere(clip, mode) {
+    const ready = await preparePaste(clip, mode);
+    if (ready) pasted(clip, mode, reportPaste.insert(ready));
+    return ready !== null;
+  }
+  function pasteAgain(mode) {
+    const { last } = pasting;
+    pasting.last = null;
+    showOptions();
+    if (!last) return;
+    runner.run(async () => {
+      if (!await reportPaste.takeBack(last.done)) return false;
+      await pasteHere(last.clip, mode);
+      return true;
+    });
+  }
+  function showOptions() {
+    if (pasting.last && !reportPaste.unchanged(pasting.last.done)) pasting.last = null;
+    show($("paste-options"), pasting.last !== null);
+  }
+  function changeMenu() {
+    const { last } = pasting;
+    if (!last) return;
+    const box = $("paste-options").getBoundingClientRect();
+    const item2 = ([mode, label2, title]) => {
+      if (mode === last.mode) return [`✓ ${label2}`, null, "This is how it came in"];
+      if (mode === "picture" && !last.clip.image) return [label2, null, "The app you copied from gave no picture of it"];
+      return [label2, () => pasteAgain(mode), title];
+    };
+    popMenu(MODES.map(item2), box.left, box.top - 140, "Change this paste");
+  }
+  function choose(mode) {
+    pasting.next = mode;
+    if (mode) $("paste-next-text").textContent = `${labelOf(mode)}: press Ctrl+V to paste`;
+    show($("paste-next"), mode !== null);
+    if (mode) runner.focus();
+  }
+  function pasteMenu2(target = null) {
+    const box = target ? target.getBoundingClientRect() : caretBox();
+    popMenu(MODES.map(([mode, label2, title]) => [label2, () => choose(mode), title]), box.left, box.bottom + 2, "Paste");
+  }
+  function onKeyDown(e) {
+    const key = e.key.toLowerCase();
+    pasting.plain = (e.ctrlKey || e.metaKey) && e.shiftKey && key === "v";
+    if (e.key === "Escape" && (pasting.next || pasting.last)) {
+      choose(null);
+      pasting.last = null;
+      showOptions();
+    }
+    const inReport = e.target.closest && e.target.closest("#editor, #page-editor");
+    if (inReport && e.ctrlKey && e.altKey && e.code === "KeyV" && !e.getModifierState("AltGraph")) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (pasting.last) changeMenu();
+      else pasteMenu2();
+    }
+  }
+  function initPasting() {
+    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("keyup", () => pasting.plain = false, true);
+    $("editor").addEventListener(
+      "paste",
+      (e) => {
+        if (!e.clipboardData || e.target.closest("input, textarea")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        pasteHere(readClip(e.clipboardData), takeMode());
+      },
+      true
+    );
+    $("paste-options").addEventListener("click", changeMenu);
+    $("paste-next-cancel").addEventListener("click", () => {
+      choose(null);
+      runner.focus();
+    });
+    on("document-changed", showOptions);
+    on("document-loaded", showOptions);
+    on("show-workspace", () => {
+      choose(null);
+      pasting.last = null;
+      showOptions();
+    });
+  }
+
+  // src/recentmodel.js
+  var DAY_MS = 24 * 60 * 60 * 1e3;
+  function midnight(date) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  }
+  function whenLabel(at, now) {
+    const date = new Date(at);
+    const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+    const days = Math.round((midnight(new Date(now)) - midnight(date)) / DAY_MS);
+    if (days === 0) return `Today, ${time}`;
+    if (days === 1) return `Yesterday, ${time}`;
+    return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  // src/recent.js
+  async function recentFiles(request = "recent_files", args = {}) {
+    const r = await call(request, args);
+    if (r.kind === "error") toast(r.message, "error");
+    return r.kind === "recent" ? r.files : [];
+  }
+  function open2(file) {
+    emit("open-recent", file.id);
+  }
+  async function recentMenu(button) {
+    const files = await recentFiles();
+    const now = Date.now();
+    const items2 = files.map((f) => [f.file_name, () => open2(f), `Last opened or saved: ${whenLabel(f.at, now)}`]);
+    const box = button.getBoundingClientRect();
+    popMenu(
+      items2.length ? [...items2, null, ["Clear this list", () => recentFiles("forget_recent")]] : [["No recent reports yet", null]],
+      box.left,
+      box.bottom + 4,
+      "Recent reports"
+    );
+  }
+  function draw(host, files) {
+    const now = Date.now();
+    show(host, files.length > 0);
+    fill(
+      host,
+      h("h2", { class: "start-title" }, "Recent reports"),
+      files.map(
+        (f) => h(
+          "div",
+          { class: "start-row" },
+          h(
+            "button",
+            { class: "start-file", type: "button", onclick: () => open2(f) },
+            h("span", { class: "start-name", dir: "auto" }, f.file_name),
+            h("span", { class: "start-when" }, whenLabel(f.at, now))
+          ),
+          h(
+            "button",
+            {
+              class: "start-forget",
+              type: "button",
+              title: "Take off this list (the file stays)",
+              "aria-label": `Take ${f.file_name} off this list`,
+              onclick: async () => draw(host, await recentFiles("forget_recent", { id: f.id }))
+            },
+            "✕"
+          )
+        )
+      )
+    );
+  }
+  function startList() {
+    if (store.state && store.state.file_name) return null;
+    const host = h("section", { class: "start-recent hidden", "aria-label": "Recent reports" });
+    for (const type of ["mousedown", "dblclick", "contextmenu", "paste"]) host.addEventListener(type, (e) => e.stopPropagation());
+    host.addEventListener("keydown", (e) => {
+      if (!e.ctrlKey && !e.metaKey) e.stopPropagation();
+    });
+    recentFiles().then((files) => draw(host, files));
+    return host;
+  }
+  function initRecent() {
+    $("btn-recent").addEventListener("click", (e) => recentMenu(e.currentTarget));
+  }
+
+  // src/pageedit.js
+  var A4 = [595.28, 841.89];
+  var RECHECK_AFTER_MS = 1500;
+  var PAGE_TOP = 12;
+  var RECHECK_POLL_MS = 250;
+  var live = {
+    mode: "pages",
+    /** One entry per page: { w, h, url, stale, loading, el }. */
+    pages: [],
+    busy: false,
+    again: false,
+    timer: 0,
+    /** Lays the pages out again from nothing once typing pauses (see
+     * `recheck`). */
+    recheckTimer: 0,
+    /** Where the selection starts and the caret is (answers of live_caret
+     * and live_move). */
+    anchor: null,
+    focus: null,
+    /** The distance across (points) that Up and Down aim for while pressed
+     * in a row. */
+    goal: null,
+    /** Keys wait for the one before them; `pendingKeys` counts them, so a
+     * held key can't pile up work. */
+    keys: Promise.resolve(),
+    pendingKeys: 0,
+    dragging: false,
+    /** The latest point dragged to, and whether a lookup is under way. */
+    point: null,
+    tracking: false,
+    visible: /* @__PURE__ */ new Set(),
+    observer: null,
+    scrollTimer: 0,
+    /** After typing on the pages, the caret follows the classic editor's
+     * selection (see `followEditor`) until a click or a key moves it. */
+    follow: false,
+    /** While typing in a caption (part 3): `{ block, anchor, head }`, the
+     * selection in its text (UTF-16 offsets), which is not editor text. */
+    caption: null,
+    /** Bumped whenever the caret is placed, so a late answer is dropped. */
+    placeToken: 0,
+    placing: false,
+    /** Phase 10 part 1: the box open over a table cell `{ box, cell, info }`,
+     * the cell the caret goes to once the pages show a cell's new value,
+     * and how many cell changes Ctrl+Z (and Ctrl+Y) undo in Calc before
+     * the report's own undo. */
+    cellBox: null,
+    cellTarget: null,
+    /** The latest click's caret lookup (a double-click waits for it), and
+     * all that a press of the mouse on the pages set off. */
+    click: null,
+    press: null,
+    /** Phase 11 part 6: the mouse went down on the selected text: `{ x, y,
+     * on, hit }`, `on` once it moved (the text is being dragged) and `hit`
+     * the place under it. */
+    carry: null,
+    /** Changes made on the pages outside the report's own undo, newest
+     * last: 'cell' (a Calc change, Calc undoes it) or a header or footer
+     * change `{ master, part, before, after }` (Phase 10 part 3). Ctrl+Z
+     * (and Ctrl+Y) take these back before the report's own undo; a later
+     * report edit clears them. */
+    sideUndo: [],
+    sideRedo: [],
+    /** The header or footer box open on a page (Phase 10 part 3). */
+    running: null,
+    /** Phase 10 part 4: the pages' zoom (1 is 100%), the selection's boxes
+     * as last drawn (drawn again at a new zoom), each page's pictures and
+     * charts as last asked for (a Map of page to boxes, dropped when the
+     * page changes), the one selected (`{ block, page, left, top, right,
+     * bottom }`) and a handle being dragged. */
+    zoom: 1,
+    wheel: 0,
+    shade: [],
+    figures: /* @__PURE__ */ new Map(),
+    figure: null,
+    drag: null,
+    /** Phase 11: what the find bar marks: its matches, the current one, the
+     * boxes as last drawn, and whether to bring the current one on screen. */
+    found: { places: [], current: -1, marks: [], go: false },
+    /** Phase 11 part 5: the underlines as last drawn, `{ marks, look }`. */
+    proof: { marks: [], look: null },
+    /** Phase 11 part 4: two pages side by side, and then the zoom before it
+     * and the one it set (`{ before, set }`), to go back to. */
+    two: null,
+    /** Counts the layouts shown, so pictures asked for by the thumbnails
+     * give way to typing. */
+    layouts: 0
+  };
+  function scale() {
+    return PX_PER_PT * live.zoom;
+  }
+  function editorMode() {
+    return live.mode;
+  }
+  function setEditorMode(mode) {
+    live.mode = mode === "classic" ? "classic" : "pages";
+    const pages = live.mode === "pages";
+    if ($("back-to-pages")) show($("back-to-pages"), false);
+    show($("page-editor"), pages);
+    show($("classic-editor"), !pages);
+    if ($("page-zoom")) show($("page-zoom"), pages);
+    $("btn-view-pages").classList.toggle("btn-active", pages);
+    $("btn-view-pages").setAttribute("aria-pressed", String(pages));
+    $("btn-view-classic").classList.toggle("btn-active", !pages);
+    $("btn-view-classic").setAttribute("aria-pressed", String(!pages));
+    if (pages) {
+      window.clearTimeout(live.timer);
+      relayout();
+      focusPages();
+    } else {
+      endLive();
+      focusEditor();
+    }
+    emit("editor-mode", live.mode);
+  }
+  function focusDocument() {
+    if (live.mode === "pages") focusPages();
+    else focusEditor();
+  }
+  async function relayout() {
+    if (live.mode !== "pages") return;
+    if (documentIsBlank()) {
+      showBlank();
+      return;
+    }
+    if (live.busy) {
+      live.again = true;
+      return;
+    }
+    live.busy = true;
+    await settled();
+    const r = await call("live_layout");
+    live.busy = false;
+    if (live.mode === "pages") {
+      if (r.kind === "live_pages") {
+        setPages(r.sizes, r.changed);
+        show($("live-warning"), r.warnings.length > 0);
+        $("live-warning").textContent = r.warnings.join(" ");
+      } else if (r.kind === "error") {
+        show($("live-warning"), true);
+        $("live-warning").textContent = r.message;
+      }
+    }
+    if (live.again) {
+      live.again = false;
+      relayout();
+    } else if (r.kind === "live_pages") {
+      window.clearTimeout(live.recheckTimer);
+      live.recheckTimer = window.setTimeout(recheck, RECHECK_AFTER_MS);
+    }
+  }
+  async function recheck() {
+    if (live.mode !== "pages" || live.busy || documentIsBlank()) return;
+    const r = await call("live_recheck");
+    if (live.mode !== "pages") return;
+    if (r.kind === "live_checking") {
+      if (!live.busy) live.recheckTimer = window.setTimeout(recheck, RECHECK_POLL_MS);
+    } else if (r.kind === "live_pages" && (r.changed.length || r.sizes.length !== live.pages.length)) {
+      setPages(r.sizes, r.changed);
+    }
+  }
+  function showBlank() {
+    forgetPages();
+    show($("live-warning"), false);
+    const sheet = h("div", { class: "live-page live-blank" }, h("p", { class: "live-blank-text" }, "This report is empty. Press any key to start writing."), startList());
+    sizeSheet(sheet, A4);
+    fill($("live-pages"), sheet);
+    emit("page-count", 1);
+  }
+  function setPages(sizes, changed) {
+    const before = live.pages.length;
+    live.layouts += 1;
+    if (live.cellTarget) {
+      if (!live.again) placeCell(live.cellTarget);
+    } else if (live.follow) {
+      if (!live.again) followEditor();
+    } else if (changed.length || sizes.length !== live.pages.length) placeAgain();
+    const host = $("live-pages");
+    if (host.querySelector(".live-blank")) fill(host);
+    while (live.pages.length > sizes.length) {
+      const p = live.pages.pop();
+      if (p.url) URL.revokeObjectURL(p.url);
+      live.observer.unobserve(p.el);
+      p.el.remove();
+    }
+    sizes.forEach(([w, ht], i2) => {
+      let p = live.pages[i2];
+      if (!p) {
+        const img = h("img", { class: "live-page-img", alt: `Page ${i2 + 1}`, draggable: "false" });
+        const el = h("div", { class: "live-page", "data-page": String(i2) }, img, h("div", { class: "live-marks" }), h("div", { class: "live-proofs" }), h("div", { class: "live-hidden" }), h("div", { class: "live-shade" }), h("div", { class: "live-caret hidden" }));
+        p = { w, h: ht, url: null, stale: true, loading: false, el, img };
+        live.pages.push(p);
+        host.append(el);
+        live.observer.observe(el);
+      }
+      p.w = w;
+      p.h = ht;
+      sizeSheet(p.el, [w, ht]);
+    });
+    for (const i2 of changed) if (live.pages[i2]) live.pages[i2].stale = true;
+    if (sizes.length !== before) live.figures.clear();
+    for (const i2 of changed) live.figures.delete(i2);
+    if (live.figure && (changed.length || sizes.length !== before)) refreshFigure();
+    if (live.found.places.length && !live.again) markFound();
+    emit("page-count", sizes.length);
+    fetchPictures();
+  }
+  function sizeSheet(el, [w, ht]) {
+    el.style.width = `${w * scale()}px`;
+    el.style.height = `${ht * scale()}px`;
+  }
+  async function fetchPictures(more = [], layout = live.layouts) {
+    const wanted = [...live.visible].sort((a, b) => a - b);
+    if (layout === live.layouts) wanted.push(...more);
+    const batch = pagesWanting(live.pages, wanted);
+    if (!batch.length) return;
+    for (const i2 of batch) {
+      live.pages[i2].loading = true;
+      live.pages[i2].stale = false;
+    }
+    const r = await call("live_svgs", { pages: batch });
+    batch.forEach((i2, n) => {
+      const p = live.pages[i2];
+      if (!p) return;
+      p.loading = false;
+      if (r.kind !== "live_svgs" || !r.svgs[n]) {
+        p.stale = true;
+        return;
+      }
+      if (p.url) URL.revokeObjectURL(p.url);
+      p.url = svgUrl(r.svgs[n]);
+      p.img.src = p.url;
+    });
+    if (r.kind !== "live_svgs") return;
+    emit("page-pictures");
+    fetchPictures(more, layout);
+  }
+  function forgetPages() {
+    clearCaret();
+    for (const p of live.pages) if (p.url) URL.revokeObjectURL(p.url);
+    live.figure = null;
+    live.drag = null;
+    live.figures.clear();
+    live.pages = [];
+    live.visible.clear();
+    if (live.observer) live.observer.disconnect();
+    fill($("live-pages"));
+  }
+  function endLive() {
+    closeRunningBox();
+    window.clearTimeout(live.timer);
+    window.clearTimeout(live.recheckTimer);
+    forgetPages();
+    call("live_end");
+  }
+  function clearCaret() {
+    live.follow = false;
+    live.placeToken += 1;
+    live.anchor = null;
+    live.focus = null;
+    live.goal = null;
+    live.dragging = false;
+    drawShade([]);
+    for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
+  }
+  async function placeAgain() {
+    const { anchor, focus } = live;
+    const same = anchor === focus;
+    clearCaret();
+    if (!focus || !focus.at) return;
+    live.focus = focus;
+    const spot = (at) => at && { page: at.page, x: at.x, y: (at.top + at.bottom) / 2 };
+    const [newFocus, newAnchor] = await Promise.all([
+      caretAt(spot(focus.at)),
+      same || !anchor || !anchor.at ? null : caretAt(spot(anchor.at))
+    ]);
+    if (live.focus !== focus) return;
+    live.focus = newFocus;
+    live.anchor = same ? newFocus : newAnchor || newFocus;
+    if (!newFocus) {
+      live.anchor = null;
+      return;
+    }
+    drawCaret(newFocus.at);
+    if (live.anchor !== live.focus) await select();
+  }
+  function drawCaret(at) {
+    for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
+    const p = at && live.pages[at.page];
+    if (!p) return;
+    const caret = p.el.querySelector(".live-caret");
+    Object.assign(caret.style, caretStyle(at, scale()));
+    caret.classList.remove("blink");
+    void caret.offsetWidth;
+    caret.classList.add("blink");
+    show(caret, true);
+    placeInput(caret);
+  }
+  function pageInput() {
+    return $("page-input");
+  }
+  function focusPages() {
+    pageInput().focus({ preventScroll: true });
+  }
+  function placeInput(caret = null) {
+    const box = pageInput();
+    const editor = $("page-editor");
+    const outer = editor.getBoundingClientRect();
+    if (caret) {
+      const r = caret.getBoundingClientRect();
+      box.style.left = `${Math.round(r.left - outer.left + editor.scrollLeft)}px`;
+      box.style.top = `${Math.round(r.top - outer.top + editor.scrollTop)}px`;
+      box.style.height = `${Math.max(12, Math.round(r.height))}px`;
+      box.style.fontSize = `${Math.max(10, Math.round(r.height * 0.75))}px`;
+    } else {
+      box.style.left = `${Math.round(editor.scrollLeft)}px`;
+      box.style.top = `${Math.round(editor.scrollTop)}px`;
+    }
+  }
+  function drawShade(boxes) {
+    live.shade = boxes;
+    emit("selection-changed");
+    const byPage = boxesByPage(boxes);
+    live.pages.forEach((p, i2) => {
+      const shade2 = p.el.querySelector(".live-shade");
+      const list2 = byPage.get(i2) || [];
+      if (!list2.length && !shade2.firstChild) return;
+      fill(
+        shade2,
+        list2.map((b) => {
+          const box = h("div", { class: "live-shade-box" });
+          Object.assign(box.style, shadeStyle(b, scale()));
+          return box;
+        })
+      );
+    });
+  }
+  function pointAt2(clientX, clientY) {
+    const rects = live.pages.map((p) => p.el.getBoundingClientRect());
+    const page3 = pageUnder(rects, clientX, clientY);
+    if (page3 < 0) return null;
+    const { w, h: ht } = live.pages[page3];
+    return { page: page3, ...toPoints(rects[page3], [w, ht], clientX, clientY) };
+  }
+  async function caretAt(point) {
+    const r = await call("live_caret", point);
+    if (r.kind === "error") relayout();
+    return r.kind === "live_caret" ? r.caret : null;
+  }
+  async function select() {
+    if (!live.anchor || !live.focus) return;
+    const r = await call("live_select", { from: live.anchor.pos, to: live.focus.pos });
+    if (r.kind === "live_selection") drawShade(r.boxes);
+  }
+  async function onMouseDown(e) {
+    if (e.button !== 0 || !e.target.closest(".live-page")) return;
+    e.preventDefault();
+    live.follow = false;
+    live.placeToken += 1;
+    focusPages();
+    if (e.target.closest(".live-blank")) return;
+    const handle = e.target.closest(".live-fig-handle");
+    if (handle && live.figure) {
+      startResize(handle.dataset.handle, e.clientX);
+      return;
+    }
+    const point = pointAt2(e.clientX, e.clientY);
+    if (!point) return;
+    const extend = e.shiftKey && live.anchor;
+    if (!extend && e.detail < 2 && onShade(point)) {
+      live.carry = { x: e.clientX, y: e.clientY, on: false, hit: null };
+      return;
+    }
+    live.dragging = true;
+    live.click = caretAt(point);
+    const [figures, hit] = await Promise.all([figuresOn(point.page), live.click]);
+    const figure = !extend && figureAt(picturesOf(figures), point);
+    if (figure) {
+      live.dragging = false;
+      selectFigure(figure);
+      return;
+    }
+    selectFigure(null);
+    if (!hit) return;
+    if (!extend) {
+      live.anchor = hit;
+      drawShade([]);
+    }
+    live.focus = hit;
+    live.goal = null;
+    drawCaret(hit.at);
+    if (extend) select();
+  }
+  function onMouseMove(e) {
+    if (live.drag) {
+      dragResize(e.clientX);
+      return;
+    }
+    if (live.carry) {
+      carryTo(e);
+      return;
+    }
+    if (!live.dragging && live.shade.length) {
+      const point = pointAt2(e.clientX, e.clientY);
+      $("page-editor").classList.toggle("over-shade", Boolean(point) && onShade(point));
+    }
+    if (!live.dragging || !live.anchor) return;
+    live.point = pointAt2(e.clientX, e.clientY);
+    edgeScroll(e.clientY);
+    track();
+  }
+  async function track() {
+    if (live.tracking || !live.point) return;
+    live.tracking = true;
+    const point = live.point;
+    live.point = null;
+    const hit = await caretAt(point);
+    if (live.carry) showDrop(hit);
+    else if (hit && live.anchor && live.dragging) {
+      live.focus = hit;
+      drawCaret(hit.at);
+      await select();
+    }
+    live.tracking = false;
+    if (live.point) track();
+  }
+  function edgeScroll(clientY) {
+    const box = $("page-editor").getBoundingClientRect();
+    const edge = 40;
+    const step = clientY < box.top + edge ? -24 : clientY > box.bottom - edge ? 24 : 0;
+    window.clearInterval(live.scrollTimer);
+    const moving = () => live.dragging || live.carry;
+    if (!step || !moving()) return;
+    live.scrollTimer = window.setInterval(() => {
+      if (!moving()) return window.clearInterval(live.scrollTimer);
+      $("page-editor").scrollTop += step;
+    }, 30);
+  }
+  function onMouseUp(e) {
+    if (live.drag) endResize();
+    live.dragging = false;
+    window.clearInterval(live.scrollTimer);
+    const { press: press2, carry } = live;
+    live.press = null;
+    if (carry) endCarry(e);
+    else if (press2) {
+      press2.then(async () => {
+        while (live.tracking) await pause();
+        if (live.focus) emit("mouse-selected");
+      });
+    }
+  }
+  var pause = () => new Promise((done) => window.setTimeout(done, 10));
+  var DRAG_FROM = 4;
+  function onShade({ page: page3, x, y }) {
+    return live.shade.some((b) => b.page === page3 && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom);
+  }
+  function carryTo(e) {
+    const { carry } = live;
+    carry.on = carry.on || Math.hypot(e.clientX - carry.x, e.clientY - carry.y) >= DRAG_FROM;
+    if (!carry.on) return;
+    $("page-editor").classList.add("carrying");
+    $("page-editor").classList.toggle("copying", e.ctrlKey);
+    live.point = pointAt2(e.clientX, e.clientY);
+    edgeScroll(e.clientY);
+    track();
+  }
+  function showDrop(hit) {
+    if (live.carry) live.carry.hit = hit;
+    for (const el of document.querySelectorAll("#live-pages .live-drop")) el.remove();
+    const p = hit && hit.at && live.pages[hit.at.page];
+    if (!p) return;
+    const line = h("div", { class: "live-drop" });
+    Object.assign(line.style, caretStyle(hit.at, scale()));
+    p.el.append(line);
+  }
+  function dropCarry() {
+    live.carry = null;
+    live.point = null;
+    showDrop(null);
+    $("page-editor").classList.remove("carrying", "copying", "over-shade");
+  }
+  async function endCarry(e) {
+    const { carry } = live;
+    const { clientX, clientY, ctrlKey: copy2 } = e;
+    if (!carry.on) {
+      dropCarry();
+      const point = pointAt2(clientX, clientY);
+      live.click = point ? caretAt(point) : null;
+      const hit = await live.click;
+      if (!hit) return;
+      live.anchor = hit;
+      live.focus = hit;
+      live.goal = null;
+      drawShade([]);
+      drawCaret(hit.at);
+      emit("mouse-selected");
+      return;
+    }
+    while (live.tracking && live.carry === carry) await pause();
+    if (live.carry !== carry) return;
+    dropCarry();
+    if (carry.hit) live.keys = live.keys.then(() => dropOnPage(carry.hit, copy2));
+  }
+  async function dropOnPage(hit, copy2) {
+    await caughtUp();
+    const at = await editPlace(hit);
+    if (!at || at.slot === "caption" || !await editorTakesCaret() || live.caption) {
+      live.caption = null;
+      live.follow = false;
+      toast("Text can be dragged within paragraphs, headings and lists. Use Ctrl+X and Ctrl+V for captions.");
+      return;
+    }
+    if (!dropAt(at, copy2)) return;
+    clearSideUndo();
+    live.follow = true;
+    live.goal = null;
+    drawShade([]);
+    relayout();
+    focusPages();
+  }
+  async function onKeyDown2(e) {
+    if (isInputMethodKey(e)) return;
+    const zoom = zoomKey(e);
+    if (zoom) {
+      e.preventDefault();
+      setZoom(zoom === "reset" ? 1 : zoomStep(live.zoom, zoom === "in" ? 1 : -1));
+      return;
+    }
+    if (live.figure && figureKey(e)) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      editorCommands.link();
+      return;
+    }
+    if (e.key === "Escape") {
+      if (live.carry) {
+        dropCarry();
+        return;
+      }
+      live.follow = false;
+      if (live.anchor) drawShade([]);
+      live.anchor = live.focus;
+      return;
+    }
+    const cell = cellOf(live.focus);
+    if (cell && cellKey(e, cell)) return;
+    const move2 = caretKey(e);
+    if (move2) {
+      e.preventDefault();
+      queueKey(() => moveCaret(move2.step, move2.extend));
+      return;
+    }
+    if (isCopyKey(e)) {
+      e.preventDefault();
+      queueKey(copySelection);
+      return;
+    }
+    if (isSelectAllKey(e)) {
+      e.preventDefault();
+      queueKey(selectAll2);
+      return;
+    }
+    const history = undoKey(e);
+    if (history) {
+      e.preventDefault();
+      live.keys = live.keys.then(() => undoOnPage(history === "redo"));
+      return;
+    }
+    if (isCutKey(e)) {
+      e.preventDefault();
+      live.keys = live.keys.then(cutSelection);
+      return;
+    }
+    const mark3 = formatKey(e);
+    if (mark3) {
+      e.preventDefault();
+      live.keys = live.keys.then(() => formatOnPage(() => editorCommands[mark3]()));
+      return;
+    }
+    if (!isTypingKey(e)) return;
+    e.preventDefault();
+    const key = e.key;
+    const kind = pageEdit(e);
+    live.keys = live.keys.then(() => kind ? typeOnPage(kind, key) : typeHere(key));
+  }
+  function pageEdit(e) {
+    if (e.key === "Backspace") return "back";
+    if (e.key === "Delete") return "delete";
+    if (e.key === "Enter") return e.shiftKey ? "line" : "enter";
+    return "text";
+  }
+  function onPaste2(e) {
+    if (!e.clipboardData) return;
+    e.preventDefault();
+    const clip = readClip(e.clipboardData);
+    const mode = takeMode();
+    const cell = cellOf(live.focus);
+    if (cell) {
+      if (clip.text) live.keys = live.keys.then(() => editCell2(cell, clip.text.split(/\r?\n/)[0].split("	")[0]));
+      else toast("A table cell takes text only. Click in the text to paste a picture.");
+      return;
+    }
+    live.keys = live.keys.then(async () => {
+      const ready = await preparePaste(clip, mode);
+      if (!ready) return;
+      const insert2 = () => pasted(clip, mode, reportPaste.insert(ready));
+      await editOnPage((caption2) => caption2 ? captionEdit(caption2, "text", clip.text.replace(/\s+/g, " ")) : (insert2(), true), "", insert2);
+    });
+  }
+  function pasteRunner(command) {
+    if (live.mode !== "pages") return command();
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      if (!await command()) return;
+      clearSideUndo();
+      live.caption = null;
+      live.follow = true;
+      live.goal = null;
+      drawShade([]);
+      relayout();
+      focusPages();
+    });
+    return void 0;
+  }
+  function queueKey(work) {
+    if (live.pendingKeys >= 3) return;
+    live.pendingKeys += 1;
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      live.follow = false;
+      return work();
+    }).finally(() => {
+      live.pendingKeys -= 1;
+    });
+  }
+  async function moveCaret(step, extend) {
+    if (!live.pages.length) return;
+    const from = live.focus;
+    const vertical = keepsGoal(step);
+    const before = caretScreenTop();
+    if (from && vertical && live.goal === null) live.goal = from.at ? from.at.x : null;
+    const args = from ? { pos: from.pos, at: from.at, step, goal: vertical ? live.goal : null } : { pos: { run: 0, offset: 0 }, at: null, step: "doc_start", goal: null };
+    const r = await call("live_move", args);
+    if (r.kind === "error") relayout();
+    if (r.kind !== "live_caret" || !r.caret || live.focus !== from) return;
+    if (!vertical) live.goal = null;
+    if (!extend || !live.anchor) live.anchor = r.caret;
+    live.focus = r.caret;
+    drawCaret(r.caret.at);
+    const after = caretScreenTop();
+    if ((step === "page_up" || step === "page_down") && before !== null && after !== null) {
+      $("page-editor").scrollTop += after - before;
+    }
+    revealCaret();
+    if (extend) await select();
+    else drawShade([]);
+  }
+  function caretScreenTop() {
+    const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
+    const caret = p && p.el.querySelector(".live-caret");
+    return caret ? caret.getBoundingClientRect().top : null;
+  }
+  async function selectAll2() {
+    if (!live.pages.length) return;
+    const ask = (step) => call("live_move", { pos: { run: 0, offset: 0 }, at: null, step, goal: null });
+    const [start2, end] = [await ask("doc_start"), await ask("doc_end")];
+    if (start2.kind !== "live_caret" || end.kind !== "live_caret" || !start2.caret || !end.caret) return;
+    live.anchor = start2.caret;
+    live.focus = end.caret;
+    live.goal = null;
+    drawCaret(end.caret.at);
+    await select();
+  }
+  async function copySelection() {
+    const { anchor, focus } = live;
+    if (!anchor || !focus) return false;
+    if (anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return false;
+    const r = await call("live_text", { from: anchor.pos, to: focus.pos });
+    if (r.kind !== "live_text") return false;
+    try {
+      await navigator.clipboard.writeText(r.text);
+      return true;
+    } catch {
+      toast("The text could not be copied. Try again, or copy it in the classic editor (View › Classic editor).");
+      return false;
+    }
+  }
+  function revealCaret() {
+    const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
+    if (!p) return;
+    bringIntoView(p.el.querySelector(".live-caret").getBoundingClientRect());
+  }
+  function bringIntoView(box, margin) {
+    const editor = $("page-editor");
+    const view2 = editor.getBoundingClientRect();
+    editor.scrollTop += scrollToShow(box, view2, margin);
+    if (editor.scrollWidth <= editor.clientWidth) return;
+    const across = ({ left, right }) => ({ top: left, bottom: right });
+    editor.scrollLeft += scrollToShow(across(box), across(view2));
+  }
+  async function typeOnPage(kind, key) {
+    const edits = {
+      text: () => (pageText.insert(key), true),
+      back: () => pageText.remove(true),
+      delete: () => pageText.remove(false),
+      enter: () => pageText.split(),
+      line: () => pageText.lineBreak()
+    };
+    const text2 = kind === "text";
+    return editOnPage((caption2) => caption2 ? captionEdit(caption2, kind, key) : edits[kind](), text2 ? "" : key, text2 ? () => pageText.insert(key) : null);
+  }
+  function onBeforeInput(e) {
+    if (e.isComposing || e.inputType === "insertCompositionText") return;
+    e.preventDefault();
+    const text2 = (e.inputType === "insertText" || e.inputType === "insertReplacementText") && e.data;
+    if (text2) typeText(text2);
+  }
+  function onCompositionEnd(e) {
+    const box = pageInput();
+    box.classList.remove("composing");
+    window.setTimeout(() => {
+      box.value = "";
+    }, 0);
+    if (e.data) typeText(e.data);
+  }
+  function typeText(text2) {
+    const cell = cellOf(live.focus);
+    if (cell) {
+      live.keys = live.keys.then(() => editCell2(cell, text2));
+      return;
+    }
+    live.keys = live.keys.then(() => typeOnPage("text", text2));
+  }
+  function captionEdit(caption2, kind, key) {
+    const text2 = pageText.caption(caption2.block);
+    if (text2 === null) return false;
+    const r = editPlainText(text2, caption2.anchor, caption2.head, kind, key);
+    if (!r) return true;
+    if (r.text !== text2) pageText.setCaption(caption2.block, r.text);
+    caption2.anchor = r.caret;
+    caption2.head = r.caret;
+    return true;
+  }
+  async function formatOnPage(command) {
+    await caughtUp();
+    await editOnPage(
+      (caption2) => {
+        if (caption2) toast("A caption is plain text, so it takes no formatting.");
+        else command();
+        return true;
+      },
+      "",
+      command
+    );
+    if (live.mode === "pages") focusPages();
+  }
+  async function editOnPage(edit, key, there = null) {
+    if (live.mode !== "pages") return void 0;
+    const handOver = async () => {
+      await typeHere(key);
+      if (there) there();
+    };
+    if (!live.focus || documentIsBlank()) return handOver();
+    if (!live.follow && !await editorTakesCaret()) return handOver();
+    if (!edit(live.caption)) return handOver();
+    clearSideUndo();
+    live.follow = true;
+    live.goal = null;
+    drawShade([]);
+    relayout();
+    return void 0;
+  }
+  async function cutSelection() {
+    await caughtUp();
+    const { anchor, focus } = live;
+    if (!anchor || !focus || anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return;
+    if (!await copySelection()) return;
+    await editOnPage((caption2) => caption2 ? captionEdit(caption2, "back") : pageText.remove(true), "");
+  }
+  function sideChange(side) {
+    live.sideUndo.push(side);
+    live.sideRedo = [];
+  }
+  function clearSideUndo() {
+    live.sideUndo = [];
+    live.sideRedo = [];
+  }
+  async function undoOnPage(again) {
+    const from = again ? live.sideRedo : live.sideUndo;
+    const to = again ? live.sideUndo : live.sideRedo;
+    if (from.length > 0) {
+      const side = from.pop();
+      to.push(side);
+      if (side === "cell") return again ? calcRedo() : calcUndo();
+      return setRunning(side.master, side.part, again ? side.after : side.before);
+    }
+    await caughtUp();
+    const done = again ? await redo(true) : await undo(true);
+    if (!done || live.mode !== "pages") return;
+    live.caption = null;
+    live.follow = true;
+    live.goal = null;
+    drawShade([]);
+    relayout();
+  }
+  async function editPlace(c) {
+    const r = await call("live_edit_place", { block: c.block, slot: c.slot, inlines: c.inlines, offset: c.offset });
+    return r.kind === "live_edit_place" && r.offset !== null && r.offset !== void 0 ? { block: r.block, slot: r.slot, offset: r.offset } : null;
+  }
+  async function editorTakesCaret() {
+    const { anchor, focus } = live;
+    if (!focus) return false;
+    const head = await editPlace(focus);
+    const tail = anchor && anchor !== focus ? await editPlace(anchor) : head;
+    if (live.focus !== focus) return editorTakesCaret();
+    if (!head || !tail) return false;
+    if (head.slot === "caption" || tail.slot === "caption") {
+      if (head.slot !== tail.slot || head.block !== tail.block || pageText.caption(head.block) === null) return false;
+      live.caption = { block: head.block, anchor: tail.offset, head: head.offset };
+    } else {
+      if (!pageText.select(tail, head)) return false;
+      live.caption = null;
+    }
+    live.follow = true;
+    return true;
+  }
+  async function followEditor() {
+    const c = live.caption;
+    const inCaption = (offset) => ({ block: c.block, slot: "caption", offset });
+    const sel = c ? { anchor: inCaption(c.anchor), head: inCaption(c.head) } : pageText.selection();
+    if (!sel) {
+      live.follow = false;
+      placeAgain();
+      return;
+    }
+    const token = ++live.placeToken;
+    live.placing = true;
+    const same = sel.anchor.block === sel.head.block && JSON.stringify(sel.anchor.slot) === JSON.stringify(sel.head.slot) && sel.anchor.offset === sel.head.offset;
+    const [h2, a] = await Promise.all([call("live_place", sel.head), same ? null : call("live_place", sel.anchor)]);
+    if (token === live.placeToken) live.placing = false;
+    if (token !== live.placeToken || !live.follow) return;
+    const head = h2.kind === "live_caret" ? h2.caret : null;
+    if (!head) return;
+    live.focus = head;
+    live.anchor = same ? head : a && a.kind === "live_caret" && a.caret || head;
+    drawCaret(head.at);
+    revealCaret();
+    if (live.anchor !== head) await select();
+    else drawShade([]);
+  }
+  async function caughtUp() {
+    for (let i2 = 0; i2 < 500 && live.follow && (live.busy || live.again || live.placing); i2 += 1) {
+      await new Promise((done) => window.setTimeout(done, 10));
+    }
+  }
+  async function typeHere(key) {
+    const at = live.follow ? null : live.focus;
+    setEditorMode("classic");
+    if (at) {
+      const r = await call("live_edit_place", { block: at.block, slot: at.slot, inlines: at.inlines, offset: at.offset });
+      if (r.kind === "live_edit_place") editorCommands.placeCaret(r.block, r.offset, r.slot);
+    }
+    const view2 = editorView();
+    if (view2 && [...key].length === 1) view2.dispatch(view2.state.tr.insertText(key).scrollIntoView());
+    show($("back-to-pages"), true);
+  }
+  function cellKey(e, cell) {
+    const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+    if (plain && (e.key === "Tab" || e.key === "Enter")) {
+      e.preventDefault();
+      queueKey(() => stepCell(cell, e.key, e.shiftKey));
+      return true;
+    }
+    if (plain && e.key === "F2") {
+      e.preventDefault();
+      live.keys = live.keys.then(() => editCell2(cell, null));
+      return true;
+    }
+    if (formatKey(e)) {
+      e.preventDefault();
+      toast("A table cell’s look (bold, italic, fill, alignment) is set in Tables & Calc.");
+      return true;
+    }
+    if (!isTypingKey(e)) return false;
+    e.preventDefault();
+    const start2 = e.key === "Backspace" ? "" : e.key;
+    live.keys = live.keys.then(() => e.key === "Delete" ? clearCell(cell) : editCell2(cell, start2));
+    return true;
+  }
+  async function cellsCaughtUp() {
+    for (let i2 = 0; i2 < 500 && (live.busy || live.again || live.cellTarget); i2 += 1) {
+      await new Promise((done) => window.setTimeout(done, 10));
+    }
+  }
+  async function cellInCalc(cell) {
+    const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+    if (info.kind !== "live_cell") {
+      toast(info.message || "This cell can’t be changed here.", "error");
+      return null;
+    }
+    if (info.header) {
+      toast(`Column names are changed in Tables & Calc (table ${info.table}), where the report’s uses of them change too.`);
+      return null;
+    }
+    return info;
+  }
+  async function editCell2(cell, start2) {
+    await cellsCaughtUp();
+    const info = await cellInCalc(cell);
+    if (!info || !await placeCell(cell)) return;
+    if (info.source) toast(`Table ${info.table} is filled by the pipeline ${info.source}, so Refresh All puts its values back.`);
+    openCellBox(cell, info, start2 === null ? info.input : start2);
+  }
+  async function clearCell(cell) {
+    await cellsCaughtUp();
+    const info = await cellInCalc(cell);
+    if (info && info.input !== "") await commitCell({ cell, info }, "", cell);
+  }
+  async function stepCell(cell, key, shift2) {
+    const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+    if (info.kind !== "live_cell") return;
+    const next = cellStep(cell, key, shift2, info);
+    if (next) await placeCell({ block: cell.block, ...next });
+    else if (addsRow(cell, key, shift2, info)) await tableEdit(cell, info, "row_below", { row: cell.row + 1, col: 0 });
+  }
+  async function placeCell(cell) {
+    live.cellTarget = null;
+    live.follow = false;
+    const token = live.placeToken += 1;
+    const r = await call("live_place", { block: cell.block, slot: { cell: { row: cell.row, col: cell.col } }, offset: 0 });
+    const hit = r.kind === "live_caret" ? r.caret : null;
+    if (token !== live.placeToken || !hit) return null;
+    live.anchor = hit;
+    live.focus = hit;
+    live.goal = null;
+    drawShade([]);
+    drawCaret(hit.at);
+    revealCaret();
+    return hit;
+  }
+  function openCellBox(cell, info, value2) {
+    closeCellBox();
+    const editor = $("page-editor");
+    const page3 = live.focus && live.focus.at && live.pages[live.focus.at.page];
+    if (!page3) return;
+    const caret = page3.el.querySelector(".live-caret");
+    const outer = editor.getBoundingClientRect();
+    const r = caret.getBoundingClientRect();
+    const box = h("input", {
+      class: "page-cell-box",
+      type: "text",
+      dir: "auto",
+      spellcheck: "false",
+      autocomplete: "off",
+      "aria-label": `Cell ${columnLetter(info.col)}${info.row} of table ${info.table}`
+    });
+    box.value = value2;
+    box.style.left = `${Math.round(r.left - outer.left + editor.scrollLeft) - 3}px`;
+    box.style.top = `${Math.round(r.top - outer.top + editor.scrollTop) - 3}px`;
+    box.style.fontSize = `${Math.max(11, Math.round(r.height * 0.75))}px`;
+    live.cellBox = { box, cell, info };
+    box.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.isComposing) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeCellBox();
+        focusPages();
+      } else if ((e.key === "Enter" || e.key === "Tab") && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        finishCell({ key: e.key, shift: e.shiftKey });
+      }
+    });
+    box.addEventListener("paste", (e) => e.stopPropagation());
+    box.addEventListener("blur", () => finishCell(null));
+    editor.appendChild(box);
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+  function closeCellBox() {
+    const open3 = live.cellBox;
+    live.cellBox = null;
+    if (open3) open3.box.remove();
+  }
+  function finishCell(step) {
+    const open3 = live.cellBox;
+    if (!open3) return;
+    const value2 = open3.box.value;
+    closeCellBox();
+    if (step) focusPages();
+    const next = step && cellStep(open3.cell, step.key, step.shift, open3.info);
+    if (step && !next && addsRow(open3.cell, step.key, step.shift, open3.info)) {
+      live.keys = live.keys.then(async () => {
+        await commitCell(open3, value2, null);
+        await tableEdit(open3.cell, open3.info, "row_below", { row: open3.cell.row + 1, col: 0 });
+      });
+      return;
+    }
+    const target = !step ? null : next ? { block: open3.cell.block, ...next } : open3.cell;
+    live.keys = live.keys.then(() => commitCell(open3, value2, target));
+  }
+  async function commitCell(open3, value2, target) {
+    if (value2 === open3.info.input) {
+      if (target) await placeCell(target);
+      return;
+    }
+    const r = await setCellFromPages(open3.info.sheet, open3.info.row, open3.info.col, value2);
+    if (!r) {
+      if (target) await placeCell(open3.cell);
+      return;
+    }
+    sideChange("cell");
+    live.cellTarget = target;
+    relayout();
+  }
+  async function tableEdit(cell, info, edit, target = null) {
+    if (info.source) {
+      toast(`Table ${info.table} is filled by the pipeline ${info.source}, so its rows and columns come from there (Data panel).`);
+      return;
+    }
+    const r = await tableEditFromPages(info.table, edit, cell.row, cell.col);
+    if (!r) return;
+    sideChange("cell");
+    live.cellTarget = { block: cell.block, ...target || cellAfterEdit(cell, edit, info) };
+    relayout();
+  }
+  function onContextMenu(e) {
+    if (!e.target.closest(".live-page")) return;
+    e.preventDefault();
+    const point = pointAt2(e.clientX, e.clientY);
+    if (!point) return;
+    const { clientX: x, clientY: y } = e;
+    if (textMenu(point, x, y)) return;
+    live.keys = live.keys.then(async () => {
+      await cellsCaughtUp();
+      const hit = await caretAt(point);
+      const cell = cellOf(hit);
+      if (!cell) return;
+      live.follow = false;
+      live.placeToken += 1;
+      live.anchor = hit;
+      live.focus = hit;
+      live.goal = null;
+      drawShade([]);
+      drawCaret(hit.at);
+      const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+      if (info.kind === "live_cell") cellMenu(cell, info, x, y);
+    });
+  }
+  function cellMenu(cell, info, x, y) {
+    let menu = $("page-cell-menu");
+    if (!menu) {
+      menu = h("div", { id: "page-cell-menu", class: "context-menu hidden", role: "menu", "aria-label": "Table cell" });
+      document.body.append(menu);
+    }
+    const close3 = () => {
+      show(menu, false);
+      document.removeEventListener("mousedown", outside, true);
+      document.removeEventListener("keydown", outside, true);
+    };
+    const outside = (ev) => {
+      if (ev.type === "keydown" ? ev.key === "Escape" : !menu.contains(ev.target)) {
+        close3();
+        if (ev.type === "keydown") focusPages();
+      }
+    };
+    const item2 = (label2, run2, extra = {}) => h(
+      "button",
+      {
+        class: "menu-item",
+        type: "button",
+        role: extra.checked === void 0 ? "menuitem" : "menuitemradio",
+        "aria-checked": extra.checked === void 0 ? null : String(extra.checked),
+        disabled: extra.disabled || null,
+        title: extra.title || null,
+        onclick: () => {
+          close3();
+          focusPages();
+          run2();
+        }
+      },
+      extra.checked === void 0 ? label2 : `${extra.checked ? "✓ " : " "}${label2}`
+    );
+    const fromPipeline = info.source ? `Filled by the pipeline ${info.source}: its rows and columns come from there.` : null;
+    const edits = cellMenuEdits(cell).map(
+      (pair) => pair ? item2(pair[1], () => pair[0] === "delete_column" ? deleteColumn(cell, info) : live.keys = live.keys.then(() => tableEdit(cell, info, pair[0])), {
+        disabled: Boolean(fromPipeline) || pair[0] === "delete_column" && info.columns < 2,
+        title: fromPipeline
+      }) : h("div", { class: "menu-sep", role: "separator" })
+    );
+    const current3 = editorCommands.tableLayout(cell.block);
+    const layouts = [
+      ["fit_margin", "Fit to margins"],
+      ["auto_landscape", "Landscape when wide"],
+      ["repeat_header", "Repeat header on each page"]
+    ].map(([value2, label2]) => item2(label2, () => setTableLayout(cell, value2), { checked: current3 === value2 }));
+    fill(
+      menu,
+      edits,
+      h("div", { class: "menu-sep", role: "separator" }),
+      layouts,
+      h("div", { class: "menu-sep", role: "separator" }),
+      item2(`Open ${info.table} in Calc`, () => emit("open-table", { name: info.table, back: cell.block }))
+    );
+    show(menu, true);
+    menu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth - 4))}px`;
+    menu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - menu.offsetHeight - 4))}px`;
+    const first = menu.querySelector("button:not([disabled])");
+    if (first) first.focus();
+    document.addEventListener("mousedown", outside, true);
+    document.addEventListener("keydown", outside, true);
+  }
+  function deleteColumn(cell, info) {
+    const name = info.header ? info.input : null;
+    dialog(
+      "Delete column",
+      `The column${name ? ` ${name}` : ""} goes from table ${info.table}, in Tables & Calc too. Formulas, charts and values in the report that use it by name show as broken; Ctrl+Z brings it back.`,
+      [],
+      "Delete",
+      async () => {
+        live.keys = live.keys.then(() => tableEdit(cell, info, "delete_column"));
+        focusPages();
+        return true;
+      },
+      true
+    );
+  }
+  function setTableLayout(cell, layout) {
+    live.keys = live.keys.then(async () => {
+      if (editorCommands.tableLayout(cell.block) === layout) return;
+      editorCommands.tableLayout(cell.block, layout);
+      clearSideUndo();
+      live.cellTarget = cell;
+      relayout();
+    });
+  }
+  function insertAtCaret(command, kind) {
+    if (live.mode !== "pages" || !live.focus || documentIsBlank()) return command();
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      await cellsCaughtUp();
+      if (!live.focus) return;
+      const inCell = Boolean(cellOf(live.focus));
+      let inText = !inCell && await editorTakesCaret();
+      if (inText && live.caption) inText = false;
+      live.caption = null;
+      if (!inText) {
+        if (kind !== "block") {
+          live.follow = false;
+          toast(inCell ? "A table cell holds Calc’s text. Put the caret in the report’s text for this." : "Put the caret in text on the pages for this.");
+          return;
+        }
+        if (!editorCommands.goToBlock(live.focus.block)) return;
+      }
+      command();
+      clearSideUndo();
+      live.follow = true;
+      live.goal = null;
+      drawShade([]);
+      relayout();
+      if (kind !== "selection") focusPages();
+    });
+    return void 0;
+  }
+  function insertRect2() {
+    if (live.mode !== "pages" || !live.focus || !live.focus.at) return null;
+    const p = live.pages[live.focus.at.page];
+    const caret = p && p.el.querySelector(".live-caret");
+    if (!caret || caret.classList.contains("hidden")) return null;
+    const r = caret.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  }
+  function onDoubleClick(e) {
+    if (!e.target.closest(".live-page")) return;
+    const point = pointAt2(e.clientX, e.clientY);
+    live.keys = live.keys.then(async () => {
+      await live.click;
+      if (point && await runningAt(point)) return;
+      const cell = cellOf(live.focus);
+      if (cell) {
+        await editCell2(cell, null);
+        return;
+      }
+      if (point) await editItemAt(point, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY });
+    });
+  }
+  async function editItemAt(point, rect) {
+    const eq = equationAt(await figuresOn(point.page), point, figureColumn);
+    if (eq) {
+      clearSideUndo();
+      return openEquation(eq.block, rect);
+    }
+    const focus = live.focus;
+    if (!focus || !focus.at || documentIsBlank() || !await editorTakesCaret()) return false;
+    if (live.caption) {
+      live.caption = null;
+      return false;
+    }
+    if (!openItemAtCursor(point.x - focus.at.x)) return false;
+    clearSideUndo();
+    return true;
+  }
+  function sectionOfBlock(id) {
+    const view2 = editorView();
+    if (!view2 || !id) return null;
+    let found2 = null;
+    view2.state.doc.forEach((sec) => {
+      if (found2) return;
+      sec.forEach((b) => {
+        if (!found2 && b.attrs.id === id) found2 = sec.attrs;
+      });
+    });
+    return found2;
+  }
+  async function sectionOfPage(page3) {
+    if (live.focus && live.focus.at && live.focus.at.page === page3) {
+      const sec = sectionOfBlock(live.focus.block);
+      if (sec) return sec;
+    }
+    for (let p = page3; p < Math.min(live.pages.length, page3 + 5); p += 1) {
+      const hit = await caretAt({ page: p, x: 0, y: 0 });
+      if (hit && hit.at && hit.at.page === p) {
+        const sec = sectionOfBlock(hit.block);
+        if (sec) return sec;
+      }
+    }
+    return null;
+  }
+  async function runningAt(point) {
+    const page3 = live.pages[point.page];
+    if (!page3 || documentIsBlank()) return false;
+    const looks = store.state && store.state.page_looks || {};
+    const near = Object.values(looks).some((l) => marginAt(point.y, page3.h, l.margins));
+    if (!near) return false;
+    const sec = await sectionOfPage(point.page);
+    const look = sec && looks[sec.master_page];
+    const part = look && marginAt(point.y, page3.h, look.margins);
+    if (!part) return false;
+    openRunningBox(point.page, sec.master_page, look, part);
+    return true;
+  }
+  function openRunningBox(pageIndex, master, look, part) {
+    closeRunningBox();
+    const editor = $("page-editor");
+    const page3 = live.pages[pageIndex];
+    const before = look[part];
+    const name = part === "header" ? "Header" : "Footer";
+    const inputs = ["start", "center", "end"].map((slot3) => {
+      const input = h("input", {
+        class: "page-running-slot",
+        type: "text",
+        dir: "auto",
+        spellcheck: "false",
+        autocomplete: "off",
+        "data-slot": slot3,
+        "aria-label": `${name} ${slot3 === "center" ? "centre" : slot3}`
+      });
+      input.value = runningToText(before[slot3]);
+      return input;
+    });
+    let last = inputs[0];
+    const fieldButtons = RUNNING_FIELDS.map(([, token, label2]) => {
+      const b = h("button", { type: "button", class: "btn-subtle btn-xs", title: `Puts ${token} in: the PDF prints the ${label2.toLowerCase()} there` }, label2);
+      b.addEventListener("mousedown", (ev) => ev.preventDefault());
+      b.addEventListener("click", () => {
+        const start2 = last.selectionStart ?? last.value.length;
+        const end = last.selectionEnd ?? start2;
+        last.setRangeText(token, start2, end, "end");
+        last.focus({ preventScroll: true });
+      });
+      return b;
+    });
+    const done = h("button", { type: "button", class: "btn-primary" }, "Done");
+    const cancel = h("button", { type: "button", class: "btn-subtle" }, "Cancel");
+    const box = h(
+      "div",
+      { class: "page-running-box", role: "dialog", "aria-label": `${name} of ${look.label}` },
+      h("div", { class: "page-running-head" }, h("strong", {}, `${name} · ${look.label}`), h("span", { class: "muted" }, ` Every section on this master page shows it.`)),
+      h(
+        "div",
+        { class: "page-running-slots" },
+        ...inputs.map((input, i2) => h("label", {}, h("span", { class: "muted" }, ["Start", "Centre", "End"][i2]), input))
+      ),
+      h("div", { class: "page-running-foot" }, h("span", { class: "muted" }, "Insert:"), ...fieldButtons, h("span", { class: "page-running-gap" }), cancel, done)
+    );
+    const finish = (keep) => {
+      if (live.running !== open3) return;
+      const after = keep ? Object.fromEntries(inputs.map((input) => [input.dataset.slot, textToRunning(input.value)])) : null;
+      closeRunningBox();
+      focusPages();
+      if (after && !sameRunning(after, before)) {
+        live.keys = live.keys.then(async () => {
+          if (await setRunning(master, part, after)) sideChange({ master, part, before, after });
+        });
+      }
+    };
+    for (const input of inputs) {
+      input.addEventListener("focus", () => {
+        last = input;
+      });
+    }
+    box.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      if (ev.isComposing) return;
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        finish(false);
+      } else if (ev.key === "Enter" && ev.target.tagName === "INPUT") {
+        ev.preventDefault();
+        finish(true);
+      }
+    });
+    box.addEventListener("paste", (ev) => ev.stopPropagation());
+    done.addEventListener("click", () => finish(true));
+    cancel.addEventListener("click", () => finish(false));
+    const outside = (ev) => {
+      if (!box.contains(ev.target)) finish(true);
+    };
+    const open3 = { box, outside };
+    live.running = open3;
+    document.addEventListener("mousedown", outside, true);
+    editor.appendChild(box);
+    const outer = editor.getBoundingClientRect();
+    const r = page3.el.getBoundingClientRect();
+    const left = r.left - outer.left + editor.scrollLeft;
+    const top = r.top - outer.top + editor.scrollTop;
+    box.style.left = `${Math.round(left + 8)}px`;
+    box.style.width = `${Math.round(Math.max(320, r.width - 16))}px`;
+    box.style.top = part === "header" ? `${Math.round(top + 6)}px` : `${Math.round(top + r.height - box.offsetHeight - 6)}px`;
+    const slot2 = before.center.length > 0 && before.start.length === 0 ? inputs[1] : inputs[0];
+    slot2.focus({ preventScroll: true });
+    slot2.setSelectionRange(slot2.value.length, slot2.value.length);
+  }
+  function closeRunningBox() {
+    const open3 = live.running;
+    live.running = null;
+    if (!open3) return;
+    document.removeEventListener("mousedown", open3.outside, true);
+    open3.box.remove();
+  }
+  async function setRunning(master, part, running2) {
+    const r = await callInOrder("set_running", { master_page: master, part, running: running2 });
+    if (r.kind === "document") {
+      setState(r.state);
+      relayout();
+      return true;
+    }
+    toast(r.kind === "error" ? r.message : "The header or footer could not be changed.", "error");
+    return false;
+  }
+  async function figuresOn(page3) {
+    if (live.figures.has(page3)) return live.figures.get(page3);
+    const r = await call("live_figures", { pages: [page3] });
+    const list2 = r.kind === "live_figures" ? r.figures : [];
+    if (live.pages[page3] && !live.pages[page3].stale) live.figures.set(page3, list2);
+    return list2;
+  }
+  function selectFigure(figure) {
+    if (!figure && !live.figure) return;
+    live.drag = null;
+    if (figure) {
+      clearCaret();
+      live.caption = null;
+    }
+    live.figure = figure;
+    drawFigure();
+  }
+  var HANDLES = ["nw", "ne", "sw", "se", "w", "e"];
+  function drawFigure(box = live.figure) {
+    for (const el of document.querySelectorAll("#live-pages .live-figure")) el.remove();
+    const p = box && live.pages[box.page];
+    if (!p) return;
+    const info = editorCommands.figure(box.block);
+    const what = info && info.kind === "chart" ? "Chart" : "Picture";
+    const frame = h(
+      "div",
+      { class: "live-figure", title: `${what}: drag a handle to resize, Delete removes it` },
+      HANDLES.map((handle) => h("div", { class: `live-fig-handle h-${handle}`, "data-handle": handle, "aria-hidden": "true" })),
+      h("div", { class: "live-fig-size hidden" })
+    );
+    Object.assign(frame.style, shadeStyle(box, scale()));
+    p.el.append(frame);
+  }
+  async function refreshFigure() {
+    const f = live.figure;
+    if (!f) return;
+    const pages = [f.page, f.page + 1, f.page - 1].filter((i2) => i2 >= 0 && i2 < live.pages.length);
+    for (const page3 of pages) {
+      const found2 = (await figuresOn(page3)).find((g) => g.block === f.block);
+      if (live.figure !== f) return;
+      if (found2) {
+        live.figure = found2;
+        drawFigure();
+        return;
+      }
+    }
+    selectFigure(null);
+  }
+  function startResize(handle, clientX) {
+    const f = live.figure;
+    live.drag = { handle, x: clientX, from: f, width: f.right - f.left, height: f.bottom - f.top, to: f };
+  }
+  function dragResize(clientX) {
+    const d = live.drag;
+    const width = draggedWidth(d.width, d.handle, (clientX - d.x) / scale());
+    const height = d.height * width / d.width;
+    const middle = (d.from.left + d.from.right) / 2;
+    d.to = { ...d.from, left: middle - width / 2, right: middle + width / 2, bottom: d.from.top + height };
+    const frame = document.querySelector("#live-pages .live-figure");
+    if (!frame) return;
+    Object.assign(frame.style, shadeStyle(d.to, scale()));
+    const size = frame.querySelector(".live-fig-size");
+    const column = figureColumn(d.from.block);
+    size.textContent = `${widthPercent(width, column)}% of the column`;
+    show(size, true);
+  }
+  function figureColumn(block3) {
+    const sec = sectionOfBlock(block3);
+    const looks = store.state && store.state.page_looks || {};
+    return columnWidthPt(sec && looks[sec.master_page]);
+  }
+  function endResize() {
+    const d = live.drag;
+    live.drag = null;
+    const width = d.to.right - d.to.left;
+    if (Math.abs(width - d.width) < 1) {
+      drawFigure();
+      return;
+    }
+    const info = editorCommands.figure(d.from.block);
+    if (!info) return;
+    const percent = widthPercent(width, figureColumn(d.from.block));
+    const next = info.kind === "chart" ? chartWidthFor(percent, info.width) : percent;
+    if (next === info.width) {
+      drawFigure();
+      if (info.kind === "chart") toast("A chart is half or full width: drag past three quarters of the column for full width.");
+      return;
+    }
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      editorCommands.figure(d.from.block, next);
+      clearSideUndo();
+      relayout();
+    });
+  }
+  function figureKey(e) {
+    const f = live.figure;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      selectFigure(null);
+      return true;
+    }
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      selectFigure(null);
+      live.keys = live.keys.then(async () => {
+        await caughtUp();
+        if (!blockMoves.remove(f.block)) return;
+        clearSideUndo();
+        focusPages();
+        relayout();
+      });
+      return true;
+    }
+    const after = { ArrowDown: true, ArrowRight: true, ArrowUp: false, ArrowLeft: false }[e.key];
+    if (after !== void 0 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      selectFigure(null);
+      queueKey(async () => {
+        const y = after ? f.bottom + 6 : f.top - 6;
+        const hit = await caretAt({ page: f.page, x: (f.left + f.right) / 2, y });
+        if (!hit) return;
+        live.anchor = hit;
+        live.focus = hit;
+        live.goal = null;
+        drawCaret(hit.at);
+        revealCaret();
+      });
+      return true;
+    }
+    if (undoKey(e) || isCopyKey(e) || e.ctrlKey || e.metaKey || e.altKey) {
+      selectFigure(null);
+      return false;
+    }
+    if (isTypingKey(e)) {
+      e.preventDefault();
+      return true;
+    }
+    return false;
+  }
+  function drawMarks(layer, marks, look) {
+    const byPage = /* @__PURE__ */ new Map();
+    for (const m of marks) {
+      if (!byPage.has(m.at.page)) byPage.set(m.at.page, []);
+      byPage.get(m.at.page).push(m);
+    }
+    live.pages.forEach((p, i2) => {
+      const host = p.el.querySelector(layer);
+      const list2 = byPage.get(i2) || [];
+      if (!list2.length && !host.firstChild) return;
+      fill(
+        host,
+        list2.map((m) => {
+          const box = h("div", { class: look(m) });
+          Object.assign(box.style, shadeStyle(m.at, scale()));
+          return box;
+        })
+      );
+    });
+  }
+  function drawFound() {
+    drawMarks(".live-marks", live.found.marks, (m) => m.mark === live.found.current ? "live-mark found-now" : "live-mark");
+  }
+  async function markFound() {
+    const { places } = live.found;
+    const r = places.length ? await call("live_marks", { places }) : { kind: "live_marks", marks: [] };
+    if (r.kind !== "live_marks" || live.found.places !== places) return;
+    live.found.marks = r.marks;
+    drawFound();
+    if (!live.found.go) return;
+    const now = document.querySelector("#live-pages .live-mark.found-now");
+    if (!now) return;
+    live.found.go = false;
+    bringIntoView(now.getBoundingClientRect(), $("page-editor").clientHeight / 4);
+  }
+  function selectFound(place2) {
+    if (place2.footnote !== void 0) {
+      live.anchor = live.focus;
+      drawShade([]);
+      return;
+    }
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      if (live.mode !== "pages") return;
+      const end = (offset) => ({ block: place2.block, slot: place2.slot, offset });
+      if (place2.slot === "caption") {
+        if (pageText.caption(place2.block) === null) return;
+        live.caption = { block: place2.block, anchor: place2.start, head: place2.end };
+      } else {
+        if (!pageText.select(end(place2.start), end(place2.end))) return;
+        live.caption = null;
+      }
+      selectFigure(null);
+      live.follow = true;
+      live.goal = null;
+      followEditor();
+    });
+  }
+  var pagesFind = {
+    /** Marks `places` (matches of `find`), the `current` one stronger; `go`
+     * selects that one and brings it on screen. */
+    mark(places, current3, go2) {
+      live.found = { places, current: current3, marks: places.length ? live.found.marks : [], go: go2 };
+      if (go2 && places[current3]) selectFound(places[current3]);
+      if (!places.length) drawFound();
+      else if (!live.busy) markFound();
+    },
+    /** Where the caret (or the selection's start) is, as a position in the
+     * classic editor: a search goes on from there. */
+    async start() {
+      await caughtUp();
+      if (!live.focus) return 0;
+      if (!live.follow && !await editorTakesCaret()) live.caption = null;
+      else if (!live.caption) return reportFind.start();
+      const [block3] = reportFind.spots([{ block: live.focus.block, slot: "caption" }]);
+      return block3 ? block3.from : 0;
+    },
+    /** The report's text was replaced: the pages follow at once. */
+    changed() {
+      clearSideUndo();
+      if (live.mode !== "pages") return;
+      live.follow = false;
+      window.clearTimeout(live.timer);
+      relayout();
+    },
+    /** The selected text, '' for none, a line for each paragraph. */
+    async selected() {
+      const { anchor, focus } = live;
+      if (!anchor || !focus || !live.shade.length) return "";
+      const [a, b] = await Promise.all([editPlace(anchor), editPlace(focus)]);
+      const text2 = a && b && a.slot !== "caption" && b.slot !== "caption" ? selectedText(a, b) : null;
+      if (text2 !== null) return text2;
+      const r = await call("live_text", { from: anchor.pos, to: focus.pos });
+      return r.kind === "live_text" ? r.text : "";
+    }
+  };
+  var pagesProof = {
+    /** The pages on or near the screen (0-based). */
+    pages: () => [...live.visible].filter((i2) => live.pages[i2]).sort((a, b) => a - b),
+    /** Where letters were just typed on the pages, or null. */
+    typedAt: () => live.follow ? reportProof.typedAt() : null,
+    /** Underlines `marks`, in place of those before; `look(mark)` gives the
+     * class. */
+    draw(marks, look) {
+      live.proof = { marks, look };
+      drawMarks(".live-proofs", marks, look);
+    }
+  };
+  var pagesText = {
+    /** Runs `read` on the classic editor's document with what is selected on
+     * the pages selected in it, after the keys before it, and gives its
+     * answer; null when that is not in text the pages can edit. Nothing
+     * changes. */
+    async read(read) {
+      if (live.mode !== "pages") return read();
+      let answer = null;
+      live.keys = live.keys.then(async () => {
+        await caughtUp();
+        if (live.follow || await editorTakesCaret()) answer = live.caption ? null : read();
+      });
+      await live.keys;
+      return answer;
+    },
+    /** Whether the caret is in a table cell on the pages: Calc's text. */
+    inCell: () => live.mode === "pages" && Boolean(cellOf(live.focus))
+  };
+  var pagesHidden = {
+    pages: pagesProof.pages,
+    /** Shows `marks` (`live_hidden`'s) in place of those before;
+     * `drawing(marks, w, h)` makes one page's picture, in points. */
+    draw(marks, drawing2) {
+      live.pages.forEach((p, page3) => {
+        const layer = p.el.querySelector(".live-hidden");
+        const own = marks.filter((m) => m.page === page3);
+        if (own.length || layer.firstChild) fill(layer, own.length ? drawing2(own, p.w, p.h) : null);
+      });
+    }
+  };
+  var textMenu = () => false;
+  function setTextMenu(open3) {
+    textMenu = open3;
+  }
+  var pagesView = {
+    /** Each page's size in points; an empty report shows one blank page. */
+    sizes: () => live.pages.length ? live.pages.map((p) => [p.w, p.h]) : [A4],
+    /** Page `i`'s picture as last drawn (an object URL), or null. */
+    picture: (i2) => live.pages[i2]?.url || null,
+    /** Fetches the pictures of `pages` that are missing or old; each batch
+     * that comes in emits 'page-pictures'. */
+    want(pages) {
+      if (!live.busy) fetchPictures(pages);
+    },
+    /** The page on show in the editor, from where the pages are now: right
+     * after a long scroll `live.visible` still has the pages from before. */
+    shown() {
+      return pageShown(
+        live.pages.map((p, i2) => [i2, p.el.getBoundingClientRect()]),
+        $("page-editor").getBoundingClientRect()
+      );
+    },
+    /** Scrolls to the top of page `i`; true when that moved the pages. */
+    go(i2) {
+      const p = live.pages[i2];
+      if (!p) return false;
+      const editor = $("page-editor");
+      const from = [editor.scrollTop, editor.scrollLeft];
+      const view2 = editor.getBoundingClientRect();
+      const box = p.el.getBoundingClientRect();
+      editor.scrollTop += box.top - view2.top - PAGE_TOP;
+      if (box.left < view2.left || box.right > view2.right) editor.scrollLeft += box.left - view2.left - PAGE_TOP;
+      return editor.scrollTop !== from[0] || editor.scrollLeft !== from[1];
+    }
+  };
+  function showTwoPages(two) {
+    if (live.mode !== "pages") setEditorMode("pages");
+    if (Boolean(live.two) === two) return;
+    const page3 = pagesView.shown();
+    const before = live.two;
+    live.two = two ? { before: live.zoom, set: 0 } : null;
+    $("live-pages").classList.toggle("two", two);
+    $("btn-two-pages").classList.toggle("btn-active", two);
+    $("btn-two-pages").setAttribute("aria-pressed", String(two));
+    if (two) {
+      setZoom(Math.min(live.zoom, pageWidthZoom()));
+      live.two.set = live.zoom;
+    } else if (live.zoom === before.set) setZoom(before.before);
+    if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
+    pagesView.go(page3);
+    focusPages();
+  }
+  function setZoom(zoom, clientX = null, clientY = null) {
+    const z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(ZOOMS[0], zoom));
+    if (Math.abs(z - live.zoom) < 1e-6) return;
+    const editor = $("page-editor");
+    const box = editor.getBoundingClientRect();
+    const ox = clientX === null ? editor.clientWidth / 2 : clientX - box.left;
+    const oy = clientY === null ? editor.clientHeight / 2 : clientY - box.top;
+    const fx = (editor.scrollLeft + ox) / Math.max(1, editor.scrollWidth);
+    const fy = (editor.scrollTop + oy) / Math.max(1, editor.scrollHeight);
+    closeRunningBox();
+    if (live.cellBox) finishCell(null);
+    live.zoom = z;
+    for (const p of live.pages) sizeSheet(p.el, [p.w, p.h]);
+    const blank = editor.querySelector(".live-blank");
+    if (blank) sizeSheet(blank, A4);
+    editor.scrollLeft = fx * editor.scrollWidth - ox;
+    editor.scrollTop = fy * editor.scrollHeight - oy;
+    if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
+    drawShade(live.shade);
+    drawFound();
+    drawMarks(".live-proofs", live.proof.marks, live.proof.look);
+    drawFigure();
+    showZoom();
+  }
+  function pageWidthZoom() {
+    return fitZoom(pagesView.sizes().map(([w]) => w), $("page-editor").clientWidth - 48, Boolean(live.two));
+  }
+  function onWheel(e) {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    live.wheel += e.deltaY;
+    if (Math.abs(live.wheel) < 40) return;
+    const dir = live.wheel < 0 ? 1 : -1;
+    live.wheel = 0;
+    setZoom(zoomStep(live.zoom, dir), e.clientX, e.clientY);
+  }
+  function showZoom() {
+    const select3 = $("page-zoom");
+    if (!select3) return;
+    const now = String(Math.round(live.zoom * 100));
+    if (![...select3.options].some((o) => o.value === now)) {
+      for (const o of [...select3.options]) if (o.dataset.extra) o.remove();
+      select3.append(h("option", { value: now, "data-extra": "1" }, `${now}%`));
+    }
+    select3.value = now;
+  }
+  function initZoom() {
+    const select3 = $("page-zoom");
+    if (!select3) return;
+    fill(
+      select3,
+      ZOOMS.map((z) => h("option", { value: String(Math.round(z * 100)) }, `${Math.round(z * 100)}%`)),
+      h("option", { value: "width" }, "Page width")
+    );
+    select3.addEventListener("change", () => {
+      setZoom(select3.value === "width" ? pageWidthZoom() : Number(select3.value) / 100);
+      showZoom();
+      focusPages();
+    });
+    showZoom();
+  }
+  function initPageEditor() {
+    const editor = $("page-editor");
+    live.observer = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          const i2 = Number(en.target.dataset.page);
+          if (en.isIntersecting) live.visible.add(i2);
+          else live.visible.delete(i2);
+        }
+        fetchPictures();
+        emit("pages-on-screen");
+      },
+      { root: editor, rootMargin: "800px 0px" }
+    );
+    editor.addEventListener("mousedown", (e) => {
+      live.press = onMouseDown(e);
+    });
+    editor.addEventListener("dblclick", onDoubleClick);
+    editor.addEventListener("contextmenu", onContextMenu);
+    editor.addEventListener("wheel", onWheel, { passive: false });
+    initZoom();
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    editor.addEventListener("keydown", onKeyDown2);
+    editor.addEventListener("paste", onPaste2);
+    const box = h("textarea", {
+      id: "page-input",
+      class: "page-input",
+      "aria-label": "Type on the pages",
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: "false",
+      rows: 1,
+      // Part 5: Arabic being composed reads right to left in the box.
+      dir: "auto"
+    });
+    editor.appendChild(box);
+    editor.addEventListener("focus", focusPages);
+    box.addEventListener("beforeinput", onBeforeInput);
+    box.addEventListener("compositionstart", () => box.classList.add("composing"));
+    box.addEventListener("compositionend", onCompositionEnd);
+    setFormatRunner((command) => {
+      if (live.mode !== "pages") return command();
+      live.keys = live.keys.then(() => formatOnPage(command));
+      return void 0;
+    });
+    setInsertRunner(insertAtCaret, insertRect2);
+    setPasteRunner({ run: pasteRunner, focus: () => live.mode === "pages" ? focusPages() : reportPaste.focus() });
+    $("btn-view-pages").addEventListener("click", () => setEditorMode("pages"));
+    $("btn-view-classic").addEventListener("click", () => setEditorMode("classic"));
+    $("btn-two-pages").addEventListener("click", () => showTwoPages(!live.two));
+    $("btn-back-to-pages").addEventListener("click", () => setEditorMode("pages"));
+    const later = () => {
+      window.clearTimeout(live.timer);
+      window.clearTimeout(live.recheckTimer);
+      live.timer = window.setTimeout(relayout, 400);
+    };
+    on("document-changed", later);
+    on("calc-changed", later);
+    on("document-loaded", later);
+    setEditorMode("pages");
+  }
+
+  // src/findmodel.js
+  var num = (n) => n.toLocaleString("en");
+  var some = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
+  function firstFrom(spots, from) {
+    const i2 = spots.findIndex((s) => s && s.from >= from);
+    return i2 >= 0 ? i2 : spots.length ? 0 : -1;
+  }
+  function stepFrom(i2, count2, back2) {
+    if (!count2) return -1;
+    if (i2 < 0) return back2 ? count2 - 1 : 0;
+    return (i2 + (back2 ? count2 - 1 : 1)) % count2;
+  }
+  var sameText2 = (a, b) => a.block === b.block && a.footnote === b.footnote && JSON.stringify(a.slot) === JSON.stringify(b.slot);
+  function afterReplace(places, i2, old, withText) {
+    let next = i2;
+    const end = old.start + withText.length;
+    while (next < places.length && sameText2(places[next], old) && places[next].start < end) next += 1;
+    return places.length ? next % places.length : -1;
+  }
+  function foundLabel(i2, total) {
+    if (!total) return "No matches";
+    return i2 >= 0 ? `${num(i2 + 1)} of ${num(total)}` : some(total, "match", "matches");
+  }
+  function leftNote(left) {
+    const parts = [
+      [left.live_values, "live value", "live values"],
+      [left.table_cells, "table cell", "table cells"],
+      [left.equations, "equation", "equations"],
+      [left.titles, "title, header or footer", "titles, headers or footers"]
+    ].filter(([n]) => n > 0).map(([n, one, many]) => some(n, one, many));
+    if (!parts.length) return "";
+    const last = parts.pop();
+    const list2 = parts.length ? `${parts.join(", ")} and ${last}` : last;
+    return `Also in ${list2}, which Replace leaves alone.`;
+  }
+  function countLabels(pages, all, part) {
+    const of = (key, one, many) => {
+      if (!all) return "";
+      return part ? `${num(part[key])} of ${some(all[key], one, many)}` : some(all[key], one, many);
+    };
+    return {
+      pages: pages ? some(pages, "page", "pages") : "",
+      words: of("words", "word", "words"),
+      characters: of("characters", "character", "characters")
+    };
+  }
+
+  // src/find.js
+  var SEARCH_AFTER_MS = 150;
+  var AGAIN_AFTER_MS = 500;
+  var MAX_TAKEN = 100;
+  var bar = {
+    open: false,
+    /** The matches listed (`places`), how many there are in all, and which
+     * is the current one (-1 for none). */
+    places: [],
+    total: 0,
+    current: -1,
+    /** Editor position the search goes on from. */
+    from: 0,
+    timer: 0,
+    /** Bumped by each search, so a late answer is dropped. */
+    seq: 0
+  };
+  var query = () => ({
+    text: $("find-text").value,
+    match_case: $("find-case").checked,
+    whole_words: $("find-words").checked
+  });
+  function mark(go2) {
+    const pages = editorMode() === "pages";
+    pagesFind.mark(pages ? bar.places : [], bar.current, go2);
+    reportFind.mark(pages ? [] : bar.places, bar.current, go2);
+  }
+  function paint3(left = null) {
+    const typed = $("find-text").value !== "";
+    $("find-count").textContent = typed ? foundLabel(bar.current, bar.total) : "";
+    $("find-count").classList.toggle("none", typed && !bar.total);
+    if (left || !typed) {
+      const note = left ? leftNote(left) : "";
+      $("find-left").textContent = note;
+      show($("find-left"), note !== "");
+    }
+    const any = bar.places.length > 0;
+    for (const id of ["find-prev", "find-next", "find-one", "find-all"]) $(id).disabled = !any;
+  }
+  async function search(pick, go2) {
+    window.clearTimeout(bar.timer);
+    const seq = ++bar.seq;
+    const q = query();
+    if (!q.text) {
+      Object.assign(bar, { places: [], total: 0, current: -1 });
+      paint3();
+      mark(false);
+      return;
+    }
+    await settled();
+    const r = await call("find", q);
+    if (seq !== bar.seq || !bar.open) return;
+    const found2 = r.kind === "found" ? r : { matches: [], total: 0, left: {} };
+    bar.places = found2.matches.map((m) => m.at);
+    bar.total = found2.total;
+    bar.current = pick(bar.places);
+    paint3(found2.left);
+    mark(go2);
+  }
+  var nearest = (places) => firstFrom(reportFind.spots(places), bar.from);
+  function searchSoon(delay, go2) {
+    window.clearTimeout(bar.timer);
+    bar.timer = window.setTimeout(() => search(nearest, go2), delay);
+  }
+  function goTo3(i2) {
+    if (i2 < 0) return;
+    bar.current = i2;
+    const spot = reportFind.spots([bar.places[i2]])[0];
+    if (spot) bar.from = spot.from;
+    paint3();
+    mark(true);
+  }
+  async function findStep(back2, fromCaret = false) {
+    if (!bar.open) {
+      return openFind();
+    }
+    let from = bar.current;
+    if (fromCaret) {
+      const start2 = await startOfSelection();
+      const spots = reportFind.spots(bar.places);
+      const here = spots[bar.current];
+      if (!here || here.from !== start2) {
+        from = firstFrom(spots, start2);
+        if (!back2) return goTo3(from);
+      }
+    }
+    return goTo3(stepFrom(from, bar.places.length, back2));
+  }
+  var startOfSelection = async () => editorMode() === "pages" ? pagesFind.start() : reportFind.start();
+  async function replace2(all) {
+    const old = bar.places[bar.current];
+    if (!all && !old) return;
+    const q = query();
+    const withText = $("find-with").value;
+    const r = await callInOrder("replace", { ...q, with: withText, at: all ? null : old });
+    if (r.kind !== "replaced") {
+      toast(r.message || "The text could not be replaced.", "error");
+      return;
+    }
+    setState(r.state);
+    if (r.count) {
+      await reloadDocument();
+      pagesFind.changed();
+    }
+    if (all) toast(r.count === 1 ? "Replaced 1 match. Undo brings it back." : `Replaced ${r.count.toLocaleString("en")} matches. One Undo brings them all back.`);
+    const at = bar.current;
+    await search((places) => all || !r.count ? nearest(places) : afterReplace(places, at, old, withText), true);
+  }
+  async function openFind(replacing = false) {
+    if (store.workspace !== "document") emit("show-workspace", "document");
+    const pages = editorMode() === "pages";
+    const taken = pages ? await pagesFind.selected() : reportFind.selected();
+    bar.open = true;
+    bar.from = await startOfSelection();
+    show($("find-bar"), true);
+    if (replacing) showReplace(true);
+    const box = $("find-text");
+    if (taken && taken.length <= MAX_TAKEN && !/[\n\ufffc]/.test(taken)) box.value = taken;
+    const field = replacing && box.value ? $("find-with") : box;
+    field.focus();
+    field.select();
+    search(nearest, box.value !== "");
+  }
+  function closeFind() {
+    if (!bar.open) return;
+    bar.open = false;
+    bar.seq += 1;
+    window.clearTimeout(bar.timer);
+    Object.assign(bar, { places: [], total: 0, current: -1 });
+    show($("find-bar"), false);
+    mark(false);
+    focusDocument();
+  }
+  function showReplace(on_) {
+    show($("find-replace"), on_);
+    $("find-more").setAttribute("aria-expanded", String(on_));
+    $("find-more").textContent = on_ ? "▾" : "▸";
+  }
+  function onKey(e) {
+    if (e.isComposing) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeFind();
+    } else if (e.key === "Enter" && e.target.id === "find-text") {
+      e.preventDefault();
+      findStep(e.shiftKey);
+    } else if (e.key === "Enter" && e.target.id === "find-with") {
+      e.preventDefault();
+      replace2(false);
+    }
+  }
+  function initFind() {
+    $("find-text").addEventListener("input", () => searchSoon(SEARCH_AFTER_MS, true));
+    for (const id of ["find-case", "find-words"]) $(id).addEventListener("change", () => search(nearest, true));
+    $("find-prev").addEventListener("click", () => findStep(true));
+    $("find-next").addEventListener("click", () => findStep(false));
+    $("find-one").addEventListener("click", () => replace2(false));
+    $("find-all").addEventListener("click", () => replace2(true));
+    $("find-close").addEventListener("click", closeFind);
+    $("find-more").addEventListener("click", () => showReplace($("find-replace").classList.contains("hidden")));
+    $("find-bar").addEventListener("keydown", onKey);
+    const again = () => {
+      if (bar.open) searchSoon(AGAIN_AFTER_MS, false);
+    };
+    on("document-changed", again);
+    on("calc-changed", again);
+    on("editor-mode", () => {
+      if (bar.open) mark(false);
+    });
+    paint3();
+  }
+
+  // src/statusbar.js
+  var COUNT_AFTER_MS = 900;
+  var SELECT_AFTER_MS = 250;
+  var bar2 = { pages: 0, all: null, part: null, allTimer: 0, partTimer: 0, partSeq: 0 };
+  function paint4() {
+    const labels = countLabels(bar2.pages, bar2.all, bar2.part);
+    for (const key of ["pages", "words", "characters"]) $(`status-${key}`).textContent = labels[key];
+    const n = bar2.part || bar2.all;
+    $("status-characters").title = n ? `${n.characters_no_spaces.toLocaleString("en")} without spaces` : "";
+  }
+  async function countAll() {
+    await settled();
+    const r = await call("count_words");
+    if (r.kind !== "words") return;
+    bar2.all = r;
+    paint4();
+  }
+  async function countPart() {
+    const seq = ++bar2.partSeq;
+    const text2 = await (editorMode() === "pages" ? pagesFind.selected() : selectedText());
+    const r = text2 ? await call("count_words", { text: text2 }) : null;
+    if (seq !== bar2.partSeq) return;
+    const part = r && r.kind === "words" ? r : null;
+    if (!part && !bar2.part) return;
+    bar2.part = part;
+    paint4();
+  }
+  function initStatusBar() {
+    const all = () => {
+      window.clearTimeout(bar2.allTimer);
+      bar2.allTimer = window.setTimeout(countAll, COUNT_AFTER_MS);
+    };
+    on("document-changed", all);
+    on("calc-changed", all);
+    on("selection-changed", () => {
+      window.clearTimeout(bar2.partTimer);
+      bar2.partTimer = window.setTimeout(countPart, SELECT_AFTER_MS);
+    });
+    on("page-count", (pages) => {
+      if (pages === bar2.pages) return;
+      bar2.pages = pages;
+      paint4();
+    });
+  }
+
+  // src/writing.js
+  async function askWriting(cmd, args) {
+    const r = await call(cmd, args);
+    if (r.kind !== "writing_settings") {
+      toast(r.message || "The writing settings could not be changed.", "error");
+      return false;
+    }
+    emit("writing-settings", r);
+    return true;
+  }
+
+  // src/autocorrectmodel.js
+  var LOOK_BACK = 200;
+  var ENDS_WORD = /[\s.,;:!?)\]}"'”’»…।॥،؛؟]/;
+  var OPENS = /[\s([{<«\-–—]/;
+  var QUOTES = { '"': ["“", "”"], "'": ["‘", "’"] };
+  var OUTER = { '"': "'", "'": '"' };
+  var ARABIC = /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufefc]/;
+  function isArabic(text2, arabic) {
+    const last = text2.match(new RegExp("\\p{L}(?=\\P{L}*$)", "u"));
+    return last ? ARABIC.test(last[0]) : arabic;
+  }
+  function curly(before, quote, arabic) {
+    const pair = (q) => isArabic(before, arabic) ? [...QUOTES[q]].reverse() : QUOTES[q];
+    const prev = before.at(-1);
+    const opens = prev === void 0 || OPENS.test(prev) || prev === pair(OUTER[quote])[0] && !isClosing(before, prev);
+    return pair(quote)[opens ? 0 : 1];
+  }
+  var isClosing = (before, quote) => {
+    const prev = before.slice(0, -quote.length).at(-1);
+    return prev !== void 0 && !OPENS.test(prev);
+  };
+  function ownReplacement(text2, replacements) {
+    let best = null;
+    for (const { typed, put } of replacements) {
+      const start2 = text2.length - typed.length;
+      if (start2 < 0 || best && start2 >= best[0]) continue;
+      const prev = text2[start2 - 1];
+      if (prev !== void 0 && !OPENS.test(prev) && !/[“”‘’"'\ufffc]/.test(prev)) continue;
+      const found2 = text2.slice(start2);
+      if (found2 === typed) best = [start2, put];
+      else if (typed === typed.toLowerCase() && found2 === capital(typed)) best = [start2, capital(put)];
+    }
+    return best;
+  }
+  function capital(text2) {
+    const [first = ""] = text2;
+    return first.toUpperCase() + text2.slice(first.length);
+  }
+  function dash(text2, last) {
+    const spaced = last === " " && text2.match(/\S (--?)$/);
+    if (spaced) return [text2.length - spaced[1].length, "–"];
+    const joined = /[\p{L}\p{N}]/u.test(last) && text2.match(/([\p{L}\p{M}\p{N}”’)\]])--$/u);
+    if (!joined) return null;
+    return [text2.length - 2, new RegExp("\\p{N}", "u").test(last) && new RegExp("\\p{N}", "u").test(joined[1]) ? "–" : "—"];
+  }
+  function corrections(text2, { quotes, dashes, replacements }, arabic = false) {
+    const last = [...text2.slice(-2)].at(-1);
+    if (!last) return [];
+    const end = text2.length - last.length;
+    const before = text2.slice(0, end);
+    const changes = [];
+    const own = ENDS_WORD.test(last) && ownReplacement(before, replacements);
+    const hyphens = !own && dashes && dash(before, last);
+    const change2 = own || hyphens;
+    if (change2) changes.push({ start: change2[0], end, put: change2[1] });
+    if (quotes && QUOTES[last]) changes.push({ start: end, end: text2.length, put: curly(before, last, arabic) });
+    return changes;
+  }
+  var replacementLines = (replacements) => replacements.map(({ typed, put }) => `${typed} = ${put}`).join("\n");
+  function replacementsFrom(text2) {
+    const replacements = [];
+    for (const line of text2.split("\n").filter((l) => l.trim())) {
+      const [, typed, put] = line.match(/^\s*([^=]*?)\s*=\s*(.*?)\s*$/) || [];
+      if (!typed || !put) return { bad: line.trim() };
+      replacements.push({ typed, put });
+    }
+    return { replacements };
+  }
+
+  // src/autocorrect.js
+  var settings = { quotes: false, dashes: false, replacements: [] };
+  function correct(typed) {
+    const { text: text2, arabic } = reportTyping.before(LOOK_BACK);
+    const seen = typed === "\n" ? `${text2}
+` : text2;
+    const changes = corrections(seen, settings, arabic);
+    if (!changes.length) return;
+    reportTyping.correct(
+      changes.map(({ start: start2, end, put }) => ({ back: text2.length - start2, length: end - start2, put })),
+      "AutoCorrect"
+    );
+  }
+  async function editAutoCorrect(add = null) {
+    const now = await call("writing_settings");
+    if (now.kind !== "writing_settings") return;
+    const lines = replacementLines(add ? [...now.replacements, add] : now.replacements);
+    dialog(
+      "AutoCorrect",
+      "Changes made while you type in the text of a report, in every report. Press Ctrl+Z right after one to take it back.",
+      [
+        { id: "quotes", label: 'Curly quotes: "rate" becomes “rate”', type: "checkbox", value: now.quotes },
+        { id: "dashes", label: "Dashes: a - b becomes a – b, and a--b becomes a—b", type: "checkbox", value: now.dashes },
+        {
+          id: "replacements",
+          label: "My replacements, one on each line: what you type = what to put in its place",
+          type: "textarea",
+          value: lines,
+          placeholder: "bb = Bangladesh Bank"
+        }
+      ],
+      "Save",
+      ({ quotes, dashes, replacements }) => {
+        const read = replacementsFrom(replacements);
+        if (read.bad) {
+          toast(`This line needs text on both sides of an = sign: ${read.bad}`, "error");
+          return false;
+        }
+        return askWriting("set_writing_settings", { quotes, dashes, replacements: read.replacements });
+      }
+    );
+    const box = $("cd-replacements");
+    if (add) box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+  function initAutoCorrect() {
+    on("writing-settings", ({ quotes, dashes, replacements }) => {
+      settings = { quotes, dashes, replacements };
+    });
+    on("typed", correct);
+  }
+
+  // src/proofmodel.js
+  var NEAR = 2;
+  function issueUnder(issues, marks, point) {
+    const hit = marks.find(
+      ({ at }) => at.page === point.page && point.x >= at.left - NEAR && point.x <= at.right + NEAR && point.y >= at.top - NEAR && point.y <= at.bottom + NEAR
+    );
+    return hit ? issues[hit.mark] : null;
+  }
+  function isBeingTyped({ at }, caret) {
+    return Boolean(caret) && at.footnote === void 0 && at.block === caret.block && at.end === caret.offset && JSON.stringify(at.slot) === JSON.stringify(caret.slot);
+  }
+  function inOrderOf(blocks, issues) {
+    const place2 = new Map(blocks.map((id, i2) => [id, i2]));
+    return [...issues].sort((a, b) => place2.get(a.at.block) - place2.get(b.at.block));
+  }
+  function nextInBlock(spots, keys2, from, lastKey) {
+    const last = lastKey ? keys2.indexOf(lastKey) : -1;
+    if (last >= 0) return last + 1 < keys2.length ? last + 1 : -1;
+    return spots.findIndex((s) => s && s.from >= from);
+  }
+  var LANGUAGES = { en: "American English", "en-GB": "British English", bn: "Bangla", ar: "Arabic" };
+  function missingNote(missing) {
+    const names = missing.filter((l) => l !== "grammar").map((l) => LANGUAGES[l] || l);
+    const grammar = missing.includes("grammar") ? "The grammar check could not run. Spelling is still checked." : "";
+    if (!names.length) return grammar;
+    const last = names.pop();
+    const list2 = names.length ? `${names.join(", ")} and ${last}` : last;
+    const [is, dictionary] = names.length ? ["are", "dictionaries are"] : ["is", "dictionary is"];
+    return `${list2} spelling ${is} not checked: the ${dictionary} missing from DocuGrid's "dictionaries" folder, or damaged.`;
+  }
+  function ruleLabel(rule) {
+    const words2 = rule.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
+    return words2.charAt(0) + words2.slice(1).toLowerCase();
+  }
+  var fixLabel = (text2) => text2 ? text2 : "Take it out";
+  function wordsFrom(text2) {
+    return text2.split("\n").map((w) => w.trim()).filter(Boolean);
+  }
+
+  // src/proofing.js
+  var PAGES_AFTER_MS = 150;
+  var CLASSIC_AFTER_MS = 600;
+  var FIRST_BLOCKS = 10;
+  var PATIENCE_MS = 1500;
+  var proof = {
+    /** Checks while typing (the user's setting, kept by the app core). */
+    on: false,
+    timer: 0,
+    /** Bumped by each check, so a late answer is dropped. */
+    seq: 0,
+    /** On the pages: what was found on those on screen, and its boxes. */
+    issues: [],
+    marks: [],
+    /** Whether the last drawing left out the word being typed. */
+    heldBack: false,
+    /** In the classic editor: each block as last checked, `{ node, issues }`. */
+    blocks: /* @__PURE__ */ new Map(),
+    /** The grammar rules the user turned off. */
+    rulesOff: [],
+    /** The grammar check has answered. The first time it takes a while to
+     * start, so the spelling is shown before it. */
+    grammarRuns: false,
+    /** Where F7 went last, `{ key, spot, caret }`: the issue, where it is, and
+     * where the caret was left. */
+    last: null,
+    /** F7 is looking for the next issue. */
+    looking: false,
+    noted: false
+  };
+  var KINDS3 = {
+    spelling: {
+      title: "Spelling",
+      async fixes(issue) {
+        const r = await call("spelling_suggestions", { word: issue.text });
+        return r.kind === "suggestions" ? r.words : [];
+      },
+      more: (issue, [first = ""]) => [
+        ["Ignore all", () => learn(issue.text, false), "Accept this word until DocuGrid closes"],
+        ["Add to my dictionary", () => learn(issue.text, true), "Accept this word in all your reports"],
+        ["AutoCorrect…", () => editAutoCorrect({ typed: issue.text, put: first }), "Change this word by itself whenever you type it"]
+      ]
+    },
+    grammar: {
+      title: "Grammar",
+      fixes: async (issue) => issue.fixes,
+      note: (issue) => issue.message,
+      more: ({ rule, text: text2 }) => [
+        ["Ignore", () => askWriting("ignore_grammar", { rule, text: text2 }), "Leave these words alone until DocuGrid closes"],
+        [
+          "Stop checking for this",
+          () => askWriting("set_writing_settings", { rules_off: [...proof.rulesOff, rule] }),
+          `Turn off "${ruleLabel(rule)}" in all your reports. Review > Checking options turns it on again.`
+        ]
+      ]
+    }
+  };
+  function noteMissing(missing) {
+    const note = missingNote(missing);
+    if (!note || proof.noted) return;
+    proof.noted = true;
+    toast(note, "error");
+  }
+  async function checkPages(seq) {
+    if (!proof.grammarRuns) await askPages(seq, true);
+    if (seq === proof.seq) await askPages(seq, false);
+  }
+  async function askPages(seq, spellingOnly) {
+    const r = await call("live_proof", { pages: pagesProof.pages(), spelling_only: spellingOnly });
+    if (r.kind === "live_proof" && !spellingOnly) proof.grammarRuns = true;
+    if (seq !== proof.seq || r.kind !== "live_proof") return;
+    proof.issues = r.issues;
+    proof.marks = r.marks;
+    drawPages();
+    noteMissing(r.missing);
+  }
+  function drawPages() {
+    const caret = pagesProof.typedAt();
+    const held = proof.issues.map((issue) => isBeingTyped(issue, caret));
+    proof.heldBack = held.includes(true);
+    pagesProof.draw(
+      proof.marks.filter((m) => !held[m.mark]),
+      (m) => `live-proof proof-${proof.issues[m.mark].kind}`
+    );
+  }
+  async function checkClassic(seq) {
+    await settled();
+    const changed = reportProof.changed(proof.blocks);
+    if (changed.length) {
+      if (!proof.grammarRuns) await askBlocks(changed, seq, true);
+      await askBlocks(changed, seq, false);
+    } else if (seq === proof.seq) markBlocks();
+  }
+  async function askBlocks(changed, seq, spellingOnly) {
+    const r = await call("proofread", { blocks: changed.map((b) => b.id), spelling_only: spellingOnly });
+    if (r.kind !== "proofread") return;
+    if (!spellingOnly) proof.grammarRuns = true;
+    for (const { id, node } of changed) proof.blocks.set(id, { node, issues: [] });
+    for (const issue of r.issues) proof.blocks.get(issue.at.block)?.issues.push(issue);
+    noteMissing(r.missing);
+    if (seq === proof.seq) markBlocks();
+  }
+  var markBlocks = () => reportProof.mark([...proof.blocks.values()].flatMap((b) => b.issues));
+  function checkSoon(delay) {
+    window.clearTimeout(proof.timer);
+    proof.seq += 1;
+    const { seq } = proof;
+    if (proof.on) proof.timer = window.setTimeout(() => editorMode() === "pages" ? checkPages(seq) : checkClassic(seq), delay);
+  }
+  function startOver() {
+    Object.assign(proof, { issues: [], marks: [], blocks: /* @__PURE__ */ new Map() });
+    if (!proof.on) {
+      drawPages();
+      reportProof.mark([]);
+    }
+    checkSoon(0);
+  }
+  function takeSettings(r) {
+    proof.on = r.spelling;
+    proof.rulesOff = r.rules_off;
+    $("btn-spelling").classList.toggle("btn-active", proof.on);
+    $("btn-spelling").setAttribute("aria-pressed", String(proof.on));
+    startOver();
+  }
+  var learn = (word, keep) => askWriting("learn_word", { word, keep });
+  async function editWords() {
+    const r = await call("writing_settings");
+    if (r.kind !== "writing_settings") return;
+    dialog(
+      "My dictionary",
+      "Words DocuGrid accepts in all your reports, one on each line. A word in small letters is also accepted with capitals.",
+      [{ id: "words", label: "Words", type: "textarea", value: r.words.join("\n") }],
+      "Save",
+      ({ words: words2 }) => askWriting("set_writing_settings", { words: wordsFrom(words2) })
+    );
+    const box = $("cd-words");
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+  async function editChecking() {
+    const now = await call("writing_settings");
+    if (now.kind !== "writing_settings") return;
+    dialog(
+      "Checking options",
+      "What DocuGrid checks in all your reports. Grammar is checked in English only.",
+      [
+        {
+          id: "english",
+          label: "English spelling",
+          type: "select",
+          value: now.english,
+          options: [
+            ["both", "British and American"],
+            ["british", "British only (organisation, colour)"],
+            ["american", "American only (organization, color)"]
+          ]
+        },
+        { id: "grammar", label: "Check grammar", type: "checkbox", value: now.grammar },
+        ...now.rules_off.map((rule, i2) => ({ id: `rule-${i2}`, label: `Check again for: ${ruleLabel(rule)}`, type: "checkbox", value: false }))
+      ],
+      "Save",
+      (values) => askWriting("set_writing_settings", {
+        english: values.english,
+        grammar: values.grammar,
+        rules_off: now.rules_off.filter((_, i2) => !values[`rule-${i2}`])
+      })
+    );
+  }
+  async function fix(issue, text2) {
+    const label2 = `${KINDS3[issue.kind].title} change`;
+    if (!reportProof.put(issue, text2, label2)) {
+      const r = await callInOrder("replace", { text: issue.text, with: text2, match_case: true, at: issue.at });
+      if (r.kind !== "replaced" || !r.count) {
+        toast(r.message || "That text has changed since it was checked.");
+        return;
+      }
+      setState(r.state);
+      await reloadDocument();
+    }
+    pagesFind.changed();
+  }
+  async function openMenu(issue, x, y, closed = () => {
+  }) {
+    const kind = KINDS3[issue.kind];
+    const fixes = await kind.fixes(issue);
+    const lines = fixes.map((text2) => [fixLabel(text2), () => fix(issue, text2), text2 ? `Change to ${text2}` : "Delete the underlined text"]);
+    const note = kind.note ? [kind.note(issue)] : [];
+    if (!lines.length && !note.length) lines.push(["No suggestions", null]);
+    popMenu([...note, ...lines, null, ...kind.more(issue, fixes)], x, y, `${kind.title}: ${issue.text}`, () => {
+      closed();
+      focusDocument();
+    });
+  }
+  async function issuesIn(blocks) {
+    const r = await call("proofread", { blocks });
+    if (r.kind !== "proofread") return [];
+    noteMissing(r.missing);
+    return inOrderOf(blocks, r.issues);
+  }
+  async function issueAfter(from, lastKey) {
+    const [here, ...others] = reportProof.blocksFrom(from);
+    if (!here) return null;
+    const first = await issuesIn([here]);
+    const next = nextInBlock(reportFind.spots(first.map((i2) => i2.at)), first.map(keyOf), from, lastKey);
+    if (next >= 0) return first[next];
+    for (let many = FIRST_BLOCKS; others.length; many *= 2) {
+      const [issue] = await issuesIn(others.splice(0, many));
+      if (issue) return issue;
+    }
+    return first[0] ?? null;
+  }
+  var keyOf = (issue) => JSON.stringify([issue.at, issue.rule]);
+  async function shownMark() {
+    for (let i2 = 0; i2 < 50; i2 += 1) {
+      const el = document.querySelector("#live-pages .live-mark.found-now, #editor .found-now");
+      if (el) return el.getBoundingClientRect();
+      await new Promise((done) => window.setTimeout(done, 20));
+    }
+    const { left, top } = $("page-editor").getBoundingClientRect();
+    return { left, bottom: top };
+  }
+  async function nextIssue() {
+    if (proof.looking) return;
+    proof.looking = true;
+    const slow = window.setTimeout(() => toast("Checking the report…"), PATIENCE_MS);
+    try {
+      await goToNext();
+    } finally {
+      window.clearTimeout(slow);
+      proof.looking = false;
+    }
+  }
+  async function goToNext() {
+    if (store.workspace !== "document") emit("show-workspace", "document");
+    closeFind();
+    await settled();
+    proof.noted = false;
+    const pages = editorMode() === "pages";
+    const caret = pages ? await pagesFind.start() : reportFind.start();
+    const last = proof.last?.caret === caret ? proof.last : null;
+    const issue = await issueAfter(last ? last.spot : caret, last?.key);
+    if (!issue) {
+      toast("No mistakes found.");
+      return;
+    }
+    const { at } = issue;
+    const spot = reportFind.spots([at])[0]?.from ?? caret;
+    proof.last = { key: keyOf(issue), spot, caret: pages && at.footnote !== void 0 ? caret : spot };
+    const marker = pages ? pagesFind : reportFind;
+    marker.mark([at], 0, true);
+    const box = await shownMark();
+    openMenu(issue, box.left, box.bottom + 4, () => marker.mark([], -1, false));
+  }
+  function initProofing() {
+    on("writing-settings", takeSettings);
+    $("btn-spelling").addEventListener("click", () => askWriting("set_writing_settings", { spelling: !proof.on }));
+    on("page-count", () => checkSoon(PAGES_AFTER_MS));
+    on("pages-on-screen", () => checkSoon(PAGES_AFTER_MS));
+    on("document-changed", () => {
+      if (editorMode() === "classic") checkSoon(CLASSIC_AFTER_MS);
+    });
+    on("editor-mode", (mode) => {
+      if (mode === "classic") checkSoon(0);
+    });
+    on("selection-changed", () => {
+      if (proof.heldBack && editorMode() === "pages") drawPages();
+    });
+    setTextMenu((point, x, y) => {
+      const issue = issueUnder(proof.issues, proof.marks, point);
+      if (issue) openMenu(issue, x, y);
+      return Boolean(issue);
+    });
+    $("editor").addEventListener("contextmenu", (e) => {
+      const issue = reportProof.at(e.clientX, e.clientY);
+      if (!issue) return;
+      e.preventDefault();
+      openMenu(issue, e.clientX, e.clientY);
+    });
+  }
+
+  // src/quickmodel.js
+  var LETTER = /[\p{L}\p{M}]/u;
+  var IN_WORD = /[\p{L}\p{M}\p{N}'’]/u;
+  var STOP = /[.!?।؟]/u;
+  var CASES = [
+    ["sentence", "Sentence case."],
+    ["lower", "lowercase"],
+    ["upper", "UPPERCASE"],
+    ["title", "Capitalize Each Word"]
+  ];
+  function capital2(c) {
+    const up = c.toUpperCase();
+    return [...up].length === 1 ? up : c;
+  }
+  function caseUnits(text2, how) {
+    const out = [];
+    const letters = [...text2];
+    let start2 = true;
+    let stopped = false;
+    letters.forEach((c, i2) => {
+      let put = c;
+      if (how === "upper") put = c.toUpperCase();
+      else {
+        put = c.toLowerCase();
+        const alone = c === "I" && !IN_WORD.test(letters[i2 - 1] ?? " ") && !/[\p{L}\p{M}\p{N}]/u.test(letters[i2 + 1] ?? " ");
+        if (LETTER.test(c) && how !== "lower" && (start2 || how === "sentence" && alone)) put = capital2(c);
+      }
+      if (how === "title") start2 = !IN_WORD.test(c);
+      else if (/\s/.test(c)) start2 = start2 || stopped;
+      else if (STOP.test(c)) stopped = true;
+      else if (IN_WORD.test(c)) start2 = stopped = false;
+      out.push(put, ...Array(c.length - 1).fill(""));
+    });
+    return out;
+  }
+  function nextCase(text2) {
+    const lower = text2.toLowerCase();
+    const upper = text2.toUpperCase();
+    if (lower === upper) return null;
+    if (text2 === upper) return "lower";
+    if (text2 !== lower) return "upper";
+    return /[.!?](\s|$)/.test(text2) ? "sentence" : "title";
+  }
+  function wordAt2(text2, at) {
+    let from = at;
+    let to = at;
+    while (from > 0 && IN_WORD.test(text2[from - 1])) from -= 1;
+    while (to < text2.length && IN_WORD.test(text2[to])) to += 1;
+    return { from, to };
+  }
+  var isWord = (c) => c !== "" && IN_WORD.test(c);
+  function moveSpaces(text2, { before, after }, { left, right }) {
+    const none2 = { takeBefore: false, takeAfter: false, lead: "", trail: "" };
+    if (!isWord(text2[0] ?? "") || !isWord(text2[text2.length - 1]) || isWord(before) || isWord(after)) return none2;
+    const inside = isWord(left) && isWord(right);
+    const takeAfter = after === " " && (before === " " || before === "");
+    return {
+      takeBefore: !takeAfter && before === " ",
+      takeAfter,
+      lead: !inside && (isWord(left) || /[.,;:!?)\]%”।]/.test(left)) ? " " : "",
+      trail: !inside && (isWord(right) || /[([“]/.test(right)) ? " " : ""
+    };
+  }
+  var sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+  function previewOf(blocks, most = 60) {
+    const words2 = [];
+    const inlines = (list2) => words2.push((list2 || []).map((i2) => i2.text ?? (i2.type === "line_break" ? " " : "…")).join(""));
+    const items2 = (list2) => list2.forEach((it) => {
+      inlines(it.inlines);
+      items2(it.children || []);
+    });
+    for (const { content: c } of blocks) {
+      if (c.type === "list") items2(c.items);
+      else if (c.type === "equation") words2.push(c.latex);
+      else inlines(c.inlines);
+    }
+    const text2 = words2.join(" ").replace(/\s+/g, " ").trim();
+    return text2.length > most ? `${text2.slice(0, most).trimEnd()}…` : text2;
+  }
+  var hasText = (texts, name) => texts.some((t) => sameName(t.name, name));
+  function renameCommands(texts, names) {
+    const kept = names.filter(Boolean);
+    const twice = kept.find((n, i2) => kept.slice(0, i2).some((m) => sameName(n, m)));
+    if (twice) return { twice };
+    const changed = texts.filter((t, i2) => names[i2] !== t.name);
+    const commands = changed.map(({ name }) => ({ op: "remove_saved_text", name }));
+    texts.map((t, i2) => ({ ...t, name: names[i2], was: t.name })).filter((t) => t.name).forEach(({ was, ...text2 }, index) => {
+      if (text2.name !== was) commands.push({ op: "save_text", text: text2, index });
+    });
+    return { commands };
+  }
+
+  // src/quickdoc.js
+  var words = (node, from = 0, to = node.content.size) => node.textBetween(from, to, null, (leaf) => leaf.type === schema.nodes.line_break ? "\n" : "￼");
+  function eachText(doc3, from, to, visit) {
+    doc3.nodesBetween(from, to, (node, pos) => {
+      if (!node.isTextblock) return true;
+      const start2 = pos + 1;
+      visit(node, pos, Math.max(0, from - start2), Math.min(node.content.size, to - start2));
+      return false;
+    });
+  }
+  function withoutIds(slice, copy2) {
+    const last = slice.content.childCount - 1;
+    const strip = (node, cut) => cut && "id" in node.attrs ? node.type.create({ ...node.attrs, id: null }, node.content, node.marks) : node;
+    const deep = (fragment, open4) => {
+      const nodes = [];
+      fragment.forEach((n, _o, i2) => {
+        const cut = copy2 || open4.start && i2 === 0 || open4.end && i2 === last;
+        const inner = n.type === schema.nodes.section ? n.copy(deep(n.content, open4)) : n;
+        nodes.push(strip(inner, cut));
+      });
+      return Fragment.from(nodes);
+    };
+    const open3 = { start: slice.openStart > 0, end: slice.openEnd > 0 };
+    return new Slice(deep(slice.content, open3), slice.openStart, slice.openEnd);
+  }
+  function dropSelection(view2, at, copy2) {
+    const { doc: doc3, selection, tr } = view2.state;
+    const { from, to, $from, $to } = selection;
+    if (selection.empty || at >= from && at <= to) return false;
+    let slice = withoutIds(selection.content(), copy2);
+    let [cutFrom, cutTo] = [from, to];
+    if ($from.sameParent($to) && $from.parent.isTextblock) {
+      const text2 = words($from.parent);
+      const $at = doc3.resolve(at);
+      const there = $at.parent.isTextblock ? words($at.parent) : "";
+      const put = moveSpaces(
+        text2.slice($from.parentOffset, $to.parentOffset),
+        { before: text2[$from.parentOffset - 1] ?? "", after: text2[$to.parentOffset] ?? "" },
+        { left: there[$at.parentOffset - 1] ?? "", right: there[$at.parentOffset] ?? "" }
+      );
+      if (put.takeBefore) cutFrom -= 1;
+      if (put.takeAfter) cutTo += 1;
+      const inline2 = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
+      const space = (s, beside) => s ? [schema.text(s, beside.isText ? beside.marks : [])] : [];
+      const all = [...space(put.lead, inline2.firstChild), ...inline2.content, ...space(put.trail, inline2.lastChild)];
+      slice = new Slice(Fragment.from(all), 0, 0);
+    }
+    if (!copy2) tr.delete(cutFrom, cutTo);
+    const pos = tr.mapping.map(at);
+    const steps = tr.mapping.maps.length;
+    tr.replaceRange(pos, pos, slice);
+    const end = tr.mapping.slice(steps).map(pos);
+    tr.setSelection(TextSelection.between(tr.doc.resolve(pos), tr.doc.resolve(end)));
+    view2.dispatch(tr.setMeta("label", copy2 ? "Copy text" : "Move text"));
+    return true;
+  }
+  function changeCase(view2, how = null) {
+    const { doc: doc3, selection, tr } = view2.state;
+    let { from, to } = selection;
+    const { $head } = selection;
+    if (selection.empty && $head.parent.isTextblock) {
+      const word = wordAt2(words($head.parent), $head.parentOffset);
+      from = $head.start() + word.from;
+      to = $head.start() + word.to;
+    }
+    const parts = [];
+    eachText(doc3, from, to, (node, pos, a, b) => parts.push({ node, pos, a, b, text: words(node, a, b) }));
+    const next = nextCase(parts.map((p) => p.text).join("\n"));
+    if (!next) return false;
+    for (const { node, pos, a, b, text: text2 } of parts) {
+      const units = caseUnits(text2, how || next);
+      node.forEach((child, offset) => {
+        const start2 = Math.max(a, offset);
+        const end = Math.min(b, offset + child.nodeSize);
+        if (!child.isText || start2 >= end) return;
+        const put = units.slice(start2 - a, end - a).join("");
+        if (put === child.text.slice(start2 - offset, end - offset)) return;
+        const [f2, t2] = [start2, end].map((o) => tr.mapping.map(pos + 1 + o));
+        tr.replaceWith(f2, t2, schema.text(put, child.marks));
+      });
+    }
+    if (!tr.docChanged) return true;
+    const [f, t] = selection.empty ? [selection.from, selection.from] : [from, tr.mapping.map(to)];
+    tr.setSelection(TextSelection.create(tr.doc, Math.min(f, tr.doc.content.size), t));
+    view2.dispatch(tr.setMeta("label", "Change case"));
+    return true;
+  }
+  var PAINTED = Object.values(schema.marks).filter((m) => m !== schema.marks.link && m !== schema.marks.index_term);
+  function lookHere(view2) {
+    const { selection, doc: doc3, storedMarks } = view2.state;
+    let marks = storedMarks || selection.$from.marks();
+    if (!selection.empty) {
+      let first = null;
+      doc3.nodesBetween(selection.from, selection.to, (n) => {
+        if (n.isText) first ??= n;
+        return !first;
+      });
+      if (first) marks = first.marks;
+    }
+    const { parent } = selection.$from;
+    const { level, style, align } = parent.attrs;
+    let block3 = null;
+    if (parent.type === schema.nodes.heading) block3 = { type: parent.type, attrs: { level } };
+    if (parent.type === schema.nodes.paragraph) block3 = { type: parent.type, attrs: { style, align } };
+    return { marks: marks.filter((m) => PAINTED.includes(m.type)), block: block3 };
+  }
+  function paint5(view2, look) {
+    const { doc: doc3, selection, tr } = view2.state;
+    let { from, to } = selection;
+    const { $from } = selection;
+    if (selection.empty) {
+      if (!$from.parent.isTextblock) return;
+      from = $from.start();
+      to = $from.end();
+    }
+    eachText(doc3, from, to, (node, pos, a, b) => {
+      const whole = a === 0 && b === node.content.size;
+      if (!look.block || !whole || node.type === schema.nodes.item_text) return;
+      const { id, dir, lang, span } = node.attrs;
+      tr.setNodeMarkup(pos, look.block.type, { id, dir, lang, span, ...look.block.attrs });
+    });
+    if (from < to) {
+      for (const type of PAINTED) tr.removeMark(from, to, type);
+      for (const mark3 of look.marks) tr.addMark(from, to, mark3);
+    }
+    if (tr.docChanged) view2.dispatch(tr.setMeta("label", "Format painter"));
+  }
+  function savable(node, from, to) {
+    if (node.isTextblock) return node.cut(Math.max(0, from), Math.min(node.content.size, to));
+    if (node.type === schema.nodes.equation) return node;
+    if (node.type !== schema.nodes.list) return null;
+    const items2 = [];
+    node.forEach((item2, offset) => {
+      if (offset < to && offset + item2.nodeSize > from) items2.push(item2);
+    });
+    return items2.length ? node.copy(Fragment.from(items2)) : null;
+  }
+  var isEmptyLine = (node) => node.isTextblock && node.content.size === 0;
+  function blocksToSave(view2) {
+    const { doc: doc3, selection } = view2.state;
+    const { empty: empty2 } = selection;
+    const nodes = [];
+    let left = 0;
+    doc3.forEach(
+      (section, off) => section.forEach((node, o) => {
+        const start2 = off + 1 + o;
+        if (start2 >= selection.to || start2 + node.nodeSize <= selection.from) return;
+        const part = empty2 ? savable(node, 0, node.content.size) : savable(node, selection.from - start2 - 1, selection.to - start2 - 1);
+        if (part) nodes.push(part);
+        else left += 1;
+      })
+    );
+    while (nodes.length && isEmptyLine(nodes[0])) nodes.shift();
+    while (nodes.length && isEmptyLine(nodes[nodes.length - 1])) nodes.pop();
+    return { blocks: nodes.map((n) => ({ ...nodeToBlock(n), id: newBlockId() })), left };
+  }
+
+  // src/quickedit.js
+  function onSelection(command) {
+    if (pagesText.inCell()) toast("A table cell’s text and look are changed in Tables & Calc.");
+    else formatSelection(command);
+  }
+  function toCase(how = null) {
+    onSelection(() => {
+      if (!changeCase(editorView(), how)) toast("Select the words to change first, or put the cursor in one.");
+    });
+  }
+  function caseMenu(e) {
+    const box = e.currentTarget.getBoundingClientRect();
+    popMenu(CASES.map(([how, label2]) => [label2, () => toCase(how)]), box.left, box.bottom + 4, "Change case", focusDocument);
+  }
+  var painter = { look: null, keep: false };
+  function setPainter(look, keep = false) {
+    Object.assign(painter, { look, keep });
+    $("fmt-painter").classList.toggle("btn-active", Boolean(look));
+    $("fmt-painter").setAttribute("aria-pressed", String(Boolean(look)));
+    document.body.classList.toggle("painting", Boolean(look));
+  }
+  async function pressPainter(e) {
+    if (e.detail === 2) {
+      painter.keep = true;
+      if (painter.look) toast("Click or select what to format. Press Escape when done.");
+      return;
+    }
+    if (painter.look) {
+      setPainter(null);
+      return;
+    }
+    painter.keep = false;
+    const look = await pagesText.read(() => lookHere(editorView()));
+    if (look) setPainter(look, painter.keep);
+    else toast("Put the cursor in the text whose look you want first.");
+  }
+  function onSelected() {
+    const { look, keep } = painter;
+    if (!look) return;
+    onSelection(() => paint5(editorView(), look));
+    if (!keep) setPainter(null);
+  }
+  function initQuickEdit() {
+    $("fmt-case").addEventListener("click", caseMenu);
+    $("fmt-painter").addEventListener("click", pressPainter);
+    for (const id of ["fmt-case", "fmt-painter"]) $(id).addEventListener("mousedown", (e) => e.preventDefault());
+    on("mouse-selected", onSelected);
+    setDropRunner(dropSelection);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && painter.look) setPainter(null);
+    });
+  }
+
+  // src/hidden.js
+  var AFTER_MS = 150;
+  var hidden = { on: false, timer: 0, seq: 0 };
+  var SVG = "http://www.w3.org/2000/svg";
+  var svg = (tag, attrs, text2 = "") => {
+    const el = document.createElementNS(SVG, tag);
+    for (const [name, value2] of Object.entries(attrs)) el.setAttribute(name, String(value2));
+    el.textContent = text2;
+    return el;
+  };
+  var LABELS = { page_break: "Page break", column_break: "Column break" };
+  var SIGNS = { paragraph: "¶", line: "↵" };
+  var COLUMN_BREAK = 90;
+  function drawing(marks, w, h2) {
+    const root = svg("svg", { viewBox: `0 0 ${w} ${h2}` });
+    const dots = { space: "", fixed_space: "" };
+    for (const { kind, x, top, bottom, rtl } of marks) {
+      const size = (bottom - top) / 1.2;
+      const base2 = top + 0.9 * size;
+      if (kind in dots) dots[kind] += `M${x} ${base2 - 0.25 * size}h0`;
+      else if (kind in SIGNS) root.append(svg("text", { x: x + (rtl ? -1 : 1), y: base2, "font-size": size * 0.9, "text-anchor": rtl ? "end" : "start" }, SIGNS[kind]));
+      else {
+        const y = (top + bottom) / 2;
+        const long = kind === "page_break" ? w - 2 * x : COLUMN_BREAK;
+        root.append(
+          svg("path", { class: "hidden-break", d: `M${x} ${y}h${long}` }),
+          svg("text", { class: "hidden-label", x: x + long / 2, y: y + 2.5, "font-size": 8, "text-anchor": "middle" }, LABELS[kind])
+        );
+      }
+    }
+    if (dots.space) root.append(svg("path", { class: "hidden-space", d: dots.space }));
+    if (dots.fixed_space) root.append(svg("path", { class: "hidden-space fixed", d: dots.fixed_space }));
+    return root;
+  }
+  async function showPages(seq) {
+    const r = await call("live_hidden", { pages: pagesHidden.pages() });
+    if (seq === hidden.seq && r.kind === "live_hidden") pagesHidden.draw(r.marks, drawing);
+  }
+  function showSoon(delay = AFTER_MS) {
+    window.clearTimeout(hidden.timer);
+    hidden.seq += 1;
+    const { seq } = hidden;
+    if (!hidden.on) return;
+    hidden.timer = window.setTimeout(() => editorMode() === "pages" ? showPages(seq) : reportHidden.mark(blocksOnScreen()), delay);
+  }
+  function toggleHidden() {
+    hidden.on = !hidden.on;
+    $("fmt-hidden").classList.toggle("btn-active", hidden.on);
+    $("fmt-hidden").setAttribute("aria-pressed", String(hidden.on));
+    $("classic-editor").classList.toggle("show-hidden", hidden.on);
+    if (!hidden.on) {
+      pagesHidden.draw([], drawing);
+      reportHidden.mark([]);
+    }
+    showSoon(0);
+    focusDocument();
+  }
+  function initHidden() {
+    $("fmt-hidden").addEventListener("mousedown", (e) => e.preventDefault());
+    $("fmt-hidden").addEventListener("click", toggleHidden);
+    for (const event of ["page-count", "pages-on-screen", "document-changed", "editor-mode"]) on(event, () => showSoon());
+    $("classic-editor").addEventListener("scroll", () => showSoon());
+  }
+
   // src/outline.js
   var ICONS = { heading: "H", paragraph: "¶", list: "•", table: "▦", chart: "▥", equation: "∑", image: "▣", break: "⤓", other: "·" };
   var ol = {
@@ -21025,7 +25733,7 @@
     store.chartNames = new Map(r.charts.map((c) => [c.id, c.name || c.title || c.id]));
     schedule2(0);
   }
-  function actionButton(label2, text, run2) {
+  function actionButton(label2, text2, run2) {
     return h(
       "button",
       {
@@ -21039,7 +25747,7 @@
           run2();
         }
       },
-      text
+      text2
     );
   }
   function dropTarget(el, target) {
@@ -21187,18 +25895,18 @@
     }
     schedule2(0);
   }
-  function setActive({ section, block: block2 }) {
-    ol.active = { section, block: block2 };
-    const list = $("section-list");
-    if (!list) return;
-    for (const el of list.querySelectorAll(".ol-row.active")) {
+  function setActive({ section, block: block3 }) {
+    ol.active = { section, block: block3 };
+    const list2 = $("section-list");
+    if (!list2) return;
+    for (const el of list2.querySelectorAll(".ol-row.active")) {
       el.classList.remove("active");
       el.setAttribute("aria-selected", "false");
       if (el.classList.contains("ol-block")) el.tabIndex = -1;
     }
-    const sec = list.querySelector(`.ol-section[data-section="${CSS.escape(section || "")}"]`);
+    const sec = list2.querySelector(`.ol-section[data-section="${CSS.escape(section || "")}"]`);
     if (sec) sec.classList.add("active");
-    const row = block2 && list.querySelector(`.ol-block[data-block="${CSS.escape(block2)}"]`);
+    const row = block3 && list2.querySelector(`.ol-block[data-block="${CSS.escape(block3)}"]`);
     if (row) {
       row.classList.add("active");
       row.setAttribute("aria-selected", "true");
@@ -21206,7 +25914,7 @@
       row.scrollIntoView({ block: "nearest" });
     }
   }
-  function onKey(e) {
+  function onKey2(e) {
     const row = e.target.closest && e.target.closest(".ol-row");
     if (!row) return;
     const rows = [...$("section-list").querySelectorAll(".ol-row")];
@@ -21258,7 +25966,7 @@
       ol.chartsLoaded = false;
       schedule2(0);
     });
-    $("section-list").addEventListener("keydown", onKey);
+    $("section-list").addEventListener("keydown", onKey2);
     $("btn-outline-fold").addEventListener("click", () => foldAll(true));
     $("btn-outline-unfold").addEventListener("click", () => foldAll(false));
     new MutationObserver(() => visible() && schedule2(0)).observe($("doc-outline"), { attributes: true, attributeFilter: ["class"] });
@@ -21296,9 +26004,9 @@
   function turnText(q) {
     return ["", ", turned a quarter right", ", upside down", ", turned a quarter left"][q] || "";
   }
-  function setBusy(text) {
-    studio.busy = Boolean(text);
-    $("sb-busy").textContent = text || "";
+  function setBusy(text2) {
+    studio.busy = Boolean(text2);
+    $("sb-busy").textContent = text2 || "";
     sync();
   }
   function sync() {
@@ -21342,9 +26050,9 @@
             role: "button",
             tabindex: "0",
             dataset: { scan: s.scan },
-            onclick: () => select(s.scan),
+            onclick: () => select2(s.scan),
             onkeydown: (e) => {
-              if (e.key === "Enter" || e.key === " ") select(s.scan);
+              if (e.key === "Enter" || e.key === " ") select2(s.scan);
             }
           },
           h(
@@ -21381,7 +26089,7 @@
       fill($("sb-findings"));
       return;
     }
-    const items = s.findings.map(
+    const items2 = s.findings.map(
       (f, i2) => h(
         "div",
         {
@@ -21399,7 +26107,7 @@
     );
     fill(
       $("sb-findings"),
-      items.length ? items : h("div", { class: "ok-line" }, "✓ No changes to the printed content found on this page."),
+      items2.length ? items2 : h("div", { class: "ok-line" }, "✓ No changes to the printed content found on this page."),
       s.notes.map((n) => h("div", { class: "preview-warning" }, n))
     );
   }
@@ -21444,7 +26152,7 @@
   }
   function attachBrush(sheet, s) {
     let points = null;
-    let svg = null;
+    let svg2 = null;
     const toMm = (e) => {
       const r = sheet.getBoundingClientRect();
       return [(e.clientX - r.left) / r.width * s.page_width_mm, (e.clientY - r.top) / r.height * s.page_height_mm];
@@ -21455,17 +26163,17 @@
       c.setAttribute("cx", String(p[0]));
       c.setAttribute("cy", String(p[1]));
       c.setAttribute("r", String(radius()));
-      svg.append(c);
+      svg2.append(c);
     };
     sheet.addEventListener("pointerdown", (e) => {
       if (!$("sb-brush").checked || studio.busy || e.button !== 0) return;
       e.preventDefault();
       sheet.setPointerCapture(e.pointerId);
-      svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("class", "sb-stroke");
-      svg.setAttribute("viewBox", `0 0 ${s.page_width_mm} ${s.page_height_mm}`);
-      svg.setAttribute("preserveAspectRatio", "none");
-      sheet.append(svg);
+      svg2 = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg2.setAttribute("class", "sb-stroke");
+      svg2.setAttribute("viewBox", `0 0 ${s.page_width_mm} ${s.page_height_mm}`);
+      svg2.setAttribute("preserveAspectRatio", "none");
+      sheet.append(svg2);
       points = [toMm(e)];
       dot(points[0]);
     });
@@ -21502,7 +26210,7 @@
     renderScans();
     renderSheet();
   }
-  function select(id) {
+  function select2(id) {
     studio.selected = id;
     studio.finding = -1;
     renderScans();
@@ -21549,7 +26257,7 @@
     studio.scans.push(r);
     studio.scans.sort((a, b) => a.page - b.page);
     fill($("sb-result"));
-    select(r.scan);
+    select2(r.scan);
   }
   async function removeScan(id) {
     const r = await call("signback_remove_scan", { scan: id });
@@ -21770,6 +26478,93 @@
     initSignback();
   }
 
+  // src/savedtext.js
+  var MAX_NAME = 80;
+  async function savedTexts() {
+    const r = await call("saved_texts");
+    return r.kind === "saved_texts" ? r.texts : [];
+  }
+  async function editTexts(label2, commands) {
+    const r = await callInOrder("edit", { label: label2, commands });
+    if (r.kind === "error") {
+      toast(r.message, "error");
+      return false;
+    }
+    absorb(r);
+    return true;
+  }
+  async function savedTextMenu(button) {
+    const box = button.getBoundingClientRect();
+    const texts = await savedTexts();
+    const items2 = texts.map((t) => [t.name, () => insertBlocks(t.blocks, "Insert saved text"), previewOf(t.blocks, 200)]);
+    popMenu(
+      [
+        ...items2.length ? items2 : ["Nothing saved in this report yet. Select a paragraph you use often and save it."],
+        null,
+        ["Save the selected text…", () => saveSelection(texts), "Keep the selected paragraphs, or the one at the cursor, under a name"],
+        ["Rename or delete…", items2.length ? () => manage(texts) : null]
+      ],
+      box.left,
+      box.bottom + 4,
+      "Saved text",
+      focusDocument
+    );
+  }
+  async function saveSelection(texts) {
+    const found2 = await pagesText.read(() => blocksToSave(editorView()));
+    if (!found2 || !found2.blocks.length) {
+      toast(found2?.left ? "Tables, charts and pictures can’t be saved as text." : "Select the text to save first.");
+      return;
+    }
+    const { blocks, left } = found2;
+    dialog(
+      "Save text",
+      h("p", null, `Kept in this report, to put in again from Insert > Saved text: “${previewOf(blocks)}”`, left ? " The tables, charts and pictures selected are left out." : ""),
+      [
+        { id: "name", label: "Name", value: previewOf(blocks, 40).replace(/…$/, "") },
+        { id: "replace", label: "Replace the saved text of this name, if there is one", type: "checkbox", value: false }
+      ],
+      "Save",
+      async ({ name, replace: replace3 }) => {
+        const problem = nameProblem([name]) || !replace3 && hasText(texts, name) && `There is a saved text called ${name} already.`;
+        if (problem) {
+          toast(problem, "error");
+          return false;
+        }
+        const done = await editTexts("Save text", [{ op: "save_text", text: { name, blocks } }]);
+        if (done) {
+          toast(`Saved. Insert > Saved text puts “${name}” in.`);
+          focusDocument();
+        }
+        return done;
+      }
+    );
+  }
+  function nameProblem(names) {
+    if (names.some((n) => !n)) return "Give it a name.";
+    return names.some((n) => [...n].length > MAX_NAME) ? `A name has at most ${MAX_NAME} letters.` : null;
+  }
+  function manage(texts) {
+    dialog(
+      "Saved texts",
+      "Change a name, or empty it to delete that text. What is in the report already stays.",
+      texts.map((t, i2) => ({ id: `text-${i2}`, label: previewOf(t.blocks), value: t.name })),
+      "Save",
+      async (values) => {
+        const names = texts.map((_, i2) => values[`text-${i2}`]);
+        const { twice, commands } = renameCommands(texts, names);
+        const problem = twice ? `Two saved texts can’t both be called ${twice}.` : nameProblem(names.filter(Boolean));
+        if (problem) {
+          toast(problem, "error");
+          return false;
+        }
+        const done = !commands.length || await editTexts("Change saved texts", commands);
+        if (done) focusDocument();
+        return done;
+      }
+    );
+  }
+
   // src/guidepages.js
   var GUIDE = {
     "chapters": [
@@ -21787,9 +26582,11 @@
         "title": "Writing",
         "pages": [
           "typing",
+          "checking",
           "fonts-languages",
           "outline-sections",
           "inserting",
+          "references",
           "page-preview",
           "templates"
         ]
@@ -23056,6 +27853,31 @@
                   "v": " to open the other file and lose them."
                 }
               ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The reports you used last are listed on the empty page that DocuGrid starts with, and under "
+              },
+              {
+                "t": "bold",
+                "v": "Recent"
+              },
+              {
+                "t": "text",
+                "v": " beside "
+              },
+              {
+                "t": "bold",
+                "v": "Open"
+              },
+              {
+                "t": "text",
+                "v": ". The ✕ beside one takes it off the list and leaves the file where it is."
+              }
             ]
           },
           {
@@ -24352,6 +29174,180 @@
             "c": [
               {
                 "t": "text",
+                "v": "Paste from Word, Excel or a web page"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "code",
+                "v": "Ctrl+V"
+              },
+              {
+                "t": "text",
+                "v": " keeps the look of what you copied: headings, lists, tables and pictures come in too. A table's cells go to "
+              },
+              {
+                "t": "bold",
+                "v": "Tables & Calc"
+              },
+              {
+                "t": "text",
+                "v": ", so its numbers can be used there. Click "
+              },
+              {
+                "t": "bold",
+                "v": "Paste options"
+              },
+              {
+                "t": "text",
+                "v": " after a paste to match the report's style or to keep only the text. "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Shift+V"
+              },
+              {
+                "t": "text",
+                "v": " pastes plain text straight away."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Work faster"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Move words:"
+                },
+                {
+                  "t": "text",
+                  "v": " select them and drag them to their new place. Hold "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl"
+                },
+                {
+                  "t": "text",
+                  "v": " as you let go to copy them."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Change case:"
+                },
+                {
+                  "t": "text",
+                  "v": " select words and press "
+                },
+                {
+                  "t": "code",
+                  "v": "Shift+F3"
+                },
+                {
+                  "t": "text",
+                  "v": ", once or more, for first letters, all capitals or small letters."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Copy a look:"
+                },
+                {
+                  "t": "text",
+                  "v": " click in text that looks right, click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Format painter"
+                },
+                {
+                  "t": "text",
+                  "v": " on the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Home"
+                },
+                {
+                  "t": "text",
+                  "v": " tab, then select the text that should look the same. Double-click the button to do several."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Keep standard paragraphs:"
+                },
+                {
+                  "t": "text",
+                  "v": " select a paragraph such as a disclaimer, then "
+                },
+                {
+                  "t": "bold",
+                  "v": "Insert"
+                },
+                {
+                  "t": "text",
+                  "v": " › "
+                },
+                {
+                  "t": "bold",
+                  "v": "Saved text"
+                },
+                {
+                  "t": "text",
+                  "v": " › "
+                },
+                {
+                  "t": "bold",
+                  "v": "Save the selected text"
+                },
+                {
+                  "t": "text",
+                  "v": ". Pick it from the same menu whenever you need it."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "See hidden marks:"
+                },
+                {
+                  "t": "text",
+                  "v": " press "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+Shift+8"
+                },
+                {
+                  "t": "text",
+                  "v": " to show spaces, paragraph ends and breaks. They are never printed."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
                 "v": "Take back a change"
               }
             ]
@@ -24378,6 +29374,371 @@
               {
                 "t": "text",
                 "v": " to redo. Typing is undone in bursts: one undo takes back what you typed since your last short pause."
+              }
+            ]
+          }
+        ]
+      },
+      "checking": {
+        "title": "Find, check and correct your text",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "DocuGrid can find any words in the report, count them, and point out spelling and grammar mistakes as you write. All of it happens on your PC: no text is sent anywhere."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Find and replace"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Press "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+F"
+                },
+                {
+                  "t": "text",
+                  "v": ". A bar opens at the top. Type what you are looking for."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Every match turns yellow, and the bar says how many there are. Press "
+                },
+                {
+                  "t": "code",
+                  "v": "Enter"
+                },
+                {
+                  "t": "text",
+                  "v": " for the next one and "
+                },
+                {
+                  "t": "code",
+                  "v": "Shift+Enter"
+                },
+                {
+                  "t": "text",
+                  "v": " for the one before."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "To change words, press "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+H"
+                },
+                {
+                  "t": "text",
+                  "v": ". Type the new words, then click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Replace"
+                },
+                {
+                  "t": "text",
+                  "v": " for the current match or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Replace all"
+                },
+                {
+                  "t": "text",
+                  "v": " for every one."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Match case"
+              },
+              {
+                "t": "text",
+                "v": " tells capitals from small letters, and "
+              },
+              {
+                "t": "bold",
+                "v": "Whole words"
+              },
+              {
+                "t": "text",
+                "v": " leaves out matches inside longer words. "
+              },
+              {
+                "t": "bold",
+                "v": "Replace all"
+              },
+              {
+                "t": "text",
+                "v": " is one step: "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Z"
+              },
+              {
+                "t": "text",
+                "v": " brings everything back. Live values and table cells come from your numbers, so Replace leaves them alone and the bar says how many it found there."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Spelling"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A red line under a word means that it is not in the English, Bangla or Arabic dictionary. Right-click the word to:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "pick the right spelling;"
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Add to my dictionary"
+                },
+                {
+                  "t": "text",
+                  "v": ", for names and terms you use often;"
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Ignore all"
+                },
+                {
+                  "t": "text",
+                  "v": ", until you close DocuGrid."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "code",
+                "v": "F7"
+              },
+              {
+                "t": "text",
+                "v": " goes from one mistake to the next. The "
+              },
+              {
+                "t": "bold",
+                "v": "Spelling"
+              },
+              {
+                "t": "text",
+                "v": " group on the "
+              },
+              {
+                "t": "bold",
+                "v": "Review"
+              },
+              {
+                "t": "text",
+                "v": " tab turns checking on and off and shows your dictionary."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Grammar"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A blue line marks a likely slip in English, such as "
+              },
+              {
+                "t": "italic",
+                "v": "an loan"
+              },
+              {
+                "t": "text",
+                "v": " or "
+              },
+              {
+                "t": "italic",
+                "v": "the the"
+              },
+              {
+                "t": "text",
+                "v": ". Right-click it to see what is wrong and to fix it. If one kind of check is not useful to you, pick "
+              },
+              {
+                "t": "bold",
+                "v": "Stop checking for this"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Checking options"
+              },
+              {
+                "t": "text",
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "Review"
+              },
+              {
+                "t": "text",
+                "v": " tab turns grammar on or off, and chooses British English, American English or both."
+              }
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "text",
+                "v": "The check finds common slips, not every mistake. Read important reports once more yourself."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "AutoCorrect"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "While you type, straight quotes turn curly and "
+              },
+              {
+                "t": "code",
+                "v": "--"
+              },
+              {
+                "t": "text",
+                "v": " turns into a dash. Click "
+              },
+              {
+                "t": "bold",
+                "v": "AutoCorrect"
+              },
+              {
+                "t": "text",
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "Review"
+              },
+              {
+                "t": "text",
+                "v": " tab to turn this off, or to add short forms of your own: with the line "
+              },
+              {
+                "t": "code",
+                "v": "bb = Bangladesh Bank"
+              },
+              {
+                "t": "text",
+                "v": ", typing "
+              },
+              {
+                "t": "code",
+                "v": "bb"
+              },
+              {
+                "t": "text",
+                "v": " and a space writes the full name. If a correction is not what you want, press "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Z"
+              },
+              {
+                "t": "text",
+                "v": " once."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Count pages and words"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The bar at the bottom of the window shows the pages, words and characters. Select some text to count only that part."
               }
             ]
           }
@@ -25921,6 +31282,322 @@
           }
         ]
       },
+      "references": {
+        "title": "Cite sources and make an index",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The "
+              },
+              {
+                "t": "bold",
+                "v": "References"
+              },
+              {
+                "t": "text",
+                "v": " group on the "
+              },
+              {
+                "t": "bold",
+                "v": "Insert"
+              },
+              {
+                "t": "text",
+                "v": " tab adds citations, a list of the works you cite, and an index with page numbers. DocuGrid keeps them right when the report changes."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Cite a work"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Click where the citation should go and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Citation"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "The first time, DocuGrid asks for the source: its author, title and year. Write people as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Rahman, Azam"
+                },
+                {
+                  "t": "text",
+                  "v": ", and organisations as they are."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Type the pages if you want them, such as "
+                },
+                {
+                  "t": "code",
+                  "v": "12"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "code",
+                  "v": "12-14"
+                },
+                {
+                  "t": "text",
+                  "v": ", and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Insert"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The text shows, for example, "
+              },
+              {
+                "t": "italic",
+                "v": "(Bangladesh Bank, 2023, p. 12)"
+              },
+              {
+                "t": "text",
+                "v": ". Double-click a citation on the pages to change it."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Sources"
+              },
+              {
+                "t": "text",
+                "v": " lists every work, to add, change or delete one, and sets the style: author and year, or numbers such as "
+              },
+              {
+                "t": "italic",
+                "v": "[1]"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Add the reference list"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Click at the end of the report and click "
+              },
+              {
+                "t": "bold",
+                "v": "Reference list"
+              },
+              {
+                "t": "text",
+                "v": ". It lists the works you cite, in order, and follows every change."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Make an index"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Select a word or a few words that readers may look for, and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Mark for index"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Listed as"
+                },
+                {
+                  "t": "text",
+                  "v": " is what the index will say. To group terms, fill in the second box too: "
+                },
+                {
+                  "t": "italic",
+                  "v": "LCR"
+                },
+                {
+                  "t": "text",
+                  "v": " under "
+                },
+                {
+                  "t": "italic",
+                  "v": "Ratios"
+                },
+                {
+                  "t": "text",
+                  "v": ", for example."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Tick the box at the bottom to mark the words wherever the report uses them, and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Mark"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click at the end of the report and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Index"
+                },
+                {
+                  "t": "text",
+                  "v": ". It lists the terms in order of the alphabet with their page numbers."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The marked words look the same as before. To change a term or take it out, click in the marked words and click "
+              },
+              {
+                "t": "bold",
+                "v": "Mark for index"
+              },
+              {
+                "t": "text",
+                "v": " again."
+              }
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "text",
+                "v": "For an index in two or three columns, put it in a section of its own and set "
+              },
+              {
+                "t": "bold",
+                "v": "Columns"
+              },
+              {
+                "t": "text",
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "Layout"
+              },
+              {
+                "t": "text",
+                "v": " tab. See "
+              },
+              {
+                "t": "link",
+                "v": "Organise with the outline and sections",
+                "to": "outline-sections"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "In a Word copy, right-click the index and choose "
+              },
+              {
+                "t": "bold",
+                "v": "Update Field"
+              },
+              {
+                "t": "text",
+                "v": ": Word then fills in its own page numbers."
+              }
+            ]
+          }
+        ]
+      },
       "page-preview": {
         "title": "See the real pages",
         "blocks": [
@@ -26018,6 +31695,58 @@
                 "t": "text",
                 "v": "The pages in the editor are a close guide. Lines may break in slightly different places from the PDF. The preview is always exact."
               }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Look over many pages"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Thumbnails"
+                },
+                {
+                  "t": "text",
+                  "v": " on the "
+                },
+                {
+                  "t": "bold",
+                  "v": "View"
+                },
+                {
+                  "t": "text",
+                  "v": " tab shows a small picture of every page. Click one to go there."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Two pages"
+                },
+                {
+                  "t": "text",
+                  "v": " shows the pages side by side."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Zoom"
+                },
+                {
+                  "t": "text",
+                  "v": " sets the size of the pages on screen."
+                }
+              ]
             ]
           },
           {
@@ -26460,6 +32189,72 @@
               {
                 "t": "text",
                 "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Copy, cut and paste cells"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Copy with "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+C"
+              },
+              {
+                "t": "text",
+                "v": " or cut with "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+X"
+              },
+              {
+                "t": "text",
+                "v": ", click the first cell of the new place and press "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+V"
+              },
+              {
+                "t": "text",
+                "v": ". Formulas come along, and copied ones point at the cells beside their new place, as in Excel. "
+              },
+              {
+                "t": "bold",
+                "v": "Paste"
+              },
+              {
+                "t": "text",
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "Home"
+              },
+              {
+                "t": "text",
+                "v": " tab ("
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Alt+V"
+              },
+              {
+                "t": "text",
+                "v": ") can paste only the formulas, the values or the look, or turn rows into columns."
               }
             ]
           },
@@ -27647,6 +33442,56 @@
               {
                 "t": "text",
                 "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Add a small chart in the sentence"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A sparkline is a chart the size of a word. On the "
+              },
+              {
+                "t": "bold",
+                "v": "Insert"
+              },
+              {
+                "t": "text",
+                "v": " tab, click "
+              },
+              {
+                "t": "bold",
+                "v": "Sparkline"
+              },
+              {
+                "t": "text",
+                "v": ", pick a column of numbers or type a range such as "
+              },
+              {
+                "t": "code",
+                "v": "Sheet1!B2:M2"
+              },
+              {
+                "t": "text",
+                "v": ", choose a line or bars, and click "
+              },
+              {
+                "t": "bold",
+                "v": "Insert"
+              },
+              {
+                "t": "text",
+                "v": ". It follows the numbers in Tables & Calc. Double-click it to change it."
               }
             ]
           }
@@ -30940,15 +36785,15 @@
     }
     return searchText[id];
   }
-  function searchGuide(query) {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
+  function searchGuide(query2) {
+    const words2 = query2.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words2.length) return [];
     const hits = [];
     for (const id of Object.keys(GUIDE.pages)) {
-      const text = textOf(id);
-      if (!words.every((w) => text.includes(w))) continue;
+      const text2 = textOf(id);
+      if (!words2.every((w) => text2.includes(w))) continue;
       const title = GUIDE.pages[id].title.toLowerCase();
-      hits.push({ id, score: words.filter((w) => title.includes(w)).length });
+      hits.push({ id, score: words2.filter((w) => title.includes(w)).length });
     }
     hits.sort((a, b) => b.score - a.score);
     return hits.map((x) => x.id);
@@ -30969,7 +36814,7 @@
       }
     });
   }
-  function picture(b) {
+  function picture2(b) {
     const img = h("img", { src: `help/${b.src}`, alt: b.alt, loading: "lazy" });
     return h(
       "button",
@@ -30983,7 +36828,7 @@
     show(box, true);
     box.focus();
   }
-  function block(b) {
+  function block2(b) {
     switch (b.t) {
       case "h2":
         return h("h2", null, inline(b.c));
@@ -30996,7 +36841,7 @@
       case "tip":
         return h("div", { class: "help-tip" }, inline(b.c));
       case "img":
-        return picture(b);
+        return picture2(b);
       case "pre":
         return h("pre", { class: "help-pre" }, b.v);
       default:
@@ -31019,7 +36864,7 @@
       $("help-body"),
       h("div", { class: "help-chapter" }, chapterOf(id)),
       h("h1", null, p.title),
-      p.blocks.map(block),
+      p.blocks.map(block2),
       next ? h(
         "div",
         { class: "help-next" },
@@ -31054,7 +36899,7 @@
       GUIDE.chapters.map((c) => [h("h2", null, c.title), h("ul", { class: "help-contents" }, c.pages.map(pageLink))])
     );
   }
-  function draw() {
+  function draw2() {
     if (current2) drawPage(current2);
     else drawContents();
     $("help-back").disabled = back.length === 0;
@@ -31064,13 +36909,13 @@
     if (id !== current2) back.push(current2);
     current2 = id;
     if (id) $("help-search").value = "";
-    draw();
+    draw2();
   }
   function openHelp(id = null) {
     show($("help-drawer"), true);
     $("rail-help").setAttribute("aria-pressed", "true");
     if (id !== void 0 && id !== current2) go(id);
-    else draw();
+    else draw2();
     $("help-drawer").focus();
   }
   function closeHelp() {
@@ -31093,14 +36938,14 @@
     $("help-back").addEventListener("click", () => {
       if (!back.length) return;
       current2 = back.pop();
-      draw();
+      draw2();
     });
     $("help-search").addEventListener("input", () => {
       if (current2) {
         back.push(current2);
         current2 = null;
       }
-      draw();
+      draw2();
     });
     $("help-zoom").addEventListener("click", () => show($("help-zoom"), false));
     document.addEventListener(
@@ -31184,7 +37029,10 @@
             pri: 1,
             items: [
               { label: "Undo", icon: "↶", tip: "Undo (Ctrl+Z)", run: press("btn-undo"), mirror: "btn-undo" },
-              { label: "Redo", icon: "↷", tip: "Redo (Ctrl+Y)", run: press("btn-redo"), mirror: "btn-redo" }
+              { label: "Redo", icon: "↷", tip: "Redo (Ctrl+Y)", run: press("btn-redo"), mirror: "btn-redo" },
+              { label: "Paste", icon: "⎘", tip: "Choose how the next Ctrl+V comes in: with its formatting, in the report's style, text only, or as a picture (Ctrl+Alt+V)", run: (e) => pasteMenu2(e && e.currentTarget) },
+              { label: "Find", icon: "⌕", tip: "Find and replace in the whole report (Ctrl+F; Ctrl+H to replace; F3 for the next match)", run: () => openFind() },
+              { adopt: "fmt-painter", label: "Format painter", icon: "🖌", tip: "Copy a look: put the cursor in text that has it, press this, then select the words to give it to, or click a paragraph. Double-click to go on until Escape." }
             ]
           },
           {
@@ -31192,7 +37040,7 @@
             pri: 3,
             rows: [
               ["fmt-style", "fmt-font", "fmt-size"],
-              ["fmt-bold", "fmt-italic", "fmt-underline", "fmt-strike", "fmt-color", "fmt-highlight", "fmt-clear"]
+              ["fmt-bold", "fmt-italic", "fmt-underline", "fmt-strike", "fmt-color", "fmt-highlight", "fmt-case", "fmt-clear"]
             ]
           },
           {
@@ -31200,7 +37048,7 @@
             pri: 2,
             rows: [
               ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]'],
-              ["fmt-dir", "fmt-lang"]
+              ["fmt-dir", "fmt-lang", "fmt-hidden"]
             ]
           }
         ]
@@ -31217,7 +37065,8 @@
               { adopt: "ins-value", label: "Value", icon: "=", tip: "Insert a live value from Calc (type = in text)" },
               { adopt: "ins-table", label: "Table", icon: "▦", tip: "Insert a Calc table" },
               { adopt: "ins-new-table", label: "New table", icon: "⊞", tip: "Make a new table here (kept in Tables & Calc)" },
-              { adopt: "ins-chart", label: "Chart", icon: "▥", tip: "Insert a chart" }
+              { adopt: "ins-chart", label: "Chart", icon: "▥", tip: "Insert a chart" },
+              { label: "Sparkline", icon: "∿", tip: "Insert a small chart in the line of text, from a row or column in Calc", run: () => editorCommands.sparkline() }
             ]
           },
           {
@@ -31226,6 +37075,30 @@
             items: [
               { adopt: "ins-eq", label: "Equation", icon: "∑", tip: "Insert an equation on its own line" },
               { label: "Inline eq.", icon: "$", tip: "Insert an equation inside the line (type $$)", run: () => editorCommands.inlineMath(), keepFocus: true }
+            ]
+          },
+          {
+            name: "References",
+            pri: 2,
+            items: [
+              { label: "Citation", icon: "❝", tip: "Cite a work from the report’s sources, with the pages", run: () => editorCommands.citation() },
+              { label: "Reference list", icon: "☰", tip: "Insert the list of works cited, made from the sources", run: () => editorCommands.bibliography() },
+              { label: "Sources", icon: "📚", tip: "Add and change the works the report cites, and the citation style", run: () => openSources() },
+              { label: "Mark for index", icon: "🔖", tip: "List the selected words in the index, or change how they are listed", run: () => editorCommands.markIndex() },
+              { label: "Index", icon: "🔤", tip: "Insert the index: the marked words with their page numbers", run: () => editorCommands.index() }
+            ]
+          },
+          {
+            name: "Text",
+            pri: 2,
+            items: [
+              {
+                label: "Saved text",
+                icon: "❡",
+                popup: true,
+                tip: "Put in a standard paragraph kept with this report, such as a disclaimer, or save the selected text as one",
+                run: (e) => savedTextMenu(e.currentTarget)
+              }
             ]
           },
           {
@@ -31294,6 +37167,17 @@
         key: "R",
         groups: [
           {
+            name: "Spelling and grammar",
+            pri: 3,
+            items: [
+              { label: "Next mistake", icon: "✓", tip: "Go to the next spelling or grammar mistake, with changes to choose from (F7)", run: () => nextIssue() },
+              { adopt: "btn-spelling", label: "Check typing", icon: "﹏", tip: "Underline mistakes while you type: spelling in English, Bangla and Arabic, and English grammar. Right-click one to fix it." },
+              { label: "Checking options", icon: "⚙", tip: "British or American spelling, the grammar check, and the checks you turned off", run: () => editChecking() },
+              { label: "My dictionary", icon: "☰", tip: "See and change the words you added: names and terms DocuGrid accepts in all your reports", run: () => editWords() },
+              { label: "AutoCorrect", icon: "“”", tip: "Curly quotes, dashes and your own replacements, made while you type. Ctrl+Z right after one takes it back.", run: () => editAutoCorrect() }
+            ]
+          },
+          {
             name: "Data",
             pri: 2,
             items: [
@@ -31314,15 +37198,22 @@
           pri: 2,
           items: [
             { adopt: "btn-view-pages", label: "Pages", icon: "▤", tip: "Work on the real pages, laid out as in the PDF" },
+            { adopt: "btn-two-pages", label: "Two pages", icon: "▯▯", tip: "Show the pages two side by side, or one below the other" },
             { adopt: "btn-view-classic", label: "Classic editor", icon: "✎", tip: "The editor of earlier versions, for typing" }
           ]
+        },
+        {
+          name: "Zoom",
+          pri: 3,
+          rows: [["page-zoom"]]
         },
         {
           name: "Panes",
           pri: 2,
           items: [
             { adopt: "btn-split-preview", label: "Page preview", icon: "◫", tip: "Show the real pages beside the editor (Ctrl+P)" },
-            { label: "Outline", icon: "☰", tip: "Show or hide the outline of sections and blocks", run: press("fmt-outline") }
+            { label: "Outline", icon: "☰", tip: "Show or hide the outline of sections and blocks", run: press("fmt-outline") },
+            { adopt: "btn-thumbs", label: "Thumbnails", icon: "☷", tip: "Show or hide every page small, to see the whole layout and jump to a page" }
           ]
         }
       ])
@@ -31339,6 +37230,7 @@
             items: [
               { label: "Undo", icon: "↶", tip: "Undo the last Calc change (Ctrl+Z)", run: press("btn-undo"), mirror: "btn-undo" },
               { label: "Redo", icon: "↷", tip: "Redo (Ctrl+Y)", run: press("btn-redo"), mirror: "btn-redo" },
+              { label: "Paste", icon: "⎘", tip: "Paste the cells copied in Calc: everything, formulas, values only, formatting only, or turned (Ctrl+Alt+V)", run: calcCommands.paste },
               { label: "Clear", icon: "⌫", tip: "Clear the selected cells (Delete)", run: calcCommands.clear }
             ]
           },
@@ -31941,7 +37833,7 @@
     }
     return out;
   }
-  function labelOf(el) {
+  function labelOf2(el) {
     return (el.dataset.label || el.getAttribute("aria-label") || el.title || el.textContent || "").trim();
   }
   function tipsForCommands() {
@@ -31951,7 +37843,7 @@
     const used = /* @__PURE__ */ new Set();
     const pool = "ABCDEFGHIJKLMNOPQRSTUVWXYZ123456789";
     for (const el of visibleCommands(pane)) {
-      const letters = labelOf(el).toUpperCase().replace(/[^A-Z]/g, "");
+      const letters = labelOf2(el).toUpperCase().replace(/[^A-Z]/g, "");
       let key = [...letters].find((c) => !used.has(c));
       if (!key) key = [...pool].find((c) => !used.has(c));
       if (!key) break;
@@ -31966,7 +37858,7 @@
     el.click();
   }
   var altAlone = false;
-  function onKeyDown(e) {
+  function onKeyDown3(e) {
     if (e.isComposing) return;
     if (e.key === "F1" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -32032,7 +37924,7 @@
       showPanel(name);
     });
     window.addEventListener("resize", () => fit());
-    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("keydown", onKeyDown3, true);
     document.addEventListener("keyup", onKeyUp, true);
     document.addEventListener("mousedown", () => {
       if (ribbon.tips) clearTips();
@@ -32040,1468 +37932,152 @@
     showPanel(store.workspace || "document");
   }
 
-  // src/pageedit.js
-  var A4 = [595.28, 841.89];
-  var RECHECK_AFTER_MS = 1500;
-  var RECHECK_POLL_MS = 250;
-  var live = {
-    mode: "pages",
-    /** One entry per page: { w, h, url, stale, loading, el }. */
-    pages: [],
-    busy: false,
-    again: false,
-    timer: 0,
-    /** Lays the pages out again from nothing once typing pauses (see
-     * `recheck`). */
-    recheckTimer: 0,
-    /** Where the selection starts and the caret is (answers of live_caret
-     * and live_move). */
-    anchor: null,
-    focus: null,
-    /** The distance across (points) that Up and Down aim for while pressed
-     * in a row. */
-    goal: null,
-    /** Keys wait for the one before them; `pendingKeys` counts them, so a
-     * held key can't pile up work. */
-    keys: Promise.resolve(),
-    pendingKeys: 0,
-    dragging: false,
-    /** The latest point dragged to, and whether a lookup is under way. */
-    point: null,
-    tracking: false,
-    visible: /* @__PURE__ */ new Set(),
+  // src/thumbs.js
+  var DRAW_AFTER_MS = 700;
+  var thumbs = {
+    open: false,
+    /** One entry per page: { el, img, url }. */
+    items: [],
+    /** The thumbnails on or near the screen. */
+    seen: /* @__PURE__ */ new Set(),
     observer: null,
-    scrollTimer: 0,
-    /** After typing on the pages, the caret follows the classic editor's
-     * selection (see `followEditor`) until a click or a key moves it. */
-    follow: false,
-    /** While typing in a caption (part 3): `{ block, anchor, head }`, the
-     * selection in its text (UTF-16 offsets), which is not editor text. */
-    caption: null,
-    /** Bumped whenever the caret is placed, so a late answer is dropped. */
-    placeToken: 0,
-    placing: false,
-    /** Phase 10 part 1: the box open over a table cell `{ box, cell, info }`,
-     * the cell the caret goes to once the pages show a cell's new value,
-     * and how many cell changes Ctrl+Z (and Ctrl+Y) undo in Calc before
-     * the report's own undo. */
-    cellBox: null,
-    cellTarget: null,
-    /** The latest click's caret lookup (a double-click waits for it). */
-    click: null,
-    /** Changes made on the pages outside the report's own undo, newest
-     * last: 'cell' (a Calc change, Calc undoes it) or a header or footer
-     * change `{ master, part, before, after }` (Phase 10 part 3). Ctrl+Z
-     * (and Ctrl+Y) take these back before the report's own undo; a later
-     * report edit clears them. */
-    sideUndo: [],
-    sideRedo: [],
-    /** The header or footer box open on a page (Phase 10 part 3). */
-    running: null,
-    /** Phase 10 part 4: the pages' zoom (1 is 100%), the selection's boxes
-     * as last drawn (drawn again at a new zoom), each page's pictures and
-     * charts as last asked for (a Map of page to boxes, dropped when the
-     * page changes), the one selected (`{ block, page, left, top, right,
-     * bottom }`) and a handle being dragged. */
-    zoom: 1,
-    wheel: 0,
-    shade: [],
-    figures: /* @__PURE__ */ new Map(),
-    figure: null,
-    drag: null
+    timer: 0,
+    /** The page marked as the one on show in the editor. */
+    current: -1,
+    /** A jump scrolls the pages itself: that scroll marks no page. */
+    jumped: null,
+    frame: 0
   };
-  function scale() {
-    return PX_PER_PT * live.zoom;
-  }
-  function editorMode() {
-    return live.mode;
-  }
-  function setEditorMode(mode) {
-    live.mode = mode === "classic" ? "classic" : "pages";
-    const pages = live.mode === "pages";
-    if ($("back-to-pages")) show($("back-to-pages"), false);
-    show($("page-editor"), pages);
-    show($("classic-editor"), !pages);
-    if ($("page-zoom")) show($("page-zoom"), pages);
-    $("btn-view-pages").classList.toggle("btn-active", pages);
-    $("btn-view-pages").setAttribute("aria-pressed", String(pages));
-    $("btn-view-classic").classList.toggle("btn-active", !pages);
-    $("btn-view-classic").setAttribute("aria-pressed", String(!pages));
-    if (pages) {
-      window.clearTimeout(live.timer);
-      relayout();
-      focusPages();
-    } else {
-      endLive();
-      focusEditor();
-    }
-  }
-  function focusDocument() {
-    if (live.mode === "pages") focusPages();
-    else focusEditor();
-  }
-  async function relayout() {
-    if (live.mode !== "pages") return;
-    if (documentIsBlank()) {
-      showBlank();
-      return;
-    }
-    if (live.busy) {
-      live.again = true;
-      return;
-    }
-    live.busy = true;
-    await settled();
-    const r = await call("live_layout");
-    live.busy = false;
-    if (live.mode === "pages") {
-      if (r.kind === "live_pages") {
-        setPages(r.sizes, r.changed);
-        show($("live-warning"), r.warnings.length > 0);
-        $("live-warning").textContent = r.warnings.join(" ");
-      } else if (r.kind === "error") {
-        show($("live-warning"), true);
-        $("live-warning").textContent = r.message;
-      }
-    }
-    if (live.again) {
-      live.again = false;
-      relayout();
-    } else if (r.kind === "live_pages") {
-      window.clearTimeout(live.recheckTimer);
-      live.recheckTimer = window.setTimeout(recheck, RECHECK_AFTER_MS);
-    }
-  }
-  async function recheck() {
-    if (live.mode !== "pages" || live.busy || documentIsBlank()) return;
-    const r = await call("live_recheck");
-    if (live.mode !== "pages") return;
-    if (r.kind === "live_checking") {
-      if (!live.busy) live.recheckTimer = window.setTimeout(recheck, RECHECK_POLL_MS);
-    } else if (r.kind === "live_pages" && (r.changed.length || r.sizes.length !== live.pages.length)) {
-      setPages(r.sizes, r.changed);
-    }
-  }
-  function showBlank() {
-    forgetPages();
-    show($("live-warning"), false);
-    const sheet = h("div", { class: "live-page live-blank" }, h("p", { class: "live-blank-text" }, "This report is empty. Press any key to start writing."));
-    sizeSheet(sheet, A4);
-    fill($("live-pages"), sheet);
-  }
-  function setPages(sizes, changed) {
-    const before = live.pages.length;
-    if (live.cellTarget) {
-      if (!live.again) placeCell(live.cellTarget);
-    } else if (live.follow) {
-      if (!live.again) followEditor();
-    } else if (changed.length || sizes.length !== live.pages.length) placeAgain();
-    const host = $("live-pages");
-    if (host.querySelector(".live-blank")) fill(host);
-    while (live.pages.length > sizes.length) {
-      const p = live.pages.pop();
-      if (p.url) URL.revokeObjectURL(p.url);
-      live.observer.unobserve(p.el);
-      p.el.remove();
-    }
-    sizes.forEach(([w, ht], i2) => {
-      let p = live.pages[i2];
-      if (!p) {
-        const img = h("img", { class: "live-page-img", alt: `Page ${i2 + 1}`, draggable: "false" });
-        const el = h("div", { class: "live-page", "data-page": String(i2) }, img, h("div", { class: "live-shade" }), h("div", { class: "live-caret hidden" }));
-        p = { w, h: ht, url: null, stale: true, loading: false, el, img };
-        live.pages.push(p);
-        host.append(el);
-        live.observer.observe(el);
-      }
-      p.w = w;
-      p.h = ht;
-      sizeSheet(p.el, [w, ht]);
-    });
-    for (const i2 of changed) if (live.pages[i2]) live.pages[i2].stale = true;
-    if (sizes.length !== before) live.figures.clear();
-    for (const i2 of changed) live.figures.delete(i2);
-    if (live.figure && (changed.length || sizes.length !== before)) refreshFigure();
-    fetchPictures();
-  }
-  function sizeSheet(el, [w, ht]) {
-    el.style.width = `${w * scale()}px`;
-    el.style.height = `${ht * scale()}px`;
-  }
-  async function fetchPictures() {
-    const wanted = [...live.visible].sort((a, b) => a - b);
-    const batch = pagesWanting(live.pages, wanted);
-    if (!batch.length) return;
-    for (const i2 of batch) {
-      live.pages[i2].loading = true;
-      live.pages[i2].stale = false;
-    }
-    const r = await call("live_svgs", { pages: batch });
-    batch.forEach((i2, n) => {
-      const p = live.pages[i2];
-      if (!p) return;
-      p.loading = false;
-      if (r.kind !== "live_svgs" || !r.svgs[n]) {
-        p.stale = true;
-        return;
-      }
-      if (p.url) URL.revokeObjectURL(p.url);
-      p.url = svgUrl(r.svgs[n]);
-      p.img.src = p.url;
-    });
-    if (r.kind === "live_svgs") fetchPictures();
-  }
-  function forgetPages() {
-    clearCaret();
-    for (const p of live.pages) if (p.url) URL.revokeObjectURL(p.url);
-    live.figure = null;
-    live.drag = null;
-    live.figures.clear();
-    live.pages = [];
-    live.visible.clear();
-    if (live.observer) live.observer.disconnect();
-    fill($("live-pages"));
-  }
-  function endLive() {
-    closeRunningBox();
-    window.clearTimeout(live.timer);
-    window.clearTimeout(live.recheckTimer);
-    forgetPages();
-    call("live_end");
-  }
-  function clearCaret() {
-    live.follow = false;
-    live.placeToken += 1;
-    live.anchor = null;
-    live.focus = null;
-    live.goal = null;
-    live.dragging = false;
-    drawShade([]);
-    for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
-  }
-  async function placeAgain() {
-    const { anchor, focus } = live;
-    const same = anchor === focus;
-    clearCaret();
-    if (!focus || !focus.at) return;
-    live.focus = focus;
-    const spot = (at) => at && { page: at.page, x: at.x, y: (at.top + at.bottom) / 2 };
-    const [newFocus, newAnchor] = await Promise.all([
-      caretAt(spot(focus.at)),
-      same || !anchor || !anchor.at ? null : caretAt(spot(anchor.at))
-    ]);
-    if (live.focus !== focus) return;
-    live.focus = newFocus;
-    live.anchor = same ? newFocus : newAnchor || newFocus;
-    if (!newFocus) {
-      live.anchor = null;
-      return;
-    }
-    drawCaret(newFocus.at);
-    if (live.anchor !== live.focus) await select2();
-  }
-  function drawCaret(at) {
-    for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
-    const p = at && live.pages[at.page];
-    if (!p) return;
-    const caret = p.el.querySelector(".live-caret");
-    Object.assign(caret.style, caretStyle(at, scale()));
-    caret.classList.remove("blink");
-    void caret.offsetWidth;
-    caret.classList.add("blink");
-    show(caret, true);
-    placeInput(caret);
-  }
-  function pageInput() {
-    return $("page-input");
-  }
-  function focusPages() {
-    pageInput().focus({ preventScroll: true });
-  }
-  function placeInput(caret = null) {
-    const box = pageInput();
-    const editor = $("page-editor");
-    const outer = editor.getBoundingClientRect();
-    if (caret) {
-      const r = caret.getBoundingClientRect();
-      box.style.left = `${Math.round(r.left - outer.left + editor.scrollLeft)}px`;
-      box.style.top = `${Math.round(r.top - outer.top + editor.scrollTop)}px`;
-      box.style.height = `${Math.max(12, Math.round(r.height))}px`;
-      box.style.fontSize = `${Math.max(10, Math.round(r.height * 0.75))}px`;
-    } else {
-      box.style.left = `${Math.round(editor.scrollLeft)}px`;
-      box.style.top = `${Math.round(editor.scrollTop)}px`;
-    }
-  }
-  function drawShade(boxes) {
-    live.shade = boxes;
-    const byPage = boxesByPage(boxes);
-    live.pages.forEach((p, i2) => {
-      const shade2 = p.el.querySelector(".live-shade");
-      const list = byPage.get(i2) || [];
-      if (!list.length && !shade2.firstChild) return;
-      fill(
-        shade2,
-        list.map((b) => {
-          const box = h("div", { class: "live-shade-box" });
-          Object.assign(box.style, shadeStyle(b, scale()));
-          return box;
-        })
-      );
-    });
-  }
-  function pointAt2(clientX, clientY) {
-    for (const [i2, p] of live.pages.entries()) {
-      const rect = p.el.getBoundingClientRect();
-      if (clientY >= rect.top && clientY <= rect.bottom) {
-        return { page: i2, ...toPoints(rect, [p.w, p.h], clientX, clientY) };
-      }
-    }
-    return null;
-  }
-  async function caretAt(point) {
-    const r = await call("live_caret", point);
-    if (r.kind === "error") relayout();
-    return r.kind === "live_caret" ? r.caret : null;
-  }
-  async function select2() {
-    if (!live.anchor || !live.focus) return;
-    const r = await call("live_select", { from: live.anchor.pos, to: live.focus.pos });
-    if (r.kind === "live_selection") drawShade(r.boxes);
-  }
-  async function onMouseDown(e) {
-    if (e.button !== 0 || !e.target.closest(".live-page")) return;
-    e.preventDefault();
-    live.follow = false;
-    live.placeToken += 1;
-    focusPages();
-    if (e.target.closest(".live-blank")) return;
-    const handle = e.target.closest(".live-fig-handle");
-    if (handle && live.figure) {
-      startResize(handle.dataset.handle, e.clientX);
-      return;
-    }
-    const point = pointAt2(e.clientX, e.clientY);
-    if (!point) return;
-    const extend = e.shiftKey && live.anchor;
-    live.dragging = true;
-    live.click = caretAt(point);
-    const [figures, hit] = await Promise.all([figuresOn(point.page), live.click]);
-    const figure = !extend && figureAt(picturesOf(figures), point);
-    if (figure) {
-      live.dragging = false;
-      selectFigure(figure);
-      return;
-    }
-    selectFigure(null);
-    if (!hit) return;
-    if (!extend) {
-      live.anchor = hit;
-      drawShade([]);
-    }
-    live.focus = hit;
-    live.goal = null;
-    drawCaret(hit.at);
-    if (extend) select2();
-  }
-  function onMouseMove(e) {
-    if (live.drag) {
-      dragResize(e.clientX);
-      return;
-    }
-    if (!live.dragging || !live.anchor) return;
-    live.point = pointAt2(e.clientX, e.clientY);
-    edgeScroll(e.clientY);
-    track();
-  }
-  async function track() {
-    if (live.tracking || !live.point) return;
-    live.tracking = true;
-    const point = live.point;
-    live.point = null;
-    const hit = await caretAt(point);
-    if (hit && live.anchor) {
-      live.focus = hit;
-      drawCaret(hit.at);
-      await select2();
-    }
-    live.tracking = false;
-    if (live.point) track();
-  }
-  function edgeScroll(clientY) {
-    const box = $("page-editor").getBoundingClientRect();
-    const edge = 40;
-    const step = clientY < box.top + edge ? -24 : clientY > box.bottom - edge ? 24 : 0;
-    window.clearInterval(live.scrollTimer);
-    if (!step || !live.dragging) return;
-    live.scrollTimer = window.setInterval(() => {
-      if (!live.dragging) return window.clearInterval(live.scrollTimer);
-      $("page-editor").scrollTop += step;
-    }, 30);
-  }
-  function onMouseUp() {
-    if (live.drag) endResize();
-    live.dragging = false;
-    window.clearInterval(live.scrollTimer);
-  }
-  async function onKeyDown2(e) {
-    if (isInputMethodKey(e)) return;
-    const zoom = zoomKey(e);
-    if (zoom) {
-      e.preventDefault();
-      setZoom(zoom === "reset" ? 1 : zoomStep(live.zoom, zoom === "in" ? 1 : -1));
-      return;
-    }
-    if (live.figure && figureKey(e)) return;
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
-      e.preventDefault();
-      editorCommands.link();
-      return;
-    }
-    if (e.key === "Escape") {
-      live.follow = false;
-      if (live.anchor) drawShade([]);
-      live.anchor = live.focus;
-      return;
-    }
-    const cell = cellOf(live.focus);
-    if (cell && cellKey(e, cell)) return;
-    const move2 = caretKey(e);
-    if (move2) {
-      e.preventDefault();
-      queueKey(() => moveCaret(move2.step, move2.extend));
-      return;
-    }
-    if (isCopyKey(e)) {
-      e.preventDefault();
-      queueKey(copySelection);
-      return;
-    }
-    if (isSelectAllKey(e)) {
-      e.preventDefault();
-      queueKey(selectAll2);
-      return;
-    }
-    const history = undoKey(e);
-    if (history) {
-      e.preventDefault();
-      live.keys = live.keys.then(() => undoOnPage(history === "redo"));
-      return;
-    }
-    if (isCutKey(e)) {
-      e.preventDefault();
-      live.keys = live.keys.then(cutSelection);
-      return;
-    }
-    const mark = formatKey(e);
-    if (mark) {
-      e.preventDefault();
-      live.keys = live.keys.then(() => formatOnPage(() => editorCommands[mark]()));
-      return;
-    }
-    if (!isTypingKey(e)) return;
-    e.preventDefault();
-    const key = e.key;
-    const kind = pageEdit(e);
-    live.keys = live.keys.then(() => kind ? typeOnPage(kind, key) : typeHere(key));
-  }
-  function pageEdit(e) {
-    if (e.key === "Backspace") return "back";
-    if (e.key === "Delete") return "delete";
-    if (e.key === "Enter") return e.shiftKey ? "line" : "enter";
-    return "text";
-  }
-  function onPaste(e) {
-    const data2 = e.clipboardData;
-    if (!data2) return;
-    e.preventDefault();
-    const html = data2.getData("text/html");
-    const text = data2.getData("text/plain");
-    if (!html && !text) return;
-    const cell = cellOf(live.focus);
-    if (cell) {
-      live.keys = live.keys.then(() => editCell2(cell, text.split(/\r?\n/)[0].split("	")[0]));
-      return;
-    }
-    const edit = (caption2) => caption2 ? captionEdit(caption2, "text", text.replace(/\s+/g, " ")) : (pageText.paste(html, text), true);
-    live.keys = live.keys.then(() => editOnPage(edit, "", () => pageText.paste(html, text)));
-  }
-  function queueKey(work) {
-    if (live.pendingKeys >= 3) return;
-    live.pendingKeys += 1;
-    live.keys = live.keys.then(async () => {
-      await caughtUp();
-      live.follow = false;
-      return work();
-    }).finally(() => {
-      live.pendingKeys -= 1;
-    });
-  }
-  async function moveCaret(step, extend) {
-    if (!live.pages.length) return;
-    const from = live.focus;
-    const vertical = keepsGoal(step);
-    const before = caretScreenTop();
-    if (from && vertical && live.goal === null) live.goal = from.at ? from.at.x : null;
-    const args = from ? { pos: from.pos, at: from.at, step, goal: vertical ? live.goal : null } : { pos: { run: 0, offset: 0 }, at: null, step: "doc_start", goal: null };
-    const r = await call("live_move", args);
-    if (r.kind === "error") relayout();
-    if (r.kind !== "live_caret" || !r.caret || live.focus !== from) return;
-    if (!vertical) live.goal = null;
-    if (!extend || !live.anchor) live.anchor = r.caret;
-    live.focus = r.caret;
-    drawCaret(r.caret.at);
-    const after = caretScreenTop();
-    if ((step === "page_up" || step === "page_down") && before !== null && after !== null) {
-      $("page-editor").scrollTop += after - before;
-    }
-    revealCaret();
-    if (extend) await select2();
-    else drawShade([]);
-  }
-  function caretScreenTop() {
-    const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
-    const caret = p && p.el.querySelector(".live-caret");
-    return caret ? caret.getBoundingClientRect().top : null;
-  }
-  async function selectAll2() {
-    if (!live.pages.length) return;
-    const ask = (step) => call("live_move", { pos: { run: 0, offset: 0 }, at: null, step, goal: null });
-    const [start2, end] = [await ask("doc_start"), await ask("doc_end")];
-    if (start2.kind !== "live_caret" || end.kind !== "live_caret" || !start2.caret || !end.caret) return;
-    live.anchor = start2.caret;
-    live.focus = end.caret;
-    live.goal = null;
-    drawCaret(end.caret.at);
-    await select2();
-  }
-  async function copySelection() {
-    const { anchor, focus } = live;
-    if (!anchor || !focus) return false;
-    if (anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return false;
-    const r = await call("live_text", { from: anchor.pos, to: focus.pos });
-    if (r.kind !== "live_text") return false;
-    try {
-      await navigator.clipboard.writeText(r.text);
-      return true;
-    } catch {
-      toast("The text could not be copied. Try again, or copy it in the classic editor (View › Classic editor).");
-      return false;
-    }
-  }
-  function revealCaret() {
-    const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
-    if (!p) return;
-    const caret = p.el.querySelector(".live-caret").getBoundingClientRect();
-    const editor = $("page-editor");
-    editor.scrollTop += scrollToShow(caret, editor.getBoundingClientRect());
-  }
-  async function typeOnPage(kind, key) {
-    const edits = {
-      text: () => (pageText.insert(key), true),
-      back: () => pageText.remove(true),
-      delete: () => pageText.remove(false),
-      enter: () => pageText.split(),
-      line: () => pageText.lineBreak()
-    };
-    const text = kind === "text";
-    return editOnPage((caption2) => caption2 ? captionEdit(caption2, kind, key) : edits[kind](), text ? "" : key, text ? () => pageText.insert(key) : null);
-  }
-  function onBeforeInput(e) {
-    if (e.isComposing || e.inputType === "insertCompositionText") return;
-    e.preventDefault();
-    const text = (e.inputType === "insertText" || e.inputType === "insertReplacementText") && e.data;
-    if (text) typeText(text);
-  }
-  function onCompositionEnd(e) {
-    const box = pageInput();
-    box.classList.remove("composing");
-    window.setTimeout(() => {
-      box.value = "";
-    }, 0);
-    if (e.data) typeText(e.data);
-  }
-  function typeText(text) {
-    const cell = cellOf(live.focus);
-    if (cell) {
-      live.keys = live.keys.then(() => editCell2(cell, text));
-      return;
-    }
-    live.keys = live.keys.then(() => typeOnPage("text", text));
-  }
-  function captionEdit(caption2, kind, key) {
-    const text = pageText.caption(caption2.block);
-    if (text === null) return false;
-    const r = editPlainText(text, caption2.anchor, caption2.head, kind, key);
-    if (!r) return true;
-    if (r.text !== text) pageText.setCaption(caption2.block, r.text);
-    caption2.anchor = r.caret;
-    caption2.head = r.caret;
-    return true;
-  }
-  async function formatOnPage(command) {
-    await caughtUp();
-    await editOnPage(
-      (caption2) => {
-        if (caption2) toast("A caption is plain text, so it takes no formatting.");
-        else command();
-        return true;
-      },
-      "",
-      command
-    );
-    if (live.mode === "pages") focusPages();
-  }
-  async function editOnPage(edit, key, there = null) {
-    if (live.mode !== "pages") return void 0;
-    const handOver = async () => {
-      await typeHere(key);
-      if (there) there();
-    };
-    if (!live.focus || documentIsBlank()) return handOver();
-    if (!live.follow && !await editorTakesCaret()) return handOver();
-    if (!edit(live.caption)) return handOver();
-    clearSideUndo();
-    live.follow = true;
-    live.goal = null;
-    drawShade([]);
-    relayout();
-    return void 0;
-  }
-  async function cutSelection() {
-    await caughtUp();
-    const { anchor, focus } = live;
-    if (!anchor || !focus || anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return;
-    if (!await copySelection()) return;
-    await editOnPage((caption2) => caption2 ? captionEdit(caption2, "back") : pageText.remove(true), "");
-  }
-  function sideChange(side) {
-    live.sideUndo.push(side);
-    live.sideRedo = [];
-  }
-  function clearSideUndo() {
-    live.sideUndo = [];
-    live.sideRedo = [];
-  }
-  async function undoOnPage(again) {
-    const from = again ? live.sideRedo : live.sideUndo;
-    const to = again ? live.sideUndo : live.sideRedo;
-    if (from.length > 0) {
-      const side = from.pop();
-      to.push(side);
-      if (side === "cell") return again ? calcRedo() : calcUndo();
-      return setRunning(side.master, side.part, again ? side.after : side.before);
-    }
-    await caughtUp();
-    const done = again ? await redo(true) : await undo(true);
-    if (!done || live.mode !== "pages") return;
-    live.caption = null;
-    live.follow = true;
-    live.goal = null;
-    drawShade([]);
-    relayout();
-  }
-  async function editorTakesCaret() {
-    const place2 = async (c) => {
-      const r = await call("live_edit_place", { block: c.block, slot: c.slot, inlines: c.inlines, offset: c.offset });
-      return r.kind === "live_edit_place" && r.offset !== null && r.offset !== void 0 ? { block: r.block, slot: r.slot, offset: r.offset } : null;
-    };
-    const { anchor, focus } = live;
-    if (!focus) return false;
-    const head = await place2(focus);
-    const tail = anchor && anchor !== focus ? await place2(anchor) : head;
-    if (live.focus !== focus) return editorTakesCaret();
-    if (!head || !tail) return false;
-    if (head.slot === "caption" || tail.slot === "caption") {
-      if (head.slot !== tail.slot || head.block !== tail.block || pageText.caption(head.block) === null) return false;
-      live.caption = { block: head.block, anchor: tail.offset, head: head.offset };
-    } else {
-      if (!pageText.select(tail, head)) return false;
-      live.caption = null;
-    }
-    live.follow = true;
-    return true;
-  }
-  async function followEditor() {
-    const c = live.caption;
-    const inCaption = (offset) => ({ block: c.block, slot: "caption", offset });
-    const sel = c ? { anchor: inCaption(c.anchor), head: inCaption(c.head) } : pageText.selection();
-    if (!sel) {
-      live.follow = false;
-      placeAgain();
-      return;
-    }
-    const token = ++live.placeToken;
-    live.placing = true;
-    const same = sel.anchor.block === sel.head.block && JSON.stringify(sel.anchor.slot) === JSON.stringify(sel.head.slot) && sel.anchor.offset === sel.head.offset;
-    const [h2, a] = await Promise.all([call("live_place", sel.head), same ? null : call("live_place", sel.anchor)]);
-    if (token === live.placeToken) live.placing = false;
-    if (token !== live.placeToken || !live.follow) return;
-    const head = h2.kind === "live_caret" ? h2.caret : null;
-    if (!head) return;
-    live.focus = head;
-    live.anchor = same ? head : a && a.kind === "live_caret" && a.caret || head;
-    drawCaret(head.at);
-    revealCaret();
-    if (live.anchor !== head) await select2();
-    else drawShade([]);
-  }
-  async function caughtUp() {
-    for (let i2 = 0; i2 < 500 && live.follow && (live.busy || live.again || live.placing); i2 += 1) {
-      await new Promise((done) => window.setTimeout(done, 10));
-    }
-  }
-  async function typeHere(key) {
-    const at = live.follow ? null : live.focus;
-    setEditorMode("classic");
-    if (at) {
-      const r = await call("live_edit_place", { block: at.block, slot: at.slot, inlines: at.inlines, offset: at.offset });
-      if (r.kind === "live_edit_place") editorCommands.placeCaret(r.block, r.offset, r.slot);
-    }
-    const view2 = editorView();
-    if (view2 && [...key].length === 1) view2.dispatch(view2.state.tr.insertText(key).scrollIntoView());
-    show($("back-to-pages"), true);
-  }
-  function cellKey(e, cell) {
-    const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
-    if (plain && (e.key === "Tab" || e.key === "Enter")) {
-      e.preventDefault();
-      queueKey(() => stepCell(cell, e.key, e.shiftKey));
-      return true;
-    }
-    if (plain && e.key === "F2") {
-      e.preventDefault();
-      live.keys = live.keys.then(() => editCell2(cell, null));
-      return true;
-    }
-    if (formatKey(e)) {
-      e.preventDefault();
-      toast("A table cell’s look (bold, italic, fill, alignment) is set in Tables & Calc.");
-      return true;
-    }
-    if (!isTypingKey(e)) return false;
-    e.preventDefault();
-    const start2 = e.key === "Backspace" ? "" : e.key;
-    live.keys = live.keys.then(() => e.key === "Delete" ? clearCell(cell) : editCell2(cell, start2));
-    return true;
-  }
-  async function cellsCaughtUp() {
-    for (let i2 = 0; i2 < 500 && (live.busy || live.again || live.cellTarget); i2 += 1) {
-      await new Promise((done) => window.setTimeout(done, 10));
-    }
-  }
-  async function cellInCalc(cell) {
-    const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
-    if (info.kind !== "live_cell") {
-      toast(info.message || "This cell can’t be changed here.", "error");
-      return null;
-    }
-    if (info.header) {
-      toast(`Column names are changed in Tables & Calc (table ${info.table}), where the report’s uses of them change too.`);
-      return null;
-    }
-    return info;
-  }
-  async function editCell2(cell, start2) {
-    await cellsCaughtUp();
-    const info = await cellInCalc(cell);
-    if (!info || !await placeCell(cell)) return;
-    if (info.source) toast(`Table ${info.table} is filled by the pipeline ${info.source}, so Refresh All puts its values back.`);
-    openCellBox(cell, info, start2 === null ? info.input : start2);
-  }
-  async function clearCell(cell) {
-    await cellsCaughtUp();
-    const info = await cellInCalc(cell);
-    if (info && info.input !== "") await commitCell({ cell, info }, "", cell);
-  }
-  async function stepCell(cell, key, shift2) {
-    const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
-    if (info.kind !== "live_cell") return;
-    const next = cellStep(cell, key, shift2, info);
-    if (next) await placeCell({ block: cell.block, ...next });
-    else if (addsRow(cell, key, shift2, info)) await tableEdit(cell, info, "row_below", { row: cell.row + 1, col: 0 });
-  }
-  async function placeCell(cell) {
-    live.cellTarget = null;
-    live.follow = false;
-    const token = live.placeToken += 1;
-    const r = await call("live_place", { block: cell.block, slot: { cell: { row: cell.row, col: cell.col } }, offset: 0 });
-    const hit = r.kind === "live_caret" ? r.caret : null;
-    if (token !== live.placeToken || !hit) return null;
-    live.anchor = hit;
-    live.focus = hit;
-    live.goal = null;
-    drawShade([]);
-    drawCaret(hit.at);
-    revealCaret();
-    return hit;
-  }
-  function openCellBox(cell, info, value2) {
-    closeCellBox();
-    const editor = $("page-editor");
-    const page3 = live.focus && live.focus.at && live.pages[live.focus.at.page];
-    if (!page3) return;
-    const caret = page3.el.querySelector(".live-caret");
-    const outer = editor.getBoundingClientRect();
-    const r = caret.getBoundingClientRect();
-    const box = h("input", {
-      class: "page-cell-box",
-      type: "text",
-      dir: "auto",
-      spellcheck: "false",
-      autocomplete: "off",
-      "aria-label": `Cell ${columnLetter(info.col)}${info.row} of table ${info.table}`
-    });
-    box.value = value2;
-    box.style.left = `${Math.round(r.left - outer.left + editor.scrollLeft) - 3}px`;
-    box.style.top = `${Math.round(r.top - outer.top + editor.scrollTop) - 3}px`;
-    box.style.fontSize = `${Math.max(11, Math.round(r.height * 0.75))}px`;
-    live.cellBox = { box, cell, info };
-    box.addEventListener("keydown", (e) => {
-      e.stopPropagation();
-      if (e.isComposing) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeCellBox();
-        focusPages();
-      } else if ((e.key === "Enter" || e.key === "Tab") && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        e.preventDefault();
-        finishCell({ key: e.key, shift: e.shiftKey });
-      }
-    });
-    box.addEventListener("paste", (e) => e.stopPropagation());
-    box.addEventListener("blur", () => finishCell(null));
-    editor.appendChild(box);
-    box.focus({ preventScroll: true });
-    box.setSelectionRange(box.value.length, box.value.length);
-  }
-  function closeCellBox() {
-    const open2 = live.cellBox;
-    live.cellBox = null;
-    if (open2) open2.box.remove();
-  }
-  function finishCell(step) {
-    const open2 = live.cellBox;
-    if (!open2) return;
-    const value2 = open2.box.value;
-    closeCellBox();
-    if (step) focusPages();
-    const next = step && cellStep(open2.cell, step.key, step.shift, open2.info);
-    if (step && !next && addsRow(open2.cell, step.key, step.shift, open2.info)) {
-      live.keys = live.keys.then(async () => {
-        await commitCell(open2, value2, null);
-        await tableEdit(open2.cell, open2.info, "row_below", { row: open2.cell.row + 1, col: 0 });
-      });
-      return;
-    }
-    const target = !step ? null : next ? { block: open2.cell.block, ...next } : open2.cell;
-    live.keys = live.keys.then(() => commitCell(open2, value2, target));
-  }
-  async function commitCell(open2, value2, target) {
-    if (value2 === open2.info.input) {
-      if (target) await placeCell(target);
-      return;
-    }
-    const r = await setCellFromPages(open2.info.sheet, open2.info.row, open2.info.col, value2);
-    if (!r) {
-      if (target) await placeCell(open2.cell);
-      return;
-    }
-    sideChange("cell");
-    live.cellTarget = target;
-    relayout();
-  }
-  async function tableEdit(cell, info, edit, target = null) {
-    if (info.source) {
-      toast(`Table ${info.table} is filled by the pipeline ${info.source}, so its rows and columns come from there (Data panel).`);
-      return;
-    }
-    const r = await tableEditFromPages(info.table, edit, cell.row, cell.col);
-    if (!r) return;
-    sideChange("cell");
-    live.cellTarget = { block: cell.block, ...target || cellAfterEdit(cell, edit, info) };
-    relayout();
-  }
-  function onContextMenu(e) {
-    if (!e.target.closest(".live-page")) return;
-    e.preventDefault();
-    const point = pointAt2(e.clientX, e.clientY);
-    if (!point) return;
-    const { clientX: x, clientY: y } = e;
-    live.keys = live.keys.then(async () => {
-      await cellsCaughtUp();
-      const hit = await caretAt(point);
-      const cell = cellOf(hit);
-      if (!cell) return;
-      live.follow = false;
-      live.placeToken += 1;
-      live.anchor = hit;
-      live.focus = hit;
-      live.goal = null;
-      drawShade([]);
-      drawCaret(hit.at);
-      const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
-      if (info.kind === "live_cell") cellMenu(cell, info, x, y);
-    });
-  }
-  function cellMenu(cell, info, x, y) {
-    let menu = $("page-cell-menu");
-    if (!menu) {
-      menu = h("div", { id: "page-cell-menu", class: "context-menu hidden", role: "menu", "aria-label": "Table cell" });
-      document.body.append(menu);
-    }
-    const close3 = () => {
-      show(menu, false);
-      document.removeEventListener("mousedown", outside, true);
-      document.removeEventListener("keydown", outside, true);
-    };
-    const outside = (ev) => {
-      if (ev.type === "keydown" ? ev.key === "Escape" : !menu.contains(ev.target)) {
-        close3();
-        if (ev.type === "keydown") focusPages();
-      }
-    };
-    const item2 = (label2, run2, extra = {}) => h(
-      "button",
-      {
-        class: "menu-item",
-        type: "button",
-        role: extra.checked === void 0 ? "menuitem" : "menuitemradio",
-        "aria-checked": extra.checked === void 0 ? null : String(extra.checked),
-        disabled: extra.disabled || null,
-        title: extra.title || null,
-        onclick: () => {
-          close3();
-          focusPages();
-          run2();
-        }
-      },
-      extra.checked === void 0 ? label2 : `${extra.checked ? "✓ " : " "}${label2}`
-    );
-    const fromPipeline = info.source ? `Filled by the pipeline ${info.source}: its rows and columns come from there.` : null;
-    const edits = cellMenuEdits(cell).map(
-      (pair) => pair ? item2(pair[1], () => pair[0] === "delete_column" ? deleteColumn(cell, info) : live.keys = live.keys.then(() => tableEdit(cell, info, pair[0])), {
-        disabled: Boolean(fromPipeline) || pair[0] === "delete_column" && info.columns < 2,
-        title: fromPipeline
-      }) : h("div", { class: "menu-sep", role: "separator" })
-    );
-    const current3 = editorCommands.tableLayout(cell.block);
-    const layouts = [
-      ["fit_margin", "Fit to margins"],
-      ["auto_landscape", "Landscape when wide"],
-      ["repeat_header", "Repeat header on each page"]
-    ].map(([value2, label2]) => item2(label2, () => setTableLayout(cell, value2), { checked: current3 === value2 }));
-    fill(
-      menu,
-      edits,
-      h("div", { class: "menu-sep", role: "separator" }),
-      layouts,
-      h("div", { class: "menu-sep", role: "separator" }),
-      item2(`Open ${info.table} in Calc`, () => emit("open-table", { name: info.table, back: cell.block }))
-    );
-    show(menu, true);
-    menu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth - 4))}px`;
-    menu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - menu.offsetHeight - 4))}px`;
-    const first = menu.querySelector("button:not([disabled])");
-    if (first) first.focus();
-    document.addEventListener("mousedown", outside, true);
-    document.addEventListener("keydown", outside, true);
-  }
-  function deleteColumn(cell, info) {
-    const name = info.header ? info.input : null;
-    dialog(
-      "Delete column",
-      `The column${name ? ` ${name}` : ""} goes from table ${info.table}, in Tables & Calc too. Formulas, charts and values in the report that use it by name show as broken; Ctrl+Z brings it back.`,
-      [],
-      "Delete",
-      async () => {
-        live.keys = live.keys.then(() => tableEdit(cell, info, "delete_column"));
-        focusPages();
-        return true;
-      },
-      true
-    );
-  }
-  function setTableLayout(cell, layout) {
-    live.keys = live.keys.then(async () => {
-      if (editorCommands.tableLayout(cell.block) === layout) return;
-      editorCommands.tableLayout(cell.block, layout);
-      clearSideUndo();
-      live.cellTarget = cell;
-      relayout();
-    });
-  }
-  function insertAtCaret(command, kind) {
-    if (live.mode !== "pages" || !live.focus || documentIsBlank()) return command();
-    live.keys = live.keys.then(async () => {
-      await caughtUp();
-      await cellsCaughtUp();
-      if (!live.focus) return;
-      const inCell = Boolean(cellOf(live.focus));
-      let inText = !inCell && await editorTakesCaret();
-      if (inText && live.caption) inText = false;
-      live.caption = null;
-      if (!inText) {
-        if (kind !== "block") {
-          live.follow = false;
-          toast(inCell ? "A table cell holds Calc’s text. Put the caret in the report’s text for this." : "Put the caret in text on the pages for this.");
-          return;
-        }
-        if (!editorCommands.goToBlock(live.focus.block)) return;
-      }
-      command();
-      clearSideUndo();
-      live.follow = true;
-      live.goal = null;
-      drawShade([]);
-      relayout();
-      if (kind !== "selection") focusPages();
-    });
-    return void 0;
-  }
-  function insertRect2() {
-    if (live.mode !== "pages" || !live.focus || !live.focus.at) return null;
-    const p = live.pages[live.focus.at.page];
-    const caret = p && p.el.querySelector(".live-caret");
-    if (!caret || caret.classList.contains("hidden")) return null;
-    const r = caret.getBoundingClientRect();
-    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-  }
-  function onDoubleClick(e) {
-    if (!e.target.closest(".live-page")) return;
-    const point = pointAt2(e.clientX, e.clientY);
-    live.keys = live.keys.then(async () => {
-      await live.click;
-      if (point && await runningAt(point)) return;
-      const cell = cellOf(live.focus);
-      if (cell) {
-        await editCell2(cell, null);
-        return;
-      }
-      if (point) await editItemAt(point, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY });
-    });
-  }
-  async function editItemAt(point, rect) {
-    const eq = equationAt(await figuresOn(point.page), point, figureColumn);
-    if (eq) {
-      clearSideUndo();
-      return openEquation(eq.block, rect);
-    }
-    const focus = live.focus;
-    if (!focus || !focus.at || documentIsBlank() || !await editorTakesCaret()) return false;
-    if (live.caption) {
-      live.caption = null;
-      return false;
-    }
-    if (!openItemAtCursor(point.x - focus.at.x)) return false;
-    clearSideUndo();
-    return true;
-  }
-  function sectionOfBlock(id) {
-    const view2 = editorView();
-    if (!view2 || !id) return null;
-    let found2 = null;
-    view2.state.doc.forEach((sec) => {
-      if (found2) return;
-      sec.forEach((b) => {
-        if (!found2 && b.attrs.id === id) found2 = sec.attrs;
-      });
-    });
-    return found2;
-  }
-  async function sectionOfPage(page3) {
-    if (live.focus && live.focus.at && live.focus.at.page === page3) {
-      const sec = sectionOfBlock(live.focus.block);
-      if (sec) return sec;
-    }
-    for (let p = page3; p < Math.min(live.pages.length, page3 + 5); p += 1) {
-      const hit = await caretAt({ page: p, x: 0, y: 0 });
-      if (hit && hit.at && hit.at.page === p) {
-        const sec = sectionOfBlock(hit.block);
-        if (sec) return sec;
-      }
-    }
-    return null;
-  }
-  async function runningAt(point) {
-    const page3 = live.pages[point.page];
-    if (!page3 || documentIsBlank()) return false;
-    const looks = store.state && store.state.page_looks || {};
-    const near = Object.values(looks).some((l) => marginAt(point.y, page3.h, l.margins));
-    if (!near) return false;
-    const sec = await sectionOfPage(point.page);
-    const look = sec && looks[sec.master_page];
-    const part = look && marginAt(point.y, page3.h, look.margins);
-    if (!part) return false;
-    openRunningBox(point.page, sec.master_page, look, part);
-    return true;
-  }
-  function openRunningBox(pageIndex, master, look, part) {
-    closeRunningBox();
-    const editor = $("page-editor");
-    const page3 = live.pages[pageIndex];
-    const before = look[part];
-    const name = part === "header" ? "Header" : "Footer";
-    const inputs = ["start", "center", "end"].map((slot3) => {
-      const input = h("input", {
-        class: "page-running-slot",
-        type: "text",
-        dir: "auto",
-        spellcheck: "false",
-        autocomplete: "off",
-        "data-slot": slot3,
-        "aria-label": `${name} ${slot3 === "center" ? "centre" : slot3}`
-      });
-      input.value = runningToText(before[slot3]);
-      return input;
-    });
-    let last = inputs[0];
-    const fieldButtons = RUNNING_FIELDS.map(([, token, label2]) => {
-      const b = h("button", { type: "button", class: "btn-subtle btn-xs", title: `Puts ${token} in: the PDF prints the ${label2.toLowerCase()} there` }, label2);
-      b.addEventListener("mousedown", (ev) => ev.preventDefault());
-      b.addEventListener("click", () => {
-        const start2 = last.selectionStart ?? last.value.length;
-        const end = last.selectionEnd ?? start2;
-        last.setRangeText(token, start2, end, "end");
-        last.focus({ preventScroll: true });
-      });
-      return b;
-    });
-    const done = h("button", { type: "button", class: "btn-primary" }, "Done");
-    const cancel = h("button", { type: "button", class: "btn-subtle" }, "Cancel");
-    const box = h(
+  var active = () => thumbs.open && editorMode() === "pages";
+  function makeThumb(i2) {
+    const img = h("img", { class: "thumb-img", alt: "", draggable: "false" });
+    const sheet = h("div", { class: "thumb-sheet" }, img);
+    const el = h(
       "div",
-      { class: "page-running-box", role: "dialog", "aria-label": `${name} of ${look.label}` },
-      h("div", { class: "page-running-head" }, h("strong", {}, `${name} · ${look.label}`), h("span", { class: "muted" }, ` Every section on this master page shows it.`)),
-      h(
-        "div",
-        { class: "page-running-slots" },
-        ...inputs.map((input, i2) => h("label", {}, h("span", { class: "muted" }, ["Start", "Centre", "End"][i2]), input))
-      ),
-      h("div", { class: "page-running-foot" }, h("span", { class: "muted" }, "Insert:"), ...fieldButtons, h("span", { class: "page-running-gap" }), cancel, done)
+      { class: "thumb", role: "option", "data-page": String(i2), "aria-label": `Page ${i2 + 1}`, "aria-selected": "false", tabindex: "-1", onclick: () => jump(i2) },
+      sheet,
+      h("div", { class: "thumb-number", "aria-hidden": "true" }, String(i2 + 1))
     );
-    const finish = (keep) => {
-      if (live.running !== open2) return;
-      const after = keep ? Object.fromEntries(inputs.map((input) => [input.dataset.slot, textToRunning(input.value)])) : null;
-      closeRunningBox();
-      focusPages();
-      if (after && !sameRunning(after, before)) {
-        live.keys = live.keys.then(async () => {
-          if (await setRunning(master, part, after)) sideChange({ master, part, before, after });
-        });
-      }
-    };
-    for (const input of inputs) {
-      input.addEventListener("focus", () => {
-        last = input;
-      });
+    return { el, sheet, img, url: null };
+  }
+  function draw3() {
+    window.clearTimeout(thumbs.timer);
+    thumbs.timer = 0;
+    if (!active()) return;
+    const sizes = pagesView.sizes();
+    while (thumbs.items.length > sizes.length) {
+      const { el } = thumbs.items.pop();
+      thumbs.observer.unobserve(el);
+      thumbs.seen.delete(thumbs.items.length);
+      el.remove();
     }
-    box.addEventListener("keydown", (ev) => {
-      ev.stopPropagation();
-      if (ev.isComposing) return;
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        finish(false);
-      } else if (ev.key === "Enter" && ev.target.tagName === "INPUT") {
-        ev.preventDefault();
-        finish(true);
+    sizes.forEach((size, i2) => {
+      let item2 = thumbs.items[i2];
+      if (!item2) {
+        item2 = makeThumb(i2);
+        thumbs.items.push(item2);
+        $("thumb-list").append(item2.el);
+        thumbs.observer.observe(item2.el);
       }
+      const { width, height } = thumbSize(size);
+      item2.sheet.style.width = `${width}px`;
+      item2.sheet.style.height = `${height}px`;
     });
-    box.addEventListener("paste", (ev) => ev.stopPropagation());
-    done.addEventListener("click", () => finish(true));
-    cancel.addEventListener("click", () => finish(false));
-    const outside = (ev) => {
-      if (!box.contains(ev.target)) finish(true);
-    };
-    const open2 = { box, outside };
-    live.running = open2;
-    document.addEventListener("mousedown", outside, true);
-    editor.appendChild(box);
-    const outer = editor.getBoundingClientRect();
-    const r = page3.el.getBoundingClientRect();
-    const left = r.left - outer.left + editor.scrollLeft;
-    const top = r.top - outer.top + editor.scrollTop;
-    box.style.left = `${Math.round(left + 8)}px`;
-    box.style.width = `${Math.round(Math.max(320, r.width - 16))}px`;
-    box.style.top = part === "header" ? `${Math.round(top + 6)}px` : `${Math.round(top + r.height - box.offsetHeight - 6)}px`;
-    const slot2 = before.center.length > 0 && before.start.length === 0 ? inputs[1] : inputs[0];
-    slot2.focus({ preventScroll: true });
-    slot2.setSelectionRange(slot2.value.length, slot2.value.length);
+    $("thumbs-count").textContent = String(sizes.length);
+    mark2(pagesView.shown());
+    paint6();
   }
-  function closeRunningBox() {
-    const open2 = live.running;
-    live.running = null;
-    if (!open2) return;
-    document.removeEventListener("mousedown", open2.outside, true);
-    open2.box.remove();
-  }
-  async function setRunning(master, part, running2) {
-    const r = await callInOrder("set_running", { master_page: master, part, running: running2 });
-    if (r.kind === "document") {
-      setState(r.state);
-      relayout();
-      return true;
+  function paint6() {
+    if (!active() || thumbs.timer) return;
+    const seen = [...thumbs.seen].sort((a, b) => a - b);
+    for (const i2 of seen) {
+      const item2 = thumbs.items[i2];
+      const url = pagesView.picture(i2);
+      if (!item2 || item2.url === url) continue;
+      item2.url = url;
+      if (url) item2.img.src = url;
+      else item2.img.removeAttribute("src");
     }
-    toast(r.kind === "error" ? r.message : "The header or footer could not be changed.", "error");
-    return false;
+    pagesView.want(seen);
   }
-  async function figuresOn(page3) {
-    if (live.figures.has(page3)) return live.figures.get(page3);
-    const r = await call("live_figures", { pages: [page3] });
-    const list = r.kind === "live_figures" ? r.figures : [];
-    if (live.pages[page3] && !live.pages[page3].stale) live.figures.set(page3, list);
-    return list;
+  function drawLater() {
+    if (!thumbs.open) return;
+    window.clearTimeout(thumbs.timer);
+    thumbs.timer = window.setTimeout(draw3, DRAW_AFTER_MS);
   }
-  function selectFigure(figure) {
-    if (!figure && !live.figure) return;
-    live.drag = null;
-    if (figure) {
-      clearCaret();
-      live.caption = null;
+  function mark2(i2) {
+    const now = thumbs.items[i2];
+    if (!now) return;
+    thumbs.current = i2;
+    for (const item2 of thumbs.items) {
+      const on2 = item2 === now;
+      if (on2 === (item2.el.tabIndex === 0)) continue;
+      item2.el.tabIndex = on2 ? 0 : -1;
+      item2.el.setAttribute("aria-selected", String(on2));
+      if (on2) item2.el.scrollIntoView({ block: "nearest" });
     }
-    live.figure = figure;
-    drawFigure();
   }
-  var HANDLES = ["nw", "ne", "sw", "se", "w", "e"];
-  function drawFigure(box = live.figure) {
-    for (const el of document.querySelectorAll("#live-pages .live-figure")) el.remove();
-    const p = box && live.pages[box.page];
-    if (!p) return;
-    const info = editorCommands.figure(box.block);
-    const what = info && info.kind === "chart" ? "Chart" : "Picture";
-    const frame = h(
-      "div",
-      { class: "live-figure", title: `${what}: drag a handle to resize, Delete removes it` },
-      HANDLES.map((handle) => h("div", { class: `live-fig-handle h-${handle}`, "data-handle": handle, "aria-hidden": "true" })),
-      h("div", { class: "live-fig-size hidden" })
-    );
-    Object.assign(frame.style, shadeStyle(box, scale()));
-    p.el.append(frame);
+  var scrollPlace = () => `${$("page-editor").scrollTop} ${$("page-editor").scrollLeft}`;
+  function jump(i2) {
+    if (!thumbs.items[i2]) return;
+    thumbs.jumped = pagesView.go(i2) ? scrollPlace() : null;
+    mark2(i2);
+    thumbs.items[i2].el.focus({ preventScroll: true });
   }
-  async function refreshFigure() {
-    const f = live.figure;
-    if (!f) return;
-    const pages = [f.page, f.page + 1, f.page - 1].filter((i2) => i2 >= 0 && i2 < live.pages.length);
-    for (const page3 of pages) {
-      const found2 = (await figuresOn(page3)).find((g) => g.block === f.block);
-      if (live.figure !== f) return;
-      if (found2) {
-        live.figure = found2;
-        drawFigure();
-        return;
-      }
-    }
-    selectFigure(null);
-  }
-  function startResize(handle, clientX) {
-    const f = live.figure;
-    live.drag = { handle, x: clientX, from: f, width: f.right - f.left, height: f.bottom - f.top, to: f };
-  }
-  function dragResize(clientX) {
-    const d = live.drag;
-    const width = draggedWidth(d.width, d.handle, (clientX - d.x) / scale());
-    const height = d.height * width / d.width;
-    const middle = (d.from.left + d.from.right) / 2;
-    d.to = { ...d.from, left: middle - width / 2, right: middle + width / 2, bottom: d.from.top + height };
-    const frame = document.querySelector("#live-pages .live-figure");
-    if (!frame) return;
-    Object.assign(frame.style, shadeStyle(d.to, scale()));
-    const size = frame.querySelector(".live-fig-size");
-    const column = figureColumn(d.from.block);
-    size.textContent = `${widthPercent(width, column)}% of the column`;
-    show(size, true);
-  }
-  function figureColumn(block2) {
-    const sec = sectionOfBlock(block2);
-    const looks = store.state && store.state.page_looks || {};
-    return columnWidthPt(sec && looks[sec.master_page]);
-  }
-  function endResize() {
-    const d = live.drag;
-    live.drag = null;
-    const width = d.to.right - d.to.left;
-    if (Math.abs(width - d.width) < 1) {
-      drawFigure();
-      return;
-    }
-    const info = editorCommands.figure(d.from.block);
-    if (!info) return;
-    const percent = widthPercent(width, figureColumn(d.from.block));
-    const next = info.kind === "chart" ? chartWidthFor(percent, info.width) : percent;
-    if (next === info.width) {
-      drawFigure();
-      if (info.kind === "chart") toast("A chart is half or full width: drag past three quarters of the column for full width.");
-      return;
-    }
-    live.keys = live.keys.then(async () => {
-      await caughtUp();
-      editorCommands.figure(d.from.block, next);
-      clearSideUndo();
-      relayout();
+  function onScroll() {
+    if (!active() || thumbs.frame) return;
+    thumbs.frame = window.requestAnimationFrame(() => {
+      thumbs.frame = 0;
+      if (thumbs.jumped !== scrollPlace()) mark2(pagesView.shown());
+      thumbs.jumped = null;
     });
   }
-  function figureKey(e) {
-    const f = live.figure;
+  function onKey3(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Escape") {
-      e.preventDefault();
-      selectFigure(null);
-      return true;
+      focusDocument();
+      return;
     }
-    if (e.key === "Delete" || e.key === "Backspace") {
-      e.preventDefault();
-      selectFigure(null);
-      live.keys = live.keys.then(async () => {
-        await caughtUp();
-        if (!blockMoves.remove(f.block)) return;
-        clearSideUndo();
-        focusPages();
-        relayout();
-      });
-      return true;
-    }
-    const after = { ArrowDown: true, ArrowRight: true, ArrowUp: false, ArrowLeft: false }[e.key];
-    if (after !== void 0 && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      e.preventDefault();
-      selectFigure(null);
-      queueKey(async () => {
-        const y = after ? f.bottom + 6 : f.top - 6;
-        const hit = await caretAt({ page: f.page, x: (f.left + f.right) / 2, y });
-        if (!hit) return;
-        live.anchor = hit;
-        live.focus = hit;
-        live.goal = null;
-        drawCaret(hit.at);
-        revealCaret();
-      });
-      return true;
-    }
-    if (undoKey(e) || isCopyKey(e) || e.ctrlKey || e.metaKey || e.altKey) {
-      selectFigure(null);
-      return false;
-    }
-    if (isTypingKey(e)) {
-      e.preventDefault();
-      return true;
-    }
-    return false;
-  }
-  function setZoom(zoom, clientX = null, clientY = null) {
-    const z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(ZOOMS[0], zoom));
-    if (Math.abs(z - live.zoom) < 1e-6) return;
-    const editor = $("page-editor");
-    const box = editor.getBoundingClientRect();
-    const ox = clientX === null ? editor.clientWidth / 2 : clientX - box.left;
-    const oy = clientY === null ? editor.clientHeight / 2 : clientY - box.top;
-    const fx = (editor.scrollLeft + ox) / Math.max(1, editor.scrollWidth);
-    const fy = (editor.scrollTop + oy) / Math.max(1, editor.scrollHeight);
-    closeRunningBox();
-    if (live.cellBox) finishCell(null);
-    live.zoom = z;
-    for (const p of live.pages) sizeSheet(p.el, [p.w, p.h]);
-    const blank = editor.querySelector(".live-blank");
-    if (blank) sizeSheet(blank, A4);
-    editor.scrollLeft = fx * editor.scrollWidth - ox;
-    editor.scrollTop = fy * editor.scrollHeight - oy;
-    if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
-    drawShade(live.shade);
-    drawFigure();
-    showZoom();
-  }
-  function pageWidthZoom() {
-    const widest = Math.max(A4[0], ...live.pages.map((p) => p.w));
-    const room = $("page-editor").clientWidth - 48;
-    return Math.max(ZOOMS[0], Math.min(ZOOMS[ZOOMS.length - 1], room / (widest * PX_PER_PT)));
-  }
-  function onWheel(e) {
-    if (!e.ctrlKey) return;
+    const to = thumbStep(e.key, thumbs.current, thumbs.items.length);
+    if (to === null) return;
     e.preventDefault();
-    live.wheel += e.deltaY;
-    if (Math.abs(live.wheel) < 40) return;
-    const dir = live.wheel < 0 ? 1 : -1;
-    live.wheel = 0;
-    setZoom(zoomStep(live.zoom, dir), e.clientX, e.clientY);
+    jump(to);
   }
-  function showZoom() {
-    const select3 = $("page-zoom");
-    if (!select3) return;
-    const now = String(Math.round(live.zoom * 100));
-    if (![...select3.options].some((o) => o.value === now)) {
-      for (const o of [...select3.options]) if (o.dataset.extra) o.remove();
-      select3.append(h("option", { value: now, "data-extra": "1" }, `${now}%`));
-    }
-    select3.value = now;
+  function setOpen(open3) {
+    if (open3 && editorMode() !== "pages") setEditorMode("pages");
+    thumbs.open = open3;
+    follow();
   }
-  function initZoom() {
-    const select3 = $("page-zoom");
-    if (!select3) return;
-    fill(
-      select3,
-      ZOOMS.map((z) => h("option", { value: String(Math.round(z * 100)) }, `${Math.round(z * 100)}%`)),
-      h("option", { value: "width" }, "Page width")
-    );
-    select3.addEventListener("change", () => {
-      setZoom(select3.value === "width" ? pageWidthZoom() : Number(select3.value) / 100);
-      showZoom();
-      focusPages();
-    });
-    showZoom();
+  function follow() {
+    const on2 = active();
+    show($("page-thumbs"), on2);
+    $("btn-thumbs").classList.toggle("btn-active", on2);
+    $("btn-thumbs").setAttribute("aria-pressed", String(on2));
+    if (on2) draw3();
+    else window.clearTimeout(thumbs.timer);
   }
-  function initPageEditor() {
-    const editor = $("page-editor");
-    live.observer = new IntersectionObserver(
+  function initThumbs() {
+    thumbs.observer = new IntersectionObserver(
       (entries) => {
         for (const en of entries) {
           const i2 = Number(en.target.dataset.page);
-          if (en.isIntersecting) live.visible.add(i2);
-          else live.visible.delete(i2);
+          if (en.isIntersecting) thumbs.seen.add(i2);
+          else thumbs.seen.delete(i2);
         }
-        fetchPictures();
+        paint6();
       },
-      { root: editor, rootMargin: "800px 0px" }
+      { root: $("thumb-list"), rootMargin: "300px 0px" }
     );
-    editor.addEventListener("mousedown", onMouseDown);
-    editor.addEventListener("dblclick", onDoubleClick);
-    editor.addEventListener("contextmenu", onContextMenu);
-    editor.addEventListener("wheel", onWheel, { passive: false });
-    initZoom();
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
-    editor.addEventListener("keydown", onKeyDown2);
-    editor.addEventListener("paste", onPaste);
-    const box = h("textarea", {
-      id: "page-input",
-      class: "page-input",
-      "aria-label": "Type on the pages",
-      autocomplete: "off",
-      autocapitalize: "off",
-      spellcheck: "false",
-      rows: 1,
-      // Part 5: Arabic being composed reads right to left in the box.
-      dir: "auto"
+    $("btn-thumbs").addEventListener("click", () => setOpen(!active()));
+    $("thumbs-close").addEventListener("click", () => {
+      setOpen(false);
+      focusDocument();
     });
-    editor.appendChild(box);
-    editor.addEventListener("focus", focusPages);
-    box.addEventListener("beforeinput", onBeforeInput);
-    box.addEventListener("compositionstart", () => box.classList.add("composing"));
-    box.addEventListener("compositionend", onCompositionEnd);
-    setFormatRunner((command) => {
-      if (live.mode !== "pages") return command();
-      live.keys = live.keys.then(() => formatOnPage(command));
-      return void 0;
-    });
-    setInsertRunner(insertAtCaret, insertRect2);
-    $("btn-view-pages").addEventListener("click", () => setEditorMode("pages"));
-    $("btn-view-classic").addEventListener("click", () => setEditorMode("classic"));
-    $("btn-back-to-pages").addEventListener("click", () => setEditorMode("pages"));
-    const later = () => {
-      window.clearTimeout(live.timer);
-      window.clearTimeout(live.recheckTimer);
-      live.timer = window.setTimeout(relayout, 400);
-    };
-    on("document-changed", later);
-    on("calc-changed", later);
-    on("document-loaded", later);
-    setEditorMode("pages");
+    $("thumb-list").addEventListener("keydown", onKey3);
+    $("page-editor").addEventListener("scroll", onScroll, { passive: true });
+    on("page-count", drawLater);
+    on("page-pictures", paint6);
+    on("editor-mode", follow);
   }
 
   // src/main.js
@@ -33619,11 +38195,12 @@
     if (store.state && store.state.dirty && !await confirmDiscard("Start a new report? Unsaved changes in this one will be lost.")) return;
     handleDocumentAnswer(await callInOrder("new_document"));
   }
-  async function openDocument() {
+  async function openDocument(recent2 = null) {
     await settled();
     if (store.state && store.state.dirty && !await confirmDiscard("Open another report? Unsaved changes in this one will be lost.")) return;
-    handleDocumentAnswer(await callInOrder("open_document"));
+    handleDocumentAnswer(await (recent2 ? callInOrder("open_recent", { id: recent2 }) : callInOrder("open_document")));
   }
+  on("open-recent", openDocument);
   function templateProblems(r) {
     $("tpl-title").textContent = `${r.file_name}: fix these first`;
     $("tpl-description").textContent = "DocuGrid could not make a document from this template. Fix each problem in the template file (or paste this list to the AI model that wrote it), then try again.";
@@ -33843,10 +38420,10 @@
     return !$("typst-pane").classList.contains("hidden");
   }
   function togglePreview(force) {
-    const open2 = force === void 0 ? !previewOpen() : force;
-    show($("typst-pane"), open2);
-    $("btn-split-preview").classList.toggle("btn-active", open2);
-    if (open2) refreshPreview();
+    const open3 = force === void 0 ? !previewOpen() : force;
+    show($("typst-pane"), open3);
+    $("btn-split-preview").classList.toggle("btn-active", open3);
+    if (open3) refreshPreview();
   }
   async function refreshPreview() {
     if (!previewOpen()) return;
@@ -33890,6 +38467,17 @@
   }
   function shortcuts(e) {
     const mod = e.ctrlKey || e.metaKey;
+    if (e.key === "F3" && !mod && !e.altKey && store.workspace === "document") {
+      e.preventDefault();
+      if (e.shiftKey && $("find-bar").classList.contains("hidden")) toCase();
+      else findStep(e.shiftKey, !e.target.closest("#find-bar"));
+      return;
+    }
+    if (e.key === "F7" && !mod && !e.altKey && !e.shiftKey && store.workspace === "document") {
+      e.preventDefault();
+      nextIssue();
+      return;
+    }
     if (!mod) return;
     const k = e.key.toLowerCase();
     if (k === "s") {
@@ -33901,6 +38489,12 @@
     } else if (k === "n") {
       e.preventDefault();
       newDocument();
+    } else if ((k === "f" || k === "h") && !e.shiftKey && !e.altKey && store.workspace === "document") {
+      e.preventDefault();
+      openFind(k === "h");
+    } else if (e.shiftKey && !e.altKey && e.code === "Digit8" && store.workspace === "document") {
+      e.preventDefault();
+      toggleHidden();
     } else if (k === "p") {
       e.preventDefault();
       if (store.workspace !== "document") showWorkspace("document");
@@ -33921,7 +38515,7 @@
     document.addEventListener("keydown", shortcuts);
     for (const v of VIEWS) bind2(`rail-${v}`, () => showWorkspace(v));
     bind2("btn-new", newDocument);
-    bind2("btn-open", openDocument);
+    bind2("btn-open", () => openDocument());
     bind2("btn-from-template", fromTemplate);
     bind2("tpl-make", makeFromTemplate);
     bind2("tpl-cancel", () => closeModal("modal-template"));
@@ -33997,11 +38591,21 @@
     initCharts();
     initChartsPanel();
     initDocTables();
+    initPasting();
     initOutline();
     initPublish();
     initRibbon();
     initHelp();
+    initFind();
+    initStatusBar();
     initPageEditor();
+    initThumbs();
+    initProofing();
+    initAutoCorrect();
+    initQuickEdit();
+    initHidden();
+    askWriting("writing_settings");
+    initRecent();
     const info = await appInfo();
     if (info) $("app-version").textContent = `v${info.version}`;
     const fonts = await call("fonts");

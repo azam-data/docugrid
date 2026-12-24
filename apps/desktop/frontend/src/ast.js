@@ -1,4 +1,5 @@
 // AST (Rust) <-> editor document, and editor changes -> AST commands.
+import { toAst } from './sparklinemodel.js';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
 import { randomHex } from './dom.js';
 
@@ -19,6 +20,7 @@ function marksFrom(m) {
   if (m.font) out.push(schema.marks.font.create({ value: m.font }));
   if (m.size_half_pt) out.push(schema.marks.size.create({ value: m.size_half_pt }));
   if (m.link) out.push(schema.marks.link.create({ href: m.link }));
+  if (m.index) out.push(schema.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
   return out;
 }
 
@@ -31,6 +33,12 @@ export function inlinesToNodes(inlines) {
         break;
       case 'data_pill':
         out.push(schema.nodes.data_pill.create({ reference: i.reference }));
+        break;
+      case 'citation':
+        out.push(schema.nodes.citation.create({ source: i.source, pages: i.pages ?? null }));
+        break;
+      case 'sparkline':
+        out.push(schema.nodes.sparkline.create({ reference: i.reference, style: i.style || 'line', color: i.color || null }));
         break;
       case 'math':
         out.push(schema.nodes.math_inline.create({ latex: i.latex }));
@@ -81,6 +89,10 @@ export function blockToNode(b) {
       return schema.nodes.page_break.create(base);
     case 'column_break':
       return schema.nodes.column_break.create(base);
+    case 'index':
+      return schema.nodes.index.create(base);
+    case 'bibliography':
+      return schema.nodes.bibliography.create({ ...base, all: Boolean(c.all) });
     default:
       return schema.nodes.paragraph.create(base);
   }
@@ -122,6 +134,9 @@ function marksTo(marks) {
       case 'link':
         if (isSafeLink(mk.attrs.href)) m.link = mk.attrs.href;
         break;
+      case 'index_term':
+        m.index = mk.attrs.sub ? { term: mk.attrs.term, sub: mk.attrs.sub } : { term: mk.attrs.term };
+        break;
       default:
         break;
     }
@@ -146,6 +161,12 @@ export function nodesToInlines(node) {
     switch (child.type.name) {
       case 'data_pill':
         out.push({ type: 'data_pill', reference: child.attrs.reference });
+        break;
+      case 'sparkline':
+        out.push({ type: 'sparkline', ...toAst(child.attrs) });
+        break;
+      case 'citation':
+        out.push(child.attrs.pages ? { type: 'citation', source: child.attrs.source, pages: child.attrs.pages } : { type: 'citation', source: child.attrs.source });
         break;
       case 'math_inline':
         out.push({ type: 'math', latex: child.attrs.latex });
@@ -214,6 +235,12 @@ export function nodeToBlock(node) {
       break;
     case 'column_break':
       block.content = { type: 'column_break' };
+      break;
+    case 'index':
+      block.content = { type: 'index' };
+      break;
+    case 'bibliography':
+      block.content = a.all ? { type: 'bibliography', all: true } : { type: 'bibliography' };
       break;
     default:
       block.content = { type: 'paragraph', inlines: [] };

@@ -18,8 +18,8 @@ use dgd_vault::{
     read_limited, write_atomic,
 };
 use docugrid_ast::{
-    Block, BlockContent, Command, DEFAULT_HISTORY_LIMIT, Document, History, Inline, ListItem,
-    Transaction,
+    Block, BlockContent, Command, DEFAULT_HISTORY_LIMIT, Document, FindOptions, History, Inline,
+    ListItem, Sparkline, Transaction,
 };
 use docugrid_calc::{CalcWorkbook, CellInput, TableSpec};
 use docugrid_charts::{Axis, ChartBinding, ChartSet, ChartSpec, Series};
@@ -34,16 +34,28 @@ use docugrid_typeset::{
     CompileError, Conformance, DocumentOptions, Input, Layer, LayerOptions, RenderOptions, Theme,
     TypesetError,
 };
-use docugrid_typeset::{FigureCache, LiveCall, LiveRunner, LocalLive, LocalRunner, Runner};
+use docugrid_typeset::{FigureCache, LiveCall, LiveRunner, Runner};
 
 #[path = "calc_ops.rs"]
 mod calc_ops;
 #[path = "chart_ops.rs"]
 mod chart_ops;
+#[path = "cite_ops.rs"]
+mod cite_ops;
 #[path = "data_ops.rs"]
 mod data_ops;
+#[path = "find_ops.rs"]
+mod find_ops;
+#[path = "hidden_ops.rs"]
+mod hidden_ops;
 #[path = "live_ops.rs"]
 mod live_ops;
+#[path = "paste_ops.rs"]
+mod paste_ops;
+#[path = "proof_ops.rs"]
+mod proof_ops;
+#[path = "saved_ops.rs"]
+mod saved_ops;
 #[path = "signback_ops.rs"]
 mod signback_ops;
 #[path = "sql_ops.rs"]
@@ -60,7 +72,10 @@ use crate::ipc::{
     Response, RowsView, RunningPlace, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView,
     SourceView, TableView, TypeLook,
 };
+use crate::layout::{LayoutInApp, Runners, without_worker};
+use crate::recent::RecentFiles;
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
+use crate::writing::{Writing, WritingChange};
 
 /// Longest a file's spreadsheet may take to load and calculate when it is
 /// opened (it is tried in a render worker first).
@@ -76,8 +91,11 @@ pub struct SessionConfig {
     pub worker_exe: Option<PathBuf>,
     /// `docugrid-renderworker(.exe)` (part 6-1): layout and PDF export run
     /// in that sandboxed process, which is force-stopped when it runs past
-    /// its time limit. `None`: layout runs on a thread in this process.
+    /// its time limit. `None`: see `layout_in_app`.
     pub render_worker_exe: Option<PathBuf>,
+    /// Layout on a thread in this process when there is no render worker
+    /// ([`crate::layout_in_app`]). `None`: nothing is laid out then.
+    pub layout_in_app: Option<LayoutInApp>,
     /// Time limit for one live preview.
     pub preview_timeout: Duration,
     /// Time limit for one PDF export.
@@ -97,6 +115,15 @@ pub struct SessionConfig {
     /// Folders of fonts installed on this PC (page view part 3). On Windows
     /// the system and per-user font folders. Empty: only bundled fonts.
     pub font_dirs: Vec<PathBuf>,
+    /// The file that keeps the list of recent reports (Phase 11), in the
+    /// app's own data folder. `None`: the list lasts for the session.
+    pub recent_list: Option<PathBuf>,
+    /// The folder with the spellcheck dictionaries (Phase 11 part 5).
+    /// `None`: spelling is not checked.
+    pub dictionaries: Option<PathBuf>,
+    /// The file that keeps the user's own dictionary and writing settings,
+    /// in the app's data folder. `None`: they last for the session.
+    pub writing_file: Option<PathBuf>,
 }
 
 impl Default for SessionConfig {
@@ -104,6 +131,7 @@ impl Default for SessionConfig {
         Self {
             worker_exe: None,
             render_worker_exe: None,
+            layout_in_app: None,
             preview_timeout: Duration::from_secs(60),
             export_timeout: docugrid_typeset::DEFAULT_TIMEOUT,
             kdf: KdfParams::BLUEPRINT,
@@ -111,6 +139,9 @@ impl Default for SessionConfig {
             crash_guard: true,
             view_key: None,
             font_dirs: Vec::new(),
+            recent_list: None,
+            dictionaries: None,
+            writing_file: None,
         }
     }
 }
@@ -161,6 +192,8 @@ struct OpenDoc {
     sql_undo: Vec<sql_ops::SqlUndo>,
     /// Calc's own undo steps (session only).
     calc_history: calc_ops::CalcHistory,
+    /// Cells copied or cut in Calc, waiting for a paste (session only).
+    calc_clip: Option<docugrid_calc::CellClip>,
     /// Faces found for each non-bundled family the document names, kept
     /// file first, then this PC (session only; cleared when fonts are
     /// listed again).
@@ -204,6 +237,7 @@ impl OpenDoc {
             snapshots: BTreeMap::new(),
             sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
+            calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log: AgentLog::default(),
         })
@@ -271,6 +305,7 @@ impl OpenDoc {
             snapshots,
             sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
+            calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log,
             package,
@@ -404,6 +439,12 @@ pub struct Session<H: Host> {
     figures: Arc<std::sync::Mutex<FigureCache>>,
     /// A template checked by `template_open`, waiting for its fields.
     pending_template: Option<crate::template::Built>,
+    /// The reports opened or saved lately.
+    recent: RecentFiles,
+    /// The user's own dictionary and writing settings.
+    writing: Writing,
+    /// The spellchecker and the words ignored until the app closes.
+    speller: proof_ops::Speller,
 }
 
 impl<H: Host> std::fmt::Debug for Session<H> {
@@ -428,13 +469,9 @@ impl<H: Host> Session<H> {
             .clone()
             .and_then(|exe| RenderPool::new(PoolOptions::new(exe)).ok())
             .map(Arc::new);
-        let runner: Arc<dyn Runner> = match &render_pool {
-            Some(pool) => Arc::clone(pool) as Arc<dyn Runner>,
-            None => Arc::new(LocalRunner),
-        };
-        let live: Arc<dyn LiveRunner> = match &render_pool {
-            Some(pool) => Arc::clone(pool) as Arc<dyn LiveRunner>,
-            None => Arc::new(LocalLive::default()),
+        let (runner, live): Runners = match &render_pool {
+            Some(pool) => (Arc::clone(pool) as _, Arc::clone(pool) as _),
+            None => without_worker(config.layout_in_app),
         };
         Ok(Self {
             runner,
@@ -443,6 +480,9 @@ impl<H: Host> Session<H> {
             render_pool,
             crash_guard: config.crash_guard.then(CrashDumpGuard::engage),
             host,
+            recent: RecentFiles::new(config.recent_list.clone()),
+            writing: Writing::new(config.writing_file.clone()),
+            speller: proof_ops::Speller::new(config.dictionaries.as_deref()),
             config,
             doc: OpenDoc::new()?,
             locked: None,
@@ -582,6 +622,12 @@ impl<H: Host> Session<H> {
                 reply(self.document_response())
             }
             Request::OpenDocument => reply(self.open_document()?),
+            Request::RecentFiles => reply(self.recent_answer()),
+            Request::OpenRecent { id } => reply(self.open_recent(&id)?),
+            Request::ForgetRecent { id } => {
+                self.recent.forget(id.as_deref());
+                reply(self.recent_answer())
+            }
             Request::TemplateOpen => reply(self.template_open()),
             Request::TemplateCreate { values } => reply(self.template_create(&values)?),
             Request::Unlock {
@@ -598,8 +644,13 @@ impl<H: Host> Session<H> {
                 label,
                 commands,
                 coalesce,
+                tables,
             } => {
                 let label: String = label.chars().filter(|c| !c.is_control()).take(80).collect();
+                if !tables.is_empty() {
+                    self.edit_with_tables(&label, commands, &tables)?;
+                    return reply(Response::Edited(self.state()));
+                }
                 let tx = Transaction {
                     label,
                     commands,
@@ -617,6 +668,64 @@ impl<H: Host> Session<H> {
                 self.doc.history.seal_step();
                 reply(Response::Ok)
             }
+            Request::SavedTexts => reply(self.saved_texts()),
+            Request::Citations => reply(self.citations()),
+            Request::IndexTerms => reply(self.index_terms()),
+            Request::InsertSavedText { name, after } => {
+                reply(self.insert_saved_text(&name, after.as_deref())?)
+            }
+            Request::Find {
+                text,
+                match_case,
+                whole_words,
+            } => {
+                let options = FindOptions {
+                    match_case,
+                    whole_words,
+                };
+                reply(self.find(&text, options)?)
+            }
+            Request::Replace {
+                text,
+                with,
+                match_case,
+                whole_words,
+                at,
+            } => {
+                let options = FindOptions {
+                    match_case,
+                    whole_words,
+                };
+                reply(self.replace(&text, &with, options, at.as_ref())?)
+            }
+            Request::CountWords { text } => reply(self.count_words(text.as_deref())),
+            Request::Proofread {
+                blocks,
+                spelling_only,
+            } => Ok(self.proofread(blocks.as_deref(), spelling_only)),
+            Request::SpellingSuggestions { word } => Ok(self.spelling_suggestions(word)),
+            Request::LearnWord { word, keep } => reply(self.learn_word(&word, keep)?),
+            Request::IgnoreGrammar { rule, text } => reply(self.ignore_grammar(rule, text)),
+            Request::WritingSettings => reply(self.writing_settings()),
+            Request::SetWritingSettings {
+                spelling,
+                grammar,
+                english,
+                rules_off,
+                words,
+                quotes,
+                dashes,
+                replacements,
+            } => reply(self.set_writing_settings(WritingChange {
+                spelling,
+                grammar,
+                english,
+                rules_off,
+                words,
+                quotes,
+                dashes,
+                replacements,
+            })?),
             Request::Undo => {
                 match self
                     .doc
@@ -685,6 +794,12 @@ impl<H: Host> Session<H> {
                 to: live_ops::text_pos(to),
             }),
             Request::LiveFigures { pages } => self.live_ask(LiveCall::Figures(pages)),
+            Request::LiveMarks { places } => self.live_marks(&places),
+            Request::LiveHidden { pages } => Ok(self.live_hidden(pages)),
+            Request::LiveProof {
+                pages,
+                spelling_only,
+            } => Ok(self.live_proof(pages, spelling_only)),
             Request::LiveEditPlace {
                 block,
                 slot,
@@ -721,6 +836,18 @@ impl<H: Host> Session<H> {
                     values: self.doc.calc.resolve_references(&list),
                 })
             }
+            Request::DrawSparklines { sparklines } => {
+                if sparklines.len() > 10_000 {
+                    return Err("too many sparklines".into());
+                }
+                let draw = |s: &Sparkline| {
+                    let values = self.doc.calc.series(&s.reference)?;
+                    Some(docugrid_typeset::draw_sparkline(s, &values).ok()?.svg)
+                };
+                reply(Response::Sparklines {
+                    svgs: sparklines.iter().map(draw).collect(),
+                })
+            }
             Request::CheckEquation { latex } => {
                 let data = self.doc.resolved();
                 let resolve = |r: &str| {
@@ -742,6 +869,7 @@ impl<H: Host> Session<H> {
                 running,
             } => reply(self.set_running(&master_page, part, running)?),
             Request::InsertImage => reply(self.insert_image()?),
+            Request::AddImage { data_base64 } => reply(self.add_image(&data_base64)?),
             Request::Asset { name } => {
                 let bytes = self
                     .doc
@@ -786,6 +914,8 @@ impl<H: Host> Session<H> {
             }
             req @ (Request::CalcSetCells { .. }
             | Request::CalcClear { .. }
+            | Request::CalcCopy { .. }
+            | Request::CalcPaste { .. }
             | Request::CalcUndo
             | Request::CalcRedo
             | Request::CalcCreateTable { .. }
@@ -1159,7 +1289,8 @@ impl<H: Host> Session<H> {
     /// has started yet, so the shield shows the real state.
     fn render_worker_isolation(&self) -> String {
         let Some(pool) = &self.render_pool else {
-            return "in_app".into();
+            let in_app = self.config.layout_in_app.is_some();
+            return if in_app { "in_app" } else { "not_started" }.into();
         };
         match pool.status().map_or_else(|| pool.warm_up(), Ok) {
             Ok(s) => isolation_name(s.isolation).into(),
@@ -1218,9 +1349,17 @@ impl<H: Host> Session<H> {
             .into_iter()
             .map(|r| format!("Data Pill {r}"))
             .collect();
+        out.extend(
+            data.broken_series()
+                .into_iter()
+                .map(|r| format!("sparkline {r}")),
+        );
         let doc = self.doc.document();
         for id in doc.broken_references() {
             out.push(format!("cross-reference to {}", id.as_str()));
+        }
+        for id in doc.broken_citations() {
+            out.push(format!("citation of source {id}"));
         }
         out.extend(doc.heading_order_problems());
         for s in &doc.sections {
@@ -1267,6 +1406,34 @@ impl<H: Host> Session<H> {
         let Some(path) = self.host.pick_open(FileKind::Document) else {
             return Ok(Response::Cancelled);
         };
+        self.open_file(path)
+    }
+
+    fn recent_answer(&mut self) -> Response {
+        Response::Recent {
+            files: self.recent.views(),
+        }
+    }
+
+    fn open_recent(&mut self, id: &str) -> Result<Response> {
+        let path = self
+            .recent
+            .path(id)
+            .ok_or("That report is not on the list any more.")?;
+        // The list doesn't say where a file is, so neither does the message
+        // for one that is gone.
+        if let Err(e) = std::fs::metadata(&path)
+            && e.kind() == std::io::ErrorKind::NotFound
+        {
+            return Err(format!(
+                "DocuGrid can't find {}. It may have been moved, renamed or deleted, or its drive is not connected.",
+                file_name(&path)
+            ));
+        }
+        self.open_file(path)
+    }
+
+    fn open_file(&mut self, path: PathBuf) -> Result<Response> {
         let limits = VaultLimits::default();
         let bytes = read_limited(&path, limits.max_container).map_err(|e| e.to_string())?;
         if ContainerKind::detect(&bytes).map_err(|e| e.to_string())? == ContainerKind::Encrypted {
@@ -1277,7 +1444,8 @@ impl<H: Host> Session<H> {
         let opened = open(&bytes, Expect::Document, Credentials::None, &limits)
             .map_err(|e| e.to_string())?;
         self.check_workbook(&opened.package)?;
-        self.doc = OpenDoc::from_package(opened.package, path, None)?;
+        self.doc = OpenDoc::from_package(opened.package, path.clone(), None)?;
+        self.recent.add(&path);
         self.trust_marked_views();
         self.locked = None;
         self.stop_engine();
@@ -1318,7 +1486,8 @@ impl<H: Host> Session<H> {
             self.locked = Some(locked);
             return Err(e);
         }
-        self.doc = OpenDoc::from_package(opened.package, locked.path, opened.master)?;
+        self.doc = OpenDoc::from_package(opened.package, locked.path.clone(), opened.master)?;
+        self.recent.add(&locked.path);
         self.trust_marked_views();
         self.stop_engine();
         Ok(self.document_response())
@@ -1341,6 +1510,7 @@ impl<H: Host> Session<H> {
             None => Protection::None,
         };
         dgd_vault::save(&path, &self.doc.package, protection).map_err(|e| e.to_string())?;
+        self.recent.add(&path);
         self.doc.path = Some(path.clone());
         self.doc.dirty = false;
         self.doc.history.seal_step();
@@ -1932,8 +2102,14 @@ impl<H: Host> Session<H> {
             return Ok(Response::Cancelled);
         };
         let bytes = read_limited(&path, 64 * 1024 * 1024).map_err(|e| e.to_string())?;
+        self.import_image(&bytes)
+    }
+
+    /// Brings a picture's bytes into the document through the image
+    /// pipeline (type from the bytes, size limits, re-encoded).
+    fn import_image(&mut self, bytes: &[u8]) -> Result<Response> {
         let asset =
-            docugrid_media::import(&bytes, &ImportOptions::default()).map_err(|e| e.to_string())?;
+            docugrid_media::import(bytes, &ImportOptions::default()).map_err(|e| e.to_string())?;
         let view = image_view(&asset.name, &asset.bytes, asset.width, asset.height);
         let ext = asset.format.ext();
         self.doc
@@ -2012,8 +2188,14 @@ impl<H: Host> Session<H> {
                     }
                     _ => {}
                 }
-                if block_pills(b).iter().any(|r| mentions(r)) {
-                    uses.push(format!("Data Pill in block {}", b.id.as_str()));
+                let mut kinds: Vec<_> = block_references(b)
+                    .into_iter()
+                    .filter_map(|(kind, r)| mentions(&r).then_some(kind))
+                    .collect();
+                kinds.sort_unstable();
+                kinds.dedup();
+                for kind in kinds {
+                    uses.push(format!("{kind} in block {}", b.id.as_str()));
                 }
             }
         }
@@ -3043,17 +3225,21 @@ fn used_assets(doc: &Document) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-fn block_pills(b: &Block) -> Vec<String> {
-    fn walk(list: &[Inline], out: &mut Vec<String>) {
+/// What a block's text takes from Calc: its kind, for people, and the
+/// reference.
+fn block_references(b: &Block) -> Vec<(&'static str, String)> {
+    type Found = Vec<(&'static str, String)>;
+    fn walk(list: &[Inline], out: &mut Found) {
         for i in list {
             match i {
-                Inline::DataPill { reference } => out.push(reference.clone()),
+                Inline::DataPill { reference } => out.push(("Data Pill", reference.clone())),
+                Inline::Sparkline(s) => out.push(("Sparkline", s.reference.clone())),
                 Inline::Footnote { inlines } => walk(inlines, out),
                 _ => {}
             }
         }
     }
-    fn items(list: &[ListItem], out: &mut Vec<String>) {
+    fn items(list: &[ListItem], out: &mut Found) {
         for it in list {
             walk(&it.inlines, out);
             items(&it.children, out);
@@ -3068,7 +3254,11 @@ fn block_pills(b: &Block) -> Vec<String> {
         BlockContent::Table { caption, .. }
         | BlockContent::Chart { caption, .. }
         | BlockContent::Image { caption, .. } => walk(caption, &mut out),
-        BlockContent::Equation { .. } | BlockContent::PageBreak | BlockContent::ColumnBreak => {}
+        BlockContent::Equation { .. }
+        | BlockContent::PageBreak
+        | BlockContent::ColumnBreak
+        | BlockContent::Bibliography { .. }
+        | BlockContent::Index => {}
     }
     out
 }

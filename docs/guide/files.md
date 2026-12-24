@@ -18,6 +18,8 @@ Each report is one file whose name ends in **.dgd**. The file holds everything: 
 2. Pick the .dgd file and click **Open**.
 3. If the report on screen has unsaved changes, DocuGrid asks first. Click **Cancel** to go back and save them, or **Continue** to open the other file and lose them.
 
+The reports you used last are listed on the empty page that DocuGrid starts with, and under **Recent** beside **Open**. The ✕ beside one takes it off the list and leaves the file where it is.
+
 If the file is protected, DocuGrid asks for its passphrase. See [Lock a report with a passphrase](protect.md).
 
 If the report reads numbers from files on your computer, a yellow bar may appear under the top bar. Nothing is read from those files until you click **Review** and allow them. This keeps you safe when someone sends you a report.

@@ -15,7 +15,10 @@
 //! sheet, so Excel opens the file with plain A1 formulas and DocuGrid gets
 //! its structured references back on open.
 
+pub mod clip;
 pub mod edit;
+pub mod moveref;
+mod series;
 pub mod structref;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,6 +29,7 @@ use ironcalc_base::cell::CellValue;
 use ironcalc_base::types::{CellType, SheetState};
 use serde::{Deserialize, Serialize};
 
+pub use clip::{CellClip, PasteMode};
 pub use edit::{
     CalcSnapshot, CellLook, CellRange, FormatChange, Location, NamedRange, SheetLayout,
 };
@@ -727,7 +731,7 @@ impl CalcWorkbook {
     }
 
     /// The numbers in one table column, in row order (text and empty cells
-    /// are skipped). Used for live charts and inline sparklines.
+    /// are skipped). Used for live charts.
     pub fn column_numbers(&self, table: &str, column: &str) -> Result<Vec<Option<f64>>> {
         let t = self
             .table(table)
@@ -1213,6 +1217,35 @@ mod tests {
         back.set_table_rows("Loans", loans(6)).unwrap();
         back.evaluate();
         assert!(close(back.value("Sheet1", 1, 1).unwrap(), 2100.0));
+    }
+
+    #[test]
+    fn a_series_is_one_row_or_column_of_numbers() {
+        let mut b = book();
+        let all = b.series("Loans[Principal]").unwrap();
+        assert_eq!(
+            Some(all.len()),
+            b.table("Loans").and_then(|t| usize::try_from(t.rows).ok())
+        );
+        for (col, input) in [(1, n(3.0)), (2, t("none")), (4, n(-1.5))] {
+            b.set_cell("Sheet1", 9, col, input).unwrap();
+        }
+        b.evaluate();
+        assert_eq!(b.series("Sheet1!A9:D9"), Some(vec![3.0, -1.5]));
+        assert_eq!(b.series(" Sheet1!$D$9:$A$9 "), Some(vec![3.0, -1.5]));
+        for broken in [
+            "Sheet1!A9",          // one cell
+            "Sheet1!B9:D9",       // one number
+            "Sheet1!A8:D9",       // a block
+            "Sheet1!A1:A1000000", // too long
+            "Nope!A1:A9",
+            "Loans[Nope]",
+            "Loans[@Principal]",
+            "A9:D9", // no sheet
+            "SUM(Sheet1!A9:D9)",
+        ] {
+            assert_eq!(b.series(broken), None, "{broken}");
+        }
     }
 
     #[test]

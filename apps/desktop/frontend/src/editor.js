@@ -1,22 +1,27 @@
 // Document workspace: the block editor (ProseMirror) kept in step with the
 // Rust document through AST commands, plus the three formatting layers:
 // A) the format strip, B) the selection bubble menu, C) the empty-line "+".
+import { Fragment } from 'prosemirror-model';
 import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlock, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
-import { docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
+import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
 import { call, callInOrder } from './ipc.js';
 import { h, $, fill, show, svgUrl, base64Url, toast, placeNear, hideOnOutsideClick } from './dom.js';
 import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
+import { columnList } from './columnlist.js';
+import { openSparkline, sparklineView } from './sparklines.js';
+import { indexView, openIndexTerm } from './indexing.js';
+import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
-import { firstLetterLength } from './pagemath.js';
+import { columnWidthPt, firstLetterLength } from './pagemath.js';
 
 let view = null;
 let synced = []; // snapshot of what Rust holds
@@ -65,7 +70,9 @@ const idPlugin = new Plugin({
   },
 });
 
-function sendChanges(state, label) {
+/** Sends what changed since `synced` to Rust as one edit; `tables` are new
+ * Calc tables that it shows (a paste), made in the same undo step. */
+function sendChanges(state, label, tables = []) {
   const after = snapshot(state.doc);
   // Placeholders (an empty section's first line) exist only in the editor
   // until something is typed into them.
@@ -78,7 +85,8 @@ function sendChanges(state, label) {
   callInOrder('edit', {
     label: label || (typing ? 'Typing' : 'Edit'),
     commands: cmds,
-    coalesce: typing ? `typing:${cmds[0].block.id}` : null,
+    coalesce: typing && !label ? `typing:${cmds[0].block.id}` : null,
+    ...(tables.length ? { tables } : {}),
   }).then((resp) => {
     if (gen !== generation) return;
     if (resp.kind === 'error') {
@@ -88,6 +96,7 @@ function sendChanges(state, label) {
     }
     absorb(resp);
     emit('document-changed');
+    if (tables.length) emit('calc-changed', 'document');
     schedulePills();
   });
   window.clearTimeout(sealTimer);
@@ -102,8 +111,8 @@ function isUntouchedPlaceholder(b) {
 }
 
 /** Puts the new document `astDoc` in the editor. `keepSelection`: false
- * (start), true (about where it was), or 'change' (at the end of what
- * changed, for undo and redo on the pages). */
+ * (start), true (about where it was), 'change' (at the end of what
+ * changed, for undo and redo on the pages), or an editor position. */
 export function setDocument(astDoc, keepSelection = false) {
   generation += 1;
   const pmDoc = docToNode(astDoc);
@@ -124,6 +133,7 @@ export function setDocument(astDoc, keepSelection = false) {
   if (view && keepSelection) {
     let pos = view.state.selection.from;
     if (keepSelection === 'change') pos = changeEnd(view.state.doc, doc) ?? pos;
+    else if (keepSelection !== true) pos = keepSelection;
     pos = Math.min(pos, doc.content.size - 1);
     selection = TextSelection.near(doc.resolve(Math.max(1, pos)));
   }
@@ -166,10 +176,15 @@ export async function redo(atChange = false) {
 }
 
 async function undoOrRedo(kind, atChange) {
+  const calcStep = store.state && store.state.calc_undo_label;
+  // Undoing a correction just made: typing goes on where it was.
+  const corrected = kind === 'undo' && lastCorrection?.after === view.state.doc ? lastCorrection.caret : null;
   const resp = await callInOrder(kind);
   if (resp.kind === 'document') {
     setState(resp.state);
-    setDocument(resp.document, atChange ? 'change' : true);
+    setDocument(resp.document, corrected ?? (atChange ? 'change' : true));
+    // A step made with Calc (a pasted table) changed Calc too.
+    if (resp.state.calc_undo_label !== calcStep) emit('calc-changed', 'document');
     return true;
   }
   if (resp.kind === 'error') toast(resp.message, 'error');
@@ -282,6 +297,10 @@ const nodeViews = {
     });
     return { dom: el, destroy: () => pillEls.delete(p) };
   },
+  sparkline: (node, v, getPos) => sparklineView(node.attrs, () => editSparkline(getPos())),
+  citation: (node, v, getPos) => citationView(node.attrs, () => editCitation(getPos())),
+  index: (node) => indexView(node),
+  bibliography: (node, v, getPos) => bibliographyView(node, () => editAtom(getPos(), openBibliography, 'Change reference list')),
   math_inline(node, v, getPos) {
     const el = h('span', { class: 'math-inline', title: 'Equation (click to edit)' }, node.attrs.latex);
     el.addEventListener('mousedown', (e) => {
@@ -556,6 +575,26 @@ function insertBlockAfterNow(node) {
   view.focus();
 }
 
+/** Puts `blocks` (the app core's) in after the cursor's block, or in place
+ * of an empty line, as one undo step; the cursor goes to their end. */
+export function insertBlocks(blocks, label) {
+  const nodes = Fragment.from(blocks.map((b) => blockToNode({ ...b, id: null })));
+  insertRunner(() => {
+    const { doc, tr } = view.state;
+    const b = currentBlock(view.state);
+    let from = doc.firstChild.nodeSize - 1;
+    let to = from;
+    if (b) {
+      to = b.pos + b.node.nodeSize;
+      from = b.node.type === schema.nodes.paragraph && !b.node.content.size ? b.pos : to;
+    }
+    tr.replaceWith(from, to, nodes);
+    tr.setSelection(TextSelection.near(tr.doc.resolve(from + nodes.size), -1));
+    view.dispatch(tr.setMeta('label', label).scrollIntoView());
+    view.focus();
+  }, 'block');
+}
+
 function insertInline(node) {
   insertRunner(() => {
     view.dispatch(view.state.tr.replaceSelectionWith(node, true).scrollIntoView());
@@ -644,12 +683,17 @@ export const editorCommands = {
   equation: () => openMath(cursorRect(), { inline: false, latex: '' }),
   inlineMath: () => openMath(cursorRect(), { inline: true, latex: '' }),
   value: () => openValuePicker(),
+  sparkline: () => openSparkline(null, (attrs) => insertInline(schema.nodes.sparkline.create(attrs))),
+  citation: () => openCitation(null, (attrs) => insertInline(schema.nodes.citation.create(attrs))),
+  bibliography: () => insertBlockAfter(schema.nodes.bibliography.create({ id: null, all: false })),
+  markIndex: () => insertRunner(markIndex, 'selection'),
+  index: () => insertBlockAfter(schema.nodes.index.create({ id: null })),
   table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
   chart: (id, caption) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption ? [{ type: 'text', text: caption }] : [] })),
   image: async () => {
     const r = await call('insert_image');
     if (r.kind === 'image') {
-      blobUrls.set(`asset:${r.asset}`, base64Url(r.data_base64, r.mime));
+      rememberPicture(r);
       insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: '' }));
       absorb(await call('state'));
     } else if (r.kind === 'error') toast(r.message, 'error');
@@ -746,9 +790,9 @@ function textPlace($pos) {
   return { block: $pos.node(2).attrs.id, slot: { item: path }, offset: $pos.parentOffset };
 }
 
-/** The editor position of a text place, or null when it is not there. */
-function textPos(place) {
-  const at = blockPosById(place.block);
+/** The editor position of a text place, or null when it is not there.
+ * `at` is where its block starts, when known. */
+function textPos(place, at = blockPosById(place.block)) {
   const block = at >= 0 ? view.state.doc.nodeAt(at) : null;
   if (!block || place.offset === null || place.offset === undefined) return null;
   let text = null;
@@ -805,7 +849,7 @@ export const pageText = {
   },
   /** Types `text` over the selection. */
   insert(text) {
-    view.dispatch(view.state.tr.insertText(text));
+    typeIn(view, view.state.tr.insertText(text), text);
   },
   /** Backspace (`back`) or Delete, as in the classic editor: a letter, the
    * selection, or joining with the block next to it. False, with nothing
@@ -839,22 +883,18 @@ export const pageText = {
    * a list (part 3) as in the classic editor: a new item, or on an empty
    * item the end of the list. */
   split() {
+    wordEnds();
     const sel = view.state.selection;
     if (!sel.empty && sel.$from.parent.type === schema.nodes.item_text && !runInText(deleteSelection)) return false;
     return runInText(chainCommands(splitListItem, splitBlock));
   },
   /** Shift+Enter: a line break in the same paragraph. */
   lineBreak() {
+    wordEnds();
     return runInText((state, dispatch) => {
       if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()));
       return true;
     });
-  },
-  /** Pastes `html` (or, failing that, `text`) at the selection, cleaned as
-   * a paste into this editor is. */
-  paste(html, text) {
-    if (html) view.pasteHTML(html);
-    else view.pasteText(text);
   },
   /** A table's, chart's or picture's caption as plain text (Phase 9 part
    * 3), or null when the block has none or the caption holds more than
@@ -876,6 +916,361 @@ export const pageText = {
   },
 };
 
+/** The text from editor position `from` to `to`, one line for each
+ * paragraph, item, caption and footnote, live values as shown: what the
+ * status bar counts, as `count_words` counts the whole report. */
+function rangeText(from, to) {
+  const lines = [];
+  const plain = (inlines) => inlines.map((i) => (i.type === 'text' ? i.text : i.type === 'data_pill' ? store.pills.get(i.reference) || '' : '')).join('');
+  view.state.doc.nodesBetween(from, to, (node, pos) => {
+    if (CAPTIONED().includes(node.type)) lines.push(plain(node.attrs.caption || []));
+    if (!node.isTextblock) return true;
+    let line = '';
+    node.forEach((child, offset) => {
+      const start = pos + 1 + offset;
+      if (start >= to || start + child.nodeSize <= from) return;
+      if (child.isText) line += child.text.slice(Math.max(0, from - start), to - start);
+      else if (child.type === schema.nodes.data_pill) line += store.pills.get(child.attrs.reference) || '';
+      else if (child.type === schema.nodes.line_break) line += '\n';
+      else if (child.type === schema.nodes.footnote) lines.push(plain(child.attrs.inlines));
+    });
+    lines.push(line);
+    return false;
+  });
+  return lines.join('\n');
+}
+
+/** The text selected in this editor, '' for none; or, for the pages, the
+ * text between two text places (null when one is not in this editor's
+ * text). */
+export function selectedText(anchor = null, head = null) {
+  if (!anchor) {
+    const sel = view.state.selection;
+    return sel.empty || sel instanceof NodeSelection ? '' : rangeText(sel.from, sel.to);
+  }
+  const a = textPos(anchor);
+  const b = textPos(head);
+  return a === null || b === null ? null : rangeText(Math.min(a, b), Math.max(a, b));
+}
+
+// ---------------------------------------------------------------- find and replace
+
+/** Shows the decorations last given it (a transaction's meta `key`), which
+ * move with the text until the next ones. */
+function marksPlugin(key) {
+  return new Plugin({
+    key,
+    state: {
+      init: () => DecorationSet.empty,
+      apply: (tr, marks) => tr.getMeta(key) || marks.map(tr.mapping, tr.doc),
+    },
+    props: { decorations: (state) => key.getState(state) },
+  });
+}
+
+/** What a search found (`reportFind.mark`). */
+const findKey = new PluginKey('find');
+const findPlugin = marksPlugin(findKey);
+
+/** Phase 11: where matches of the app core's `find` are in this editor. */
+export const reportFind = {
+  /** Each match's `{ from, to, whole }`, or null when it is gone. A match
+   * in a caption or a footnote gives the block or the footnote (`whole`),
+   * as neither is text of its own here. */
+  spots(places) {
+    const blocks = new Map();
+    view.state.doc.forEach((sec, off) => sec.forEach((b, o) => blocks.set(b.attrs.id, off + 1 + o)));
+    return places.map((p) => {
+      const at = blocks.get(p.block);
+      if (at === undefined) return null;
+      if (p.slot === 'caption') return { from: at, to: at + view.state.doc.nodeAt(at).nodeSize, whole: true };
+      const pos = (offset) => textPos({ block: p.block, slot: p.slot, offset }, at);
+      const note = p.footnote !== undefined;
+      const from = pos(note ? p.footnote : p.start);
+      const to = note ? from + 1 : pos(p.end);
+      return from === null || to === null ? null : { from, to, whole: note };
+    });
+  },
+  /** Where the selection starts: a search goes on from there. */
+  start: () => view.state.selection.from,
+  selected() {
+    const sel = view.state.selection;
+    return sel instanceof TextSelection ? view.state.doc.textBetween(sel.from, sel.to, '\n', '\ufffc') : '';
+  },
+  /** Marks the matches, `current` stronger; `go` also selects that one and
+   * scrolls to it. An empty list takes the marks off. */
+  mark(places, current, go) {
+    const spots = reportFind.spots(places);
+    const { doc, tr } = view.state;
+    const marks = spots.flatMap((s, i) => {
+      if (!s) return [];
+      const look = { class: i === current ? 'found found-now' : 'found' };
+      return [s.whole ? Decoration.node(s.from, s.to, look) : Decoration.inline(s.from, s.to, look)];
+    });
+    tr.setMeta(findKey, DecorationSet.create(doc, marks));
+    const now = go && spots[current];
+    if (now) tr.setSelection(now.whole ? NodeSelection.create(doc, now.from) : TextSelection.create(doc, now.from, now.to));
+    view.dispatch(tr);
+    // The keyboard is in the find bar, so the editor won't scroll itself.
+    const el = now && view.dom.querySelector('.found-now');
+    if (el) el.scrollIntoView({ block: 'center' });
+  },
+};
+
+// ---------------------------------------------------------------- typing and what checks it
+
+/** Phase 11 part 5: where letters were just typed (the cursor after them);
+ * null once the cursor moves or anything else changes. */
+let typedAt = null;
+
+/** The one road for typed letters, from the keyboard here or on the pages
+ * (not a paste, a caption or a table cell): `tr` puts `text` in. The store
+ * event 'typed' then tells whoever acts on typing (`autocorrect.js`); a
+ * change they make is an undo step of its own when it has a `label`. */
+function typeIn(v, tr, text) {
+  v.dispatch(tr);
+  typedAt = v.state.selection.head;
+  emit('typed', text);
+}
+
+/** Enter comes next: a word before the cursor has ended ('typed' with a
+ * line end). */
+function wordEnds() {
+  if (view.state.selection instanceof TextSelection && view.state.selection.empty) emit('typed', '\n');
+}
+
+/** AutoCorrect's last change: the document after it, and where the cursor
+ * was before it. */
+let lastCorrection = null;
+
+/** Phase 11 part 5: what `autocorrect.js` does to the text being typed. */
+export const reportTyping = {
+  /** The text before the cursor in its paragraph, at most `most` letters
+   * (anything that is not text is U+FFFC, a line break a line end), and
+   * whether the paragraph is set to Arabic. */
+  before(most) {
+    const { $head } = view.state.selection;
+    const { lang, dir } = $head.node(2).attrs;
+    const at = $head.parentOffset;
+    return {
+      text: $head.parent.textBetween(Math.max(0, at - most), at, null, (leaf) => (leaf.type === schema.nodes.line_break ? '\n' : '\ufffc')),
+      arabic: lang ? lang === 'ar' : dir === 'rtl',
+    };
+  },
+  /** Makes `changes`, `{ back, length, put }` in reading order: `length`
+   * letters, from `back` before the cursor, become `put`. One undo step. */
+  correct(changes, label) {
+    const caret = view.state.selection.head;
+    const { tr } = view.state;
+    for (const { back, length, put } of [...changes].reverse()) tr.insertText(put, caret - back, caret - back + length);
+    view.dispatch(tr.setMeta('label', label));
+    typedAt = view.state.selection.head;
+    lastCorrection = { after: view.state.doc, caret };
+  },
+};
+
+/** The underlines of the checks (`reportProof.mark`). They move with the
+ * text; the word being typed waits for its own. */
+const proofKey = new PluginKey('proof');
+const proofPlugin = new Plugin({
+  key: proofKey,
+  state: {
+    init: () => DecorationSet.empty,
+    apply: (tr, marks) => tr.getMeta(proofKey) || marks.map(tr.mapping, tr.doc),
+  },
+  props: {
+    decorations(state) {
+      const marks = proofKey.getState(state);
+      const { head } = state.selection;
+      return head === typedAt ? marks.remove(marks.find(head, head).filter((d) => d.to === head)) : marks;
+    },
+    handleTextInput(v, from, to, text, insert) {
+      typeIn(v, insert(), text);
+      return true;
+    },
+  },
+});
+
+/** Phase 11 part 5: what `proofing.js` asks of this editor's document.
+ * Issues are the app core's (`proofread`). */
+export const reportProof = {
+  /** The blocks that differ from those in `checked` (a Map of block id to
+   * `{ node }`), as `{ id, node }`; those gone from the report are taken
+   * out of it. */
+  changed(checked) {
+    const out = [];
+    const here = new Set();
+    view.state.doc.forEach((sec) =>
+      sec.forEach((node) => {
+        const { id } = node.attrs;
+        here.add(id);
+        const before = checked.get(id);
+        if (!before || (before.node !== node && !before.node.eq(node))) out.push({ id, node });
+      }),
+    );
+    for (const id of checked.keys()) if (!here.has(id)) checked.delete(id);
+    return out;
+  },
+  /** Every block's id, from the one at editor position `from` on, round the
+   * end of the report. */
+  blocksFrom(from) {
+    const before = [];
+    const after = [];
+    view.state.doc.forEach((sec, off) =>
+      sec.forEach((node, o) => (off + 1 + o + node.nodeSize > from ? after : before).push(node.attrs.id)),
+    );
+    return [...after, ...before];
+  },
+  /** Underlines `issues`, in place of those before. */
+  mark(issues) {
+    const { doc, tr } = view.state;
+    const spots = reportFind.spots(issues.map((i) => i.at));
+    const marks = spots.flatMap((s, i) => {
+      if (!s) return [];
+      const issue = issues[i];
+      const look = { class: `proof proof-${issue.kind}${s.whole ? ' proof-whole' : ''}` };
+      return [s.whole ? Decoration.node(s.from, s.to, look, { issue }) : Decoration.inline(s.from, s.to, look, { issue })];
+    });
+    view.dispatch(tr.setMeta(proofKey, DecorationSet.create(doc, marks)));
+  },
+  /** The issue at a point on screen, with its place as the text is now, or
+   * null. */
+  at(clientX, clientY) {
+    const hit = view.posAtCoords({ left: clientX, top: clientY });
+    const mark = hit && proofKey.getState(view.state).find(hit.pos, hit.pos)[0];
+    if (!mark) return null;
+    const { issue } = mark.spec;
+    const place = textPlace(view.state.doc.resolve(mark.from));
+    // A caption or a footnote is marked whole: its issue names the place.
+    return place && issue.at.footnote === undefined
+      ? { ...issue, at: { block: place.block, slot: place.slot, start: place.offset, end: place.offset + mark.to - mark.from } }
+      : issue;
+  },
+  /** Puts `text` in place of the issue's; false, with nothing done, when
+   * its text is not (or no longer) there. */
+  put(issue, text, label) {
+    const [s] = reportFind.spots([issue.at]);
+    if (!s || s.whole || view.state.doc.textBetween(s.from, s.to, '\n', '\ufffc') !== issue.text) return false;
+    view.dispatch(view.state.tr.insertText(text, s.from, s.to).setMeta('label', label));
+    return true;
+  },
+  /** Where letters were just typed, as a text place, or null. */
+  typedAt: () => (typedAt === null ? null : textPlace(view.state.doc.resolve(typedAt))),
+};
+
+// ---------------------------------------------------------------- hidden marks
+
+const hiddenKey = new PluginKey('hidden');
+const hiddenPlugin = marksPlugin(hiddenKey);
+
+/** The blocks on or near the screen in this editor, as `{ node, pos }`. */
+export function blocksOnScreen() {
+  const screen = $('classic-editor').getBoundingClientRect();
+  const near = screen.height;
+  const out = [];
+  view.state.doc.forEach((sec, off) =>
+    sec.forEach((node, o) => {
+      const pos = off + 1 + o;
+      const box = view.nodeDOM(pos)?.getBoundingClientRect?.();
+      if (box && box.bottom >= screen.top - near && box.top <= screen.bottom + near) out.push({ node, pos });
+    }),
+  );
+  return out;
+}
+
+const lineBreakSign = () => h('span', { class: 'hidden-line', 'aria-hidden': 'true' }, '↵');
+
+/** Phase 11 part 6: the spaces and line breaks shown in this editor. */
+export const reportHidden = {
+  /** Marks those in `blocks` (`blocksOnScreen`), in place of those before. */
+  mark(blocks) {
+    const marks = [];
+    for (const { node, pos } of blocks) {
+      node.descendants((child, offset) => {
+        const at = pos + 1 + offset;
+        if (child.type === schema.nodes.line_break) marks.push(Decoration.widget(at, lineBreakSign, { side: -1, ignoreSelection: true, key: 'line' }));
+        if (!child.isText) return;
+        for (const { index, 0: c } of child.text.matchAll(/[ \u00a0]/g)) {
+          marks.push(Decoration.inline(at + index, at + index + 1, { class: c === ' ' ? 'hidden-space' : 'hidden-space fixed' }));
+        }
+      });
+    }
+    const { doc, tr } = view.state;
+    view.dispatch(tr.setMeta(hiddenKey, DecorationSet.create(doc, marks)));
+  },
+};
+
+/** The paste going in: its Calc tables; null between pastes. */
+let pasteUnderWay = null;
+
+/** Phase 11: what `pasting.js` does to the report, whichever editor is on
+ * show. */
+export const reportPaste = {
+  /** Puts clean `html` (paste.js `toHtml`) or plain `text` in at the
+   * selection, as one undo step with the Calc `tables` it shows. Answers
+   * what `takeBack` needs. */
+  insert({ html, text, tables = [] }) {
+    const { from, to } = view.state.selection;
+    pasteUnderWay = { tables };
+    try {
+      if (html) {
+        const roomy = endsWithRoom(html, view.state);
+        takeEmptyLine(html);
+        view.pasteHTML(roomy);
+      }
+      else view.pasteText(text);
+    } finally {
+      pasteUnderWay = null;
+    }
+    return { from, to, doc: view.state.doc };
+  },
+  /** Whether nothing has changed since that paste. */
+  unchanged: (done) => view !== null && view.state.doc === done.doc,
+  /** Undoes that paste and selects what was selected before it. */
+  async takeBack(done) {
+    if (!reportPaste.unchanged(done) || !(await undo())) return false;
+    const { doc, tr } = view.state;
+    const at = (pos) => doc.resolve(Math.min(pos, doc.content.size));
+    view.dispatch(tr.setSelection(TextSelection.between(at(done.from), at(done.to))));
+    return true;
+  },
+  focus: () => view.focus(),
+};
+
+/** On an empty line, a paste that is more than words (`html`) takes the
+ * line's place instead of leaving it empty above. */
+function takeEmptyLine(html) {
+  const { $from, empty } = view.state.selection;
+  const words = /^(?:<p[^>]*>)?(?:(?!<p|<div|<h\d|<[uo]l).)*$/s.test(html);
+  if (!empty || $from.depth !== 2 || $from.parent.content.size || words) return;
+  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, $from.before(2))));
+}
+
+/** A paste that ends with a table or picture at the end of a section gets
+ * an empty paragraph after it, so typing can go on. */
+function endsWithRoom(html, state) {
+  const { $to } = state.selection;
+  const last = $to.depth < 2 || ($to.index(1) === $to.node(1).childCount - 1 && $to.pos >= $to.end(2));
+  return last && /<div [^>]*><\/div>$/.test(html) ? `${html}<p></p>` : html;
+}
+
+/** Where a menu opens for the cursor: on the pages or in this editor. */
+export function caretBox() {
+  return cursorRect();
+}
+
+/** The width of the text column at the cursor, in points (0: unknown). */
+export function columnWidthHere() {
+  const sec = currentSection();
+  const looks = (store.state && store.state.page_looks) || {};
+  return columnWidthPt(sec && looks[sec.node.attrs.master_page]);
+}
+
+/** Keeps an imported picture's data for this editor's own view of it. */
+export function rememberPicture(r) {
+  blobUrls.set(`asset:${r.asset}`, base64Url(r.data_base64, r.mime));
+}
+
 /** The Home tab's formatting (Phase 9 part 3) runs through this, so with
  * the pages on show it acts on their selection: `pageedit.js` sets it. */
 let formatRunner = (command) => command();
@@ -886,6 +1281,24 @@ export function setFormatRunner(run) {
 
 function format(command) {
   formatRunner(command);
+}
+
+/** Runs a change to the selection's text (`quickedit.js`) as formatting is
+ * run: on the pages, on what is selected there. */
+export const formatSelection = format;
+
+/** Moves (or with `copy` copies) the selected text to a position, for text
+ * dragged in this editor or on the pages: `quickedit.js` sets it. */
+let dropRunner = () => false;
+
+export function setDropRunner(run) {
+  dropRunner = run;
+}
+
+/** Drops the text selected in this editor at a text place. */
+export function dropAt(place, copy) {
+  const at = textPos(place);
+  return at !== null && dropRunner(view, at, copy);
 }
 
 /** Runs `command` on the editor unless it would leave the caret outside
@@ -983,16 +1396,21 @@ function plugins() {
         editorCommands.columnBreak();
         return true;
       },
-      'Shift-Enter': chainCommands(exitCode, (state, dispatch) => {
-        if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()).scrollIntoView());
-        return true;
-      }),
-      Enter: splitListItem,
+      'Shift-Enter': afterWord(
+        chainCommands(exitCode, (state, dispatch) => {
+          if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()).scrollIntoView());
+          return true;
+        }),
+      ),
+      Enter: afterWord(splitListItem),
     }),
     keymap(baseKeymap),
     idPlugin,
     columnsPlugin,
     pagesPlugin,
+    findPlugin,
+    proofPlugin,
+    hiddenPlugin,
     new Plugin({
       view: () => ({
         update: (v, prev) => {
@@ -1005,22 +1423,36 @@ function plugins() {
   ];
 }
 
+/** Runs a key's `command` once AutoCorrect has seen the word before it. */
+function afterWord(command) {
+  return (_state, dispatch, v) => {
+    wordEnds();
+    return command(v.state, dispatch, v);
+  };
+}
+
 function mount(state) {
   const target = $('editor');
   return new EditorView(target, {
     state,
     nodeViews,
-    attributes: { class: 'pm-editor', spellcheck: 'true', 'aria-label': 'Document' },
-    transformPastedHTML: sanitizeHtml,
+    attributes: { class: 'pm-editor', spellcheck: 'false', 'aria-label': 'Document' },
+    // A paste comes in clean (pasting.js); this is for a drop.
+    transformPastedHTML: (html) => (pasteUnderWay ? html : sanitizeHtml(html)),
     transformPasted: (slice) => sanitizeSlice(slice, schema),
     // Dropped files never load in the page.
-    handleDrop: (v, event) => {
+    handleDrop: (v, event, _slice, moved) => {
       if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
         event.preventDefault();
         toast('Use + Image to add pictures; dropped files are not read.');
         return true;
       }
-      return false;
+      // The words selected here, dragged (with Ctrl: copied).
+      if (!v.dragging || !(v.state.selection instanceof TextSelection)) return false;
+      const at = v.posAtCoords({ left: event.clientX, top: event.clientY });
+      if (at) dropRunner(v, at.pos, !moved);
+      event.preventDefault();
+      return true;
     },
     handleTextInput: (v, from, to, text) => {
       const before = v.state.doc.textBetween(Math.max(0, from - 1), from, '\n', '\n');
@@ -1044,15 +1476,20 @@ function mount(state) {
       return false;
     },
     dispatchTransaction(tr) {
+      if (tr.docChanged || tr.selectionSet) typedAt = null;
       const state = view.state.apply(tr);
       view.updateState(state);
-      if (tr.docChanged && !tr.getMeta('remote')) sendChanges(state, tr.getMeta('label'));
+      if (tr.docChanged && !tr.getMeta('remote')) {
+        if (pasteUnderWay) sendChanges(state, 'Paste', pasteUnderWay.tables);
+        else sendChanges(state, tr.getMeta('label'));
+      }
       const id = blockIdAt(state);
       if (id !== lastBlockId) {
         lastBlockId = id;
         callInOrder('seal_step');
         renderOutlineActive();
       }
+      emit('selection-changed');
     },
   });
 }
@@ -1150,10 +1587,10 @@ function editFootnote(pos, node) {
   });
 }
 
-/** The linked words round `$pos` (from, to), or null when it is not in or
- * beside a link. */
-function linkRange($pos) {
-  const isLinked = (n) => (n && n.isText ? schema.marks.link.isInSet(n.marks) : null);
+/** The words round `$pos` that carry one link, or one mark of another
+ * `type` (from, to), or null when it is not in or beside any. */
+function linkRange($pos, type = schema.marks.link) {
+  const isLinked = (n) => (n && n.isText ? type.isInSet(n.marks) : null);
   const mark = isLinked($pos.nodeAfter) || isLinked($pos.nodeBefore);
   if (!mark) return null;
   const at = $pos.parentOffset;
@@ -1200,6 +1637,14 @@ export function openItemAtCursor(dx) {
     openValuePicker({ pos, reference: node.attrs.reference });
     return true;
   }
+  if (node && node.type === schema.nodes.sparkline) {
+    editSparkline(pos);
+    return true;
+  }
+  if (node && node.type === schema.nodes.citation) {
+    editCitation(pos);
+    return true;
+  }
   if (node && node.type === schema.nodes.footnote) {
     editFootnote(pos, node);
     return true;
@@ -1219,6 +1664,54 @@ export function openEquation(id, rect) {
   if (!node || node.type !== schema.nodes.equation) return false;
   openMath(rect, { inline: false, latex: node.attrs.latex, pos });
   return true;
+}
+
+/** The window to change the citation at `pos`. */
+function editCitation(pos) {
+  editAtom(pos, openCitation, 'Change citation');
+}
+
+/** Opens `open(attrs, change)` for the inline or block at `pos`; `change`
+ * sets the attributes it gives, if the node is still there, as an undo
+ * step of its own named `label`. */
+function editAtom(pos, open, label) {
+  const type = view.state.doc.nodeAt(pos).type;
+  open(view.state.doc.nodeAt(pos).attrs, (attrs) => {
+    const node = view.state.doc.nodeAt(pos);
+    if (node && node.type === type) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, ...attrs }).setMeta('label', label));
+  });
+}
+
+/** The window to change the sparkline at `pos`. */
+function editSparkline(pos) {
+  editAtom(pos, openSparkline, 'Change sparkline');
+}
+
+/** Insert > Mark for index: the selected words, or the marked ones round
+ * the cursor. */
+function markIndex() {
+  const type = schema.marks.index_term;
+  const { selection } = view.state;
+  const { from, to } = (selection.empty && linkRange(selection.$head, type)) || selection;
+  const words = view.state.doc.textBetween(from, to, ' ', ' ').trim();
+  if (!words) {
+    toast('Select the words to list in the index first.');
+    return;
+  }
+  let now = null;
+  view.state.doc.nodesBetween(from, to, (n) => {
+    now ??= type.isInSet(n.marks)?.attrs ?? null;
+  });
+  openIndexTerm(words, now, (attrs, places) => {
+    const { tr } = view.state;
+    const spots = reportFind.spots(places).filter((s) => s && !s.whole);
+    for (const s of [{ from, to }, ...spots]) {
+      tr.removeMark(s.from, s.to, type);
+      if (attrs) tr.addMark(s.from, s.to, type.create(attrs));
+    }
+    view.dispatch(tr.setMeta('label', attrs ? 'Mark for index' : 'Take out of index'));
+    return 1 + spots.filter((s) => s.from >= to || s.to <= from).length;
+  });
 }
 
 function editLink() {
@@ -1312,29 +1805,10 @@ export async function openValuePicker(edit = null) {
     store.overview = ov;
     fill(
       list,
-      ov.tables.length
-        ? ov.tables.map((t) =>
-            h(
-              'div',
-              { class: 'picker-group' },
-              h('div', { class: 'picker-title' }, t.name),
-              t.columns.map((c) =>
-                h(
-                  'button',
-                  {
-                    class: 'picker-item',
-                    type: 'button',
-                    onclick: () => {
-                      input.value = `${t.name}[${c}]`;
-                      check();
-                    },
-                  },
-                  c,
-                ),
-              ),
-            ),
-          )
-        : h('div', { class: 'muted' }, 'No tables yet. Make one in Tables & Calc or send data from the Data Panel.'),
+      columnList(ov.tables, (reference) => {
+        input.value = reference;
+        check();
+      }),
     );
   }
   let timer = 0;
@@ -1664,6 +2138,7 @@ function refreshPageMap() {
     // A newer request is coming: this answer is out of date.
     if (seq !== pageMapSeq || !r || r.kind !== 'page_map' || !view) return;
     setPageMap(r);
+    emit('page-count', r.numbers.length);
     view.dispatch(view.state.tr.setMeta(pagesKey, seq).setMeta('addToHistory', false));
   }, PAGE_MAP_PAUSE_MS);
 }
@@ -1911,6 +2386,8 @@ export function initEditor() {
       else editorCommands[what]();
     });
   }
+  // The browser sets the selection after the button is let go.
+  $('editor').addEventListener('mouseup', () => window.setTimeout(() => emit('mouse-selected'), 0));
   $('paper-title').addEventListener('change', (e) => {
     const title = e.target.value.trim() || 'Untitled report';
     callInOrder('edit', { label: 'Rename', commands: [{ op: 'set_title', title }] }).then((r) => {

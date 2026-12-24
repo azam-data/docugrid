@@ -21,7 +21,7 @@
 mod spark;
 mod spec;
 
-pub use spark::{Sparkline, SparklineKind};
+pub use spark::{Sparkline, SparklineKind, thin_out};
 pub use spec::{Axis, ChartBinding, ChartKind, ChartSet, ChartSpec, Series};
 
 use serde_json::{Value, json};

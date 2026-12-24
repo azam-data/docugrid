@@ -54,6 +54,7 @@ import { $, h, fill, show, svgUrl, toast, columnLetter } from './dom.js';
 import { on, emit, store, setState } from './store.js';
 import {
   blockMoves,
+  dropAt,
   editorCommands,
   editorView,
   focusEditor,
@@ -61,11 +62,16 @@ import {
   openEquation,
   openItemAtCursor,
   pageText,
+  reportPaste,
+  selectedText,
   undo,
   redo,
+  reportFind,
+  reportProof,
   setFormatRunner,
   setInsertRunner,
 } from './editor.js';
+import { pasted, preparePaste, readClip, setPasteRunner, takeMode } from './pasting.js';
 import { setCellFromPages, tableEditFromPages, calcUndo, calcRedo, dialog } from './calc.js';
 import {
   PX_PER_PT,
@@ -105,7 +111,11 @@ import {
   ZOOMS,
   zoomStep,
   zoomKey,
+  fitZoom,
+  pageUnder,
+  pageShown,
 } from './pagemath.js';
+import { startList } from './recent.js';
 
 /** A4 in points, for the empty page of a blank document. */
 const A4 = [595.28, 841.89];
@@ -113,6 +123,8 @@ const A4 = [595.28, 841.89];
 /** How long typing must pause before the pages are laid out from nothing
  * again to check them. */
 const RECHECK_AFTER_MS = 1500;
+/** Space left above a page that was jumped to (CSS pixels). */
+const PAGE_TOP = 12;
 /** How often to ask whether that check has ended. */
 const RECHECK_POLL_MS = 250;
 
@@ -159,8 +171,14 @@ const live = {
    * the report's own undo. */
   cellBox: null,
   cellTarget: null,
-  /** The latest click's caret lookup (a double-click waits for it). */
+  /** The latest click's caret lookup (a double-click waits for it), and
+   * all that a press of the mouse on the pages set off. */
   click: null,
+  press: null,
+  /** Phase 11 part 6: the mouse went down on the selected text: `{ x, y,
+   * on, hit }`, `on` once it moved (the text is being dragged) and `hit`
+   * the place under it. */
+  carry: null,
   /** Changes made on the pages outside the report's own undo, newest
    * last: 'cell' (a Calc change, Calc undoes it) or a header or footer
    * change `{ master, part, before, after }` (Phase 10 part 3). Ctrl+Z
@@ -181,6 +199,17 @@ const live = {
   figures: new Map(),
   figure: null,
   drag: null,
+  /** Phase 11: what the find bar marks: its matches, the current one, the
+   * boxes as last drawn, and whether to bring the current one on screen. */
+  found: { places: [], current: -1, marks: [], go: false },
+  /** Phase 11 part 5: the underlines as last drawn, `{ marks, look }`. */
+  proof: { marks: [], look: null },
+  /** Phase 11 part 4: two pages side by side, and then the zoom before it
+   * and the one it set (`{ before, set }`), to go back to. */
+  two: null,
+  /** Counts the layouts shown, so pictures asked for by the thumbnails
+   * give way to typing. */
+  layouts: 0,
 };
 
 /** CSS pixels per point at the pages' zoom. */
@@ -214,6 +243,7 @@ export function setEditorMode(mode) {
     endLive();
     focusEditor();
   }
+  emit('editor-mode', live.mode);
 }
 
 /** Puts the keyboard in the editor on show. */
@@ -283,9 +313,10 @@ async function recheck() {
 function showBlank() {
   forgetPages();
   show($('live-warning'), false);
-  const sheet = h('div', { class: 'live-page live-blank' }, h('p', { class: 'live-blank-text' }, 'This report is empty. Press any key to start writing.'));
+  const sheet = h('div', { class: 'live-page live-blank' }, h('p', { class: 'live-blank-text' }, 'This report is empty. Press any key to start writing.'), startList());
   sizeSheet(sheet, A4);
   fill($('live-pages'), sheet);
+  emit('page-count', 1);
 }
 
 /** Makes one sheet per page at its size and marks changed pages for a new
@@ -295,6 +326,7 @@ function showBlank() {
  * Phase 8 part 5). */
 function setPages(sizes, changed) {
   const before = live.pages.length;
+  live.layouts += 1;
   // After typing, the caret goes where the edit left it, once the layout
   // has every key typed so far.
   if (live.cellTarget) {
@@ -314,7 +346,7 @@ function setPages(sizes, changed) {
     let p = live.pages[i];
     if (!p) {
       const img = h('img', { class: 'live-page-img', alt: `Page ${i + 1}`, draggable: 'false' });
-      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
+      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-marks' }), h('div', { class: 'live-proofs' }), h('div', { class: 'live-hidden' }), h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
       p = { w, h: ht, url: null, stale: true, loading: false, el, img };
       live.pages.push(p);
       host.append(el);
@@ -329,6 +361,8 @@ function setPages(sizes, changed) {
   if (sizes.length !== before) live.figures.clear();
   for (const i of changed) live.figures.delete(i);
   if (live.figure && (changed.length || sizes.length !== before)) refreshFigure();
+  if (live.found.places.length && !live.again) markFound();
+  emit('page-count', sizes.length);
   fetchPictures();
 }
 
@@ -338,9 +372,12 @@ function sizeSheet(el, [w, ht]) {
   el.style.height = `${ht * scale()}px`;
 }
 
-/** Fetches the pictures of pages on or near the screen that need one. */
-async function fetchPictures() {
+/** Fetches the pictures of pages on or near the screen that need one, then
+ * of the pages in `more` (thumbnails on screen), which are dropped once a
+ * newer layout is shown: the panel asks again when typing pauses. */
+async function fetchPictures(more = [], layout = live.layouts) {
   const wanted = [...live.visible].sort((a, b) => a - b);
+  if (layout === live.layouts) wanted.push(...more);
   const batch = pagesWanting(live.pages, wanted);
   if (!batch.length) return;
   for (const i of batch) {
@@ -360,7 +397,9 @@ async function fetchPictures() {
     p.url = svgUrl(r.svgs[n]);
     p.img.src = p.url;
   });
-  if (r.kind === 'live_svgs') fetchPictures();
+  if (r.kind !== 'live_svgs') return;
+  emit('page-pictures');
+  fetchPictures(more, layout);
 }
 
 /** Drops the page sheets and their pictures. */
@@ -468,6 +507,7 @@ function placeInput(caret = null) {
 
 function drawShade(boxes) {
   live.shade = boxes;
+  emit('selection-changed');
   const byPage = boxesByPage(boxes);
   live.pages.forEach((p, i) => {
     const shade = p.el.querySelector('.live-shade');
@@ -486,13 +526,11 @@ function drawShade(boxes) {
 
 /** The page under a mouse position and the point on it, if any. */
 function pointAt(clientX, clientY) {
-  for (const [i, p] of live.pages.entries()) {
-    const rect = p.el.getBoundingClientRect();
-    if (clientY >= rect.top && clientY <= rect.bottom) {
-      return { page: i, ...toPoints(rect, [p.w, p.h], clientX, clientY) };
-    }
-  }
-  return null;
+  const rects = live.pages.map((p) => p.el.getBoundingClientRect());
+  const page = pageUnder(rects, clientX, clientY);
+  if (page < 0) return null;
+  const { w, h: ht } = live.pages[page];
+  return { page, ...toPoints(rects[page], [w, ht], clientX, clientY) };
 }
 
 async function caretAt(point) {
@@ -523,6 +561,10 @@ async function onMouseDown(e) {
   const point = pointAt(e.clientX, e.clientY);
   if (!point) return;
   const extend = e.shiftKey && live.anchor;
+  if (!extend && e.detail < 2 && onShade(point)) {
+    live.carry = { x: e.clientX, y: e.clientY, on: false, hit: null };
+    return;
+  }
   live.dragging = true;
   live.click = caretAt(point);
   // Part 4: a click on a picture or chart selects it.
@@ -550,21 +592,30 @@ function onMouseMove(e) {
     dragResize(e.clientX);
     return;
   }
+  if (live.carry) {
+    carryTo(e);
+    return;
+  }
+  if (!live.dragging && live.shade.length) {
+    const point = pointAt(e.clientX, e.clientY);
+    $('page-editor').classList.toggle('over-shade', Boolean(point) && onShade(point));
+  }
   if (!live.dragging || !live.anchor) return;
   live.point = pointAt(e.clientX, e.clientY);
   edgeScroll(e.clientY);
   track();
 }
 
-/** Follows the mouse while dragging: one lookup at a time, always for the
- * latest point. */
+/** Follows the mouse while selecting or dragging text: one lookup at a
+ * time, always for the latest point. */
 async function track() {
   if (live.tracking || !live.point) return;
   live.tracking = true;
   const point = live.point;
   live.point = null;
   const hit = await caretAt(point);
-  if (hit && live.anchor) {
+  if (live.carry) showDrop(hit);
+  else if (hit && live.anchor && live.dragging) {
     live.focus = hit;
     drawCaret(hit.at);
     await select();
@@ -580,17 +631,114 @@ function edgeScroll(clientY) {
   const edge = 40;
   const step = clientY < box.top + edge ? -24 : clientY > box.bottom - edge ? 24 : 0;
   window.clearInterval(live.scrollTimer);
-  if (!step || !live.dragging) return;
+  const moving = () => live.dragging || live.carry;
+  if (!step || !moving()) return;
   live.scrollTimer = window.setInterval(() => {
-    if (!live.dragging) return window.clearInterval(live.scrollTimer);
+    if (!moving()) return window.clearInterval(live.scrollTimer);
     $('page-editor').scrollTop += step;
   }, 30);
 }
 
-function onMouseUp() {
+function onMouseUp(e) {
   if (live.drag) endResize();
   live.dragging = false;
   window.clearInterval(live.scrollTimer);
+  const { press, carry } = live;
+  live.press = null;
+  if (carry) endCarry(e);
+  else if (press) {
+    press.then(async () => {
+      while (live.tracking) await pause();
+      if (live.focus) emit('mouse-selected');
+    });
+  }
+}
+
+const pause = () => new Promise((done) => window.setTimeout(done, 10));
+
+// ---------------------------------------------------------- dragging the selected text
+
+/** How far (CSS pixels) the mouse moves before a press is a drag. */
+const DRAG_FROM = 4;
+
+/** Whether a point on a page is on the selected text. */
+function onShade({ page, x, y }) {
+  return live.shade.some((b) => b.page === page && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom);
+}
+
+/** The mouse moved with the button down on the selected text. */
+function carryTo(e) {
+  const { carry } = live;
+  carry.on = carry.on || Math.hypot(e.clientX - carry.x, e.clientY - carry.y) >= DRAG_FROM;
+  if (!carry.on) return;
+  $('page-editor').classList.add('carrying');
+  $('page-editor').classList.toggle('copying', e.ctrlKey);
+  live.point = pointAt(e.clientX, e.clientY);
+  edgeScroll(e.clientY);
+  track();
+}
+
+/** Shows where the text would go in (null: nowhere). */
+function showDrop(hit) {
+  if (live.carry) live.carry.hit = hit;
+  for (const el of document.querySelectorAll('#live-pages .live-drop')) el.remove();
+  const p = hit && hit.at && live.pages[hit.at.page];
+  if (!p) return;
+  const line = h('div', { class: 'live-drop' });
+  Object.assign(line.style, caretStyle(hit.at, scale()));
+  p.el.append(line);
+}
+
+function dropCarry() {
+  live.carry = null;
+  live.point = null;
+  showDrop(null);
+  $('page-editor').classList.remove('carrying', 'copying', 'over-shade');
+}
+
+/** The button was let go: the text goes in there (with Ctrl, a copy), or,
+ * when the mouse never moved, it was a click. */
+async function endCarry(e) {
+  const { carry } = live;
+  const { clientX, clientY, ctrlKey: copy } = e;
+  if (!carry.on) {
+    dropCarry();
+    const point = pointAt(clientX, clientY);
+    live.click = point ? caretAt(point) : null;
+    const hit = await live.click;
+    if (!hit) return;
+    live.anchor = hit;
+    live.focus = hit;
+    live.goal = null;
+    drawShade([]);
+    drawCaret(hit.at);
+    emit('mouse-selected');
+    return;
+  }
+  // The place under the mouse now, not where it was a moment ago.
+  while (live.tracking && live.carry === carry) await pause();
+  if (live.carry !== carry) return;
+  dropCarry();
+  if (carry.hit) live.keys = live.keys.then(() => dropOnPage(carry.hit, copy));
+}
+
+/** Moves (or copies) the selected text to `hit`. */
+async function dropOnPage(hit, copy) {
+  await caughtUp();
+  const at = await editPlace(hit);
+  if (!at || at.slot === 'caption' || !(await editorTakesCaret()) || live.caption) {
+    live.caption = null;
+    live.follow = false;
+    toast('Text can be dragged within paragraphs, headings and lists. Use Ctrl+X and Ctrl+V for captions.');
+    return;
+  }
+  if (!dropAt(at, copy)) return;
+  clearSideUndo();
+  live.follow = true;
+  live.goal = null;
+  drawShade([]);
+  relayout();
+  focusPages();
 }
 
 // ---------------------------------------------------------------- keys
@@ -613,6 +761,10 @@ async function onKeyDown(e) {
     return;
   }
   if (e.key === 'Escape') {
+    if (live.carry) {
+      dropCarry();
+      return;
+    }
     live.follow = false;
     if (live.anchor) drawShade([]);
     live.anchor = live.focus;
@@ -673,23 +825,44 @@ function pageEdit(e) {
   return 'text';
 }
 
-/** Ctrl+V (or anything else that pastes) on the pages: the clipboard's
- * text, with its formatting where it has some, goes in at the caret,
- * cleaned as a paste into the classic editor is. */
+/** Ctrl+V (or anything else that pastes) on the pages: goes in at the
+ * caret as a paste into the classic editor does (`pasting.js`). A table
+ * cell takes the first cell's text, and a caption the text on one line. */
 function onPaste(e) {
-  const data = e.clipboardData;
-  if (!data) return;
+  if (!e.clipboardData) return;
   e.preventDefault();
-  const html = data.getData('text/html');
-  const text = data.getData('text/plain');
-  if (!html && !text) return;
+  const clip = readClip(e.clipboardData);
+  const mode = takeMode();
   const cell = cellOf(live.focus);
   if (cell) {
-    live.keys = live.keys.then(() => editCell(cell, text.split(/\r?\n/)[0].split('\t')[0]));
+    if (clip.text) live.keys = live.keys.then(() => editCell(cell, clip.text.split(/\r?\n/)[0].split('\t')[0]));
+    else toast('A table cell takes text only. Click in the text to paste a picture.');
     return;
   }
-  const edit = (caption) => (caption ? captionEdit(caption, 'text', text.replace(/\s+/g, ' ')) : (pageText.paste(html, text), true));
-  live.keys = live.keys.then(() => editOnPage(edit, '', () => pageText.paste(html, text)));
+  live.keys = live.keys.then(async () => {
+    const ready = await preparePaste(clip, mode);
+    if (!ready) return;
+    const insert = () => pasted(clip, mode, reportPaste.insert(ready));
+    await editOnPage((caption) => (caption ? captionEdit(caption, 'text', clip.text.replace(/\s+/g, ' ')) : (insert(), true)), '', insert);
+  });
+}
+
+/** The last paste changed (`pasting.js`): like undo, after the keys before
+ * it, and the pages follow. */
+function pasteRunner(command) {
+  if (live.mode !== 'pages') return command();
+  live.keys = live.keys.then(async () => {
+    await caughtUp();
+    if (!(await command())) return;
+    clearSideUndo();
+    live.caption = null;
+    live.follow = true;
+    live.goal = null;
+    drawShade([]);
+    relayout();
+    focusPages();
+  });
+  return undefined;
 }
 
 /** Runs a key's work after the keys before it. A key held down repeats
@@ -779,9 +952,18 @@ async function copySelection() {
 function revealCaret() {
   const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
   if (!p) return;
-  const caret = p.el.querySelector('.live-caret').getBoundingClientRect();
+  bringIntoView(p.el.querySelector('.live-caret').getBoundingClientRect());
+}
+
+/** Scrolls a box (on screen) of a page into view, across too where the
+ * pages are wider than the window. */
+function bringIntoView(box, margin) {
   const editor = $('page-editor');
-  editor.scrollTop += scrollToShow(caret, editor.getBoundingClientRect());
+  const view = editor.getBoundingClientRect();
+  editor.scrollTop += scrollToShow(box, view, margin);
+  if (editor.scrollWidth <= editor.clientWidth) return;
+  const across = ({ left, right }) => ({ top: left, bottom: right });
+  editor.scrollLeft += scrollToShow(across(box), across(view));
 }
 
 // ---------------------------------------------------------------- typing
@@ -934,18 +1116,20 @@ async function undoOnPage(again) {
   relayout();
 }
 
+/** Where a caret on the pages is in the classic editor's text, or null. */
+async function editPlace(c) {
+  const r = await call('live_edit_place', { block: c.block, slot: c.slot, inlines: c.inlines, offset: c.offset });
+  return r.kind === 'live_edit_place' && r.offset !== null && r.offset !== undefined ? { block: r.block, slot: r.slot, offset: r.offset } : null;
+}
+
 /** Selects in the classic editor what is selected on the pages, or
  * (part 3) takes both ends into `live.caption` when they are in the same
  * caption. False when either end is not in text the pages can edit. */
 async function editorTakesCaret() {
-  const place = async (c) => {
-    const r = await call('live_edit_place', { block: c.block, slot: c.slot, inlines: c.inlines, offset: c.offset });
-    return r.kind === 'live_edit_place' && r.offset !== null && r.offset !== undefined ? { block: r.block, slot: r.slot, offset: r.offset } : null;
-  };
   const { anchor, focus } = live;
   if (!focus) return false;
-  const head = await place(focus);
-  const tail = anchor && anchor !== focus ? await place(anchor) : head;
+  const head = await editPlace(focus);
+  const tail = anchor && anchor !== focus ? await editPlace(anchor) : head;
   // A click since then moved the caret: this key goes with the new place.
   if (live.focus !== focus) return editorTakesCaret();
   if (!head || !tail) return false;
@@ -1217,13 +1401,15 @@ async function tableEdit(cell, info, edit, target = null) {
   relayout();
 }
 
-/** A right-click on the pages: in a table cell, the cell menu. */
+/** A right-click on the pages: on something underlined, its menu; in a
+ * table cell, the cell menu. */
 function onContextMenu(e) {
   if (!e.target.closest('.live-page')) return;
   e.preventDefault();
   const point = pointAt(e.clientX, e.clientY);
   if (!point) return;
   const { clientX: x, clientY: y } = e;
+  if (textMenu(point, x, y)) return;
   live.keys = live.keys.then(async () => {
     await cellsCaughtUp();
     const hit = await caretAt(point);
@@ -1768,6 +1954,233 @@ function figureKey(e) {
   return false;
 }
 
+// ---------------------------------------------------------- find and replace
+
+/** Draws `marks` (answers of `live_marks`) in every page's `layer`, each
+ * with the class `look(mark)` gives. */
+function drawMarks(layer, marks, look) {
+  const byPage = new Map();
+  for (const m of marks) {
+    if (!byPage.has(m.at.page)) byPage.set(m.at.page, []);
+    byPage.get(m.at.page).push(m);
+  }
+  live.pages.forEach((p, i) => {
+    const host = p.el.querySelector(layer);
+    const list = byPage.get(i) || [];
+    if (!list.length && !host.firstChild) return;
+    fill(
+      host,
+      list.map((m) => {
+        const box = h('div', { class: look(m) });
+        Object.assign(box.style, shadeStyle(m.at, scale()));
+        return box;
+      }),
+    );
+  });
+}
+
+/** Draws the matches' boxes, the current one stronger. */
+function drawFound() {
+  drawMarks('.live-marks', live.found.marks, (m) => (m.mark === live.found.current ? 'live-mark found-now' : 'live-mark'));
+}
+
+/** Asks where the matches are on the pages as now laid out. */
+async function markFound() {
+  const { places } = live.found;
+  const r = places.length ? await call('live_marks', { places }) : { kind: 'live_marks', marks: [] };
+  if (r.kind !== 'live_marks' || live.found.places !== places) return;
+  live.found.marks = r.marks;
+  drawFound();
+  if (!live.found.go) return;
+  const now = document.querySelector('#live-pages .live-mark.found-now');
+  if (!now) return;
+  live.found.go = false;
+  // Not right at the edge, where the find bar could cover it.
+  bringIntoView(now.getBoundingClientRect(), $('page-editor').clientHeight / 4);
+}
+
+/** Puts the caret and the selection on a match, so typing goes on there
+ * once the find bar closes. A footnote's text is not typed in on the
+ * pages: it is only marked, and nothing stays selected. */
+function selectFound(place) {
+  if (place.footnote !== undefined) {
+    live.anchor = live.focus;
+    drawShade([]);
+    return;
+  }
+  live.keys = live.keys.then(async () => {
+    await caughtUp();
+    if (live.mode !== 'pages') return;
+    const end = (offset) => ({ block: place.block, slot: place.slot, offset });
+    if (place.slot === 'caption') {
+      if (pageText.caption(place.block) === null) return;
+      live.caption = { block: place.block, anchor: place.start, head: place.end };
+    } else {
+      if (!pageText.select(end(place.start), end(place.end))) return;
+      live.caption = null;
+    }
+    selectFigure(null);
+    live.follow = true;
+    live.goal = null;
+    followEditor();
+  });
+}
+
+/** Phase 11: what the find bar and the status bar ask of the pages. */
+export const pagesFind = {
+  /** Marks `places` (matches of `find`), the `current` one stronger; `go`
+   * selects that one and brings it on screen. */
+  mark(places, current, go) {
+    live.found = { places, current, marks: places.length ? live.found.marks : [], go };
+    if (go && places[current]) selectFound(places[current]);
+    // A layout under way marks them on the new pages when it is done.
+    if (!places.length) drawFound();
+    else if (!live.busy) markFound();
+  },
+  /** Where the caret (or the selection's start) is, as a position in the
+   * classic editor: a search goes on from there. */
+  async start() {
+    await caughtUp();
+    if (!live.focus) return 0;
+    if (!live.follow && !(await editorTakesCaret())) live.caption = null;
+    else if (!live.caption) return reportFind.start();
+    // In a caption or a table cell: from its block on.
+    const [block] = reportFind.spots([{ block: live.focus.block, slot: 'caption' }]);
+    return block ? block.from : 0;
+  },
+  /** The report's text was replaced: the pages follow at once. */
+  changed() {
+    clearSideUndo();
+    if (live.mode !== 'pages') return;
+    live.follow = false;
+    window.clearTimeout(live.timer);
+    relayout();
+  },
+  /** The selected text, '' for none, a line for each paragraph. */
+  async selected() {
+    const { anchor, focus } = live;
+    if (!anchor || !focus || !live.shade.length) return '';
+    const [a, b] = await Promise.all([editPlace(anchor), editPlace(focus)]);
+    const text = a && b && a.slot !== 'caption' && b.slot !== 'caption' ? selectedText(a, b) : null;
+    if (text !== null) return text;
+    const r = await call('live_text', { from: anchor.pos, to: focus.pos });
+    return r.kind === 'live_text' ? r.text : '';
+  },
+};
+
+/** Phase 11 part 5: what `proofing.js` asks of the pages. */
+export const pagesProof = {
+  /** The pages on or near the screen (0-based). */
+  pages: () => [...live.visible].filter((i) => live.pages[i]).sort((a, b) => a - b),
+  /** Where letters were just typed on the pages, or null. */
+  typedAt: () => (live.follow ? reportProof.typedAt() : null),
+  /** Underlines `marks`, in place of those before; `look(mark)` gives the
+   * class. */
+  draw(marks, look) {
+    live.proof = { marks, look };
+    drawMarks('.live-proofs', marks, look);
+  },
+};
+
+/** Phase 11 part 6: what `quickedit.js` and `savedtext.js` ask of the
+ * pages. */
+export const pagesText = {
+  /** Runs `read` on the classic editor's document with what is selected on
+   * the pages selected in it, after the keys before it, and gives its
+   * answer; null when that is not in text the pages can edit. Nothing
+   * changes. */
+  async read(read) {
+    if (live.mode !== 'pages') return read();
+    let answer = null;
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      if (live.follow || (await editorTakesCaret())) answer = live.caption ? null : read();
+    });
+    await live.keys;
+    return answer;
+  },
+  /** Whether the caret is in a table cell on the pages: Calc's text. */
+  inCell: () => live.mode === 'pages' && Boolean(cellOf(live.focus)),
+};
+
+/** Phase 11 part 6: what `hidden.js` asks of the pages. */
+export const pagesHidden = {
+  pages: pagesProof.pages,
+  /** Shows `marks` (`live_hidden`'s) in place of those before;
+   * `drawing(marks, w, h)` makes one page's picture, in points. */
+  draw(marks, drawing) {
+    live.pages.forEach((p, page) => {
+      const layer = p.el.querySelector('.live-hidden');
+      const own = marks.filter((m) => m.page === page);
+      if (own.length || layer.firstChild) fill(layer, own.length ? drawing(own, p.w, p.h) : null);
+    });
+  },
+};
+
+/** A right-click on the pages asks this first; true when it opened a menu
+ * for the text there. */
+let textMenu = () => false;
+
+export function setTextMenu(open) {
+  textMenu = open;
+}
+
+// ---------------------------------------------------------- thumbnails, two pages
+
+/** Phase 11 part 4: what the thumbnails panel asks of the pages. */
+export const pagesView = {
+  /** Each page's size in points; an empty report shows one blank page. */
+  sizes: () => (live.pages.length ? live.pages.map((p) => [p.w, p.h]) : [A4]),
+  /** Page `i`'s picture as last drawn (an object URL), or null. */
+  picture: (i) => live.pages[i]?.url || null,
+  /** Fetches the pictures of `pages` that are missing or old; each batch
+   * that comes in emits 'page-pictures'. */
+  want(pages) {
+    if (!live.busy) fetchPictures(pages);
+  },
+  /** The page on show in the editor, from where the pages are now: right
+   * after a long scroll `live.visible` still has the pages from before. */
+  shown() {
+    return pageShown(
+      live.pages.map((p, i) => [i, p.el.getBoundingClientRect()]),
+      $('page-editor').getBoundingClientRect(),
+    );
+  },
+  /** Scrolls to the top of page `i`; true when that moved the pages. */
+  go(i) {
+    const p = live.pages[i];
+    if (!p) return false;
+    const editor = $('page-editor');
+    const from = [editor.scrollTop, editor.scrollLeft];
+    const view = editor.getBoundingClientRect();
+    const box = p.el.getBoundingClientRect();
+    editor.scrollTop += box.top - view.top - PAGE_TOP;
+    if (box.left < view.left || box.right > view.right) editor.scrollLeft += box.left - view.left - PAGE_TOP;
+    return editor.scrollTop !== from[0] || editor.scrollLeft !== from[1];
+  },
+};
+
+/** Two pages side by side, at a zoom where both fit, or one below the
+ * other again at the zoom before. The page on show stays on show. */
+function showTwoPages(two) {
+  if (live.mode !== 'pages') setEditorMode('pages');
+  if (Boolean(live.two) === two) return;
+  const page = pagesView.shown();
+  const before = live.two;
+  live.two = two ? { before: live.zoom, set: 0 } : null;
+  $('live-pages').classList.toggle('two', two);
+  $('btn-two-pages').classList.toggle('btn-active', two);
+  $('btn-two-pages').setAttribute('aria-pressed', String(two));
+  if (two) {
+    setZoom(Math.min(live.zoom, pageWidthZoom()));
+    live.two.set = live.zoom;
+  } else if (live.zoom === before.set) setZoom(before.before);
+  // The caret's text box and the caret are drawn again where they now are.
+  if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
+  pagesView.go(page);
+  focusPages();
+}
+
 // ---------------------------------------------------------- zoom
 
 /** Sets the pages' zoom, keeping the point under (`clientX`, `clientY`)
@@ -1792,15 +2205,16 @@ function setZoom(zoom, clientX = null, clientY = null) {
   editor.scrollTop = fy * editor.scrollHeight - oy;
   if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
   drawShade(live.shade);
+  drawFound();
+  drawMarks('.live-proofs', live.proof.marks, live.proof.look);
   drawFigure();
   showZoom();
 }
 
-/** The zoom that fits the widest page across the editor. */
+/** The zoom that fits the widest page (or two, side by side) across the
+ * editor. */
 function pageWidthZoom() {
-  const widest = Math.max(A4[0], ...live.pages.map((p) => p.w));
-  const room = $('page-editor').clientWidth - 48;
-  return Math.max(ZOOMS[0], Math.min(ZOOMS[ZOOMS.length - 1], room / (widest * PX_PER_PT)));
+  return fitZoom(pagesView.sizes().map(([w]) => w), $('page-editor').clientWidth - 48, Boolean(live.two));
 }
 
 /** Ctrl+wheel zooms the pages (a trackpad's small steps add up). */
@@ -1854,10 +2268,13 @@ export function initPageEditor() {
         else live.visible.delete(i);
       }
       fetchPictures();
+      emit('pages-on-screen');
     },
     { root: editor, rootMargin: '800px 0px' },
   );
-  editor.addEventListener('mousedown', onMouseDown);
+  editor.addEventListener('mousedown', (e) => {
+    live.press = onMouseDown(e);
+  });
   editor.addEventListener('dblclick', onDoubleClick);
   editor.addEventListener('contextmenu', onContextMenu);
   editor.addEventListener('wheel', onWheel, { passive: false });
@@ -1890,8 +2307,10 @@ export function initPageEditor() {
     return undefined;
   });
   setInsertRunner(insertAtCaret, insertRect);
+  setPasteRunner({ run: pasteRunner, focus: () => (live.mode === 'pages' ? focusPages() : reportPaste.focus()) });
   $('btn-view-pages').addEventListener('click', () => setEditorMode('pages'));
   $('btn-view-classic').addEventListener('click', () => setEditorMode('classic'));
+  $('btn-two-pages').addEventListener('click', () => showTwoPages(!live.two));
   $('btn-back-to-pages').addEventListener('click', () => setEditorMode('pages'));
   const later = () => {
     window.clearTimeout(live.timer);

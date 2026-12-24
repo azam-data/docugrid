@@ -2,7 +2,7 @@
 //! equations, and table blocks. Used for the impact check before a rename or
 //! delete, and to carry a rename into the document.
 
-use docugrid_ast::{Block, BlockContent, Inline, ListItem};
+use docugrid_ast::{Block, BlockContent, Inline, ListItem, SavedText, Sparkline};
 
 /// Every reference a block uses: Data Pills and `{{...}}` in equations.
 pub(crate) fn block_refs(b: &Block) -> Vec<String> {
@@ -42,6 +42,23 @@ pub(crate) fn rename_block(
     })
 }
 
+/// [`rename_block`] for the blocks of a saved text.
+pub(crate) fn rename_saved_text(
+    t: &SavedText,
+    f: &mut dyn FnMut(&str) -> String,
+    table: &dyn Fn(&str) -> Option<String>,
+) -> Option<SavedText> {
+    let mut out = t.clone();
+    let mut changed = false;
+    for b in &mut out.blocks {
+        if let Some(renamed) = rename_block(b, f, table) {
+            *b = renamed;
+            changed = true;
+        }
+    }
+    changed.then_some(out)
+}
+
 fn map_latex(s: &str, f: &mut dyn FnMut(&str) -> String) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
@@ -76,6 +93,10 @@ fn map_inlines(list: &[Inline], f: &mut dyn FnMut(&str) -> String) -> Vec<Inline
                     },
                 }
             }
+            Inline::Sparkline(s) => Inline::Sparkline(Sparkline {
+                reference: f(s.reference.trim()),
+                ..s.clone()
+            }),
             Inline::Math { latex } => Inline::Math {
                 latex: map_latex(latex, f),
             },
@@ -107,7 +128,10 @@ fn map_content(c: &BlockContent, f: &mut dyn FnMut(&str) -> String) -> BlockCont
         | BlockContent::Chart { caption, .. }
         | BlockContent::Image { caption, .. } => *caption = map_inlines(caption, f),
         BlockContent::Equation { latex } => *latex = map_latex(latex, f),
-        BlockContent::PageBreak | BlockContent::ColumnBreak => {}
+        BlockContent::PageBreak
+        | BlockContent::ColumnBreak
+        | BlockContent::Bibliography { .. }
+        | BlockContent::Index => {}
     }
     c
 }

@@ -14,6 +14,13 @@ English (United States): en_US.aff, en_US.dic
   From SCOWL (http://wordlist.sourceforge.net). Copyright notices and
   licence: README_en_US.txt (a permissive, BSD-style licence).
 
+English (United Kingdom): en_GB.aff, en_GB.dic
+  By David Bartlett, Brian Kelk, Andrew Brown and Marco A.G. Pinto, first
+  based on Kevin Atkinson's word list. Notice: README_en_GB.txt.
+  Licence: GNU Lesser General Public License (LGPL), used here under
+  version 2.1. Full text: COPYING_en_GB.txt.
+  Source (unchanged): en folder at the link above.
+
 Bangla (Bangladesh): bn_BD.aff, bn_BD.dic
   Bengali spelling dictionary (Ankur project, via LibreOffice).
   Licence: GNU General Public License, version 2 (GPL-2.0).

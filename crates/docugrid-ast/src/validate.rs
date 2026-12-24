@@ -5,8 +5,8 @@ use std::collections::HashSet;
 
 use crate::AstError;
 use crate::model::{
-    Block, BlockContent, Comment, Document, Inline, ListItem, SCHEMA_VERSION, Section,
-    SectionColumns,
+    Block, BlockContent, Comment, Document, IndexTerm, Inline, ListItem, SCHEMA_VERSION, SavedText,
+    Section, SectionColumns, Source, Sparkline,
 };
 
 /// Size and count limits for one document.
@@ -19,6 +19,8 @@ pub struct Limits {
     pub max_total_text_bytes: usize,
     pub max_list_depth: usize,
     pub max_comments: usize,
+    pub max_saved_texts: usize,
+    pub max_sources: usize,
     pub max_short_text_bytes: usize,
     pub max_latex_bytes: usize,
 }
@@ -33,6 +35,8 @@ impl Default for Limits {
             max_total_text_bytes: 256 * 1024 * 1024,
             max_list_depth: 8,
             max_comments: 100_000,
+            max_saved_texts: 200,
+            max_sources: 2_000,
             max_short_text_bytes: 4096,
             max_latex_bytes: 16 * 1024,
         }
@@ -148,13 +152,24 @@ fn check_inlines(
                         "font size out of range",
                     ));
                 }
+                if let Some(index) = &marks.index {
+                    check_index_term(ctx, &format!("{at}.marks.index"), index)?;
+                }
             }
-            Inline::DataPill { reference } => {
+            Inline::DataPill { reference } | Inline::Sparkline(Sparkline { reference, .. }) => {
                 if !is_data_reference(reference) {
                     return Err(invalid(at, "data reference has disallowed characters"));
                 }
             }
             Inline::Math { latex } => check_latex(ctx, &at, latex)?,
+            Inline::Citation(c) => {
+                if let Some(p) = &c.pages {
+                    check_short(ctx, &format!("{at}.pages"), p, false)?;
+                    if p.chars().count() > 40 {
+                        return Err(invalid(at, "the pages cited are 1 to 40 characters"));
+                    }
+                }
+            }
             Inline::CrossRef { .. } | Inline::LineBreak => {}
             Inline::Footnote { inlines } => {
                 if in_footnote {
@@ -162,6 +177,18 @@ fn check_inlines(
                 }
                 check_inlines(ctx, &format!("{at}.inlines"), inlines, true, count)?;
             }
+        }
+    }
+    Ok(())
+}
+
+fn check_index_term(ctx: &mut Ctx<'_>, at: &str, index: &IndexTerm) -> Result<(), AstError> {
+    for (name, t) in [("term", Some(&index.term)), ("sub", index.sub.as_ref())] {
+        let Some(t) = t else { continue };
+        let at = format!("{at}.{name}");
+        check_short(ctx, &at, t, false)?;
+        if t.chars().count() > IndexTerm::MAX_CHARS {
+            return Err(invalid(at, "an index term is 1 to 100 characters"));
         }
     }
     Ok(())
@@ -256,7 +283,10 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
             }
             check_inlines(ctx, &format!("{at}.caption"), caption, false, &mut count)?;
         }
-        BlockContent::PageBreak | BlockContent::ColumnBreak => {}
+        BlockContent::PageBreak
+        | BlockContent::ColumnBreak
+        | BlockContent::Bibliography { .. }
+        | BlockContent::Index => {}
     }
     Ok(())
 }
@@ -286,6 +316,65 @@ pub(crate) fn check_columns(at: &str, c: &SectionColumns) -> Result<(), AstError
         return Err(invalid(
             format!("{at}.gap_mm"),
             "the gap between columns must be 4 to 20 mm",
+        ));
+    }
+    Ok(())
+}
+
+fn check_saved_text(ctx: &mut Ctx<'_>, at: &str, t: &SavedText) -> Result<(), AstError> {
+    let name = format!("{at}.name");
+    check_short(ctx, &name, &t.name, false)?;
+    if t.name.trim() != t.name || t.name.chars().count() > SavedText::MAX_NAME_CHARS {
+        return Err(invalid(
+            name,
+            "a saved text's name is 1 to 80 characters, with no space at either end",
+        ));
+    }
+    if !(1..=SavedText::MAX_BLOCKS).contains(&t.blocks.len()) {
+        return Err(invalid(
+            format!("{at}.blocks"),
+            "a saved text holds 1 to 200 blocks",
+        ));
+    }
+    let mut ids = HashSet::new();
+    for (bi, b) in t.blocks.iter().enumerate() {
+        let at = format!("{at}.blocks[{bi}]");
+        if !SavedText::can_hold(&b.content) {
+            return Err(invalid(
+                at,
+                "a saved text holds paragraphs, headings, lists and equations only",
+            ));
+        }
+        if !ids.insert(b.id.as_str()) {
+            return Err(AstError::DuplicateId(b.id.to_string()));
+        }
+        check_block(ctx, &at, b)?;
+    }
+    Ok(())
+}
+
+fn check_source(ctx: &mut Ctx<'_>, at: &str, s: &Source) -> Result<(), AstError> {
+    check_short(ctx, &format!("{at}.title"), &s.title, false)?;
+    if s.authors.len() > Source::MAX_AUTHORS {
+        return Err(invalid(
+            format!("{at}.authors"),
+            "a source has at most 100 authors",
+        ));
+    }
+    for (i, a) in s.authors.iter().enumerate() {
+        check_short(ctx, &format!("{at}.authors[{i}]"), a, false)?;
+    }
+    for (name, v) in [("container", &s.container), ("publisher", &s.publisher)] {
+        if let Some(v) = v {
+            check_short(ctx, &format!("{at}.{name}"), v, false)?;
+        }
+    }
+    if let Some(url) = &s.url
+        && !url.as_str().starts_with("https://")
+    {
+        return Err(invalid(
+            format!("{at}.url"),
+            "a source's address must start https://",
         ));
     }
     Ok(())
@@ -362,8 +451,41 @@ impl Document {
             }
             check_comment(&mut ctx, &format!("comments[{ci}]"), c)?;
         }
+        if self.saved_texts.len() > limits.max_saved_texts {
+            return Err(AstError::Limit("too many saved texts"));
+        }
+        for (ti, t) in self.saved_texts.iter().enumerate() {
+            let at = format!("saved_texts[{ti}]");
+            if self.saved_texts[..ti].iter().any(|o| o.is_called(&t.name)) {
+                return Err(invalid(
+                    format!("{at}.name"),
+                    "two saved texts have this name",
+                ));
+            }
+            check_saved_text(&mut ctx, &at, t)?;
+        }
+        if self.sources.len() > limits.max_sources {
+            return Err(AstError::Limit("too many sources"));
+        }
+        let mut source_ids = HashSet::new();
+        for (i, s) in self.sources.iter().enumerate() {
+            if !source_ids.insert(s.id.as_str()) {
+                return Err(AstError::DuplicateId(s.id.to_string()));
+            }
+            check_source(&mut ctx, &format!("sources[{i}]"), s)?;
+        }
         Ok(())
     }
+}
+
+/// Validates a source on its own.
+pub(crate) fn validate_source(source: &Source, at: &str) -> Result<(), AstError> {
+    let limits = Limits::default();
+    let mut ctx = Ctx {
+        limits: &limits,
+        total_text: 0,
+    };
+    check_source(&mut ctx, at, source)
 }
 
 /// Validates one block on its own (used by commands before inserting).
@@ -402,6 +524,16 @@ pub(crate) fn validate_comment(comment: &Comment, at: &str) -> Result<(), AstErr
         total_text: 0,
     };
     check_comment(&mut ctx, at, comment)
+}
+
+/// Validates a saved text on its own.
+pub(crate) fn validate_saved_text(text: &SavedText, at: &str) -> Result<(), AstError> {
+    let limits = Limits::default();
+    let mut ctx = Ctx {
+        limits: &limits,
+        total_text: 0,
+    };
+    check_saved_text(&mut ctx, at, text)
 }
 
 /// Validates the title.

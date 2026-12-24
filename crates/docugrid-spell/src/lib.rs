@@ -13,13 +13,23 @@
 //! A language is loaded the first time a word in its script is checked (the
 //! Arabic dictionary alone is 7 MB), so English-only documents never pay
 //! for the others.
+//!
+//! English has two dictionaries, American and British. Which of them count
+//! is the user's choice ([`English`]); by default a word is right when
+//! either has it.
+//!
+//! What is left alone, besides words the user accepted: numbers and words
+//! with digits, short words in capitals (`IFRS`, `NPLs`), single letters,
+//! words of two scripts, and web, mail and file addresses.
 
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeMap, HashSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use spellbook::Dictionary;
 use unicode_segmentation::UnicodeSegmentation;
@@ -29,14 +39,48 @@ use unicode_segmentation::UnicodeSegmentation;
 pub const MAX_WORD_CHARS: usize = 64;
 /// Most suggestions returned for one word.
 pub const MAX_SUGGESTIONS: usize = 8;
+/// Everyday words of South Asian banking that the US English dictionary
+/// lacks. Accepted in every form [`forms`] gives.
+const EXTRA_WORDS: [&str; 11] = [
+    "Tk", "crore", "crores", "fintech", "lakh", "lakhs", "poisha", "repo", "repos", "sukuk", "taka",
+];
 /// Largest dictionary file accepted, in bytes.
 pub const MAX_DICTIONARY_BYTES: u64 = 32 * 1024 * 1024;
 
-/// Spellcheck languages.
+/// Which English spelling is right.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum English {
+    /// American or British: "organization" and "organisation".
+    #[default]
+    Both,
+    /// American only.
+    American,
+    /// British only.
+    British,
+}
+
+impl English {
+    /// The dictionaries that are asked.
+    #[must_use]
+    pub fn dictionaries(self) -> &'static [Language] {
+        match self {
+            Self::Both => &[Language::En, Language::EnGb],
+            Self::American => &[Language::En],
+            Self::British => &[Language::EnGb],
+        }
+    }
+}
+
+/// Spellcheck dictionaries, one for each language or kind of English.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Language {
-    /// English (United States), SCOWL / Hunspell `en_US`.
+    /// English (United States), SCOWL / Hunspell `en_US`. Also stands for
+    /// English as such: the script's language is this one.
     En,
+    /// English (United Kingdom), Hunspell `en_GB`.
+    EnGb,
     /// Bangla (Bangladesh), Hunspell `bn_BD`.
     Bn,
     /// Arabic, Ayaspell `ar`.
@@ -58,14 +102,15 @@ pub struct DictionaryFile {
 pub const DICTIONARY_SOURCE: &str = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630";
 
 impl Language {
-    /// All languages.
-    pub const ALL: [Self; 3] = [Self::En, Self::Bn, Self::Ar];
+    /// All dictionaries.
+    pub const ALL: [Self; 4] = [Self::En, Self::EnGb, Self::Bn, Self::Ar];
 
     /// BCP 47 code, as used in `document.json`.
     #[must_use]
     pub fn code(self) -> &'static str {
         match self {
             Self::En => "en",
+            Self::EnGb => "en-GB",
             Self::Bn => "bn",
             Self::Ar => "ar",
         }
@@ -75,7 +120,7 @@ impl Language {
     #[must_use]
     pub fn upstream_dir(self) -> &'static str {
         match self {
-            Self::En => "en",
+            Self::En | Self::EnGb => "en",
             Self::Bn => "bn_BD",
             Self::Ar => "ar",
         }
@@ -86,6 +131,7 @@ impl Language {
     pub fn licence(self) -> &'static str {
         match self {
             Self::En => "SCOWL permissive licence (MIT-like)",
+            Self::EnGb => "LGPL (used under LGPL-2.1)",
             Self::Bn => "GPL-2.0",
             Self::Ar => "GPL-2.0 / LGPL-2.1 / MPL-1.1 (used under MPL-1.1)",
         }
@@ -105,6 +151,18 @@ impl Language {
                     name: "en_US.dic",
                     size: 551_762,
                     sha256: "f0b1a234bd178bdd01875b2a392a9647f888b8fe879f79c52aae62c2759b3647",
+                },
+            ],
+            Self::EnGb => [
+                DictionaryFile {
+                    name: "en_GB.aff",
+                    size: 44_158,
+                    sha256: "0fd6ed120ef28957847d98ba5149b117e27116cf81b5aa36208453f6755a36fd",
+                },
+                DictionaryFile {
+                    name: "en_GB.dic",
+                    size: 1_230_571,
+                    sha256: "04e90f34f5263bf26780e9c4a442e9ad16584e227af49ddd1b3b21b01df5b29c",
                 },
             ],
             Self::Bn => [
@@ -167,6 +225,17 @@ impl Language {
     }
 }
 
+/// Where the app and `dgd` look for the dictionaries: the `dictionaries`
+/// folder beside the program (or `DOCUGRID_DICTIONARIES`, for development).
+#[must_use]
+pub fn default_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("DOCUGRID_DICTIONARIES") {
+        return Some(dir.into());
+    }
+    let exe = std::env::current_exe().ok()?;
+    Some(exe.parent()?.join("dictionaries"))
+}
+
 /// Spellcheck errors.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum SpellError {
@@ -196,7 +265,7 @@ pub struct Misspelling {
     pub end: usize,
     /// The word.
     pub word: String,
-    /// Dictionary it was checked against.
+    /// Its language ([`Language::En`] for any English).
     pub lang: Language,
 }
 
@@ -205,7 +274,8 @@ type Slot = OnceLock<Result<Arc<Dictionary>, SpellError>>;
 /// Spellchecker over a folder of pinned dictionaries.
 pub struct SpellChecker {
     dir: PathBuf,
-    slots: [Slot; 3],
+    slots: [Slot; Language::ALL.len()],
+    english: Mutex<English>,
     personal: Mutex<HashSet<String>>,
 }
 
@@ -224,7 +294,8 @@ impl SpellChecker {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self {
             dir: dir.into(),
-            slots: [OnceLock::new(), OnceLock::new(), OnceLock::new()],
+            slots: std::array::from_fn(|_| OnceLock::new()),
+            english: Mutex::default(),
             personal: Mutex::new(HashSet::new()),
         }
     }
@@ -253,106 +324,249 @@ impl SpellChecker {
             .clone()
     }
 
-    /// Adds words the user accepted ("Add to dictionary"). They count as
-    /// correct in every language.
-    pub fn add_personal<I, S>(&self, words: I)
+    /// Sets the words the user accepted ("Add to my dictionary"), in place
+    /// of those before. They count as correct in every language: a word in
+    /// small letters also with capitals, any of them with `'s`.
+    pub fn set_personal<I, S>(&self, words: I)
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        if let Ok(mut set) = self.personal.lock() {
-            for w in words {
-                let w = w.as_ref().trim();
-                if !w.is_empty() && w.chars().count() <= MAX_WORD_CHARS {
-                    set.insert(w.to_string());
-                }
-            }
+        let words = words
+            .into_iter()
+            .map(|w| tidy(w.as_ref().trim()))
+            .filter(|w| !w.is_empty() && w.chars().count() <= MAX_WORD_CHARS)
+            .collect();
+        *self.personal.lock().unwrap_or_else(PoisonError::into_inner) = words;
+    }
+
+    /// Sets which English spelling is right.
+    pub fn set_english(&self, english: English) {
+        *self.english.lock().unwrap_or_else(PoisonError::into_inner) = english;
+    }
+
+    /// The dictionaries a word of `script`'s language is looked up in.
+    fn dictionaries(&self, script: Language) -> &'static [Language] {
+        match script {
+            Language::En | Language::EnGb => self
+                .english
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .dictionaries(),
+            Language::Bn => &[Language::Bn],
+            Language::Ar => &[Language::Ar],
         }
     }
 
+    /// Those of a word's dictionaries that load, with the errors of the
+    /// others.
+    fn loaded(&self, script: Language) -> Loaded {
+        let mut out = Loaded::default();
+        for lang in self.dictionaries(script) {
+            match self.load(*lang) {
+                Ok(dict) => out.dicts.push(dict),
+                Err(e) => out.errors.push((*lang, e)),
+            }
+        }
+        out
+    }
+
+    /// As [`Self::loaded`], but an error when none loads.
+    fn some_loaded(&self, script: Language) -> Result<Vec<Arc<Dictionary>>, SpellError> {
+        let Loaded { dicts, mut errors } = self.loaded(script);
+        match errors.pop() {
+            Some((_, e)) if dicts.is_empty() => Err(e),
+            _ => Ok(dicts),
+        }
+    }
+
+    /// Whether `word` is one the user accepted, or one of [`EXTRA_WORDS`].
     fn is_personal(&self, word: &str) -> bool {
-        self.personal
-            .lock()
-            .map(|s| s.contains(word))
-            .unwrap_or(false)
+        let set = self.personal.lock().unwrap_or_else(PoisonError::into_inner);
+        forms(word)
+            .iter()
+            .any(|w| set.contains(w) || EXTRA_WORDS.contains(&w.as_str()))
     }
 
     /// Checks one word. Words without a dictionary (numbers, other scripts,
     /// very long tokens) count as correct.
     ///
     /// # Errors
-    /// [`SpellError`] if the word's dictionary cannot be loaded.
+    /// [`SpellError`] if none of the word's dictionaries can be loaded.
     pub fn check(&self, word: &str) -> Result<bool, SpellError> {
         let Some(lang) = checkable(word) else {
             return Ok(true);
         };
-        if self.is_personal(word) {
-            return Ok(true);
-        }
-        Ok(self.load(lang)?.check(word))
+        Ok(is_known(&self.some_loaded(lang)?, word) || self.is_personal(word))
     }
 
-    /// Up to [`MAX_SUGGESTIONS`] replacements for a word.
+    /// Up to [`MAX_SUGGESTIONS`] replacements for a word, taken from each of
+    /// its dictionaries in turn.
     ///
     /// # Errors
-    /// [`SpellError`] if the word's dictionary cannot be loaded.
+    /// [`SpellError`] if none of the word's dictionaries can be loaded.
     pub fn suggest(&self, word: &str) -> Result<Vec<String>, SpellError> {
         let Some(lang) = checkable(word) else {
             return Ok(Vec::new());
         };
-        let mut out = Vec::new();
-        self.load(lang)?.suggest(word, &mut out);
+        let found: Vec<Vec<String>> = self
+            .some_loaded(lang)?
+            .iter()
+            .map(|dict| {
+                let mut words = Vec::new();
+                dict.suggest(word, &mut words);
+                words
+            })
+            .collect();
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..found.iter().map(Vec::len).max().unwrap_or(0) {
+            for w in found.iter().filter_map(|words| words.get(i)) {
+                if !out.contains(w) {
+                    out.push(w.clone());
+                }
+            }
+        }
         out.truncate(MAX_SUGGESTIONS);
         Ok(out)
     }
 
     /// Finds misspelled words in a run of text. Each word is checked in the
     /// language of its script, so mixed English/Bangla/Arabic paragraphs
-    /// work without marking up the language. Languages that fail to load
-    /// are reported once in the error map and their words are skipped.
+    /// work without marking up the language. Dictionaries that fail to load
+    /// are reported once in the error map; words left with none are skipped.
     #[must_use]
     pub fn check_text(&self, text: &str) -> (Vec<Misspelling>, BTreeMap<Language, SpellError>) {
         let mut found = Vec::new();
-        let mut errors = BTreeMap::new();
+        let mut loaded: BTreeMap<Language, Loaded> = BTreeMap::new();
+        let mut addresses = addresses(text).into_iter().peekable();
         for (start, word) in text.unicode_word_indices() {
+            while addresses.next_if(|a| a.end <= start).is_some() {}
+            if addresses.peek().is_some_and(|a| a.contains(&start)) {
+                continue;
+            }
             let Some(lang) = checkable(word) else {
                 continue;
             };
-            if errors.contains_key(&lang) || self.is_personal(word) {
-                continue;
-            }
-            match self.load(lang) {
-                Ok(dict) => {
-                    if !dict.check(word) {
-                        found.push(Misspelling {
-                            start,
-                            end: start + word.len(),
-                            word: word.to_string(),
-                            lang,
-                        });
-                    }
-                }
-                Err(e) => {
-                    errors.insert(lang, e);
-                }
+            let dicts = &loaded
+                .entry(lang)
+                .or_insert_with(|| self.loaded(lang))
+                .dicts;
+            if !dicts.is_empty() && !is_known(dicts, word) && !self.is_personal(word) {
+                found.push(Misspelling {
+                    start,
+                    end: start + word.len(),
+                    word: word.to_string(),
+                    lang,
+                });
             }
         }
+        let errors = loaded.into_values().flat_map(|l| l.errors).collect();
         (found, errors)
     }
+}
+
+/// The dictionaries of one script's language.
+#[derive(Default)]
+struct Loaded {
+    dicts: Vec<Arc<Dictionary>>,
+    errors: Vec<(Language, SpellError)>,
 }
 
 /// Language of a word worth checking.
 fn checkable(word: &str) -> Option<Language> {
     let n = word.chars().count();
-    if n == 0 || n > MAX_WORD_CHARS {
+    if !(2..=MAX_WORD_CHARS).contains(&n) {
         return None;
     }
     let lang = Language::of_word(word)?;
-    // Skip acronyms such as "VAT" or "IFRS": dictionaries do not list them.
-    if lang == Language::En && n <= 6 && word.chars().all(|c| c.is_ascii_uppercase()) {
-        return None;
+    // Skip acronyms such as "VAT" or "IFRS", and "NPLs" or "ALCO's":
+    // dictionaries do not list them.
+    let stem = without_possessive(word);
+    let stem = stem.strip_suffix('s').unwrap_or(stem);
+    let is_acronym = (2..=6).contains(&stem.len()) && stem.bytes().all(|b| b.is_ascii_uppercase());
+    (lang != Language::En || !is_acronym).then_some(lang)
+}
+
+fn without_possessive(word: &str) -> &str {
+    word.strip_suffix("'s")
+        .or_else(|| word.strip_suffix("’s"))
+        .unwrap_or(word)
+}
+
+/// The byte ranges of web, mail and file addresses in `text`, in order.
+#[must_use]
+pub fn addresses(text: &str) -> Vec<Range<usize>> {
+    text.split_whitespace()
+        .filter(|t| t.contains("://") || t.contains('\\') || t.contains('@') || t.contains("www."))
+        .map(|t| {
+            // `t` is a piece of `text`, so this is where it starts there.
+            let start = t.as_ptr() as usize - text.as_ptr() as usize;
+            start..start + t.len()
+        })
+        .collect()
+}
+
+/// `word` as the dictionaries and the user's words are kept: straight
+/// apostrophes, no unseen joiners, and each Bangla letter as one character
+/// (`য` with a dot is `য়`, the two halves of `ো` are one sign).
+fn tidy(word: &str) -> String {
+    let mut out = String::with_capacity(word.len());
+    for c in word.chars() {
+        let pair = match (out.chars().next_back(), c) {
+            (Some('\u{09AF}'), '\u{09BC}') => '\u{09DF}',
+            (Some('\u{09A1}'), '\u{09BC}') => '\u{09DC}',
+            (Some('\u{09A2}'), '\u{09BC}') => '\u{09DD}',
+            (Some('\u{09C7}'), '\u{09BE}') => '\u{09CB}',
+            (Some('\u{09C7}'), '\u{09D7}') => '\u{09CC}',
+            (_, '\u{200C}' | '\u{200D}') => continue,
+            (_, '’') => {
+                out.push('\'');
+                continue;
+            }
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        out.pop();
+        out.push(pair);
     }
-    Some(lang)
+    out
+}
+
+/// The forms of `word` that make it one of the user's words: as it is, in
+/// small letters, and (all in capitals) with only the first one capital;
+/// each without `'s` too.
+fn forms(word: &str) -> Vec<String> {
+    let word = tidy(word);
+    let stem = without_possessive(&word);
+    let mut out = Vec::with_capacity(6);
+    for w in [word.as_str(), stem] {
+        let small = w.to_lowercase();
+        if w.to_uppercase() == w {
+            let mut letters = small.chars();
+            out.extend(
+                letters
+                    .next()
+                    .map(|first| first.to_uppercase().chain(letters).collect::<String>()),
+            );
+        }
+        out.push(w.to_owned());
+        out.push(small);
+    }
+    out
+}
+
+/// Whether one of `dicts` has `word`: as typed, or (Bangla letters written
+/// in two parts, joiners) as it keeps its words, or without its `'s`.
+fn is_known(dicts: &[Arc<Dictionary>], word: &str) -> bool {
+    let has = |word: &str| dicts.iter().any(|d| d.check(word));
+    if has(word) {
+        return true;
+    }
+    let tidy = tidy(word);
+    let stem = without_possessive(&tidy);
+    (tidy != word && has(&tidy)) || (stem.len() < tidy.len() && has(stem))
 }
 
 fn read_pinned(dir: &Path, lang: Language, file: DictionaryFile) -> Result<String, SpellError> {
@@ -416,12 +630,18 @@ fn repair_bn_aff(aff: &str) -> String {
 
 fn load_dictionary(dir: &Path, lang: Language) -> Result<Dictionary, SpellError> {
     let [aff, dic] = lang.files();
-    let mut aff = read_pinned(dir, lang, aff)?;
+    let aff = read_pinned(dir, lang, aff)?;
     let dic = read_pinned(dir, lang, dic)?;
-    if lang == Language::Bn {
-        aff = repair_bn_aff(&aff);
-    }
-    Dictionary::new(&aff, &dic).map_err(|e| SpellError::Parse {
+    // The British files start with a byte order mark.
+    let [aff, dic] = [&aff, &dic].map(|s| s.trim_start_matches('\u{feff}'));
+    let repaired;
+    let aff = if lang == Language::Bn {
+        repaired = repair_bn_aff(aff);
+        &repaired
+    } else {
+        aff
+    };
+    Dictionary::new(aff, dic).map_err(|e| SpellError::Parse {
         lang: lang.code(),
         message: e.to_string(),
     })

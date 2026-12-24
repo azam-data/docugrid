@@ -142,6 +142,11 @@ checked_string!(
     AssetRef, is_asset, "asset references are <blake3 hex>.<svg|png|jpg>"
 );
 checked_string!(
+    /// A source's key, used by the citations that point at it: 1–64 of
+    /// `A–Z a–z 0–9 _ -` (Phase 11).
+    SourceId, is_id, "ids are 1-64 characters of letters, digits, _ or -"
+);
+checked_string!(
     /// A hyperlink target: `https://`, `mailto:` or `#block-id`.
     Link, is_link, "links must be https://, mailto: or #block-id"
 );
@@ -200,6 +205,134 @@ pub struct Document {
     pub sections: Vec<Section>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<Comment>,
+    /// Standard texts kept with the report (Phase 11); not part of its
+    /// pages until one is put in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_texts: Vec<SavedText>,
+    /// The works the report cites (Phase 11).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<Source>,
+    /// How citations and the reference list are written.
+    #[serde(default, skip_serializing_if = "CitationStyle::is_author_date")]
+    pub citation_style: CitationStyle,
+}
+
+/// A work the report cites: a book, a circular, an article, a web page
+/// (Phase 11). People are written `Family, Given`; a name with no comma
+/// (an organisation) is used whole.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Source {
+    pub id: SourceId,
+    #[serde(default)]
+    pub kind: SourceKind,
+    /// Up to 100 authors, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub authors: Vec<String>,
+    pub title: String,
+    /// Year published; `None` is written "n.d.".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<u16>,
+    /// The journal, book, newspaper or website it is part of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<String>,
+    /// An `https://` address only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<Link>,
+}
+
+impl Source {
+    pub const MAX_AUTHORS: usize = 100;
+}
+
+/// What kind of work a [`Source`] is; it decides what is in italics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum SourceKind {
+    Book,
+    /// Part of something else: a journal article, a chapter, a news story.
+    Article,
+    #[default]
+    Report,
+    Web,
+    Law,
+    Other,
+}
+
+/// How citations are written (Phase 11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum CitationStyle {
+    /// "(Bangladesh Bank, 2023, p. 4)", the list in order of authors.
+    #[default]
+    AuthorDate,
+    /// "[3, p. 4]", the list in order of first citation.
+    Numbered,
+}
+
+impl CitationStyle {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+    fn is_author_date(&self) -> bool {
+        *self == Self::AuthorDate
+    }
+}
+
+/// A standard text, such as a disclaimer, kept under a name to put in
+/// again (Phase 11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SavedText {
+    /// 1 to 80 characters; capitals don't tell two names apart.
+    pub name: String,
+    /// 1 to 200 paragraphs, headings, lists and equations. Their ids are
+    /// their own: a copy put in the report gets new ones.
+    pub blocks: Vec<Block>,
+}
+
+impl SavedText {
+    pub const MAX_NAME_CHARS: usize = 80;
+    pub const MAX_BLOCKS: usize = 200;
+
+    /// Whether this is the text called `name`.
+    #[must_use]
+    pub fn is_called(&self, name: &str) -> bool {
+        self.name.to_lowercase() == name.trim().to_lowercase()
+    }
+
+    /// Whether a saved text can hold `content`: words and equations, not
+    /// what lives elsewhere in the file (tables, charts, pictures).
+    #[must_use]
+    pub fn can_hold(content: &BlockContent) -> bool {
+        matches!(
+            content,
+            BlockContent::Paragraph { .. }
+                | BlockContent::Heading { .. }
+                | BlockContent::List { .. }
+                | BlockContent::Equation { .. }
+        )
+    }
+
+    /// Its blocks with new ids, to put in the report.
+    ///
+    /// # Errors
+    /// [`AstError::Random`] if ids cannot be generated.
+    pub fn copy(&self) -> Result<Vec<Block>, AstError> {
+        self.blocks
+            .iter()
+            .map(|b| {
+                Ok(Block {
+                    id: BlockId::generate()?,
+                    ..b.clone()
+                })
+            })
+            .collect()
+    }
 }
 
 /// A section: a run of blocks laid out with one named master page
@@ -450,6 +583,15 @@ pub enum BlockContent {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },
+    /// The list of works cited, made from the report's sources (Phase 11).
+    Bibliography {
+        /// List every source, not only those cited.
+        #[serde(default, skip_serializing_if = "is_false")]
+        all: bool,
+    },
+    /// The index: the terms marked in the text (`marks.index`) with their
+    /// page numbers, in order of the alphabet (Phase 11).
+    Index,
     PageBreak,
     /// Ends the current column; the next block starts at the top of the
     /// next column (a page break when there is one column).
@@ -493,6 +635,27 @@ pub struct Marks {
     pub size_half_pt: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Link>,
+    /// Lists these words in the report's index (Phase 11); they look the
+    /// same as without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<IndexTerm>,
+}
+
+/// What the index lists a marked place under: "Liquidity", or under that,
+/// "coverage ratio" (Phase 11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct IndexTerm {
+    /// 1 to 100 characters.
+    pub term: String,
+    /// The term under `term`, 1 to 100 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
+}
+
+impl IndexTerm {
+    pub const MAX_CHARS: usize = 100;
 }
 
 impl Marks {
@@ -518,10 +681,14 @@ pub enum Inline {
     DataPill {
         reference: String,
     },
+    /// A small chart in the line of text (Phase 11).
+    Sparkline(Sparkline),
     /// Inline LaTeX math.
     Math {
         latex: String,
     },
+    /// A citation of one of the report's [`Source`]s (Phase 11).
+    Citation(Citation),
     /// Cross-reference to another block ("see Table 3").
     CrossRef {
         target: BlockId,
@@ -541,6 +708,51 @@ impl Inline {
             text: s.into(),
             marks: Marks::default(),
         }
+    }
+}
+
+/// Where a work is cited, and which part of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Citation {
+    pub source: SourceId,
+    /// The pages cited, as written: `12`, `12-14`; shown "p. 12", "pp. 12-14".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<String>,
+}
+
+/// A small chart, as high as a capital letter, of the numbers in one row or
+/// column in Calc.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Sparkline {
+    /// The numbers, in order: a table's column (`Loans[Balance]`), or part
+    /// of one row or column (`Summary!B2:M2`). At least two numbers; empty
+    /// cells and text are skipped.
+    pub reference: String,
+    #[serde(default, skip_serializing_if = "SparklineStyle::is_line")]
+    pub style: SparklineStyle,
+    /// `None` is DocuGrid's blue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+}
+
+/// How a [`Sparkline`] is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum SparklineStyle {
+    #[default]
+    Line,
+    Bars,
+}
+
+impl SparklineStyle {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+    fn is_line(&self) -> bool {
+        *self == Self::Line
     }
 }
 
@@ -576,6 +788,9 @@ impl Document {
                 blocks: Vec::new(),
             }],
             comments: Vec::new(),
+            saved_texts: Vec::new(),
+            sources: Vec::new(),
+            citation_style: CitationStyle::AuthorDate,
         })
     }
 
@@ -618,6 +833,12 @@ impl Document {
     #[must_use]
     pub fn block(&self, id: &BlockId) -> Option<&Block> {
         self.locate(id).map(|(s, b)| &self.sections[s].blocks[b])
+    }
+
+    /// The saved text called `name`.
+    #[must_use]
+    pub fn saved_text(&self, name: &str) -> Option<&SavedText> {
+        self.saved_texts.iter().find(|t| t.is_called(name))
     }
 
     /// Total number of blocks.
@@ -726,7 +947,9 @@ impl Document {
                     | BlockContent::Image { caption, .. } => walk(caption, &mut check),
                     BlockContent::Equation { .. }
                     | BlockContent::PageBreak
-                    | BlockContent::ColumnBreak => {}
+                    | BlockContent::ColumnBreak
+                    | BlockContent::Bibliography { .. }
+                    | BlockContent::Index => {}
                 }
             }
         }

@@ -51,7 +51,8 @@ const noFile = [];
 const missing = [];
 const crates = [...seen]
   .map((id) => byId.get(id))
-  .filter((p) => !own.has(p.id))
+  // The empty stand-ins in vendor (DOCUGRID-PATCH.md) are DocuGrid's own.
+  .filter((p) => !own.has(p.id) && !/vendor[\\/][^\\/]+-stub[\\/]/.test(p.manifest_path))
   .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
 
 function addText(text, user) {

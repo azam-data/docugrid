@@ -264,3 +264,20 @@ fn the_page_editor_keeps_its_layout_in_a_worker() {
     pool.end_live();
     assert!(ask(LiveCall::Svgs(vec![0])).is_err(), "given back on close");
 }
+
+#[test]
+fn grammar_is_checked_beside_the_layouts() {
+    let pool = pool();
+    let options = docugrid_grammar::Options::default();
+    assert_eq!(pool.grammar_peak_memory_bytes(), None);
+    let texts = ["The the rate rose.", "", "হার বেড়েছে।", "The rate rose."];
+    let found = pool.check_grammar(&texts, &options, LIMIT).unwrap();
+    let counts: Vec<usize> = found.iter().map(Vec::len).collect();
+    assert_eq!(counts, [1, 0, 0, 0], "{found:?}");
+    assert_eq!(found[0][0].fixes, ["The"]);
+    // One that takes too long is stopped; the next one starts another.
+    let late = pool.check_grammar(&["An rate rose again."], &options, Duration::ZERO);
+    assert!(late.is_err(), "{late:?}");
+    let again = pool.check_grammar(&texts, &options, LIMIT).unwrap();
+    assert_eq!(again, found);
+}

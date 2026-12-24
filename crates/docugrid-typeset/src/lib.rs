@@ -28,6 +28,7 @@ mod merge;
 mod outline;
 pub mod pcfonts;
 pub mod readback;
+mod sparkline;
 pub mod textmap;
 pub mod theme;
 pub mod world;
@@ -40,19 +41,20 @@ use typst::foundations::Datetime;
 use typst_layout::PagedDocument;
 use typst_pdf::{PdfOptions, PdfStandard, PdfStandards, Timestamp};
 
-pub use compile::{CompileError, Compiled, Input, compile};
+pub use compile::{CompileError, Compiled, Input, NO_SOURCES, NO_TERMS, compile};
 pub use data::{CellAlign, CellStyle, ColumnAlign, DocumentData, NoData, TableColumn, TableData};
 pub use docugrid_media::ExportPreset;
 pub use figcache::FigureCache;
 pub use job::{Job, JobOutput, LocalRunner, Prepared, Runner, run_job};
 pub use layers::{Layer, LayerOptions, LayerSummary, read_layers};
 pub use live::{
-    CaretBox, CaretHit, CaretMove, FigureBox, Hit, LiveLayout, Moved, SelectionBox, Update,
-    trim_cache,
+    CaretBox, CaretHit, CaretMove, FigureBox, HiddenAt, HiddenCall, HiddenEnd, HiddenKind,
+    HiddenMark, Hit, LiveLayout, MarkBox, Moved, SelectionBox, Update, trim_cache,
 };
 pub use livehost::{LiveCall, LiveCaret, LiveHost, LiveReply, LiveRunner, LocalLive};
 pub use outline::{outline_text, rasterize_svg};
 pub use readback::{TaggedBlock, extract_tagged_text};
+pub use sparkline::{DrawnSparkline, WIDTH_EM as SPARKLINE_WIDTH_EM, draw_sparkline};
 pub use textmap::{Caret, Slot, TextMap, TextPlace, TextPos};
 pub use theme::{MasterPage, Theme, ThemeError};
 pub use world::{Cancel, SandboxWorld};

@@ -58,6 +58,15 @@ impl Policy {
     }
 }
 
+/// Why agents don't see the recent list: it names files outside the
+/// folders they were given.
+const RECENT: &str =
+    "the list of recent reports is for people; agents open files with open_document";
+
+/// Why agents don't see the writing settings: they are one person's, for
+/// all their reports.
+const WRITING: &str = "the writing settings and the user's own dictionary are for people";
+
 /// The command's name and what agents may do with it.
 #[must_use]
 // `{ .. }` on every arm, unit variants too, so a variant that gains fields
@@ -70,6 +79,9 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::Document { .. } => ("document", Policy::Read),
         Request::NewDocument { .. } => ("new_document", Policy::Change),
         Request::OpenDocument { .. } => ("open_document", Policy::Open),
+        Request::RecentFiles { .. } => ("recent_files", Policy::PeopleOnly(RECENT)),
+        Request::OpenRecent { .. } => ("open_recent", Policy::PeopleOnly(RECENT)),
+        Request::ForgetRecent { .. } => ("forget_recent", Policy::PeopleOnly(RECENT)),
         Request::TemplateOpen { .. } => (
             "template_open",
             Policy::PeopleOnly("agents make documents from templates with dgd template new"),
@@ -87,6 +99,19 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::SaveAs { .. } => ("save_as", Policy::Save),
         Request::Edit { .. } => ("edit", Policy::Change),
         Request::SealStep { .. } => ("seal_step", Policy::Read),
+        Request::SavedTexts { .. } => ("saved_texts", Policy::Read),
+        Request::Citations { .. } => ("citations", Policy::Read),
+        Request::IndexTerms { .. } => ("index_terms", Policy::Read),
+        Request::InsertSavedText { .. } => ("insert_saved_text", Policy::Change),
+        Request::Find { .. } => ("find", Policy::Read),
+        Request::Replace { .. } => ("replace", Policy::Change),
+        Request::CountWords { .. } => ("count_words", Policy::Read),
+        Request::Proofread { .. } => ("proofread", Policy::Read),
+        Request::SpellingSuggestions { .. } => ("spelling_suggestions", Policy::Read),
+        Request::LearnWord { .. } => ("learn_word", Policy::PeopleOnly(WRITING)),
+        Request::IgnoreGrammar { .. } => ("ignore_grammar", Policy::PeopleOnly(WRITING)),
+        Request::WritingSettings { .. } => ("writing_settings", Policy::PeopleOnly(WRITING)),
+        Request::SetWritingSettings { .. } => ("set_writing_settings", Policy::PeopleOnly(WRITING)),
         Request::Undo { .. } => ("undo", Policy::Change),
         Request::Redo { .. } => ("redo", Policy::Change),
         Request::Preview { .. } => ("preview", Policy::Read),
@@ -99,6 +124,9 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::LiveMove { .. } => ("live_move", Policy::Read),
         Request::LiveText { .. } => ("live_text", Policy::Read),
         Request::LiveFigures { .. } => ("live_figures", Policy::Read),
+        Request::LiveMarks { .. } => ("live_marks", Policy::Read),
+        Request::LiveHidden { .. } => ("live_hidden", Policy::Read),
+        Request::LiveProof { .. } => ("live_proof", Policy::Read),
         Request::LiveEditPlace { .. } => ("live_edit_place", Policy::Read),
         Request::LivePlace { .. } => ("live_place", Policy::Read),
         Request::LiveCell { .. } => ("live_cell", Policy::Read),
@@ -113,11 +141,13 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::SignbackSave { .. } => ("signback_save", Policy::Export),
         Request::SignbackVerify { .. } => ("signback_verify", Policy::OpenToRead),
         Request::ResolvePills { .. } => ("resolve_pills", Policy::Read),
+        Request::DrawSparklines { .. } => ("draw_sparklines", Policy::Read),
         Request::CheckEquation { .. } => ("check_equation", Policy::Read),
         Request::Fonts { .. } => ("fonts", Policy::Read),
         Request::SetDocumentFont { .. } => ("set_document_font", Policy::Change),
         Request::SetRunning { .. } => ("set_running", Policy::Change),
         Request::InsertImage { .. } => ("insert_image", Policy::Open),
+        Request::AddImage { .. } => ("add_image", Policy::Change),
         Request::Asset { .. } => ("asset", Policy::Read),
         Request::OpenLink { .. } => (
             "open_link",
@@ -131,6 +161,8 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::CalcReferencedBy { .. } => ("calc_referenced_by", Policy::Read),
         Request::CalcSetCells { .. } => ("calc_set_cells", Policy::Change),
         Request::CalcClear { .. } => ("calc_clear", Policy::Change),
+        Request::CalcCopy { .. } => ("calc_copy", Policy::Read),
+        Request::CalcPaste { .. } => ("calc_paste", Policy::Change),
         Request::CalcUndo { .. } => ("calc_undo", Policy::Change),
         Request::CalcRedo { .. } => ("calc_redo", Policy::Change),
         Request::CalcCreateTable { .. } => ("calc_create_table", Policy::Change),
@@ -241,6 +273,9 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("document", Policy::Read),
     ("new_document", Policy::Change),
     ("open_document", Policy::Open),
+    ("recent_files", Policy::PeopleOnly(RECENT)),
+    ("open_recent", Policy::PeopleOnly(RECENT)),
+    ("forget_recent", Policy::PeopleOnly(RECENT)),
     (
         "template_open",
         Policy::PeopleOnly("agents make documents from templates with dgd template new"),
@@ -258,6 +293,19 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("save_as", Policy::Save),
     ("edit", Policy::Change),
     ("seal_step", Policy::Read),
+    ("saved_texts", Policy::Read),
+    ("citations", Policy::Read),
+    ("index_terms", Policy::Read),
+    ("insert_saved_text", Policy::Change),
+    ("find", Policy::Read),
+    ("replace", Policy::Change),
+    ("count_words", Policy::Read),
+    ("proofread", Policy::Read),
+    ("spelling_suggestions", Policy::Read),
+    ("learn_word", Policy::PeopleOnly(WRITING)),
+    ("ignore_grammar", Policy::PeopleOnly(WRITING)),
+    ("writing_settings", Policy::PeopleOnly(WRITING)),
+    ("set_writing_settings", Policy::PeopleOnly(WRITING)),
     ("undo", Policy::Change),
     ("redo", Policy::Change),
     ("preview", Policy::Read),
@@ -270,6 +318,9 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("live_move", Policy::Read),
     ("live_text", Policy::Read),
     ("live_figures", Policy::Read),
+    ("live_marks", Policy::Read),
+    ("live_hidden", Policy::Read),
+    ("live_proof", Policy::Read),
     ("live_edit_place", Policy::Read),
     ("live_place", Policy::Read),
     ("live_cell", Policy::Read),
@@ -284,11 +335,13 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("signback_save", Policy::Export),
     ("signback_verify", Policy::OpenToRead),
     ("resolve_pills", Policy::Read),
+    ("draw_sparklines", Policy::Read),
     ("check_equation", Policy::Read),
     ("fonts", Policy::Read),
     ("set_document_font", Policy::Change),
     ("set_running", Policy::Change),
     ("insert_image", Policy::Open),
+    ("add_image", Policy::Change),
     ("asset", Policy::Read),
     (
         "open_link",
@@ -302,6 +355,8 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("calc_referenced_by", Policy::Read),
     ("calc_set_cells", Policy::Change),
     ("calc_clear", Policy::Change),
+    ("calc_copy", Policy::Read),
+    ("calc_paste", Policy::Change),
     ("calc_undo", Policy::Change),
     ("calc_redo", Policy::Change),
     ("calc_create_table", Policy::Change),

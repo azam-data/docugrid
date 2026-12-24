@@ -12,6 +12,10 @@
 
 To bring in cells from Excel, copy them in Excel, click the top-left cell here and press `Ctrl+V`.
 
+## Copy, cut and paste cells
+
+Copy with `Ctrl+C` or cut with `Ctrl+X`, click the first cell of the new place and press `Ctrl+V`. Formulas come along, and copied ones point at the cells beside their new place, as in Excel. **Paste** on the **Home** tab (`Ctrl+Alt+V`) can paste only the formulas, the values or the look, or turn rows into columns.
+
 ## Formulas
 
 A formula starts with `=` and works out a value, like in Excel.

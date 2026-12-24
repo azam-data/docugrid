@@ -33,12 +33,13 @@ foreach ($f in 'docugrid.exe', 'docugrid-dataworker.exe', 'docugrid-renderworker
 
 $dict = Join-Path $folder 'dictionaries'
 New-Item -ItemType Directory -Path $dict | Out-Null
-foreach ($f in 'en_US.aff', 'en_US.dic', 'README_en_US.txt', 'bn_BD.aff', 'bn_BD.dic', 'COPYING_bn_BD.txt', 'ar.aff', 'ar.dic', 'COPYING_ar.txt') {
+foreach ($f in 'en_US.aff', 'en_US.dic', 'README_en_US.txt', 'en_GB.aff', 'en_GB.dic', 'README_en_GB.txt', 'bn_BD.aff', 'bn_BD.dic', 'COPYING_bn_BD.txt', 'ar.aff', 'ar.dic', 'COPYING_ar.txt') {
     $src = Join-Path $Root "dictionaries\$f"
     if (-not (Test-Path $src)) { throw "missing $src (run scripts\fetch-dictionaries.ps1)" }
     Copy-Item $src $dict
 }
 Copy-Item (Join-Path $Root 'packaging\dictionaries-LICENSES.txt') (Join-Path $dict 'LICENSES.txt')
+Copy-Item (Join-Path $Root 'packaging\licences\LGPL-2.1.txt') (Join-Path $dict 'COPYING_en_GB.txt')
 
 # The user guide as a PDF (part 6-5c): target\release\examples\guide_pdf.exe
 # writes it next to the programs.

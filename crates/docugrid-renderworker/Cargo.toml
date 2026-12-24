@@ -15,6 +15,7 @@ path = "src/bin/docugrid-renderworker.rs"
 [dependencies]
 docugrid-typeset = { path = "../docugrid-typeset" }
 docugrid-calc = { path = "../docugrid-calc" }
+docugrid-grammar = { path = "../docugrid-grammar" }
 dgd-sandbox = { path = "../dgd-sandbox" }
 typst.workspace = true
 serde.workspace = true

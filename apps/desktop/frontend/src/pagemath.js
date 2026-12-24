@@ -379,3 +379,52 @@ export function zoomKey(e) {
   if (e.key === '0' || e.code === 'Numpad0') return 'reset';
   return null;
 }
+
+// ---------------------------------------------------------- pages on screen
+
+/** The space between pages (CSS pixels), as `.live-pages` in app.css. */
+export const PAGE_GAP = 18;
+
+/** The zoom at which the pages fit `room` pixels across: the widest one,
+ * or with `two` the widest pair of columns. `widths` in points. */
+export function fitZoom(widths, room, two) {
+  const widest = (from, step) => widths.reduce((most, w, i) => (i % step === from ? Math.max(most, w) : most), 0);
+  const across = two ? widest(0, 2) + widest(1, 2) : widest(0, 1);
+  const gap = two && widths.length > 1 ? PAGE_GAP : 0;
+  const zoom = (room - gap) / (across * PX_PER_PT || 1);
+  return clamp(zoom, ZOOMS[0], ZOOMS[ZOOMS.length - 1]);
+}
+
+/** The page under a mouse position: of the pages (`rects`, their boxes on
+ * screen) at that height, the nearest across. -1 between pages. */
+export function pageUnder(rects, x, y) {
+  let best = -1;
+  let least = Infinity;
+  rects.forEach((r, i) => {
+    if (y < r.top || y > r.bottom) return;
+    const off = Math.max(r.left - x, x - r.right, 0);
+    if (off < least) [best, least] = [i, off];
+  });
+  return best;
+}
+
+/** The page on show: the first of `boxes` (`[page, box on screen]`, in
+ * page order) that reaches below the top third of `view`. */
+export function pageShown(boxes, view) {
+  const line = view.top + (view.bottom - view.top) / 3;
+  const found = boxes.find(([, box]) => box.bottom > line) || boxes[boxes.length - 1];
+  return found ? found[0] : 0;
+}
+
+/** A thumbnail's size (pixels): the page's shape, as large as fits `most`. */
+export function thumbSize([w, h], most = { width: 132, height: 160 }) {
+  const k = Math.min(most.width / w, most.height / h);
+  return { width: Math.round(w * k), height: Math.round(h * k) };
+}
+
+/** The page a key goes to from page `at` of `count` in the thumbnails, or
+ * null for any other key. */
+export function thumbStep(key, at, count) {
+  const to = { ArrowUp: at - 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowRight: at + 1, PageUp: at - 5, PageDown: at + 5, Home: 0, End: count - 1, Enter: at, ' ': at }[key];
+  return to === undefined || !count ? null : clamp(to, 0, count - 1);
+}

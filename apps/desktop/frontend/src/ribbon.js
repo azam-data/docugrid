@@ -13,6 +13,12 @@ import { h, $, show, placeNear } from './dom.js';
 import { on, emit, store } from './store.js';
 import { editorCommands } from './editor.js';
 import { calcCommands } from './calc.js';
+import { pasteMenu } from './pasting.js';
+import { openFind } from './find.js';
+import { editChecking, editWords, nextIssue } from './proofing.js';
+import { editAutoCorrect } from './autocorrect.js';
+import { savedTextMenu } from './savedtext.js';
+import { openSources } from './citations.js';
 import { openHelp, contextPage } from './help.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
@@ -85,6 +91,9 @@ const PANELS = {
           items: [
             { label: 'Undo', icon: '↶', tip: 'Undo (Ctrl+Z)', run: press('btn-undo'), mirror: 'btn-undo' },
             { label: 'Redo', icon: '↷', tip: 'Redo (Ctrl+Y)', run: press('btn-redo'), mirror: 'btn-redo' },
+            { label: 'Paste', icon: '⎘', tip: "Choose how the next Ctrl+V comes in: with its formatting, in the report's style, text only, or as a picture (Ctrl+Alt+V)", run: (e) => pasteMenu(e && e.currentTarget) },
+            { label: 'Find', icon: '⌕', tip: 'Find and replace in the whole report (Ctrl+F; Ctrl+H to replace; F3 for the next match)', run: () => openFind() },
+            { adopt: 'fmt-painter', label: 'Format painter', icon: '🖌', tip: 'Copy a look: put the cursor in text that has it, press this, then select the words to give it to, or click a paragraph. Double-click to go on until Escape.' },
           ],
         },
         {
@@ -92,7 +101,7 @@ const PANELS = {
           pri: 3,
           rows: [
             ['fmt-style', 'fmt-font', 'fmt-size'],
-            ['fmt-bold', 'fmt-italic', 'fmt-underline', 'fmt-strike', 'fmt-color', 'fmt-highlight', 'fmt-clear'],
+            ['fmt-bold', 'fmt-italic', 'fmt-underline', 'fmt-strike', 'fmt-color', 'fmt-highlight', 'fmt-case', 'fmt-clear'],
           ],
         },
         {
@@ -100,7 +109,7 @@ const PANELS = {
           pri: 2,
           rows: [
             ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]'],
-            ['fmt-dir', 'fmt-lang'],
+            ['fmt-dir', 'fmt-lang', 'fmt-hidden'],
           ],
         },
       ],
@@ -118,6 +127,7 @@ const PANELS = {
             { adopt: 'ins-table', label: 'Table', icon: '▦', tip: 'Insert a Calc table' },
             { adopt: 'ins-new-table', label: 'New table', icon: '⊞', tip: 'Make a new table here (kept in Tables & Calc)' },
             { adopt: 'ins-chart', label: 'Chart', icon: '▥', tip: 'Insert a chart' },
+            { label: 'Sparkline', icon: '∿', tip: 'Insert a small chart in the line of text, from a row or column in Calc', run: () => editorCommands.sparkline() },
           ],
         },
         {
@@ -126,6 +136,30 @@ const PANELS = {
           items: [
             { adopt: 'ins-eq', label: 'Equation', icon: '∑', tip: 'Insert an equation on its own line' },
             { label: 'Inline eq.', icon: '$', tip: 'Insert an equation inside the line (type $$)', run: () => editorCommands.inlineMath(), keepFocus: true },
+          ],
+        },
+        {
+          name: 'References',
+          pri: 2,
+          items: [
+            { label: 'Citation', icon: '❝', tip: 'Cite a work from the report’s sources, with the pages', run: () => editorCommands.citation() },
+            { label: 'Reference list', icon: '☰', tip: 'Insert the list of works cited, made from the sources', run: () => editorCommands.bibliography() },
+            { label: 'Sources', icon: '📚', tip: 'Add and change the works the report cites, and the citation style', run: () => openSources() },
+            { label: 'Mark for index', icon: '🔖', tip: 'List the selected words in the index, or change how they are listed', run: () => editorCommands.markIndex() },
+            { label: 'Index', icon: '🔤', tip: 'Insert the index: the marked words with their page numbers', run: () => editorCommands.index() },
+          ],
+        },
+        {
+          name: 'Text',
+          pri: 2,
+          items: [
+            {
+              label: 'Saved text',
+              icon: '❡',
+              popup: true,
+              tip: 'Put in a standard paragraph kept with this report, such as a disclaimer, or save the selected text as one',
+              run: (e) => savedTextMenu(e.currentTarget),
+            },
           ],
         },
         {
@@ -194,6 +228,17 @@ const PANELS = {
       key: 'R',
       groups: [
         {
+          name: 'Spelling and grammar',
+          pri: 3,
+          items: [
+            { label: 'Next mistake', icon: '✓', tip: 'Go to the next spelling or grammar mistake, with changes to choose from (F7)', run: () => nextIssue() },
+            { adopt: 'btn-spelling', label: 'Check typing', icon: '﹏', tip: 'Underline mistakes while you type: spelling in English, Bangla and Arabic, and English grammar. Right-click one to fix it.' },
+            { label: 'Checking options', icon: '⚙', tip: 'British or American spelling, the grammar check, and the checks you turned off', run: () => editChecking() },
+            { label: 'My dictionary', icon: '☰', tip: 'See and change the words you added: names and terms DocuGrid accepts in all your reports', run: () => editWords() },
+            { label: 'AutoCorrect', icon: '“”', tip: 'Curly quotes, dashes and your own replacements, made while you type. Ctrl+Z right after one takes it back.', run: () => editAutoCorrect() },
+          ],
+        },
+        {
           name: 'Data',
           pri: 2,
           items: [
@@ -214,8 +259,14 @@ const PANELS = {
         pri: 2,
         items: [
           { adopt: 'btn-view-pages', label: 'Pages', icon: '▤', tip: 'Work on the real pages, laid out as in the PDF' },
+          { adopt: 'btn-two-pages', label: 'Two pages', icon: '▯▯', tip: 'Show the pages two side by side, or one below the other' },
           { adopt: 'btn-view-classic', label: 'Classic editor', icon: '✎', tip: 'The editor of earlier versions, for typing' },
         ],
+      },
+      {
+        name: 'Zoom',
+        pri: 3,
+        rows: [['page-zoom']],
       },
       {
         name: 'Panes',
@@ -223,6 +274,7 @@ const PANELS = {
         items: [
           { adopt: 'btn-split-preview', label: 'Page preview', icon: '◫', tip: 'Show the real pages beside the editor (Ctrl+P)' },
           { label: 'Outline', icon: '☰', tip: 'Show or hide the outline of sections and blocks', run: press('fmt-outline') },
+          { adopt: 'btn-thumbs', label: 'Thumbnails', icon: '☷', tip: 'Show or hide every page small, to see the whole layout and jump to a page' },
         ],
       },
     ]),
@@ -240,6 +292,7 @@ const PANELS = {
           items: [
             { label: 'Undo', icon: '↶', tip: 'Undo the last Calc change (Ctrl+Z)', run: press('btn-undo'), mirror: 'btn-undo' },
             { label: 'Redo', icon: '↷', tip: 'Redo (Ctrl+Y)', run: press('btn-redo'), mirror: 'btn-redo' },
+            { label: 'Paste', icon: '⎘', tip: 'Paste the cells copied in Calc: everything, formulas, values only, formatting only, or turned (Ctrl+Alt+V)', run: calcCommands.paste },
             { label: 'Clear', icon: '⌫', tip: 'Clear the selected cells (Delete)', run: calcCommands.clear },
           ],
         },

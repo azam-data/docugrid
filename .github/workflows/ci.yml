@@ -322,6 +322,9 @@ jobs:
       - name: Fetch DuckDB (pinned version, both SHA-256 hashes checked)
         run: ./scripts/fetch-duckdb.sh
 
+      - name: Fetch spellcheck dictionaries (pinned commit, SHA-256 checked)
+        run: ./scripts/fetch-dictionaries.sh
+
       - name: Tests
         run: >-
           cargo test --locked -p docugrid-pipeline -p dgd-dataworker -p docugrid-calc

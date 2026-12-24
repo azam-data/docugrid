@@ -27,14 +27,16 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
-    Align, Block, BlockContent, BlockId, ChartWidth, Direction, Inline, Lang, ListItem, Marks,
-    ParagraphStyle, Section, TableLayout,
+    Align, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, IndexTerm, Inline, Lang,
+    ListItem, Marks, ParagraphStyle, Section, Sparkline, TableLayout, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
 use docugrid_typeset::compile::needs_landscape;
 use docugrid_typeset::theme::{MasterPage, Numbering, Orientation, Running, RunningPart};
-use docugrid_typeset::{ColumnAlign, TableData, theme::Generated};
+use docugrid_typeset::{
+    ColumnAlign, SPARKLINE_WIDTH_EM, TableData, draw_sparkline, theme::Generated,
+};
 
 pub use omml::{Converted, to_omml};
 
@@ -157,6 +159,8 @@ struct Writer<'a> {
     parts: Vec<(String, String)>,
     content_overrides: Vec<(String, &'static str)>,
     charts: BTreeMap<String, Picture>,
+    /// By their SVG.
+    sparklines: BTreeMap<String, Picture>,
     images: BTreeMap<String, Picture>,
     footnotes: Vec<String>,
     /// Ordered flag of each list instance (`w:num`), in order.
@@ -180,6 +184,10 @@ struct Writer<'a> {
     /// The part starts on a new page (else it follows on, "continuous").
     part_new_page: bool,
     part_empty: bool,
+    /// How each source is cited (Phase 11).
+    cites: Citations<'a>,
+    /// Whether a contents list or an index is there for Word to fill.
+    needs_update: bool,
 }
 
 impl<'a> Writer<'a> {
@@ -191,6 +199,7 @@ impl<'a> Writer<'a> {
             parts: Vec::new(),
             content_overrides: Vec::new(),
             charts: BTreeMap::new(),
+            sparklines: BTreeMap::new(),
             images: BTreeMap::new(),
             footnotes: Vec::new(),
             lists: Vec::new(),
@@ -207,6 +216,8 @@ impl<'a> Writer<'a> {
             part_line: false,
             part_new_page: true,
             part_empty: true,
+            cites: Citations::new(input.document),
+            needs_update: false,
         }
     }
 
@@ -269,6 +280,8 @@ impl<'a> Writer<'a> {
                 BlockContent::List { .. } => "list".into(),
                 BlockContent::PageBreak => "page".into(),
                 BlockContent::ColumnBreak => "column".into(),
+                BlockContent::Bibliography { .. } => "references".into(),
+                BlockContent::Index => "index".into(),
             };
             self.targets.insert(
                 block.id.as_str().to_string(),
@@ -384,9 +397,12 @@ impl<'a> Writer<'a> {
     fn inlines(&mut self, inlines: &[Inline], lang: Option<Lang>) -> String {
         let mut s = String::new();
         let data = self.input.data;
-        for i in inlines {
+        for (n, i) in inlines.iter().enumerate() {
             match i {
                 Inline::Text { text, marks } => {
+                    if let Some(index) = index_mark_at(inlines, n) {
+                        s.push_str(&index_mark(index));
+                    }
                     let mut runs = String::new();
                     for (n, line) in text.split('\n').enumerate() {
                         if n > 0 {
@@ -408,6 +424,14 @@ impl<'a> Writer<'a> {
                     Some(v) => s.push_str(&self.text_run(&v, &Marks::default(), lang)),
                     None => {
                         self.broken.insert(format!("data pill {reference}"));
+                    }
+                },
+                Inline::Sparkline(sparkline) => s.push_str(&self.sparkline(sparkline)),
+                Inline::Citation(c) => match self.cites.cite(c) {
+                    Some(label) => s.push_str(&self.text_run(&label, &Marks::default(), lang)),
+                    None => {
+                        self.broken
+                            .insert(format!("citation of source {}", c.source));
                     }
                 },
                 Inline::Math { latex } => match to_omml(latex, &|r| data.pill(r)) {
@@ -559,6 +583,29 @@ impl<'a> Writer<'a> {
             png: png_rel,
             svg: Some(svg_rel),
             aspect: f64::from(h) / f64::from(w),
+        })
+    }
+
+    /// A small chart in the line, in the size of the body text.
+    fn sparkline(&mut self, sparkline: &Sparkline) -> String {
+        let reference = &sparkline.reference;
+        let Some(values) = self.input.data.series(reference) else {
+            self.broken.insert(format!("sparkline {reference}"));
+            return String::new();
+        };
+        let width_mm = SPARKLINE_WIDTH_EM * self.input.theme.typography.body_size_pt * 25.4 / 72.0;
+        let made = draw_sparkline(sparkline, &values).and_then(|drawn| {
+            let pic = match self.sparklines.get(&drawn.svg) {
+                Some(p) => p.clone(),
+                None => self.svg_picture(drawn.svg.as_bytes(), width_mm)?,
+            };
+            self.sparklines.insert(drawn.svg, pic.clone());
+            Ok(self.picture_xml(&pic, width_mm, &drawn.alt))
+        });
+        made.unwrap_or_else(|error| {
+            self.broken
+                .insert(format!("sparkline {reference} ({error})"));
+            String::new()
         })
     }
 
@@ -869,6 +916,16 @@ impl<'a> Writer<'a> {
             BlockContent::PageBreak => {
                 out.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
             }
+            BlockContent::Bibliography { all } => self.bibliography(block, *all, out),
+            BlockContent::Index => {
+                self.needs_update = true;
+                let props = Self::para_props(None, block, "");
+                let _ = write!(
+                    out,
+                    "<w:p>{props}{}</w:p>",
+                    list_field("INDEX \\e \", \" \\c \"1\"")
+                );
+            }
             BlockContent::ColumnBreak => {
                 // In one column Word would treat it as a page break.
                 if self.part_cols > 1 {
@@ -877,6 +934,34 @@ impl<'a> Writer<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The reference list: one paragraph a work, with a hanging indent
+    /// of 1 cm (Phase 11).
+    fn bibliography(&mut self, block: &Block, all: bool, out: &mut String) {
+        let props = Self::para_props(None, block, "<w:ind w:left=\"567\" w:hanging=\"567\"/>");
+        let entries = self.cites.entries(all);
+        let run = |w: &Self, text: &str, italic: bool| {
+            let marks = Marks {
+                italic,
+                ..Marks::default()
+            };
+            w.text_run(text, &marks, block.lang)
+        };
+        if entries.is_empty() {
+            let r = run(self, docugrid_typeset::NO_SOURCES, true);
+            let _ = write!(out, "<w:p>{props}{r}</w:p>");
+        }
+        for e in entries {
+            let mut body = String::new();
+            if let Some(n) = &e.number {
+                body.push_str(&run(self, &format!("{n} "), false));
+            }
+            for r in &e.runs {
+                body.push_str(&run(self, &r.text, r.italic));
+            }
+            let _ = write!(out, "<w:p>{props}{body}</w:p>");
+        }
     }
 
     // ---- sections -----------------------------------------------------
@@ -1040,7 +1125,6 @@ impl<'a> Writer<'a> {
         let sections = self.input.document.sections.clone();
         let typo = self.input.theme.typography.clone();
         let count = sections.len();
-        let mut needs_update = false;
         for (n, section) in sections.iter().enumerate() {
             let Some(mp) = self
                 .input
@@ -1076,7 +1160,7 @@ impl<'a> Writer<'a> {
                 );
             }
             for g in &mp.generated {
-                needs_update = true;
+                self.needs_update = true;
                 let (title, instr) = match g {
                     Generated::TableOfContents => {
                         (&typo.contents_title, "TOC \\o \"1-3\" \\h \\z \\u")
@@ -1086,8 +1170,9 @@ impl<'a> Writer<'a> {
                 };
                 let _ = write!(
                     body,
-                    "<w:p><w:pPr><w:pStyle w:val=\"TOCHeading\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p><w:p><w:r><w:fldChar w:fldCharType=\"begin\" w:dirty=\"true\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>Right-click and choose Update Field to fill this list.</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>",
-                    esc(title)
+                    "<w:p><w:pPr><w:pStyle w:val=\"TOCHeading\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p><w:p>{}</w:p>",
+                    esc(title),
+                    list_field(instr)
                 );
             }
             for block in &section.blocks {
@@ -1112,13 +1197,44 @@ impl<'a> Writer<'a> {
         if body.is_empty() || !body.ends_with("</w:sectPr>") {
             body.push_str("<w:sectPr/>");
         }
-        if needs_update {
+        if self.needs_update {
             self.warn(
-                "contents lists are Word fields: Word fills them when you choose Update Field",
+                "contents lists and the index are Word fields: Word fills them when you choose Update Field",
             );
         }
         Ok(body)
     }
+}
+
+/// A field that makes a list from the whole report (contents, index): Word
+/// fills it when the report is opened or the field updated.
+fn list_field(instr: &str) -> String {
+    format!(
+        "<w:r><w:fldChar w:fldCharType=\"begin\" w:dirty=\"true\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>Right-click and choose Update Field to fill this list.</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"
+    )
+}
+
+/// Marks the words that follow for Word's index (Phase 11): a hidden
+/// field `XE "term:term under it"`.
+fn index_mark(index: &IndexTerm) -> String {
+    let part = |t: &str| {
+        let mut s = String::new();
+        for c in t.split_whitespace().collect::<Vec<_>>().join(" ").chars() {
+            if matches!(c, '"' | ':' | '\\') {
+                s.push('\\');
+            }
+            s.push(c);
+        }
+        esc(&s)
+    };
+    let mut entry = part(&index.term);
+    if let Some(sub) = &index.sub {
+        entry.push(':');
+        entry.push_str(&part(sub));
+    }
+    format!(
+        "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> XE \"{entry}\" </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"
+    )
 }
 
 fn field(instr: &str, cached: &str) -> String {
@@ -1135,7 +1251,10 @@ fn plain(inlines: &[Inline], data: &dyn docugrid_typeset::DocumentData) -> Strin
             Inline::DataPill { reference } => s.push_str(&data.pill(reference).unwrap_or_default()),
             Inline::Math { latex } => s.push_str(latex),
             Inline::LineBreak => s.push(' '),
-            Inline::CrossRef { .. } | Inline::Footnote { .. } => {}
+            Inline::CrossRef { .. }
+            | Inline::Footnote { .. }
+            | Inline::Sparkline(_)
+            | Inline::Citation(_) => {}
         }
     }
     s.trim().to_string()

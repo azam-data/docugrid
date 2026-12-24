@@ -15,6 +15,7 @@
 //!   link to that block ([`crate::merge`]);
 //! * for a contents list, a hidden stand-in for every heading or figure of
 //!   the whole report, with its number and the page it lands on;
+//! * for the index, the page of each place it lists in another piece;
 //! * the page count, for footers that show it.
 //!
 //! Each piece also writes out (`<dg-ci>`) where its own headings, figures,
@@ -117,7 +118,8 @@ pub enum ElemKind {
         text: Option<String>,
     },
     Equation,
-    /// A paragraph, list or page break that a link goes to.
+    /// A paragraph, list or page break that a link goes to, or words the
+    /// index lists (Phase 11).
     Anchor,
 }
 
@@ -290,7 +292,7 @@ impl ChunkPlan {
                 || !e
                     .id
                     .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_:.".contains(&b))
         }) {
             return Err(bad());
         }
@@ -448,7 +450,7 @@ fn piece_markup(
 
     // Contents lists: a stand-in for every heading or figure, and its page.
     let mut phantoms = String::new();
-    let mut pages = Vec::new();
+    let mut pages = BTreeMap::new();
     for e in &plan.elems {
         let (want, call) = match &e.kind {
             ElemKind::Heading { level, text: t } if piece.outlines[0] => (
@@ -492,7 +494,28 @@ fn piece_markup(
             }
         };
         let _ = writeln!(phantoms, "{} <dgp:{}>", call.replacen("NUM", &num, 1), e.id);
-        pages.push(format!("{}: {}", lit(&e.id), lit(&shown)));
+        pages.insert(e.id.as_str(), shown);
+    }
+
+    // The index: the pages of the places in other pieces.
+    for call in text_of.split("#dg-ix(").skip(1) {
+        let ids = call.split_once(')').map_or(call, |(ids, _)| ids);
+        for id in ids.split('"').skip(1).step_by(2) {
+            let Some(&(p, _)) = owner.get(id) else {
+                continue;
+            };
+            if p == k || pages.contains_key(id) {
+                continue;
+            }
+            let shown = landed(id, p).map_or_else(
+                || {
+                    complete = false;
+                    "0".to_string()
+                },
+                |l| l.shown.clone(),
+            );
+            pages.insert(id, shown);
+        }
     }
 
     // The page count.
@@ -522,7 +545,12 @@ fn piece_markup(
         .collect();
     let defaults = format!(
         "#let dg-hx = (outlined: false, bookmarked: true)\n#let dg-fx = (outlined: false)\n#let dg-ph = {}\n#let dg-far = {}\n#let dg-total = {total}\n",
-        dict(pages),
+        dict(
+            pages
+                .iter()
+                .map(|(id, shown)| format!("{}: {}", lit(id), lit(shown)))
+                .collect()
+        ),
         dict(far_items),
     );
 

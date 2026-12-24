@@ -1,5 +1,6 @@
 // The editor schema mirrors the document AST (crates/docugrid-ast) one to one,
 // so every edit can be expressed as AST commands for Rust to check and apply.
+import { isTerm, termLabel } from './indexmodel.js';
 import { Schema } from 'prosemirror-model';
 
 export const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -69,6 +70,32 @@ function atom(name, extraAttrs, cls, check = () => true) {
   };
 }
 
+/** `{ attr: value }` when a pasted element's attribute holds one of
+ * `values`, else nothing. */
+function oneOf(dom, name, attr, values) {
+  const v = dom.getAttribute(name);
+  return values.includes(v) ? { [attr]: v } : {};
+}
+
+const pastedDir = (dom) => oneOf(dom, 'dir', 'dir', ['rtl']);
+
+/** How a mark with a value is read from a paste: the cleaner's own span
+ * (`data-color` …), its value checked again. */
+function pastedValue(name, check, read = (v) => v) {
+  return [
+    {
+      tag: `span[data-${name}]`,
+      getAttrs: (dom) => {
+        const value = dom.getAttribute(`data-${name}`);
+        return check(value) ? { value: read(value) } : false;
+      },
+    },
+  ];
+}
+
+const isFontName = (v) => /^[A-Za-z0-9 ]{1,64}$/.test(v);
+const isHalfPoints = (v) => Number.isInteger(Number(v)) && Number(v) >= 2 && Number(v) <= 1638;
+
 function styledSpan(apply) {
   return (mark) => {
     const el = document.createElement('span');
@@ -108,7 +135,8 @@ export const schema = new Schema({
         0,
       ],
       parseDOM: [
-        { tag: 'p' },
+        // The attributes are the paste cleaner's own (paste.js).
+        { tag: 'p', getAttrs: (dom) => ({ ...pastedDir(dom), ...oneOf(dom, 'data-align', 'align', ['center', 'end', 'justify']), ...oneOf(dom, 'data-style', 'style', ['callout', 'quote']) }) },
         { tag: 'blockquote', getAttrs: () => ({ style: 'quote' }) },
         { tag: 'pre' },
         { tag: 'div', priority: 10 },
@@ -120,7 +148,7 @@ export const schema = new Schema({
       defining: true,
       attrs: { ...blockAttrs, level: { default: 1 } },
       toDOM: (node) => [`h${node.attrs.level}`, domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level}` }), 0],
-      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: () => ({ level: Math.min(n, 3) }) })),
+      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedDir(dom), level: Math.min(n, 3) }) })),
     },
     list: {
       group: 'block',
@@ -146,7 +174,7 @@ export const schema = new Schema({
     sublist: {
       content: 'list_item+',
       toDOM: () => ['ul', { class: 'sublist' }, 0],
-      parseDOM: [{ tag: 'ul.sublist' }],
+      parseDOM: [{ tag: 'ul.sublist', priority: 60 }],
     },
     table_ref: atom('table', { table: { default: '' }, layout: { default: 'fit_margin' }, caption: { default: [] } }, 'embed-table-ref'),
     chart_ref: atom('chart', { chart: { default: '' }, width: { default: 'full_margin' }, caption: { default: [] } }, 'embed-chart-ref'),
@@ -159,6 +187,8 @@ export const schema = new Schema({
     ),
     page_break: atom('page_break', {}, 'page-break'),
     column_break: atom('column_break', {}, 'column-break'),
+    index: atom('index', {}, 'index-list'),
+    bibliography: atom('bibliography', { all: { default: false } }, 'bibliography', (a) => a.all === undefined || typeof a.all === 'boolean'),
     text: { group: 'inline' },
     data_pill: {
       group: 'inline',
@@ -167,6 +197,43 @@ export const schema = new Schema({
       attrs: { reference: { default: '' } },
       toDOM: (node) => ['span', { class: 'data-pill', 'data-ref': node.attrs.reference }, node.attrs.reference],
       parseDOM: [{ tag: 'span.data-pill[data-ref]', getAttrs: (dom) => ({ reference: dom.getAttribute('data-ref') }) }],
+    },
+    citation: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      attrs: { source: { default: '' }, pages: { default: null } },
+      toDOM: ({ attrs }) => ['span', { class: 'citation', 'data-cite': attrs.source, 'data-cite-pages': attrs.pages }],
+      parseDOM: [
+        {
+          tag: 'span.citation[data-cite]',
+          getAttrs: (dom) => {
+            const source = dom.getAttribute('data-cite');
+            const pages = dom.getAttribute('data-cite-pages');
+            return /^[A-Za-z0-9_-]{1,64}$/.test(source) ? { source, pages: pages && pages.length <= 40 ? pages : null } : false;
+          },
+        },
+      ],
+    },
+    sparkline: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      attrs: { reference: { default: '' }, style: { default: 'line' }, color: { default: null } },
+      toDOM: ({ attrs }) => ['span', { class: 'inline-sparkline', 'data-spark': attrs.reference, 'data-spark-style': attrs.style, 'data-spark-color': attrs.color }],
+      parseDOM: [
+        {
+          tag: 'span.inline-sparkline[data-spark]',
+          getAttrs: (dom) => {
+            const color = dom.getAttribute('data-spark-color');
+            return {
+              reference: dom.getAttribute('data-spark'),
+              style: dom.getAttribute('data-spark-style') === 'bars' ? 'bars' : 'line',
+              color: COLOR_RE.test(color || '') ? color : null,
+            };
+          },
+        },
+      ],
     },
     math_inline: {
       group: 'inline',
@@ -232,29 +299,28 @@ export const schema = new Schema({
       toDOM: styledSpan((el, v) => {
         if (COLOR_RE.test(v)) el.style.color = v;
       }),
-      parseDOM: [],
+      parseDOM: pastedValue('color', (v) => COLOR_RE.test(v)),
     },
     highlight: {
       attrs: { value: {} },
       toDOM: styledSpan((el, v) => {
         if (COLOR_RE.test(v)) el.style.backgroundColor = v;
       }),
-      parseDOM: [],
+      parseDOM: pastedValue('highlight', (v) => COLOR_RE.test(v)),
     },
     font: {
       attrs: { value: {} },
       toDOM: styledSpan((el, v) => {
-        if (/^[A-Za-z0-9 ]{1,64}$/.test(v)) el.style.fontFamily = `"${v}"`;
+        if (isFontName(v)) el.style.fontFamily = `"${v}"`;
       }),
-      parseDOM: [],
+      parseDOM: pastedValue('font', isFontName),
     },
     size: {
       attrs: { value: {} },
       toDOM: styledSpan((el, v) => {
-        const n = Number(v);
-        if (Number.isInteger(n) && n >= 2 && n <= 1638) el.style.fontSize = `${n / 2}pt`;
+        if (isHalfPoints(v)) el.style.fontSize = `${Number(v) / 2}pt`;
       }),
-      parseDOM: [],
+      parseDOM: pastedValue('size', isHalfPoints, Number),
     },
     link: {
       attrs: { href: {} },
@@ -274,6 +340,21 @@ export const schema = new Schema({
           getAttrs: (dom) => {
             const href = dom.getAttribute('data-href');
             return isSafeLink(href) ? { href } : false;
+          },
+        },
+      ],
+    },
+    // Lists the words in the report's index (Phase 11).
+    index_term: {
+      attrs: { term: {}, sub: { default: null } },
+      inclusive: false,
+      toDOM: ({ attrs }) => ['span', { class: 'index-mark', 'data-index': attrs.term, 'data-index-sub': attrs.sub, title: `In the index: ${termLabel(attrs)}` }, 0],
+      parseDOM: [
+        {
+          tag: 'span.index-mark[data-index]',
+          getAttrs: (dom) => {
+            const attrs = { term: dom.getAttribute('data-index'), sub: dom.getAttribute('data-index-sub') };
+            return isTerm(attrs.term) && (attrs.sub === null || isTerm(attrs.sub)) ? attrs : false;
           },
         },
       ],

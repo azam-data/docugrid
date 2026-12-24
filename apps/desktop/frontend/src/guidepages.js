@@ -15,9 +15,11 @@ export const GUIDE = {
    "title": "Writing",
    "pages": [
     "typing",
+    "checking",
     "fonts-languages",
     "outline-sections",
     "inserting",
+    "references",
     "page-preview",
     "templates"
    ]
@@ -1284,6 +1286,31 @@ export const GUIDE = {
         "v": " to open the other file and lose them."
        }
       ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The reports you used last are listed on the empty page that DocuGrid starts with, and under "
+      },
+      {
+       "t": "bold",
+       "v": "Recent"
+      },
+      {
+       "t": "text",
+       "v": " beside "
+      },
+      {
+       "t": "bold",
+       "v": "Open"
+      },
+      {
+       "t": "text",
+       "v": ". The ✕ beside one takes it off the list and leaves the file where it is."
+      }
      ]
     },
     {
@@ -2580,6 +2607,180 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "Paste from Word, Excel or a web page"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "code",
+       "v": "Ctrl+V"
+      },
+      {
+       "t": "text",
+       "v": " keeps the look of what you copied: headings, lists, tables and pictures come in too. A table's cells go to "
+      },
+      {
+       "t": "bold",
+       "v": "Tables & Calc"
+      },
+      {
+       "t": "text",
+       "v": ", so its numbers can be used there. Click "
+      },
+      {
+       "t": "bold",
+       "v": "Paste options"
+      },
+      {
+       "t": "text",
+       "v": " after a paste to match the report's style or to keep only the text. "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Shift+V"
+      },
+      {
+       "t": "text",
+       "v": " pastes plain text straight away."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Work faster"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Move words:"
+       },
+       {
+        "t": "text",
+        "v": " select them and drag them to their new place. Hold "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl"
+       },
+       {
+        "t": "text",
+        "v": " as you let go to copy them."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Change case:"
+       },
+       {
+        "t": "text",
+        "v": " select words and press "
+       },
+       {
+        "t": "code",
+        "v": "Shift+F3"
+       },
+       {
+        "t": "text",
+        "v": ", once or more, for first letters, all capitals or small letters."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Copy a look:"
+       },
+       {
+        "t": "text",
+        "v": " click in text that looks right, click "
+       },
+       {
+        "t": "bold",
+        "v": "Format painter"
+       },
+       {
+        "t": "text",
+        "v": " on the "
+       },
+       {
+        "t": "bold",
+        "v": "Home"
+       },
+       {
+        "t": "text",
+        "v": " tab, then select the text that should look the same. Double-click the button to do several."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Keep standard paragraphs:"
+       },
+       {
+        "t": "text",
+        "v": " select a paragraph such as a disclaimer, then "
+       },
+       {
+        "t": "bold",
+        "v": "Insert"
+       },
+       {
+        "t": "text",
+        "v": " › "
+       },
+       {
+        "t": "bold",
+        "v": "Saved text"
+       },
+       {
+        "t": "text",
+        "v": " › "
+       },
+       {
+        "t": "bold",
+        "v": "Save the selected text"
+       },
+       {
+        "t": "text",
+        "v": ". Pick it from the same menu whenever you need it."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "See hidden marks:"
+       },
+       {
+        "t": "text",
+        "v": " press "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+Shift+8"
+       },
+       {
+        "t": "text",
+        "v": " to show spaces, paragraph ends and breaks. They are never printed."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
        "v": "Take back a change"
       }
      ]
@@ -2606,6 +2807,371 @@ export const GUIDE = {
       {
        "t": "text",
        "v": " to redo. Typing is undone in bursts: one undo takes back what you typed since your last short pause."
+      }
+     ]
+    }
+   ]
+  },
+  "checking": {
+   "title": "Find, check and correct your text",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "DocuGrid can find any words in the report, count them, and point out spelling and grammar mistakes as you write. All of it happens on your PC: no text is sent anywhere."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Find and replace"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Press "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+F"
+       },
+       {
+        "t": "text",
+        "v": ". A bar opens at the top. Type what you are looking for."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Every match turns yellow, and the bar says how many there are. Press "
+       },
+       {
+        "t": "code",
+        "v": "Enter"
+       },
+       {
+        "t": "text",
+        "v": " for the next one and "
+       },
+       {
+        "t": "code",
+        "v": "Shift+Enter"
+       },
+       {
+        "t": "text",
+        "v": " for the one before."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "To change words, press "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+H"
+       },
+       {
+        "t": "text",
+        "v": ". Type the new words, then click "
+       },
+       {
+        "t": "bold",
+        "v": "Replace"
+       },
+       {
+        "t": "text",
+        "v": " for the current match or "
+       },
+       {
+        "t": "bold",
+        "v": "Replace all"
+       },
+       {
+        "t": "text",
+        "v": " for every one."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Match case"
+      },
+      {
+       "t": "text",
+       "v": " tells capitals from small letters, and "
+      },
+      {
+       "t": "bold",
+       "v": "Whole words"
+      },
+      {
+       "t": "text",
+       "v": " leaves out matches inside longer words. "
+      },
+      {
+       "t": "bold",
+       "v": "Replace all"
+      },
+      {
+       "t": "text",
+       "v": " is one step: "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Z"
+      },
+      {
+       "t": "text",
+       "v": " brings everything back. Live values and table cells come from your numbers, so Replace leaves them alone and the bar says how many it found there."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Spelling"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A red line under a word means that it is not in the English, Bangla or Arabic dictionary. Right-click the word to:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "pick the right spelling;"
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Add to my dictionary"
+       },
+       {
+        "t": "text",
+        "v": ", for names and terms you use often;"
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Ignore all"
+       },
+       {
+        "t": "text",
+        "v": ", until you close DocuGrid."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "code",
+       "v": "F7"
+      },
+      {
+       "t": "text",
+       "v": " goes from one mistake to the next. The "
+      },
+      {
+       "t": "bold",
+       "v": "Spelling"
+      },
+      {
+       "t": "text",
+       "v": " group on the "
+      },
+      {
+       "t": "bold",
+       "v": "Review"
+      },
+      {
+       "t": "text",
+       "v": " tab turns checking on and off and shows your dictionary."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Grammar"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A blue line marks a likely slip in English, such as "
+      },
+      {
+       "t": "italic",
+       "v": "an loan"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "italic",
+       "v": "the the"
+      },
+      {
+       "t": "text",
+       "v": ". Right-click it to see what is wrong and to fix it. If one kind of check is not useful to you, pick "
+      },
+      {
+       "t": "bold",
+       "v": "Stop checking for this"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Checking options"
+      },
+      {
+       "t": "text",
+       "v": " on the "
+      },
+      {
+       "t": "bold",
+       "v": "Review"
+      },
+      {
+       "t": "text",
+       "v": " tab turns grammar on or off, and chooses British English, American English or both."
+      }
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "text",
+       "v": "The check finds common slips, not every mistake. Read important reports once more yourself."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "AutoCorrect"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "While you type, straight quotes turn curly and "
+      },
+      {
+       "t": "code",
+       "v": "--"
+      },
+      {
+       "t": "text",
+       "v": " turns into a dash. Click "
+      },
+      {
+       "t": "bold",
+       "v": "AutoCorrect"
+      },
+      {
+       "t": "text",
+       "v": " on the "
+      },
+      {
+       "t": "bold",
+       "v": "Review"
+      },
+      {
+       "t": "text",
+       "v": " tab to turn this off, or to add short forms of your own: with the line "
+      },
+      {
+       "t": "code",
+       "v": "bb = Bangladesh Bank"
+      },
+      {
+       "t": "text",
+       "v": ", typing "
+      },
+      {
+       "t": "code",
+       "v": "bb"
+      },
+      {
+       "t": "text",
+       "v": " and a space writes the full name. If a correction is not what you want, press "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Z"
+      },
+      {
+       "t": "text",
+       "v": " once."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Count pages and words"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The bar at the bottom of the window shows the pages, words and characters. Select some text to count only that part."
       }
      ]
     }
@@ -4149,6 +4715,322 @@ export const GUIDE = {
     }
    ]
   },
+  "references": {
+   "title": "Cite sources and make an index",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The "
+      },
+      {
+       "t": "bold",
+       "v": "References"
+      },
+      {
+       "t": "text",
+       "v": " group on the "
+      },
+      {
+       "t": "bold",
+       "v": "Insert"
+      },
+      {
+       "t": "text",
+       "v": " tab adds citations, a list of the works you cite, and an index with page numbers. DocuGrid keeps them right when the report changes."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Cite a work"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click where the citation should go and click "
+       },
+       {
+        "t": "bold",
+        "v": "Citation"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "The first time, DocuGrid asks for the source: its author, title and year. Write people as "
+       },
+       {
+        "t": "italic",
+        "v": "Rahman, Azam"
+       },
+       {
+        "t": "text",
+        "v": ", and organisations as they are."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Type the pages if you want them, such as "
+       },
+       {
+        "t": "code",
+        "v": "12"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "code",
+        "v": "12-14"
+       },
+       {
+        "t": "text",
+        "v": ", and click "
+       },
+       {
+        "t": "bold",
+        "v": "Insert"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The text shows, for example, "
+      },
+      {
+       "t": "italic",
+       "v": "(Bangladesh Bank, 2023, p. 12)"
+      },
+      {
+       "t": "text",
+       "v": ". Double-click a citation on the pages to change it."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Sources"
+      },
+      {
+       "t": "text",
+       "v": " lists every work, to add, change or delete one, and sets the style: author and year, or numbers such as "
+      },
+      {
+       "t": "italic",
+       "v": "[1]"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Add the reference list"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click at the end of the report and click "
+      },
+      {
+       "t": "bold",
+       "v": "Reference list"
+      },
+      {
+       "t": "text",
+       "v": ". It lists the works you cite, in order, and follows every change."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Make an index"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Select a word or a few words that readers may look for, and click "
+       },
+       {
+        "t": "bold",
+        "v": "Mark for index"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Listed as"
+       },
+       {
+        "t": "text",
+        "v": " is what the index will say. To group terms, fill in the second box too: "
+       },
+       {
+        "t": "italic",
+        "v": "LCR"
+       },
+       {
+        "t": "text",
+        "v": " under "
+       },
+       {
+        "t": "italic",
+        "v": "Ratios"
+       },
+       {
+        "t": "text",
+        "v": ", for example."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Tick the box at the bottom to mark the words wherever the report uses them, and click "
+       },
+       {
+        "t": "bold",
+        "v": "Mark"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click at the end of the report and click "
+       },
+       {
+        "t": "bold",
+        "v": "Index"
+       },
+       {
+        "t": "text",
+        "v": ". It lists the terms in order of the alphabet with their page numbers."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The marked words look the same as before. To change a term or take it out, click in the marked words and click "
+      },
+      {
+       "t": "bold",
+       "v": "Mark for index"
+      },
+      {
+       "t": "text",
+       "v": " again."
+      }
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "text",
+       "v": "For an index in two or three columns, put it in a section of its own and set "
+      },
+      {
+       "t": "bold",
+       "v": "Columns"
+      },
+      {
+       "t": "text",
+       "v": " on the "
+      },
+      {
+       "t": "bold",
+       "v": "Layout"
+      },
+      {
+       "t": "text",
+       "v": " tab. See "
+      },
+      {
+       "t": "link",
+       "v": "Organise with the outline and sections",
+       "to": "outline-sections"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "In a Word copy, right-click the index and choose "
+      },
+      {
+       "t": "bold",
+       "v": "Update Field"
+      },
+      {
+       "t": "text",
+       "v": ": Word then fills in its own page numbers."
+      }
+     ]
+    }
+   ]
+  },
   "page-preview": {
    "title": "See the real pages",
    "blocks": [
@@ -4246,6 +5128,58 @@ export const GUIDE = {
        "t": "text",
        "v": "The pages in the editor are a close guide. Lines may break in slightly different places from the PDF. The preview is always exact."
       }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Look over many pages"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Thumbnails"
+       },
+       {
+        "t": "text",
+        "v": " on the "
+       },
+       {
+        "t": "bold",
+        "v": "View"
+       },
+       {
+        "t": "text",
+        "v": " tab shows a small picture of every page. Click one to go there."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Two pages"
+       },
+       {
+        "t": "text",
+        "v": " shows the pages side by side."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Zoom"
+       },
+       {
+        "t": "text",
+        "v": " sets the size of the pages on screen."
+       }
+      ]
      ]
     },
     {
@@ -4688,6 +5622,72 @@ export const GUIDE = {
       {
        "t": "text",
        "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Copy, cut and paste cells"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Copy with "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+C"
+      },
+      {
+       "t": "text",
+       "v": " or cut with "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+X"
+      },
+      {
+       "t": "text",
+       "v": ", click the first cell of the new place and press "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+V"
+      },
+      {
+       "t": "text",
+       "v": ". Formulas come along, and copied ones point at the cells beside their new place, as in Excel. "
+      },
+      {
+       "t": "bold",
+       "v": "Paste"
+      },
+      {
+       "t": "text",
+       "v": " on the "
+      },
+      {
+       "t": "bold",
+       "v": "Home"
+      },
+      {
+       "t": "text",
+       "v": " tab ("
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Alt+V"
+      },
+      {
+       "t": "text",
+       "v": ") can paste only the formulas, the values or the look, or turn rows into columns."
       }
      ]
     },
@@ -5875,6 +6875,56 @@ export const GUIDE = {
       {
        "t": "text",
        "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Add a small chart in the sentence"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A sparkline is a chart the size of a word. On the "
+      },
+      {
+       "t": "bold",
+       "v": "Insert"
+      },
+      {
+       "t": "text",
+       "v": " tab, click "
+      },
+      {
+       "t": "bold",
+       "v": "Sparkline"
+      },
+      {
+       "t": "text",
+       "v": ", pick a column of numbers or type a range such as "
+      },
+      {
+       "t": "code",
+       "v": "Sheet1!B2:M2"
+      },
+      {
+       "t": "text",
+       "v": ", choose a line or bars, and click "
+      },
+      {
+       "t": "bold",
+       "v": "Insert"
+      },
+      {
+       "t": "text",
+       "v": ". It follows the numbers in Tables & Calc. Double-click it to change it."
       }
      ]
     }
