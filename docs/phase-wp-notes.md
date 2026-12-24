@@ -303,7 +303,11 @@ to install the tools on a new cloud machine.
 - **Checked on the cloud machine:** ast, typeset (`tests/spacing.rs`: tab
   stops of each kind with dots, Word's stops, a click after a tab in the
   live layout, keep together and a new page), docx (`tab_stops_and_page_
-  flow_are_words_own`), the other typeset tests, unit tests, clippy. Not
+  flow_are_words_own`), the other typeset tests, unit tests, clippy; both
+  editors in jsdom (`tabs.mjs` in the project folder's `.task-notes`: Tab,
+  the window, the ruler's click and View > Ruler; session 4's
+  `paragraph.mjs` still passes). In the pages a Tab in a heading types a
+  tab too; the classic editor leaves Tab to the browser there. Not
   run: e2e, the Windows app, real Word, the typing speed (a paragraph with
   no tab adds nothing to the markup; one with tabs takes a layout pass more
   when it moves).
