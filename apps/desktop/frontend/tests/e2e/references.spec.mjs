@@ -31,6 +31,7 @@ test('words are marked for the index everywhere, listed, and taken out', async (
   await page.keyboard.type('Liquidity is strong. The liquidity ratio rose');
   await page.keyboard.press('Home');
   await page.keyboard.press('Control+Shift+ArrowRight');
+  await expect(page.locator('#status-words')).toHaveText('1 of 7 words');
   await insert(page, 'Mark for index');
   await expect(page.locator('#cd-term')).toHaveValue('Liquidity');
   await page.check('#cd-all');

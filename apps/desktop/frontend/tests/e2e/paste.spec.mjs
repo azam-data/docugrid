@@ -66,9 +66,10 @@ test('Paste options change the paste just made', async ({ page, app }) => {
   await options.click();
   await expect(page.locator('#pop-menu button', { hasText: 'As a picture' })).toBeDisabled();
   await page.locator('#pop-menu button', { hasText: "Match the report's style" }).click();
-  await expect.poll(async () => JSON.stringify(await contents(app))).not.toContain('Noto Sans');
+  // The paste is taken back and put in again: wait for the second part.
+  await expect.poll(async () => (await contents(app))[1]?.align).toBe('start');
   const [, para] = await contents(app);
-  expect(para.align).toBe('start');
+  expect(JSON.stringify(await contents(app))).not.toContain('Noto Sans');
   expect(para.inlines.find((i) => i.text === 'ratio').marks).toEqual({ bold: true });
   expect(await tables(app)).toHaveLength(1);
 

@@ -24464,11 +24464,11 @@
     want(pages) {
       if (!live.busy) fetchPictures(pages);
     },
-    /** The page on show in the editor. */
+    /** The page on show in the editor, from where the pages are now: right
+     * after a long scroll `live.visible` still has the pages from before. */
     shown() {
-      const near = [...live.visible].sort((a, b) => a - b).filter((i2) => live.pages[i2]);
       return pageShown(
-        near.map((i2) => [i2, live.pages[i2].el.getBoundingClientRect()]),
+        live.pages.map((p, i2) => [i2, p.el.getBoundingClientRect()]),
         $("page-editor").getBoundingClientRect()
       );
     },
