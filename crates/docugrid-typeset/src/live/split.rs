@@ -82,7 +82,10 @@ impl Root {
     fn new(path: &str, markup: &str) -> Self {
         // Typst's name for the margin at the bound edge, in the first line
         // of a section, its `#set page`.
-        let facing = markup.lines().next().is_some_and(|l| l.contains("inside: "));
+        let facing = markup
+            .lines()
+            .next()
+            .is_some_and(|l| l.contains("inside: "));
         Self {
             id: id(path),
             facing,

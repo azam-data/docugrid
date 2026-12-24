@@ -394,9 +394,7 @@ impl DateStyle {
     #[must_use]
     pub fn write(self, day: Day) -> String {
         let Day { year, month, day } = day;
-        let name = |names: [&'static str; 12]| {
-            names[usize::from(month.clamp(1, 12)) - 1]
-        };
+        let name = |names: [&'static str; 12]| names[usize::from(month.clamp(1, 12)) - 1];
         match self {
             Self::Long => format!("{day} {} {year}", name(MONTHS)),
             Self::Short => {

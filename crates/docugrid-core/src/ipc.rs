@@ -13,8 +13,8 @@ use docugrid_pipeline::Value as PipelineValue;
 use docugrid_pipeline::{Cardinality, PivotLayout};
 use docugrid_spell::English;
 use docugrid_typeset::theme::{
-    Binding, Generated, Margins, MasterPage, Numbering, Orientation, Paper, Running, RunningPair, Typography,
-    Watermark,
+    Binding, Generated, Margins, MasterPage, Numbering, Orientation, Paper, Running, RunningPair,
+    Typography, Watermark,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

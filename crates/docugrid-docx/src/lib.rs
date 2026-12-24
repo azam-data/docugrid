@@ -524,7 +524,7 @@ impl<'a> Writer<'a> {
         caption: &[Inline],
         seq: &str,
         before: bool,
-        place: Placement,
+        place: Option<Placement>,
     ) -> String {
         let label = self
             .targets
@@ -535,11 +535,9 @@ impl<'a> Writer<'a> {
         let (bs, be) = self.bookmark(&block.id);
         let body = self.inlines(caption, block.lang);
         let keep = if before { "<w:keepNext/>" } else { "" };
-        // The style centres it.
-        let jc = match place {
-            Placement::Center => String::new(),
-            side => format!("<w:jc w:val=\"{}\"/>", placement(side)),
-        };
+        let jc = place.map_or_else(String::new, |p| {
+            format!("<w:jc w:val=\"{}\"/>", placement(p))
+        });
         format!(
             "<w:p><w:pPr><w:pStyle w:val=\"Caption\"/>{keep}{jc}</w:pPr>{bs}<w:r><w:t xml:space=\"preserve\">{} </w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> SEQ {seq} \\* ARABIC </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>{be}{}{body}</w:p>",
             esc(supplement),
@@ -678,7 +676,7 @@ impl<'a> Writer<'a> {
                 .unwrap_or_else(|| format!("Chart {chart}"));
         }
         let drawing = self.picture_xml(&pic, width_mm, &alt);
-        let cap = self.caption(block, caption, "Figure", false, place);
+        let cap = self.caption(block, caption, "Figure", false, Some(place));
         let jc = placement(place);
         Ok(format!(
             "<w:p><w:pPr><w:keepNext/><w:jc w:val=\"{jc}\"/></w:pPr>{drawing}</w:p>{cap}"
@@ -754,7 +752,7 @@ impl<'a> Writer<'a> {
             alt = "Image".into();
         }
         let drawing = self.picture_xml(&pic, width_mm, &alt);
-        let cap = self.caption(block, caption, "Figure", false, place);
+        let cap = self.caption(block, caption, "Figure", false, Some(place));
         let jc = placement(place);
         Ok(format!(
             "<w:p><w:pPr><w:keepNext/><w:jc w:val=\"{jc}\"/></w:pPr>{drawing}</w:p>{cap}"
@@ -790,7 +788,7 @@ impl<'a> Writer<'a> {
             self.part_cols = 1;
             self.part_new_page = true;
             self.text_width_mm = mp.landscape_text_width_mm();
-            let cap = self.caption(block, caption, "Table", true, Placement::Center);
+            let cap = self.caption(block, caption, "Table", true, None);
             let t = self.table_xml(&data, block.lang);
             out.push_str(&cap);
             out.push_str(&t);
@@ -802,7 +800,7 @@ impl<'a> Writer<'a> {
             self.part_new_page = true;
             return out;
         }
-        let cap = self.caption(block, caption, "Table", true, Placement::Center);
+        let cap = self.caption(block, caption, "Table", true, None);
         let t = self.table_xml(&data, block.lang);
         // A table must be followed by a paragraph before the next table.
         format!("{cap}{t}<w:p><w:pPr><w:pStyle w:val=\"AfterTable\"/></w:pPr></w:p>")
@@ -1023,9 +1021,7 @@ impl<'a> Writer<'a> {
         {
             self.warn("Word mirrors the margins of the whole copy, so pages whose margins do not mirror here can change on even pages");
         }
-        if (mirrored || self.even_pages)
-            && pages_used(&self.input).any(|mp| mp.restart_numbering)
-        {
+        if (mirrored || self.even_pages) && pages_used(&self.input).any(|mp| mp.restart_numbering) {
             self.warn("Word goes by the page number shown to tell odd pages from even ones, so where the numbers start again, facing pages can differ from the PDF");
         }
     }
@@ -1088,8 +1084,26 @@ impl<'a> Writer<'a> {
         let [start, center, end] = slots;
         let w = twips(width_mm);
         let tag = if footer { "ftr" } else { "hdr" };
+        // Word has one distance from the edge for all of a section's
+        // headers: one without a picture keeps its own by a space.
+        let room = if r.has_picture() || r.is_empty() {
+            0.0
+        } else {
+            let margin = if footer {
+                mp.margins.bottom
+            } else {
+                mp.margins.top
+            };
+            usual_edge_mm(margin) - self.running_edge_mm(mp, footer)
+        };
+        let space = if room > 0.0 {
+            let side = if footer { "after" } else { "before" };
+            format!("<w:spacing w:{side}=\"{}\"/>", twips(room))
+        } else {
+            String::new()
+        };
         let xml = format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{tag} {NS}><w:p><w:pPr><w:pStyle w:val=\"Running\"/><w:tabs><w:tab w:val=\"center\" w:pos=\"{}\"/><w:tab w:val=\"right\" w:pos=\"{w}\"/></w:tabs></w:pPr>{start}<w:r><w:tab/></w:r>{center}<w:r><w:tab/></w:r>{end}</w:p></w:{tag}>",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{tag} {NS}><w:p><w:pPr><w:pStyle w:val=\"Running\"/><w:tabs><w:tab w:val=\"center\" w:pos=\"{}\"/><w:tab w:val=\"right\" w:pos=\"{w}\"/></w:tabs>{space}</w:pPr>{start}<w:r><w:tab/></w:r>{center}<w:r><w:tab/></w:r>{end}</w:p></w:{tag}>",
             w / 2
         );
         self.running_count += 1;
@@ -1185,6 +1199,24 @@ impl<'a> Writer<'a> {
         self.picture_xml(&pic, width_mm, "")
     }
 
+    /// How far the header (with `footer`, the footer) stands from the
+    /// paper's edge: half the margin, or less where a picture needs the
+    /// room. (Word moves the text to make room for more.)
+    fn running_edge_mm(&self, mp: &MasterPage, footer: bool) -> f64 {
+        let margin = if footer {
+            mp.margins.bottom
+        } else {
+            mp.margins.top
+        };
+        let half = usual_edge_mm(margin);
+        let picture = self.tallest_picture_mm(mp, footer);
+        if picture > 0.0 {
+            half.min((margin * 0.7 - picture).max(0.0))
+        } else {
+            half
+        }
+    }
+
     /// The height of the tallest picture in `mp`'s headers (with `footer`,
     /// its footers); 0 without one.
     fn tallest_picture_mm(&self, mp: &MasterPage, footer: bool) -> f64 {
@@ -1262,18 +1294,8 @@ impl<'a> Writer<'a> {
         }
         // Later parts of the section are not its first page.
         let own_first = mp.first_page.is_some() && std::mem::take(&mut self.first_pending);
-        // From the paper's edge: half the margin, or less where a picture
-        // needs the room. (Word moves the text to make room for more.)
-        let edge = |margin: f64, picture: f64| {
-            let half = (margin / 2.0).max(5.0);
-            if picture > 0.0 {
-                half.min((margin * 0.7 - picture).max(0.0))
-            } else {
-                half
-            }
-        };
-        let header_mm = above + edge(m.top, self.tallest_picture_mm(mp, false));
-        let footer_mm = edge(m.bottom, self.tallest_picture_mm(mp, true));
+        let header_mm = above + self.running_edge_mm(mp, false);
+        let footer_mm = self.running_edge_mm(mp, true);
         let start = if self.part_new_page {
             "nextPage"
         } else {
@@ -1417,6 +1439,12 @@ fn pages_used<'a>(input: &Input<'a>) -> impl Iterator<Item = &'a MasterPage> + u
     let pages = &input.theme.master_pages;
     let sections = input.document.sections.iter();
     sections.filter_map(|s| pages.get(&s.master_page))
+}
+
+/// Where a header or footer without a tall picture stands from the paper's
+/// edge.
+fn usual_edge_mm(margin: f64) -> f64 {
+    (margin / 2.0).max(5.0)
 }
 
 /// Word's name for a picture's place.

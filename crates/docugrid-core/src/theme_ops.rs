@@ -5,7 +5,9 @@
 
 use docugrid_ast::{Command, History, SectionId, Transaction};
 use docugrid_typeset::Theme;
-use docugrid_typeset::theme::{MAX_MASTER_PAGES, MasterPage, Running, RunningPair, RunningPart, ThemeError};
+use docugrid_typeset::theme::{
+    MAX_MASTER_PAGES, MasterPage, Running, RunningPair, RunningPart, ThemeError,
+};
 
 use super::{Result, Session};
 use crate::host::Host;

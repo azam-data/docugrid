@@ -222,7 +222,11 @@ fn check(side: BindingSide) {
             assert_eq!(has("4 December 2026"), !even, "{text:?}");
         }
         let edge = text.iter().map(|(_, x)| *x).fold(f64::MAX, f64::min);
-        assert!((edge - left_mm(side, even)).abs() < 0.6, "page {}: {edge}", n + 1);
+        assert!(
+            (edge - left_mm(side, even)).abs() < 0.6,
+            "page {}: {edge}",
+            n + 1
+        );
     }
     assert_eq!(firsts, 2, "one first page in each section");
 }

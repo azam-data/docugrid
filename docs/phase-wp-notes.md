@@ -29,7 +29,7 @@ to install the tools on a new cloud machine.
    from one. (Done.)
 2. **WP-1b, headers and footers:** a different first page, odd and even
    pages (and margins that mirror with them), an automatic date, pictures
-   (a logo); pictures in the text placed left, centre or right.
+   (a logo); pictures in the text placed left, centre or right. (Done.)
 3. **WP-1c, the page's look:** watermark of text or a picture, page
    background, page borders, bleed and crop marks as a Publish preset.
 4. **WP-2a, spacing:** space before and after, line spacing, indents, from
@@ -80,8 +80,7 @@ to install the tools on a new cloud machine.
 - **Agents:** `set_page_setup` (Change; in the MCP instructions). Template
   guide: `paper`, `binding`.
 - **Known limits:** a master page can't be deleted (undo takes back a new
-  one); a binding margin stays on the same side of every page until
-  mirrored margins (session 2); a wide table turned on its side keeps the
+  one); a wide table turned on its side keeps the
   page's margins; the text columns of a master page itself are not in the
   window (Layout > Columns sets a section's).
 - **Tests:** ast `undo_redo_limit_and_coalescing`, typeset
@@ -97,3 +96,59 @@ to install the tools on a new cloud machine.
   the top, A4 bound at the right). Not run: e2e, the Windows app, how the
   window looks, the speed test (nothing here runs on a key). The three pivot
   and relationship tests in core need the data engine, as before.
+
+## Headers and footers (session 2)
+
+- **In the file** (`theme.rs`, all left out when not used): a Master Page has
+  `first_page` and `even_pages` (`RunningPair { header, footer }`) and
+  `mirror_margins`. New parts of a running line: `date { style }`
+  (`DateStyle::write`, and `word()` for Word's field) and `picture { asset,
+  height_mm }`. Image and chart blocks have `place` (`Placement`: left,
+  center, right). An older DocuGrid refuses a report that has any of them.
+- **Go through `mp.all_running()`** for anything that looks at every header
+  and footer (validation, find, stored pictures, templates), never `header`
+  and `footer` alone. `theme_ops::theme_pictures` is what keeps a logo in the
+  saved file.
+- **Even pages** are the 2nd, 4th … of the PDF, whatever numbers they show, so
+  that they match the sheets of a report printed on both sides. With
+  mirrored margins `left` is the inside and `right` the outside margin;
+  `page_margins()` is an odd page's, `even_page_margins()` an even one's.
+  Bound at the right, odd pages have the inside margin at the right.
+- **Which page is even**, in the three ways a report is laid out: whole,
+  Typst knows; in pieces, `chunks.rs` writes `dg-before` (pages before the
+  piece, 0 or 1) in; live, `warm.rs` lays a section that starts on an even
+  page out as bound on the other side (`Root::facing`, `starts_on_even`).
+  `tests/facing.rs` checks that all three give the same pages. **Session 3:**
+  a page border or band that depends on the side needs the same: use
+  `calc.even(here().page() + dg-before)`, as `dg-pick` and `dg-col-rules` do.
+- `dg-pick` (compile.rs) picks the header of a page; a section with
+  `first_page` starts with a `<dg-first>` mark.
+- **The date** comes from `DocumentData::today()` (the PC's own day, with
+  `chrono`, which was in the build already). Tests give a day of their own.
+- **A picture** in a header is at most 70% of its margin tall and as wide as
+  the text (`running_picture_width_mm`).
+- **Word:** headers of the types `default`, `even`, `first`; `mirrorMargins`
+  and `evenAndOddHeaders` are settings of the whole file there, and Word goes
+  by the page number shown: `warn_facing_pages` says so when it matters. A
+  header part has relations of its own for its pictures. Figure captions now
+  stand with their picture (they were always at the left).
+- **Core:** `set_running` has `pages` (`other`, `first`, `even`; left out:
+  `other`). Page setup has `different_first` (starts empty), `different_even`
+  (starts as the others' mirror image) and `mirror_margins`.
+- **UI:** `pageedit.js` `openRunningBox` (fields, date list, `{picture 1}`
+  with a height box; `pagemath.js` turns them into parts and back),
+  `runningPages`/`runningOf` in `pagelook.js`; Left, Centre and Right over a
+  selected picture or chart (`placeButtons`), and a list in the classic
+  editor's frame.
+- **Known limits:** the classic editor draws every page with an odd page's
+  margins; turning "Different" off drops those headers (undo brings them
+  back); a first page's box can be missed when the page before it has no text
+  at all (it opens as the other pages'); a picture has no text beside it
+  until Phase 14; a Bangla date in Word is plain text.
+- **Checked on the cloud machine:** typeset, docx, core, cli, vault and ast
+  tests, unit tests, clippy; both editors in jsdom (`headers.mjs` in the
+  project folder's `.task-notes`); a PDF and a Word copy looked at as
+  pictures. Not run: e2e, the Windows app, the typing speed (a header does no
+  work on a key; the layout still settles in one pass, which `facing.rs`
+  checks). `target` grew to 57 GB: delete old test programs in
+  `target/debug/deps` when the disk fills.

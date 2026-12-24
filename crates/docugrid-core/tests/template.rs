@@ -257,7 +257,7 @@ fn unused_fields_pictures_and_fonts_are_warnings_only() {
         "{text}"
     );
     assert!(
-        text.contains("warning: images.seal: no image block uses this picture"),
+        text.contains("warning: images.seal: no image block, header or footer uses this picture"),
         "{text}"
     );
     assert!(
@@ -439,8 +439,10 @@ fn a_header_can_show_a_picture_of_the_template() {
     assert!(report.ok(), "{}", messages(&report));
     assert!(report.warnings.is_empty(), "{}", messages(&report));
     let page = &built.expect("built").theme.master_pages["report-body"];
-    let shown = serde_json::to_value(&page.first_page).unwrap();
-    let asset = shown["header"]["start"][0]["asset"].as_str().unwrap();
+    let shown = serde_json::to_value(&page.first_page).expect("json");
+    let asset = shown["header"]["start"][0]["asset"]
+        .as_str()
+        .expect("a picture");
     assert!(asset.ends_with(".svg") && asset.len() > 60, "{asset}");
 
     t["theme"]["master_pages"]["report-body"]["first_page"]["header"]["start"][0]["asset"] =

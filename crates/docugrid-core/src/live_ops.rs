@@ -456,6 +456,7 @@ mod tests {
         let chart = BlockContent::Chart {
             chart: "c1".into(),
             width: Default::default(),
+            place: docugrid_ast::Placement::default(),
             caption: vec![Inline::text("Deposits")],
         };
         assert_eq!(

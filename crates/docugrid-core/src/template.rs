@@ -497,10 +497,7 @@ fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Vec<(String, &'
         );
     }
     for (key, page) in &mut theme.master_pages {
-        let mut runs = vec![
-            ("header", &mut page.header),
-            ("footer", &mut page.footer),
-        ];
+        let mut runs = vec![("header", &mut page.header), ("footer", &mut page.footer)];
         if let Some(p) = &mut page.first_page {
             runs.push(("first_page.header", &mut p.header));
             runs.push(("first_page.footer", &mut p.footer));
@@ -856,7 +853,10 @@ pub fn check(
     swap_images(&mut doc, &names, &mut used_images, &mut report);
     for key in file.images.keys() {
         if !used_images.contains(key) {
-            report.warn(format!("images.{key}"), "no image block, header or footer uses this picture");
+            report.warn(
+                format!("images.{key}"),
+                "no image block, header or footer uses this picture",
+            );
         }
     }
     let mut parts_ok = true;

@@ -13,9 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use docugrid_ast::{
-    Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Document, IndexItem,
-    IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle, Placement, Section, Sparkline, TableLayout,
-    index_items, index_mark_at,
+    Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Document,
+    IndexItem, IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle, Placement, Section,
+    Sparkline, TableLayout, index_items, index_mark_at,
 };
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
@@ -32,7 +32,8 @@ use crate::sparkline::{HEIGHT_EM, draw_sparkline};
 pub const NO_SOURCES: &str = "No sources are cited yet.";
 use crate::textmap::{Slot, TextMap, TextPlace};
 use crate::theme::{
-    BindingSide, Generated, MasterPage, Orientation, Paper, Running, RunningPair, RunningPart, Theme,
+    BindingSide, Generated, MasterPage, Orientation, Paper, Running, RunningPair, RunningPart,
+    Theme,
 };
 
 /// Largest generated markup accepted.

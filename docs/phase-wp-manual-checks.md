@@ -39,3 +39,46 @@ the numbers of the items that fail.
     contents lists should match the pages. In Word, **Layout > Margins >
     Custom Margins** should show the binding as **Gutter**.
 13. **Classic editor:** items 2 and 9 again in **View > Classic editor**.
+
+## Headers, footers and pictures (session 2)
+
+Use a report of four pages or more.
+
+14. **Different first page:** in **Layout > Page setup** tick **Different on
+    the first page of each section** and press **Apply**. The first page's
+    header and footer should be empty and the other pages' as before.
+15. **A logo:** double-click the top margin of page 1. The box should say
+    **first page of each section**. Press **Picture…**, pick a logo, set it to
+    15 mm and press **Done**. It should be on page 1 only.
+16. **The date:** double-click the top margin of page 3, click in **End** and
+    pick a date from **Date…**. Today's date should be on the pages, in the
+    style you picked. Try the Bangla one too.
+17. **Even pages:** tick **Different on even pages**. Page 2 should start as
+    the mirror image of page 3. Change page 2's header: pages 4, 6 … change
+    too, pages 3, 5 … do not.
+18. **A tall logo:** set the logo to 60 mm. It should shrink to fit the
+    margin, not cover the text or leave the paper.
+19. **Mirrored margins:** tick **Mirror the margins of facing pages**. **Left**
+    and **Right** should become **Inside** and **Outside**. Set 35 and 15. The
+    wide margin should be at the left on pages 1 and 3 and at the right on
+    page 2.
+20. **Type near a page's end** with mirrored margins on, in the second
+    section of a report whose first section grows from one page to two. The
+    second section's margins should change over by themselves.
+21. **Page columns with mirrored margins:** put the section in two columns
+    with a line. The line should stay between the columns on odd and even
+    pages.
+22. **Place a picture:** click a picture on the pages and press **Left**,
+    **Right**, then **Centre** above it. Its caption should go with it. Drag a
+    handle of one at the left: its left edge should stay where it is.
+23. **Place a chart:** the same with a chart at half width.
+24. **Undo:** `Ctrl+Z` takes back each of these, one at a time.
+25. **Save and open:** save, close and open the report. The logo, date, even
+    pages and picture places should be there.
+26. **PDF and Word:** export both and compare them with the pages. In Word,
+    **Layout > Margins** should show **Mirrored**, and double-clicking the
+    header should show **Different First Page** and **Different Odd & Even
+    Pages** ticked.
+27. **Classic editor:** in **View > Classic editor**, the sheets should show
+    the logo, date and even headers, and a picture's **Left, Centre, Right**
+    list should move it.

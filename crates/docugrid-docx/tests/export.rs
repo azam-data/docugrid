@@ -253,7 +253,10 @@ fn first_and_even_pages_a_date_a_logo_and_a_picture_at_the_left() {
         .collect();
     assert_eq!(with_logo.len(), 2);
     let target = |n: &str| {
-        let rels = text(&n.replace("word/", "word/_rels/").replace(".xml", ".xml.rels"));
+        let rels = text(
+            &n.replace("word/", "word/_rels/")
+                .replace(".xml", ".xml.rels"),
+        );
         let from = rels.find("Target=\"").unwrap() + 8;
         rels[from..from + rels[from..].find('"').unwrap()].to_owned()
     };
