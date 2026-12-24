@@ -277,6 +277,7 @@ pub fn run() {
                 render_worker_exe: docugrid_renderworker::client::default_worker_path()
                     .ok()
                     .filter(|p| p.exists()),
+                layout_in_app: Some(docugrid_core::layout_in_app()),
                 view_key,
                 font_dirs: pc_font_dirs(),
                 recent_list: data_dir.as_ref().map(|dir| dir.join("recent-files.json")),

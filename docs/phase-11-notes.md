@@ -559,3 +559,17 @@ opens the pull request.
   119 at the end of Phase 10 on another machine: no slower.
 - Clippy is clean over the workspace (the desktop shell is built only on
   Windows, in CI).
+- **First full checks:** the Linux and Windows tests passed. The browser tests
+  (first run of the phase): 87 of 94 passed; five of the seven were the
+  tests' own (an empty report hands its first key to the classic editor, so a
+  pages test starts with `fillReport`; a chart that isn't there stops the
+  layout), two were small faults: a changed sparkline shared the undo step
+  before it, and thumbnails missed a scroll in the same frame as a jump.
+  `ammonia` (through `harper-core`) needed 4.2.7 (RUSTSEC-2026-0716).
+- **Zip size:** 88 MB against the 85 MB limit (83.3 before the phase; the
+  grammar check's data is most of it). The layout engine was in three
+  programs: the render worker, and `docugrid.exe` and `dgd.exe` for when the
+  worker is missing. `dgd` now goes without (`docugrid-core/src/layout.rs`:
+  a program carries the engine only when it names `layout_in_app` in its
+  `SessionConfig`), and says so when `docugrid-renderworker` is not beside
+  it. The same step is left for `docugrid.exe` when room runs short again.

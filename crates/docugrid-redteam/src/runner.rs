@@ -322,6 +322,7 @@ fn session(opts: &Options) -> Result<Session<FakeHost>, String> {
     let config = SessionConfig {
         worker_exe: opts.workers.data.clone(),
         render_worker_exe: opts.workers.render.clone(),
+        layout_in_app: Some(docugrid_core::layout_in_app()),
         preview_timeout: opts.preview_timeout,
         export_timeout: opts.export_timeout,
         kdf: KdfParams {

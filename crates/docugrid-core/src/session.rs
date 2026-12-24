@@ -34,7 +34,7 @@ use docugrid_typeset::{
     CompileError, Conformance, DocumentOptions, Input, Layer, LayerOptions, RenderOptions, Theme,
     TypesetError,
 };
-use docugrid_typeset::{FigureCache, LiveCall, LiveRunner, LocalLive, LocalRunner, Runner};
+use docugrid_typeset::{FigureCache, LiveCall, LiveRunner, Runner};
 
 #[path = "calc_ops.rs"]
 mod calc_ops;
@@ -72,6 +72,7 @@ use crate::ipc::{
     Response, RowsView, RunningPlace, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView,
     SourceView, TableView, TypeLook,
 };
+use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
@@ -90,8 +91,11 @@ pub struct SessionConfig {
     pub worker_exe: Option<PathBuf>,
     /// `docugrid-renderworker(.exe)` (part 6-1): layout and PDF export run
     /// in that sandboxed process, which is force-stopped when it runs past
-    /// its time limit. `None`: layout runs on a thread in this process.
+    /// its time limit. `None`: see `layout_in_app`.
     pub render_worker_exe: Option<PathBuf>,
+    /// Layout on a thread in this process when there is no render worker
+    /// ([`crate::layout_in_app`]). `None`: nothing is laid out then.
+    pub layout_in_app: Option<LayoutInApp>,
     /// Time limit for one live preview.
     pub preview_timeout: Duration,
     /// Time limit for one PDF export.
@@ -127,6 +131,7 @@ impl Default for SessionConfig {
         Self {
             worker_exe: None,
             render_worker_exe: None,
+            layout_in_app: None,
             preview_timeout: Duration::from_secs(60),
             export_timeout: docugrid_typeset::DEFAULT_TIMEOUT,
             kdf: KdfParams::BLUEPRINT,
@@ -464,13 +469,9 @@ impl<H: Host> Session<H> {
             .clone()
             .and_then(|exe| RenderPool::new(PoolOptions::new(exe)).ok())
             .map(Arc::new);
-        let runner: Arc<dyn Runner> = match &render_pool {
-            Some(pool) => Arc::clone(pool) as Arc<dyn Runner>,
-            None => Arc::new(LocalRunner),
-        };
-        let live: Arc<dyn LiveRunner> = match &render_pool {
-            Some(pool) => Arc::clone(pool) as Arc<dyn LiveRunner>,
-            None => Arc::new(LocalLive::default()),
+        let (runner, live): Runners = match &render_pool {
+            Some(pool) => (Arc::clone(pool) as _, Arc::clone(pool) as _),
+            None => without_worker(config.layout_in_app),
         };
         Ok(Self {
             runner,
@@ -1288,7 +1289,8 @@ impl<H: Host> Session<H> {
     /// has started yet, so the shield shows the real state.
     fn render_worker_isolation(&self) -> String {
         let Some(pool) = &self.render_pool else {
-            return "in_app".into();
+            let in_app = self.config.layout_in_app.is_some();
+            return if in_app { "in_app" } else { "not_started" }.into();
         };
         match pool.status().map_or_else(|| pool.warm_up(), Ok) {
             Ok(s) => isolation_name(s.isolation).into(),

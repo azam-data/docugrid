@@ -78,6 +78,7 @@ fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<Fa
     let config = SessionConfig {
         worker_exe: worker_exe(),
         render_worker_exe: render_worker_exe(),
+        layout_in_app: Some(docugrid_core::layout_in_app()),
         preview_timeout: Duration::from_secs(120),
         export_timeout: Duration::from_secs(300),
         kdf: KdfParams {
@@ -3050,5 +3051,29 @@ fn index_terms_are_listed_in_order() {
             {"term":"Capital","places":1,"subs":[]},
             {"term":"Ratios","places":0,"subs":[{"term":"NSFR","places":1,"subs":[]}]}
         ])
+    );
+}
+
+/// A program that doesn't carry the layout engine (`dgd`) says what is
+/// missing when there is no render worker.
+#[test]
+fn without_a_worker_or_the_engine_nothing_is_laid_out() {
+    let config = SessionConfig {
+        crash_guard: false,
+        ..SessionConfig::default()
+    };
+    let mut s = Session::new(FakeHost::default(), config).unwrap();
+    let sec = first_section(&mut s);
+    insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph("b1", json!([{"type":"text","text":"Hello"}])),
+    );
+    let r = call(&mut s, &json!({"cmd":"preview"}));
+    assert_eq!(kind(&r), "error");
+    assert!(
+        r.to_string().contains("docugrid-renderworker is missing"),
+        "{r}"
     );
 }
