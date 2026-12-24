@@ -374,6 +374,79 @@ fn master_pages_and_auto_landscape() {
 }
 
 #[test]
+fn custom_paper_and_a_binding_margin() {
+    use docugrid_typeset::theme::{Binding, BindingSide, Orientation, Paper};
+    let mut theme = Theme::default();
+    let page = theme.master_pages.get_mut("report-body").unwrap();
+    page.paper = Paper::Custom {
+        width_mm: 176.0,
+        height_mm: 250.0,
+    };
+    page.orientation = Orientation::Landscape;
+    page.binding = Binding {
+        width_mm: 12.0,
+        side: BindingSide::Top,
+    };
+    assert_eq!(page.page_size_mm(), (250.0, 176.0));
+    assert!((page.page_margins().top - 37.0).abs() < 1e-9);
+    assert!((page.text_width_mm() - 206.0).abs() < 1e-9);
+    // theme.json round-trips; a theme without a binding margin has no word of it.
+    let json = theme.to_json().unwrap();
+    assert_eq!(Theme::from_json(&json).unwrap(), theme);
+    assert!(!String::from_utf8(Theme::default().to_json().unwrap()).unwrap().contains("binding"));
+
+    let refused = |change: &dyn Fn(&mut docugrid_typeset::MasterPage)| {
+        let mut t = theme.clone();
+        change(t.master_pages.get_mut("report-body").unwrap());
+        t.validate().is_err()
+    };
+    let custom = |width_mm, height_mm| Paper::Custom {
+        width_mm,
+        height_mm,
+    };
+    assert!(refused(&|p| p.paper = custom(300.0, 200.0)), "not upright");
+    assert!(refused(&|p| p.paper = custom(200.0, 900.0)));
+    assert!(refused(&|p| p.paper = custom(f64::NAN, 200.0)));
+    assert!(refused(&|p| p.binding.width_mm = 60.0));
+    assert!(refused(&|p| p.paper = custom(60.0, 200.0)), "no room for text");
+
+    let data = fixture();
+    let document = doc(json!([
+        {"id": "s1", "master_page": "report-body", "title": "Body", "blocks": [
+            {"id": "p1", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "A page of its own size."}]}}
+        ]},
+        {"id": "s2", "master_page": "wide-landscape", "title": "Annex", "blocks": [
+            {"id": "p2", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Back on A4."}]}}
+        ]}
+    ]));
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &data,
+        charts: &ChartSet::default(),
+        assets: &AssetStore::new(),
+        preset: ExportPreset::Print,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    };
+    let out = render_document(input, &options(Duration::from_secs(300))).expect("renders");
+    let pdf = lopdf::Document::load_mem(&out.pdf).unwrap();
+    let sizes: Vec<(f32, f32)> = pdf
+        .get_pages()
+        .values()
+        .map(|id| {
+            let mb = pdf.get_dictionary(*id).unwrap().get(b"MediaBox").unwrap();
+            let mb = mb.as_array().unwrap();
+            (mb[2].as_float().unwrap(), mb[3].as_float().unwrap())
+        })
+        .collect();
+    let near = |(w, h): (f32, f32), (mm_w, mm_h): (f32, f32)| {
+        (w - mm_w * 72.0 / 25.4).abs() < 0.5 && (h - mm_h * 72.0 / 25.4).abs() < 0.5
+    };
+    assert_eq!(sizes.len(), 2, "{sizes:?}");
+    assert!(near(sizes[0], (250.0, 176.0)) && near(sizes[1], (297.0, 210.0)), "{sizes:?}");
+}
+
+#[test]
 fn compile_time_limit_is_enforced() {
     let (store, names) = assets();
     let data = fixture();

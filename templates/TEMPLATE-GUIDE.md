@@ -157,9 +157,10 @@ such as `"letter"` or `"report-body"`; up to 64 Master Pages.
 | Key | Needed | Default | Allowed |
 |---|---|---|---|
 | `label` | yes | | 1 to 200 characters, shown in the app |
-| `paper` | no | `"a4"` | `"a4"`, `"a3"`, `"letter"`, `"legal"` |
+| `paper` | no | `"a4"` | `"a4"`, `"a3"`, `"letter"`, `"legal"`, or a size of your own in millimetres, upright: `{"custom": {"width_mm": 176, "height_mm": 250}}`, each 50 to 558 and the width no more than the height |
 | `orientation` | no | `"portrait"` | `"portrait"`, `"landscape"` |
-| `margins` | no | `{"top": 25, "bottom": 22, "left": 22, "right": 22}` | each 5 to 80, in millimetres; give all four |
+| `margins` | no | `{"top": 25, "bottom": 22, "left": 22, "right": 22}` | each 5 to 80, in millimetres; give all four. They must leave at least 30 mm for text each way |
+| `binding` | no | none | room for the binding, added to one margin: `{"width_mm": 10, "side": "left"}`; 0 to 50, and `"left"`, `"right"` or `"top"` |
 | `columns` | no | `1` | `1` or `2` |
 | `header` | no | empty | a running line, see below |
 | `footer` | no | empty | a running line, see below |

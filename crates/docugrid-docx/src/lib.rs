@@ -33,7 +33,7 @@ use docugrid_ast::{
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
 use docugrid_typeset::compile::needs_landscape;
-use docugrid_typeset::theme::{MasterPage, Numbering, Orientation, Running, RunningPart};
+use docugrid_typeset::theme::{BindingSide, MasterPage, Numbering, Orientation, Running, RunningPart};
 use docugrid_typeset::{
     ColumnAlign, SPARKLINE_WIDTH_EM, TableData, draw_sparkline, theme::Generated,
 };
@@ -1060,6 +1060,13 @@ impl<'a> Writer<'a> {
             (w.min(h), w.max(h), "")
         };
         let m = mp.margins;
+        // Word has a binding margin of its own at the left or the right; at
+        // the top it is a setting of the whole file, so the margin has it.
+        let binding = mp.binding.width_mm;
+        let (gutter, above) = match mp.binding.side {
+            BindingSide::Top => (0.0, binding),
+            BindingSide::Left | BindingSide::Right => (binding, 0.0),
+        };
         let width_mm = if turn {
             mp.landscape_text_width_mm()
         } else {
@@ -1083,15 +1090,16 @@ impl<'a> Writer<'a> {
         };
         let _ = write!(
             s,
-            "<w:type w:val=\"{start}\"/><w:pgSz w:w=\"{}\" w:h=\"{}\"{orient}/><w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" w:header=\"{}\" w:footer=\"{}\" w:gutter=\"0\"/>",
+            "<w:type w:val=\"{start}\"/><w:pgSz w:w=\"{}\" w:h=\"{}\"{orient}/><w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" w:header=\"{}\" w:footer=\"{}\" w:gutter=\"{}\"/>",
             twips(w),
             twips(h),
-            twips(m.top),
+            twips(m.top + above),
             twips(m.right),
             twips(m.bottom),
             twips(m.left),
-            twips((m.top / 2.0).max(5.0)),
+            twips(above + (m.top / 2.0).max(5.0)),
             twips((m.bottom / 2.0).max(5.0)),
+            twips(gutter),
         );
         let fmt = match mp.numbering {
             Numbering::LowerRoman => Some("lowerRoman"),
@@ -1115,6 +1123,9 @@ impl<'a> Writer<'a> {
                 twips(self.part_gap_mm),
                 if self.part_line { " w:sep=\"1\"" } else { "" }
             );
+        }
+        if mp.binding.side == BindingSide::Right && gutter > 0.0 {
+            s.push_str("<w:rtlGutter/>");
         }
         s.push_str("</w:sectPr>");
         s

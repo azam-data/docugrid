@@ -13,7 +13,8 @@ use docugrid_pipeline::Value as PipelineValue;
 use docugrid_pipeline::{Cardinality, PivotLayout};
 use docugrid_spell::English;
 use docugrid_typeset::theme::{
-    Generated, Margins, MasterPage, Numbering, Orientation, Running, Typography, Watermark,
+    Binding, Generated, Margins, MasterPage, Numbering, Orientation, Paper, Running, Typography,
+    Watermark,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -45,6 +46,66 @@ pub enum EditorWindow {
 pub enum RunningPlace {
     Header,
     Footer,
+}
+
+/// What Page setup sets on a Master Page (Phase WP). In a request, what is
+/// left out stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PageSetup {
+    /// The Master Page's name in the app.
+    pub label: Option<String>,
+    pub paper: Option<Paper>,
+    pub orientation: Option<Orientation>,
+    /// All four, in millimetres (5 to 80), without the binding margin.
+    pub margins: Option<Margins>,
+    /// Room for the binding on one side, added to that margin; width 0 for
+    /// none.
+    pub binding: Option<Binding>,
+    pub numbering: Option<Numbering>,
+    /// Start page numbers at 1 in each section on this page.
+    pub restart_numbering: Option<bool>,
+    /// Print the report's title large at the top.
+    pub show_document_title: Option<bool>,
+    /// Contents lists printed at the start of each section on this page.
+    pub generated: Option<Vec<Generated>>,
+}
+
+impl PageSetup {
+    /// Sets on `mp` what is given.
+    pub fn apply_to(self, mp: &mut MasterPage) {
+        fn put<T>(value: Option<T>, field: &mut T) {
+            if let Some(value) = value {
+                *field = value;
+            }
+        }
+        put(self.label, &mut mp.label);
+        put(self.paper, &mut mp.paper);
+        put(self.orientation, &mut mp.orientation);
+        put(self.margins, &mut mp.margins);
+        put(self.binding, &mut mp.binding);
+        put(self.numbering, &mut mp.numbering);
+        put(self.restart_numbering, &mut mp.restart_numbering);
+        put(self.show_document_title, &mut mp.show_document_title);
+        put(self.generated, &mut mp.generated);
+    }
+}
+
+impl From<&MasterPage> for PageSetup {
+    fn from(mp: &MasterPage) -> Self {
+        Self {
+            label: Some(mp.label.clone()),
+            paper: Some(mp.paper),
+            orientation: Some(mp.orientation),
+            margins: Some(mp.margins),
+            binding: Some(mp.binding),
+            numbering: Some(mp.numbering),
+            restart_numbering: Some(mp.restart_numbering),
+            show_document_title: Some(mp.show_document_title),
+            generated: Some(mp.generated.clone()),
+        }
+    }
 }
 
 /// A table pasted into the report (Phase 11): becomes a new Calc table on
@@ -425,6 +486,18 @@ pub enum Request {
         master_page: String,
         part: RunningPlace,
         running: Running,
+    },
+    /// Page setup (Phase WP): change a Master Page, so every section on it,
+    /// or make a copy of it called `new_name` with the changes. `section`
+    /// puts that section on the page. One undo step.
+    SetPageSetup {
+        master_page: String,
+        #[serde(default)]
+        setup: PageSetup,
+        #[serde(default)]
+        new_name: Option<String>,
+        #[serde(default)]
+        section: Option<String>,
     },
     /// Pick a picture, import it into the document and return it.
     InsertImage,
@@ -1517,6 +1590,7 @@ pub struct PageLook {
     pub label: String,
     pub width_mm: f64,
     pub height_mm: f64,
+    /// As laid out: with the binding margin on its side.
     pub margins: Margins,
     pub header: Running,
     pub footer: Running,
@@ -1526,20 +1600,18 @@ pub struct PageLook {
     pub watermark: Option<Watermark>,
     pub show_document_title: bool,
     pub generated: Vec<Generated>,
+    /// What the Page setup window shows and sets.
+    pub setup: PageSetup,
 }
 
 impl From<&MasterPage> for PageLook {
     fn from(mp: &MasterPage) -> Self {
-        let (w, h) = mp.paper.size_mm();
-        let (width_mm, height_mm) = match mp.orientation {
-            Orientation::Portrait => (w, h),
-            Orientation::Landscape => (h, w),
-        };
+        let (width_mm, height_mm) = mp.page_size_mm();
         Self {
             label: mp.label.clone(),
             width_mm,
             height_mm,
-            margins: mp.margins,
+            margins: mp.page_margins(),
             header: mp.header.clone(),
             footer: mp.footer.clone(),
             numbering: mp.numbering,
@@ -1547,6 +1619,7 @@ impl From<&MasterPage> for PageLook {
             watermark: mp.watermark.clone(),
             show_document_title: mp.show_document_title,
             generated: mp.generated.clone(),
+            setup: PageSetup::from(mp),
         }
     }
 }

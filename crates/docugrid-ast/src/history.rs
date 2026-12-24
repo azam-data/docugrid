@@ -42,6 +42,10 @@ pub struct History {
     undo: Vec<Entry>,
     redo: Vec<Entry>,
     limit: usize,
+    /// Steps dropped from the bottom of a full undo stack.
+    dropped: usize,
+    /// Transactions applied since the document was opened.
+    applied: u64,
 }
 
 impl Default for History {
@@ -83,6 +87,8 @@ impl History {
             undo: Vec::new(),
             redo: Vec::new(),
             limit: limit.max(1),
+            dropped: 0,
+            applied: 0,
         }
     }
 
@@ -93,6 +99,7 @@ impl History {
     pub fn apply(&mut self, doc: &mut Document, tx: Transaction) -> Result<(), AstError> {
         let mut inverse = apply_atomic(doc, tx.commands)?;
         self.redo.clear();
+        self.applied += 1;
         if let (Some(key), Some(top)) = (&tx.coalesce, self.undo.last_mut())
             && top.coalesce.as_ref() == Some(key)
         {
@@ -109,6 +116,7 @@ impl History {
         if self.undo.len() > self.limit {
             let excess = self.undo.len() - self.limit;
             self.undo.drain(..excess);
+            self.dropped += excess;
         }
         Ok(())
     }
@@ -195,6 +203,27 @@ impl History {
     #[must_use]
     pub fn undo_depth(&self) -> usize {
         self.undo.len()
+    }
+
+    /// Where the document stands in its line of undo steps: one more after
+    /// each step, one less after each undo. Unlike [`Self::undo_depth`] it
+    /// keeps counting when the oldest steps are dropped, so a change kept
+    /// outside the document can note which step it came after.
+    #[must_use]
+    pub fn position(&self) -> usize {
+        self.dropped + self.undo.len()
+    }
+
+    /// Transactions applied so far; undo and redo don't count. While it stays
+    /// the same, what was undone can still be redone.
+    #[must_use]
+    pub fn applied(&self) -> u64 {
+        self.applied
+    }
+
+    /// Forgets the undone steps: something else changed since.
+    pub fn clear_redo(&mut self) {
+        self.redo.clear();
     }
 
     /// Forgets everything (e.g. after reverting to the saved file).

@@ -1142,6 +1142,11 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 #modal-calc-card .field { display: block; margin: 8px 0; }
 #modal-calc-card .field input, #modal-calc-card .field select { width: 100%; }
+/* Page setup: fields side by side under small headings. */
+.modal-body:has(> .page-setup) { max-height: 72vh; overflow-y: auto; }
+.page-setup .ps-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0 10px; align-items: end; }
+.page-setup .ps-heading { margin: 14px 0 0; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12px; font-weight: 600; }
+.page-setup .ps-ticks { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
 .name-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .btn-danger { background: var(--crimson-text); color: #fff; border: 0; border-radius: var(--radius-sm); padding: 6px 12px; font-weight: 600; }
 

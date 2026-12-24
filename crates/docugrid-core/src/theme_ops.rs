@@ -1,0 +1,320 @@
+//! Changes to the report's theme: the document font, headers and footers,
+//! and Page setup (Phase WP). The theme is a part of the file beside the
+//! document, so its undo steps are kept here, each placed after the
+//! document step it followed: `undo` and `redo` walk both in order.
+
+use docugrid_ast::{Command, History, SectionId, Transaction};
+use docugrid_typeset::Theme;
+use docugrid_typeset::theme::{MAX_MASTER_PAGES, MasterPage, Running, ThemeError};
+
+use super::{Result, Session};
+use crate::host::Host;
+use crate::ipc::{PageSetup, Response, RunningPlace};
+
+/// Most theme changes that can be undone.
+const THEME_UNDO_DEPTH: usize = 100;
+
+/// One change to the theme that can be undone or redone.
+struct ThemeStep {
+    label: String,
+    /// The theme to go back to (undo), or forward to (redo).
+    theme: Theme,
+    /// [`History::position`] just after the step.
+    at: usize,
+    /// The step also made the document edit just before `at`.
+    with_edit: bool,
+}
+
+/// The theme's undo and redo stacks (session only).
+#[derive(Default)]
+pub(super) struct ThemeHistory {
+    undo: Vec<ThemeStep>,
+    redo: Vec<ThemeStep>,
+    /// [`History::applied`] when `redo` was last added to; a document edit
+    /// since then means nothing can be redone.
+    redo_applied: u64,
+}
+
+impl ThemeHistory {
+    /// Label of the theme step that the next undo reverses, if it is one.
+    pub(super) fn undo_label(&self, document: &History) -> Option<&str> {
+        self.undo
+            .last()
+            .filter(|s| s.at == document.position())
+            .map(|s| s.label.as_str())
+    }
+
+    /// Label of the theme step that the next redo makes again, if it is one.
+    pub(super) fn redo_label(&self, document: &History) -> Option<&str> {
+        self.redo
+            .last()
+            .filter(|s| {
+                self.redo_applied == document.applied()
+                    && s.at == document.position() + usize::from(s.with_edit)
+            })
+            .map(|s| s.label.as_str())
+    }
+
+    fn push(&mut self, step: ThemeStep) {
+        self.redo.clear();
+        self.undo.push(step);
+        if self.undo.len() > THEME_UNDO_DEPTH {
+            self.undo.remove(0);
+        }
+    }
+
+    /// Forgets steps that came after the document's present position: Calc's
+    /// undo took back the document step they followed.
+    pub(super) fn forget_later(&mut self, document: &History) {
+        self.undo.retain(|s| s.at <= document.position());
+    }
+}
+
+impl<H: Host> Session<H> {
+    /// Sets the document font (body text and headings). `None`: Noto Sans.
+    pub(super) fn set_document_font(&mut self, font: Option<String>) -> Result<Response> {
+        let mut theme = self.doc.theme.clone();
+        theme.typography.font = font.filter(|f| !f.is_empty());
+        theme.validate().map_err(|e| e.to_string())?;
+        self.change_theme("Document font", theme, None)?;
+        Ok(self.document_response())
+    }
+
+    /// Replaces Master Page `master_page`'s header or footer (Phase 10
+    /// part 3).
+    pub(super) fn set_running(
+        &mut self,
+        master_page: &str,
+        part: RunningPlace,
+        running: Running,
+    ) -> Result<Response> {
+        let mut theme = self.doc.theme.clone();
+        let mp = theme
+            .master_pages
+            .get_mut(master_page)
+            .ok_or(NO_SUCH_PAGE)?;
+        let label = match part {
+            RunningPlace::Header => {
+                mp.header = running;
+                "Header"
+            }
+            RunningPlace::Footer => {
+                mp.footer = running;
+                "Footer"
+            }
+        };
+        theme.validate().map_err(|e| e.to_string())?;
+        self.change_theme(label, theme, None)?;
+        Ok(self.document_response())
+    }
+
+    /// Changes Master Page `master_page`, or with `new_name` a copy of it
+    /// under that name, and with `section` puts that section on the page:
+    /// one undo step.
+    pub(super) fn set_page_setup(
+        &mut self,
+        master_page: &str,
+        setup: PageSetup,
+        new_name: Option<String>,
+        section: Option<&str>,
+    ) -> Result<Response> {
+        let mut theme = self.doc.theme.clone();
+        let mut page = theme
+            .master_pages
+            .get(master_page)
+            .cloned()
+            .ok_or(NO_SUCH_PAGE)?;
+        let old_name = page.label.clone();
+        setup.apply_to(&mut page);
+        let copy = new_name.is_some();
+        let key = match new_name {
+            Some(name) => {
+                if theme.master_pages.len() >= MAX_MASTER_PAGES {
+                    return Err(format!(
+                        "A report can have at most {MAX_MASTER_PAGES} master pages."
+                    ));
+                }
+                page.label = name;
+                free_key(&theme, &page.label)
+            }
+            None => master_page.to_owned(),
+        };
+        page.label = page.label.trim().to_owned();
+        // A page that keeps its name may share it, as a template can have it.
+        if (copy || page.label != old_name) && name_taken(&theme, &key, &page) {
+            return Err(format!(
+                "There is already a master page called {}. Give this one another name.",
+                page.label
+            ));
+        }
+        theme.master_pages.insert(key.clone(), page);
+        theme.validate().map_err(|e| in_words(&e))?;
+        let edit = section.map(|id| self.put_on_page(id, key)).transpose()?;
+        self.change_theme("Page setup", theme, edit.flatten())?;
+        Ok(self.document_response())
+    }
+
+    /// The edit that puts section `id` on Master Page `key`; `None` when it
+    /// is there already.
+    fn put_on_page(&self, id: &str, key: String) -> Result<Option<Command>> {
+        let id = SectionId::new(id).map_err(|e| e.to_string())?;
+        let section = self
+            .doc
+            .document()
+            .sections
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or("That section is no longer in the document.")?;
+        Ok((section.master_page != key).then(|| Command::UpdateSection {
+            section: id,
+            master_page: key,
+            title: section.title.clone(),
+        }))
+    }
+
+    /// Makes `theme`, already checked, the report's theme, together with
+    /// `edit`: one undo step. Nothing happens when neither changes anything.
+    fn change_theme(&mut self, label: &str, theme: Theme, edit: Option<Command>) -> Result<()> {
+        if theme == self.doc.theme && edit.is_none() {
+            return Ok(());
+        }
+        let with_edit = edit.is_some();
+        if let Some(command) = edit {
+            let doc = self.doc.package.document_mut();
+            self.doc
+                .history
+                .apply(doc, Transaction::single(label, command))
+                .map_err(|e| format!("edit refused: {e}"))?;
+        } else {
+            // Typing goes on in a step of its own, after this one.
+            self.doc.history.seal_step();
+            self.doc.history.clear_redo();
+        }
+        let before = std::mem::replace(&mut self.doc.theme, theme);
+        self.doc.theme_history.push(ThemeStep {
+            label: label.to_owned(),
+            theme: before,
+            at: self.doc.history.position(),
+            with_edit,
+        });
+        self.doc.dirty = true;
+        Ok(())
+    }
+
+    /// Undoes the last step when it is the theme's; `false` when it isn't.
+    pub(super) fn undo_theme(&mut self) -> Result<bool> {
+        let d = &mut self.doc;
+        if d.theme_history.undo_label(&d.history).is_none() {
+            return Ok(false);
+        }
+        let Some(mut step) = d.theme_history.undo.pop() else {
+            return Ok(false);
+        };
+        if step.with_edit {
+            d.history
+                .undo(d.package.document_mut())
+                .map_err(|e| e.to_string())?;
+        }
+        std::mem::swap(&mut d.theme, &mut step.theme);
+        if d.theme_history.redo_applied != d.history.applied() {
+            d.theme_history.redo.clear();
+            d.theme_history.redo_applied = d.history.applied();
+        }
+        d.theme_history.redo.push(step);
+        d.dirty = true;
+        Ok(true)
+    }
+
+    /// Makes the last undone step again when it is the theme's; `false` when
+    /// it isn't.
+    pub(super) fn redo_theme(&mut self) -> Result<bool> {
+        let d = &mut self.doc;
+        if d.theme_history.redo_label(&d.history).is_none() {
+            return Ok(false);
+        }
+        let Some(mut step) = d.theme_history.redo.pop() else {
+            return Ok(false);
+        };
+        if step.with_edit {
+            d.history
+                .redo(d.package.document_mut())
+                .map_err(|e| e.to_string())?;
+        }
+        std::mem::swap(&mut d.theme, &mut step.theme);
+        d.theme_history.undo.push(step);
+        d.dirty = true;
+        Ok(true)
+    }
+}
+
+const NO_SUCH_PAGE: &str = "That master page is not in this report.";
+
+/// Whether another Master Page than `key` has `page`'s name.
+fn name_taken(theme: &Theme, key: &str, page: &MasterPage) -> bool {
+    let name = page.label.to_lowercase();
+    theme
+        .master_pages
+        .iter()
+        .any(|(k, p)| k != key && p.label.trim().to_lowercase() == name)
+}
+
+/// A free key for a new Master Page called `label`: its English letters and
+/// digits ("Annex A3" is `annex-a3`), or `page` when it has none.
+fn free_key(theme: &Theme, label: &str) -> String {
+    let words: Vec<String> = label
+        .to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect();
+    // Room for a number below the 64 letters that a key may have.
+    let mut base: String = words.join("-").chars().take(56).collect();
+    if base.is_empty() {
+        base = "page".into();
+    }
+    let mut key = base.clone();
+    let mut n = 2;
+    while theme.master_pages.contains_key(&key) {
+        key = format!("{base}-{n}");
+        n += 1;
+    }
+    key
+}
+
+/// A refused value as a sentence for the Page setup window, without the
+/// place in the file.
+fn in_words(e: &ThemeError) -> String {
+    let ThemeError::Invalid { at, reason } = e else {
+        return e.to_string();
+    };
+    if at.ends_with(".label") {
+        return "Give the master page a name of 1 to 200 characters.".into();
+    }
+    let mut letters = reason.chars();
+    letters.next().map_or_else(String::new, |first| {
+        format!("{}{}.", first.to_uppercase(), letters.as_str())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_come_from_the_name_and_are_free() {
+        let theme = Theme::default();
+        assert_eq!(free_key(&theme, "Annex  A3 (wide)"), "annex-a3-wide");
+        assert_eq!(free_key(&theme, "Report Body"), "report-body-2");
+        assert_eq!(free_key(&theme, "সংযুক্তি"), "page");
+        let long = free_key(&theme, &"x".repeat(200));
+        assert!(long.len() <= 64, "{long}");
+    }
+
+    #[test]
+    fn a_refused_value_is_a_sentence() {
+        let mut theme = Theme::default();
+        theme.master_pages.get_mut("cover").unwrap().margins.left = 2.0;
+        let e = theme.validate().unwrap_err();
+        assert_eq!(in_words(&e), "Margins must be 5 to 80 mm.");
+    }
+}

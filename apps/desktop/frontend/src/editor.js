@@ -2208,6 +2208,11 @@ function currentSection() {
   return { node: $from.node(1), pos: $from.before(1) };
 }
 
+/** The section the cursor is in: `{ id, master_page, title, columns }`. */
+export function sectionHere() {
+  return currentSection()?.node.attrs || null;
+}
+
 function renderOutlineActive() {
   const sec = currentSection();
   if (!sec) return;

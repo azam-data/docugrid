@@ -2315,6 +2315,108 @@ fn set_running_changes_a_master_pages_header_and_footer() {
 }
 
 #[test]
+fn page_setup_changes_a_master_page_or_makes_a_new_one() {
+    // Phase WP: Layout > Page setup.
+    let mut s = session();
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    let section = doc["document"]["sections"][0]["id"].clone();
+    let old_page = doc["document"]["sections"][0]["master_page"].clone();
+
+    let set = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","setup":{
+            "orientation":"landscape","binding":{"width_mm":10.0,"side":"top"},
+            "numbering":"bangla","generated":["table_of_contents"]}}),
+    );
+    assert_eq!(kind(&set), "document", "{set}");
+    assert_eq!(set["state"]["dirty"], true);
+    let look = &set["state"]["page_looks"]["report-body"];
+    assert_eq!((&look["width_mm"], &look["height_mm"]), (&json!(297.0), &json!(210.0)));
+    assert_eq!(look["margins"]["top"], 35.0, "with the binding margin");
+    assert_eq!(look["setup"]["margins"]["top"], 25.0, "without it");
+    assert_eq!(look["setup"]["generated"], json!(["table_of_contents"]));
+    // What was not given stays: paper, name, header.
+    assert_eq!(look["setup"]["paper"], "a4");
+    assert_eq!(look["label"], "Report Body");
+    assert_eq!(look["header"]["start"][0]["type"], "document_title");
+
+    // A new page made from it, for one section: one undo step.
+    let made = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","new_name":"Annex A3","section":section,
+            "setup":{"paper":{"custom":{"width_mm":200.0,"height_mm":300.0}}}}),
+    );
+    assert_eq!(kind(&made), "document", "{made}");
+    assert_eq!(made["document"]["sections"][0]["master_page"], "annex-a3");
+    let annex = &made["state"]["page_looks"]["annex-a3"];
+    assert_eq!((&annex["label"], &annex["width_mm"]), (&json!("Annex A3"), &json!(300.0)));
+    assert_eq!(made["state"]["page_looks"]["report-body"]["width_mm"], 297.0);
+    assert_eq!(made["state"]["broken"], json!([]));
+
+    let undone = call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(undone["document"]["sections"][0]["master_page"], old_page);
+    assert!(undone["state"]["page_looks"]["annex-a3"].is_null());
+    assert_eq!(undone["state"]["redo_label"], "Page setup");
+    let again = call(&mut s, &json!({"cmd":"redo"}));
+    assert_eq!(again["document"]["sections"][0]["master_page"], "annex-a3");
+    assert_eq!(again["state"]["page_looks"]["annex-a3"]["width_mm"], 300.0);
+
+    for refused in [
+        json!({"cmd":"set_page_setup","master_page":"nope"}),
+        json!({"cmd":"set_page_setup","master_page":"cover","new_name":"annex a3"}),
+        json!({"cmd":"set_page_setup","master_page":"cover","new_name":" "}),
+        json!({"cmd":"set_page_setup","master_page":"cover","setup":{"margins":{"top":2.0,"bottom":20.0,"left":20.0,"right":20.0}}}),
+        json!({"cmd":"set_page_setup","master_page":"cover","new_name":"X","section":"no-such-section"}),
+    ] {
+        let r = call(&mut s, &refused);
+        assert_eq!(kind(&r), "error", "{refused}: {r}");
+    }
+    let state = call(&mut s, &json!({"cmd":"document"}));
+    assert_eq!(state["state"]["master_pages"].as_array().unwrap().len(), 5, "nothing half done");
+}
+
+#[test]
+fn theme_changes_undo_in_order_with_the_text() {
+    let mut s = session();
+    let title = |s: &mut Session<FakeHost>, t: &str| {
+        call(s, &json!({"cmd":"edit","label":"Rename","coalesce":"title","commands":[{"op":"set_title","title":t}]}))
+    };
+    let landscape = json!({"cmd":"set_page_setup","master_page":"report-body","setup":{"orientation":"landscape"}});
+    let seen = |r: &Value| {
+        (
+            r["document"]["title"].as_str().unwrap().to_owned(),
+            r["state"]["page_looks"]["report-body"]["width_mm"].as_f64().unwrap() > 250.0,
+        )
+    };
+    title(&mut s, "One");
+    call(&mut s, &landscape);
+    // Not merged into the typing before the page change.
+    let two = title(&mut s, "Two");
+    assert_eq!(two["undo_label"], "Rename", "{two}");
+
+    let undo = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"undo"}));
+    let redo = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"redo"}));
+    let r = undo(&mut s);
+    assert_eq!(seen(&r), ("One".into(), true));
+    assert_eq!(r["state"]["undo_label"], "Page setup");
+    assert_eq!(seen(&undo(&mut s)), ("One".into(), false));
+    let r = undo(&mut s);
+    assert!(!seen(&r).1);
+    assert_eq!(r["state"]["can_undo"], false);
+    assert_eq!(seen(&redo(&mut s)), ("One".into(), false));
+    assert_eq!(seen(&redo(&mut s)), ("One".into(), true));
+    assert_eq!(seen(&redo(&mut s)), ("Two".into(), true));
+
+    // New typing after an undone page change: it can't be redone.
+    undo(&mut s);
+    undo(&mut s);
+    title(&mut s, "Three");
+    let r = redo(&mut s);
+    assert_eq!(seen(&r), ("Three".into(), false));
+    assert_eq!(r["state"]["can_redo"], false);
+}
+
+#[test]
 fn a_pasted_table_and_its_block_are_one_undo_step() {
     // Phase 11: a table pasted into the report becomes a Calc table.
     let mut s = session();

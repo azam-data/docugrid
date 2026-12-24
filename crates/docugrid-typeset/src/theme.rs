@@ -16,6 +16,13 @@ use serde::{Deserialize, Serialize};
 
 /// Most Master Pages in one theme.
 pub const MAX_MASTER_PAGES: usize = 64;
+/// Shortest and longest side of a custom paper size, in millimetres (Word's
+/// largest page is 558.8 mm).
+pub const CUSTOM_PAPER_MM: std::ops::RangeInclusive<f64> = 50.0..=558.0;
+/// Widest binding margin in millimetres.
+pub const MAX_BINDING_MM: f64 = 50.0;
+/// Least width and height left for text between the margins, in millimetres.
+pub const MIN_TEXT_AREA_MM: f64 = 30.0;
 /// Longest text in a theme (header text, watermark, list titles).
 pub const MAX_THEME_TEXT: usize = 200;
 
@@ -105,26 +112,30 @@ impl Default for Typography {
 }
 
 /// Paper sizes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Paper {
     #[default]
     A4,
     A3,
     Letter,
     Legal,
+    /// Any other size, upright: `width_mm` is the short side, and the
+    /// orientation turns the page.
+    Custom { width_mm: f64, height_mm: f64 },
 }
 
 impl Paper {
-    /// Typst paper name.
+    /// Typst paper name; `None` for a custom size.
     #[must_use]
-    pub fn typst(self) -> &'static str {
+    pub fn typst(self) -> Option<&'static str> {
         match self {
-            Self::A4 => "a4",
-            Self::A3 => "a3",
-            Self::Letter => "us-letter",
-            Self::Legal => "us-legal",
+            Self::A4 => Some("a4"),
+            Self::A3 => Some("a3"),
+            Self::Letter => Some("us-letter"),
+            Self::Legal => Some("us-legal"),
+            Self::Custom { .. } => None,
         }
     }
 
@@ -136,6 +147,10 @@ impl Paper {
             Self::A3 => (297.0, 420.0),
             Self::Letter => (215.9, 279.4),
             Self::Legal => (215.9, 355.6),
+            Self::Custom {
+                width_mm,
+                height_mm,
+            } => (width_mm, height_mm),
         }
     }
 }
@@ -204,6 +219,38 @@ impl Default for Margins {
             left: 22.0,
             right: 22.0,
         }
+    }
+}
+
+/// The edge of the page that is bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BindingSide {
+    #[default]
+    Left,
+    /// For reports read from right to left.
+    Right,
+    /// For landscape pages bound with upright ones.
+    Top,
+}
+
+/// Room for the binding, added to the margin on one side.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Binding {
+    /// Millimetres (0 to 50); 0 is no binding margin.
+    pub width_mm: f64,
+    #[serde(default)]
+    pub side: BindingSide,
+}
+
+impl Binding {
+    /// Whether there is no binding margin.
+    #[must_use]
+    pub fn is_none(&self) -> bool {
+        self.width_mm <= 0.0
     }
 }
 
@@ -283,6 +330,9 @@ pub struct MasterPage {
     pub orientation: Orientation,
     #[serde(default)]
     pub margins: Margins,
+    /// Room for the binding, on top of the margins.
+    #[serde(default, skip_serializing_if = "Binding::is_none")]
+    pub binding: Binding,
     /// 1 or 2 text columns.
     #[serde(default = "one")]
     pub columns: u8,
@@ -310,22 +360,88 @@ fn one() -> u8 {
 }
 
 impl MasterPage {
+    /// Page width and height in millimetres, after turning for landscape.
+    #[must_use]
+    pub fn page_size_mm(&self) -> (f64, f64) {
+        let (w, h) = self.paper.size_mm();
+        match self.orientation {
+            Orientation::Portrait => (w, h),
+            Orientation::Landscape => (h, w),
+        }
+    }
+
+    /// The margins as laid out: with the binding margin on its side.
+    #[must_use]
+    pub fn page_margins(&self) -> Margins {
+        let mut m = self.margins;
+        match self.binding.side {
+            BindingSide::Left => m.left += self.binding.width_mm,
+            BindingSide::Right => m.right += self.binding.width_mm,
+            BindingSide::Top => m.top += self.binding.width_mm,
+        }
+        m
+    }
+
     /// Text area width in millimetres.
     #[must_use]
     pub fn text_width_mm(&self) -> f64 {
-        let (w, h) = self.paper.size_mm();
-        let width = match self.orientation {
-            Orientation::Portrait => w,
-            Orientation::Landscape => h,
-        };
-        (width - self.margins.left - self.margins.right).max(10.0)
+        let m = self.page_margins();
+        (self.page_size_mm().0 - m.left - m.right).max(10.0)
     }
 
     /// Text width of the same paper turned to landscape.
     #[must_use]
     pub fn landscape_text_width_mm(&self) -> f64 {
         let (w, h) = self.paper.size_mm();
-        (w.max(h) - self.margins.left - self.margins.right).max(10.0)
+        let m = self.page_margins();
+        (w.max(h) - m.left - m.right).max(10.0)
+    }
+
+    /// Checks paper, margins and binding, which must leave room for text.
+    fn validate_page(&self, at: &str) -> Result<(), ThemeError> {
+        if let Paper::Custom {
+            width_mm,
+            height_mm,
+        } = self.paper
+        {
+            if ![width_mm, height_mm]
+                .iter()
+                .all(|v| CUSTOM_PAPER_MM.contains(v))
+            {
+                return Err(bad(
+                    format!("{at}.paper"),
+                    "a custom paper size must be 50 to 558 mm each way",
+                ));
+            }
+            if width_mm > height_mm {
+                return Err(bad(
+                    format!("{at}.paper"),
+                    "a custom paper's width is its short side: use landscape to turn the page",
+                ));
+            }
+        }
+        let m = self.margins;
+        if [m.top, m.bottom, m.left, m.right]
+            .iter()
+            .any(|v| !(5.0..=80.0).contains(v))
+        {
+            return Err(bad(format!("{at}.margins"), "margins must be 5 to 80 mm"));
+        }
+        if !(0.0..=MAX_BINDING_MM).contains(&self.binding.width_mm) {
+            return Err(bad(
+                format!("{at}.binding"),
+                "the binding margin must be 0 to 50 mm",
+            ));
+        }
+        let (w, h) = self.page_size_mm();
+        let m = self.page_margins();
+        if w - m.left - m.right < MIN_TEXT_AREA_MM || h - m.top - m.bottom < MIN_TEXT_AREA_MM {
+            return Err(bad(
+                format!("{at}.margins"),
+                "the margins must leave at least 30 mm for text each way",
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -363,6 +479,7 @@ impl Default for Theme {
                     left: 30.0,
                     right: 30.0,
                 },
+                binding: Binding::default(),
                 columns: 1,
                 header: Running::default(),
                 footer: Running::default(),
@@ -380,6 +497,7 @@ impl Default for Theme {
                 paper: Paper::A4,
                 orientation: Orientation::Portrait,
                 margins: Margins::default(),
+                binding: Binding::default(),
                 columns: 1,
                 header: Running::default(),
                 footer: body_footer.clone(),
@@ -401,6 +519,7 @@ impl Default for Theme {
                 paper: Paper::A4,
                 orientation: Orientation::Portrait,
                 margins: Margins::default(),
+                binding: Binding::default(),
                 columns: 1,
                 header: body_header.clone(),
                 footer: body_footer.clone(),
@@ -423,6 +542,7 @@ impl Default for Theme {
                     left: 20.0,
                     right: 20.0,
                 },
+                binding: Binding::default(),
                 columns: 1,
                 header: body_header,
                 footer: body_footer,
@@ -539,13 +659,7 @@ impl Theme {
             if mp.label.is_empty() || !text_ok(&mp.label) {
                 return Err(bad(format!("{at}.label"), "1 to 200 printable characters"));
             }
-            let m = mp.margins;
-            if [m.top, m.bottom, m.left, m.right]
-                .iter()
-                .any(|v| !(5.0..=80.0).contains(v))
-            {
-                return Err(bad(format!("{at}.margins"), "margins must be 5 to 80 mm"));
-            }
+            mp.validate_page(&at)?;
             if !(1..=2).contains(&mp.columns) {
                 return Err(bad(format!("{at}.columns"), "1 or 2 columns"));
             }

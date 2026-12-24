@@ -645,8 +645,10 @@ async function start() {
   }
   $('doc-font').addEventListener('change', async (e) => {
     const r = await callInOrder('set_document_font', { font: e.target.value || null });
-    if (r.kind === 'document') setState(r.state);
-    else if (r.kind === 'error') toast(r.message, 'error');
+    if (r.kind === 'document') {
+      setState(r.state);
+      emit('theme-changed');
+    } else if (r.kind === 'error') toast(r.message, 'error');
   });
   handleDocumentAnswer(await call('document'));
   // The window is closing with unsaved changes: ask, and close only on yes.

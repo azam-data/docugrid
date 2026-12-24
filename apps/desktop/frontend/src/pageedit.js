@@ -179,11 +179,10 @@ const live = {
    * on, hit }`, `on` once it moved (the text is being dragged) and `hit`
    * the place under it. */
   carry: null,
-  /** Changes made on the pages outside the report's own undo, newest
-   * last: 'cell' (a Calc change, Calc undoes it) or a header or footer
-   * change `{ master, part, before, after }` (Phase 10 part 3). Ctrl+Z
-   * (and Ctrl+Y) take these back before the report's own undo; a later
-   * report edit clears them. */
+  /** Table cells changed on the pages, outside the report's own undo:
+   * a 'cell' for each, newest last. Ctrl+Z (and Ctrl+Y) have Calc take
+   * these back before the report's own undo; a later report edit clears
+   * them. */
   sideUndo: [],
   sideRedo: [],
   /** The header or footer box open on a page (Phase 10 part 3). */
@@ -1097,14 +1096,11 @@ function clearSideUndo() {
  * redo, as in the classic editor; the caret goes where the change was. */
 async function undoOnPage(again) {
   // A table cell changed on the pages is Calc's change: Calc undoes it.
-  // A header or footer is the Master Page's: set back as it was.
   const from = again ? live.sideRedo : live.sideUndo;
   const to = again ? live.sideUndo : live.sideRedo;
   if (from.length > 0) {
-    const side = from.pop();
-    to.push(side);
-    if (side === 'cell') return again ? calcRedo() : calcUndo();
-    return setRunning(side.master, side.part, again ? side.after : side.before);
+    to.push(from.pop());
+    return again ? calcRedo() : calcUndo();
   }
   await caughtUp();
   const done = again ? await redo(true) : await undo(true);
@@ -1719,9 +1715,7 @@ function openRunningBox(pageIndex, master, look, part) {
     closeRunningBox();
     focusPages();
     if (after && !sameRunning(after, before)) {
-      live.keys = live.keys.then(async () => {
-        if (await setRunning(master, part, after)) sideChange({ master, part, before, after });
-      });
+      live.keys = live.keys.then(() => setRunning(master, part, after));
     }
   };
   for (const input of inputs) {
@@ -1779,11 +1773,10 @@ async function setRunning(master, part, running) {
   const r = await callInOrder('set_running', { master_page: master, part, running });
   if (r.kind === 'document') {
     setState(r.state);
-    relayout();
-    return true;
+    emit('theme-changed');
+    return;
   }
   toast(r.kind === 'error' ? r.message : 'The header or footer could not be changed.', 'error');
-  return false;
 }
 
 // ---------------------------------------------------------- pictures and charts
@@ -2099,6 +2092,9 @@ export const pagesText = {
     await live.keys;
     return answer;
   },
+  /** The section of the caret on the pages; null in the classic editor or
+   * with no caret there. */
+  section: () => (live.mode === 'pages' && live.focus ? sectionOfBlock(live.focus.block) : null),
   /** Whether the caret is in a table cell on the pages: Calc's text. */
   inCell: () => live.mode === 'pages' && Boolean(cellOf(live.focus)),
 };
@@ -2320,5 +2316,10 @@ export function initPageEditor() {
   on('document-changed', later);
   on('calc-changed', later);
   on('document-loaded', later);
+  // A page, header or font changed: a step of the report's own undo.
+  on('theme-changed', () => {
+    clearSideUndo();
+    if (live.mode === 'pages') relayout();
+  });
   setEditorMode('pages');
 }

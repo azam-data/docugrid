@@ -29,7 +29,6 @@ use docugrid_pipeline::{
     Limits as PipelineLimits, Pipeline, Source, SourceKind, TrustGate,
 };
 use docugrid_renderworker::client::{PoolOptions, RenderPool};
-use docugrid_typeset::theme::Running;
 use docugrid_typeset::{
     CompileError, Conformance, DocumentOptions, Input, Layer, LayerOptions, RenderOptions, Theme,
     TypesetError,
@@ -60,6 +59,8 @@ mod saved_ops;
 mod signback_ops;
 #[path = "sql_ops.rs"]
 mod sql_ops;
+#[path = "theme_ops.rs"]
+mod theme_ops;
 
 use docugrid_typeset::pcfonts::{self, DocFonts, Embedding, Font, InstalledFamily};
 
@@ -69,7 +70,7 @@ use crate::host::{FileKind, Host};
 use crate::ipc::{
     ColumnSummary, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
     MAX_REQUEST_BYTES, PageLook, PdfLayer, PipelineView, Preset, RelationshipView, Request,
-    Response, RowsView, RunningPlace, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView,
+    Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView,
     SourceView, TableView, TypeLook,
 };
 use crate::layout::{LayoutInApp, Runners, without_worker};
@@ -192,6 +193,8 @@ struct OpenDoc {
     sql_undo: Vec<sql_ops::SqlUndo>,
     /// Calc's own undo steps (session only).
     calc_history: calc_ops::CalcHistory,
+    /// Theme changes that can be undone (session only).
+    theme_history: theme_ops::ThemeHistory,
     /// Cells copied or cut in Calc, waiting for a paste (session only).
     calc_clip: Option<docugrid_calc::CellClip>,
     /// Faces found for each non-bundled family the document names, kept
@@ -237,6 +240,7 @@ impl OpenDoc {
             snapshots: BTreeMap::new(),
             sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
+            theme_history: theme_ops::ThemeHistory::default(),
             calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log: AgentLog::default(),
@@ -305,6 +309,7 @@ impl OpenDoc {
             snapshots,
             sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
+            theme_history: theme_ops::ThemeHistory::default(),
             calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log,
@@ -727,6 +732,9 @@ impl<H: Host> Session<H> {
                 replacements,
             })?),
             Request::Undo => {
+                if self.undo_theme()? {
+                    return reply(self.document_response());
+                }
                 match self
                     .doc
                     .calc_history
@@ -751,6 +759,9 @@ impl<H: Host> Session<H> {
                 reply(self.document_response())
             }
             Request::Redo => {
+                if self.redo_theme()? {
+                    return reply(self.document_response());
+                }
                 if self
                     .doc
                     .calc_history
@@ -868,6 +879,12 @@ impl<H: Host> Session<H> {
                 part,
                 running,
             } => reply(self.set_running(&master_page, part, running)?),
+            Request::SetPageSetup {
+                master_page,
+                setup,
+                new_name,
+                section,
+            } => reply(self.set_page_setup(&master_page, setup, new_name, section.as_deref())?),
             Request::InsertImage => reply(self.insert_image()?),
             Request::AddImage { data_base64 } => reply(self.add_image(&data_base64)?),
             Request::Asset { name } => {
@@ -1303,16 +1320,22 @@ impl<H: Host> Session<H> {
     fn state(&mut self) -> DocState {
         let broken = self.broken();
         let doc = &self.doc;
+        let theme_undo = doc.theme_history.undo_label(&doc.history);
+        let theme_redo = doc.theme_history.redo_label(&doc.history);
         DocState {
             title: doc.document().title.clone(),
             file_name: doc.path.as_deref().map(file_name),
             dirty: doc.dirty,
             protected: doc.master.is_some(),
             keyfile: doc.master.as_ref().is_some_and(MasterKey::uses_keyfile),
-            can_undo: doc.history.can_undo(),
-            can_redo: doc.history.can_redo(),
-            undo_label: doc.history.undo_label().map(str::to_owned),
-            redo_label: doc.history.redo_label().map(str::to_owned),
+            can_undo: theme_undo.is_some() || doc.history.can_undo(),
+            can_redo: theme_redo.is_some() || doc.history.can_redo(),
+            undo_label: theme_undo
+                .or_else(|| doc.history.undo_label())
+                .map(str::to_owned),
+            redo_label: theme_redo
+                .or_else(|| doc.history.redo_label())
+                .map(str::to_owned),
             calc_undo_label: doc.calc_history.undo_label(),
             calc_redo_label: doc.calc_history.redo_label(),
             trust_pending: linked_views(&doc.trust.pending()),
@@ -1697,44 +1720,6 @@ impl<H: Host> Session<H> {
                 .collect(),
             installed,
         }
-    }
-
-    /// Sets the document font (body text and headings). `None`: Noto Sans.
-    fn set_document_font(&mut self, font: Option<String>) -> Result<Response> {
-        let mut theme = self.doc.theme.clone();
-        theme.typography.font = font.filter(|f| !f.is_empty());
-        theme.validate().map_err(|e| e.to_string())?;
-        if theme != self.doc.theme {
-            self.doc.theme = theme;
-            self.doc.dirty = true;
-        }
-        Ok(self.document_response())
-    }
-
-    /// Replaces Master Page `master_page`'s header or footer (Phase 10
-    /// part 3). Like the document font, a theme change: the file is
-    /// changed, and the page editor keeps its own undo for it.
-    fn set_running(
-        &mut self,
-        master_page: &str,
-        part: RunningPlace,
-        running: Running,
-    ) -> Result<Response> {
-        let mut theme = self.doc.theme.clone();
-        let mp = theme
-            .master_pages
-            .get_mut(master_page)
-            .ok_or("That master page is not in this report.")?;
-        match part {
-            RunningPlace::Header => mp.header = running,
-            RunningPlace::Footer => mp.footer = running,
-        }
-        theme.validate().map_err(|e| e.to_string())?;
-        if theme != self.doc.theme {
-            self.doc.theme = theme;
-            self.doc.dirty = true;
-        }
-        Ok(self.document_response())
     }
 
     /// The faces of `family`: those kept in the file, plus this PC's faces

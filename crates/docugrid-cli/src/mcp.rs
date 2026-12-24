@@ -58,6 +58,9 @@ fn instructions(grants: &Grants) -> String {
          works cited, set_citation_style picks author_date or numbered, and citations lists them all. \
          Index: marks {\"index\":{\"term\":\"Ratios\",\"sub\":\"LCR\"}} on a text run lists those words in \
          the index (sub is optional), an index block prints it with page numbers, index_terms lists the terms. \
+         Page setup: each section names a Master Page; set_page_setup changes one (paper, orientation, \
+         margins and binding in mm, page numbers, contents lists), or with new_name makes a copy of it, \
+         and section puts that section on it; page_looks in the state shows them all. \
          Check it with document, preview (the first pages) or page_map \
          (where each block lands); live_layout, then live_svgs, draws any pages. \
          Then save or save_as, and export_pdf or export_docx. \

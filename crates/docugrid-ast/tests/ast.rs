@@ -399,11 +399,16 @@ fn undo_redo_limit_and_coalescing() {
         .unwrap();
     }
     assert_eq!(h.undo_depth(), 3);
+    assert_eq!((h.position(), h.applied()), (5, 5), "dropped steps count");
     while h.undo(&mut doc).unwrap() {}
+    assert_eq!((h.position(), h.applied()), (2, 5));
     assert_eq!(doc.title, "T1", "only the last 3 steps are kept");
     assert_eq!(h.redo_label(), Some("title 2"));
     while h.redo(&mut doc).unwrap() {}
     assert_eq!(doc.title, "T4");
+    h.undo(&mut doc).unwrap();
+    h.clear_redo();
+    assert!(!h.redo(&mut doc).unwrap());
 
     // Typing coalesces into one step until sealed.
     let mut doc = original.clone();

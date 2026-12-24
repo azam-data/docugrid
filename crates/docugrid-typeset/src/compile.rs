@@ -31,7 +31,9 @@ use crate::sparkline::{HEIGHT_EM, draw_sparkline};
 /// What an empty reference list says.
 pub const NO_SOURCES: &str = "No sources are cited yet.";
 use crate::textmap::{Slot, TextMap, TextPlace};
-use crate::theme::{Generated, MasterPage, Orientation, Running, RunningPart, Theme};
+use crate::theme::{
+    BindingSide, Generated, MasterPage, Orientation, Paper, Running, RunningPart, Theme,
+};
 
 /// Largest generated markup accepted.
 pub const MAX_MARKUP_BYTES: usize = 256 * 1024 * 1024;
@@ -402,12 +404,14 @@ fn num(v: f64) -> String {
     format!("{v:.2}")
 }
 
-/// Page width and height in millimetres, after turning for landscape.
-pub(crate) fn page_size_mm(mp: &MasterPage) -> (f64, f64) {
-    let (w, h) = mp.paper.size_mm();
-    match mp.orientation {
-        Orientation::Portrait => (w, h),
-        Orientation::Landscape => (h, w),
+/// The paper of `#set page`: a name Typst knows, or a width and height.
+fn paper_args(paper: Paper) -> String {
+    match paper.typst() {
+        Some(name) => format!("paper: {}", lit(name)),
+        None => {
+            let (w, h) = paper.size_mm();
+            format!("width: {}mm, height: {}mm", num(w), num(h))
+        }
     }
 }
 
@@ -416,11 +420,12 @@ pub(crate) fn page_size_mm(mp: &MasterPage) -> (f64, f64) {
 pub(crate) fn column_gap_centres_mm(mp: &MasterPage, count: u8, gap_mm: f64) -> Vec<f64> {
     let n = f64::from(count.max(1));
     let width = mp.text_width_mm();
+    let left = mp.page_margins().left;
     let col = ((width - gap_mm * (n - 1.0)) / n).max(0.0);
     (1..count)
         .map(|i| {
             let i = f64::from(i);
-            mp.margins.left + i * col + (i - 1.0) * gap_mm + gap_mm / 2.0
+            left + i * col + (i - 1.0) * gap_mm + gap_mm / 2.0
         })
         .collect()
 }
@@ -932,11 +937,11 @@ impl Ctx<'_> {
                 .insert(format!("master page {}", section.master_page));
             return Ok(());
         };
-        let m = mp.margins;
+        let m = mp.page_margins();
         let _ = write!(
             out,
-            "#set page(paper: {}, flipped: {}, margin: (top: {}mm, bottom: {}mm, left: {}mm, right: {}mm), columns: {}, numbering: {}",
-            lit(mp.paper.typst()),
+            "#set page({}, flipped: {}, margin: (top: {}mm, bottom: {}mm, left: {}mm, right: {}mm), columns: {}, numbering: {}",
+            paper_args(mp.paper),
             mp.orientation == Orientation::Landscape,
             num(m.top),
             num(m.bottom),
@@ -949,6 +954,11 @@ impl Ctx<'_> {
             },
             mp.numbering.typst().map_or_else(|| "none".to_string(), lit),
         );
+        if mp.binding.side == BindingSide::Top && !mp.binding.is_none() {
+            // Typst puts the header 30% of the top margin above the text:
+            // of the margin without the binding, or it would be bound in.
+            let _ = write!(out, ", header-ascent: {}mm", num(mp.margins.top * 0.3));
+        }
         let header = if mp.header.start.is_empty()
             && mp.header.center.is_empty()
             && mp.header.end.is_empty()
@@ -980,7 +990,7 @@ impl Ctx<'_> {
             )
         });
         let rules = section.columns.filter(|c| c.line && c.count > 1).map(|c| {
-            let (_, height) = page_size_mm(&mp);
+            let (_, height) = mp.page_size_mm();
             let xs = column_gap_centres_mm(&mp, c.count, f64::from(c.gap_mm))
                 .iter()
                 .map(|x| format!("{}mm", num(*x)))
@@ -1096,7 +1106,7 @@ impl Ctx<'_> {
                             );
                         }
                     }
-                    let (width, height) = page_size_mm(&mp);
+                    let (width, height) = mp.page_size_mm();
                     let inner = format!(
                         "{}#dg-run({key}, {}, {}mm, {}mm, {}mm, {}mm, {rtl}, (\n{list}))\n#metadata({key}) <dg-re>\n",
                         if rtl { "#set text(dir: rtl)\n" } else { "" },

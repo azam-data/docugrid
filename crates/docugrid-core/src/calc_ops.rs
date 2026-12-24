@@ -283,6 +283,7 @@ impl<H: Host> Session<H> {
         if doc_changed {
             let doc = self.doc.package.document_mut();
             self.doc.history.undo(doc).map_err(|e| e.to_string())?;
+            self.doc.theme_history.forget_later(&self.doc.history);
         }
         self.doc.calc_history.redo.push(redo);
         self.after_calc_change();

@@ -175,6 +175,57 @@ fn sparklines_are_pictures_in_the_line() {
 }
 
 #[test]
+fn a_custom_page_with_a_binding_margin() {
+    use docugrid_typeset::theme::{Binding, BindingSide, Margins, Paper};
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "b1", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Body"}]}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let (store, _) = assets();
+    let page_with = |side: BindingSide| {
+        let mut theme = Theme::default();
+        let page = theme.master_pages.get_mut("report-body").unwrap();
+        page.paper = Paper::Custom {
+            width_mm: 176.0,
+            height_mm: 250.0,
+        };
+        page.margins = Margins {
+            top: 20.0,
+            bottom: 20.0,
+            left: 15.0,
+            right: 15.0,
+        };
+        page.binding = Binding {
+            width_mm: 10.0,
+            side,
+        };
+        theme.validate().unwrap();
+        let out = export(Input {
+            document: &document,
+            theme: &theme,
+            data: &fixture(),
+            charts: &charts(),
+            assets: &store,
+            preset: ExportPreset::Digital,
+            fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+        })
+        .expect("export");
+        String::from_utf8(unzip(&out.bytes)["word/document.xml"].clone()).unwrap()
+    };
+    let left = page_with(BindingSide::Left);
+    assert!(left.contains("<w:pgSz w:w=\"9978\" w:h=\"14173\"/>"), "{left}");
+    assert!(left.contains("w:left=\"850\"") && left.contains("w:gutter=\"567\""));
+    assert!(!left.contains("rtlGutter"));
+    let right = page_with(BindingSide::Right);
+    assert!(right.contains("w:gutter=\"567\"") && right.contains("<w:rtlGutter/></w:sectPr>"));
+    // At the top it is part of the margin.
+    let top = page_with(BindingSide::Top);
+    assert!(top.contains("w:top=\"1701\"") && top.contains("w:gutter=\"0\""));
+}
+
+#[test]
 fn citations_and_the_reference_list_are_text() {
     let doc = serde_json::json!({"schema_version": 1, "title": "Test", "citation_style": "numbered",
         "sources": [
