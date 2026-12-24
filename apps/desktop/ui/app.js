@@ -18787,6 +18787,9 @@
     if ($from.depth < 1) return { node: view.state.doc.firstChild, pos: 0 };
     return { node: $from.node(1), pos: $from.before(1) };
   }
+  function sectionHere() {
+    return currentSection()?.node.attrs || null;
+  }
   function renderOutlineActive() {
     const sec = currentSection();
     if (!sec) return;
@@ -22877,11 +22880,10 @@
      * on, hit }`, `on` once it moved (the text is being dragged) and `hit`
      * the place under it. */
     carry: null,
-    /** Changes made on the pages outside the report's own undo, newest
-     * last: 'cell' (a Calc change, Calc undoes it) or a header or footer
-     * change `{ master, part, before, after }` (Phase 10 part 3). Ctrl+Z
-     * (and Ctrl+Y) take these back before the report's own undo; a later
-     * report edit clears them. */
+    /** Table cells changed on the pages, outside the report's own undo:
+     * a 'cell' for each, newest last. Ctrl+Z (and Ctrl+Y) have Calc take
+     * these back before the report's own undo; a later report edit clears
+     * them. */
     sideUndo: [],
     sideRedo: [],
     /** The header or footer box open on a page (Phase 10 part 3). */
@@ -23613,10 +23615,8 @@
     const from = again ? live.sideRedo : live.sideUndo;
     const to = again ? live.sideUndo : live.sideRedo;
     if (from.length > 0) {
-      const side = from.pop();
-      to.push(side);
-      if (side === "cell") return again ? calcRedo() : calcUndo();
-      return setRunning(side.master, side.part, again ? side.after : side.before);
+      to.push(from.pop());
+      return again ? calcRedo() : calcUndo();
     }
     await caughtUp();
     const done = again ? await redo(true) : await undo(true);
@@ -24113,9 +24113,7 @@
       closeRunningBox();
       focusPages();
       if (after && !sameRunning(after, before)) {
-        live.keys = live.keys.then(async () => {
-          if (await setRunning(master, part, after)) sideChange({ master, part, before, after });
-        });
+        live.keys = live.keys.then(() => setRunning(master, part, after));
       }
     };
     for (const input of inputs) {
@@ -24166,11 +24164,10 @@
     const r = await callInOrder("set_running", { master_page: master, part, running: running2 });
     if (r.kind === "document") {
       setState(r.state);
-      relayout();
-      return true;
+      emit("theme-changed");
+      return;
     }
     toast(r.kind === "error" ? r.message : "The header or footer could not be changed.", "error");
-    return false;
   }
   async function figuresOn(page3) {
     if (live.figures.has(page3)) return live.figures.get(page3);
@@ -24435,6 +24432,9 @@
       await live.keys;
       return answer;
     },
+    /** The section of the caret on the pages; null in the classic editor or
+     * with no caret there. */
+    section: () => live.mode === "pages" && live.focus ? sectionOfBlock(live.focus.block) : null,
     /** Whether the caret is in a table cell on the pages: Calc's text. */
     inCell: () => live.mode === "pages" && Boolean(cellOf(live.focus))
   };
@@ -24623,6 +24623,10 @@
     on("document-changed", later);
     on("calc-changed", later);
     on("document-loaded", later);
+    on("theme-changed", () => {
+      clearSideUndo();
+      if (live.mode === "pages") relayout();
+    });
     setEditorMode("pages");
   }
 
@@ -26563,6 +26567,211 @@
         return done;
       }
     );
+  }
+
+  // src/pagesetupmodel.js
+  var PAPERS = [
+    ["a4", "A4 (210 × 297 mm)", 210, 297],
+    ["a3", "A3 (297 × 420 mm)", 297, 420],
+    ["letter", "Letter (8.5 × 11 in)", 215.9, 279.4],
+    ["legal", "Legal (8.5 × 14 in)", 215.9, 355.6]
+  ];
+  var ORIENTATIONS = [
+    ["portrait", "Portrait"],
+    ["landscape", "Landscape"]
+  ];
+  var SIDES = [
+    ["left", "Left"],
+    ["right", "Right"],
+    ["top", "Top"]
+  ];
+  var NUMBERINGS = [
+    ["none", "None"],
+    ["arabic", "1, 2, 3"],
+    ["lower_roman", "i, ii, iii"],
+    ["upper_roman", "I, II, III"],
+    ["bangla", "১, ২, ৩"],
+    ["arabic_indic", "١, ٢, ٣"]
+  ];
+  var LISTS = [
+    ["table_of_contents", "Contents"],
+    ["list_of_tables", "List of tables"],
+    ["list_of_figures", "List of figures"]
+  ];
+  var MARGINS = ["top", "bottom", "left", "right"];
+  var MIN_TEXT_MM = 30;
+  function paperSize(paper) {
+    if (paper && paper.custom) return [paper.custom.width_mm, paper.custom.height_mm];
+    const [, , width, height] = PAPERS.find(([id]) => id === paper) || PAPERS[0];
+    return [width, height];
+  }
+  function formFromSetup(setup) {
+    const [width, height] = paperSize(setup.paper);
+    const form = {
+      name: setup.label,
+      paper: setup.paper && setup.paper.custom ? "custom" : setup.paper,
+      width,
+      height,
+      orientation: setup.orientation,
+      binding: setup.binding.width_mm,
+      side: setup.binding.side,
+      numbering: setup.numbering,
+      restart: setup.restart_numbering,
+      title: setup.show_document_title
+    };
+    for (const m of MARGINS) form[m] = setup.margins[m];
+    for (const [id] of LISTS) form[id] = setup.generated.includes(id);
+    return form;
+  }
+  function textArea(setup) {
+    const [short, long] = paperSize(setup.paper);
+    const [width, height] = setup.orientation === "landscape" ? [long, short] : [short, long];
+    const { margins: m, binding: b } = setup;
+    const across = b.side === "top" ? 0 : b.width_mm;
+    return { width: width - m.left - m.right - across, height: height - m.top - m.bottom - (b.width_mm - across) };
+  }
+  var within = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
+  function setupFromForm(form) {
+    const label2 = (form.name || "").trim();
+    if (!label2) return { error: "Give the master page a name." };
+    let { paper, orientation } = form;
+    if (paper === "custom") {
+      if (!within(form.width, 50, 558) || !within(form.height, 50, 558)) return { error: "A custom paper size must be 50 to 558 mm each way." };
+      if (form.width > form.height) orientation = "landscape";
+      paper = { custom: { width_mm: Math.min(form.width, form.height), height_mm: Math.max(form.width, form.height) } };
+    }
+    if (!MARGINS.every((m) => within(form[m], 5, 80))) return { error: "Margins must be 5 to 80 mm." };
+    if (!within(form.binding, 0, 50)) return { error: "The binding margin must be 0 to 50 mm." };
+    const setup = {
+      label: label2,
+      paper,
+      orientation,
+      margins: Object.fromEntries(MARGINS.map((m) => [m, form[m]])),
+      binding: { width_mm: form.binding, side: form.side },
+      numbering: form.numbering,
+      restart_numbering: form.restart,
+      show_document_title: form.title,
+      generated: LISTS.map(([id]) => id).filter((id) => form[id])
+    };
+    const area = textArea(setup);
+    if (area.width < MIN_TEXT_MM || area.height < MIN_TEXT_MM) return { error: `The margins must leave at least ${MIN_TEXT_MM} mm for text each way.` };
+    return { setup };
+  }
+  function copyName(label2, taken) {
+    const used = taken.map((t) => t.toLowerCase());
+    const base2 = label2.replace(/ \d+$/, "");
+    let n = 2;
+    while (used.includes(`${base2} ${n}`.toLowerCase())) n += 1;
+    return `${base2} ${n}`;
+  }
+
+  // src/pagesetup.js
+  function pageForm(values, sections, newName) {
+    const inputs = {};
+    const field = (id, label2, input) => {
+      input.id = `ps-${id}`;
+      inputs[id] = input;
+      return h("label", { class: "field" }, h("span", { class: "panel-label" }, label2), input);
+    };
+    const pick = (id, label2, options) => {
+      const select3 = h("select", null, options.map(([value2, text3]) => h("option", { value: value2 }, text3)));
+      const row2 = field(id, label2, select3);
+      select3.value = values[id];
+      return row2;
+    };
+    const text2 = (id, label2) => field(id, label2, h("input", { type: "text", value: values[id], maxlength: "200" }));
+    const mm2 = (id, label2) => field(id, label2, h("input", { type: "number", step: "any", value: values[id] }));
+    const tick = (id, label2) => {
+      inputs[id] = h("input", { id: `ps-${id}`, type: "checkbox", checked: values[id] });
+      return h("label", { class: "check-row" }, inputs[id], " ", label2);
+    };
+    const row = (...fields) => h("div", { class: "ps-row" }, fields);
+    const heading = (words2) => h("div", { class: "ps-heading" }, words2);
+    const used = sections === 1 ? "the one section" : `all ${sections} sections`;
+    const custom = row(mm2("width", "Width (mm)"), mm2("height", "Height (mm)"));
+    const area = h("p", { class: "muted", id: "ps-area", role: "status" });
+    const node = h(
+      "div",
+      { class: "page-setup" },
+      row(
+        pick("apply", "Change", [
+          ["page", `${values.name}, for ${used} on it`],
+          ["new", "A new master page, for this section only"]
+        ]),
+        text2("name", "Master page name")
+      ),
+      heading("Paper"),
+      row(pick("paper", "Size", [...PAPERS, ["custom", "Custom size"]]), pick("orientation", "Orientation", ORIENTATIONS)),
+      custom,
+      heading("Margins (mm)"),
+      row(mm2("top", "Top"), mm2("bottom", "Bottom"), mm2("left", "Left"), mm2("right", "Right")),
+      row(mm2("binding", "Binding margin, added"), pick("side", "Bound at the", SIDES)),
+      area,
+      heading("Page numbers"),
+      row(pick("numbering", "Style", NUMBERINGS), tick("restart", "Start at 1 in each section")),
+      heading("At the start of the section"),
+      h("div", { class: "ps-ticks" }, tick("title", "Report title, large"), LISTS.map(([id, label2]) => tick(id, label2)))
+    );
+    const read = () => Object.fromEntries(
+      Object.entries(inputs).map(([id, input]) => {
+        if (input.type === "checkbox") return [id, input.checked];
+        if (input.type === "number") return [id, input.value.trim() === "" ? NaN : Number(input.value)];
+        return [id, input.value];
+      })
+    );
+    const follow2 = () => {
+      show(custom, inputs.paper.value === "custom");
+      const { setup, error } = setupFromForm(read());
+      const size = setup && textArea(setup);
+      area.textContent = size ? `Room for text: ${Math.round(size.width)} × ${Math.round(size.height)} mm.` : error;
+    };
+    node.addEventListener("input", follow2);
+    inputs.apply.addEventListener("change", () => {
+      const [from, to] = inputs.apply.value === "new" ? [values.name, newName] : [newName, values.name];
+      if (inputs.name.value === from) inputs.name.value = to;
+      follow2();
+    });
+    follow2();
+    return { node, read };
+  }
+  function openPageSetup() {
+    const section = pagesText.section() || sectionHere();
+    const looks = store.state && store.state.page_looks || {};
+    const look = section && looks[section.master_page];
+    if (!look) {
+      toast("This section’s master page is not in the report. Pick another one in the outline first.", "error");
+      return;
+    }
+    let sections = 0;
+    editorView().state.doc.forEach((s) => {
+      if (s.attrs.master_page === section.master_page) sections += 1;
+    });
+    const names = Object.values(looks).map((l) => l.label);
+    const form = pageForm({ ...formFromSetup(look.setup), apply: "page" }, sections, copyName(look.label, names));
+    dialog("Page setup", form.node, [], "Apply", async () => {
+      const values = form.read();
+      const { setup, error } = setupFromForm(values);
+      if (error) {
+        toast(error, "error");
+        return false;
+      }
+      const made = values.apply === "new";
+      const r = await callInOrder("set_page_setup", {
+        master_page: section.master_page,
+        setup,
+        new_name: made ? setup.label : null,
+        section: made ? section.id : null
+      });
+      if (r.kind !== "document") {
+        toast(r.message || "The page could not be changed.", "error");
+        return false;
+      }
+      setState(r.state);
+      if (made) setDocument(r.document, true);
+      emit("theme-changed");
+      window.setTimeout(focusDocument, 0);
+      return true;
+    });
   }
 
   // src/guidepages.js
@@ -37142,8 +37351,11 @@
           },
           {
             name: "Pages",
-            pri: 1,
-            items: [{ label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)", run: press("ins-break"), keepFocus: true }]
+            pri: 3,
+            items: [
+              { label: "Page setup", icon: "▭", tip: "Paper, margins, binding, page numbers and contents lists for this section’s master page, or a new master page made from it", run: () => openPageSetup() },
+              { label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)", run: press("ins-break"), keepFocus: true }
+            ]
           },
           {
             name: "Document font",
@@ -38616,8 +38828,10 @@
     }
     $("doc-font").addEventListener("change", async (e) => {
       const r = await callInOrder("set_document_font", { font: e.target.value || null });
-      if (r.kind === "document") setState(r.state);
-      else if (r.kind === "error") toast(r.message, "error");
+      if (r.kind === "document") {
+        setState(r.state);
+        emit("theme-changed");
+      } else if (r.kind === "error") toast(r.message, "error");
     });
     handleDocumentAnswer(await call("document"));
     let askingClose = false;

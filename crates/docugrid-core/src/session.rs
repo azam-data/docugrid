@@ -70,8 +70,8 @@ use crate::host::{FileKind, Host};
 use crate::ipc::{
     ColumnSummary, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
     MAX_REQUEST_BYTES, PageLook, PdfLayer, PipelineView, Preset, RelationshipView, Request,
-    Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView,
-    SourceView, TableView, TypeLook,
+    Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView, SourceView,
+    TableView, TypeLook,
 };
 use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;

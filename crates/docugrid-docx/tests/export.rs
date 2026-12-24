@@ -215,7 +215,10 @@ fn a_custom_page_with_a_binding_margin() {
         String::from_utf8(unzip(&out.bytes)["word/document.xml"].clone()).unwrap()
     };
     let left = page_with(BindingSide::Left);
-    assert!(left.contains("<w:pgSz w:w=\"9978\" w:h=\"14173\"/>"), "{left}");
+    assert!(
+        left.contains("<w:pgSz w:w=\"9978\" w:h=\"14173\"/>"),
+        "{left}"
+    );
     assert!(left.contains("w:left=\"850\"") && left.contains("w:gutter=\"567\""));
     assert!(!left.contains("rtlGutter"));
     let right = page_with(BindingSide::Right);

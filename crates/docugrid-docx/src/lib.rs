@@ -33,7 +33,9 @@ use docugrid_ast::{
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
 use docugrid_typeset::compile::needs_landscape;
-use docugrid_typeset::theme::{BindingSide, MasterPage, Numbering, Orientation, Running, RunningPart};
+use docugrid_typeset::theme::{
+    BindingSide, MasterPage, Numbering, Orientation, Running, RunningPart,
+};
 use docugrid_typeset::{
     ColumnAlign, SPARKLINE_WIDTH_EM, TableData, draw_sparkline, theme::Generated,
 };

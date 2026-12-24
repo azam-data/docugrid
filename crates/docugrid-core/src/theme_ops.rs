@@ -165,11 +165,13 @@ impl<H: Host> Session<H> {
             .iter()
             .find(|s| s.id == id)
             .ok_or("That section is no longer in the document.")?;
-        Ok((section.master_page != key).then(|| Command::UpdateSection {
-            section: id,
-            master_page: key,
-            title: section.title.clone(),
-        }))
+        Ok(
+            (section.master_page != key).then(|| Command::UpdateSection {
+                section: id,
+                master_page: key,
+                title: section.title.clone(),
+            }),
+        )
     }
 
     /// Makes `theme`, already checked, the report's theme, together with

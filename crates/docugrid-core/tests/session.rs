@@ -2331,7 +2331,10 @@ fn page_setup_changes_a_master_page_or_makes_a_new_one() {
     assert_eq!(kind(&set), "document", "{set}");
     assert_eq!(set["state"]["dirty"], true);
     let look = &set["state"]["page_looks"]["report-body"];
-    assert_eq!((&look["width_mm"], &look["height_mm"]), (&json!(297.0), &json!(210.0)));
+    assert_eq!(
+        (&look["width_mm"], &look["height_mm"]),
+        (&json!(297.0), &json!(210.0))
+    );
     assert_eq!(look["margins"]["top"], 35.0, "with the binding margin");
     assert_eq!(look["setup"]["margins"]["top"], 25.0, "without it");
     assert_eq!(look["setup"]["generated"], json!(["table_of_contents"]));
@@ -2349,8 +2352,14 @@ fn page_setup_changes_a_master_page_or_makes_a_new_one() {
     assert_eq!(kind(&made), "document", "{made}");
     assert_eq!(made["document"]["sections"][0]["master_page"], "annex-a3");
     let annex = &made["state"]["page_looks"]["annex-a3"];
-    assert_eq!((&annex["label"], &annex["width_mm"]), (&json!("Annex A3"), &json!(300.0)));
-    assert_eq!(made["state"]["page_looks"]["report-body"]["width_mm"], 297.0);
+    assert_eq!(
+        (&annex["label"], &annex["width_mm"]),
+        (&json!("Annex A3"), &json!(300.0))
+    );
+    assert_eq!(
+        made["state"]["page_looks"]["report-body"]["width_mm"],
+        297.0
+    );
     assert_eq!(made["state"]["broken"], json!([]));
 
     let undone = call(&mut s, &json!({"cmd":"undo"}));
@@ -2372,20 +2381,30 @@ fn page_setup_changes_a_master_page_or_makes_a_new_one() {
         assert_eq!(kind(&r), "error", "{refused}: {r}");
     }
     let state = call(&mut s, &json!({"cmd":"document"}));
-    assert_eq!(state["state"]["master_pages"].as_array().unwrap().len(), 5, "nothing half done");
+    assert_eq!(
+        state["state"]["master_pages"].as_array().unwrap().len(),
+        5,
+        "nothing half done"
+    );
 }
 
 #[test]
 fn theme_changes_undo_in_order_with_the_text() {
     let mut s = session();
     let title = |s: &mut Session<FakeHost>, t: &str| {
-        call(s, &json!({"cmd":"edit","label":"Rename","coalesce":"title","commands":[{"op":"set_title","title":t}]}))
+        call(
+            s,
+            &json!({"cmd":"edit","label":"Rename","coalesce":"title","commands":[{"op":"set_title","title":t}]}),
+        )
     };
     let landscape = json!({"cmd":"set_page_setup","master_page":"report-body","setup":{"orientation":"landscape"}});
     let seen = |r: &Value| {
         (
             r["document"]["title"].as_str().unwrap().to_owned(),
-            r["state"]["page_looks"]["report-body"]["width_mm"].as_f64().unwrap() > 250.0,
+            r["state"]["page_looks"]["report-body"]["width_mm"]
+                .as_f64()
+                .unwrap()
+                > 250.0,
         )
     };
     title(&mut s, "One");

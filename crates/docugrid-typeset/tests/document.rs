@@ -393,7 +393,11 @@ fn custom_paper_and_a_binding_margin() {
     // theme.json round-trips; a theme without a binding margin has no word of it.
     let json = theme.to_json().unwrap();
     assert_eq!(Theme::from_json(&json).unwrap(), theme);
-    assert!(!String::from_utf8(Theme::default().to_json().unwrap()).unwrap().contains("binding"));
+    assert!(
+        !String::from_utf8(Theme::default().to_json().unwrap())
+            .unwrap()
+            .contains("binding")
+    );
 
     let refused = |change: &dyn Fn(&mut docugrid_typeset::MasterPage)| {
         let mut t = theme.clone();
@@ -408,7 +412,10 @@ fn custom_paper_and_a_binding_margin() {
     assert!(refused(&|p| p.paper = custom(200.0, 900.0)));
     assert!(refused(&|p| p.paper = custom(f64::NAN, 200.0)));
     assert!(refused(&|p| p.binding.width_mm = 60.0));
-    assert!(refused(&|p| p.paper = custom(60.0, 200.0)), "no room for text");
+    assert!(
+        refused(&|p| p.paper = custom(60.0, 200.0)),
+        "no room for text"
+    );
 
     let data = fixture();
     let document = doc(json!([
@@ -443,7 +450,10 @@ fn custom_paper_and_a_binding_margin() {
         (w - mm_w * 72.0 / 25.4).abs() < 0.5 && (h - mm_h * 72.0 / 25.4).abs() < 0.5
     };
     assert_eq!(sizes.len(), 2, "{sizes:?}");
-    assert!(near(sizes[0], (250.0, 176.0)) && near(sizes[1], (297.0, 210.0)), "{sizes:?}");
+    assert!(
+        near(sizes[0], (250.0, 176.0)) && near(sizes[1], (297.0, 210.0)),
+        "{sizes:?}"
+    );
 }
 
 #[test]

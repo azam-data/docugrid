@@ -14,15 +14,19 @@ to install the tools on a new cloud machine.
 - No pull request until session 12: it opens the one PR, runs the full
   checks, fixes, merges, and brings the guide pages (`docs/guide`) up to
   date.
-- Packages: the owner's yes for Phase 11 did not cover this phase. Ask the
-  coordinator whether there is a yes for Phase WP before `npm ci` or a first
-  `cargo` command (they download).
+- Packages: the owner said yes on 2026-12-24 to the project's listed npm and
+  Rust packages, jsdom and the Rust compiler, on the cloud machine, for this
+  phase and the later v2 ones. A package the project doesn't list yet needs
+  a yes of its own.
+- A first build of the crates and their tests takes about 15 minutes on a
+  new machine: run it in the background while you write. Set
+  `CARGO_INCREMENTAL=0`.
 
 ## The twelve sessions
 
 1. **WP-1a, Page setup:** margins, binding margin, paper and custom sizes,
    orientation, page number style, contents lists, a new master page made
-   from one. (Written; see below.)
+   from one. (Done.)
 2. **WP-1b, headers and footers:** a different first page, odd and even
    pages (and margins that mirror with them), an automatic date, pictures
    (a logo); pictures in the text placed left, centre or right.
@@ -86,6 +90,10 @@ to install the tools on a new cloud machine.
   `tests/session.rs` (`page_setup_changes_a_master_page_or_makes_a_new_one`,
   `theme_changes_undo_in_order_with_the_text`), unit
   `pagesetupmodel.test.mjs`, e2e `pagesetup.spec.mjs`.
-- **State:** the Rust code has not been compiled and `ui/app.js` has not
-  been rebuilt: both need packages. Only `pagesetupmodel.test.mjs` has run
-  (it passes). Nothing here runs on a key press.
+- **Checked on the cloud machine:** all of those but the e2e test; in jsdom,
+  both editors, the whole window, undo and a header changed on the pages
+  (`driver.mjs`, `pagesetup.mjs` in the project folder's `.task-notes`); a
+  PDF and a Word copy looked at as pictures (custom landscape page bound at
+  the top, A4 bound at the right). Not run: e2e, the Windows app, how the
+  window looks, the speed test (nothing here runs on a key). The three pivot
+  and relationship tests in core need the data engine, as before.

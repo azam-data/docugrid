@@ -123,7 +123,10 @@ pub enum Paper {
     Legal,
     /// Any other size, upright: `width_mm` is the short side, and the
     /// orientation turns the page.
-    Custom { width_mm: f64, height_mm: f64 },
+    Custom {
+        width_mm: f64,
+        height_mm: f64,
+    },
 }
 
 impl Paper {
