@@ -885,7 +885,14 @@ impl<H: Host> Session<H> {
                 setup,
                 new_name,
                 section,
-            } => reply(self.set_page_setup(&master_page, setup, new_name, section.as_deref())?),
+                all_pages,
+            } => reply(self.set_page_setup(
+                &master_page,
+                *setup,
+                new_name,
+                section.as_deref(),
+                all_pages.map(|all| *all),
+            )?),
             Request::InsertImage => reply(self.insert_image()?),
             Request::AddImage { data_base64 } => reply(self.add_image(&data_base64)?),
             Request::Asset { name } => {
@@ -1948,6 +1955,7 @@ impl<H: Host> Session<H> {
         let preset = match preset {
             Preset::Print => ExportPreset::Print,
             Preset::Digital => ExportPreset::Digital,
+            Preset::PrintShop => ExportPreset::PrintShop,
         };
         let options = DocumentOptions {
             pdf: RenderOptions {
@@ -1958,7 +1966,9 @@ impl<H: Host> Session<H> {
             layers: LayerOptions {
                 enabled: layers,
                 hidden: typeset_layers(hidden),
-                signback_marks,
+                // Marks at the corners of the paper have no place in a
+                // printed book.
+                signback_marks: signback_marks && preset != ExportPreset::PrintShop,
             },
         };
         let runner = Arc::clone(&self.runner);

@@ -14,13 +14,15 @@
 //! * footnotes, cross-references (as links to bookmarks), captions with
 //!   Word's own `SEQ` numbering, and contents lists as Word fields;
 //! * one Word section per DocuGrid section, with paper size, orientation,
-//!   margins, columns, headers, footers and page numbers.
+//!   margins, columns, headers, footers, page numbers, page borders and
+//!   what stands behind the text.
 //!
-//! What does not carry over is reported as warnings (for example the
-//! diagonal watermark, or LaTeX the equation converter does not know).
+//! What does not carry over is reported as warnings (for example LaTeX the
+//! equation converter does not know).
 //! Nothing here reads or writes files: the caller gets bytes.
 
 mod omml;
+mod page_look;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -41,6 +43,7 @@ use docugrid_typeset::{
 };
 
 pub use omml::{Converted, to_omml};
+use page_look::Behind;
 
 /// A finished Word file.
 #[derive(Debug, Clone)]
@@ -89,7 +92,9 @@ const NS: &str = concat!(
     r#"xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" "#,
     r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" "#,
     r#"xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" "#,
-    r#"xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math""#
+    r#"xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" "#,
+    r#"xmlns:v="urn:schemas-microsoft-com:vml" "#,
+    r#"xmlns:o="urn:schemas-microsoft-com:office:office""#
 );
 
 const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
@@ -179,7 +184,8 @@ struct Writer<'a> {
     restart_pending: bool,
     /// The section's first page is still to be written.
     first_pending: bool,
-    /// Some even pages of the report have headers or footers of their own.
+    /// Some even pages of the report have headers or footers of their own, or
+    /// something behind the text that changes sides.
     even_pages: bool,
     /// The headers (`false`) and footers (`true`) written so far, by which
     /// pages they are for: a later section shows them unless it has its own.
@@ -187,6 +193,8 @@ struct Writer<'a> {
     running_count: usize,
     /// The files of pictures in headers and footers.
     running_pictures: BTreeMap<String, Picture>,
+    /// The files of pictures behind the text.
+    look_files: BTreeMap<String, String>,
     /// The Word section being written: a section with columns becomes
     /// several Word sections, one per run of columns or spanning blocks.
     part_cols: u8,
@@ -224,10 +232,11 @@ impl<'a> Writer<'a> {
             current: None,
             restart_pending: false,
             first_pending: false,
-            even_pages: pages_used(&input).any(|mp| mp.even_pages.is_some()),
+            even_pages: pages_used(&input).any(|mp| mp.even_pages.is_some() || mp.look_faces()),
             running_kinds: BTreeSet::new(),
             running_count: 0,
             running_pictures: BTreeMap::new(),
+            look_files: BTreeMap::new(),
             part_cols: 1,
             part_gap_mm: 6.0,
             part_line: false,
@@ -1030,7 +1039,15 @@ impl<'a> Writer<'a> {
     /// that starts a page. Word's own way: one for the pages without one of
     /// their own (`default`), and with it one for even pages (once any page
     /// of the report has its own, `even_pages`) and the first page.
-    fn running_refs(&mut self, mp: &MasterPage, width_mm: f64, section: &Section) -> String {
+    /// What stands behind the text is in the headers (`size` is the page's,
+    /// as it is turned).
+    fn running_refs(
+        &mut self,
+        mp: &MasterPage,
+        width_mm: f64,
+        size: (f64, f64),
+        section: &Section,
+    ) -> String {
         let mut s = String::new();
         for footer in [false, true] {
             let side = |p: &RunningPair| (if footer { &p.footer } else { &p.header }).clone();
@@ -1047,13 +1064,17 @@ impl<'a> Writer<'a> {
                 let Some(running) = running else { continue };
                 // Word shows the section before's where one is left out: an
                 // empty one is written once there is one to hide.
+                let behind = (!footer && page_look::has_shapes(mp)).then_some(Behind {
+                    size,
+                    even: kind == "even",
+                });
                 if !self.running_kinds.contains(&(footer, kind)) {
-                    if running.is_empty() {
+                    if running.is_empty() && behind.is_none() {
                         continue;
                     }
                     self.running_kinds.insert((footer, kind));
                 }
-                let rel = self.running(&running, mp, width_mm, section, footer);
+                let rel = self.running(&running, mp, width_mm, section, footer, behind);
                 let tag = if footer { "footer" } else { "header" };
                 let _ = write!(s, "<w:{tag}Reference w:type=\"{kind}\" r:id=\"{rel}\"/>");
             }
@@ -1070,9 +1091,11 @@ impl<'a> Writer<'a> {
         width_mm: f64,
         section: &Section,
         footer: bool,
+        behind: Option<Behind>,
     ) -> String {
         // A part names its pictures in relations of its own.
         let rels = std::mem::take(&mut self.rels);
+        let shapes = behind.map_or_else(String::new, |page| self.shapes(mp, page));
         let mut slots = [&r.start, &r.center, &r.end].map(|_| String::new());
         for (s, list) in slots.iter_mut().zip([&r.start, &r.center, &r.end]) {
             for p in list {
@@ -1103,7 +1126,7 @@ impl<'a> Writer<'a> {
             String::new()
         };
         let xml = format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{tag} {NS}><w:p><w:pPr><w:pStyle w:val=\"Running\"/><w:tabs><w:tab w:val=\"center\" w:pos=\"{}\"/><w:tab w:val=\"right\" w:pos=\"{w}\"/></w:tabs>{space}</w:pPr>{start}<w:r><w:tab/></w:r>{center}<w:r><w:tab/></w:r>{end}</w:p></w:{tag}>",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{tag} {NS}><w:p><w:pPr><w:pStyle w:val=\"Running\"/><w:tabs><w:tab w:val=\"center\" w:pos=\"{}\"/><w:tab w:val=\"right\" w:pos=\"{w}\"/></w:tabs>{space}</w:pPr>{shapes}{start}<w:r><w:tab/></w:r>{center}<w:r><w:tab/></w:r>{end}</w:p></w:{tag}>",
             w / 2
         );
         self.running_count += 1;
@@ -1290,7 +1313,7 @@ impl<'a> Writer<'a> {
         // A part that follows on the same page keeps the headers and
         // footers of the part before (Word's "same as previous").
         if self.part_new_page {
-            s.push_str(&self.running_refs(mp, width_mm, section));
+            s.push_str(&self.running_refs(mp, width_mm, (w, h), section));
         }
         // Later parts of the section are not its first page.
         let own_first = mp.first_page.is_some() && std::mem::take(&mut self.first_pending);
@@ -1314,6 +1337,7 @@ impl<'a> Writer<'a> {
             twips(footer_mm),
             twips(gutter),
         );
+        s.push_str(&self.page_borders(mp));
         let fmt = match mp.numbering {
             Numbering::LowerRoman => Some("lowerRoman"),
             Numbering::UpperRoman => Some("upperRoman"),
@@ -1377,9 +1401,6 @@ impl<'a> Writer<'a> {
                 (None, _) => mp.columns,
             };
             self.set_part_cols(first);
-            if mp.watermark.is_some() {
-                self.warn("the diagonal watermark is left out of the Word copy");
-            }
             if mp.show_document_title {
                 let t = esc(&self.input.document.title);
                 let _ = write!(
@@ -1692,9 +1713,15 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
     } else {
         ""
     };
+    // A page border measured from the text goes round the text alone.
+    let borders = if pages_used(&w.input).any(|mp| mp.border.is_some()) {
+        "<w:bordersDoNotSurroundHeader/><w:bordersDoNotSurroundFooter/>"
+    } else {
+        ""
+    };
     let settings = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{mirror}<w:defaultTabStop w:val="720"/>{even}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{mirror}{borders}<w:defaultTabStop w:val="720"/>{even}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
     );
     let core = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

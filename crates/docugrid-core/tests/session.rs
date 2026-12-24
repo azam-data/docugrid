@@ -3271,3 +3271,73 @@ fn without_a_worker_or_the_engine_nothing_is_laid_out() {
         "{r}"
     );
 }
+
+#[test]
+fn page_design_goes_on_one_master_page_or_on_all() {
+    // Phase WP: Layout > Page design.
+    let mut s = session();
+    call(&mut s, &json!({"cmd":"document"}));
+    let svg = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCA1Ij48cmVjdCB3aWR0aD0iMTAiIGhlaWdodD0iNSIvPjwvc3ZnPg==";
+    let logo = call(&mut s, &json!({"cmd":"add_image","data_base64":svg}))["asset"].clone();
+    let set = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body",
+            "setup":{"border":{"style":"dashed"},"background":{"picture":{"asset":logo}}},
+            "all_pages":{"watermark":{"text":"DRAFT"}}}),
+    );
+    assert_eq!(kind(&set), "document", "{set}");
+    let looks = &set["state"]["page_looks"];
+    for key in ["cover", "front-matter", "report-body", "wide-landscape"] {
+        assert_eq!(looks[key]["watermark"]["text"], "DRAFT", "{key}");
+    }
+    assert_eq!(
+        looks["report-body"]["border"]["edges"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    assert_eq!(looks["cover"]["border"], Value::Null);
+    assert_eq!(looks["cover"]["setup"]["border"]["edges"], json!([]));
+
+    // What the window sends back for "none" takes it away.
+    let bare = json!({"text":"","color":"#9AA4AE","opacity_percent":18});
+    let off = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"cover","setup":{"watermark":bare}}),
+    );
+    assert_eq!(
+        off["state"]["page_looks"]["cover"]["watermark"],
+        Value::Null
+    );
+    assert_eq!(
+        off["state"]["page_looks"]["report-body"]["watermark"]["text"],
+        "DRAFT"
+    );
+
+    // A mistake changes nothing and says what is wrong.
+    let wrong = |s: &mut Session<FakeHost>, setup: Value| {
+        let r = call(
+            s,
+            &json!({"cmd":"set_page_setup","master_page":"cover","setup":setup}),
+        );
+        assert_eq!(kind(&r), "error", "{r}");
+        r["message"].as_str().unwrap().to_owned()
+    };
+    let gone = json!({"background":{"picture":{"asset":format!("{}.png", "0".repeat(64))}}});
+    assert!(wrong(&mut s, gone).contains("not in this report"));
+    let far = json!({"border":{"distance_mm":35.0}});
+    assert!(wrong(&mut s, far).starts_with("The page border must be in the margins"));
+
+    // One step for one Apply, on all pages.
+    call(&mut s, &json!({"cmd":"undo"}));
+    let r = call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(
+        r["state"]["page_looks"]["wide-landscape"]["watermark"],
+        Value::Null
+    );
+    assert_eq!(
+        r["state"]["page_looks"]["report-body"]["border"],
+        Value::Null
+    );
+}

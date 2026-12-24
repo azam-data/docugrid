@@ -21,7 +21,7 @@ pub const MARK_SIZE_MM: f32 = 1.0;
 /// Office printers leave about 4 to 5 mm unprinted at the edges.
 pub const MARK_INSET_MM: f32 = 7.0;
 
-const PT_PER_MM: f32 = 72.0 / 25.4;
+pub(crate) const PT_PER_MM: f32 = 72.0 / 25.4;
 
 /// Adds the four corner marks to every page of `doc`.
 ///
@@ -48,39 +48,42 @@ pub fn add(doc: &mut lopdf::Document) -> Result<(), String> {
             ));
         }
         ops.push_str("f\nQ\nEMC\n");
-        let marks = doc.add_object(Stream::new(Dictionary::new(), ops.into_bytes()));
-        let dict = doc
-            .get_dictionary_mut(page)
-            .map_err(|e| format!("page {page:?}: {e}"))?;
-        let mut contents = vec![Object::Reference(open)];
-        match dict.get(b"Contents") {
-            Ok(Object::Array(list)) => contents.extend(list.iter().cloned()),
-            Ok(other @ Object::Reference(_)) => contents.push(other.clone()),
-            _ => return Err(format!("page {page:?} has no content stream")),
-        }
-        contents.push(Object::Reference(marks));
-        dict.set("Contents", Object::Array(contents));
+        append(doc, page, open, ops)?;
     }
     Ok(())
 }
 
-fn media_box(doc: &lopdf::Document, page: ObjectId) -> Result<[f32; 4], String> {
+/// Draws `ops` over page `page`. They start with a `Q` that takes back the
+/// page's own graphics state, which `open` (a stream of one `q`) keeps.
+pub(crate) fn append(
+    doc: &mut lopdf::Document,
+    page: ObjectId,
+    open: ObjectId,
+    ops: String,
+) -> Result<(), String> {
+    let marks = doc.add_object(Stream::new(Dictionary::new(), ops.into_bytes()));
+    let dict = doc
+        .get_dictionary_mut(page)
+        .map_err(|e| format!("page {page:?}: {e}"))?;
+    let mut contents = vec![Object::Reference(open)];
+    match dict.get(b"Contents") {
+        Ok(Object::Array(list)) => contents.extend(list.iter().cloned()),
+        Ok(other @ Object::Reference(_)) => contents.push(other.clone()),
+        _ => return Err(format!("page {page:?} has no content stream")),
+    }
+    contents.push(Object::Reference(marks));
+    dict.set("Contents", Object::Array(contents));
+    Ok(())
+}
+
+pub(crate) fn media_box(doc: &lopdf::Document, page: ObjectId) -> Result<[f32; 4], String> {
     let mut id = page;
     for _ in 0..32 {
         let dict = doc
             .get_dictionary(id)
             .map_err(|e| format!("page {page:?}: {e}"))?;
         if let Ok(b) = dict.get(b"MediaBox") {
-            let (_, b) = doc.dereference(b).map_err(|e| e.to_string())?;
-            let list = b.as_array().map_err(|e| e.to_string())?;
-            let mut out = [0.0f32; 4];
-            if list.len() != 4 {
-                return Err(format!("page {page:?}: MediaBox is not four numbers"));
-            }
-            for (o, v) in out.iter_mut().zip(list) {
-                *o = v.as_float().map_err(|e| e.to_string())?;
-            }
-            return Ok(out);
+            return numbers(doc, b).map_err(|e| format!("page {page:?}: MediaBox: {e}"));
         }
         id = dict
             .get(b"Parent")
@@ -88,4 +91,18 @@ fn media_box(doc: &lopdf::Document, page: ObjectId) -> Result<[f32; 4], String> 
             .map_err(|_| format!("page {page:?} has no MediaBox"))?;
     }
     Err(format!("page {page:?}: page tree too deep"))
+}
+
+/// The four numbers of a page box.
+pub(crate) fn numbers(doc: &lopdf::Document, list: &Object) -> Result<[f32; 4], String> {
+    let (_, list) = doc.dereference(list).map_err(|e| e.to_string())?;
+    let list = list.as_array().map_err(|e| e.to_string())?;
+    let mut out = [0.0f32; 4];
+    if list.len() != 4 {
+        return Err("not four numbers".into());
+    }
+    for (o, v) in out.iter_mut().zip(list) {
+        *o = v.as_float().map_err(|e| e.to_string())?;
+    }
+    Ok(out)
 }

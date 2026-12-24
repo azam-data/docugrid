@@ -165,6 +165,57 @@ export function sheetGeometry(look) {
   };
 }
 
+/** A strength of 0 to 100 percent as a CSS opacity. */
+export const percent = (v) => String(Math.min(100, Math.max(0, v)) / 100);
+
+const COLOR = /^#[0-9A-Fa-f]{6}$/;
+const color = (c) => (COLOR.test(c) ? c : 'transparent');
+const FACING = { top: 'top', bottom: 'bottom', left: 'right', right: 'left' };
+
+/** The edge of an odd page that `edge` is: with margins that mirror, `left`
+ * is the bound edge, which can be at the right. It works both ways. */
+function oddEdge(look, edge) {
+  return look.mirror_margins && look.setup.binding.side === 'right' ? FACING[edge] : edge;
+}
+
+/**
+ * What a sheet draws behind the text, but for a watermark's words, in the
+ * order it is drawn: `{ kind, style, asset? }`, with the CSS of a box in the
+ * sheet and the stored picture it shows.
+ */
+export function behindBoxes(look) {
+  const out = [];
+  const { background: b = {}, border: r, watermark: w } = look;
+  const whole = { inset: '0' };
+  if (b.color) out.push({ kind: 'fill', style: { ...whole, background: color(b.color) } });
+  if (b.picture) out.push({ kind: 'photo', asset: b.picture.asset, style: { ...whole, opacity: percent(b.picture.opacity_percent) } });
+  if (b.band) {
+    const at = oddEdge(look, b.band.edge);
+    const far = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' }[at];
+    const across = at === 'top' || at === 'bottom' ? 'height' : 'width';
+    out.push({ kind: 'band', style: { ...whole, [far]: 'auto', [across]: mm(b.band.width_mm), background: color(b.band.color) } });
+  }
+  if (w && w.picture) {
+    const style = { top: mm(look.height_mm / 2), width: mm((look.width_mm * w.picture.width_percent) / 100), opacity: percent(w.opacity_percent) };
+    if (w.straight) style.rotate = '35deg';
+    out.push({ kind: 'logo', asset: w.picture.asset, style });
+  }
+  if (r) {
+    const style = {};
+    for (const [e, side] of [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']]) {
+      const set = oddEdge(look, e);
+      const drawn = r.edges.includes(set);
+      // The binding margin at this edge comes on top.
+      style[e] = drawn ? mm(r.distance_mm + look.margins[e] - look.setup.margins[set]) : '0';
+      // CSS counts both lines of a double border and the gap between.
+      const thick = r.width_pt * (r.style === 'double' ? 3 : 1);
+      style[`border${side}`] = drawn ? `${thick}pt ${r.style} ${color(r.color)}` : '0';
+    }
+    out.push({ kind: 'border', style });
+  }
+  return out;
+}
+
 /** Cap height of Noto Sans, in em: Typst measures a line from the cap
  * height to the baseline, then adds the leading. */
 const CAP_HEIGHT_EM = 0.714;

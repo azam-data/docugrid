@@ -104,7 +104,7 @@ the theme's headers, footers and watermark.
 "images": { "logo": "logo.png", "signature": "signature.png" }
 ```
 
-- The key (`logo`) is what image blocks, headers and footers name in `"asset"`. Keys follow the
+- The key (`logo`) is what image blocks and master pages name in `"asset"`. Keys follow the
   same rule as field names.
 - The value is a file name in the template's folder: PNG, JPEG or SVG, at
   most 8 MB. Just the name: no folders, no `..`.
@@ -167,11 +167,32 @@ such as `"letter"` or `"report-body"`; up to 64 Master Pages.
 | `footer` | no | empty | a running line, see below |
 | `first_page` | no | none | `{"header": ..., "footer": ...}` for the first page of each section on this page; what you leave out is empty |
 | `even_pages` | no | none | the same, for the 2nd, 4th, 6th … page of the report |
-| `watermark` | no | none | `{"text": "DRAFT", "color": "#9AA4AE", "opacity_percent": 18}`; opacity 0 to 100 |
+| `watermark` | no | none | `{"text": "DRAFT", "color": "#9AA4AE", "opacity_percent": 18, "size_pt": 64}`; opacity 0 to 100, size 12 to 300. Or a picture in place of `text`: `{"picture": {"asset": "logo", "width_percent": 50}}`, 5 to 100 percent of the page's width. `"straight": true` leaves it unslanted |
+| `background` | no | none | any of a `color`, a `picture` and a `band`, see below |
+| `border` | no | none | a line round the page, see below |
 | `numbering` | no | `"arabic"` | `"none"`, `"arabic"` (1, 2), `"lower_roman"` (i, ii), `"upper_roman"` (I, II), `"bangla"` (১, ২), `"arabic_indic"` (١, ٢) |
 | `restart_numbering` | no | `false` | `true` starts page numbers at 1 in this section |
 | `show_document_title` | no | `false` | `true` prints the document title at the top of the section (for covers) |
 | `generated` | no | `[]` | lists printed at the start of the section: `"table_of_contents"`, `"list_of_tables"`, `"list_of_figures"` |
+
+**Background and border.** The picture covers the whole page, and what does
+not fit its shape is cut off. A band is 1 to 300 mm wide, along `"top"`,
+`"bottom"`, `"left"` or `"right"` (with `mirror_margins`, `left` is the bound
+edge and `right` the outer one):
+
+```json
+"background": {
+  "color": "#F4F7FA",
+  "picture": { "asset": "photo", "opacity_percent": 40 },
+  "band": { "edge": "left", "width_mm": 15, "color": "#0B3D6B" }
+},
+"border": { "edges": ["top", "bottom", "left", "right"], "style": "solid", "width_pt": 1, "color": "#0B3D6B", "distance_mm": 10 }
+```
+
+In `border` everything can be left out: these are the usual values. `style`
+is `"solid"`, `"dashed"`, `"dotted"` or `"double"`, `width_pt` 0.25 to 6, and
+`distance_mm` 3 to 40 from the paper's edge, but no more than the margin.
+Keep a background pale: the text has to be easy to read on it.
 
 **Running lines (header and footer)** have three places, each a list of
 parts: `start` (left), `center` and `end` (right). At most 24 parts in

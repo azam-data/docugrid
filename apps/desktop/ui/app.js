@@ -12954,11 +12954,11 @@
           {
             tag: "span.inline-sparkline[data-spark]",
             getAttrs: (dom) => {
-              const color = dom.getAttribute("data-spark-color");
+              const color2 = dom.getAttribute("data-spark-color");
               return {
                 reference: dom.getAttribute("data-spark"),
                 style: dom.getAttribute("data-spark-style") === "bars" ? "bars" : "line",
-                color: COLOR_RE.test(color || "") ? color : null
+                color: COLOR_RE.test(color2 || "") ? color2 : null
               };
             }
           }
@@ -13093,11 +13093,11 @@
 
   // src/sparklinemodel.js
   var DEFAULT_COLOR = "#1D4ED8";
-  function toAst({ reference, style, color }) {
-    return { reference, ...style === "bars" ? { style } : {}, ...color ? { color } : {} };
+  function toAst({ reference, style, color: color2 }) {
+    return { reference, ...style === "bars" ? { style } : {}, ...color2 ? { color: color2 } : {} };
   }
-  function toAttrs({ reference, style, color }) {
-    const named = color && color.toUpperCase() !== DEFAULT_COLOR ? color : null;
+  function toAttrs({ reference, style, color: color2 }) {
+    const named = color2 && color2.toUpperCase() !== DEFAULT_COLOR ? color2 : null;
     return { reference: String(reference || "").trim(), style: style === "bars" ? "bars" : "line", color: named };
   }
 
@@ -13459,12 +13459,12 @@
       const [ns, ne] = units[at + 1];
       return { from, to: { section: si, index: i2 + (ne - ns) } };
     }
-    const whole = i2 === 0 && end === levels.length;
+    const whole2 = i2 === 0 && end === levels.length;
     const target = si + dir;
     if (target < 0 || target >= sections.length) {
       return { error: dir < 0 ? "This is already at the top of the report." : "This is already at the end of the report." };
     }
-    if (whole) return { error: "A section keeps at least one block. Move the section, or add a block to it first." };
+    if (whole2) return { error: "A section keeps at least one block. Move the section, or add a block to it first." };
     return { from, to: { section: target, index: dir < 0 ? sections[target].length : 0 } };
   }
   function shortText(text2, max = 40) {
@@ -13923,7 +13923,7 @@
     const { doc: doc3 } = paste;
     const rows = Array.from(node.rows).filter((r) => !lookOf(r, look, paste).hidden);
     if (node.querySelector("table") || node.getAttribute("role") === "presentation" || rows.reduce((n, r) => n + r.cells.length, 0) <= 1) {
-      for (const row of rows) for (const cell of Array.from(row.cells)) walk(cell, out, cellLook(cell, look, paste), at);
+      for (const row2 of rows) for (const cell of Array.from(row2.cells)) walk(cell, out, cellLook(cell, look, paste), at);
       return;
     }
     const grid = paste.embeds && !at.inline ? tableGrid(rows, look, paste) : null;
@@ -13939,10 +13939,10 @@
       if (!grid) return;
       paste.left.tables += 1;
     }
-    for (const row of rows) {
+    for (const row2 of rows) {
       const line = at.inline ? out : doc3.createElement("p");
       if (at.inline && out.hasChildNodes()) out.appendChild(doc3.createElement("br"));
-      for (const cell of Array.from(row.cells)) {
+      for (const cell of Array.from(row2.cells)) {
         walk(cell, line, cellLook(cell, look, paste), { ...at, inline: true, after: null });
         line.appendChild(doc3.createTextNode("	"));
       }
@@ -13953,7 +13953,7 @@
   function tableGrid(rows, look, paste) {
     const grid = [];
     const taken = [];
-    for (const row of rows) {
+    for (const row2 of rows) {
       const line = [];
       const skip = () => {
         while (taken[line.length] > 0) {
@@ -13961,7 +13961,7 @@
           line.push({ text: "", look: {} });
         }
       };
-      for (const cell of Array.from(row.cells)) {
+      for (const cell of Array.from(row2.cells)) {
         skip();
         if (line.length > MAX_TABLE_COLUMNS) break;
         const across = Math.min(Math.max(1, cell.colSpan || 1), MAX_TABLE_COLUMNS + 1);
@@ -14004,13 +14004,13 @@
     if (["left", "center", "right"].includes(align)) value2.look.align = align;
     const fill2 = {};
     for (const el of [cell.parentNode, cell]) applyElement(fill2, el, paste.sheet);
-    const color = fill2.highlight || cssColor(cell.getAttribute("bgcolor") || "");
-    if (color && color !== "#ffffff") value2.look.fill = color;
+    const color2 = fill2.highlight || cssColor(cell.getAttribute("bgcolor") || "");
+    if (color2 && color2 !== "#ffffff") value2.look.fill = color2;
     return value2;
   }
-  function holdsNames(row, grid) {
+  function holdsNames(row2, grid) {
     if (grid.length < 2) return false;
-    if (Array.from(row.cells).every((c) => c.localName === "th")) return true;
+    if (Array.from(row2.cells).every((c) => c.localName === "th")) return true;
     const number = (t) => /^[-(]?[\d,]*\.?\d+%?\)?$/.test(t) && !/^(?:19|20)\d\d$/.test(t);
     return grid[0].some((c) => c.text) && !grid[0].some((c) => number(c.text));
   }
@@ -14210,7 +14210,7 @@
       h(
         "div",
         { class: "cp-theme", role: "group", "aria-label": "Theme colours" },
-        grid.map((row, r) => h("div", { class: `cp-row${r === 0 ? " cp-row-base" : ""}` }, row.map((c) => swatch(c.hex, c.name, cur, choose2))))
+        grid.map((row2, r) => h("div", { class: `cp-row${r === 0 ? " cp-row-base" : ""}` }, row2.map((c) => swatch(c.hex, c.name, cur, choose2))))
       ),
       h("div", { class: "panel-label" }, "Standard colours"),
       h("div", { class: "cp-row", role: "group", "aria-label": "Standard colours" }, STANDARD.map(([hex, name]) => swatch(hex, name, cur, choose2))),
@@ -14461,10 +14461,10 @@
     clip: null
     // { text, sheet, range, cut }: cells copied in Calc, held in Rust for a paste
   };
-  function tableAt(row, col2, sheet = calc.sheet) {
+  function tableAt(row2, col2, sheet = calc.sheet) {
     if (!store.overview) return null;
     return store.overview.tables.find(
-      (t) => t.sheet === sheet && row >= t.header_row && row <= t.header_row + t.rows && col2 >= t.left_col && col2 < t.left_col + t.columns.length
+      (t) => t.sheet === sheet && row2 >= t.header_row && row2 <= t.header_row + t.rows && col2 >= t.left_col && col2 < t.left_col + t.columns.length
     ) || null;
   }
   function selRange() {
@@ -14482,7 +14482,7 @@
     return r.top === r.bottom && r.left === r.right ? a : `${a}:${columnLetter(r.right)}${r.bottom}`;
   }
   function absolute(r) {
-    const one = (row, col2) => `$${columnLetter(col2)}$${row}`;
+    const one = (row2, col2) => `$${columnLetter(col2)}$${row2}`;
     return r.top === r.bottom && r.left === r.right ? one(r.top, r.left) : `${one(r.top, r.left)}:${one(r.bottom, r.right)}`;
   }
   function quoteSheet(name) {
@@ -14512,7 +14512,7 @@
     }
     renderNavigator();
   }
-  function navItem(label2, meta, active2, onclick, extra, color) {
+  function navItem(label2, meta, active2, onclick, extra, color2) {
     const el = h(
       "div",
       {
@@ -14525,7 +14525,7 @@
       h("div", { class: "nav-item-text" }, h("strong", null, label2), meta ? h("div", { class: "tabular muted" }, meta) : null),
       extra
     );
-    if (color && HEX.test(color)) el.style.borderInlineStart = `4px solid ${color}`;
+    if (color2 && HEX.test(color2)) el.style.borderInlineStart = `4px solid ${color2}`;
     return el;
   }
   function renderNavigator() {
@@ -14601,9 +14601,9 @@
     renderGrid();
     if (calc.sel) showSelection();
   }
-  function inRange(row, col2) {
+  function inRange(row2, col2) {
     const r = selRange();
-    return Boolean(r) && row >= r.top && row <= r.bottom && col2 >= r.left && col2 <= r.right;
+    return Boolean(r) && row2 >= r.top && row2 <= r.bottom && col2 >= r.left && col2 <= r.right;
   }
   function applyLook(td, look) {
     if (!look) return;
@@ -14632,13 +14632,13 @@
         (c) => h("th", { class: c <= v.frozen_columns ? "frozen-col" : null, onmousedown: (e) => selectColumn(c, e.shiftKey) }, columnLetter(c))
       )
     );
-    const body = v.cells.map((row, r) => {
+    const body = v.cells.map((row2, r) => {
       const R = v.row_numbers[r];
       return h(
         "tr",
         { class: R <= v.frozen_rows ? "frozen-row" : null },
         h("td", { class: "row-num", onmousedown: (e) => selectRow(R, e.shiftKey) }, String(R)),
-        row.map((cell, c) => {
+        row2.map((cell, c) => {
           const C = v.col_numbers[c];
           const t = tableAt(R, C);
           const cls = ["excel-cell-static"];
@@ -14721,10 +14721,10 @@
     calc.left = Math.max(1, calc.left + dc);
     loadGrid();
   }
-  function cellAt(row, col2) {
+  function cellAt(row2, col2) {
     const v = calc.view;
     if (!v) return null;
-    const r = v.row_numbers.indexOf(row);
+    const r = v.row_numbers.indexOf(row2);
     const c = v.col_numbers.indexOf(col2);
     return r >= 0 && c >= 0 ? v.cells[r][c] : null;
   }
@@ -14745,14 +14745,14 @@
     }
     return null;
   }
-  function pointAt(row, col2, extend) {
+  function pointAt(row2, col2, extend) {
     const p = calc.point;
     if (!p) return;
-    if (!extend || !p.from) p.from = { row, col: col2 };
+    if (!extend || !p.from) p.from = { row: row2, col: col2 };
     const r = {
-      top: Math.min(p.from.row, row),
+      top: Math.min(p.from.row, row2),
       left: Math.min(p.from.col, col2),
-      bottom: Math.max(p.from.row, row),
+      bottom: Math.max(p.from.row, row2),
       right: Math.max(p.from.col, col2)
     };
     const ref = rangeText(r);
@@ -14783,15 +14783,15 @@
     }
     const td = e.target.closest && e.target.closest("td[data-row]");
     if (!td) return;
-    const row = Number(td.dataset.row);
+    const row2 = Number(td.dataset.row);
     const col2 = Number(td.dataset.col);
     if (calc.dragging === "point") {
-      pointAt(row, col2, true);
+      pointAt(row2, col2, true);
       return;
     }
-    if (!calc.sel || calc.sel.row === row && calc.sel.col === col2) return;
+    if (!calc.sel || calc.sel.row === row2 && calc.sel.col === col2) return;
     if (!calc.anchor) calc.anchor = calc.sel;
-    calc.sel = { row, col: col2 };
+    calc.sel = { row: row2, col: col2 };
     showSelection();
   }
   function showSelection() {
@@ -14809,16 +14809,16 @@
       renderImpact();
     }
   }
-  function selectCell(row, col2, extend) {
+  function selectCell(row2, col2, extend) {
     if (extend && calc.sel) {
       if (!calc.anchor) calc.anchor = calc.sel;
     } else calc.anchor = null;
-    calc.sel = { row, col: col2 };
+    calc.sel = { row: row2, col: col2 };
     showSelection();
   }
-  function selectRow(row, extend) {
-    if (!extend || !calc.sel) calc.anchor = { row, col: 1 };
-    calc.sel = { row, col: 16384 };
+  function selectRow(row2, extend) {
+    if (!extend || !calc.sel) calc.anchor = { row: row2, col: 1 };
+    calc.sel = { row: row2, col: 16384 };
     showSelection();
   }
   function selectColumn(col2, extend) {
@@ -14837,22 +14837,22 @@
       if (i2 >= 0 && list2[i2 + d] !== void 0) return list2[i2 + d];
       return Math.min(max, Math.max(1, at + d));
     };
-    const row = dr ? step(v.row_numbers, calc.sel.row, dr, 1048576) : calc.sel.row;
+    const row2 = dr ? step(v.row_numbers, calc.sel.row, dr, 1048576) : calc.sel.row;
     const col2 = dc ? step(v.col_numbers, calc.sel.col, dc, 16384) : calc.sel.col;
     if (extend) {
       if (!calc.anchor) calc.anchor = calc.sel;
     } else calc.anchor = null;
-    calc.sel = { row, col: col2 };
+    calc.sel = { row: row2, col: col2 };
     const lastRow = v.row_numbers[v.row_numbers.length - 1];
     const lastCol = v.col_numbers[v.col_numbers.length - 1];
     const firstRow = v.row_numbers[v.frozen_rows] ?? v.row_numbers[0];
     const firstCol = v.col_numbers[v.frozen_columns] ?? v.col_numbers[0];
     let reload = false;
-    if (row > lastRow) {
-      calc.top += row - lastRow;
+    if (row2 > lastRow) {
+      calc.top += row2 - lastRow;
       reload = true;
-    } else if (row < firstRow && row > v.frozen_rows) {
-      calc.top = row;
+    } else if (row2 < firstRow && row2 > v.frozen_rows) {
+      calc.top = row2;
       reload = true;
     }
     if (col2 > lastCol) {
@@ -14865,17 +14865,17 @@
     if (reload) await loadGrid();
     else showSelection();
   }
-  function editCell(row, col2, first) {
-    const td = document.querySelector(`#calc-grid-container td[data-row="${row}"][data-col="${col2}"]`);
+  function editCell(row2, col2, first) {
+    const td = document.querySelector(`#calc-grid-container td[data-row="${row2}"][data-col="${col2}"]`);
     if (!td) return;
-    selectCell(row, col2, false);
-    const input = h("input", { class: "excel-cell-input", type: "text", "aria-label": `Cell ${columnLetter(col2)}${row}` });
-    input.value = first !== void 0 ? first : editText(cellAt(row, col2));
+    selectCell(row2, col2, false);
+    const input = h("input", { class: "excel-cell-input", type: "text", "aria-label": `Cell ${columnLetter(col2)}${row2}` });
+    input.value = first !== void 0 ? first : editText(cellAt(row2, col2));
     td.replaceChildren(input);
     attachFormulaHelp(input);
     input.focus();
     if (first === void 0) input.select();
-    calc.editing = { row, col: col2, input };
+    calc.editing = { row: row2, col: col2, input };
     let done = false;
     const finish = async (commit, dr, dc) => {
       if (done) return;
@@ -14883,7 +14883,7 @@
       calc.editing = null;
       hideFormulaHelp();
       stopPointing();
-      if (commit) await setCell(row, col2, input.value);
+      if (commit) await setCell(row2, col2, input.value);
       else renderGrid();
       $("calc-grid-container").focus({ preventScroll: true });
       if (dr || dc) await move(dr, dc, false);
@@ -14917,13 +14917,13 @@
       finish(true);
     });
   }
-  async function setCell(row, col2, input) {
-    const before = cellAt(row, col2);
+  async function setCell(row2, col2, input) {
+    const before = cellAt(row2, col2);
     if (before && editText(before) === input) {
       renderGrid();
       return;
     }
-    const r = await callInOrder("calc_set_cell", { sheet: calc.sheet, row, col: col2, input });
+    const r = await callInOrder("calc_set_cell", { sheet: calc.sheet, row: row2, col: col2, input });
     if (r.kind === "error") {
       toast(r.message, "error");
       renderGrid();
@@ -14961,11 +14961,11 @@
     const r = selRange();
     await change("calc_set_cells", { sheet: calc.sheet, top: r.top, left: r.left, rows });
   }
-  function inCopied(row, col2) {
+  function inCopied(row2, col2) {
     const c = calc.clip;
     if (!c || c.sheet !== calc.sheet) return false;
     const r = c.range;
-    return row >= r.top && row <= r.bottom && col2 >= r.left && col2 <= r.right;
+    return row2 >= r.top && row2 <= r.bottom && col2 >= r.left && col2 <= r.right;
   }
   function markCopied() {
     for (const td of document.querySelectorAll("#calc-grid-container td[data-row]")) {
@@ -15032,17 +15032,17 @@
       toast(NOTHING_COPIED);
       return;
     }
-    const whole = (run2) => c.cut ? null : run2;
+    const whole2 = (run2) => c.cut ? null : run2;
     const why = c.cut ? "Cut cells paste as they are; copy them instead to paste part of them" : null;
     const from = `${c.cut ? "Cut" : "Copied"}: ${quoteSheet(c.sheet)}!${rangeText(c.range)}`;
     popMenu(
       [
         ["Paste", () => pasteCopied("all", false), `${from}. Formulas, values and formatting (Ctrl+V)`],
-        ["Formulas", whole(() => pasteCopied("formulas", false)), why || "Formulas and values; the formatting here stays"],
-        ["Values only", whole(() => pasteCopied("values", false)), why || "The results, without formulas or formatting"],
-        ["Formatting only", whole(() => pasteCopied("formats", false)), why || "The look only; what the cells hold stays"],
+        ["Formulas", whole2(() => pasteCopied("formulas", false)), why || "Formulas and values; the formatting here stays"],
+        ["Values only", whole2(() => pasteCopied("values", false)), why || "The results, without formulas or formatting"],
+        ["Formatting only", whole2(() => pasteCopied("formats", false)), why || "The look only; what the cells hold stays"],
         null,
-        ["Transpose", whole(() => pasteCopied("all", true)), why || "Rows become columns and columns rows"]
+        ["Transpose", whole2(() => pasteCopied("all", true)), why || "Rows become columns and columns rows"]
       ],
       x,
       y,
@@ -15120,11 +15120,11 @@
       editCell(calc.sel.row, calc.sel.col, k);
     }
   }
-  async function setCellFromPages(sheet, row, col2, input) {
-    return change("calc_set_cell", { sheet, row, col: col2, input });
+  async function setCellFromPages(sheet, row2, col2, input) {
+    return change("calc_set_cell", { sheet, row: row2, col: col2, input });
   }
-  async function tableEditFromPages(table2, edit, row, col2) {
-    return change("calc_table_edit", { table: table2, edit, row, col: col2 });
+  async function tableEditFromPages(table2, edit, row2, col2) {
+    return change("calc_table_edit", { table: table2, edit, row: row2, col: col2 });
   }
   async function calcUndo() {
     await change("calc_undo");
@@ -15561,16 +15561,16 @@
       insertFunction("SUM", target);
       return;
     }
-    const { row, col: col2 } = calc.sel;
+    const { row: row2, col: col2 } = calc.sel;
     const isNumber = (r2, c) => cellAt(r2, c)?.kind === "number";
-    let r = row - 1;
+    let r = row2 - 1;
     while (r >= 1 && isNumber(r, col2)) r -= 1;
     let range = "";
-    if (r < row - 1) range = rangeText({ top: r + 1, left: col2, bottom: row - 1, right: col2 });
+    if (r < row2 - 1) range = rangeText({ top: r + 1, left: col2, bottom: row2 - 1, right: col2 });
     else {
       let c = col2 - 1;
-      while (c >= 1 && isNumber(row, c)) c -= 1;
-      if (c < col2 - 1) range = rangeText({ top: row, left: c + 1, bottom: row, right: col2 - 1 });
+      while (c >= 1 && isNumber(row2, c)) c -= 1;
+      if (c < col2 - 1) range = rangeText({ top: row2, left: c + 1, bottom: row2, right: col2 - 1 });
     }
     insertFunction("SUM", null, range);
   }
@@ -16207,6 +16207,22 @@
     );
   }
 
+  // src/assets.js
+  var pictures2 = /* @__PURE__ */ new Map();
+  function assetUrl(asset) {
+    if (!pictures2.has(asset)) {
+      pictures2.set(
+        asset,
+        call("asset", { name: asset }).then((r) => {
+          if (r.kind === "image") return base64Url(r.data_base64, r.mime);
+          pictures2.delete(asset);
+          return null;
+        })
+      );
+    }
+    return pictures2.get(asset);
+  }
+
   // src/fontlist.js
   var NOTES = {
     never: "its licence does not allow PDFs",
@@ -16389,6 +16405,43 @@
       watermarkTop: mm(look.height_mm / 2)
     };
   }
+  var percent = (v) => String(Math.min(100, Math.max(0, v)) / 100);
+  var COLOR = /^#[0-9A-Fa-f]{6}$/;
+  var color = (c) => COLOR.test(c) ? c : "transparent";
+  var FACING = { top: "top", bottom: "bottom", left: "right", right: "left" };
+  function oddEdge(look, edge) {
+    return look.mirror_margins && look.setup.binding.side === "right" ? FACING[edge] : edge;
+  }
+  function behindBoxes(look) {
+    const out = [];
+    const { background: b = {}, border: r, watermark: w } = look;
+    const whole2 = { inset: "0" };
+    if (b.color) out.push({ kind: "fill", style: { ...whole2, background: color(b.color) } });
+    if (b.picture) out.push({ kind: "photo", asset: b.picture.asset, style: { ...whole2, opacity: percent(b.picture.opacity_percent) } });
+    if (b.band) {
+      const at = oddEdge(look, b.band.edge);
+      const far = { top: "bottom", bottom: "top", left: "right", right: "left" }[at];
+      const across = at === "top" || at === "bottom" ? "height" : "width";
+      out.push({ kind: "band", style: { ...whole2, [far]: "auto", [across]: mm(b.band.width_mm), background: color(b.band.color) } });
+    }
+    if (w && w.picture) {
+      const style = { top: mm(look.height_mm / 2), width: mm(look.width_mm * w.picture.width_percent / 100), opacity: percent(w.opacity_percent) };
+      if (w.straight) style.rotate = "35deg";
+      out.push({ kind: "logo", asset: w.picture.asset, style });
+    }
+    if (r) {
+      const style = {};
+      for (const [e, side] of [["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"]]) {
+        const set = oddEdge(look, e);
+        const drawn = r.edges.includes(set);
+        style[e] = drawn ? mm(r.distance_mm + look.margins[e] - look.setup.margins[set]) : "0";
+        const thick = r.width_pt * (r.style === "double" ? 3 : 1);
+        style[`border${side}`] = drawn ? `${thick}pt ${r.style} ${color(r.color)}` : "0";
+      }
+      out.push({ kind: "border", style });
+    }
+    return out;
+  }
   var CAP_HEIGHT_EM = 0.714;
   function typeVars(t) {
     if (!t) return {};
@@ -16475,25 +16528,24 @@
       })
     );
   }
-  var pictures2 = /* @__PURE__ */ new Map();
-  function runningPicture({ asset, height_mm }) {
-    const img = h("img", { class: "sheet-picture", alt: "" });
-    img.style.height = `min(${height_mm}mm, 100%)`;
-    if (!pictures2.has(asset)) {
-      pictures2.set(
-        asset,
-        call("asset", { name: asset }).then((r) => {
-          if (r.kind === "image") return base64Url(r.data_base64, r.mime);
-          pictures2.delete(asset);
-          return null;
-        })
-      );
-    }
-    pictures2.get(asset).then((url) => {
+  function showAsset(img, asset) {
+    assetUrl(asset).then((url) => {
       if (url) img.src = url;
       else img.remove();
     });
     return img;
+  }
+  function runningPicture({ asset, height_mm }) {
+    const img = h("img", { class: "sheet-picture", alt: "" });
+    img.style.height = `min(${height_mm}mm, 100%)`;
+    return showAsset(img, asset);
+  }
+  function behind(look) {
+    return behindBoxes(look).map(({ kind, asset, style }) => {
+      const box = h(asset ? "img" : "div", { class: `sheet-look sheet-${kind}` });
+      Object.assign(box.style, style);
+      return asset ? showAsset(box, asset) : box;
+    });
   }
   function running(el, r, ctx) {
     if (runningEmpty(r)) {
@@ -16510,7 +16562,7 @@
     list_of_figures: ["figures_title", "List of Figures"]
   };
   function paint2(s) {
-    const { node, dom, header, footer, tag, top, mark: mark3 } = s;
+    const { node, dom, header, footer, tag, top, mark: mark3, back: back2 } = s;
     const a = node.attrs;
     dom.dataset.section = a.id || "";
     dom.dataset.master = a.master_page;
@@ -16532,6 +16584,7 @@
       running(header, null);
       running(footer, null);
       fill(top);
+      fill(back2);
       mark3.classList.add("hidden");
       return;
     }
@@ -16571,13 +16624,16 @@
       })
     );
     top.classList.toggle("hidden", !look.show_document_title && !(look.generated || []).length);
+    fill(back2, behind(look));
     const w = look.watermark;
     if (w && w.text) {
       mark3.classList.remove("hidden");
       mark3.textContent = w.text;
       mark3.style.top = g.watermarkTop;
       if (/^#[0-9A-Fa-f]{6}$/.test(w.color)) mark3.style.color = w.color;
-      mark3.style.opacity = String(Math.min(100, Math.max(0, w.opacity_percent)) / 100);
+      mark3.style.opacity = percent(w.opacity_percent);
+      mark3.style.fontSize = `${w.size_pt || 64}pt`;
+      mark3.style.rotate = w.straight ? "35deg" : "";
     } else {
       mark3.classList.add("hidden");
     }
@@ -16589,9 +16645,10 @@
     const footer = drawn("sheet-footer");
     const top = drawn("sheet-top");
     const mark3 = drawn("sheet-watermark hidden");
+    const back2 = drawn("sheet-back");
     const body = h("div", { class: "sheet-body" });
-    const dom = h("section", { class: "doc-section sheet" }, tag, mark3, header, top, body, footer);
-    const s = { node, dom, header, footer, tag, top, mark: mark3 };
+    const dom = h("section", { class: "doc-section sheet" }, back2, tag, mark3, header, top, body, footer);
+    const s = { node, dom, header, footer, tag, top, mark: mark3, back: back2 };
     sheets.add(s);
     paint2(s);
     return {
@@ -16832,7 +16889,7 @@
     return text2.codePointAt(0) > 65535 ? 2 : 1;
   }
   function cellStep(cell, key, shift2, { rows, columns }) {
-    const at = (row, col2) => row >= 0 && row <= rows && col2 >= 0 && col2 < columns ? { row, col: col2 } : null;
+    const at = (row2, col2) => row2 >= 0 && row2 <= rows && col2 >= 0 && col2 < columns ? { row: row2, col: col2 } : null;
     if (key === "Enter") return at(cell.row + (shift2 ? -1 : 1), cell.col);
     if (key !== "Tab") return null;
     if (shift2) return cell.col > 0 ? at(cell.row, cell.col - 1) : at(cell.row - 1, columns - 1);
@@ -16846,20 +16903,20 @@
     return key === "Tab" && !shift2 && cell.row === rows && cell.col === columns - 1;
   }
   function cellAfterEdit(cell, edit, { rows, columns }) {
-    const { row, col: col2 } = cell;
+    const { row: row2, col: col2 } = cell;
     switch (edit) {
       case "row_above":
-        return { row: Math.max(1, row), col: col2 };
+        return { row: Math.max(1, row2), col: col2 };
       case "row_below":
-        return { row: row + 1, col: col2 };
+        return { row: row2 + 1, col: col2 };
       case "delete_row":
-        return { row: Math.max(0, Math.min(row, rows - 1)), col: col2 };
+        return { row: Math.max(0, Math.min(row2, rows - 1)), col: col2 };
       case "column_right":
-        return { row, col: col2 + 1 };
+        return { row: row2, col: col2 + 1 };
       case "delete_column":
-        return { row, col: Math.max(0, Math.min(col2, columns - 2)) };
+        return { row: row2, col: Math.max(0, Math.min(col2, columns - 2)) };
       default:
-        return { row, col: col2 };
+        return { row: row2, col: col2 };
     }
   }
   function cellMenuEdits(cell) {
@@ -16962,8 +17019,8 @@
     if (!(columnPt > 0)) return 100;
     return Math.min(100, Math.max(10, Math.round(widthPt / columnPt * 100)));
   }
-  function chartWidthFor(percent, was) {
-    if (percent < 75) return "half";
+  function chartWidthFor(percent2, was) {
+    if (percent2 < 75) return "half";
     return was === "auto_landscape" ? "auto_landscape" : "full_margin";
   }
   var ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -17381,7 +17438,7 @@
       h(
         "tbody",
         null,
-        cells.cells.slice(1).map((row) => h("tr", null, row.map((c) => styled(h("td", { class: c.kind === "number" ? "num" : null }, c.text), c.look))))
+        cells.cells.slice(1).map((row2) => h("tr", null, row2.map((c) => styled(h("td", { class: c.kind === "number" ? "num" : null }, c.text), c.look))))
       )
     );
     fill(body, table2, t.rows > 8 ? h("div", { class: "embed-more" }, `${t.rows - 8} more rows in the PDF`) : null);
@@ -19160,8 +19217,8 @@
   }
   function sampleValues(rows, i2, n = 3, random = Math.random) {
     const seen = /* @__PURE__ */ new Set();
-    for (const row of rows) {
-      const v = row[i2];
+    for (const row2 of rows) {
+      const v = row2[i2];
       if (v !== null && v !== void 0 && v !== "") seen.add(v);
     }
     const all = [...seen];
@@ -20372,7 +20429,7 @@
         };
         const load = async (id, first) => {
           data.joinColumns = await columnsOf(id);
-          const kept = first && s ? s.on : [...keys2.children].map((row) => ({ left: row.children[0].value, right: "" }));
+          const kept = first && s ? s.on : [...keys2.children].map((row2) => ({ left: row2.children[0].value, right: "" }));
           keys2.replaceChildren();
           for (const k of kept.length ? kept : [{ left: "", right: "" }]) {
             addKey(k.left, k.right || (data.joinColumns.includes(k.left) ? k.left : ""));
@@ -20395,7 +20452,7 @@
       },
       build: () => {
         const left = new Set(data.rows ? data.rows.columns : []);
-        const on2 = [...$("sf-keys").children].map((row) => ({ left: row.children[0].value, right: row.children[2].value })).filter((k) => k.left && k.right);
+        const on2 = [...$("sf-keys").children].map((row2) => ({ left: row2.children[0].value, right: row2.children[2].value })).filter((k) => k.left && k.right);
         const keyRight = new Set(on2.map((k) => k.right));
         let picked = $("sf-bring-cols") ? chosenCols("sf-bring-cols") : [];
         if (!picked.length) picked = (data.joinColumns || []).filter((c) => !keyRight.has(c));
@@ -20801,11 +20858,11 @@
           stepButton("✕", `Remove ${item2.column} from ${title}`, () => remove2(key, i2))
         )
       );
-      const row = h("div", { class: "pb-chip" }, h("div", { class: "pb-chip-head" }, parts));
+      const row2 = h("div", { class: "pb-chip" }, h("div", { class: "pb-chip-head" }, parts));
       if (key === "filters") {
-        if (!item2.values) row.append(h("div", { class: "muted" }, "Listing values…"));
+        if (!item2.values) row2.append(h("div", { class: "muted" }, "Listing values…"));
         else {
-          row.append(
+          row2.append(
             h(
               "div",
               { class: "value-list" },
@@ -20829,7 +20886,7 @@
           );
         }
       }
-      return row;
+      return row2;
     }
     function draw4() {
       fill(
@@ -21379,7 +21436,7 @@
           h(
             "tbody",
             null,
-            r.rows.map((row) => h("tr", null, row.map((v) => h("td", { class: v === null ? "muted" : null }, v === null ? "" : v))))
+            r.rows.map((row2) => h("tr", null, row2.map((v) => h("td", { class: v === null ? "muted" : null }, v === null ? "" : v))))
           )
         )
       );
@@ -21721,7 +21778,7 @@
         h(
           "tbody",
           null,
-          r.rows.map((row) => h("tr", null, row.map((v, i2) => h("td", { class: /INT|DOUBLE|DECIMAL|FLOAT|BIGINT/i.test(r.types[i2]) ? "num" : null }, v === null ? "" : v))))
+          r.rows.map((row2) => h("tr", null, row2.map((v, i2) => h("td", { class: /INT|DOUBLE|DECIMAL|FLOAT|BIGINT/i.test(r.types[i2]) ? "num" : null }, v === null ? "" : v))))
         )
       ),
       h(
@@ -21785,7 +21842,7 @@
         keep.checked = true;
         keep.onchange = () => {
           c.keep = keep.checked;
-          row.classList.toggle("left-out", !c.keep);
+          row2.classList.toggle("left-out", !c.keep);
           count2();
         };
         boxes.push(keep);
@@ -21808,7 +21865,7 @@
         const type = h("select", { class: "pick-type", "aria-label": `Type of ${c.name}` }, choices);
         type.onchange = () => c.type = type.value || null;
         const samples = h("span", { class: "pick-samples mono", title: c.samples.join(", ") }, c.samples.length ? c.samples.join(" · ") : "(empty)");
-        const row = h(
+        const row2 = h(
           "div",
           { class: "pick-row", role: "listitem", dataset: { column: String(i2) } },
           h("label", { class: "pick-name" }, keep, h("span", { class: "mono" }, c.name)),
@@ -21817,7 +21874,7 @@
           type,
           samples
         );
-        return row;
+        return row2;
       })
     );
     const all = (on2) => {
@@ -22422,19 +22479,19 @@
       fill($("charts-details"), h("div", { class: "muted" }, "Pick a chart on the left."));
       return;
     }
-    const row = (k, v) => [h("dt", null, k), h("dd", null, v)];
+    const row2 = (k, v) => [h("dt", null, k), h("dd", null, v)];
     const used = c.blocks.length ? `${c.blocks.length} place${c.blocks.length === 1 ? "" : "s"} in the document` : "Not in the document yet";
     fill(
       $("charts-details"),
       h(
         "dl",
         null,
-        row("Name", c.name || "(none)"),
-        row("Title", c.title || "(none)"),
-        row("Type", KIND_LABEL.get(c.kind) || c.kind),
-        row("Data", c.source),
-        row("Updates", c.live ? "Follows its data" : "Fixed values"),
-        row("Used", used)
+        row2("Name", c.name || "(none)"),
+        row2("Title", c.title || "(none)"),
+        row2("Type", KIND_LABEL.get(c.kind) || c.kind),
+        row2("Data", c.source),
+        row2("Updates", c.live ? "Follows its data" : "Fixed values"),
+        row2("Used", used)
       )
     );
   }
@@ -24433,8 +24490,8 @@
     }
     const info = editorCommands.figure(d.from.block);
     if (!info) return;
-    const percent = widthPercent(width, figureColumn(d.from.block));
-    const next = info.kind === "chart" ? chartWidthFor(percent, info.width) : percent;
+    const percent2 = widthPercent(width, figureColumn(d.from.block));
+    const next = info.kind === "chart" ? chartWidthFor(percent2, info.width) : percent2;
     if (next === info.width) {
       drawFigure();
       if (info.kind === "chart") toast("A chart is half or full width: drag past three quarters of the column for full width.");
@@ -25731,8 +25788,8 @@
       to = $from.end();
     }
     eachText(doc3, from, to, (node, pos, a, b) => {
-      const whole = a === 0 && b === node.content.size;
-      if (!look.block || !whole || node.type === schema.nodes.item_text) return;
+      const whole2 = a === 0 && b === node.content.size;
+      if (!look.block || !whole2 || node.type === schema.nodes.item_text) return;
       const { id, dir, lang, span } = node.attrs;
       tr.setNodeMarkup(pos, look.block.type, { id, dir, lang, span, ...look.block.attrs });
     });
@@ -25950,7 +26007,7 @@
   }
   function blockRow(b, depth, hasChildren) {
     const folded = ol.folded.has(b.id);
-    const row = h(
+    const row2 = h(
       "div",
       {
         class: `ol-row ol-block ol-${b.kind}${b.id === ol.active.block ? " active" : ""}`,
@@ -25997,13 +26054,13 @@
         actionButton("Delete", "✕", () => blockMoves.remove(b.id))
       )
     );
-    row.style.paddingLeft = `${4 + depth * 12}px`;
-    dropTarget(row, { beforeId: b.id });
-    return row;
+    row2.style.paddingLeft = `${4 + depth * 12}px`;
+    dropTarget(row2, { beforeId: b.id });
+    return row2;
   }
   function sectionRow(s) {
     const folded = ol.folded.has(s.id);
-    const row = h(
+    const row2 = h(
       "div",
       {
         class: `ol-row ol-section section-card${s.id === ol.active.section ? " active" : ""}`,
@@ -26031,8 +26088,8 @@
       ),
       h("span", { class: "ol-section-text" }, h("span", { class: "section-card-title" }, s.title), h("span", { class: "section-card-meta" }, `${s.master} · ${s.blocks.length} block${s.blocks.length === 1 ? "" : "s"}`))
     );
-    dropTarget(row, { sectionId: s.id });
-    return row;
+    dropTarget(row2, { sectionId: s.id });
+    return row2;
   }
   function render2() {
     if (!visible()) return;
@@ -26088,20 +26145,20 @@
     }
     const sec = list2.querySelector(`.ol-section[data-section="${CSS.escape(section || "")}"]`);
     if (sec) sec.classList.add("active");
-    const row = block3 && list2.querySelector(`.ol-block[data-block="${CSS.escape(block3)}"]`);
-    if (row) {
-      row.classList.add("active");
-      row.setAttribute("aria-selected", "true");
-      row.tabIndex = 0;
-      row.scrollIntoView({ block: "nearest" });
+    const row2 = block3 && list2.querySelector(`.ol-block[data-block="${CSS.escape(block3)}"]`);
+    if (row2) {
+      row2.classList.add("active");
+      row2.setAttribute("aria-selected", "true");
+      row2.tabIndex = 0;
+      row2.scrollIntoView({ block: "nearest" });
     }
   }
   function onKey2(e) {
-    const row = e.target.closest && e.target.closest(".ol-row");
-    if (!row) return;
+    const row2 = e.target.closest && e.target.closest(".ol-row");
+    if (!row2) return;
     const rows = [...$("section-list").querySelectorAll(".ol-row")];
-    const i2 = rows.indexOf(row);
-    const id = row.dataset.block;
+    const i2 = rows.indexOf(row2);
+    const id = row2.dataset.block;
     const focus = (el) => {
       if (!el) return;
       for (const r of rows) r.tabIndex = -1;
@@ -26121,10 +26178,10 @@
       focus(rows[i2 - 1]);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      row.click();
+      row2.click();
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      const key = id || row.dataset.section;
-      if (row.getAttribute("aria-expanded") === null) return;
+      const key = id || row2.dataset.section;
+      if (row2.getAttribute("aria-expanded") === null) return;
       const folded = ol.folded.has(key);
       if (e.key === "ArrowLeft" !== folded) {
         e.preventDefault();
@@ -26564,6 +26621,11 @@
     const on2 = $("chk-layers").checked;
     for (const c of document.querySelectorAll("#publish-layers input[data-layer]")) c.disabled = !on2;
   }
+  function syncPreset() {
+    const shop = $("select-pdf-preset").value === "print_shop";
+    show($("print-shop-note"), shop);
+    $("chk-signback-marks").disabled = shop;
+  }
   async function renderPages() {
     const canvas = $("pdf-preview-canvas");
     fill(canvas, h("div", { class: "muted" }, "Drawing pages…"));
@@ -26646,6 +26708,7 @@
     on("quick-export", exportPdf);
     $("btn-export").addEventListener("click", exportPdf);
     $("btn-export-docx").addEventListener("click", exportDocx);
+    $("select-pdf-preset").addEventListener("change", syncPreset);
     $("chk-layers").addEventListener("change", () => {
       syncLayerBoxes();
       renderPages();
@@ -26747,6 +26810,144 @@
     );
   }
 
+  // src/pagedesignmodel.js
+  var WATERMARKS = [
+    ["none", "None"],
+    ["words", "Words"],
+    ["picture", "A picture"]
+  ];
+  var LINES = [
+    ["none", "None"],
+    ["solid", "Solid line"],
+    ["dashed", "Dashed line"],
+    ["dotted", "Dotted line"],
+    ["double", "Double line"]
+  ];
+  var EDGES = ["top", "bottom", "left", "right"];
+  function edgeNames(mirrored) {
+    return [
+      ["top", "Top"],
+      ["bottom", "Bottom"],
+      ["left", mirrored ? "Inside" : "Left"],
+      ["right", mirrored ? "Outside" : "Right"]
+    ];
+  }
+  var PALE = "#F4F7FA";
+  var NAVY = "#0B3D6B";
+  function formFromDesign({ watermark: w, background: b, border: r }) {
+    const kind = w.picture ? "picture" : w.text ? "words" : "none";
+    const form = {
+      mark: kind,
+      text: w.text || "DRAFT",
+      size: w.size_pt || 64,
+      markcolor: w.color,
+      strength: w.opacity_percent,
+      straight: Boolean(w.straight),
+      markpicture: w.picture ? w.picture.asset : "",
+      markwidth: w.picture ? w.picture.width_percent : 50,
+      colored: Boolean(b.color),
+      color: b.color || PALE,
+      picture: b.picture ? b.picture.asset : "",
+      picturestrength: b.picture ? b.picture.opacity_percent : 100,
+      band: b.band ? b.band.edge : "none",
+      bandwidth: b.band ? b.band.width_mm : 15,
+      bandcolor: b.band ? b.band.color : NAVY,
+      line: r.edges.length ? r.style : "none",
+      thickness: r.width_pt,
+      linecolor: r.color,
+      distance: r.distance_mm
+    };
+    for (const e of EDGES) form[e] = !r.edges.length || r.edges.includes(e);
+    return form;
+  }
+  var within = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
+  var whole = (v, low, high) => Number.isInteger(v) && within(v, low, high);
+  function watermarkFrom(form) {
+    const mark3 = { color: form.markcolor.toUpperCase(), opacity_percent: form.strength };
+    if (form.straight) mark3.straight = true;
+    if (form.mark === "none") return { mark: { text: "" } };
+    if (!whole(form.strength, 0, 100)) return { error: "The watermark’s strength must be 0 to 100 percent, without decimals." };
+    if (form.mark === "words") {
+      const text2 = form.text.trim();
+      if (!text2) return { error: "Type the watermark’s words." };
+      if (!whole(form.size, 12, 300)) return { error: "The watermark’s size must be 12 to 300 points, without decimals." };
+      return { mark: { ...mark3, text: text2, size_pt: form.size } };
+    }
+    if (!form.markpicture) return { error: "Choose the watermark’s picture." };
+    if (!whole(form.markwidth, 5, 100)) return { error: "The watermark’s width must be 5 to 100 percent of the page, without decimals." };
+    return { mark: { ...mark3, picture: { asset: form.markpicture, width_percent: form.markwidth } } };
+  }
+  function designFromForm(form) {
+    const { mark: watermark, error } = watermarkFrom(form);
+    if (error) return { error };
+    const background = {};
+    if (form.colored) background.color = form.color.toUpperCase();
+    if (form.picture) {
+      if (!whole(form.picturestrength, 0, 100)) return { error: "The picture’s strength must be 0 to 100 percent, without decimals." };
+      background.picture = { asset: form.picture, opacity_percent: form.picturestrength };
+    }
+    if (form.band !== "none") {
+      if (!within(form.bandwidth, 1, 300)) return { error: "The band must be 1 to 300 mm wide." };
+      background.band = { edge: form.band, width_mm: form.bandwidth, color: form.bandcolor.toUpperCase() };
+    }
+    let border = { edges: [] };
+    if (form.line !== "none") {
+      const edges = EDGES.filter((e) => form[e]);
+      if (!edges.length) return { error: "Tick at least one side for the border, or choose None." };
+      if (!within(form.thickness, 0.25, 6)) return { error: "The border must be 0.25 to 6 points thick." };
+      if (!within(form.distance, 3, 40)) return { error: "The border must be 3 to 40 mm from the paper’s edge." };
+      border = { edges, style: form.line, width_pt: form.thickness, color: form.linecolor.toUpperCase(), distance_mm: form.distance };
+    }
+    return { design: { watermark, background, border } };
+  }
+  function sameEverywhere(setups) {
+    const has = {
+      watermark: (w) => Boolean(w.text || w.picture),
+      background: (b) => Boolean(b.color || b.picture || b.band),
+      border: (r) => r.edges.length > 0
+    };
+    return Object.fromEntries(
+      Object.entries(has).map(([part, drawn]) => {
+        const all = setups.map((s) => JSON.stringify(s[part]));
+        return [part, setups.length > 0 && drawn(setups[0][part]) && all.every((v) => v === all[0])];
+      })
+    );
+  }
+
+  // src/pageform.js
+  function formFields(prefix, values) {
+    const inputs = {};
+    const field = (id, label2, input) => {
+      input.id = `${prefix}-${id}`;
+      inputs[id] = input;
+      return h("label", { class: "field" }, h("span", { class: "panel-label" }, label2), input);
+    };
+    const pick = (id, label2, options) => {
+      const select3 = h("select", null, options.map(([value2, text3]) => h("option", { value: value2 }, text3)));
+      const row2 = field(id, label2, select3);
+      select3.value = values[id];
+      return row2;
+    };
+    const text2 = (id, label2) => field(id, label2, h("input", { type: "text", value: values[id], maxlength: "200" }));
+    const number = (id, label2) => field(id, label2, h("input", { type: "number", step: "any", value: values[id] }));
+    const color2 = (id, label2) => field(id, label2, h("input", { type: "color", value: values[id].toLowerCase() }));
+    const tick = (id, label2) => {
+      inputs[id] = h("input", { id: `${prefix}-${id}`, type: "checkbox", checked: values[id] });
+      return h("label", { class: "check-row" }, inputs[id], " ", label2);
+    };
+    const read = () => Object.fromEntries(
+      Object.entries(inputs).map(([id, input]) => {
+        if (input.type === "checkbox") return [id, input.checked];
+        if (input.type === "number") return [id, input.value.trim() === "" ? NaN : Number(input.value)];
+        return [id, input.value];
+      })
+    );
+    return { inputs, pick, text: text2, number, color: color2, tick, read };
+  }
+  var row = (...fields) => h("div", { class: "ps-row" }, fields);
+  var ticks = (...fields) => h("div", { class: "ps-ticks" }, fields);
+  var heading = (words2) => h("div", { class: "ps-heading" }, words2);
+
   // src/pagesetupmodel.js
   var PAPERS = [
     ["a4", "A4 (210 × 297 mm)", 210, 297],
@@ -26811,18 +27012,18 @@
     const across = b.side === "top" ? 0 : b.width_mm;
     return { width: width - m.left - m.right - across, height: height - m.top - m.bottom - (b.width_mm - across) };
   }
-  var within = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
+  var within2 = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
   function setupFromForm(form) {
     const label2 = (form.name || "").trim();
     if (!label2) return { error: "Give the master page a name." };
     let { paper, orientation } = form;
     if (paper === "custom") {
-      if (!within(form.width, 50, 558) || !within(form.height, 50, 558)) return { error: "A custom paper size must be 50 to 558 mm each way." };
+      if (!within2(form.width, 50, 558) || !within2(form.height, 50, 558)) return { error: "A custom paper size must be 50 to 558 mm each way." };
       if (form.width > form.height) orientation = "landscape";
       paper = { custom: { width_mm: Math.min(form.width, form.height), height_mm: Math.max(form.width, form.height) } };
     }
-    if (!MARGINS.every((m) => within(form[m], 5, 80))) return { error: "Margins must be 5 to 80 mm." };
-    if (!within(form.binding, 0, 50)) return { error: "The binding margin must be 0 to 50 mm." };
+    if (!MARGINS.every((m) => within2(form[m], 5, 80))) return { error: "Margins must be 5 to 80 mm." };
+    if (!within2(form.binding, 0, 50)) return { error: "The binding margin must be 0 to 50 mm." };
     const setup = {
       label: label2,
       paper,
@@ -26850,28 +27051,8 @@
   }
 
   // src/pagesetup.js
-  function pageForm(values, sections, newName) {
-    const inputs = {};
-    const field = (id, label2, input) => {
-      input.id = `ps-${id}`;
-      inputs[id] = input;
-      return h("label", { class: "field" }, h("span", { class: "panel-label" }, label2), input);
-    };
-    const pick = (id, label2, options) => {
-      const select3 = h("select", null, options.map(([value2, text3]) => h("option", { value: value2 }, text3)));
-      const row2 = field(id, label2, select3);
-      select3.value = values[id];
-      return row2;
-    };
-    const text2 = (id, label2) => field(id, label2, h("input", { type: "text", value: values[id], maxlength: "200" }));
-    const mm2 = (id, label2) => field(id, label2, h("input", { type: "number", step: "any", value: values[id] }));
-    const tick = (id, label2) => {
-      inputs[id] = h("input", { id: `ps-${id}`, type: "checkbox", checked: values[id] });
-      return h("label", { class: "check-row" }, inputs[id], " ", label2);
-    };
-    const row = (...fields) => h("div", { class: "ps-row" }, fields);
-    const heading = (words2) => h("div", { class: "ps-heading" }, words2);
-    const used = sections === 1 ? "the one section" : `all ${sections} sections`;
+  function pageForm(values, used, newName) {
+    const { inputs, pick, text: text2, number: mm2, tick, read } = formFields("ps", values);
     const custom = row(mm2("width", "Width (mm)"), mm2("height", "Height (mm)"));
     const area = h("p", { class: "muted", id: "ps-area", role: "status" });
     const left = mm2("left", "Left");
@@ -26892,27 +27073,20 @@
       heading("Margins (mm)"),
       row(mm2("top", "Top"), mm2("bottom", "Bottom"), left, right),
       row(mm2("binding", "Binding margin, added"), pick("side", "Bound at the", SIDES)),
-      h("div", { class: "ps-ticks" }, tick("mirror", "Mirror the margins of facing pages, for printing on both sides")),
+      ticks(tick("mirror", "Mirror the margins of facing pages, for printing on both sides")),
       area,
       heading("Headers and footers"),
-      h("div", { class: "ps-ticks" }, tick("first", "Different on the first page of each section"), tick("even", "Different on even pages")),
+      ticks(tick("first", "Different on the first page of each section"), tick("even", "Different on even pages")),
       h("p", { class: "muted" }, "To change one, double-click it on a page."),
       heading("Page numbers"),
       row(pick("numbering", "Style", NUMBERINGS), tick("restart", "Start at 1 in each section")),
       heading("At the start of the section"),
-      h("div", { class: "ps-ticks" }, tick("title", "Report title, large"), LISTS.map(([id, label2]) => tick(id, label2)))
-    );
-    const read = () => Object.fromEntries(
-      Object.entries(inputs).map(([id, input]) => {
-        if (input.type === "checkbox") return [id, input.checked];
-        if (input.type === "number") return [id, input.value.trim() === "" ? NaN : Number(input.value)];
-        return [id, input.value];
-      })
+      ticks(tick("title", "Report title, large"), LISTS.map(([id, label2]) => tick(id, label2)))
     );
     const follow2 = () => {
       show(custom, inputs.paper.value === "custom");
-      for (const [field2, side, facing] of [[left, "Left", "Inside"], [right, "Right", "Outside"]]) {
-        field2.firstChild.textContent = inputs.mirror.checked ? facing : side;
+      for (const [field, side, facing] of [[left, "Left", "Inside"], [right, "Right", "Outside"]]) {
+        field.firstChild.textContent = inputs.mirror.checked ? facing : side;
       }
       const { setup, error } = setupFromForm(read());
       const size = setup && textArea(setup);
@@ -26927,21 +27101,40 @@
     follow2();
     return { node, read };
   }
-  function openPageSetup() {
+  function setupTarget() {
     const section = pagesText.section() || sectionHere();
     const looks = store.state && store.state.page_looks || {};
     const look = section && looks[section.master_page];
     if (!look) {
       toast("This section’s master page is not in the report. Pick another one in the outline first.", "error");
-      return;
+      return null;
     }
     let sections = 0;
     editorView().state.doc.forEach((s) => {
       if (s.attrs.master_page === section.master_page) sections += 1;
     });
+    const used = sections === 1 ? "the one section" : `all ${sections} sections`;
+    return { section, look, looks, used };
+  }
+  async function sendSetup(request) {
+    const r = await callInOrder("set_page_setup", request);
+    if (r.kind !== "document") {
+      toast(r.message || "The page could not be changed.", "error");
+      return false;
+    }
+    setState(r.state);
+    if (request.section) setDocument(r.document, true);
+    emit("theme-changed");
+    window.setTimeout(focusDocument, 0);
+    return true;
+  }
+  function openPageSetup() {
+    const target = setupTarget();
+    if (!target) return;
+    const { section, look, looks, used } = target;
     const names = Object.values(looks).map((l) => l.label);
-    const form = pageForm({ ...formFromSetup(look.setup), apply: "page" }, sections, copyName(look.label, names));
-    dialog("Page setup", form.node, [], "Apply", async () => {
+    const form = pageForm({ ...formFromSetup(look.setup), apply: "page" }, used, copyName(look.label, names));
+    dialog("Page setup", form.node, [], "Apply", () => {
       const values = form.read();
       const { setup, error } = setupFromForm(values);
       if (error) {
@@ -26949,21 +27142,112 @@
         return false;
       }
       const made = values.apply === "new";
-      const r = await callInOrder("set_page_setup", {
+      return sendSetup({
         master_page: section.master_page,
         setup,
         new_name: made ? setup.label : null,
         section: made ? section.id : null
       });
-      if (r.kind !== "document") {
-        toast(r.message || "The page could not be changed.", "error");
+    });
+  }
+
+  // src/pagedesign.js
+  var PARTS = ["watermark", "background", "border"];
+  function pictureField(label2, input) {
+    const shown = h("img", { class: "pd-picture", alt: "" });
+    const choose2 = h("button", { type: "button", class: "btn-subtle btn-xs" });
+    const remove2 = h("button", { type: "button", class: "btn-subtle btn-xs" }, "Remove");
+    const draw4 = async () => {
+      choose2.textContent = input.value ? "Change…" : "Choose…";
+      show(remove2, Boolean(input.value));
+      show(shown, Boolean(input.value));
+      const asset = input.value;
+      const url = asset && await assetUrl(asset);
+      if (url && input.value === asset) shown.src = url;
+    };
+    const put = (asset) => {
+      input.value = asset;
+      draw4();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    choose2.addEventListener("click", async () => {
+      const r = await call("insert_image");
+      if (r.kind === "error") toast(r.message, "error");
+      else if (r.kind === "image") put(r.asset);
+    });
+    remove2.addEventListener("click", () => put(""));
+    draw4();
+    return h("div", { class: "field" }, h("span", { class: "panel-label" }, label2), h("div", { class: "pd-pick" }, input, shown, choose2, remove2));
+  }
+  function designForm(values, mirrored) {
+    const f = formFields("pd", values);
+    const picture3 = (id, label2) => {
+      f.inputs[id] = h("input", { type: "hidden", id: `pd-${id}`, value: values[id] });
+      return pictureField(label2, f.inputs[id]);
+    };
+    const everywhere = (part) => f.tick(`all-${part}`, "On every master page of the report");
+    const edges = edgeNames(mirrored);
+    const words2 = row(f.text("text", "Words"), f.number("size", "Size (points)"), f.color("markcolor", "Colour"));
+    const logo = row(picture3("markpicture", "Picture"), f.number("markwidth", "Width (% of the page)"));
+    const mark3 = row(f.number("strength", "Strength (%)"), f.tick("straight", "Straight, not slanted"));
+    const bandLook = [f.number("bandwidth", "Width (mm)"), f.color("bandcolor", "Colour")];
+    const pictureStrength = f.number("picturestrength", "Strength (%)");
+    const line = [f.number("thickness", "Thickness (points)"), f.number("distance", "From the paper’s edge (mm)"), f.color("linecolor", "Colour")];
+    const sides = ticks(edges.map(([id, label2]) => f.tick(id, label2)));
+    const wrong = h("p", { class: "muted", id: "pd-wrong", role: "status" });
+    const node = h(
+      "div",
+      { class: "page-setup" },
+      h("div", { class: "ps-heading" }, "Watermark"),
+      row(f.pick("mark", "Show", WATERMARKS)),
+      words2,
+      logo,
+      mark3,
+      ticks(everywhere("watermark")),
+      heading("Background"),
+      row(f.tick("colored", "Colour the page"), f.color("color", "Page colour")),
+      row(picture3("picture", "Picture over the whole page"), pictureStrength),
+      row(f.pick("band", "Coloured band", [["none", "None"], ...edges]), bandLook),
+      ticks(everywhere("background")),
+      heading("Border"),
+      row(f.pick("line", "Line", LINES), line),
+      sides,
+      ticks(everywhere("border")),
+      wrong
+    );
+    const follow2 = () => {
+      const { mark: kind, band, line: style, colored, picture: photo } = f.read();
+      show(words2, kind === "words");
+      show(logo, kind === "picture");
+      show(mark3, kind !== "none");
+      f.inputs.color.disabled = !colored;
+      show(pictureStrength, Boolean(photo));
+      for (const field of bandLook) show(field, band !== "none");
+      for (const field of [...line, sides]) show(field, style !== "none");
+      wrong.textContent = designFromForm(f.read()).error || "";
+    };
+    node.addEventListener("input", follow2);
+    follow2();
+    return { node, read: f.read };
+  }
+  function openPageDesign() {
+    const target = setupTarget();
+    if (!target) return;
+    const { section, look, looks, used } = target;
+    const same = sameEverywhere(Object.values(looks).map((l) => l.setup));
+    const values = formFromDesign(look.setup);
+    for (const part of PARTS) values[`all-${part}`] = same[part];
+    const form = designForm(values, look.setup.mirror_margins);
+    const intro = h("p", { class: "muted" }, `Drawn behind the text of ${used} on ${look.label}.`);
+    dialog("Page design", h("div", null, intro, form.node), [], "Apply", () => {
+      const read = form.read();
+      const { design, error } = designFromForm(read);
+      if (error) {
+        toast(error, "error");
         return false;
       }
-      setState(r.state);
-      if (made) setDocument(r.document, true);
-      emit("theme-changed");
-      window.setTimeout(focusDocument, 0);
-      return true;
+      const chosen = (everywhere) => Object.fromEntries(PARTS.filter((p) => read[`all-${p}`] === everywhere).map((p) => [p, design[p]]));
+      return sendSetup({ master_page: section.master_page, setup: chosen(false), all_pages: chosen(true) });
     });
   }
 
@@ -37547,6 +37831,7 @@
             pri: 3,
             items: [
               { label: "Page setup", icon: "▭", tip: "Paper, margins, binding, page numbers and contents lists for this section’s master page, or a new master page made from it", run: () => openPageSetup() },
+              { label: "Page design", icon: "▨", tip: "Watermark, page background and page border for this section’s master page, or for every page of the report", run: () => openPageDesign() },
               { label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)", run: press("ins-break"), keepFocus: true }
             ]
           },
@@ -38071,9 +38356,9 @@
   function makeGroup(group) {
     const body = h("div", { class: group.rows ? "rg-body rg-rows" : "rg-body" });
     if (group.rows) {
-      for (const row of group.rows) {
+      for (const row2 of group.rows) {
         const line = h("div", { class: "rg-row" });
-        for (const target of row) {
+        for (const target of row2) {
           const el2 = find(target);
           if (el2) line.appendChild(el2);
         }

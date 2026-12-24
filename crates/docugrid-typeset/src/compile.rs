@@ -36,6 +36,10 @@ use crate::theme::{
     Theme,
 };
 
+mod page_look;
+
+pub use page_look::{cover_width_mm, faded_picture};
+
 /// Largest generated markup accepted.
 pub const MAX_MARKUP_BYTES: usize = 256 * 1024 * 1024;
 /// Most cells in one table.
@@ -1086,6 +1090,10 @@ impl Ctx<'_> {
             },
             mp.numbering.typst().map_or_else(|| "none".to_string(), lit),
         );
+        let bleed = self.input.preset.bleed_mm();
+        if bleed > 0.0 {
+            let _ = write!(out, ", bleed: {}mm", num(bleed));
+        }
         if mp.binding.side == BindingSide::Top && !mp.binding.is_none() {
             // Typst puts the header 30% of the top margin above the text:
             // of the margin without the binding, or it would be bound in.
@@ -1093,35 +1101,7 @@ impl Ctx<'_> {
         }
         let header = self.running(&mp, section, false)?;
         let footer = self.running(&mp, section, true)?;
-        let watermark = mp.watermark.as_ref().map(|w| {
-            format!(
-                "pdf.artifact(kind: \"watermark\", place(center + horizon, rotate(-35deg, text(size: 64pt, weight: \"bold\", fill: {}.transparentize({}%))[{}])))",
-                rgb(&w.color),
-                100u8.saturating_sub(w.opacity_percent.min(100)),
-                text(&w.text)
-            )
-        });
-        let rules = section.columns.filter(|c| c.line && c.count > 1).map(|c| {
-            let (_, height) = mp.page_size_mm();
-            let xs = column_gap_centres_mm(&mp, c.count, f64::from(c.gap_mm))
-                .iter()
-                .map(|x| format!("{}mm", num(*x)))
-                .collect::<Vec<_>>();
-            format!(
-                "pdf.artifact(kind: \"other\", dg-col-rules({}, ({},), {}mm, {}mm, {}mm))",
-                lit(section.id.as_str()),
-                xs.join(", "),
-                num(m.top),
-                num(height - m.bottom),
-                num(mp.even_page_margins().left - m.left)
-            )
-        });
-        let background = match (watermark, rules) {
-            (None, None) => "none".to_string(),
-            (Some(w), None) => w,
-            (None, Some(r)) => r,
-            (Some(w), Some(r)) => format!("[#{w}#{r}]"),
-        };
+        let background = self.page_look(&mp, section)?;
         let _ = writeln!(
             out,
             ", header: {header}, footer: {footer}, background: {background})"

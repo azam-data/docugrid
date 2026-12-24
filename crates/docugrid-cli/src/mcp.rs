@@ -62,6 +62,9 @@ fn instructions(grants: &Grants) -> String {
          margins and binding in mm, mirrored margins, page numbers, contents lists, whether the first \
          page and even pages have headers and footers of their own), or with new_name makes a copy of it, \
          and section puts that section on it; page_looks in the state shows them all. \
+         It also sets what is behind the text: a watermark (words or a picture), a background (a \
+         colour, a picture, a band along one edge) and a border; what is in all_pages is set on \
+         every master page as well. export_pdf's preset print_shop adds bleed and crop marks. \
          set_running writes a header or footer (pages: other, first or even) from text, page_number, \
          page_count, document_title, section_title, date and picture parts (a picture's asset comes \
          from add_image). An image or chart block's place is left, center or right. \

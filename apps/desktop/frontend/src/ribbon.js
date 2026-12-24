@@ -19,6 +19,7 @@ import { editChecking, editWords, nextIssue } from './proofing.js';
 import { editAutoCorrect } from './autocorrect.js';
 import { savedTextMenu } from './savedtext.js';
 import { openSources } from './citations.js';
+import { openPageDesign } from './pagedesign.js';
 import { openPageSetup } from './pagesetup.js';
 import { openHelp, contextPage } from './help.js';
 
@@ -207,6 +208,7 @@ const PANELS = {
           pri: 3,
           items: [
             { label: 'Page setup', icon: '▭', tip: 'Paper, margins, binding, page numbers and contents lists for this section’s master page, or a new master page made from it', run: () => openPageSetup() },
+            { label: 'Page design', icon: '▨', tip: 'Watermark, page background and page border for this section’s master page, or for every page of the report', run: () => openPageDesign() },
             { label: 'Page break', icon: '⤓', tip: 'Page break (Ctrl+Enter)', run: press('ins-break'), keepFocus: true },
           ],
         },

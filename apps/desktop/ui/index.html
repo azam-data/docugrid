@@ -379,8 +379,10 @@
                 <select id="select-pdf-preset">
                   <option value="print">Print / board pack (300 DPI)</option>
                   <option value="digital">Digital / email (150 DPI)</option>
+                  <option value="print_shop">Print shop (bleed and crop marks)</option>
                 </select>
                 <div class="muted">Every export is PDF/A-2a and PDF/UA-1.</div>
+                <div id="print-shop-note" class="muted hidden">Each page gets 3 mm more on every side, for colours and pictures that run to the edge, and marks that show where to cut. Colours stay RGB. It has no sign-back marks.</div>
               </div>
               <div class="panel-section">
                 <span class="panel-label">Before export</span>
@@ -398,7 +400,7 @@
                 <div class="layer-check-row"><label><input type="checkbox" data-layer="tables" checked> Tables</label></div>
                 <div class="layer-check-row"><label><input type="checkbox" data-layer="charts" checked> Charts</label></div>
                 <div class="layer-check-row"><label><input type="checkbox" data-layer="images" checked> Images</label></div>
-                <div class="layer-check-row"><label><input type="checkbox" data-layer="master_chrome" checked> Headers, footers and watermark</label></div>
+                <div class="layer-check-row"><label><input type="checkbox" data-layer="master_chrome" checked> Headers, footers, watermark, background and border</label></div>
               </div>
               <div class="panel-section">
                 <button id="btn-export" class="btn-primary" type="button">Export PDF…</button>

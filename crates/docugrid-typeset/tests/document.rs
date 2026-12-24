@@ -321,8 +321,8 @@ fn master_pages_and_auto_landscape() {
     let body_page = theme.master_pages.get_mut("report-body").unwrap();
     body_page.watermark = Some(docugrid_typeset::theme::Watermark {
         text: "DRAFT খসড়া".into(),
-        color: "#9AA4AE".into(),
         opacity_percent: 20,
+        ..docugrid_typeset::theme::Watermark::default()
     });
     // theme.json round-trips and is validated.
     let json = theme.to_json().unwrap();

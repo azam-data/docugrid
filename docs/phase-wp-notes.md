@@ -31,7 +31,7 @@ to install the tools on a new cloud machine.
    pages (and margins that mirror with them), an automatic date, pictures
    (a logo); pictures in the text placed left, centre or right. (Done.)
 3. **WP-1c, the page's look:** watermark of text or a picture, page
-   background, page borders, bleed and crop marks as a Publish preset.
+   background, page borders, bleed and crop marks as a Publish preset. (Done.)
 4. **WP-2a, spacing:** space before and after, line spacing, indents, from
    the Home tab.
 5. **WP-2b, tabs and flow:** tab stops with leaders, the ruler, keep with
@@ -64,7 +64,7 @@ to install the tools on a new cloud machine.
   `<w:rtlGutter/>` for the right); at the top it is added to the margin.
 - **Core:** `theme_ops.rs`. Request `set_page_setup { master_page, setup,
   new_name?, section? }` → the document; `setup` is `ipc::PageSetup`, each
-  field optional (left out stays as it is), so sessions 2 and 3 can add
+  field optional (left out stays as it is), so later sessions can add
   theirs there. `page_looks[key].setup` in the state has all of it.
 - **Undo:** changes to the theme (page setup, headers and footers, the
   document font) are now steps of the report's undo. `ThemeHistory` keeps
@@ -152,3 +152,58 @@ to install the tools on a new cloud machine.
   work on a key; the layout still settles in one pass, which `facing.rs`
   checks). `target` grew to 57 GB: delete old test programs in
   `target/debug/deps` when the disk fills.
+
+## The page's look (session 3)
+
+- **In the file** (`theme/look.rs`; all left out when not used): a Master
+  Page has `background` (`color`, `picture`, `band`) and `border` (`edges`,
+  `style`, `width_pt`, `color`, `distance_mm`); `watermark` can have a
+  `picture` in place of `text`, a `size_pt` and `straight`. An older DocuGrid
+  refuses a report that has any of them. `edge` `left` is the bound edge with
+  mirrored margins: `MasterPage::odd_edge` gives the real edge of an odd page
+  and `Edge::facing` the even page's. `unbound_margins()` are the margins
+  without the binding.
+- **PDF** (`compile/page_look.rs`): all of it goes into the page's
+  `background`, with the lines between page columns, as `pdf.artifact(kind:
+  "watermark")`, which puts it on the Master Pages layer. What depends on the
+  side goes through `by_side`. Pictures are faded by `faded_picture` (typeset)
+  and `fade` (media): a photo is mixed with the page colour and stays a JPEG,
+  others become PNGs that can be seen through.
+- **`MasterPage::look_pictures`** names its pictures; `theme_pictures` in core
+  has them, so they stay in the saved file.
+- **Print shop** (`ExportPreset::PrintShop`, request value `print_shop`): the
+  compiler adds Typst's `bleed` of `BLEED_MM`; Typst sizes `background` with
+  the bleed and writes a `/TrimBox`; `on_paper` moves in what is measured from
+  the paper's edge. `trim.rs` draws the crop marks on every page that has a
+  `/TrimBox`, last of all, and enlarges the `/MediaBox`. No sign-back marks.
+- **Word** (`page_look.rs` in docx): borders are `w:pgBorders`; the rest is
+  VML shapes in the headers, as Word's own watermark is. A page with any gets
+  a header part even when its header is empty.
+- **Core:** `set_page_setup` also takes `watermark`, `background` and `border`
+  (nothing in it takes it away), and `all_pages`, a second `setup` for every
+  Master Page, in the same undo step.
+- **UI:** `pagedesign.js` (Layout > Page design), `pagedesignmodel.js`; the
+  form fields it shares with Page setup are in `pageform.js`, and
+  `sendSetup`/`setupTarget` in `pagesetup.js`. `assets.js` gives stored
+  pictures' addresses. `behindBoxes` in `pagelook.js` is the classic editor's
+  drawing.
+- **Known limits:** the words of a watermark are laid out by Word at a guessed
+  width; Word draws one border for odd and even pages and no further than
+  11 mm from the paper's edge or the text (a warning says so); the colours
+  of the print shop's PDF stay RGB, and links between the pieces of a long
+  report land 3 mm off in it; the classic editor draws a section as one long
+  sheet, so a photo covers all of it and a bottom band is at its end; the
+  design is the same on every page of a Master Page (no first page of its
+  own: use another Master Page).
+- **Checked on the cloud machine:** typeset (`tests/look.rs`, `facing.rs` with a band and
+  a border), docx, core, cli and media tests, unit tests, clippy; both editors
+  in jsdom (`design.mjs` in the project folder's `.task-notes`); the PDFs, the
+  print shop's too, and a Word copy looked at as pictures (`LOOK_DIR=/tmp/x`
+  makes `look.rs` and the docx test write them). Not run: e2e
+  (`pagedesign.spec.mjs`), the Windows app, real Word, veraPDF on a print shop
+  PDF, typing speed with a photo behind the text (the photo is in each page
+  picture that a key redraws). Found on the way: a watermark was on the PDF's
+  Text layer, as Typst writes a page's background as one `/Background`
+  artifact; `layers.rs` now puts that on the Master Pages layer.
+- Running one crate's tests alone (`-p docugrid-typeset`) builds everything
+  again with other features: name typeset, media and docx together.

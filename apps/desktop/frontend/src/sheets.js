@@ -7,10 +7,10 @@
 // section stays one sheet, with a page gap (the footer of one page, the desk,
 // the header of the next) drawn before the first block of each new page, and
 // the headers and footers show the PDF's real page numbers.
-import { h, fill, base64Url } from './dom.js';
-import { call } from './ipc.js';
+import { assetUrl } from './assets.js';
+import { h, fill } from './dom.js';
 import { store } from './store.js';
-import { runningPieces, runningEmpty, runningOf, runningPages, sheetGeometry, sheetTag, typeVars, sectionBreaks, pageNumbers } from './pagelook.js';
+import { behindBoxes, percent, runningPieces, runningEmpty, runningOf, runningPages, sheetGeometry, sheetTag, typeVars, sectionBreaks, pageNumbers } from './pagelook.js';
 
 const sheets = new Set(); // live section views
 let pageMap = null; // where the PDF breaks the pages (part 2)
@@ -55,27 +55,30 @@ function slot(parts, ctx, cls) {
   );
 }
 
-const pictures = new Map(); // asset -> promise of its address
+/** Shows stored picture `asset` in `img`, or takes `img` out. */
+function showAsset(img, asset) {
+  assetUrl(asset).then((url) => {
+    if (url) img.src = url;
+    else img.remove();
+  });
+  return img;
+}
 
 /** A picture in a header or footer, no taller than its room (`height`). */
 function runningPicture({ asset, height_mm }) {
   const img = h('img', { class: 'sheet-picture', alt: '' });
   img.style.height = `min(${height_mm}mm, 100%)`;
-  if (!pictures.has(asset)) {
-    pictures.set(
-      asset,
-      call('asset', { name: asset }).then((r) => {
-        if (r.kind === 'image') return base64Url(r.data_base64, r.mime);
-        pictures.delete(asset);
-        return null;
-      }),
-    );
-  }
-  pictures.get(asset).then((url) => {
-    if (url) img.src = url;
-    else img.remove();
+  return showAsset(img, asset);
+}
+
+/** What the page draws behind the text, but for a watermark's words. The
+ * sheet is one long page here, with an odd page's sides. */
+function behind(look) {
+  return behindBoxes(look).map(({ kind, asset, style }) => {
+    const box = h(asset ? 'img' : 'div', { class: `sheet-look sheet-${kind}` });
+    Object.assign(box.style, style);
+    return asset ? showAsset(box, asset) : box;
   });
-  return img;
 }
 
 function running(el, r, ctx) {
@@ -95,7 +98,7 @@ const GENERATED = {
 };
 
 function paint(s) {
-  const { node, dom, header, footer, tag, top, mark } = s;
+  const { node, dom, header, footer, tag, top, mark, back } = s;
   const a = node.attrs;
   dom.dataset.section = a.id || '';
   dom.dataset.master = a.master_page;
@@ -118,6 +121,7 @@ function paint(s) {
     running(header, null);
     running(footer, null);
     fill(top);
+    fill(back);
     mark.classList.add('hidden');
     return;
   }
@@ -162,13 +166,16 @@ function paint(s) {
   );
   top.classList.toggle('hidden', !look.show_document_title && !(look.generated || []).length);
 
+  fill(back, behind(look));
   const w = look.watermark;
   if (w && w.text) {
     mark.classList.remove('hidden');
     mark.textContent = w.text;
     mark.style.top = g.watermarkTop;
     if (/^#[0-9A-Fa-f]{6}$/.test(w.color)) mark.style.color = w.color;
-    mark.style.opacity = String(Math.min(100, Math.max(0, w.opacity_percent)) / 100);
+    mark.style.opacity = percent(w.opacity_percent);
+    mark.style.fontSize = `${w.size_pt || 64}pt`;
+    mark.style.rotate = w.straight ? '35deg' : '';
   } else {
     mark.classList.add('hidden');
   }
@@ -182,9 +189,10 @@ export function sectionView(node) {
   const footer = drawn('sheet-footer');
   const top = drawn('sheet-top');
   const mark = drawn('sheet-watermark hidden');
+  const back = drawn('sheet-back');
   const body = h('div', { class: 'sheet-body' });
-  const dom = h('section', { class: 'doc-section sheet' }, tag, mark, header, top, body, footer);
-  const s = { node, dom, header, footer, tag, top, mark };
+  const dom = h('section', { class: 'doc-section sheet' }, back, tag, mark, header, top, body, footer);
+  const s = { node, dom, header, footer, tag, top, mark, back };
   sheets.add(s);
   paint(s);
   return {

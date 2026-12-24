@@ -3,7 +3,7 @@
 //! document, so its undo steps are kept here, each placed after the
 //! document step it followed: `undo` and `redo` walk both in order.
 
-use docugrid_ast::{Command, History, SectionId, Transaction};
+use docugrid_ast::{AssetRef, Command, History, SectionId, Transaction};
 use docugrid_typeset::Theme;
 use docugrid_typeset::theme::{
     MAX_MASTER_PAGES, MasterPage, Running, RunningPair, RunningPart, ThemeError,
@@ -118,7 +118,7 @@ impl<H: Host> Session<H> {
         Ok(self.document_response())
     }
 
-    /// Every picture in the headers and footers must be in the report.
+    /// Every picture that the master pages show must be in the report.
     fn check_pictures(&self, theme: &Theme) -> Result<()> {
         match theme_pictures(theme).find(|a| self.doc.assets.get(a).is_none()) {
             Some(_) => Err("That picture is not in this report. Add it first.".into()),
@@ -127,16 +127,25 @@ impl<H: Host> Session<H> {
     }
 
     /// Changes Master Page `master_page`, or with `new_name` a copy of it
-    /// under that name, and with `section` puts that section on the page:
-    /// one undo step.
+    /// under that name, and with `section` puts that section on the page.
+    /// `all_pages` is set on every Master Page first. One undo step.
     pub(super) fn set_page_setup(
         &mut self,
         master_page: &str,
         setup: PageSetup,
         new_name: Option<String>,
         section: Option<&str>,
+        all_pages: Option<PageSetup>,
     ) -> Result<Response> {
         let mut theme = self.doc.theme.clone();
+        if let Some(all) = all_pages {
+            if all.label.is_some() {
+                return Err("Master pages can't all have the same name.".into());
+            }
+            for page in theme.master_pages.values_mut() {
+                all.clone().apply_to(page);
+            }
+        }
         let mut page = theme
             .master_pages
             .get(master_page)
@@ -166,6 +175,7 @@ impl<H: Host> Session<H> {
             ));
         }
         theme.master_pages.insert(key.clone(), page);
+        self.check_pictures(&theme)?;
         theme.validate().map_err(|e| in_words(&e))?;
         let edit = section.map(|id| self.put_on_page(id, key)).transpose()?;
         self.change_theme("Page setup", theme, edit.flatten())?;
@@ -271,17 +281,19 @@ fn both(pair: &mut RunningPair) -> (&mut Running, &mut Running) {
     (&mut pair.header, &mut pair.footer)
 }
 
-/// The stored pictures that the theme's headers and footers show.
+/// The stored pictures that the theme's headers and footers show, and those
+/// behind the text.
 pub(super) fn theme_pictures(theme: &Theme) -> impl Iterator<Item = &str> {
-    theme
-        .master_pages
-        .values()
+    let pages = || theme.master_pages.values();
+    let running = pages()
         .flat_map(MasterPage::all_running)
         .flat_map(|(_, r)| r.parts())
         .filter_map(|p| match p {
-            RunningPart::Picture { asset, .. } => Some(asset.as_str()),
+            RunningPart::Picture { asset, .. } => Some(asset),
             _ => None,
-        })
+        });
+    let behind = pages().flat_map(MasterPage::look_pictures);
+    running.chain(behind).map(AssetRef::as_str)
 }
 
 const NO_SUCH_PAGE: &str = "That master page is not in this report.";

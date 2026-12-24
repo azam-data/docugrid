@@ -480,3 +480,97 @@ fn column_line_becomes_word_separator() {
         "{xml}"
     );
 }
+
+#[test]
+fn the_watermark_background_and_border_are_in_the_word_copy() {
+    use docugrid_typeset::theme::{
+        BackgroundPicture, Band, Edge, PageBorder, Watermark, WatermarkPicture,
+    };
+    let paragraph = |id: &str| {
+        serde_json::json!({"id": id, "content": {"type": "paragraph",
+            "inlines": [{"type": "text", "text": "Body"}]}})
+    };
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "cover", "blocks": [paragraph("b1")]},
+        {"id": "s2", "master_page": "report-body", "blocks": [paragraph("b2")]},
+        {"id": "s3", "master_page": "front-matter", "blocks": [paragraph("b3")]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let (store, names) = assets();
+    let asset = |n: usize| serde_json::from_value(serde_json::json!(names[n])).unwrap();
+    let mut theme = Theme::default();
+    let cover = theme.master_pages.get_mut("cover").unwrap();
+    cover.background.color = Some("#FFF4D6".into());
+    cover.background.picture = Some(BackgroundPicture {
+        asset: asset(1),
+        opacity_percent: 40,
+    });
+    cover.watermark = Some(Watermark {
+        picture: Some(WatermarkPicture {
+            asset: asset(0),
+            width_percent: 60,
+        }),
+        ..Watermark::default()
+    });
+    let body = theme.master_pages.get_mut("report-body").unwrap();
+    body.watermark = Some(Watermark {
+        text: "R&D খসড়া".into(),
+        ..Watermark::default()
+    });
+    body.border = Some(PageBorder::default());
+    body.background.band = Some(Band {
+        edge: Edge::Left,
+        width_mm: 10.0,
+        color: "#0B3D6B".into(),
+    });
+    body.mirror_margins = true;
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/look.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let part = |name: &str| std::str::from_utf8(&files[name]).unwrap();
+    for name in files.keys().filter(|n| n.ends_with(".xml")) {
+        roxmltree::Document::parse(part(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    let headers: Vec<&str> = files
+        .keys()
+        .filter(|n| n.starts_with("word/header"))
+        .map(|n| part(n))
+        .collect();
+    let with = |words: &str| headers.iter().filter(|h| h.contains(words)).count();
+    // The cover: its colour, photo and logo, on odd and even pages.
+    assert_eq!(with("fillcolor=\"#FFF4D6\""), 2);
+    assert_eq!(with("<v:imagedata"), 2);
+    let photos = files
+        .keys()
+        .filter(|n| n.starts_with("word/media/"))
+        .count();
+    assert_eq!(photos, 2, "each picture is in the file once");
+    // The report's pages: the words, and a band that changes sides.
+    assert_eq!(with("string=\"R&amp;D খসড়া\""), 2);
+    assert_eq!(
+        with(
+            "margin-left:0.00pt;margin-top:0.00pt;mso-position-horizontal-relative:page;mso-position-vertical-relative:page\" o:allowincell=\"f\" fillcolor=\"#0B3D6B\""
+        ),
+        1
+    );
+    // The last section has nothing behind its text: it says so itself.
+    let doc = part("word/document.xml");
+    assert_eq!(doc.matches("<w:headerReference").count(), 6);
+    assert_eq!(doc.matches("<w:pgBorders").count(), 1);
+    assert!(
+        doc.contains("<w:pgBorders w:offsetFrom=\"page\"><w:top w:val=\"single\" w:sz=\"8\" w:space=\"28\" w:color=\"0B3D6B\"/>"),
+        "{doc}"
+    );
+    assert!(part("word/settings.xml").contains("<w:bordersDoNotSurroundHeader/>"));
+}

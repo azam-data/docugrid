@@ -82,3 +82,44 @@ Use a report of four pages or more.
 27. **Classic editor:** in **View > Classic editor**, the sheets should show
     the logo, date and even headers, and a picture's **Left, Centre, Right**
     list should move it.
+
+## Watermark, background, border and print shop (session 3)
+
+28. **A watermark on all pages:** press **Layout > Page design**, set
+    **Show** to Words, type CONFIDENTIAL, tick **On every master page of the
+    report** and press **Apply**. The word should be faint and slanted behind
+    the text of every page, the cover too. One `Ctrl+Z` takes it off all.
+29. **Its look:** change the size, colour and strength, and tick **Straight,
+    not slanted**. Each should show on the pages.
+30. **A logo as watermark:** set **Show** to A picture, press **Choose…** and
+    pick a logo. Set the width to 40 and the strength to 15.
+31. **Page colour:** tick **Colour the page** and pick a pale colour. The
+    whole page should have it, and the text should stay easy to read.
+32. **A picture over the page:** on the cover, choose a photo under **Picture
+    over the whole page** and set its strength to 40. It should fill the page
+    without being stretched. **Remove** takes it off.
+33. **A band:** set **Coloured band** to Left, 15 mm. Then try Top. With
+    mirrored margins (item 19) the names are **Inside** and **Outside**, and
+    an Outside band should change sides from page to page.
+34. **A border:** set **Line** to Solid, then Dashed, Dotted and Double.
+    Change the thickness, the distance and the colour. Untick **Left** and
+    **Right**: the top and bottom lines should run to the paper's edges.
+35. **Refused values:** set the distance to 35. **Apply** should say that the
+    border must be in the margins, and change nothing.
+36. **Type** on a page with a photo behind the text. Typing should feel as
+    quick as on other pages.
+37. **Save and open:** save, close and open the report. All of it should be
+    there.
+38. **PDF:** export and compare with the pages. In Foxit's or Acrobat's layers
+    panel, the **Master Pages** layer should switch the watermark, background
+    and border off with the headers.
+39. **Word:** export the Word copy. The watermark, colours, photo, band and
+    border should be there, behind the text. **Design > Watermark > Remove
+    Watermark** should take the words off.
+40. **Print shop:** in **Publish**, set the preset to **Print shop**. The
+    sign-back tick should go grey. In the PDF, the colours and photo should
+    run 3 mm past the crop marks' corners, with two short lines at each
+    corner outside them. The text should be where it is in the usual PDF.
+41. **Classic editor:** in **View > Classic editor**, the sheets should show
+    the colour, photo, band, border and watermark, and **Page design** should
+    change them.

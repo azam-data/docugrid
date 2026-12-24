@@ -13,11 +13,11 @@ use docugrid_pipeline::Value as PipelineValue;
 use docugrid_pipeline::{Cardinality, PivotLayout};
 use docugrid_spell::English;
 use docugrid_typeset::theme::{
-    Binding, Generated, Margins, MasterPage, Numbering, Orientation, Paper, Running, RunningPair,
-    Typography, Watermark,
+    Binding, Generated, Margins, MasterPage, Numbering, Orientation, PageBackground, PageBorder,
+    Paper, Running, RunningPair, Typography, Watermark,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Largest request accepted, in bytes (a large clipboard paste fits).
 pub const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
@@ -93,6 +93,13 @@ pub struct PageSetup {
     pub show_document_title: Option<bool>,
     /// Contents lists printed at the start of each section on this page.
     pub generated: Option<Vec<Generated>>,
+    /// Faint words or a picture behind the text; none when it has neither.
+    pub watermark: Option<Watermark>,
+    /// A colour, a picture and a band behind the text; what is left out
+    /// goes.
+    pub background: Option<PageBackground>,
+    /// A line round the page; none when it has no edges.
+    pub border: Option<PageBorder>,
 }
 
 impl PageSetup {
@@ -130,6 +137,15 @@ impl PageSetup {
         }
         put(self.show_document_title, &mut mp.show_document_title);
         put(self.generated, &mut mp.generated);
+        put(self.background, &mut mp.background);
+        put(
+            self.watermark.map(|w| (!w.is_none()).then_some(w)),
+            &mut mp.watermark,
+        );
+        put(
+            self.border.map(|b| (!b.is_none()).then_some(b)),
+            &mut mp.border,
+        );
     }
 }
 
@@ -148,6 +164,12 @@ impl From<&MasterPage> for PageSetup {
             mirror_margins: Some(mp.mirror_margins),
             show_document_title: Some(mp.show_document_title),
             generated: Some(mp.generated.clone()),
+            watermark: Some(mp.watermark.clone().unwrap_or_default()),
+            background: Some(mp.background.clone()),
+            border: Some(mp.border.clone().unwrap_or_else(|| PageBorder {
+                edges: BTreeSet::new(),
+                ..PageBorder::default()
+            })),
         }
     }
 }
@@ -536,15 +558,20 @@ pub enum Request {
     },
     /// Page setup (Phase WP): change a Master Page, so every section on it,
     /// or make a copy of it called `new_name` with the changes. `section`
-    /// puts that section on the page. One undo step.
+    /// puts that section on the page. `all_pages` changes the others too.
+    /// One undo step.
     SetPageSetup {
         master_page: String,
         #[serde(default)]
-        setup: PageSetup,
+        setup: Box<PageSetup>,
         #[serde(default)]
         new_name: Option<String>,
         #[serde(default)]
         section: Option<String>,
+        /// What to set on every Master Page of the report as well, such as
+        /// a watermark on all pages; without a `label`.
+        #[serde(default)]
+        all_pages: Option<Box<PageSetup>>,
     },
     /// Pick a picture, import it into the document and return it.
     InsertImage,
@@ -977,6 +1004,9 @@ pub enum Preset {
     Print,
     /// 150 DPI, JPEG quality 78.
     Digital,
+    /// For a print shop: 300 DPI, JPEG quality 92, 3 mm of bleed round the
+    /// page and crop marks. It has no sign-back marks.
+    PrintShop,
 }
 
 /// A place on the page editor's pages: the piece of text (`run`, in
@@ -1133,7 +1163,7 @@ pub enum PdfLayer {
     Tables,
     Charts,
     Images,
-    /// Running headers, footers and the watermark.
+    /// Running headers, footers, the watermark, page background and border.
     MasterChrome,
 }
 
@@ -1651,6 +1681,8 @@ pub struct PageLook {
     /// Page columns set by the Master Page itself (1 or 2).
     pub columns: u8,
     pub watermark: Option<Watermark>,
+    pub background: PageBackground,
+    pub border: Option<PageBorder>,
     pub show_document_title: bool,
     pub generated: Vec<Generated>,
     /// What the Page setup window shows and sets.
@@ -1673,6 +1705,8 @@ impl From<&MasterPage> for PageLook {
             numbering: mp.numbering,
             columns: mp.columns,
             watermark: mp.watermark.clone(),
+            background: mp.background.clone(),
+            border: mp.border.clone(),
             show_document_title: mp.show_document_title,
             generated: mp.generated.clone(),
             setup: PageSetup::from(mp),

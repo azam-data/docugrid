@@ -257,7 +257,7 @@ fn unused_fields_pictures_and_fonts_are_warnings_only() {
         "{text}"
     );
     assert!(
-        text.contains("warning: images.seal: no image block, header or footer uses this picture"),
+        text.contains("warning: images.seal: no image block or master page uses this picture"),
         "{text}"
     );
     assert!(

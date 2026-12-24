@@ -13,7 +13,8 @@ use std::time::Duration;
 use docugrid_typeset::figcache::FigureCache;
 use docugrid_typeset::live::LiveLayout;
 use docugrid_typeset::theme::{
-    Binding, BindingSide, DateStyle, Day, Margins, MasterPage, Running, RunningPair, RunningPart,
+    Band, Binding, BindingSide, DateStyle, Day, Edge, Margins, MasterPage, PageBorder, Running,
+    RunningPair, RunningPart,
 };
 use docugrid_typeset::{
     DocumentData, ExportPreset, Input, Job, JobOutput, LocalRunner, Runner, TableData, Theme,
@@ -45,6 +46,8 @@ fn words(text: &str) -> Vec<RunningPart> {
     vec![RunningPart::Text { text: text.into() }]
 }
 
+const BAND_MM: f64 = 4.0;
+
 /// Report Body with everything different, bound at `side`.
 fn theme(logo: &str, side: BindingSide) -> Theme {
     let mut theme = Theme::default();
@@ -60,6 +63,16 @@ fn theme(logo: &str, side: BindingSide) -> Theme {
         side,
     };
     page.mirror_margins = true;
+    // Along the outer edge, and round the page with the binding left free.
+    page.background.band = Some(Band {
+        edge: Edge::Right,
+        width_mm: BAND_MM,
+        color: "#0B3D6B".into(),
+    });
+    page.border = Some(PageBorder {
+        distance_mm: 6.0,
+        ..PageBorder::default()
+    });
     page.header.start = words("ODD");
     page.header.end = vec![RunningPart::Date {
         style: DateStyle::Long,
@@ -129,6 +142,25 @@ fn pages(input: Input<'_>, budget: usize) -> (Vec<String>, usize) {
         panic!("not a preview")
     };
     (pages, pieces)
+}
+
+/// The left edges in mm of the rectangles `width` mm wide on a page.
+fn rectangles(frame: &Frame, x: f64, width: f64, out: &mut Vec<f64>) {
+    for (pos, item) in frame.items() {
+        let at = x + pos.x.to_mm();
+        match item {
+            FrameItem::Group(g) => {
+                rectangles(&g.frame, at + g.transform.tx.to_mm(), width, out);
+            }
+            FrameItem::Shape(s, _) => {
+                let r = s.geometry.bbox(None);
+                if ((r.max.x - r.min.x).to_mm() - width).abs() < 0.5 {
+                    out.push(at + r.min.x.to_mm());
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The text of a page, each piece with its left edge in mm, and the left
@@ -229,6 +261,31 @@ fn check(side: BindingSide) {
         );
     }
     assert_eq!(firsts, 2, "one first page in each section");
+
+    // The band is at the outer edge, and the border stands 6 mm from the
+    // paper's edge, 16 mm where it is bound.
+    for (n, page) in laid_out.iter().enumerate().skip(1) {
+        let bound_left = left_mm(side, n % 2 == 1) > 20.0;
+        let found = |width: f64| {
+            let mut out = Vec::new();
+            rectangles(&page.frame, 0.0, width, &mut out);
+            out
+        };
+        let near = |x: &f64, want: f64| (x - want).abs() < 0.5;
+        let band = if bound_left { 210.0 - BAND_MM } else { 0.0 };
+        let border = if bound_left { 16.0 } else { 6.0 };
+        assert!(
+            found(BAND_MM).iter().any(|x| near(x, band)),
+            "page {}",
+            n + 1
+        );
+        let frames = found(210.0 - 22.0);
+        assert!(
+            frames.iter().any(|x| near(x, border)),
+            "page {}: {frames:?}",
+            n + 1
+        );
+    }
 }
 
 /// The left margin of an odd or even page: 30 mm at the bound edge, 15 mm

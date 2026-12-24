@@ -365,8 +365,8 @@ fn swap_images(
     }
 }
 
-/// As [`swap_images`], for the pictures in headers and footers: every
-/// `picture` part in `value`, the theme or a part of it at `at`.
+/// As [`swap_images`], for the pictures of the master pages: every one that
+/// `value` names, the theme or a part of it at `at`.
 fn swap_theme_images(
     value: &mut Value,
     at: &str,
@@ -374,7 +374,9 @@ fn swap_theme_images(
     used: &mut BTreeSet<String>,
     report: &mut Report,
 ) {
-    if value.get("type").and_then(Value::as_str) == Some("picture") {
+    // A part of a header or footer, or a picture behind the text.
+    let part = value.get("type").and_then(Value::as_str) == Some("picture");
+    if part || value.get("asset").is_some() {
         swap_image(value, at.to_owned(), keys, used, report);
         return;
     }
@@ -855,7 +857,7 @@ pub fn check(
         if !used_images.contains(key) {
             report.warn(
                 format!("images.{key}"),
-                "no image block, header or footer uses this picture",
+                "no image block or master page uses this picture",
             );
         }
     }

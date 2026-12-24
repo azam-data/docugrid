@@ -3,7 +3,7 @@
 //!
 //! A Master Page is a named page design that sections point to by name
 //! (`Section::master_page`): paper, orientation, margins, running header and
-//! footer, watermark, page numbering, columns and the generated lists
+//! footer, watermark, background, borders, page numbering, columns and the generated lists
 //! (contents, tables, figures) printed at the start of the section.
 //!
 //! Like `document.json`, the theme is data, never code: every field is a
@@ -14,6 +14,13 @@ use std::collections::BTreeMap;
 
 use docugrid_ast::AssetRef;
 use serde::{Deserialize, Serialize};
+
+mod look;
+
+pub use look::{
+    BAND_MM, BORDER_DISTANCE_MM, BORDER_PT, BackgroundPicture, Band, Edge, LineStyle,
+    PageBackground, PageBorder, WATERMARK_PT, WATERMARK_WIDTH, Watermark, WatermarkPicture,
+};
 
 /// Most Master Pages in one theme.
 pub const MAX_MASTER_PAGES: usize = 64;
@@ -239,6 +246,17 @@ impl Margins {
             left: self.right,
             right: self.left,
             ..self
+        }
+    }
+
+    /// The margin at `edge`.
+    #[must_use]
+    pub fn at(self, edge: Edge) -> f64 {
+        match edge {
+            Edge::Top => self.top,
+            Edge::Bottom => self.bottom,
+            Edge::Left => self.left,
+            Edge::Right => self.right,
         }
     }
 }
@@ -469,26 +487,6 @@ pub enum Generated {
     ListOfFigures,
 }
 
-/// A diagonal text watermark.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Watermark {
-    pub text: String,
-    #[serde(default = "default_watermark_color")]
-    pub color: String,
-    /// 0 (invisible) to 100 (solid).
-    #[serde(default = "default_watermark_opacity")]
-    pub opacity_percent: u8,
-}
-
-fn default_watermark_color() -> String {
-    "#9AA4AE".into()
-}
-fn default_watermark_opacity() -> u8 {
-    18
-}
-
 /// A Master Page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -528,6 +526,12 @@ pub struct MasterPage {
     pub even_pages: Option<RunningPair>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watermark: Option<Watermark>,
+    /// What fills the page behind the text.
+    #[serde(default, skip_serializing_if = "PageBackground::is_none")]
+    pub background: PageBackground,
+    /// A line round the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<PageBorder>,
     #[serde(default)]
     pub numbering: Numbering,
     /// Start page numbers at 1 for each section using this Master Page.
@@ -560,16 +564,23 @@ impl MasterPage {
     /// every page, or of odd pages when the margins mirror.
     #[must_use]
     pub fn page_margins(&self) -> Margins {
-        let mut m = self.margins;
-        if self.mirror_margins && self.binding.side == BindingSide::Right {
-            m = m.facing();
-        }
+        let mut m = self.unbound_margins();
         match self.binding.side {
             BindingSide::Left => m.left += self.binding.width_mm,
             BindingSide::Right => m.right += self.binding.width_mm,
             BindingSide::Top => m.top += self.binding.width_mm,
         }
         m
+    }
+
+    /// As [`MasterPage::page_margins`], without the binding margin.
+    #[must_use]
+    pub fn unbound_margins(&self) -> Margins {
+        if self.mirror_margins && self.binding.side == BindingSide::Right {
+            self.margins.facing()
+        } else {
+            self.margins
+        }
     }
 
     /// As [`MasterPage::page_margins`], of an even page.
@@ -718,6 +729,8 @@ impl Default for Theme {
                 first_page: None,
                 even_pages: None,
                 watermark: None,
+                background: PageBackground::default(),
+                border: None,
                 numbering: Numbering::None,
                 restart_numbering: false,
                 show_document_title: true,
@@ -739,6 +752,8 @@ impl Default for Theme {
                 first_page: None,
                 even_pages: None,
                 watermark: None,
+                background: PageBackground::default(),
+                border: None,
                 numbering: Numbering::LowerRoman,
                 restart_numbering: true,
                 show_document_title: false,
@@ -764,6 +779,8 @@ impl Default for Theme {
                 first_page: None,
                 even_pages: None,
                 watermark: None,
+                background: PageBackground::default(),
+                border: None,
                 numbering: Numbering::Arabic,
                 restart_numbering: false,
                 show_document_title: false,
@@ -790,6 +807,8 @@ impl Default for Theme {
                 first_page: None,
                 even_pages: None,
                 watermark: None,
+                background: PageBackground::default(),
+                border: None,
                 numbering: Numbering::Arabic,
                 restart_numbering: false,
                 show_document_title: false,
@@ -909,23 +928,7 @@ impl Theme {
             for (part, running) in mp.all_running() {
                 validate_running(&format!("{at}.{part}"), running)?;
             }
-            if let Some(w) = &mp.watermark {
-                if w.text.trim().is_empty() || !text_ok(&w.text) {
-                    return Err(bad(
-                        format!("{at}.watermark.text"),
-                        "1 to 200 printable characters",
-                    ));
-                }
-                if !is_color(&w.color) {
-                    return Err(bad(
-                        format!("{at}.watermark.color"),
-                        "colours must be #RRGGBB",
-                    ));
-                }
-                if w.opacity_percent > 100 {
-                    return Err(bad(format!("{at}.watermark.opacity_percent"), "0 to 100"));
-                }
-            }
+            mp.validate_look(&at)?;
             if mp.generated.len() > 3 {
                 return Err(bad(format!("{at}.generated"), "at most 3 lists"));
             }
@@ -933,10 +936,13 @@ impl Theme {
         Ok(())
     }
 
-    /// Whether the header or footer of a Master Page has anything in it.
+    /// Whether a Master Page prints anything of its own on its pages.
     #[must_use]
     pub fn has_chrome(mp: &MasterPage) -> bool {
-        mp.watermark.is_some() || mp.all_running().any(|(_, r)| !r.is_empty())
+        mp.watermark.is_some()
+            || !mp.background.is_none()
+            || mp.border.is_some()
+            || mp.all_running().any(|(_, r)| !r.is_empty())
     }
 }
 
