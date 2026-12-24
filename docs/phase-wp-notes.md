@@ -33,7 +33,7 @@ to install the tools on a new cloud machine.
 3. **WP-1c, the page's look:** watermark of text or a picture, page
    background, page borders, bleed and crop marks as a Publish preset. (Done.)
 4. **WP-2a, spacing:** space before and after, line spacing, indents, from
-   the Home tab. (Being built: see State at the end.)
+   the Home tab. (Done.)
 5. **WP-2b, tabs and flow:** tab stops with leaders, the ruler, keep with
    next, keep together, start on a new page, no single lines.
 6. **WP-2c:** paragraph borders and shading, a divider line, line numbers,
@@ -210,8 +210,49 @@ to install the tools on a new cloud machine.
 
 ## Spacing and indents (session 4)
 
-- **State (2026-12-24):** the code, tests, template guide, agent text and
-  manual checks (42 to 56) are written; the unit tests of the window pass.
-  Left: run the Rust tests of ast, typeset (`tests/spacing.rs`), docx, core
-  and cli and fix what they show, clippy, the jsdom run, a look at a PDF and
-  a Word copy, then finish this section.
+- **In the file:** a paragraph, heading or list block has `format`
+  (`ParagraphFormat`, `docugrid-ast/src/format.rs`; left out when all is
+  automatic): `space_before_pt`, `space_after_pt`, `line_percent` (100 is the
+  report's own), `indent_start_tenths_mm`, `indent_end_tenths_mm` (start is
+  the right side for right-to-left text) and `first_line_tenths_mm` (negative:
+  hanging). An older DocuGrid refuses a report that has one. **Session 5's tab
+  stops and page flow, and session 6's borders, belong in the same struct**,
+  as do the own styles of Phase 12. `check_format` refuses it on other blocks.
+- `Block::is_rtl()` is the one test of a block's direction, and
+  `ParagraphFormat::indents()` gives the indents in mm for a column's width,
+  made smaller where fewer than 15 mm would be left for the text.
+- **Command:** `set_block_format { block, format }` for agents; the editors
+  send `replace_block`, as for the rest.
+- **PDF** (`compile/spacing.rs`; the top of the file says how the space is
+  counted): `gap` writes the space between two blocks as weak `#v`, only where
+  one of them sets something; between two, the larger holds, as in Word.
+  After a page break and at a section's start the space above holds; at the
+  top of a page that the text ran on to, it falls away. A paragraph's own
+  settings are arguments of `#par`: justifying was a `#set` that went on into
+  the paragraphs after it, which is mended.
+- **Word:** `layout_props` adds the indents to what the style or list level
+  has (`Own`); `para_props` now writes the properties in the schema's order.
+  The copy's normal line spacing was 1.65 lines and is now single, as in the
+  PDF (`word_line`).
+- **UI:** `paragraph.js` (buttons, menu and window on Home > Paragraph),
+  `paragraphmodel.js` (unit tested; `formatCss` is the classic editor's look).
+  The node attribute is `format`; `keptAttrs` in `schema.js` is what a block
+  keeps when it becomes another kind. The window changes only what was
+  touched, so paragraphs that differ stay different in the rest. Enter at a
+  paragraph's end, the format painter and copying inside DocuGrid keep it.
+- **Agents:** the MCP instructions and the template guide have it.
+- **Known limits:** a list is spaced as a whole, not item by item; a paste
+  from Word or the web doesn't bring its spacing; Enter keeps the spacing but,
+  as before, not the alignment; no space or indents for tables, charts,
+  pictures and equations.
+- **Checked on the cloud machine:** ast, typeset (`tests/spacing.rs`: whole,
+  in pieces and live), media, docx, core and cli tests, unit tests, clippy;
+  both editors in jsdom (`paragraph.mjs` in the project folder's
+  `.task-notes`); a PDF and a Word copy (in LibreOffice) looked at as
+  pictures. Not run: e2e (`paragraph.spec.mjs`), the Windows app, real Word,
+  the typing speed (a block with no `format` adds nothing to the markup).
+  In core's `tests/session.rs`, the three tests that need the data engine and
+  `only_the_font_styles_used_are_kept` fail here, as before.
+- `dgd run` exports a PDF from the command line once
+  `cargo build -p docugrid-renderworker` has put the worker beside it: a quick
+  way to look at pages.

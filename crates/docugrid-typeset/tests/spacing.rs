@@ -249,12 +249,7 @@ fn indents_go_by_the_direction_of_the_text() {
     assert!(dd.len() >= 3, "{found:?}");
     let at = |text: &str| found.iter().find(|l| l.text.contains(text)).unwrap().x;
     assert!(near(at("1."), LEFT_MM + 30.0), "{found:?}");
-    assert!(
-        near(at("Zz"), LEFT_MM + 30.0)
-            || found
-                .iter()
-                .any(|l| l.text.ends_with("Zz") && near(l.x, LEFT_MM + 30.0))
-    );
+    assert!(near(at("Zz"), LEFT_MM + 30.0), "{found:?}");
 }
 
 #[test]
