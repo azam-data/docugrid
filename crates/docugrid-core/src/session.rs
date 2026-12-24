@@ -216,6 +216,7 @@ impl OpenDoc {
                 dir: docugrid_ast::Direction::Auto,
                 lang: None,
                 span: None,
+                format: Default::default(),
                 content: BlockContent::Paragraph {
                     style: docugrid_ast::ParagraphStyle::Normal,
                     align: docugrid_ast::Align::Start,

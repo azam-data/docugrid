@@ -560,6 +560,7 @@ mod tests {
                         dir: crate::Direction::default(),
                         lang: None,
                         span: None,
+                        format: Default::default(),
                         content,
                     })
                     .collect(),

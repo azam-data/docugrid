@@ -173,6 +173,11 @@ function element(node, out, outer, at) {
   }
 }
 
+/** The spacing of a block copied in DocuGrid; schema.js checks it. */
+function keepFormat(node, el) {
+  if (node.hasAttribute('data-format')) el.setAttribute('data-format', node.getAttribute('data-format'));
+}
+
 /** A paragraph or heading; in a list item, a line of its own. Its pictures
  * come after it, and a paragraph that held only pictures goes. */
 function block(node, tag, out, look, at) {
@@ -185,6 +190,7 @@ function block(node, tag, out, look, at) {
   const el = doc.createElement(tag);
   const rtl = (node.closest('[dir]')?.getAttribute('dir') || '').toLowerCase() === 'rtl';
   if (rtl) el.setAttribute('dir', 'rtl');
+  keepFormat(node, el);
   if (tag === 'p') {
     const mine = node.classList.contains('doc-p') ? node.className : '';
     const style = /\bstyle-(callout|quote)\b/.exec(mine)?.[1] || (at.quote ? 'quote' : null);
@@ -267,6 +273,7 @@ function list(node, out, look, at, nested = false) {
   const { doc } = at.paste;
   const el = doc.createElement(nested ? 'ul' : node.localName);
   if (nested) el.className = 'sublist';
+  else keepFormat(node, el);
   const after = at.after || doc.createDocumentFragment();
   items(node, el, look, { ...at, after });
   if (el.hasChildNodes()) out.appendChild(el);

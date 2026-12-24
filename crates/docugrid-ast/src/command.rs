@@ -2,12 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::AstError;
 use crate::model::{
     Block, BlockId, CitationStyle, Comment, CommentId, Document, SavedText, Section,
     SectionColumns, SectionId, Source, SourceId,
 };
 use crate::validate::{self, Limits, is_object_name};
+use crate::{AstError, ParagraphFormat};
 
 /// One edit. Serialisable so the UI (Phase 4) can send commands over typed
 /// IPC; every field is validated again here, so a compromised renderer cannot
@@ -57,6 +57,13 @@ pub enum Command {
         block: BlockId,
         section: SectionId,
         index: usize,
+    },
+    /// Sets the spacing and indents of a paragraph, heading or list
+    /// (Phase WP) in place of those it had; left out, all automatic.
+    SetBlockFormat {
+        block: BlockId,
+        #[serde(default)]
+        format: ParagraphFormat,
     },
     AddComment {
         comment: Comment,
@@ -275,6 +282,18 @@ impl Command {
                     section: from_section,
                     index: bi,
                 }])
+            }
+            Command::SetBlockFormat { block, format } => {
+                let (si, bi) = doc
+                    .locate(&block)
+                    .ok_or_else(|| AstError::UnknownBlock(block.to_string()))?;
+                let target = &mut doc.sections[si].blocks[bi];
+                let old = std::mem::replace(&mut target.format, format);
+                if let Err(e) = validate::check_format("format", target) {
+                    target.format = old;
+                    return Err(e);
+                }
+                Ok(vec![Command::SetBlockFormat { block, format: old }])
             }
             Command::AddComment { comment, index } => {
                 if doc.comments.len() >= limits.max_comments {

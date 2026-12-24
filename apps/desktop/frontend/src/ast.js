@@ -1,5 +1,6 @@
 // AST (Rust) <-> editor document, and editor changes -> AST commands.
 import { toAst } from './sparklinemodel.js';
+import { cleanFormat } from './paragraphmodel.js';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
 import { randomHex } from './dom.js';
 
@@ -69,14 +70,15 @@ function itemsToNodes(items) {
 
 export function blockToNode(b) {
   const base = { id: b.id, dir: b.dir || 'auto', lang: b.lang || null, span: typeof b.span === 'boolean' ? b.span : null };
+  const text = { ...base, format: cleanFormat(b.format) };
   const c = b.content;
   switch (c.type) {
     case 'paragraph':
-      return schema.nodes.paragraph.create({ ...base, style: c.style || 'normal', align: c.align || 'start' }, inlinesToNodes(c.inlines));
+      return schema.nodes.paragraph.create({ ...text, style: c.style || 'normal', align: c.align || 'start' }, inlinesToNodes(c.inlines));
     case 'heading':
-      return schema.nodes.heading.create({ ...base, level: c.level }, inlinesToNodes(c.inlines));
+      return schema.nodes.heading.create({ ...text, level: c.level }, inlinesToNodes(c.inlines));
     case 'list':
-      return schema.nodes.list.create({ ...base, ordered: c.ordered }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
+      return schema.nodes.list.create({ ...text, ordered: c.ordered }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
     case 'table':
       return schema.nodes.table_ref.create({ ...base, table: c.table, layout: c.layout || 'fit_margin', caption: c.caption || [] });
     case 'chart':
@@ -203,6 +205,7 @@ export function nodeToBlock(node) {
   if (a.dir && a.dir !== 'auto') block.dir = a.dir;
   if (a.lang) block.lang = a.lang;
   if (typeof a.span === 'boolean') block.span = a.span;
+  if (a.format) block.format = a.format;
   switch (node.type.name) {
     case 'paragraph':
       block.content = { type: 'paragraph', style: a.style, align: a.align, inlines: nodesToInlines(node) };

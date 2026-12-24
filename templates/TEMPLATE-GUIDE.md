@@ -268,6 +268,16 @@ Besides `content`, a block may have:
 | `dir` | `"auto"`, `"ltr"`, `"rtl"` | text direction. Use `"rtl"` for Arabic |
 | `lang` | `"en"`, `"bn"`, `"ar"` | the block's language, for letter shapes and PDF readers (spelling goes by the letters used) |
 | `span` | `true`, `false` | in a section with columns: `true` runs across all columns |
+| `format` | an object, see below | a paragraph's, heading's or list's spacing and indents |
+
+`format` holds only what differs from the report's own spacing:
+
+| Key | Allowed | What it is |
+|---|---|---|
+| `space_before_pt`, `space_after_pt` | 0 to 200 | Space above and below in points. Between two blocks the larger of the two holds. For a list, around the whole list. |
+| `line_percent` | 70 to 400 | Line spacing: `100` is single, `150` is 1.5 lines. |
+| `indent_start_tenths_mm`, `indent_end_tenths_mm` | 0 to 1000 | Indents in tenths of a mm (`100` is 10 mm): of the side the text starts at (left; right for Arabic), and of the other. |
+| `first_line_tenths_mm` | -500 to 500 | How much further in a paragraph's first line starts. Negative: a hanging indent, all lines but the first further in. |
 
 The kinds of `content`:
 

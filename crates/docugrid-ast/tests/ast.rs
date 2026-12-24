@@ -2,8 +2,8 @@
 
 use docugrid_ast::{
     AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
-    Document, History, Inline, Lang, Link, ListItem, Marks, SavedText, Section, SectionId,
-    Transaction,
+    Document, History, Inline, Lang, Link, ListItem, Marks, ParagraphFormat, SavedText, Section,
+    SectionId, Transaction,
 };
 use proptest::prelude::*;
 use serde_json::json;
@@ -14,6 +14,7 @@ fn para(id: &str, text: &str) -> Block {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        format: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -30,6 +31,7 @@ fn sample() -> Document {
         dir: Direction::Auto,
         lang: Some(Lang::En),
         span: None,
+        format: Default::default(),
         content: BlockContent::Heading {
             level: 1,
             inlines: vec![Inline::text("Liquidity")],
@@ -40,6 +42,7 @@ fn sample() -> Document {
         dir: Direction::Ltr,
         lang: Some(Lang::Bn),
         span: None,
+        format: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -71,6 +74,7 @@ fn sample() -> Document {
         dir: Direction::Rtl,
         lang: Some(Lang::Ar),
         span: None,
+        format: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -88,6 +92,7 @@ fn sample() -> Document {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        format: Default::default(),
         content: BlockContent::List {
             ordered: true,
             items: vec![ListItem {
@@ -106,6 +111,7 @@ fn sample() -> Document {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        format: Default::default(),
         content: BlockContent::Equation {
             latex: r"\text{CAR} = \frac{T1 + T2}{RWA}".into(),
         },
@@ -115,6 +121,7 @@ fn sample() -> Document {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        format: Default::default(),
         content: BlockContent::PageBreak,
     });
     doc.comments.push(Comment {
@@ -600,6 +607,70 @@ fn to_command(doc: &Document, op: &Op, n: usize) -> Command {
             block: para(pick(&blocks, op.b).map_or("fresh", BlockId::as_str), "dup"),
         },
     }
+}
+
+#[test]
+fn spacing_is_checked_undone_and_left_out_when_automatic() {
+    let mut doc = sample();
+    let original = doc.clone();
+    let mut h = History::new(10);
+    let set = |block: &str, format| {
+        let block = BlockId::new(block).unwrap();
+        Transaction::single(
+            "Paragraph spacing",
+            Command::SetBlockFormat { block, format },
+        )
+    };
+    let format = ParagraphFormat {
+        space_before_pt: Some(0),
+        line_percent: Some(150),
+        first_line_tenths_mm: -127,
+        ..ParagraphFormat::default()
+    };
+    h.apply(&mut doc, set("h1", format)).unwrap();
+    let json = String::from_utf8(doc.to_json().unwrap()).unwrap();
+    assert!(json.contains(
+        r#""format":{"space_before_pt":0,"line_percent":150,"first_line_tenths_mm":-127}"#
+    ));
+    assert_eq!(Document::from_json(json.as_bytes()).unwrap(), doc);
+    h.undo(&mut doc).unwrap();
+    assert_eq!(doc, original);
+    assert!(
+        !String::from_utf8(doc.to_json().unwrap())
+            .unwrap()
+            .contains("format")
+    );
+
+    let plain = ParagraphFormat::default();
+    for bad in [
+        ParagraphFormat {
+            space_after_pt: Some(201),
+            ..plain
+        },
+        ParagraphFormat {
+            line_percent: Some(69),
+            ..plain
+        },
+        ParagraphFormat {
+            indent_end_tenths_mm: 1001,
+            ..plain
+        },
+        ParagraphFormat {
+            first_line_tenths_mm: -501,
+            ..plain
+        },
+    ] {
+        assert!(matches!(
+            h.apply(&mut doc, set("h1", bad)),
+            Err(AstError::Invalid { .. })
+        ));
+        assert_eq!(doc, original);
+    }
+    // Only text takes it.
+    let mut v = serde_json::to_value(&doc).unwrap();
+    v["sections"][0]["blocks"] = json!([
+        {"id": "br", "format": {"space_after_pt": 6}, "content": {"type": "page_break"}}]);
+    assert!(Document::from_json(v.to_string().as_bytes()).is_err());
 }
 
 proptest! {

@@ -1,6 +1,7 @@
 // The editor schema mirrors the document AST (crates/docugrid-ast) one to one,
 // so every edit can be expressed as AST commands for Rust to check and apply.
 import { isTerm, termLabel } from './indexmodel.js';
+import { formatCss, readFormat } from './paragraphmodel.js';
 import { Schema } from 'prosemirror-model';
 
 export const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -27,11 +28,26 @@ export function isSafeLink(href) {
 // writer. Only used when the section has page columns.
 const blockAttrs = { id: { default: null }, dir: { default: 'auto' }, lang: { default: null }, span: { default: null } };
 
+// Running text also has its spacing and indents (`paragraphmodel.js`); null:
+// all automatic.
+const textAttrs = { ...blockAttrs, format: { default: null } };
+
+/** What a paragraph, heading or list keeps when it becomes another of them. */
+export const keptAttrs = ({ attrs: { id, dir, lang, span, format } }) => ({ id, dir, lang, span, format });
+
+/** The room at the start of a callout or a quote, as in app.css, in px. */
+const STYLE_INSET = 12;
+
 function domAttrs(node, extra) {
   const a = { 'data-id': node.attrs.id || '' };
   if (node.attrs.dir !== 'auto') a.dir = node.attrs.dir;
   if (node.attrs.lang) a.lang = node.attrs.lang;
   if (node.attrs.span !== null) a['data-span'] = String(node.attrs.span);
+  if (node.attrs.format) {
+    a['data-format'] = JSON.stringify(node.attrs.format);
+    // ProseMirror sets it as a property, which the CSP allows.
+    a.style = formatCss(node.attrs.format, ['callout', 'quote'].includes(node.attrs.style) ? STYLE_INSET : 0);
+  }
   return { ...a, ...extra };
 }
 
@@ -77,7 +93,10 @@ function oneOf(dom, name, attr, values) {
   return values.includes(v) ? { [attr]: v } : {};
 }
 
-const pastedDir = (dom) => oneOf(dom, 'dir', 'dir', ['rtl']);
+const pastedFormat = (dom) => readFormat(dom.getAttribute('data-format'));
+
+/** The direction and spacing that a pasted block came with. */
+const pastedLook = (dom) => ({ ...oneOf(dom, 'dir', 'dir', ['rtl']), format: pastedFormat(dom) });
 
 /** How a mark with a value is read from a paste: the cleaner's own span
  * (`data-color` …), its value checked again. */
@@ -128,7 +147,7 @@ export const schema = new Schema({
     paragraph: {
       group: 'block',
       content: 'inline*',
-      attrs: { ...blockAttrs, style: { default: 'normal' }, align: { default: 'start' } },
+      attrs: { ...textAttrs, style: { default: 'normal' }, align: { default: 'start' } },
       toDOM: (node) => [
         'p',
         domAttrs(node, { class: `doc-block doc-p style-${node.attrs.style} align-${node.attrs.align}` }),
@@ -136,7 +155,7 @@ export const schema = new Schema({
       ],
       parseDOM: [
         // The attributes are the paste cleaner's own (paste.js).
-        { tag: 'p', getAttrs: (dom) => ({ ...pastedDir(dom), ...oneOf(dom, 'data-align', 'align', ['center', 'end', 'justify']), ...oneOf(dom, 'data-style', 'style', ['callout', 'quote']) }) },
+        { tag: 'p', getAttrs: (dom) => ({ ...pastedLook(dom), ...oneOf(dom, 'data-align', 'align', ['center', 'end', 'justify']), ...oneOf(dom, 'data-style', 'style', ['callout', 'quote']) }) },
         { tag: 'blockquote', getAttrs: () => ({ style: 'quote' }) },
         { tag: 'pre' },
         { tag: 'div', priority: 10 },
@@ -146,18 +165,18 @@ export const schema = new Schema({
       group: 'block',
       content: 'inline*',
       defining: true,
-      attrs: { ...blockAttrs, level: { default: 1 } },
+      attrs: { ...textAttrs, level: { default: 1 } },
       toDOM: (node) => [`h${node.attrs.level}`, domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level}` }), 0],
-      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedDir(dom), level: Math.min(n, 3) }) })),
+      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedLook(dom), level: Math.min(n, 3) }) })),
     },
     list: {
       group: 'block',
       content: 'list_item+',
-      attrs: { ...blockAttrs, ordered: { default: false } },
+      attrs: { ...textAttrs, ordered: { default: false } },
       toDOM: (node) => [node.attrs.ordered ? 'ol' : 'ul', domAttrs(node, { class: 'doc-block doc-list' }), 0],
       parseDOM: [
-        { tag: 'ul', getAttrs: () => ({ ordered: false }) },
-        { tag: 'ol', getAttrs: () => ({ ordered: true }) },
+        { tag: 'ul', getAttrs: (dom) => ({ ordered: false, format: pastedFormat(dom) }) },
+        { tag: 'ol', getAttrs: (dom) => ({ ordered: true, format: pastedFormat(dom) }) },
       ],
     },
     list_item: {

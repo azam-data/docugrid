@@ -123,3 +123,46 @@ Use a report of four pages or more.
 41. **Classic editor:** in **View > Classic editor**, the sheets should show
     the colour, photo, band, border and watermark, and **Page design** should
     change them.
+
+## Spacing and indents (session 4)
+
+42. **Line spacing:** click in a paragraph of three lines or more and press
+    **↕** in **Home > Paragraph**. Pick **1.5 lines**, then **2.0 lines**.
+    Only that paragraph should change. `Ctrl+Z` takes each back.
+43. **Several at once:** select three paragraphs and pick **1.15 lines**. All
+    three should change, in one undo step.
+44. **Space below:** in the same menu, press **Remove space below**. The next
+    paragraph should follow as close as the lines of one paragraph. Then
+    press **Add space below**, and **Automatic spacing**.
+45. **Indent buttons:** press **⇥** twice and **⇤** once. The paragraph should
+    move 10 mm in at each press, and back out. Try it on a list too: the
+    whole list should move.
+46. **The Paragraph window:** in the menu, **Paragraph window**. Set **Left**
+    to 15, **Right** to 15, **First line** to Further in, 8 mm, and
+    **Apply**. Then set **First line** to Hanging: all lines but the first
+    should be further in.
+47. **Mixed paragraphs:** give one paragraph 2.0 lines, select it with the
+    next one, open the window, change only **Above** to 12 and apply. The
+    line spacing of both should stay as it was.
+48. **Refused values:** set **Line spacing** to 5. **Apply** should say what is
+    allowed, and change nothing.
+49. **A title lower on its page:** give the first paragraph of a section
+    100 pt **Above**. It should move down. In the middle of the text, a
+    paragraph with space above that starts a new page by itself should be at
+    the top of that page.
+50. **Headings:** give a heading 0 pt below and 30 pt above. A heading and a
+    list have no **First line** box.
+51. **Arabic or right-to-left:** in a paragraph set to RTL, the window should
+    say **Right** first, and the ⇥ button should move it in from the right.
+52. **Enter and the format painter:** press Enter at the end of a paragraph
+    with 1.5 lines and an indent; the new one should have them too. Copy the
+    look to another paragraph with **Format painter**.
+53. **Copy and paste** a spaced paragraph inside the report: it should keep
+    its spacing.
+54. **Columns:** in a section with three columns, set a large indent. The text
+    should stay readable (at least 15 mm wide).
+55. **Classic editor:** in **View > Classic editor**, the spacing and indents
+    should look about the same, and the buttons should work there too.
+56. **PDF and Word:** export both. In Word, **Paragraph** settings should show
+    the same numbers. The Word copy's normal line spacing is now single, as
+    in the PDF; it was 1.65 lines before.

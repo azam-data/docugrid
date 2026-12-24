@@ -434,6 +434,7 @@ mod tests {
                     dir: crate::Direction::Auto,
                     lang: None,
                     span: None,
+                    format: Default::default(),
                     content: BlockContent::Paragraph {
                         style: ParagraphStyle::Normal,
                         align: crate::Align::Start,

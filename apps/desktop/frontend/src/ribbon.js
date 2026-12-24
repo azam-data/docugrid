@@ -110,7 +110,7 @@ const PANELS = {
           name: 'Paragraph',
           pri: 2,
           rows: [
-            ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]'],
+            ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]', 'fmt-indent-less', 'fmt-indent-more', 'fmt-spacing'],
             ['fmt-dir', 'fmt-lang', 'fmt-hidden'],
           ],
         },

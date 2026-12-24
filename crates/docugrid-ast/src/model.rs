@@ -9,7 +9,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::AstError;
+use crate::{AstError, ParagraphFormat};
 
 /// Schema version written by this build.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -411,10 +411,24 @@ pub struct Block {
     /// kind (see [`Block::spans_columns`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub span: Option<bool>,
+    /// Spacing, line spacing and indents (Phase WP); only on a paragraph, a
+    /// heading or a list.
+    #[serde(default, skip_serializing_if = "ParagraphFormat::is_auto")]
+    pub format: ParagraphFormat,
     pub content: BlockContent,
 }
 
 impl Block {
+    /// Whether its text runs right to left.
+    #[must_use]
+    pub fn is_rtl(&self) -> bool {
+        match self.dir {
+            Direction::Rtl => true,
+            Direction::Ltr => false,
+            Direction::Auto => self.lang == Some(Lang::Ar),
+        }
+    }
+
     /// Whether this block must span the columns whatever `span` says: a
     /// page break, and anything that turns the page to landscape.
     #[must_use]

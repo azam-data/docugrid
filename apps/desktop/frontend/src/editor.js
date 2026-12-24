@@ -5,10 +5,11 @@ import { Fragment } from 'prosemirror-model';
 import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlock, deleteSelection } from 'prosemirror-commands';
+import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlockAs, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
-import { schema, isSafeLink, COLOR_RE } from './schema.js';
+import { schema, isSafeLink, keptAttrs, COLOR_RE } from './schema.js';
 import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
+import { listPart } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
 import { call, callInOrder } from './ipc.js';
@@ -476,17 +477,16 @@ function setBlockAttrs(attrs) {
 function applyStyle(value) {
   const b = currentBlock(view.state);
   if (!b) return;
-  const { id, dir, lang, span } = b.node.attrs;
   const inline = b.node.type === schema.nodes.list ? null : b.node.content;
   if (!b.node.isTextblock && !inline) return;
   let type;
   let attrs;
   if (value.startsWith('h')) {
     type = schema.nodes.heading;
-    attrs = { id, dir, lang, span, level: Number(value.slice(1)) };
+    attrs = { ...keptAttrs(b.node), level: Number(value.slice(1)) };
   } else {
     type = schema.nodes.paragraph;
-    attrs = { id, dir, lang, span, style: value, align: b.node.attrs.align || 'start' };
+    attrs = { ...keptAttrs(b.node), style: value, align: b.node.attrs.align || 'start' };
   }
   view.dispatch(view.state.tr.setNodeMarkup(b.pos, type, attrs));
   view.focus();
@@ -496,7 +496,6 @@ function toggleList(ordered) {
   const b = currentBlock(view.state);
   if (!b) return;
   const { state } = view;
-  const { id, dir, lang, span } = b.node.attrs;
   if (b.node.type === schema.nodes.list) {
     // Turn the list back into paragraphs (first keeps the id).
     if (b.node.attrs.ordered !== ordered) {
@@ -504,12 +503,14 @@ function toggleList(ordered) {
       return;
     }
     const paras = [];
+    const kept = keptAttrs(b.node);
     b.node.forEach((li, _o, i) => {
-      paras.push(schema.nodes.paragraph.create({ id: i === 0 ? id : null, dir, lang, span: i === 0 ? span : null }, li.firstChild.content));
+      const own = { ...kept, format: listPart(kept.format, i, b.node.childCount) };
+      paras.push(schema.nodes.paragraph.create(i === 0 ? own : { ...own, id: null, span: null }, li.firstChild.content));
     });
     view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));
   } else if (b.node.isTextblock) {
-    const list = schema.nodes.list.create({ id, dir, lang, span, ordered }, [
+    const list = schema.nodes.list.create({ ...keptAttrs(b.node), ordered }, [
       schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, b.node.content)]),
     ]);
     const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, list);
@@ -544,6 +545,13 @@ function splitListItem(state, dispatch) {
   if (dispatch) dispatch(state.tr.split($from.pos, 2).scrollIntoView());
   return true;
 }
+
+/** Enter in text. The paragraph after one with spacing of its own has it
+ * too; after a heading comes a plain one. */
+const enter = chainCommands(
+  splitListItem,
+  splitBlockAs((node, atEnd) => (atEnd && node.type === schema.nodes.paragraph && node.attrs.format ? { type: node.type, attrs: { format: node.attrs.format } } : null)),
+);
 
 /** Inserts (a table, chart, picture, equation, value, link, page break,
  * section) run through this (Phase 10 part 2), so with the pages on show
@@ -900,7 +908,7 @@ export const pageText = {
     wordEnds();
     const sel = view.state.selection;
     if (!sel.empty && sel.$from.parent.type === schema.nodes.item_text && !runInText(deleteSelection)) return false;
-    return runInText(chainCommands(splitListItem, splitBlock));
+    return runInText(enter);
   },
   /** Shift+Enter: a line break in the same paragraph. */
   lineBreak() {
@@ -1351,7 +1359,7 @@ function headingRule(state, start, end, level) {
   const tr = state.tr.delete(start, end);
   const pos = $s.before();
   const node = tr.doc.nodeAt(pos);
-  return tr.setNodeMarkup(pos, schema.nodes.heading, { id: node.attrs.id, dir: node.attrs.dir, lang: node.attrs.lang, span: node.attrs.span, level });
+  return tr.setNodeMarkup(pos, schema.nodes.heading, { ...keptAttrs(node), level });
 }
 
 function listRule(state, start, end, ordered) {
@@ -1360,7 +1368,7 @@ function listRule(state, start, end, ordered) {
   const para = $s.parent;
   const pos = $s.before();
   const rest = para.content.cut(end - $s.start());
-  const list = schema.nodes.list.create({ id: para.attrs.id, dir: para.attrs.dir, lang: para.attrs.lang, span: para.attrs.span, ordered }, [
+  const list = schema.nodes.list.create({ ...keptAttrs(para), ordered }, [
     schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, rest)]),
   ]);
   const tr = state.tr.replaceWith(pos, pos + para.nodeSize, list);
@@ -1416,7 +1424,7 @@ function plugins() {
           return true;
         }),
       ),
-      Enter: afterWord(splitListItem),
+      Enter: afterWord(enter),
     }),
     keymap(baseKeymap),
     idPlugin,

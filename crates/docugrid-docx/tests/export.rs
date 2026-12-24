@@ -395,6 +395,69 @@ fn the_index_is_words_own() {
 }
 
 #[test]
+fn spacing_and_indents_are_words_own() {
+    let text = |t: &str| serde_json::json!([{"type": "text", "text": t}]);
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "p1", "content": {"type": "paragraph", "inlines": text("Plain")}},
+            {"id": "p2", "format": {"space_before_pt": 12, "space_after_pt": 0, "line_percent": 150,
+                "indent_start_tenths_mm": 100, "indent_end_tenths_mm": 50, "first_line_tenths_mm": 100},
+             "content": {"type": "paragraph", "align": "justify", "inlines": text("First")}},
+            {"id": "p3", "dir": "rtl", "format": {"first_line_tenths_mm": -100},
+             "content": {"type": "paragraph", "style": "quote", "inlines": text("Hanging")}},
+            {"id": "l1", "format": {"space_before_pt": 6, "space_after_pt": 18, "indent_start_tenths_mm": 100},
+             "content": {"type": "list", "ordered": false, "items": [
+                {"inlines": text("One"), "children": [{"inlines": text("Under")}]},
+                {"inlines": text("Two"), "children": [{"inlines": text("Last")}]}]}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &NoData,
+        charts: &charts(),
+        assets: &assets().0,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    // To look at: LOOK_DIR=/tmp/look cargo test ...
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/spacing.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let part = |name: &str| String::from_utf8(files[name].clone()).unwrap();
+    let xml = part("word/document.xml");
+    // The properties of the paragraph with `text`.
+    let props = |text: &str| {
+        let end = xml.find(&format!(">{text}</w:t>")).expect("the text");
+        let start = xml[..end].rfind("<w:p>").unwrap();
+        let p = &xml[start..end];
+        p[..p.find("</w:pPr>").unwrap_or(0)].to_owned()
+    };
+    assert_eq!(props("Plain"), "");
+    assert_eq!(
+        props("First"),
+        "<w:p><w:pPr><w:spacing w:before=\"240\" w:after=\"0\" w:line=\"361\" w:lineRule=\"auto\"/><w:ind w:left=\"567\" w:right=\"283\" w:firstLine=\"567\"/><w:jc w:val=\"both\"/>"
+    );
+    // The quote's own indent stays, and Word counts the hanging one in.
+    assert_eq!(
+        props("Hanging"),
+        "<w:p><w:pPr><w:pStyle w:val=\"Quote\"/><w:bidi/><w:ind w:left=\"1134\" w:right=\"567\" w:hanging=\"567\"/>"
+    );
+    // The space goes around the list, not between its items.
+    assert!(props("One").ends_with(
+        "<w:spacing w:before=\"120\"/><w:ind w:left=\"927\" w:right=\"0\" w:hanging=\"360\"/>"
+    ));
+    assert!(props("Under").ends_with("<w:ind w:left=\"1287\" w:right=\"0\" w:hanging=\"360\"/>"));
+    assert!(!props("Under").contains("w:spacing") && !props("Two").contains("w:spacing"));
+    assert!(props("Last").contains("<w:spacing w:after=\"360\"/>"));
+    // The report's own line spacing is single, as in the PDF.
+    assert!(part("word/styles.xml").contains("w:after=\"120\" w:line=\"240\""));
+}
+
+#[test]
 fn text_is_escaped() {
     assert_eq!(
         docugrid_docx::esc("a<b & \"c\"\u{1}"),

@@ -3,11 +3,11 @@
 
 use std::collections::HashSet;
 
-use crate::AstError;
 use crate::model::{
     Block, BlockContent, Comment, Document, IndexTerm, Inline, ListItem, SCHEMA_VERSION, SavedText,
     Section, SectionColumns, Source, Sparkline,
 };
+use crate::{AstError, ParagraphFormat};
 
 /// Size and count limits for one document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,6 +220,7 @@ fn check_items(
 
 fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstError> {
     let mut count = 0usize;
+    check_format(&format!("{at}.format"), block)?;
     match &block.content {
         BlockContent::Paragraph { inlines, .. } => {
             check_inlines(ctx, &format!("{at}.inlines"), inlines, false, &mut count)?;
@@ -287,6 +288,40 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
         | BlockContent::ColumnBreak
         | BlockContent::Bibliography { .. }
         | BlockContent::Index => {}
+    }
+    Ok(())
+}
+
+/// Spacing and indents within their limits, on a block that takes them.
+pub(crate) fn check_format(at: &str, block: &Block) -> Result<(), AstError> {
+    let f = &block.format;
+    if f.is_auto() {
+        return Ok(());
+    }
+    if !ParagraphFormat::applies_to(&block.content) {
+        return Err(invalid(
+            at,
+            "spacing and indents are for paragraphs, headings and lists",
+        ));
+    }
+    if [f.space_before_pt, f.space_after_pt]
+        .into_iter()
+        .flatten()
+        .any(|pt| pt > ParagraphFormat::MAX_SPACE_PT)
+    {
+        return Err(invalid(at, "space before and after must be 0 to 200 pt"));
+    }
+    if f.line_percent.is_some_and(|p| {
+        !(ParagraphFormat::MIN_LINE_PERCENT..=ParagraphFormat::MAX_LINE_PERCENT).contains(&p)
+    }) {
+        return Err(invalid(at, "line spacing must be 70 to 400 percent"));
+    }
+    if f.indent_start_tenths_mm.max(f.indent_end_tenths_mm) > ParagraphFormat::MAX_INDENT_TENTHS_MM
+    {
+        return Err(invalid(at, "indents must be 0 to 100 mm"));
+    }
+    if f.first_line_tenths_mm.unsigned_abs() > ParagraphFormat::MAX_FIRST_LINE_TENTHS_MM {
+        return Err(invalid(at, "the first line's indent must be -50 to 50 mm"));
     }
     Ok(())
 }

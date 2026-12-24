@@ -33,7 +33,7 @@ to install the tools on a new cloud machine.
 3. **WP-1c, the page's look:** watermark of text or a picture, page
    background, page borders, bleed and crop marks as a Publish preset. (Done.)
 4. **WP-2a, spacing:** space before and after, line spacing, indents, from
-   the Home tab.
+   the Home tab. (Being built: see State at the end.)
 5. **WP-2b, tabs and flow:** tab stops with leaders, the ruler, keep with
    next, keep together, start on a new page, no single lines.
 6. **WP-2c:** paragraph borders and shading, a divider line, line numbers,
@@ -207,3 +207,11 @@ to install the tools on a new cloud machine.
   artifact; `layers.rs` now puts that on the Master Pages layer.
 - Running one crate's tests alone (`-p docugrid-typeset`) builds everything
   again with other features: name typeset, media and docx together.
+
+## Spacing and indents (session 4)
+
+- **State (2026-12-24):** the code, tests, template guide, agent text and
+  manual checks (42 to 56) are written; the unit tests of the window pass.
+  Left: run the Rust tests of ast, typeset (`tests/spacing.rs`), docx, core
+  and cli and fix what they show, clippy, the jsdom run, a look at a PDF and
+  a Word copy, then finish this section.

@@ -29,14 +29,14 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
-    Align, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, IndexTerm, Inline, Lang,
+    Align, Block, BlockContent, BlockId, ChartWidth, Citations, Indents, IndexTerm, Inline, Lang,
     ListItem, Marks, ParagraphStyle, Placement, Section, Sparkline, TableLayout, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
 use docugrid_typeset::compile::needs_landscape;
 use docugrid_typeset::theme::{
-    BindingSide, MasterPage, Numbering, Orientation, Running, RunningPair, RunningPart,
+    BindingSide, MasterPage, Numbering, Orientation, Running, RunningPair, RunningPart, Typography,
 };
 use docugrid_typeset::{
     ColumnAlign, SPARKLINE_WIDTH_EM, TableData, draw_sparkline, theme::Generated,
@@ -106,6 +106,38 @@ const REL_FOOTER: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
 
 const EMU_PER_MM: f64 = 36_000.0;
+
+/// How far in the paragraph styles stand on both sides, in twips.
+const QUOTE_INSET: i64 = 567;
+const CALLOUT_INSET: i64 = 170;
+/// The room for a list item's bullet or number, in twips.
+const LIST_HANGING: i64 = 360;
+
+/// What a paragraph's style or list level gives it already: its own indents
+/// need adding to these, as Word's take their place.
+#[derive(Clone, Copy)]
+struct Own {
+    /// Whether it begins its block, and ends it (a list has a paragraph an
+    /// item): only there does the space around the block go.
+    first: bool,
+    last: bool,
+    left: i64,
+    right: i64,
+    hanging: i64,
+}
+
+impl Own {
+    /// A block of one paragraph, `sides` in from both sides.
+    fn inset(sides: i64) -> Self {
+        Self {
+            first: true,
+            last: true,
+            left: sides,
+            right: sides,
+            hanging: 0,
+        }
+    }
+}
 
 fn twips(mm: f64) -> i64 {
     #[allow(clippy::cast_possible_truncation)]
@@ -506,25 +538,62 @@ impl<'a> Writer<'a> {
 
     // ---- blocks -------------------------------------------------------
 
-    fn para_props(style: Option<&str>, block: &Block, extra: &str) -> String {
+    /// A paragraph's properties, in the order the schema asks for: `list`
+    /// (`w:numPr`), the text's direction, then `layout` (`w:spacing`,
+    /// `w:ind`, `w:jc`).
+    fn para_props(style: Option<&str>, block: &Block, list: &str, layout: &str) -> String {
         let mut p = String::new();
         if let Some(st) = style {
             let _ = write!(p, "<w:pStyle w:val=\"{st}\"/>");
         }
-        p.push_str(extra);
-        let rtl = match block.dir {
-            Direction::Rtl => true,
-            Direction::Ltr => false,
-            Direction::Auto => block.lang == Some(Lang::Ar),
-        };
-        if rtl {
+        p.push_str(list);
+        if block.is_rtl() {
             p.push_str("<w:bidi/>");
         }
+        p.push_str(layout);
         if p.is_empty() {
             p
         } else {
             format!("<w:pPr>{p}</w:pPr>")
         }
+    }
+
+    /// The block's spacing and indents (Phase WP), added to `own`, what
+    /// its style has already.
+    fn layout_props(&self, block: &Block, own: Own) -> String {
+        let f = &block.format;
+        let mut spacing = String::new();
+        if let Some(pt) = f.space_before_pt.filter(|_| own.first) {
+            let _ = write!(spacing, " w:before=\"{}\"", pt * 20);
+        }
+        if let Some(pt) = f.space_after_pt.filter(|_| own.last) {
+            let _ = write!(spacing, " w:after=\"{}\"", pt * 20);
+        }
+        if let Some(p) = f.line_percent {
+            let line = word_line(&self.input.theme.typography, p);
+            let _ = write!(spacing, " w:line=\"{line}\" w:lineRule=\"auto\"");
+        }
+        let mut s = String::new();
+        if !spacing.is_empty() {
+            let _ = write!(s, "<w:spacing{spacing}/>");
+        }
+        let i = f.indents(&block.content, self.text_width_mm);
+        if i != Indents::default() {
+            // Word's left indent is where the lines after the first start,
+            // and the side the text starts at, also in Arabic.
+            let further = (-i.first_line).max(0.0);
+            let hanging = own.hanging + twips(further);
+            let left = own.left + twips(i.start + further);
+            let right = own.right + twips(i.end);
+            let _ = write!(s, "<w:ind w:left=\"{left}\" w:right=\"{right}\"");
+            if hanging > 0 {
+                let _ = write!(s, " w:hanging=\"{hanging}\"");
+            } else if i.first_line > 0.0 {
+                let _ = write!(s, " w:firstLine=\"{}\"", twips(i.first_line));
+            }
+            s.push_str("/>");
+        }
+        s
     }
 
     fn caption(
@@ -559,31 +628,46 @@ impl<'a> Writer<'a> {
         )
     }
 
+    /// The items of a list; `last` says that nothing of the list comes
+    /// after them.
     fn list(
         &mut self,
         items: &[ListItem],
         num: usize,
         level: usize,
+        last: bool,
         block: &Block,
         out: &mut String,
     ) {
-        for item in items {
-            let (bs, be) = if level == 0 && out.is_empty() {
+        for (i, item) in items.iter().enumerate() {
+            let first = level == 0 && out.is_empty();
+            let (bs, be) = if first {
                 self.bookmark(&block.id)
             } else {
                 (String::new(), String::new())
             };
             let body = self.inlines(&item.inlines, block.lang);
+            let level = level.min(8);
+            let last = last && i + 1 == items.len();
             let props = Self::para_props(
                 Some("ListParagraph"),
                 block,
                 &format!(
-                    "<w:numPr><w:ilvl w:val=\"{}\"/><w:numId w:val=\"{num}\"/></w:numPr>",
-                    level.min(8)
+                    "<w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"{num}\"/></w:numPr>"
+                ),
+                &self.layout_props(
+                    block,
+                    Own {
+                        first,
+                        last: last && item.children.is_empty(),
+                        left: list_left(level),
+                        right: 0,
+                        hanging: LIST_HANGING,
+                    },
                 ),
             );
             let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
-            self.list(&item.children, num, level + 1, block, out);
+            self.list(&item.children, num, level + 1, last, block, out);
         }
     }
 
@@ -912,14 +996,25 @@ impl<'a> Writer<'a> {
                     Align::End => "<w:jc w:val=\"end\"/>",
                     Align::Justify => "<w:jc w:val=\"both\"/>",
                 };
-                let props = Self::para_props(st, block, jc);
+                let inset = match style {
+                    ParagraphStyle::Normal => 0,
+                    ParagraphStyle::Callout => CALLOUT_INSET,
+                    ParagraphStyle::Quote => QUOTE_INSET,
+                };
+                let layout = self.layout_props(block, Own::inset(inset));
+                let props = Self::para_props(st, block, "", &format!("{layout}{jc}"));
                 let (bs, be) = self.bookmark(&block.id);
                 let body = self.inlines(inlines, block.lang);
                 let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
             }
             BlockContent::Heading { level, inlines } => {
                 let style = format!("Heading{}", (*level).clamp(1, 3));
-                let props = Self::para_props(Some(&style), block, "");
+                let props = Self::para_props(
+                    Some(&style),
+                    block,
+                    "",
+                    &self.layout_props(block, Own::inset(0)),
+                );
                 let (bs, be) = self.bookmark(&block.id);
                 let body = self.inlines(inlines, block.lang);
                 let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
@@ -928,7 +1023,7 @@ impl<'a> Writer<'a> {
                 self.lists.push(*ordered);
                 let num = self.lists.len();
                 let mut s = String::new();
-                self.list(items, num, 0, block, &mut s);
+                self.list(items, num, 0, true, block, &mut s);
                 out.push_str(&s);
             }
             BlockContent::Table {
@@ -970,7 +1065,7 @@ impl<'a> Writer<'a> {
             BlockContent::Bibliography { all } => self.bibliography(block, *all, out),
             BlockContent::Index => {
                 self.needs_update = true;
-                let props = Self::para_props(None, block, "");
+                let props = Self::para_props(None, block, "", "");
                 let _ = write!(
                     out,
                     "<w:p>{props}{}</w:p>",
@@ -990,7 +1085,7 @@ impl<'a> Writer<'a> {
     /// The reference list: one paragraph a work, with a hanging indent
     /// of 1 cm (Phase 11).
     fn bibliography(&mut self, block: &Block, all: bool, out: &mut String) {
-        let props = Self::para_props(None, block, "<w:ind w:left=\"567\" w:hanging=\"567\"/>");
+        let props = Self::para_props(None, block, "", "<w:ind w:left=\"567\" w:hanging=\"567\"/>");
         let entries = self.cites.entries(all);
         let run = |w: &Self, text: &str, italic: bool| {
             let marks = Marks {
@@ -1542,6 +1637,21 @@ fn natural_width_mm(bytes: &[u8]) -> Option<f64> {
     }
 }
 
+/// Word's `w:line` for `percent` of the report's line spacing, in 240ths of
+/// the font's own line height.
+#[allow(clippy::cast_possible_truncation)]
+fn word_line(t: &Typography, percent: u16) -> i64 {
+    /// The line height of Noto Sans, by its size.
+    const NOTO_SANS_LINE_EM: f64 = 1.362;
+    let line = t.line_pitch_em() / NOTO_SANS_LINE_EM * f64::from(percent) / 100.0;
+    (line * 240.0).round() as i64
+}
+
+/// Where the text of a list's items at `level` starts, in twips.
+fn list_left(level: usize) -> i64 {
+    LIST_HANGING * (i64::try_from(level).unwrap_or(0) + 1)
+}
+
 fn styles(theme: &docugrid_typeset::Theme) -> String {
     let t = &theme.typography;
     let body = half_points(t.body_size_pt);
@@ -1549,8 +1659,7 @@ fn styles(theme: &docugrid_typeset::Theme) -> String {
     let heading = hex(&t.heading_color);
     let link = hex(&t.link_color);
     let callout = hex(&t.callout_fill);
-    #[allow(clippy::cast_possible_truncation)]
-    let line = ((t.leading_em + 1.0) * 240.0).round().clamp(240.0, 720.0) as i64;
+    let line = word_line(t, 100);
     let mut s = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Noto Sans" w:hAnsi="Noto Sans" w:eastAsia="Noto Sans" w:cs="Noto Sans Bengali"/><w:color w:val="{text}"/><w:sz w:val="{body}"/><w:szCs w:val="{body}"/><w:lang w:val="en-GB" w:bidi="bn-BD"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="{line}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
@@ -1569,8 +1678,8 @@ fn styles(theme: &docugrid_typeset::Theme) -> String {
     let _ = write!(
         s,
         r#"<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="60" w:after="200"/></w:pPr><w:rPr><w:i/><w:iCs/><w:color w:val="5B6470"/><w:sz w:val="{small}"/><w:szCs w:val="{small}"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:left="567" w:right="567"/></w:pPr><w:rPr><w:i/><w:iCs/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Callout"><w:name w:val="Callout"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="{callout}"/><w:ind w:left="170" w:right="170"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:left="{QUOTE_INSET}" w:right="{QUOTE_INSET}"/></w:pPr><w:rPr><w:i/><w:iCs/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Callout"><w:name w:val="Callout"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="{callout}"/><w:ind w:left="{CALLOUT_INSET}" w:right="{CALLOUT_INSET}"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="60"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:sz w:val="{small}"/><w:szCs w:val="{small}"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="AfterTable"><w:name w:val="After Table"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="120" w:line="120" w:lineRule="exact"/></w:pPr></w:style>
@@ -1613,10 +1722,10 @@ fn numbering(lists: &[bool]) -> String {
                 };
                 ("bullet", bullet.to_string())
             };
-            let left = 360 * (lvl + 1);
+            let left = list_left(lvl);
             let _ = write!(
                 s,
-                "<w:lvl w:ilvl=\"{lvl}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"{fmt}\"/><w:lvlText w:val=\"{text}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{left}\" w:hanging=\"360\"/></w:pPr></w:lvl>"
+                "<w:lvl w:ilvl=\"{lvl}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"{fmt}\"/><w:lvlText w:val=\"{text}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{left}\" w:hanging=\"{LIST_HANGING}\"/></w:pPr></w:lvl>"
             );
         }
         s.push_str("</w:abstractNum>");

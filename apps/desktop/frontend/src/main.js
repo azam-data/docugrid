@@ -14,6 +14,7 @@ import { findStep, initFind, openFind } from './find.js';
 import { initStatusBar } from './statusbar.js';
 import { initProofing, nextIssue } from './proofing.js';
 import { initQuickEdit, toCase } from './quickedit.js';
+import { initParagraph } from './paragraph.js';
 import { initHidden, toggleHidden } from './hidden.js';
 import { initAutoCorrect } from './autocorrect.js';
 import { askWriting } from './writing.js';
@@ -631,6 +632,7 @@ async function start() {
   initProofing();
   initAutoCorrect();
   initQuickEdit();
+  initParagraph();
   initHidden();
   askWriting('writing_settings');
   initRecent();

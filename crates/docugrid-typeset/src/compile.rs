@@ -11,11 +11,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::ops::Range;
 
 use docugrid_ast::{
-    Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Document,
-    IndexItem, IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle, Placement, Section,
-    Sparkline, TableLayout, index_items, index_mark_at,
+    AssetRef, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Document, IndexItem,
+    IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle, Placement, Section, Sparkline,
+    TableLayout, index_items, index_mark_at,
 };
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
@@ -37,6 +38,7 @@ use crate::theme::{
 };
 
 mod page_look;
+mod spacing;
 
 pub use page_look::{cover_width_mm, faded_picture};
 
@@ -512,6 +514,9 @@ struct Ctx<'a> {
     /// Whether the section being written has columns (a column break
     /// on a one-column page would start a new page, so it is left out).
     col_breaks: bool,
+    /// The width of the section's text, and of one of its columns, in mm.
+    text_mm: f64,
+    column_mm: f64,
     chart_files: BTreeMap<String, String>,
     figures: Vec<(Layer, String)>,
     /// Write the page-map marks (see [`compile_marked`]).
@@ -592,6 +597,8 @@ fn compile_with<'a>(
         labelled: BTreeSet::new(),
         uses_math: false,
         col_breaks: false,
+        text_mm: 0.0,
+        column_mm: 0.0,
         chart_files: BTreeMap::new(),
         figures: Vec::new(),
         marks,
@@ -1154,6 +1161,17 @@ impl Ctx<'_> {
         let blocks = &section.blocks;
         self.col_breaks = section.columns.is_some_and(|c| c.count > 1) || mp.columns > 1;
         self.cut_ok = !self.col_breaks;
+        self.text_mm = mp.text_width_mm();
+        self.column_mm = match section.columns {
+            Some(c) => {
+                let n = f64::from(c.count.max(1));
+                (self.text_mm - (n - 1.0) * f64::from(c.gap_mm)) / n
+            }
+            None => self.text_mm / f64::from(mp.columns.max(1)),
+        };
+        // Below a title or a contents list the first block is not the first
+        // on its page.
+        let top = !mp.show_document_title && mp.generated.is_empty();
         match section.columns {
             Some(cols) if cols.count > 1 => {
                 // Runs of blocks flow through the columns; a block that
@@ -1162,8 +1180,9 @@ impl Ctx<'_> {
                 let mut i = 0;
                 let mut run = 0usize;
                 while i < blocks.len() {
+                    out.push_str(&self.gap(blocks, i, top));
                     if blocks[i].spans_columns() {
-                        self.blocks(&blocks[i..=i], &mp, out)?;
+                        self.blocks(blocks, i..i + 1, &mp, out)?;
                         i += 1;
                         continue;
                     }
@@ -1172,10 +1191,7 @@ impl Ctx<'_> {
                         j += 1;
                     }
                     // Arabic runs fill their columns right to left.
-                    let rtl = blocks[i..j].iter().all(|b| {
-                        b.dir == Direction::Rtl
-                            || (b.dir == Direction::Auto && b.lang == Some(Lang::Ar))
-                    });
+                    let rtl = blocks[i..j].iter().all(Block::is_rtl);
                     // Marks for the line between the columns (see
                     // COLUMN_RULES_FN): where this run starts and ends.
                     let (mark_start, mark_end) = if cols.line {
@@ -1190,7 +1206,7 @@ impl Ctx<'_> {
                     // The last page of the run is balanced (DG_RUN_FN);
                     // an Arabic run fills its columns right to left.
                     let key = lit(&format!("{}/{run}", section.id));
-                    let items = self.block_items(&blocks[i..j], &mp)?;
+                    let items = self.block_items(blocks, i..j, &mp)?;
                     let mut list = String::new();
                     for (k, (markup, brk, _)) in items.into_iter().enumerate() {
                         if brk {
@@ -1224,7 +1240,12 @@ impl Ctx<'_> {
                     i = j;
                 }
             }
-            _ => self.blocks(blocks, &mp, out)?,
+            _ => {
+                if !blocks.is_empty() {
+                    out.push_str(&self.gap(blocks, 0, top));
+                }
+                self.blocks(blocks, 0..blocks.len(), &mp, out)?;
+            }
         }
         self.cut_ok = false;
         // Each section starts on a new page.
@@ -1232,15 +1253,17 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    /// Blocks in order; consecutive half-width charts sit side by side.
+    /// The blocks of `range` in order; consecutive half-width charts sit
+    /// side by side.
     fn blocks(
         &mut self,
         blocks: &[Block],
+        range: Range<usize>,
         mp: &MasterPage,
         out: &mut String,
     ) -> Result<(), CompileError> {
         let cut_ok = self.cut_ok;
-        for (markup, brk, at) in self.block_items(blocks, mp)? {
+        for (markup, brk, at) in self.block_items(blocks, range, mp)? {
             let start = out.len();
             if !brk {
                 out.push_str(&markup);
@@ -1274,18 +1297,20 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    /// The markup of each block in order, as `(markup, is-column-break)`;
+    /// The markup of each block of `range` in order, as `(markup,
+    /// is-column-break, index)`, each but the first with the space before it;
     /// consecutive half-width charts sit side by side in one item. With
     /// page-map marks on, each item starts with `<dg-b>` and ends with
     /// `<dg-be>` marks for its blocks.
     fn block_items(
         &mut self,
         blocks: &[Block],
+        range: Range<usize>,
         mp: &MasterPage,
     ) -> Result<Vec<(String, bool, usize)>, CompileError> {
         let mut items = Vec::new();
-        let mut i = 0;
-        while i < blocks.len() {
+        let mut i = range.start;
+        while i < range.end {
             if matches!(blocks[i].content, BlockContent::ColumnBreak) {
                 items.push((String::new(), true, i));
                 i += 1;
@@ -1295,7 +1320,7 @@ impl Ctx<'_> {
             let mut out = String::new();
             // Consecutive half-width charts sit side by side.
             if Self::half_chart(&blocks[i]) {
-                while j < blocks.len() && Self::half_chart(&blocks[j]) {
+                while j < range.end && Self::half_chart(&blocks[j]) {
                     j += 1;
                 }
                 let mut cells = Vec::new();
@@ -1322,6 +1347,9 @@ impl Ctx<'_> {
                 // line), so they sit on the page where it ends.
                 let body = out.trim_end_matches('\n');
                 out = format!("{start}{body}\n{end}\n");
+            }
+            if i > range.start {
+                out.insert_str(0, &self.gap(blocks, i, false));
             }
             items.push((out, false, i));
             i = j;
@@ -1387,12 +1415,7 @@ impl Ctx<'_> {
                 self.slot = Slot::Body;
                 let mut inner = self.inlines(inlines, &block.id)?;
                 inner.push_str(&self.empty_line(inlines, &block.id));
-                inner = match align {
-                    Align::Start => inner,
-                    Align::Justify => format!("#set par(justify: true)\n{inner}"),
-                    Align::Center => format!("#align(center)[{inner}]"),
-                    Align::End => format!("#align(end)[{inner}]"),
-                };
+                let inner = self.paragraph(block, *align, inner);
                 match style {
                     ParagraphStyle::Normal => inner,
                     ParagraphStyle::Callout => format!(
@@ -1409,12 +1432,16 @@ impl Ctx<'_> {
                 self.in_heading = false;
                 let mut inner = inner?;
                 inner.push_str(&self.empty_line(inlines, &block.id));
-                format!(
+                let heading = format!(
                     "#heading(level: {}, ..dg-hx)[{inner}] <{id}>",
                     (*level).clamp(1, 3)
-                )
+                );
+                self.line_spacing(block, heading)
             }
-            BlockContent::List { ordered, items } => self.list(*ordered, items, &block.id, &[])?,
+            BlockContent::List { ordered, items } => {
+                let list = self.list(*ordered, items, &block.id, &[])?;
+                self.line_spacing(block, list)
+            }
             BlockContent::PageBreak => "#pagebreak()".to_string(),
             BlockContent::ColumnBreak => String::new(),
             BlockContent::Bibliography { all } => self.bibliography(*all),
@@ -1469,7 +1496,7 @@ impl Ctx<'_> {
             self.anchor(id)
         };
         out.push_str(&anchor);
-        out.push_str(&Self::wrap_lang(block, &body));
+        out.push_str(&Self::wrap_lang(block, &self.indented(block, body)));
         out.push_str("\n\n");
         Ok(())
     }

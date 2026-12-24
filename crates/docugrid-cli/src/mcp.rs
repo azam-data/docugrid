@@ -58,6 +58,9 @@ fn instructions(grants: &Grants) -> String {
          works cited, set_citation_style picks author_date or numbered, and citations lists them all. \
          Index: marks {\"index\":{\"term\":\"Ratios\",\"sub\":\"LCR\"}} on a text run lists those words in \
          the index (sub is optional), an index block prints it with page numbers, index_terms lists the terms. \
+         Spacing: a paragraph, heading or list has a format (space_before_pt, space_after_pt, \
+         line_percent, indents in tenths of a mm); the edit command set_block_format sets it alone, \
+         and what it leaves out is automatic. \
          Page setup: each section names a Master Page; set_page_setup changes one (paper, orientation, \
          margins and binding in mm, mirrored margins, page numbers, contents lists, whether the first \
          page and even pages have headers and footers of their own), or with new_name makes a copy of it, \
