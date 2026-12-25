@@ -41,6 +41,7 @@ mod characters;
 mod notes;
 mod page_look;
 mod spacing;
+mod tables;
 
 pub use page_look::{cover_width_mm, faded_picture};
 
@@ -1561,8 +1562,9 @@ impl Ctx<'_> {
             BlockContent::Table {
                 table,
                 layout,
+                lines,
                 caption,
-            } => self.table(table, *layout, caption, block, mp)?,
+            } => self.table(table, (*layout, *lines), caption, block, mp)?,
             BlockContent::Chart { width, place, .. } => {
                 let fig = self.chart_figure(block, mp, "100%")?;
                 if *width == ChartWidth::AutoLandscape && mp.orientation == Orientation::Portrait {
@@ -1955,103 +1957,6 @@ impl Ctx<'_> {
         }
     }
 
-    fn table(
-        &mut self,
-        name: &str,
-        layout: TableLayout,
-        caption: &[Inline],
-        block: &Block,
-        mp: &MasterPage,
-    ) -> Result<String, CompileError> {
-        let Some(data) = self.data().table(name) else {
-            self.broken.insert(format!("table {name}"));
-            return Ok(String::new());
-        };
-        let TableData {
-            columns,
-            rows,
-            styles,
-            header_styles,
-        } = data;
-        let n = columns.len();
-        if n == 0 {
-            return Err(CompileError::Invalid(format!(
-                "table {name} has no columns"
-            )));
-        }
-        if n.saturating_mul(rows.len() + 1) > MAX_TABLE_CELLS {
-            return Err(CompileError::Invalid(format!(
-                "table {name} has too many cells"
-            )));
-        }
-        let landscape = layout == TableLayout::AutoLandscape
-            && mp.orientation == Orientation::Portrait
-            && needs_landscape(
-                &columns,
-                &rows,
-                mp.text_width_mm(),
-                self.input.theme.typography.body_size_pt,
-            );
-        let widths = match layout {
-            TableLayout::FitMargin => format!("({})", vec!["1fr"; n].join(", ")),
-            TableLayout::RepeatHeader | TableLayout::AutoLandscape => {
-                format!("({})", vec!["auto"; n].join(", "))
-            }
-        };
-        let aligns: Vec<&str> = columns
-            .iter()
-            .map(|c| match c.align {
-                ColumnAlign::Start => "start",
-                ColumnAlign::End => "end",
-            })
-            .collect();
-        let mut t = String::new();
-        let _ = write!(
-            t,
-            "table(columns: {widths}, align: ({},), table.header(repeat: true, ",
-            aligns.join(", ")
-        );
-        let heads: Vec<String> = columns
-            .iter()
-            .enumerate()
-            .map(|(k, c)| {
-                let body = self.cell_text(&c.header, &block.id, 0, k);
-                styled_cell(body, header_styles.get(k))
-            })
-            .collect();
-        t.push_str(&heads.join(", "));
-        t.push_str("), ");
-        for (r, row) in rows.iter().enumerate() {
-            for (k, col) in columns.iter().enumerate() {
-                let cell = row.get(k).map_or("", String::as_str);
-                let cell = self.cell_text(cell, &block.id, r + 1, k);
-                let body = if col.align == ColumnAlign::End {
-                    format!("#text(number-width: \"tabular\")[{cell}]")
-                } else {
-                    cell
-                };
-                let cell = styled_cell(body, styles.get(r).and_then(|s| s.get(k)));
-                let _ = write!(t, "{cell}, ");
-            }
-        }
-        t.push(')');
-        let cap = self.caption(caption, &block.id)?;
-        let small = if n > 6 {
-            "#set text(size: 0.85em)\n"
-        } else {
-            ""
-        };
-        let fig = format!(
-            "#[{small}#figure(kind: table, ..dg-fx, caption: {cap}, {t}) <{}>]",
-            block.id
-        );
-        Ok(if landscape {
-            format!("#page(flipped: true)[{fig}]")
-        } else {
-            fig
-        })
-    }
-
     fn chart_figure(
         &mut self,
         block: &Block,
@@ -2232,39 +2137,6 @@ fn roxml_width(svg: &str) -> Option<f64> {
     let i = tag.find(" width=\"")?;
     let rest = &tag[i + 8..];
     rest[..rest.find('"')?].trim_end_matches("px").parse().ok()
-}
-
-/// One table cell, with the look set in Calc (bold, italic, fill, alignment).
-fn styled_cell(body: String, style: Option<&CellStyle>) -> String {
-    let Some(st) = style.filter(|s| !s.is_plain()) else {
-        return format!("[{body}]");
-    };
-    let mut body = body;
-    if st.bold {
-        body = format!("#strong[{body}]");
-    }
-    if st.italic {
-        body = format!("#emph[{body}]");
-    }
-    let mut args = Vec::new();
-    if let Some(fill) = st.fill.as_deref().filter(|f| is_hex_colour(f)) {
-        args.push(format!("fill: {}", rgb(fill)));
-    }
-    if let Some(a) = st.align {
-        args.push(format!(
-            "align: {}",
-            match a {
-                CellAlign::Left => "start",
-                CellAlign::Center => "center",
-                CellAlign::Right => "end",
-            }
-        ));
-    }
-    if args.is_empty() {
-        format!("[{body}]")
-    } else {
-        format!("table.cell({})[{body}]", args.join(", "))
-    }
 }
 
 /// Rough check whether a table is wider than the portrait text area: each

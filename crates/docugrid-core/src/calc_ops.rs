@@ -525,10 +525,13 @@ impl<H: Host> Session<H> {
                         .map(str::to_owned)
                         .or_else(|| calc.engine_formula(sheet, r, c).ok().flatten()),
                     kind,
-                    look: if kind == "empty" && calc.look(sheet, r, c).fill.is_none() {
-                        CellLook::default()
-                    } else {
-                        calc.look(sheet, r, c)
+                    look: {
+                        let look = calc.look(sheet, r, c);
+                        if kind == "empty" && !look.shows_when_empty() {
+                            CellLook::default()
+                        } else {
+                            look
+                        }
                     },
                 });
             }

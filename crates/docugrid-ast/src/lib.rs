@@ -40,6 +40,6 @@ pub use model::{
     Comment, CommentId, ContentsList, Crop, Direction, Document, DropCap, EndnotePlace, IndexTerm,
     Inline, Lang, Link, ListItem, Marks, ParagraphStyle, Placement, SCHEMA_VERSION, SavedText,
     Script, Section, SectionColumns, SectionId, Source, SourceId, SourceKind, Sparkline,
-    SparklineStyle, TableLayout, endnote_number, image_width_mm,
+    SparklineStyle, TableLayout, TableLines, endnote_number, image_width_mm,
 };
 pub use validate::Limits;

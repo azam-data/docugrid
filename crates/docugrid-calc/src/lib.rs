@@ -15,6 +15,7 @@
 //! sheet, so Excel opens the file with plain A1 formulas and DocuGrid gets
 //! its structured references back on open.
 
+pub mod borders;
 pub mod clip;
 pub mod edit;
 pub mod moveref;
@@ -29,6 +30,7 @@ use ironcalc_base::cell::CellValue;
 use ironcalc_base::types::{CellType, SheetState};
 use serde::{Deserialize, Serialize};
 
+pub use borders::{BorderChange, BorderEdges, CellBorders, CellEdge, LineStyle};
 pub use clip::{CellClip, PasteMode};
 pub use edit::{
     CalcSnapshot, CellLook, CellRange, FormatChange, Location, NamedRange, SheetLayout,
@@ -915,7 +917,7 @@ impl CalcWorkbook {
             .map(Cursor::into_inner)
             .map_err(|e| CalcError::Xlsx(e.to_string()));
         self.remove_meta()?;
-        out
+        borders::to_file(out?)
     }
 
     /// Opens `.xlsx` bytes: DocuGrid's own `model.xlsx`, or any workbook
@@ -928,6 +930,8 @@ impl CalcWorkbook {
                 MAX_XLSX_BYTES / 1024 / 1024
             )));
         }
+        let renamed = borders::from_file(bytes);
+        let bytes = renamed.as_deref().unwrap_or(bytes);
         let workbook = ironcalc::import::load_from_xlsx_bytes(bytes, "model", "en", "UTC")
             .map_err(|e| CalcError::Xlsx(e.to_string()))?;
         let model = Model::from_workbook(workbook, "en").map_err(engine)?;

@@ -73,6 +73,10 @@ fn instructions(grants: &Grants) -> String {
          no_line_numbers, no_hyphenation, drop_cap_lines 2 to 6 (a large first letter); an empty paragraph with a bottom border alone is a divider \
          line); the edit command set_block_format sets it alone, and what it leaves out is automatic. \
          set_hyphenation {on} breaks long English words with a hyphen in the whole report. \
+         Tables: a table block has lines all|rows|header|none (the table's own light lines); calc_format \
+         sets a range's look, {\"type\":\"border\",\"value\":{\"edges\":\"all\"|\"outside\"|\"inside\"|\"top\"|\
+         \"bottom\"|\"left\"|\"right\",\"line\":{\"style\":\"thin\"|\"medium\"|\"thick\"|\"dashed\"|\"dotted\"|\
+         \"double\",\"color\"}}} (no line: taken away), text_color and vertical top|middle|bottom|general. \
          Page setup: each section names a Master Page; set_page_setup changes one (paper, orientation, \
          margins and binding in mm, mirrored margins, page numbers, contents lists, whether the first \
          page and even pages have headers and footers of their own), or with new_name makes a copy of it, \

@@ -23,6 +23,7 @@
 
 mod omml;
 mod page_look;
+mod tables;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -32,7 +33,7 @@ use docugrid_ast::{
     Align, Block, BlockContent, BlockId, BorderStyle, ChartWidth, Citations, ContentsList,
     EndnotePlace, Indents, IndexTerm, Inline, Lang, ListItem, Marks, ParagraphBorder,
     ParagraphFormat, ParagraphStyle, Placement, Script, Section, Sparkline, TabAlign, TabLeader,
-    TabStop, TableLayout, index_mark_at,
+    TabStop, TableLayout, TableLines, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
@@ -1057,7 +1058,7 @@ impl<'a> Writer<'a> {
         &mut self,
         block: &Block,
         name: &str,
-        layout: TableLayout,
+        (layout, lines): (TableLayout, TableLines),
         caption: &[Inline],
     ) -> String {
         let Some(data) = self.input.data.table(name) else {
@@ -1083,7 +1084,7 @@ impl<'a> Writer<'a> {
             self.part_new_page = true;
             self.text_width_mm = mp.landscape_text_width_mm();
             let cap = self.caption(block, caption, "Table", true, None);
-            let t = self.table_xml(&data, block.lang);
+            let t = self.table_xml(&data, lines, block.lang);
             out.push_str(&cap);
             out.push_str(&t);
             self.part_empty = false;
@@ -1095,55 +1096,9 @@ impl<'a> Writer<'a> {
             return out;
         }
         let cap = self.caption(block, caption, "Table", true, None);
-        let t = self.table_xml(&data, block.lang);
+        let t = self.table_xml(&data, lines, block.lang);
         // A table must be followed by a paragraph before the next table.
         format!("{cap}{t}<w:p><w:pPr><w:pStyle w:val=\"AfterTable\"/></w:pPr></w:p>")
-    }
-
-    fn table_xml(&self, data: &TableData, lang: Option<Lang>) -> String {
-        let cell = |w: &Self, text: &str, align: ColumnAlign, header: bool| -> String {
-            let jc = match align {
-                ColumnAlign::Start => "",
-                ColumnAlign::End => "<w:jc w:val=\"end\"/>",
-            };
-            let marks = Marks {
-                bold: header,
-                ..Marks::default()
-            };
-            let shade = if header {
-                "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"EEF1F4\"/>"
-            } else {
-                ""
-            };
-            format!(
-                "<w:tc><w:tcPr>{shade}</w:tcPr><w:p><w:pPr><w:pStyle w:val=\"TableText\"/>{jc}</w:pPr>{}</w:p></w:tc>",
-                w.text_run(text, &marks, lang)
-            )
-        };
-        let mut t = String::from(
-            "<w:tbl><w:tblPr><w:tblStyle w:val=\"DocuGridTable\"/><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:noHBand=\"1\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid>",
-        );
-        let cols = data.columns.len().max(1);
-        #[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
-        let col_w = twips(self.text_width_mm) / cols as i64;
-        for _ in 0..cols {
-            let _ = write!(t, "<w:gridCol w:w=\"{col_w}\"/>");
-        }
-        t.push_str("</w:tblGrid><w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>");
-        for c in &data.columns {
-            t.push_str(&cell(self, &c.header, c.align, true));
-        }
-        t.push_str("</w:tr>");
-        for row in &data.rows {
-            t.push_str("<w:tr><w:trPr><w:cantSplit/></w:trPr>");
-            for (i, c) in data.columns.iter().enumerate() {
-                let v = row.get(i).map_or("", String::as_str);
-                t.push_str(&cell(self, v, c.align, false));
-            }
-            t.push_str("</w:tr>");
-        }
-        t.push_str("</w:tbl>");
-        t
     }
 
     fn equation(&mut self, block: &Block, latex: &str) -> String {
@@ -1234,9 +1189,10 @@ impl<'a> Writer<'a> {
             BlockContent::Table {
                 table,
                 layout,
+                lines,
                 caption,
             } => {
-                let t = self.table(block, table, *layout, caption);
+                let t = self.table(block, table, (*layout, *lines), caption);
                 out.push_str(&t);
             }
             BlockContent::Chart {

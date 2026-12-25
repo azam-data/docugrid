@@ -10,7 +10,8 @@ use std::io::Cursor;
 use docugrid_ast::Document;
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ImportOptions};
-use docugrid_typeset::{CellAlign, CellStyle, ColumnAlign, DocumentData, TableColumn, TableData};
+use docugrid_typeset::{
+    CellAlign, CellEdge, CellEdges, CellLine, CellStyle, CellVAlign, ColumnAlign, DocumentData, TableColumn, TableData};
 use serde_json::{Value, json};
 
 /// Fixed data standing in for the calculation workbook.
@@ -30,6 +31,78 @@ impl DocumentData for Fixture {
     }
     fn series(&self, reference: &str) -> Option<Vec<f64>> {
         self.series.get(reference).cloned()
+    }
+}
+
+/// A table with borders, text colours and vertical alignment set in Calc:
+/// a line under the names, dots between columns, and a total between a thin
+/// line and a double one.
+fn looks() -> TableData {
+    let edge = |line, color: Option<&str>| {
+        Some(CellEdge {
+            line,
+            color: color.map(Into::into),
+        })
+    };
+    let row = |edges: CellEdges, valign, color: Option<&str>| {
+        vec![
+            CellStyle {
+                edges,
+                valign,
+                color: color.map(Into::into),
+                ..CellStyle::default()
+            };
+            3
+        ]
+    };
+    let mut plain = row(CellEdges::default(), Some(CellVAlign::Middle), None);
+    plain[0].edges.right = edge(CellLine::Dotted, None);
+    plain[2].edges.left = edge(CellLine::Double, Some("#C00000"));
+    let names = CellEdges {
+        bottom: edge(CellLine::Medium, Some("#0B3D6B")),
+        ..CellEdges::default()
+    };
+    let total = CellEdges {
+        top: edge(CellLine::Thin, None),
+        bottom: edge(CellLine::Double, None),
+        ..CellEdges::default()
+    };
+    let bottom = row(
+        CellEdges::default(),
+        Some(CellVAlign::Bottom),
+        Some("#C00000"),
+    );
+    let cells = |c: [&str; 3]| c.map(str::to_owned).to_vec();
+    TableData {
+        columns: vec![
+            TableColumn {
+                header: "Item".into(),
+                align: ColumnAlign::Start,
+            },
+            TableColumn {
+                header: "2025".into(),
+                align: ColumnAlign::End,
+            },
+            TableColumn {
+                header: "2026".into(),
+                align: ColumnAlign::End,
+            },
+        ],
+        rows: vec![
+            cells([
+                "Loans and advances to customers, net of provisions held against them",
+                "1,000.0",
+                "1,100.0",
+            ]),
+            cells([
+                "Placements with other banks and financial institutions at home and abroad",
+                "(50.0)",
+                "(75.0)",
+            ]),
+            cells(["Total", "950.0", "1,025.0"]),
+        ],
+        styles: vec![plain, bottom, row(total, None, None)],
+        header_styles: row(names, None, Some("#0B3D6B")),
     }
 }
 
@@ -102,6 +175,7 @@ pub fn fixture() -> Fixture {
             ],
         },
     );
+    f.tables.insert("Looks".into(), looks());
     let months = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];

@@ -209,7 +209,7 @@ pub struct PastedCell {
     /// stays text, a leading `=` included: pasted text is never a formula.
     #[serde(default)]
     pub text: String,
-    /// Bold, italic, fill and alignment.
+    /// Bold, italic, colours, borders and alignment.
     #[serde(default)]
     pub look: CellLook,
 }
@@ -760,7 +760,7 @@ pub enum Request {
         rows: i32,
         columns: i32,
     },
-    /// Number format, bold, italic, fill or alignment for a range.
+    /// Number format, bold, italic, colours, borders or alignment for a range.
     CalcFormat {
         sheet: String,
         range: CellRange,
@@ -1985,7 +1985,7 @@ pub struct CellView {
     pub formula: Option<String>,
     /// `number`, `text`, `bool`, `error` or `empty`.
     pub kind: &'static str,
-    /// Bold, italic, fill and alignment, when set.
+    /// Bold, italic, colours, borders and alignment, when set.
     #[serde(skip_serializing_if = "CellLook::is_plain")]
     pub look: CellLook,
 }

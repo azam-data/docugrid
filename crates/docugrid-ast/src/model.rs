@@ -590,6 +590,29 @@ pub enum TableLayout {
     RepeatHeader,
 }
 
+/// The lines a table has of itself; the borders set on its cells in Calc
+/// come over them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum TableLines {
+    /// Round every cell.
+    #[default]
+    All,
+    /// Between the rows only.
+    Rows,
+    /// Above and below the column names, and at the table's end.
+    Header,
+    None,
+}
+
+impl TableLines {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+    fn is_all(&self) -> bool {
+        *self == Self::All
+    }
+}
+
 /// Chart width presets (blueprint §6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -667,6 +690,8 @@ pub enum BlockContent {
         table: String,
         #[serde(default)]
         layout: TableLayout,
+        #[serde(default, skip_serializing_if = "TableLines::is_all")]
+        lines: TableLines,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },

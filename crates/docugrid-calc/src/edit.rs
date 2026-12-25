@@ -12,6 +12,9 @@ use ironcalc_base::Model;
 use ironcalc_base::types::{Color, HorizontalAlignment, Style};
 use serde::{Deserialize, Serialize};
 
+use crate::borders::{
+    BorderChange, CellBorders, borders_of, set_borders, vertical, vertical_word,
+};
 use crate::structref::{self, Rename, RewriteError, TableGeometry};
 use crate::{
     CalcError, CalcValue, CalcWorkbook, CellAddress, CellInput, MAX_CALC_ROWS, MAX_COLUMN, MAX_ROW,
@@ -180,6 +183,12 @@ pub enum FormatChange {
     Fill(Option<String>),
     /// `general`, `left`, `center` or `right`.
     Align(String),
+    /// Text colour `#RRGGBB`, or `None` for the text's own.
+    TextColor(Option<String>),
+    /// `top`, `middle`, `bottom`, or `general` (not set).
+    Vertical(String),
+    /// Lines on the edges of the range.
+    Border(BorderChange),
 }
 
 /// How a cell looks, for the grid and the document's tables.
@@ -198,6 +207,15 @@ pub struct CellLook {
     /// `left`, `center` or `right` when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align: Option<String>,
+    /// Text colour `#RRGGBB`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// `top`, `middle` or `bottom` when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valign: Option<String>,
+    /// The edges with a line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub borders: Option<CellBorders>,
 }
 
 impl CellLook {
@@ -205,6 +223,12 @@ impl CellLook {
     #[must_use]
     pub fn is_plain(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// Whether it shows on a cell that holds nothing.
+    #[must_use]
+    pub fn shows_when_empty(&self) -> bool {
+        self.fill.is_some() || self.borders.is_some()
     }
 }
 
@@ -246,11 +270,16 @@ fn alignment(word: &str) -> Result<HorizontalAlignment> {
     })
 }
 
-fn is_hex_colour(s: &str) -> bool {
+/// A checked `#RRGGBB` as the engine keeps it.
+fn colour(hex: Option<&str>) -> Color {
+    hex.map_or(Color::None, |c| Color::Rgb(c.to_uppercase()))
+}
+
+pub(crate) fn is_hex_colour(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
-fn colour_hex(c: &Color) -> Option<String> {
+pub(crate) fn colour_hex(c: &Color) -> Option<String> {
     match c {
         Color::Rgb(s) if is_hex_colour(s) => Some(s.to_uppercase()),
         Color::Rgb(s) if s.len() == 9 && s.starts_with('#') => {
@@ -1761,13 +1790,20 @@ impl CalcWorkbook {
             }
             _ => None,
         };
-        if let FormatChange::Fill(Some(c)) = change
+        if let FormatChange::Border(b) = change {
+            return self.border_range(index, range, b);
+        }
+        if let FormatChange::Fill(Some(c)) | FormatChange::TextColor(Some(c)) = change
             && !is_hex_colour(c)
         {
             return Err(CalcError::Cell("colours are written #RRGGBB".into()));
         }
         let align = match change {
             FormatChange::Align(a) => Some(alignment(a)?),
+            _ => None,
+        };
+        let valign = match change {
+            FormatChange::Vertical(v) => Some(vertical(v)?),
             _ => None,
         };
         for row in range.top..=range.bottom {
@@ -1787,11 +1823,16 @@ impl CalcWorkbook {
                     }
                     FormatChange::Bold(b) => style.font.b = *b,
                     FormatChange::Italic(i) => style.font.i = *i,
-                    FormatChange::Fill(c) => {
-                        style.fill.color = c
-                            .as_ref()
-                            .map_or(Color::None, |c| Color::Rgb(c.to_uppercase()));
+                    FormatChange::Fill(c) => style.fill.color = colour(c.as_deref()),
+                    FormatChange::TextColor(c) => style.font.color = colour(c.as_deref()),
+                    FormatChange::Vertical(_) => {
+                        let mut a = style.alignment.clone().unwrap_or_default();
+                        if let Some(v) = &valign {
+                            a.vertical = v.clone();
+                        }
+                        style.alignment = Some(a);
                     }
+                    FormatChange::Border(_) => {}
                     FormatChange::Align(_) => {
                         let mut a = style.alignment.clone().unwrap_or_default();
                         if let Some(h) = &align {
@@ -1829,11 +1870,26 @@ impl CalcWorkbook {
             .map_err(engine)?;
         style.font.b = look.bold;
         style.font.i = look.italic;
-        if let Some(c) = &look.fill {
-            if !is_hex_colour(c) {
-                return Err(CalcError::Cell("colours are written #RRGGBB".into()));
-            }
-            style.fill.color = Color::Rgb(c.to_uppercase());
+        if [&look.fill, &look.color]
+            .into_iter()
+            .flatten()
+            .any(|c| !is_hex_colour(c))
+        {
+            return Err(CalcError::Cell("colours are written #RRGGBB".into()));
+        }
+        if look.fill.is_some() {
+            style.fill.color = colour(look.fill.as_deref());
+        }
+        if look.color.is_some() {
+            style.font.color = colour(look.color.as_deref());
+        }
+        if let Some(b) = &look.borders {
+            set_borders(&mut style, b)?;
+        }
+        if let Some(v) = &look.valign {
+            let mut alignment_of = style.alignment.clone().unwrap_or_default();
+            alignment_of.vertical = vertical(v)?;
+            style.alignment = Some(alignment_of);
         }
         if let Some(a) = &look.align {
             let mut alignment_of = style.alignment.clone().unwrap_or_default();
@@ -1848,7 +1904,7 @@ impl CalcWorkbook {
             .map_err(engine)
     }
 
-    /// How a cell looks (bold, italic, fill, alignment).
+    /// How a cell looks (bold, italic, colours, alignment, borders).
     #[must_use]
     pub fn look(&self, sheet: &str, row: i32, col: i32) -> CellLook {
         let Ok(index) = self.sheet_index(sheet) else {
@@ -1869,6 +1925,9 @@ impl CalcWorkbook {
                 HorizontalAlignment::Right => Some("right".to_owned()),
                 _ => None,
             }),
+            color: colour_hex(&style.font.color),
+            valign: vertical_word(&style),
+            borders: borders_of(&style),
         }
     }
 

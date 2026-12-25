@@ -70,6 +70,8 @@ import {
   reportProof,
   setFormatRunner,
   setInsertRunner,
+  TABLE_LAYOUTS,
+  TABLE_LINES,
 } from './editor.js';
 import { pasted, preparePaste, readClip, setPasteRunner, takeMode } from './pasting.js';
 import { setCellFromPages, tableEditFromPages, calcUndo, calcRedo, dialog } from './calc.js';
@@ -1222,7 +1224,7 @@ function cellKey(e, cell) {
   }
   if (formatKey(e)) {
     e.preventDefault();
-    toast('A table cell’s look (bold, italic, fill, alignment) is set in Tables & Calc.');
+    toast('A table cell’s look (bold, colours, borders, alignment) is set in Tables & Calc.');
     return true;
   }
   if (!isTypingKey(e)) return false;
@@ -1476,17 +1478,15 @@ function cellMenu(cell, info, x, y) {
         })
       : h('div', { class: 'menu-sep', role: 'separator' }),
   );
-  const current = editorCommands.tableLayout(cell.block);
-  const layouts = [
-    ['fit_margin', 'Fit to margins'],
-    ['auto_landscape', 'Landscape when wide'],
-    ['repeat_header', 'Repeat header on each page'],
-  ].map(([value, label]) => item(label, () => setTableLayout(cell, value), { checked: current === value }));
+  const current = editorCommands.tableLook(cell.block);
+  const choices = (key, options) => options.map(([value, label]) => item(label, () => setTableLook(cell, { [key]: value }), { checked: current?.[key] === value }));
   fill(
     menu,
     edits,
     h('div', { class: 'menu-sep', role: 'separator' }),
-    layouts,
+    choices('layout', TABLE_LAYOUTS),
+    h('div', { class: 'menu-sep', role: 'separator' }),
+    choices('lines', TABLE_LINES),
     h('div', { class: 'menu-sep', role: 'separator' }),
     item(`Open ${info.table} in Calc`, () => emit('open-table', { name: info.table, back: cell.block })),
   );
@@ -1516,11 +1516,12 @@ function deleteColumn(cell, info) {
   );
 }
 
-/** The table's layout, set from the cell menu: a change to the report. */
-function setTableLayout(cell, layout) {
+/** The table's layout or lines, set from the cell menu: a change to the report. */
+function setTableLook(cell, change) {
   live.keys = live.keys.then(async () => {
-    if (editorCommands.tableLayout(cell.block) === layout) return;
-    editorCommands.tableLayout(cell.block, layout);
+    const was = editorCommands.tableLook(cell.block);
+    if (!was || Object.entries(change).every(([key, value]) => was[key] === value)) return;
+    editorCommands.tableLook(cell.block, change);
     // The report changed after any cell: Ctrl+Z undoes the report first.
     clearSideUndo();
     live.cellTarget = cell;

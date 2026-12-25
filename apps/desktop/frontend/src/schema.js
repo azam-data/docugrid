@@ -207,7 +207,7 @@ export const schema = new Schema({
       toDOM: () => ['ul', { class: 'sublist' }, 0],
       parseDOM: [{ tag: 'ul.sublist', priority: 60 }],
     },
-    table_ref: atom('table', { table: { default: '' }, layout: { default: 'fit_margin' }, caption: { default: [] } }, 'embed-table-ref'),
+    table_ref: atom('table', { table: { default: '' }, layout: { default: 'fit_margin' }, lines: { default: 'all' }, caption: { default: [] } }, 'embed-table-ref'),
     chart_ref: atom('chart', { chart: { default: '' }, width: { default: 'full_margin' }, place: { default: 'center' }, caption: { default: [] } }, 'embed-chart-ref'),
     equation: atom('equation', { latex: { default: '' } }, 'math-block'),
     image: atom(

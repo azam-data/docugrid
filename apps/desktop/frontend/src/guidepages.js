@@ -2108,7 +2108,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " undoes a cell change. Column names, and a cell's look (bold, fill, alignment), are changed in Tables & Calc."
+       "v": " undoes a cell change. Column names, and a cell's look (bold, colours, borders, alignment), are changed in Tables & Calc."
       }
      ]
     },

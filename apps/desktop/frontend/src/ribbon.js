@@ -325,6 +325,8 @@ const PANELS = {
             { label: 'Italic', icon: 'I', tip: 'Italic (Ctrl+I)', run: calcCommands.italic },
             { label: 'Fill', icon: '▧', tip: 'Fill colour', run: calcCommands.fill },
             { label: 'No fill', icon: '□', tip: 'Remove the fill', run: calcCommands.noFill },
+            { label: 'Text colour', icon: 'A', tip: 'Text colour', run: calcCommands.textColor },
+            { label: 'Borders', icon: '⊞', tip: 'Lines round the selected cells: thin, thick, dashed, double…', run: calcCommands.borders },
           ],
         },
         {
@@ -335,6 +337,9 @@ const PANELS = {
             { label: 'Centre', icon: '↔', tip: 'Centre', run: calcCommands.align('center') },
             { label: 'Right', icon: '⇥', tip: 'Align right', run: calcCommands.align('right') },
             { label: 'Auto', icon: '≡', tip: 'Numbers right, text left', run: calcCommands.align('general') },
+            { label: 'Top', icon: '⤒', tip: 'Text at the top of the cell', run: calcCommands.vertical('top') },
+            { label: 'Middle', icon: '⇕', tip: 'Text in the middle of the cell, up and down', run: calcCommands.vertical('middle') },
+            { label: 'Bottom', icon: '⤓', tip: 'Text at the bottom of the cell', run: calcCommands.vertical('bottom') },
           ],
         },
         {

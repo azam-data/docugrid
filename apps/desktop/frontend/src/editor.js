@@ -9,6 +9,7 @@ import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlo
 import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { schema, isSafeLink, keptAttrs, COLOR_RE } from './schema.js';
 import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
+import { applyLook } from './celllook.js';
 import { DIVIDER, listPart } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
@@ -286,6 +287,20 @@ function refreshAllCharts() {
   }
 }
 
+/** How a table sits on the page, and the lines it has of itself (the
+ * borders set in Calc come over them): [value, name]. */
+export const TABLE_LAYOUTS = [
+  ['fit_margin', 'Fit to margins'],
+  ['auto_landscape', 'Landscape when wide'],
+  ['repeat_header', 'Repeat header on each page'],
+];
+export const TABLE_LINES = [
+  ['all', 'Lines round every cell'],
+  ['rows', 'Lines between rows'],
+  ['header', 'Lines at the header and end'],
+  ['none', 'No lines but your borders'],
+];
+
 const nodeViews = {
   section: (node) => sectionView(node),
   data_pill(node) {
@@ -328,21 +343,24 @@ const nodeViews = {
     return { dom, ignoreMutation: () => true };
   },
   table_ref(node, v, getPos) {
-    const layout = h(
-      'select',
-      { class: 'mini-select', 'aria-label': 'Table layout' },
-      [['fit_margin', 'Fit to margins'], ['auto_landscape', 'Landscape when wide'], ['repeat_header', 'Repeat header']].map(([value, label]) =>
-        h('option', { value, selected: node.attrs.layout === value }, label),
-      ),
-    );
-    layout.addEventListener('change', () => setAttr(getPos, { layout: layout.value }));
+    const choice = (attr, label, options) => {
+      const list = h(
+        'select',
+        { class: 'mini-select', 'aria-label': label },
+        options.map(([value, name]) => h('option', { value, selected: node.attrs[attr] === value }, name)),
+      );
+      list.addEventListener('change', () => setAttr(getPos, { [attr]: list.value }));
+      return list;
+    };
+    const layout = choice('layout', 'Table layout', TABLE_LAYOUTS);
+    const lines = choice('lines', 'Table lines', TABLE_LINES);
     const openInCalc = () => emit('open-table', { name: node.attrs.table, back: node.attrs.id });
     const open = h('button', { class: 'btn-subtle', type: 'button', onclick: openInCalc, title: 'Edit this table in Tables & Calc (or double-click the table)' }, 'Open in Calc');
     const body = h('div', { class: 'embed-body', dataset: { table: node.attrs.table }, title: 'Double-click to edit in Tables & Calc', ondblclick: openInCalc }, 'Loading table…');
     const dom = h(
       'div',
       { class: 'doc-block embed-frame', 'data-id': node.attrs.id },
-      h('div', { class: 'embed-toolbar' }, h('strong', null, `Table · ${node.attrs.table}`), h('span', { class: 'spacer' }), layout, open),
+      h('div', { class: 'embed-toolbar' }, h('strong', null, `Table · ${node.attrs.table}`), h('span', { class: 'spacer' }), layout, lines, open),
       body,
       captionInput(node, getPos, 'Table caption'),
     );
@@ -422,25 +440,18 @@ async function renderTablePreview(name, body) {
   const rows = Math.min(t.rows, 8) + 1;
   const cells = await call('calc_cells', { sheet: t.sheet, top: t.header_row, left: t.left_col, rows, cols: t.columns.length });
   if (cells.kind !== 'calc_cells') return;
-  // Bold, italic, fill and alignment from Calc show here as in the PDF.
-  const styled = (el, look) => {
-    if (!look) return el;
-    if (look.bold) el.style.fontWeight = '700';
-    if (look.italic) el.style.fontStyle = 'italic';
-    if (look.fill && /^#[0-9A-Fa-f]{6}$/.test(look.fill)) el.style.backgroundColor = look.fill;
-    if (['left', 'center', 'right'].includes(look.align)) el.style.textAlign = look.align;
-    return el;
-  };
+  // The cells' looks from Calc show here as in the PDF.
+  const styled = (el, row, col) => applyLook(el, cells.cells, row, col);
   const table = h(
     'table',
     { class: 'embed-table' },
-    h('thead', null, h('tr', null, cells.cells[0].map((c) => styled(h('th', null, c.text), c.look)))),
+    h('thead', null, h('tr', null, cells.cells[0].map((c, k) => styled(h('th', null, c.text), 0, k)))),
     h(
       'tbody',
       null,
       cells.cells
         .slice(1)
-        .map((row) => h('tr', null, row.map((c) => styled(h('td', { class: c.kind === 'number' ? 'num' : null }, c.text), c.look)))),
+        .map((row, r) => h('tr', null, row.map((c, k) => styled(h('td', { class: c.kind === 'number' ? 'num' : null }, c.text), r + 1, k)))),
     ),
   );
   fill(body, table, t.rows > 8 ? h('div', { class: 'embed-more' }, `${t.rows - 8} more rows in the PDF`) : null);
@@ -748,15 +759,18 @@ export const editorCommands = {
   },
   link: () => insertRunner(editLink, 'selection'),
   section: () => insertRunner(addSection, 'block'),
-  /** A table block's layout ('fit_margin', 'auto_landscape' or
-   * 'repeat_header'), set when `layout` is given (Phase 10 part 2: the
+  /** A table block's `{ layout, lines }` (values in `TABLE_LAYOUTS` and
+   * `TABLE_LINES`), set first to what `change` holds (Phase 10 part 2: the
    * pages' cell menu); null when the block is not a table. */
-  tableLayout: (id, layout = null) => {
+  tableLook: (id, change = {}) => {
     const at = blockPosById(id);
     const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
     if (!node || node.type !== schema.nodes.table_ref) return null;
-    if (layout && layout !== node.attrs.layout) view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, layout }));
-    return layout || node.attrs.layout;
+    const next = { layout: node.attrs.layout, lines: node.attrs.lines, ...change };
+    if (next.layout !== node.attrs.layout || next.lines !== node.attrs.lines) {
+      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next }));
+    }
+    return next;
   },
   /** A picture's or chart's block: `{ kind: 'image' | 'chart', width, place }`
    * (a picture's percent of the column or null, a chart's preset; 'left',

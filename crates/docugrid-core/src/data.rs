@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use docugrid_ast::{BlockContent, Document, Inline, ListItem};
 use docugrid_calc::{CalcValue, CalcWorkbook};
 use docugrid_typeset::theme::Day;
-use docugrid_typeset::{CellAlign, CellStyle, ColumnAlign, DocumentData, TableColumn, TableData};
+use docugrid_calc::LineStyle;
+use docugrid_typeset::{CellAlign, CellEdge, CellEdges, CellLine, CellStyle, CellVAlign, ColumnAlign, DocumentData, TableColumn, TableData};
 
 /// Pill values and table contents taken from the workbook at one moment,
 /// so rendering can run without holding the session.
@@ -265,5 +266,35 @@ fn cell_style(look: &docugrid_calc::CellLook) -> CellStyle {
             Some("right") => Some(CellAlign::Right),
             _ => None,
         },
+        color: look.color.clone(),
+        valign: match look.valign.as_deref() {
+            Some("top") => Some(CellVAlign::Top),
+            Some("middle") => Some(CellVAlign::Middle),
+            Some("bottom") => Some(CellVAlign::Bottom),
+            _ => None,
+        },
+        edges: look
+            .borders
+            .as_ref()
+            .map_or_else(CellEdges::default, |b| CellEdges {
+                top: b.top.as_ref().map(cell_edge),
+                bottom: b.bottom.as_ref().map(cell_edge),
+                left: b.left.as_ref().map(cell_edge),
+                right: b.right.as_ref().map(cell_edge),
+            }),
+    }
+}
+
+fn cell_edge(edge: &docugrid_calc::CellEdge) -> CellEdge {
+    CellEdge {
+        line: match edge.style {
+            LineStyle::Thin => CellLine::Thin,
+            LineStyle::Medium => CellLine::Medium,
+            LineStyle::Thick => CellLine::Thick,
+            LineStyle::Dashed => CellLine::Dashed,
+            LineStyle::Dotted => CellLine::Dotted,
+            LineStyle::Double => CellLine::Double,
+        },
+        color: edge.color.clone(),
     }
 }

@@ -51,9 +51,28 @@ function declarations(text) {
     .filter(Boolean);
 }
 
+/** One border of a cell (`.5pt solid windowtext`, in any order) as Calc keeps
+ * it; null for no line. */
+function edgeOf(value) {
+  const words = value.split(/\s+(?![^(]*\))/);
+  const drawn = words.find((w) => ['solid', 'dashed', 'dotted', 'double'].includes(w));
+  if (!drawn) return null;
+  let style = drawn;
+  if (drawn === 'solid') {
+    const m = words.map((w) => /^([\d.]+)(pt|px)$/.exec(w)).find(Boolean);
+    const pt = m ? Number(m[1]) * (m[2] === 'px' ? 0.75 : 1) : 1;
+    if (pt === 0) return null;
+    style = pt <= 1 ? 'thin' : pt <= 1.5 ? 'medium' : 'thick';
+  }
+  const color = words.map(cssColor).find(Boolean);
+  return color && color !== '#000000' ? { style, color } : { style };
+}
+
+const EDGES = { border: ['top', 'right', 'bottom', 'left'], 'border-top': ['top'], 'border-right': ['right'], 'border-bottom': ['bottom'], 'border-left': ['left'] };
+
 /** Puts what `text` (declarations) sets into `look`, in order. A look's
  * keys: bold, italic, underline, strike, script, smallCaps, spacing, color, highlight, font, size
- * (half points), align (start, center, end, justify, left, right), hidden,
+ * (half points), valign (top, middle, bottom), edges (a cell's borders), align (start, center, end, justify, left, right), hidden,
  * list (Word's `mso-list`). A null value takes back an inherited one. */
 export function applyStyle(look, text) {
   for (const [name, value] of declarations(text)) {
@@ -94,6 +113,7 @@ export function applyStyle(look, text) {
       case 'vertical-align':
         if (v === 'super' || v === 'sub') look.script = v;
         else if (v === 'baseline') look.script = null;
+        else if (['top', 'middle', 'bottom'].includes(v)) look.valign = v;
         break;
       case 'font-variant':
       case 'font-variant-caps':
@@ -105,6 +125,16 @@ export function applyStyle(look, text) {
       case 'text-align':
         look.align = ['start', 'center', 'end', 'justify', 'left', 'right'].includes(v) ? v : null;
         break;
+      case 'border':
+      case 'border-top':
+      case 'border-right':
+      case 'border-bottom':
+      case 'border-left': {
+        const edge = edgeOf(v);
+        look.edges = { ...look.edges };
+        for (const side of EDGES[name]) look.edges[side] = edge;
+        break;
+      }
       case 'display':
         if (v === 'none') look.hidden = true;
         break;

@@ -338,3 +338,33 @@ Use a report of four pages or more.
 109. **A long report** (100 pages or more): put a contents list in the middle and
     an endnote on an early page, and export the PDF: page numbers and links
     should be right.
+
+## Table borders, text colour and vertical alignment (session 9)
+
+110. **Borders:** in Tables & Calc, select a table's cells and press **Home >
+    Borders**. Pick **Thick**, press **Outside**; pick **Thin**, press
+    **Inside**. The lines show in the grid, in the report and in the PDF. The
+    window stays open until **Done**.
+111. **A total:** select a table's last row. Borders: **Thin** and **Top**, then
+    **Double** and **Bottom**. The PDF shows one line above and two below.
+112. **Dashed, dotted and coloured lines:** pick a colour in the window, then
+    **Dashed** or **Dotted**. **The text's colour** goes back to automatic.
+113. **Take lines away:** select the cells next to a line and press **No borders**:
+    the line goes, also when it was put on the cell across it. `Ctrl+Z`
+    brings it back.
+114. **Text colour:** press **Text colour**, pick red: the cell is red in the grid,
+    the report, the PDF and the Word copy. **Automatic** takes it off.
+115. **Top, middle, bottom:** put a long text in one cell of a row, so that it
+    takes three lines in the report. Press **Middle**, then **Bottom**, on the
+    number beside it. The same button again takes it off (top in the report).
+116. **The table's own lines:** right-click a table on the pages. Try **Lines
+    between rows**, **Lines at the header and end** and **No lines but your
+    borders**. The classic editor has the same list over the table.
+117. **Save and open:** close the report and open it again: dashed, dotted and
+    double lines, colours and alignment are as they were.
+118. **Word:** export. Borders, fills, bold, colours and alignment of the cells are
+    now in the Word copy too, with the lines the PDF has.
+119. **From Excel:** copy cells with borders and coloured text and paste them in
+    the report with their look: both come along.
+120. **A long table** over two pages: the lines round the header come again on the
+    second page, and the lines between rows don't break.

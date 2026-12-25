@@ -7,6 +7,7 @@ import { call, callInOrder } from './ipc.js';
 import { $, h, fill, show, toast, columnLetter, placeNear, popMenu } from './dom.js';
 import { store, on, emit, absorb } from './store.js';
 import { colorPanel } from './colorpicker.js';
+import { applyLook, LINE_NAMES } from './celllook.js';
 import { promptText, setDocument } from './editor.js';
 import { attachFormulaHelp, hideFormulaHelp } from './fxhelp.js';
 import { BY_GROUP, FUNCTIONS, MAIN_GROUPS, MORE_GROUPS, syntaxText } from './functions.js';
@@ -212,14 +213,6 @@ function inRange(row, col) {
   return Boolean(r) && row >= r.top && row <= r.bottom && col >= r.left && col <= r.right;
 }
 
-function applyLook(td, look) {
-  if (!look) return;
-  if (look.bold) td.style.fontWeight = '700';
-  if (look.italic) td.style.fontStyle = 'italic';
-  if (look.fill && HEX.test(look.fill)) td.style.backgroundColor = look.fill;
-  if (['left', 'center', 'right'].includes(look.align)) td.style.textAlign = look.align;
-}
-
 function renderGrid() {
   const v = calc.view;
   const cols = h(
@@ -283,7 +276,7 @@ function renderGrid() {
           },
           cell.text,
         );
-        applyLook(td, cell.look);
+        applyLook(td, v.cells, r, c);
         return td;
       }),
     );
@@ -1109,6 +1102,96 @@ function fillColor() {
   colorDialog('Fill colour', cell?.look?.fill || '', 'No fill', (c) => format('fill', c));
 }
 
+function textColor() {
+  if (!needSel()) return;
+  const cell = cellAt(calc.sel.row, calc.sel.col);
+  colorDialog('Text colour', cell?.look?.color || '', 'Automatic', (c) => format('text_color', c));
+}
+
+/** Top, middle or bottom; the one it has already is taken off. */
+function vertical(to) {
+  if (!needSel()) return;
+  const cell = cellAt(calc.sel.row, calc.sel.col);
+  format('vertical', cell?.look?.valign === to ? 'general' : to);
+}
+
+/** The line last chosen in the Borders window. */
+const pen = { style: 'thin', color: '' };
+
+const BORDER_EDGES = [
+  ['all', '⊞', 'All'],
+  ['outside', '□', 'Outside'],
+  ['inside', '┼', 'Inside'],
+  ['top', '▔', 'Top'],
+  ['bottom', '▁', 'Bottom'],
+  ['left', '▏', 'Left'],
+  ['right', '▕', 'Right'],
+];
+
+/** The Borders window: pick a line, then press the edges it goes on. It
+ * stays open, so a total's thin line above and double line below take four
+ * presses. */
+function bordersDialog() {
+  if (!needSel()) return;
+  const modal = $('modal-calc');
+  const close = () => {
+    show(modal, false);
+    modal.onkeydown = null;
+    $('calc-grid-container').focus({ preventScroll: true });
+  };
+  const style = h('select', { id: 'border-style' }, LINE_NAMES.map(([value, name]) => h('option', { value, selected: value === pen.style }, name)));
+  style.addEventListener('change', () => {
+    pen.style = style.value;
+  });
+  const color = h('input', { id: 'border-color', type: 'color', value: pen.color || '#111827' });
+  const own = h('input', { id: 'border-auto', type: 'checkbox', checked: !pen.color });
+  const setColor = () => {
+    pen.color = own.checked ? '' : color.value.toUpperCase();
+  };
+  color.addEventListener('input', () => {
+    own.checked = false;
+    setColor();
+  });
+  own.addEventListener('change', setColor);
+  const edge = ([edges, icon, name]) =>
+    h(
+      'button',
+      {
+        class: 'btn-subtle',
+        type: 'button',
+        dataset: { edges },
+        onclick: () => format('border', { edges, line: { style: pen.style, ...(pen.color ? { color: pen.color } : {}) } }),
+      },
+      `${icon} ${name}`,
+    );
+  fill(
+    $('modal-calc-card'),
+    h('div', { class: 'modal-header' }, h('strong', { id: 'modal-calc-title' }, 'Borders')),
+    h(
+      'div',
+      { class: 'modal-body' },
+      h('label', { for: 'border-style' }, 'Line'),
+      style,
+      h('label', { for: 'border-color' }, 'Colour'),
+      h('div', { class: 'border-color-row' }, color, h('label', null, own, ' The text’s colour')),
+      h('div', { class: 'panel-label' }, 'Put it on the selected cells'),
+      h(
+        'div',
+        { class: 'border-edges', role: 'group', 'aria-label': 'Edges' },
+        BORDER_EDGES.map(edge),
+        h('button', { class: 'btn-subtle', type: 'button', dataset: { edges: 'none' }, onclick: () => format('border', { edges: 'all' }) }, '✕ No borders'),
+      ),
+      h('p', { class: 'columns-note' }, 'A table’s own light lines are set in the report: right-click the table on the pages.'),
+    ),
+    h('div', { class: 'modal-footer' }, h('button', { class: 'btn-primary', type: 'button', onclick: close }, 'Done')),
+  );
+  modal.onkeydown = (e) => {
+    if (e.key === 'Escape') close();
+  };
+  show(modal, true);
+  style.focus();
+}
+
 // ----- names
 
 async function goTo(text) {
@@ -1454,6 +1537,9 @@ export const calcCommands = {
   fill: fillColor,
   noFill: () => format('fill', null),
   align: (a) => () => format('align', a),
+  textColor,
+  borders: bordersDialog,
+  vertical: (v) => () => vertical(v),
   numberFormat: (preset) => () => format('number_format', preset),
   decimals: (by) => () => format('decimals', by),
   newTable: () => newTable(false),

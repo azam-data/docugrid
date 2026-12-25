@@ -837,3 +837,42 @@ fn endnotes_and_contents_lists_are_words_own() {
     );
     assert!(part("[Content_Types].xml").contains("/word/endnotes.xml"));
 }
+
+#[test]
+fn table_looks_are_words_own() {
+    let (store, _) = assets();
+    let (theme, data, charts) = (Theme::default(), fixture(), charts());
+    let document = serde_json::from_value(serde_json::json!({
+        "format_version": 1, "title": "Tables", "default_lang": "en",
+        "sections": [{"id": "s", "master_page": "report-body", "title": "Tables", "blocks": [
+            {"id": "a", "content": {"type": "table", "table": "Looks"}},
+            {"id": "b", "content": {"type": "table", "table": "Looks", "lines": "none"}},
+        ]}],
+    }))
+    .unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &data,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .unwrap();
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/tables.docx"), &out.bytes).unwrap();
+    }
+    let xml = String::from_utf8(unzip(&out.bytes)["word/document.xml"].clone()).unwrap();
+    roxmltree::Document::parse(&xml).unwrap();
+    for want in [
+        "<w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"C9CED6\"/>",
+        "<w:insideV w:val=\"nil\"/>",
+        "<w:tcBorders><w:bottom w:val=\"single\" w:sz=\"12\" w:space=\"0\" w:color=\"0B3D6B\"/></w:tcBorders><w:shd",
+        "<w:bottom w:val=\"double\" w:sz=\"6\" w:space=\"0\" w:color=\"auto\"/>",
+        "<w:vAlign w:val=\"center\"/>",
+        "<w:color w:val=\"C00000\"/>",
+    ] {
+        assert!(xml.contains(want), "{want}");
+    }
+}

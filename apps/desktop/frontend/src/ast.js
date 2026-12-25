@@ -83,7 +83,7 @@ export function blockToNode(b) {
     case 'list':
       return schema.nodes.list.create({ ...text, ordered: c.ordered }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
     case 'table':
-      return schema.nodes.table_ref.create({ ...base, table: c.table, layout: c.layout || 'fit_margin', caption: c.caption || [] });
+      return schema.nodes.table_ref.create({ ...base, table: c.table, layout: c.layout || 'fit_margin', lines: c.lines || 'all', caption: c.caption || [] });
     case 'chart':
       return schema.nodes.chart_ref.create({ ...base, chart: c.chart, width: c.width || 'full_margin', place: c.place || 'center', caption: c.caption || [] });
     case 'equation':
@@ -230,6 +230,7 @@ export function nodeToBlock(node) {
       break;
     case 'table_ref':
       block.content = { type: 'table', table: a.table, layout: a.layout };
+      if (a.lines !== 'all') block.content.lines = a.lines;
       if (a.caption && a.caption.length) block.content.caption = a.caption;
       break;
     case 'chart_ref':

@@ -13201,7 +13201,7 @@
         toDOM: () => ["ul", { class: "sublist" }, 0],
         parseDOM: [{ tag: "ul.sublist", priority: 60 }]
       },
-      table_ref: atom("table", { table: { default: "" }, layout: { default: "fit_margin" }, caption: { default: [] } }, "embed-table-ref"),
+      table_ref: atom("table", { table: { default: "" }, layout: { default: "fit_margin" }, lines: { default: "all" }, caption: { default: [] } }, "embed-table-ref"),
       chart_ref: atom("chart", { chart: { default: "" }, width: { default: "full_margin" }, place: { default: "center" }, caption: { default: [] } }, "embed-chart-ref"),
       equation: atom("equation", { latex: { default: "" } }, "math-block"),
       image: atom(
@@ -13498,7 +13498,7 @@
       case "list":
         return schema.nodes.list.create({ ...text2, ordered: c.ordered }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
       case "table":
-        return schema.nodes.table_ref.create({ ...base2, table: c.table, layout: c.layout || "fit_margin", caption: c.caption || [] });
+        return schema.nodes.table_ref.create({ ...base2, table: c.table, layout: c.layout || "fit_margin", lines: c.lines || "all", caption: c.caption || [] });
       case "chart":
         return schema.nodes.chart_ref.create({ ...base2, chart: c.chart, width: c.width || "full_margin", place: c.place || "center", caption: c.caption || [] });
       case "equation":
@@ -13638,6 +13638,7 @@
         break;
       case "table_ref":
         block3.content = { type: "table", table: a.table, layout: a.layout };
+        if (a.lines !== "all") block3.content.lines = a.lines;
         if (a.caption && a.caption.length) block3.content.caption = a.caption;
         break;
       case "chart_ref":
@@ -13763,6 +13764,47 @@
     return [...refs2];
   }
 
+  // src/celllook.js
+  var HEX = /^#[0-9A-Fa-f]{6}$/;
+  var SIDES = ["top", "bottom", "left", "right"];
+  var LINES = { dotted: "2px dotted", dashed: "2px dashed", thin: "1px solid", medium: "2px solid", double: "3px double", thick: "3px solid" };
+  var WEIGHT = Object.keys(LINES);
+  var LINE_NAMES = [
+    ["thin", "Thin"],
+    ["medium", "Medium"],
+    ["thick", "Thick"],
+    ["dashed", "Dashed"],
+    ["dotted", "Dotted"],
+    ["double", "Double"]
+  ];
+  var heavier = (a, b) => (!a || b && WEIGHT.indexOf(b.style) > WEIGHT.indexOf(a.style) ? b : a) || null;
+  function edgesAt(cells, row2, col2) {
+    const own = cells[row2]?.[col2]?.look?.borders;
+    const beside = (r, c, side) => cells[r]?.[c]?.look?.borders?.[side];
+    return {
+      top: heavier(own?.top, beside(row2 - 1, col2, "bottom")),
+      bottom: heavier(own?.bottom, beside(row2 + 1, col2, "top")),
+      left: heavier(own?.left, beside(row2, col2 - 1, "right")),
+      right: heavier(own?.right, beside(row2, col2 + 1, "left"))
+    };
+  }
+  function edgeCss(edge) {
+    if (!edge || !Object.hasOwn(LINES, edge.style)) return "";
+    return `${LINES[edge.style]} ${HEX.test(edge.color || "") ? edge.color : "#111827"}`;
+  }
+  function applyLook(el, cells, row2, col2) {
+    const look2 = cells[row2][col2].look || {};
+    if (look2.bold) el.style.fontWeight = "700";
+    if (look2.italic) el.style.fontStyle = "italic";
+    if (HEX.test(look2.fill || "")) el.style.backgroundColor = look2.fill;
+    if (HEX.test(look2.color || "")) el.style.color = look2.color;
+    if (["left", "center", "right"].includes(look2.align)) el.style.textAlign = look2.align;
+    if (["top", "middle", "bottom"].includes(look2.valign)) el.style.verticalAlign = look2.valign;
+    const edges = edgesAt(cells, row2, col2);
+    for (const side of SIDES) if (edges[side]) el.style.setProperty(`border-${side}`, edgeCss(edges[side]));
+    return el;
+  }
+
   // src/outlinemodel.js
   function runEnd(levels, i2) {
     const level = levels[i2];
@@ -13868,6 +13910,21 @@
       return at < 0 ? null : [d.slice(0, at).trim().toLowerCase(), d.slice(at + 1).replace(/!important/i, "").trim()];
     }).filter(Boolean);
   }
+  function edgeOf(value2) {
+    const words2 = value2.split(/\s+(?![^(]*\))/);
+    const drawn = words2.find((w) => ["solid", "dashed", "dotted", "double"].includes(w));
+    if (!drawn) return null;
+    let style = drawn;
+    if (drawn === "solid") {
+      const m = words2.map((w) => /^([\d.]+)(pt|px)$/.exec(w)).find(Boolean);
+      const pt = m ? Number(m[1]) * (m[2] === "px" ? 0.75 : 1) : 1;
+      if (pt === 0) return null;
+      style = pt <= 1 ? "thin" : pt <= 1.5 ? "medium" : "thick";
+    }
+    const color2 = words2.map(cssColor).find(Boolean);
+    return color2 && color2 !== "#000000" ? { style, color: color2 } : { style };
+  }
+  var EDGES2 = { border: ["top", "right", "bottom", "left"], "border-top": ["top"], "border-right": ["right"], "border-bottom": ["bottom"], "border-left": ["left"] };
   function applyStyle(look2, text2) {
     for (const [name, value2] of declarations(text2)) {
       const v = value2.toLowerCase();
@@ -13906,6 +13963,7 @@
         case "vertical-align":
           if (v === "super" || v === "sub") look2.script = v;
           else if (v === "baseline") look2.script = null;
+          else if (["top", "middle", "bottom"].includes(v)) look2.valign = v;
           break;
         case "font-variant":
         case "font-variant-caps":
@@ -13917,6 +13975,16 @@
         case "text-align":
           look2.align = ["start", "center", "end", "justify", "left", "right"].includes(v) ? v : null;
           break;
+        case "border":
+        case "border-top":
+        case "border-right":
+        case "border-bottom":
+        case "border-left": {
+          const edge = edgeOf(v);
+          look2.edges = { ...look2.edges };
+          for (const side of EDGES2[name]) look2.edges[side] = edge;
+          break;
+        }
         case "display":
           if (v === "none") look2.hidden = true;
           break;
@@ -14362,12 +14430,17 @@
     const shown = runs.filter((r) => squeeze(r[0]));
     if (shown.length && shown.every((r) => r[1].bold)) value2.look.bold = true;
     if (shown.length && shown.every((r) => r[1].italic)) value2.look.italic = true;
+    const textColor2 = shown[0]?.[1].color;
+    if (textColor2 && textColor2 !== "#000000" && shown.every((r) => r[1].color === textColor2)) value2.look.color = textColor2;
     const align = shown.length ? shown[0][1].align : base2.align;
     if (["left", "center", "right"].includes(align)) value2.look.align = align;
     const fill2 = {};
     for (const el of [cell.parentNode, cell]) applyElement(fill2, el, paste.sheet);
     const color2 = fill2.highlight || cssColor(cell.getAttribute("bgcolor") || "");
     if (color2 && color2 !== "#ffffff") value2.look.fill = color2;
+    if (["top", "middle"].includes(fill2.valign)) value2.look.valign = fill2.valign;
+    const edges = Object.entries(applyElement({}, cell, paste.sheet).edges || {}).filter(([, edge]) => edge);
+    if (edges.length) value2.look.borders = Object.fromEntries(edges);
     return value2;
   }
   function holdsNames(row2, grid) {
@@ -14795,7 +14868,7 @@
   var PAGE_ROWS = 40;
   var PAGE_COLS = 12;
   var MAX_PASTE = 1e4;
-  var HEX = /^#[0-9A-Fa-f]{6}$/;
+  var HEX2 = /^#[0-9A-Fa-f]{6}$/;
   var calc = {
     sheet: null,
     back: null,
@@ -14887,7 +14960,7 @@
       h("div", { class: "nav-item-text" }, h("strong", null, label2), meta ? h("div", { class: "tabular muted" }, meta) : null),
       extra
     );
-    if (color2 && HEX.test(color2)) el.style.borderInlineStart = `4px solid ${color2}`;
+    if (color2 && HEX2.test(color2)) el.style.borderInlineStart = `4px solid ${color2}`;
     return el;
   }
   function renderNavigator() {
@@ -14967,13 +15040,6 @@
     const r = selRange();
     return Boolean(r) && row2 >= r.top && row2 <= r.bottom && col2 >= r.left && col2 <= r.right;
   }
-  function applyLook(td, look2) {
-    if (!look2) return;
-    if (look2.bold) td.style.fontWeight = "700";
-    if (look2.italic) td.style.fontStyle = "italic";
-    if (look2.fill && HEX.test(look2.fill)) td.style.backgroundColor = look2.fill;
-    if (["left", "center", "right"].includes(look2.align)) td.style.textAlign = look2.align;
-  }
   function renderGrid() {
     const v = calc.view;
     const cols = h(
@@ -15035,7 +15101,7 @@
             },
             cell.text
           );
-          applyLook(td, cell.look);
+          applyLook(td, v.cells, r, c);
           return td;
         })
       );
@@ -15667,7 +15733,7 @@
       noneLabel,
       pick: (c) => {
         close3();
-        apply2(c && HEX.test(c) ? c.toUpperCase() : null);
+        apply2(c && HEX2.test(c) ? c.toUpperCase() : null);
       }
     });
     fill(
@@ -15753,6 +15819,85 @@
     if (!needSel()) return;
     const cell = cellAt(calc.sel.row, calc.sel.col);
     colorDialog("Fill colour", cell?.look?.fill || "", "No fill", (c) => format("fill", c));
+  }
+  function textColor() {
+    if (!needSel()) return;
+    const cell = cellAt(calc.sel.row, calc.sel.col);
+    colorDialog("Text colour", cell?.look?.color || "", "Automatic", (c) => format("text_color", c));
+  }
+  function vertical(to) {
+    if (!needSel()) return;
+    const cell = cellAt(calc.sel.row, calc.sel.col);
+    format("vertical", cell?.look?.valign === to ? "general" : to);
+  }
+  var pen = { style: "thin", color: "" };
+  var BORDER_EDGES = [
+    ["all", "⊞", "All"],
+    ["outside", "□", "Outside"],
+    ["inside", "┼", "Inside"],
+    ["top", "▔", "Top"],
+    ["bottom", "▁", "Bottom"],
+    ["left", "▏", "Left"],
+    ["right", "▕", "Right"]
+  ];
+  function bordersDialog() {
+    if (!needSel()) return;
+    const modal = $("modal-calc");
+    const close3 = () => {
+      show(modal, false);
+      modal.onkeydown = null;
+      $("calc-grid-container").focus({ preventScroll: true });
+    };
+    const style = h("select", { id: "border-style" }, LINE_NAMES.map(([value2, name]) => h("option", { value: value2, selected: value2 === pen.style }, name)));
+    style.addEventListener("change", () => {
+      pen.style = style.value;
+    });
+    const color2 = h("input", { id: "border-color", type: "color", value: pen.color || "#111827" });
+    const own = h("input", { id: "border-auto", type: "checkbox", checked: !pen.color });
+    const setColor = () => {
+      pen.color = own.checked ? "" : color2.value.toUpperCase();
+    };
+    color2.addEventListener("input", () => {
+      own.checked = false;
+      setColor();
+    });
+    own.addEventListener("change", setColor);
+    const edge = ([edges, icon, name]) => h(
+      "button",
+      {
+        class: "btn-subtle",
+        type: "button",
+        dataset: { edges },
+        onclick: () => format("border", { edges, line: { style: pen.style, ...pen.color ? { color: pen.color } : {} } })
+      },
+      `${icon} ${name}`
+    );
+    fill(
+      $("modal-calc-card"),
+      h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, "Borders")),
+      h(
+        "div",
+        { class: "modal-body" },
+        h("label", { for: "border-style" }, "Line"),
+        style,
+        h("label", { for: "border-color" }, "Colour"),
+        h("div", { class: "border-color-row" }, color2, h("label", null, own, " The text’s colour")),
+        h("div", { class: "panel-label" }, "Put it on the selected cells"),
+        h(
+          "div",
+          { class: "border-edges", role: "group", "aria-label": "Edges" },
+          BORDER_EDGES.map(edge),
+          h("button", { class: "btn-subtle", type: "button", dataset: { edges: "none" }, onclick: () => format("border", { edges: "all" }) }, "✕ No borders")
+        ),
+        h("p", { class: "columns-note" }, "A table’s own light lines are set in the report: right-click the table on the pages.")
+      ),
+      h("div", { class: "modal-footer" }, h("button", { class: "btn-primary", type: "button", onclick: close3 }, "Done"))
+    );
+    modal.onkeydown = (e) => {
+      if (e.key === "Escape") close3();
+    };
+    show(modal, true);
+    style.focus();
   }
   async function goTo(text2) {
     const r = await call("calc_locate", { sheet: calc.sheet, text: text2 });
@@ -16062,6 +16207,9 @@
     fill: fillColor,
     noFill: () => format("fill", null),
     align: (a) => () => format("align", a),
+    textColor,
+    borders: bordersDialog,
+    vertical: (v) => () => vertical(v),
     numberFormat: (preset) => () => format("number_format", preset),
     decimals: (by) => () => format("decimals", by),
     newTable: () => newTable(false),
@@ -17876,6 +18024,17 @@
       if (key.startsWith("chart:")) refreshChart(key.slice(6));
     }
   }
+  var TABLE_LAYOUTS = [
+    ["fit_margin", "Fit to margins"],
+    ["auto_landscape", "Landscape when wide"],
+    ["repeat_header", "Repeat header on each page"]
+  ];
+  var TABLE_LINES = [
+    ["all", "Lines round every cell"],
+    ["rows", "Lines between rows"],
+    ["header", "Lines at the header and end"],
+    ["none", "No lines but your borders"]
+  ];
   var nodeViews = {
     section: (node) => sectionView(node),
     data_pill(node) {
@@ -17918,21 +18077,24 @@
       return { dom, ignoreMutation: () => true };
     },
     table_ref(node, v, getPos) {
-      const layout = h(
-        "select",
-        { class: "mini-select", "aria-label": "Table layout" },
-        [["fit_margin", "Fit to margins"], ["auto_landscape", "Landscape when wide"], ["repeat_header", "Repeat header"]].map(
-          ([value2, label2]) => h("option", { value: value2, selected: node.attrs.layout === value2 }, label2)
-        )
-      );
-      layout.addEventListener("change", () => setAttr(getPos, { layout: layout.value }));
+      const choice2 = (attr, label2, options) => {
+        const list2 = h(
+          "select",
+          { class: "mini-select", "aria-label": label2 },
+          options.map(([value2, name]) => h("option", { value: value2, selected: node.attrs[attr] === value2 }, name))
+        );
+        list2.addEventListener("change", () => setAttr(getPos, { [attr]: list2.value }));
+        return list2;
+      };
+      const layout = choice2("layout", "Table layout", TABLE_LAYOUTS);
+      const lines = choice2("lines", "Table lines", TABLE_LINES);
       const openInCalc = () => emit("open-table", { name: node.attrs.table, back: node.attrs.id });
       const open3 = h("button", { class: "btn-subtle", type: "button", onclick: openInCalc, title: "Edit this table in Tables & Calc (or double-click the table)" }, "Open in Calc");
       const body = h("div", { class: "embed-body", dataset: { table: node.attrs.table }, title: "Double-click to edit in Tables & Calc", ondblclick: openInCalc }, "Loading table…");
       const dom = h(
         "div",
         { class: "doc-block embed-frame", "data-id": node.attrs.id },
-        h("div", { class: "embed-toolbar" }, h("strong", null, `Table · ${node.attrs.table}`), h("span", { class: "spacer" }), layout, open3),
+        h("div", { class: "embed-toolbar" }, h("strong", null, `Table · ${node.attrs.table}`), h("span", { class: "spacer" }), layout, lines, open3),
         body,
         captionInput(node, getPos, "Table caption")
       );
@@ -18010,22 +18172,15 @@
     const rows = Math.min(t.rows, 8) + 1;
     const cells = await call("calc_cells", { sheet: t.sheet, top: t.header_row, left: t.left_col, rows, cols: t.columns.length });
     if (cells.kind !== "calc_cells") return;
-    const styled = (el, look2) => {
-      if (!look2) return el;
-      if (look2.bold) el.style.fontWeight = "700";
-      if (look2.italic) el.style.fontStyle = "italic";
-      if (look2.fill && /^#[0-9A-Fa-f]{6}$/.test(look2.fill)) el.style.backgroundColor = look2.fill;
-      if (["left", "center", "right"].includes(look2.align)) el.style.textAlign = look2.align;
-      return el;
-    };
+    const styled = (el, row2, col2) => applyLook(el, cells.cells, row2, col2);
     const table2 = h(
       "table",
       { class: "embed-table" },
-      h("thead", null, h("tr", null, cells.cells[0].map((c) => styled(h("th", null, c.text), c.look)))),
+      h("thead", null, h("tr", null, cells.cells[0].map((c, k) => styled(h("th", null, c.text), 0, k)))),
       h(
         "tbody",
         null,
-        cells.cells.slice(1).map((row2) => h("tr", null, row2.map((c) => styled(h("td", { class: c.kind === "number" ? "num" : null }, c.text), c.look))))
+        cells.cells.slice(1).map((row2, r) => h("tr", null, row2.map((c, k) => styled(h("td", { class: c.kind === "number" ? "num" : null }, c.text), r + 1, k))))
       )
     );
     fill(body, table2, t.rows > 8 ? h("div", { class: "embed-more" }, `${t.rows - 8} more rows in the PDF`) : null);
@@ -18291,15 +18446,18 @@
     },
     link: () => insertRunner(editLink, "selection"),
     section: () => insertRunner(addSection, "block"),
-    /** A table block's layout ('fit_margin', 'auto_landscape' or
-     * 'repeat_header'), set when `layout` is given (Phase 10 part 2: the
+    /** A table block's `{ layout, lines }` (values in `TABLE_LAYOUTS` and
+     * `TABLE_LINES`), set first to what `change` holds (Phase 10 part 2: the
      * pages' cell menu); null when the block is not a table. */
-    tableLayout: (id, layout = null) => {
+    tableLook: (id, change2 = {}) => {
       const at = blockPosById(id);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
       if (!node || node.type !== schema.nodes.table_ref) return null;
-      if (layout && layout !== node.attrs.layout) view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, layout }));
-      return layout || node.attrs.layout;
+      const next = { layout: node.attrs.layout, lines: node.attrs.lines, ...change2 };
+      if (next.layout !== node.attrs.layout || next.lines !== node.attrs.lines) {
+        view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next }));
+      }
+      return next;
     },
     /** A picture's or chart's block: `{ kind: 'image' | 'chart', width, place }`
      * (a picture's percent of the column or null, a chart's preset; 'left',
@@ -24286,14 +24444,14 @@
   async function moveCaret(step, extend) {
     if (!live.pages.length) return;
     const from = live.focus;
-    const vertical = keepsGoal(step);
+    const vertical2 = keepsGoal(step);
     const before = caretScreenTop();
-    if (from && vertical && live.goal === null) live.goal = from.at ? from.at.x : null;
-    const args = from ? { pos: from.pos, at: from.at, step, goal: vertical ? live.goal : null } : { pos: { run: 0, offset: 0 }, at: null, step: "doc_start", goal: null };
+    if (from && vertical2 && live.goal === null) live.goal = from.at ? from.at.x : null;
+    const args = from ? { pos: from.pos, at: from.at, step, goal: vertical2 ? live.goal : null } : { pos: { run: 0, offset: 0 }, at: null, step: "doc_start", goal: null };
     const r = await call("live_move", args);
     if (r.kind === "error") relayout();
     if (r.kind !== "live_caret" || !r.caret || live.focus !== from) return;
-    if (!vertical) live.goal = null;
+    if (!vertical2) live.goal = null;
     if (!extend || !live.anchor) live.anchor = r.caret;
     live.focus = r.caret;
     drawCaret(r.caret.at);
@@ -24526,7 +24684,7 @@
     }
     if (formatKey(e)) {
       e.preventDefault();
-      toast("A table cell’s look (bold, italic, fill, alignment) is set in Tables & Calc.");
+      toast("A table cell’s look (bold, colours, borders, alignment) is set in Tables & Calc.");
       return true;
     }
     if (!isTypingKey(e)) return false;
@@ -24736,17 +24894,15 @@
         title: fromPipeline
       }) : h("div", { class: "menu-sep", role: "separator" })
     );
-    const current3 = editorCommands.tableLayout(cell.block);
-    const layouts = [
-      ["fit_margin", "Fit to margins"],
-      ["auto_landscape", "Landscape when wide"],
-      ["repeat_header", "Repeat header on each page"]
-    ].map(([value2, label2]) => item2(label2, () => setTableLayout(cell, value2), { checked: current3 === value2 }));
+    const current3 = editorCommands.tableLook(cell.block);
+    const choices = (key, options) => options.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key]: value2 }), { checked: current3?.[key] === value2 }));
     fill(
       menu,
       edits,
       h("div", { class: "menu-sep", role: "separator" }),
-      layouts,
+      choices("layout", TABLE_LAYOUTS),
+      h("div", { class: "menu-sep", role: "separator" }),
+      choices("lines", TABLE_LINES),
       h("div", { class: "menu-sep", role: "separator" }),
       item2(`Open ${info.table} in Calc`, () => emit("open-table", { name: info.table, back: cell.block }))
     );
@@ -24773,10 +24929,11 @@
       true
     );
   }
-  function setTableLayout(cell, layout) {
+  function setTableLook(cell, change2) {
     live.keys = live.keys.then(async () => {
-      if (editorCommands.tableLayout(cell.block) === layout) return;
-      editorCommands.tableLayout(cell.block, layout);
+      const was = editorCommands.tableLook(cell.block);
+      if (!was || Object.entries(change2).every(([key, value2]) => was[key] === value2)) return;
+      editorCommands.tableLook(cell.block, change2);
       clearSideUndo();
       live.cellTarget = cell;
       relayout();
@@ -27996,14 +28153,14 @@
     ["words", "Words"],
     ["picture", "A picture"]
   ];
-  var LINES = [
+  var LINES2 = [
     ["none", "None"],
     ["solid", "Solid line"],
     ["dashed", "Dashed line"],
     ["dotted", "Dotted line"],
     ["double", "Double line"]
   ];
-  var EDGES2 = ["top", "bottom", "left", "right"];
+  var EDGES3 = ["top", "bottom", "left", "right"];
   function edgeNames(mirrored) {
     return [
       ["top", "Top"],
@@ -28037,7 +28194,7 @@
       linecolor: r.color,
       distance: r.distance_mm
     };
-    for (const e of EDGES2) form[e] = !r.edges.length || r.edges.includes(e);
+    for (const e of EDGES3) form[e] = !r.edges.length || r.edges.includes(e);
     return form;
   }
   var within = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
@@ -28072,7 +28229,7 @@
     }
     let border = { edges: [] };
     if (form.line !== "none") {
-      const edges = EDGES2.filter((e) => form[e]);
+      const edges = EDGES3.filter((e) => form[e]);
       if (!edges.length) return { error: "Tick at least one side for the border, or choose None." };
       if (!within(form.thickness, 0.25, 6)) return { error: "The border must be 0.25 to 6 points thick." };
       if (!within(form.distance, 3, 40)) return { error: "The border must be 3 to 40 mm from the paper’s edge." };
@@ -28105,7 +28262,7 @@
     ["portrait", "Portrait"],
     ["landscape", "Landscape"]
   ];
-  var SIDES = [
+  var SIDES2 = [
     ["left", "Left"],
     ["right", "Right"],
     ["top", "Top"]
@@ -28230,7 +28387,7 @@
       custom,
       heading("Margins (mm)"),
       row(mm3("top", "Top"), mm3("bottom", "Bottom"), left, right),
-      row(mm3("binding", "Binding margin, added"), pick("side", "Bound at the", SIDES)),
+      row(mm3("binding", "Binding margin, added"), pick("side", "Bound at the", SIDES2)),
       ticks(tick("mirror", "Mirror the margins of facing pages, for printing on both sides")),
       area,
       heading("Headers and footers"),
@@ -28385,7 +28542,7 @@
       row(f.pick("band", "Coloured band", [["none", "None"], ...edges]), bandLook),
       ticks(everywhere("background")),
       heading("Border"),
-      row(f.pick("line", "Line", LINES), line),
+      row(f.pick("line", "Line", LINES2), line),
       sides,
       ticks(everywhere("border")),
       wrong
@@ -30536,7 +30693,7 @@
               },
               {
                 "t": "text",
-                "v": " undoes a cell change. Column names, and a cell's look (bold, fill, alignment), are changed in Tables & Calc."
+                "v": " undoes a cell change. Column names, and a cell's look (bold, colours, borders, alignment), are changed in Tables & Calc."
               }
             ]
           },
@@ -39128,7 +39285,9 @@
               { label: "Bold", icon: "B", tip: "Bold (Ctrl+B)", run: calcCommands.bold },
               { label: "Italic", icon: "I", tip: "Italic (Ctrl+I)", run: calcCommands.italic },
               { label: "Fill", icon: "▧", tip: "Fill colour", run: calcCommands.fill },
-              { label: "No fill", icon: "□", tip: "Remove the fill", run: calcCommands.noFill }
+              { label: "No fill", icon: "□", tip: "Remove the fill", run: calcCommands.noFill },
+              { label: "Text colour", icon: "A", tip: "Text colour", run: calcCommands.textColor },
+              { label: "Borders", icon: "⊞", tip: "Lines round the selected cells: thin, thick, dashed, double…", run: calcCommands.borders }
             ]
           },
           {
@@ -39138,7 +39297,10 @@
               { label: "Left", icon: "⇤", tip: "Align left", run: calcCommands.align("left") },
               { label: "Centre", icon: "↔", tip: "Centre", run: calcCommands.align("center") },
               { label: "Right", icon: "⇥", tip: "Align right", run: calcCommands.align("right") },
-              { label: "Auto", icon: "≡", tip: "Numbers right, text left", run: calcCommands.align("general") }
+              { label: "Auto", icon: "≡", tip: "Numbers right, text left", run: calcCommands.align("general") },
+              { label: "Top", icon: "⤒", tip: "Text at the top of the cell", run: calcCommands.vertical("top") },
+              { label: "Middle", icon: "⇕", tip: "Text in the middle of the cell, up and down", run: calcCommands.vertical("middle") },
+              { label: "Bottom", icon: "⤓", tip: "Text at the bottom of the cell", run: calcCommands.vertical("bottom") }
             ]
           },
           {

@@ -43,6 +43,7 @@ to install the tools on a new cloud machine.
 8. **WP-3b, notes:** endnotes, and Insert buttons for footnotes, endnotes,
    cross-references and contents lists anywhere. (Done.)
 9. **WP-4a, table looks:** border styles, text colour, vertical alignment.
+   (Done.)
 10. **WP-4b, merged cells:** in Calc, reports, the tagged PDF, Word, `.xlsx`.
 11. **WP-5a, safety:** autosave, recovery copies, document details.
 12. **WP-5b, versions:** version history, comparing two; the phase's end.
@@ -478,3 +479,40 @@ to install the tools on a new cloud machine.
   Arabic endnotes and a Word copy (in LibreOffice) looked at as pictures.
   Not run: e2e (`notes.spec.mjs`), the Windows app, real Word, veraPDF, the
   typing speed (a report with no notes gets nothing new in its markup).
+
+## Table looks (session 9)
+
+- **In the file:** borders, text colour and vertical alignment are the cells'
+  own styles in `model.xlsx`. The table block has `lines` (`TableLines`:
+  `all`, the usual and left out; `rows`, `header`, `none`), the light lines
+  the table has of itself; an older DocuGrid refuses a report that sets it.
+- **Calc** (`borders.rs`): `CellLook` has `color`, `valign`, `borders`;
+  `FormatChange` has `text_color`, `vertical`, `border` (`BorderChange { edges,
+  line }`, no line: taken away). A change also clears the touching edge of the
+  cells round the range, so an edge has one line, the newest.
+- **IronCalc 0.9.1 and `.xlsx`:** it writes style names Excel doesn't know,
+  reads back no dashed or dotted line and can't tell "bottom" from "not set".
+  In memory dotted is `SlantDashDot`, dashed `MediumDashed`, a chosen bottom
+  `Justify`; `to_file` and `from_file` rename them in `xl/styles.xml`, and touch
+  the file only when one is there. **Session 10:** the merged cells' part of
+  the sheet's XML can go through the same place if IronCalc can't do it.
+- **One edge, one line:** `TableData::edges(row, col, lines)` (typeset
+  `data.rs`; row 0 is the names) gives the lines round a cell, the heavier of
+  its own and its neighbour's. The PDF (`compile/tables.rs`, moved out of
+  `compile.rs`) and Word (`tables.rs` in docx, moved out of `lib.rs`) both use
+  it; `edgesAt` in `celllook.js` is the same for the screen. Merged cells need
+  a look there.
+- **Double lines:** Typst has none. The edge gets no stroke and the cell
+  places two lines over it, as artifacts (`double_line`).
+- **Word:** the copy now has the cells' bold, italic, fill and alignment (it had
+  none of them), and the table's lines are those of the PDF.
+- **UI:** `celllook.js` (unit tested) for the grid and the classic editor;
+  `bordersDialog`, `textColor`, `vertical` in `calc.js`; `editorCommands.tableLook`
+  (was `tableLayout`) and `TABLE_LAYOUTS`, `TABLE_LINES` in `editor.js`. A paste
+  keeps a cell's borders, text colour and top or middle.
+- **Known limits:** a theme colour in someone's `.xlsx` is taken as automatic;
+  dash-dot lines become dashed; Excel's medium line pastes as thin (Word
+  writes its thin one with the same width); a row that breaks over two pages
+  has a double line on its first part only.
+- **For session 12's guide pages:** all of the above; `typing.md` names the looks
+  set in Tables & Calc.

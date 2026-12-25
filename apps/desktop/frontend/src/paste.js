@@ -420,7 +420,7 @@ function tableGrid(rows, look, paste) {
 }
 
 /** A cell's text on one line, and the look Calc can keep: bold and italic
- * when all of it is, the fill and the alignment. */
+ * when all of it is, one text colour, the fill, the alignment and the borders. */
 function cellValue(cell, look, paste) {
   const runs = [];
   const collect = (el, outer) => {
@@ -441,12 +441,18 @@ function cellValue(cell, look, paste) {
   const shown = runs.filter((r) => squeeze(r[0]));
   if (shown.length && shown.every((r) => r[1].bold)) value.look.bold = true;
   if (shown.length && shown.every((r) => r[1].italic)) value.look.italic = true;
+  const textColor = shown[0]?.[1].color;
+  if (textColor && textColor !== '#000000' && shown.every((r) => r[1].color === textColor)) value.look.color = textColor;
   const align = shown.length ? shown[0][1].align : base.align;
   if (['left', 'center', 'right'].includes(align)) value.look.align = align;
   const fill = {};
   for (const el of [cell.parentNode, cell]) applyElement(fill, el, paste.sheet);
   const color = fill.highlight || cssColor(cell.getAttribute('bgcolor') || '');
   if (color && color !== '#ffffff') value.look.fill = color;
+  // Excel writes its default, the bottom, on every cell.
+  if (['top', 'middle'].includes(fill.valign)) value.look.valign = fill.valign;
+  const edges = Object.entries(applyElement({}, cell, paste.sheet).edges || {}).filter(([, edge]) => edge);
+  if (edges.length) value.look.borders = Object.fromEntries(edges);
   return value;
 }
 
