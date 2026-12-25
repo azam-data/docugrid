@@ -1,6 +1,7 @@
 // The spacing, indents, tab stops, page flow, border and shading of a
 // paragraph, heading or list (Phase WP), without the window: `ParagraphFormat` of the app core (crates/docugrid-ast), kept
 // the same way: only what is set, and null when all is automatic.
+import { lengthText, limitsText } from './unitsmodel.js';
 
 /** The limits of the app core. Indents are kept in tenths of a mm. */
 const MAX_SPACE_PT = 200;
@@ -160,13 +161,14 @@ export function rulerPlace(mm) {
 export const tabRows = (format) =>
   (format?.tabs ?? []).map((t) => ({ mm: String(t.at_tenths_mm / 10), align: t.align ?? 'start', leader: t.leader ?? 'none' }));
 
-/** `{ tabs }` from the window's rows (`mm` as typed), or `{ error }`. */
-export function tabsFromRows(rows) {
+/** `{ tabs }` from the window's rows (`mm` a number or as
+ * typed), or `{ error }` with lengths in `unit`. */
+export function tabsFromRows(rows, unit = 'mm') {
   const tabs = [];
   for (const r of rows) {
     if (String(r.mm).trim() === '') continue;
     const mm = Number(r.mm);
-    if (!(mm > 0 && mm <= MAX_TAB_MM)) return { error: `A tab stop must be more than 0 and up to ${MAX_TAB_MM} mm from the column’s start.` };
+    if (!(mm > 0 && mm <= MAX_TAB_MM)) return { error: `A tab stop must be more than 0 and up to ${lengthText(MAX_TAB_MM, unit)} from the column’s start.` };
     tabs.push({ at_tenths_mm: Math.round(mm * 10), align: r.align, leader: r.leader });
   }
   if (new Set(tabs.map((t) => t.at_tenths_mm)).size < tabs.length) return { error: 'Two tab stops are in the same place.' };
@@ -250,12 +252,12 @@ export function formFromFormat(format) {
 }
 
 /** `{ border, shading }` from the form's values, or `{ error }`. */
-function boxFromForm(values) {
+function boxFromForm(values, unit) {
   const width = Math.round(values.border_width * 10);
   const padding = Math.round(values.border_padding * 10);
   const any = EDGES.some((e) => values[`edge_${e}`]);
   if (any && !whole(width, 2, 60)) return { error: 'A border must be 0.2 to 6 points thick.' };
-  if (any && !whole(padding, 0, 100)) return { error: 'A border must be 0 to 10 mm from the text.' };
+  if (any && !whole(padding, 0, 100)) return { error: `A border must be ${limitsText(0, 10, unit)} from the text.` };
   const border = any
     ? cleanBorder({
         ...Object.fromEntries(EDGES.map((e) => [e, values[`edge_${e}`] === true])),
@@ -269,8 +271,8 @@ function boxFromForm(values) {
 }
 
 /** `{ format }` from the form's values (`read` of pageform.js: an empty box
- * is NaN), or `{ error }` in words. */
-export function formatFromForm(values) {
+ * is NaN), or `{ error }` in words, with lengths in `unit`. */
+export function formatFromForm(values, unit = 'mm') {
   const space = (v) => (Number.isNaN(v) ? undefined : v);
   const tenths = (v) => Math.round(v * 10);
   const before = space(values.before);
@@ -280,12 +282,12 @@ export function formatFromForm(values) {
   }
   const line = Math.round(values.line * 100);
   if (!whole(line, MIN_LINE, MAX_LINE)) return { error: 'Line spacing must be 0.7 to 4 lines.' };
-  if (![values.start, values.end].every((v) => v >= 0 && v <= MAX_INDENT_MM)) return { error: `Indents must be 0 to ${MAX_INDENT_MM} mm.` };
+  if (![values.start, values.end].every((v) => v >= 0 && v <= MAX_INDENT_MM)) return { error: `Indents must be ${limitsText(0, MAX_INDENT_MM, unit)}.` };
   const special = values.special !== 'none';
-  if (special && !(values.by > 0 && values.by <= MAX_FIRST_MM)) return { error: `The first line’s indent must be more than 0 and up to ${MAX_FIRST_MM} mm.` };
-  const tabs = tabsFromRows(values.tabs ?? []);
+  if (special && !(values.by > 0 && values.by <= MAX_FIRST_MM)) return { error: `The first line’s indent must be more than 0 and up to ${lengthText(MAX_FIRST_MM, unit)}.` };
+  const tabs = tabsFromRows(values.tabs ?? [], unit);
   if (tabs.error) return tabs;
-  const box = boxFromForm(values);
+  const box = boxFromForm(values, unit);
   if (box.error) return box;
   return {
     format: cleanFormat({

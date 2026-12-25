@@ -433,6 +433,7 @@ impl<H: Host> Session<H> {
             dashes: settings.dashes,
             replacements: settings.replacements.clone(),
             ruler: settings.ruler,
+            units: settings.units,
             symbols: settings.symbols.clone(),
             autosave: settings.autosave,
             keep_versions: settings.keep_versions,

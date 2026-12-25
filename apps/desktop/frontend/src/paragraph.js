@@ -9,6 +9,8 @@ import { focusDocument, pagesText } from './pageedit.js';
 import { formFields, heading, row, ticks } from './pageform.js';
 import { BORDER_STYLES, borderEdges, DROP_CAPS, FIRST_LINES, FLOWS, formatChange, formatFromForm, formFromFormat, indentBy, LINE_SPACINGS, spaceToggle, TAB_LEADERS, tabAligns, tabRows, withFormat } from './paragraphmodel.js';
 import { schema } from './schema.js';
+import { lengthInput, readLength, windowUnit } from './units.js';
+import { lengthText, unitName } from './unitsmodel.js';
 
 /** The selected blocks that can be spaced, as `{ node, pos }`. */
 function selectedBlocks() {
@@ -58,7 +60,7 @@ function tabEditor(format, rtl) {
   const list = h('div', { class: 'tab-rows' });
   const options = (choices) => choices.map(([value, text]) => h('option', { value }, text));
   const add = (r) => {
-    const mm = h('input', { type: 'number', step: '0.5', min: '0', value: r.mm, 'aria-label': 'Tab stop place (mm)' });
+    const mm = lengthInput(r.mm, { min: '0', 'aria-label': `Tab stop place (${unitName(windowUnit())})` });
     const align = h('select', { 'aria-label': 'Tab stop kind' }, options(tabAligns(rtl)));
     const leader = h('select', { 'aria-label': 'Tab stop leader' }, options(TAB_LEADERS));
     align.value = r.align;
@@ -72,7 +74,7 @@ function tabEditor(format, rtl) {
   const rows = () =>
     [...list.querySelectorAll('.tab-row')].map((line) => {
       const [mm, align, leader] = line.querySelectorAll('input, select');
-      return { mm: mm.value, align: align.value, leader: leader.value };
+      return { mm: mm.value.trim() === '' ? '' : readLength(mm), align: align.value, leader: leader.value };
     });
   return { node: h('div', null, list, more), rows };
 }
@@ -82,12 +84,14 @@ export async function openParagraph() {
   const node = await blockHere();
   if (!node) return;
   const { attrs, type } = node;
-  const { inputs, pick, number, tick, color, read } = formFields('pf', formFromFormat(attrs.format));
+  const { inputs, pick, number, length, tick, color, read } = formFields('pf', formFromFormat(attrs.format));
+  const unit = windowUnit();
+  const u = unitName(unit);
   const rtl = isRtl(attrs);
   const tabs = tabEditor(attrs.format, rtl);
   const isParagraph = type === schema.nodes.paragraph;
-  const [start, end] = rtl ? ['Right (mm)', 'Left (mm)'] : ['Left (mm)', 'Right (mm)'];
-  const by = number('by', 'By (mm)');
+  const [start, end] = rtl ? ['Right', 'Left'] : ['Left', 'Right'];
+  const by = length('by', `By (${u})`);
   const firstLine = row(pick('special', 'First line', FIRST_LINES), by);
   const form = h(
     'div',
@@ -96,19 +100,19 @@ export async function openParagraph() {
     row(number('before', 'Above (pt)'), number('after', 'Below (pt)'), number('line', 'Line spacing (lines)')),
     h('p', { class: 'muted' }, 'Leave Above or Below empty for the report’s own space. Between two paragraphs, the larger of the two holds.'),
     heading('Indents'),
-    row(number('start', start), number('end', end)),
+    row(length('start', `${start} (${u})`), length('end', `${end} (${u})`)),
     firstLine,
     heading('Page flow'),
     ticks(...FLOWS.map(([id, words]) => tick(id, words))),
     heading('Border and shading'),
     ticks(...borderEdges(rtl).map(([edge, words]) => tick(`edge_${edge}`, words))),
-    row(pick('border_style', 'Line', BORDER_STYLES), number('border_width', 'Thickness (points)'), color('border_color', 'Colour'), number('border_padding', 'From the text (mm)')),
+    row(pick('border_style', 'Line', BORDER_STYLES), number('border_width', 'Thickness (points)'), color('border_color', 'Colour'), length('border_padding', `From the text (${u})`)),
     row(tick('shaded', 'Shade it'), color('shading', 'Shading')),
     heading('Lines and words'),
     ticks(tick('no_line_numbers', 'No line numbers'), tick('no_hyphenation', 'Don’t hyphenate')),
     isParagraph && row(pick('drop_cap', 'Large first letter', DROP_CAPS.map(([n, words]) => [String(n), words]))),
     isParagraph && heading('Tab stops'),
-    isParagraph && h('p', { class: 'muted' }, 'From the column’s start, in mm. Past the last stop, a tab goes to the next 12.7 mm. Click the ruler over the page to add a stop; drag one off it to take it away.'),
+    isParagraph && h('p', { class: 'muted' }, `From the column’s start, in ${u}. Past the last stop, a tab goes to the next ${lengthText(12.7, unit)}. Click the ruler over the page to add a stop; drag one off it to take it away.`),
     isParagraph && tabs.node,
   );
   for (const id of ['before', 'after']) inputs[id].placeholder = 'Automatic';
@@ -121,7 +125,7 @@ export async function openParagraph() {
   follow();
   show(firstLine, isParagraph);
   dialog('Paragraph', form, [], 'Apply', () => {
-    const { format, error } = formatFromForm({ ...read(), tabs: isParagraph ? tabs.rows() : tabRows(attrs.format) });
+    const { format, error } = formatFromForm({ ...read(), tabs: isParagraph ? tabs.rows() : tabRows(attrs.format) }, unit);
     if (error) {
       toast(error, 'error');
       return false;

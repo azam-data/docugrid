@@ -62,6 +62,19 @@ pub enum RunningPages {
     Even,
 }
 
+/// What the app shows lengths in. The report keeps millimetres.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum Units {
+    /// Centimetres on the rulers and millimetres in windows.
+    #[default]
+    Auto,
+    Mm,
+    Cm,
+    Inch,
+}
+
 /// What Page setup sets on a Master Page (Phase WP). In a request, what is
 /// left out stays as it is.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -421,8 +434,8 @@ pub enum Request {
     IgnoreGrammar { rule: String, text: String },
     /// The user's writing settings: whether the text is checked while
     /// typing, for grammar too, which English is right, their own
-    /// dictionary, AutoCorrect (Phase 11 part 5), the ruler, the symbols
-    /// used last, autosave and versions kept by saving (Phase WP).
+    /// dictionary, AutoCorrect (Phase 11 part 5), the rulers and their
+    /// units, the symbols used last, autosave and versions kept by saving (Phase WP).
     /// They belong to the user, not to the report. AutoCorrect works on
     /// typed letters only: text that a command puts in stays as given.
     WritingSettings,
@@ -448,6 +461,8 @@ pub enum Request {
         replacements: Option<Vec<Replacement>>,
         #[serde(default)]
         ruler: Option<bool>,
+        #[serde(default)]
+        units: Option<Units>,
         #[serde(default)]
         symbols: Option<Vec<String>>,
         #[serde(default)]
@@ -1551,8 +1566,10 @@ pub enum Response {
         quotes: bool,
         dashes: bool,
         replacements: Vec<Replacement>,
-        /// Show the ruler over the page.
+        /// Show the rulers of the page.
         ruler: bool,
+        /// What the rulers and windows measure lengths in.
+        units: Units,
         /// The symbols put in last, newest first.
         symbols: Vec<String>,
         /// Save a report that has a file by itself, every few minutes.

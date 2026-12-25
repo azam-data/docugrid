@@ -16,6 +16,7 @@ import { initProofing, nextIssue } from './proofing.js';
 import { initQuickEdit, toCase } from './quickedit.js';
 import { initParagraph } from './paragraph.js';
 import { initRuler } from './ruler.js';
+import { initUnits } from './units.js';
 import { initCharacters } from './characters.js';
 import { initSymbols } from './symbols.js';
 import { initHidden, toggleHidden } from './hidden.js';
@@ -660,6 +661,7 @@ async function start() {
   initAutoCorrect();
   initQuickEdit();
   initParagraph();
+  initUnits();
   initRuler();
   initCharacters();
   initSymbols();

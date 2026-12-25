@@ -1,6 +1,6 @@
 //! What the user set for writing (Phase 11 part 5): their own dictionary,
 //! what is checked while typing, which English is right, AutoCorrect, the
-//! ruler, the symbols used last, autosave and versions kept by saving.
+//! ruler and its units, the symbols used last, autosave and versions kept by saving.
 //!
 //! Kept in one small JSON file in the app's local data folder, never in a
 //! document. It is read again before each use, so two windows share it.
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use docugrid_spell::English;
 use serde::{Deserialize, Serialize};
 
-use crate::ipc::Replacement;
+use crate::ipc::{Replacement, Units};
 use crate::util::{read_json, write_json};
 
 /// Most words the user's dictionary holds.
@@ -73,8 +73,10 @@ pub(crate) struct WritingSettings {
     /// The user's own replacements, in alphabetical order, one for each
     /// `typed`.
     pub(crate) replacements: Vec<Replacement>,
-    /// Show the ruler over the page.
+    /// Show the rulers of the page.
     pub(crate) ruler: bool,
+    /// What lengths are shown in.
+    pub(crate) units: Units,
     /// The symbols put in last, newest first.
     pub(crate) symbols: Vec<String>,
     /// Save a report that has a file by itself, every few minutes.
@@ -96,6 +98,7 @@ impl Default for WritingSettings {
             dashes: true,
             replacements: Vec::new(),
             ruler: true,
+            units: Units::default(),
             symbols: Vec::new(),
             autosave: false,
             keep_versions: false,
@@ -115,6 +118,7 @@ pub(crate) struct WritingChange {
     pub(crate) dashes: Option<bool>,
     pub(crate) replacements: Option<Vec<Replacement>>,
     pub(crate) ruler: Option<bool>,
+    pub(crate) units: Option<Units>,
     pub(crate) symbols: Option<Vec<String>>,
     pub(crate) autosave: Option<bool>,
     pub(crate) keep_versions: Option<bool>,
@@ -137,6 +141,7 @@ impl WritingSettings {
             self.replacements = replacements;
         }
         self.ruler = new.ruler.unwrap_or(self.ruler);
+        self.units = new.units.unwrap_or(self.units);
         if let Some(symbols) = new.symbols {
             self.symbols = symbols;
         }
