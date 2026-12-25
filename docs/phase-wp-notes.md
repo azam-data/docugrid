@@ -48,9 +48,7 @@ to install the tools on a new cloud machine.
     (Done.)
 11. **WP-5a, safety:** autosave, recovery copies, document details.
     (Done.)
-12. **WP-5b, versions:** version history, comparing two; the phase's end.
-    (Session 12 in progress. Done: the code, its tests, the guide pages. Next:
-    speed test, the one pull request, full checks, merge.)
+12. **WP-5b, versions:** version history, comparing two; the phase's end. (Done.)
 
 ## Page setup (session 1)
 
@@ -665,3 +663,7 @@ to install the tools on a new cloud machine.
   file bigger by about the size of its text and workbook each.
 - **Guide:** new pages `paragraphs.md` and `page-setup.md`; the phase's other
   features are in the pages they belong to.
+- **Checked on the cloud machine:** vault, ast, core and cli tests but the three
+  that need the data engine, unit tests, `npm run check`, clippy; both editors in
+  jsdom (`versions.mjs` in the project folder's `.task-notes`; session 11's
+  `safety.mjs` still passes). Not tried: how it looks, the Windows app by hand.

@@ -3718,7 +3718,7 @@ fn versions_are_kept_compared_and_gone_back_to() {
 
     let r = call(&mut s, &json!({"cmd":"compare_versions","from":first}));
     assert_eq!(kind(&r), "compared", "{r}");
-    let kinds: Vec<_> = r["changes"].as_array().unwrap().iter();
+    let kinds = r["changes"].as_array().unwrap().iter();
     let mut kinds: Vec<_> = kinds
         .map(|c| {
             format!(
@@ -3738,7 +3738,7 @@ fn versions_are_kept_compared_and_gone_back_to() {
             "removed Picture"
         ]
     );
-    let changed = &r["changes"]
+    let changed = r["changes"]
         .as_array()
         .unwrap()
         .iter()

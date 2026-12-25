@@ -332,6 +332,9 @@ One pull request, branch `phase-wp`. The plan:
   document details (author, subject, keywords) written to the PDF and the
   Word copy. The last session of the phase.
 
+All twelve sessions are done (December 2026); `phase-wp-notes.md` has the key
+files, decisions and known limits of each.
+
 ### Phase TC: Comments and track changes (6 sessions)
 
 Moved from v3 on the owner's request (2026-12-22). It changes the file

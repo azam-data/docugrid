@@ -7,7 +7,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// Most cells of the table that finds what two lists have in common; more
 /// is compared by lines, then not at all.
-const MAX_CELLS: usize = 4_000_000;
+const MAX_CELLS: usize = 16_000_000;
 
 /// What happened to a stretch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
