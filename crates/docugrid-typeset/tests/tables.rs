@@ -179,20 +179,18 @@ fn merged_cells_reach_the_pdf_with_their_headers() {
     }
     let doc = lopdf::Document::load_mem(&pdf).unwrap();
     let role = |d: &lopdf::Dictionary| {
-        d.get(b"S")
-            .and_then(|s| s.as_name())
-            .ok()
-            .map(<[u8]>::to_vec)
+        let name = d.get(b"S").and_then(|s| s.as_name()).unwrap_or_default();
+        String::from_utf8_lossy(name).into_owned()
     };
     let mut spans = Vec::new();
     let mut cells = 0;
     for d in doc.objects.values().filter_map(|o| o.as_dict().ok()) {
         let role = role(d);
-        if role.as_deref() != Some(b"TD") && role.as_deref() != Some(b"TH") {
+        if role != "TD" && role != "TH" {
             continue;
         }
         let attributes = format!("{:?}", d.get(b"A"));
-        if role.as_deref() == Some(b"TD") {
+        if role == "TD" {
             cells += 1;
             // A screen reader finds the column name of each cell.
             assert!(attributes.contains("Headers"), "{attributes}");
@@ -205,17 +203,17 @@ fn merged_cells_reach_the_pdf_with_their_headers() {
     }
     // Title, one cell for two rows, two numbers twice, a total and its number.
     assert_eq!(cells, 3 * 8);
-    let count = |name: &[u8], kind| {
+    let count = |name: &str, kind| {
         spans
             .iter()
-            .filter(|(r, k)| r.as_deref() == Some(name) && *k == kind)
+            .filter(|(r, k)| r == name && *k == kind)
             .count()
     };
     assert_eq!(
         (
-            count(b"TH", "ColSpan"),
-            count(b"TD", "ColSpan"),
-            count(b"TD", "RowSpan")
+            count("TH", "ColSpan"),
+            count("TD", "ColSpan"),
+            count("TD", "RowSpan")
         ),
         (3, 6, 3)
     );

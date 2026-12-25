@@ -134,10 +134,9 @@ impl CalcWorkbook {
     ) -> Result<usize> {
         let index = self.sheet_index(sheet)?;
         let range = self.with_whole_merges(index, range.check()?);
-        self.merged_cells_mut(index)?
-            .retain(|m| !range.touches(m.into()));
-        self.write_headings(sheet)?;
         if change == MergeChange::Unmerge {
+            self.split_merges(index, range)?;
+            self.write_headings(sheet)?;
             return Ok(0);
         }
         if range.cells() > MAX_PASTE_CELLS {
@@ -161,9 +160,14 @@ impl CalcWorkbook {
                 "select two or more cells to merge, side by side to merge across".into(),
             ));
         }
+        for part in &parts {
+            self.check_place(sheet, *part)?;
+        }
+        // Nothing is refused from here on.
+        self.split_merges(index, range)?;
+        self.write_headings(sheet)?;
         let mut dropped = 0;
         for part in parts {
-            self.check_place(sheet, part)?;
             dropped += self.merge_one(sheet, index, part)?;
         }
         if change == MergeChange::Center {

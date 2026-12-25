@@ -45,6 +45,7 @@ to install the tools on a new cloud machine.
 9. **WP-4a, table looks:** border styles, text colour, vertical alignment.
    (Done.)
 10. **WP-4b, merged cells:** in Calc, reports, the tagged PDF, Word, `.xlsx`.
+    (Done.)
 11. **WP-5a, safety:** autosave, recovery copies, document details.
 12. **WP-5b, versions:** version history, comparing two; the phase's end.
 
@@ -527,3 +528,58 @@ to install the tools on a new cloud machine.
   LibreOffice) looked at as pictures. Not run: e2e, the Windows app, real Word
   and Excel, veraPDF, the typing speed (a table with none of this gets the
   markup it had).
+
+## Merged cells (session 10)
+
+- **In the file:** nothing new of DocuGrid's: merges are the sheet's own in
+  `model.xlsx`. IronCalc 0.9.1 keeps them, moves them with rows and columns and
+  reads and writes them, so an older DocuGrid opens the report, but shows the
+  covered cells as empty ones.
+- **Calc** (`merges.rs`; its top says the rules): `merge_range(sheet, range,
+  MergeChange)`, `merges(sheet)`. The first cell has the content, the ones it
+  covers have none: `write_raw` and `set_cell` refuse anything but emptying one
+  (go through them, IronCalc's `update_cell_with_*` don't check).
+- **A merge lies wholly in a table's column names, its data, or outside it.**
+  `check_place` refuses any other; `tidy_merges` splits those that a new,
+  resized or opened table would cut. So a report's table never has a merge from
+  the header row into the data.
+- **Merged column names** keep all their names in the table (`TableGeometry`),
+  so formulas work; the sheet and the report show the first. `write_headings`
+  is now the one place that writes names into the sheet.
+- **A data refresh** (`set_table_rows`) splits a merge only when a new value
+  lands under it (`split_for_rows`). Deleting a merge's first row or column
+  moves its content to the part that stays (`keep_merged_content`).
+- **Copy and paste:** `CellClip` has the merges wholly in the copied range; they
+  come with **Paste** and **Formatting only**, turned with Transpose. In the
+  way, others are split. A paste from Excel, Word or the web keeps them too
+  (`tableGrid` in paste.js, `PastedTable::merges`); one that can't be (a
+  two-row heading) is left out.
+- **Report:** `TableData::merges` (`Merges`, `CellSpan`, row 0 the names);
+  `span_edges` gives the lines round a merged cell for the PDF and Word, on top
+  of `edges`. Where the cells beside a merged one differ, each writes its own
+  line (see the top of `compile/tables.rs`). Typst tags `ColSpan`, `RowSpan`
+  and each cell's `Headers`; `tests/tables.rs` checks them.
+- **Word:** `w:gridSpan`, and `w:vMerge` with a cell in each row.
+- **Requests:** `calc_merge { sheet, range, change: merge | center | across |
+  unmerge }`; `calc_cells` and `live_cell` answer with `merges`. The first cell
+  of a merge that is in a `calc_cells` window has its content, also when the
+  merge starts outside it.
+- **UI:** Home > Align > **Merge** in Calc (`mergeMenu`); `spansIn` in
+  celllook.js places merges in a window (grid and classic editor); `selRange`
+  takes merged cells whole. On the pages the cell menu has **Merge with the cell
+  on the right**, **below** and **Unmerge cells** (`cellMenuMerges` in
+  pagemath.js); Tab and Enter take a merged cell as one step.
+- **Known limits:** a table has one row of names, so a two-level heading needs
+  its second level as the first data row; formulas that read a covered cell get
+  an empty one (as in Excel); typing or pasting plain text over the covered part
+  of a merge is refused, not spread.
+- **For session 12's guide pages:** all of the above.
+- **Checked on the cloud machine:** calc (`merges.rs`), ast, typeset
+  (`tests/tables.rs`: tagged as PDF/UA, each cell with its headers), media, docx,
+  core (`merged_cells_in_calc_and_on_the_pages`) and cli tests but the three that
+  need the data engine, unit tests, `npm run check`, clippy; both editors in jsdom
+  (`merges.mjs` in the project folder's `.task-notes`; session 9's `tables.mjs`
+  still passes); the PDF, also right to left, and the Word copy (in LibreOffice)
+  looked at as pictures. Not run: e2e, the Windows app, real Word and Excel,
+  frozen panes with merged cells on a real screen, the typing speed (a table
+  with no merged cells gets the markup it had).

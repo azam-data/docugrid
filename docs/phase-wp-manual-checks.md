@@ -368,3 +368,34 @@ Use a report of four pages or more.
     the report with their look: both come along.
 120. **A long table** over two pages: the lines round the header come again on the
     second page, and the table's bottom line closes each page.
+
+## Merged cells (session 10)
+
+121. **Merge and centre:** in Tables & Calc, select a few empty cells beside a
+    text and the text itself, and press **Home > Merge > Merge and centre**: one
+    cell, its text in the middle.
+122. **More than one content:** merge two cells that both hold something. The first
+    stays, a note says that the other was cleared, and `Ctrl+Z` brings it back.
+123. **Merge across:** select three rows of two columns and pick **Merge across**:
+    one cell in each row.
+124. **Unmerge:** click a merged cell and pick **Unmerge cells**.
+125. **A table in the report:** merge a whole data row of a table (a group title such
+    as Assets) and two cells of its first column, one above the other. The
+    pages, the classic editor, the PDF and the Word copy show them merged, with
+    the borders you gave them.
+126. **Column names:** merge two column names of a table: the first name shows over
+    both columns, and formulas that use the second still work. Merging a name
+    with a data cell is refused with a note.
+127. **On the pages:** right-click a table's cell. **Merge with the cell on the
+    right**, **Merge with the cell below** and **Unmerge cells** work, also with
+    `Ctrl+Z`. Tab and Enter step over a merged cell as one.
+128. **Rows and columns:** insert a row in the middle of a cell merged down: it
+    grows. Delete its first row: the text stays.
+129. **Moving round the grid:** arrow keys, Shift+arrows and dragging take merged
+    cells whole. Scroll until a merged cell's first column is out of sight: the
+    text still shows. Try it with frozen rows and columns.
+130. **Copy:** copy merged cells in Calc and paste them elsewhere, also with
+    **Transpose**. Copy cells with merges from Excel and paste them in a report.
+131. **Excel:** make a copy of a report without a password, change its ending to
+    `.zip`, and open the `model.xlsx` in it in Excel: the same cells are merged.
+132. **Save and open:** the merged cells are as they were.
