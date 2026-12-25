@@ -800,7 +800,7 @@ fn document_details_are_word_properties() {
             fonts: docugrid_typeset::pcfonts::DocFonts::none(),
         })
         .expect("export");
-        part(&out.bytes, "docProps/core.xml")
+        String::from_utf8(unzip(&out.bytes)["docProps/core.xml"].clone()).unwrap()
     };
     let xml = core(
         serde_json::json!({"author": "A & B", "subject": "Liquidity", "keywords": ["LCR", "NSFR"]}),
@@ -813,7 +813,10 @@ fn document_details_are_word_properties() {
         assert!(xml.contains(part), "{part} in {xml}");
     }
     let xml = core(serde_json::json!({}));
-    assert!(xml.contains("<dc:creator>DocuGrid</dc:creator></cp:"), "{xml}");
+    assert!(
+        xml.contains("<dc:creator>DocuGrid</dc:creator></cp:"),
+        "{xml}"
+    );
 }
 
 #[test]

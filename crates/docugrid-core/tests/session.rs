@@ -340,7 +340,7 @@ fn unsaved_changes_come_back_after_a_crash() {
     let mut s = session_in(dir.path());
     assert_eq!(call(&mut s, &keep)["how"], "nothing");
     let file = dir.path().join("Plan.dgd");
-    s.host_mut().saves.push_back(file.clone());
+    s.host_mut().save.push_back(file.clone());
     assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
     type_text(&mut s, "b1", "Not saved yet");
     let kept = call(&mut s, &keep);
@@ -379,7 +379,7 @@ fn a_changed_file_is_not_replaced_after_a_crash() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = session_in(dir.path());
     let file = dir.path().join("Plan.dgd");
-    s.host_mut().saves.push_back(file.clone());
+    s.host_mut().save.push_back(file.clone());
     call(&mut s, &json!({"cmd":"save"}));
     type_text(&mut s, "b1", "Mine");
     call(&mut s, &json!({"cmd":"keep_safe"}));
@@ -410,8 +410,8 @@ fn the_copy_of_a_protected_report_needs_its_passphrase() {
     let dir = tempfile::tempdir().unwrap();
     let pass = "quarry lantern mosaic thirteen velvet orbit";
     let mut s = session_in(dir.path());
-    let section = first_section(&mut s);
-    let rename = json!({"cmd":"edit","label":"Rename","commands":[{"op":"set_title","title":"Merger"}]});
+    let rename =
+        json!({"cmd":"edit","label":"Rename","commands":[{"op":"set_title","title":"Merger"}]});
     call(&mut s, &rename);
     type_text(&mut s, "b1", "Secret words");
     call(&mut s, &json!({"cmd":"keep_safe"}));
@@ -424,7 +424,7 @@ fn the_copy_of_a_protected_report_needs_its_passphrase() {
     let recovery = dir.path().join("recovery");
     assert_eq!(std::fs::read_dir(&recovery).unwrap().count(), 0);
     let file = dir.path().join("Deal.dgd");
-    s.host_mut().saves.push_back(file);
+    s.host_mut().save.push_back(file);
     call(&mut s, &json!({"cmd":"save"}));
     // Turned off but not saved so: the copy is still protected.
     call(&mut s, &json!({"cmd":"unprotect"}));
@@ -450,7 +450,6 @@ fn the_copy_of_a_protected_report_needs_its_passphrase() {
     assert_eq!(back["state"]["file_name"], "Deal.dgd");
     assert!(back["document"].to_string().contains("Secret words"));
     assert!(copies(&mut s).is_empty(), "it is this report's own now");
-    assert!(!section.is_empty());
 }
 
 #[test]
@@ -466,12 +465,15 @@ fn autosave_saves_but_never_over_a_changed_file() {
     type_text(&mut s, "b1", "One");
     assert_eq!(call(&mut s, &keep)["how"], "copied");
     let file = dir.path().join("Plan.dgd");
-    s.host_mut().saves.push_back(file.clone());
+    s.host_mut().save.push_back(file.clone());
     call(&mut s, &json!({"cmd":"save"}));
     let before = std::fs::read(&file).unwrap();
     type_text(&mut s, "b2", "Two");
     let r = call(&mut s, &keep);
-    assert_eq!((&r["how"], &r["state"]["dirty"]), (&json!("saved"), &json!(false)));
+    assert_eq!(
+        (&r["how"], &r["state"]["dirty"]),
+        (&json!("saved"), &json!(false))
+    );
     assert_ne!(std::fs::read(&file).unwrap(), before);
 
     std::fs::write(&file, "theirs").unwrap();

@@ -210,6 +210,35 @@ fn a_report_laid_out_in_pieces_matches_one_laid_out_whole() {
     assert_eq!(roles(&layers), roles(&whole_layers));
 }
 
+/// Phase WP: author, subject and keywords are in the PDF's properties and
+/// its XMP metadata, whether it was laid out whole or in pieces.
+#[test]
+fn document_details_are_pdf_properties() {
+    let (mut document, _) = document();
+    document.details = docugrid_ast::DocumentDetails {
+        author: "A. Rahman".into(),
+        subject: "Liquidity \"Q3\"".into(),
+        keywords: vec!["LCR".into(), "NSFR".into()],
+    };
+    for budget in [usize::MAX / 4, 20_000] {
+        let made = make(&document, budget);
+        let pdf = lopdf::Document::load_mem(&made.pdf).unwrap();
+        let info = pdf.trailer.get(b"Info").unwrap().as_reference().unwrap();
+        let info = pdf.get_dictionary(info).unwrap();
+        let value = |key: &[u8]| lopdf::decode_text_string(info.get(key).unwrap()).unwrap();
+        assert_eq!(value(b"Author"), "A. Rahman");
+        assert_eq!(value(b"Subject"), "Liquidity \"Q3\"");
+        assert_eq!(value(b"Keywords"), "LCR, NSFR");
+        let xmp = pdf.catalog().unwrap().get(b"Metadata").unwrap();
+        let xmp = pdf.get_object(xmp.as_reference().unwrap()).unwrap();
+        let xmp = xmp.as_stream().unwrap().get_plain_content().unwrap();
+        let xmp = String::from_utf8(xmp).unwrap();
+        for word in ["A. Rahman", "Liquidity", "NSFR"] {
+            assert!(xmp.contains(word), "{word} in {xmp}");
+        }
+    }
+}
+
 /// Phase 11: the index gives the page of every place a term is marked at,
 /// in the pieces before and after it too, and each page once.
 #[test]

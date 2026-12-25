@@ -46,8 +46,8 @@ to install the tools on a new cloud machine.
    (Done.)
 10. **WP-4b, merged cells:** in Calc, reports, the tagged PDF, Word, `.xlsx`.
     (Done.)
-11. **WP-5a, safety:** autosave, recovery copies, document details. (In
-    progress: core, details and windows written; next: tests, notes, checks.)
+11. **WP-5a, safety:** autosave, recovery copies, document details.
+    (Done.)
 12. **WP-5b, versions:** version history, comparing two; the phase's end.
 
 ## Page setup (session 1)
@@ -584,3 +584,42 @@ to install the tools on a new cloud machine.
   looked at as pictures. Not run: e2e, the Windows app, real Word and Excel,
   frozen panes with merged cells on a real screen, the typing speed (a table
   with no merged cells gets the markup it had).
+
+## Autosave, recovery copies and document details (session 11)
+
+- **In the file:** `Document::details` (`DocumentDetails { author, subject,
+  keywords }`, left out when empty; command `set_details`). An older DocuGrid
+  refuses a report that has it. PDF: `#set document(...)` in the preamble, which
+  Typst writes to Info and XMP (`description` is the PDF's Subject). Word:
+  `details_props`, in `docProps/core.xml`.
+- **Core** (`safety_ops.rs`; the top of the file says how): `keep_safe` saves the
+  report when autosave is on and it has a file, else writes a recovery copy, and
+  answers `kept_safe { how, problem, state }`. `recovery_copies`, `recover { id }`
+  (or `needs_unlock`), `drop_recovery { id }`. Agents have none of these; `dgd`
+  sets no `recovery_dir`, so it makes no copies.
+- **Mark a change only with `doc.changes.mark()`** (it was `dirty = true`): it
+  also says that the recovery copy is out of date. `now_saved` is the one place
+  that makes a report count as saved.
+- **A copy** is `<id>.dgdraft` in the app's data folder, `recovery`
+  (`RecoveryStore` in the vault, from Phase 1), with `<id>.json` beside it (name,
+  place, time) and `<id>.lock`, which the running program holds
+  (`DraftHold`): a copy nobody holds was left by a crash. `Draft` in `OpenDoc`
+  deletes the three when dropped, so opening another report, saving, and closing
+  the window (`Session::closing`) all clear it.
+- **Protected reports:** the copy is encrypted with the report's own key, and the
+  note beside it has the file's name but never the title. `protect` deletes a
+  copy made before it; after `unprotect` the old key is used until the save
+  (`old_master`).
+- **A file that changed** since it was opened or saved (`Stamp`: time and size) is
+  never written by autosave, nor offered by Save after a recovery, which asks
+  where instead. An ordinary Save writes as before.
+- **UI:** `safety.js` (2 minutes after a change, in a rest of 3 s in the typing;
+  the window of copies, shown at the start when there are some), `details.js`,
+  `detailsmodel.js`, and the top bar's **File** menu (`fileMenu` in main.js).
+  Autosave is a writing setting of the user, **off until turned on**.
+- **Known limits:** text pasted as a data source and undo steps are not in a
+  copy; a crash can lose the last 2 minutes or so; a copy is made while the app
+  core waits, so a very large report may pause for a moment.
+- **For session 12:** version history can keep whole packages with
+  `write_parts`; the guide pages need all of the above (`files.md`,
+  `protect.md`, `problems.md`).

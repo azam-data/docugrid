@@ -399,3 +399,28 @@ Use a report of four pages or more.
 131. **Excel:** make a copy of a report without a password, change its ending to
     `.zip`, and open the `model.xlsx` in it in Excel: the same cells are merged.
 132. **Save and open:** the merged cells are as they were.
+
+## Autosave, recovery and document details (session 11)
+
+133. **After a crash:** open a saved report, type a line, wait about 3 minutes, then
+    end DocuGrid in Task Manager. Start it again: **Recovered reports** lists the
+    report. **Open** shows the line, and **Save** puts it in the same file.
+134. **Never saved:** the same with a new report. It is listed by its title, and Save
+    asks where.
+135. **Protected:** the same with a protected report. Opening it asks for its
+    passphrase.
+136. **Closing as usual:** close DocuGrid with unsaved changes and agree to lose them.
+    Nothing is offered at the next start.
+137. **Two windows:** with an unsaved report open in one DocuGrid, start a second one:
+    it doesn't offer the first one's report.
+138. **Delete:** in **File > Recovered reports**, **Delete** asks once more, then the copy
+    is gone.
+139. **Autosave:** turn on **File > Autosave** and change a saved report. In about
+    2 minutes the dot before its name goes. It is still on after a restart.
+140. **Changed by someone else:** with Autosave on, replace the report's file in
+    Explorer with another copy, then type. A note says that autosave stopped, and
+    the file stays as it is until you save.
+141. **Typing:** in a long report, typing doesn't stick when a copy is made.
+142. **Document details:** fill in **File > Document details**. The PDF's properties in
+    Foxit and **File > Info** in Word show the title, author, subject and
+    keywords. `Ctrl+Z` takes them back.
