@@ -12,9 +12,7 @@ use ironcalc_base::Model;
 use ironcalc_base::types::{Color, HorizontalAlignment, Style};
 use serde::{Deserialize, Serialize};
 
-use crate::borders::{
-    BorderChange, CellBorders, borders_of, set_borders, vertical, vertical_word,
-};
+use crate::borders::{BorderChange, CellBorders, borders_of, set_borders, vertical, vertical_word};
 use crate::structref::{self, Rename, RewriteError, TableGeometry};
 use crate::{
     CalcError, CalcValue, CalcWorkbook, CellAddress, CellInput, MAX_CALC_ROWS, MAX_COLUMN, MAX_ROW,

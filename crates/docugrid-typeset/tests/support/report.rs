@@ -11,7 +11,9 @@ use docugrid_ast::Document;
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ImportOptions};
 use docugrid_typeset::{
-    CellAlign, CellEdge, CellEdges, CellLine, CellStyle, CellVAlign, ColumnAlign, DocumentData, TableColumn, TableData};
+    CellAlign, CellEdge, CellEdges, CellLine, CellStyle, CellVAlign, ColumnAlign, DocumentData,
+    TableColumn, TableData,
+};
 use serde_json::{Value, json};
 
 /// Fixed data standing in for the calculation workbook.

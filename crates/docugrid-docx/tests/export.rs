@@ -843,7 +843,7 @@ fn table_looks_are_words_own() {
     let (store, _) = assets();
     let (theme, data, charts) = (Theme::default(), fixture(), charts());
     let document = serde_json::from_value(serde_json::json!({
-        "format_version": 1, "title": "Tables", "default_lang": "en",
+        "schema_version": 1, "title": "Tables",
         "sections": [{"id": "s", "master_page": "report-body", "title": "Tables", "blocks": [
             {"id": "a", "content": {"type": "table", "table": "Looks"}},
             {"id": "b", "content": {"type": "table", "table": "Looks", "lines": "none"}},

@@ -502,8 +502,10 @@ to install the tools on a new cloud machine.
   `compile.rs`) and Word (`tables.rs` in docx, moved out of `lib.rs`) both use
   it; `edgesAt` in `celllook.js` is the same for the screen. Merged cells need
   a look there.
-- **Double lines:** Typst has none. The edge gets no stroke and the cell
-  places two lines over it, as artifacts (`double_line`).
+- **Double lines:** Typst has none. The stroke gets `miter-limit: 2.0`, and
+  `split_double_lines` in `vendor/typst-layout` (`DOCUGRID-PATCH.md`) draws two
+  lines for it. Lines placed from the cell don't do: down a column they ran
+  to the page's end.
 - **Word:** the copy now has the cells' bold, italic, fill and alignment (it had
   none of them), and the table's lines are those of the PDF.
 - **UI:** `celllook.js` (unit tested) for the grid and the classic editor;
@@ -512,7 +514,16 @@ to install the tools on a new cloud machine.
   keeps a cell's borders, text colour and top or middle.
 - **Known limits:** a theme colour in someone's `.xlsx` is taken as automatic;
   dash-dot lines become dashed; Excel's medium line pastes as thin (Word
-  writes its thin one with the same width); a row that breaks over two pages
-  has a double line on its first part only.
+  writes its thin one with the same width).
+- Typst closes a table at each page's foot with its last row's bottom line, so
+  a total's double line also shows there when the table goes on.
 - **For session 12's guide pages:** all of the above; `typing.md` names the looks
   set in Tables & Calc.
+- **Checked on the cloud machine:** calc (`borders.rs`), ast, typeset
+  (`tests/tables.rs`), media, docx (`table_looks_are_words_own`), core and cli
+  tests but the three that need the data engine, unit tests (`celllook`),
+  `npm run check`, clippy; both editors in jsdom (`tables.mjs` in the project
+  folder's `.task-notes`); the PDF, also right to left, and the Word copy (in
+  LibreOffice) looked at as pictures. Not run: e2e, the Windows app, real Word
+  and Excel, veraPDF, the typing speed (a table with none of this gets the
+  markup it had).

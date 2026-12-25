@@ -24,7 +24,7 @@ fn document() -> Document {
         b
     };
     serde_json::from_value(json!({
-        "format_version": 1, "title": "Tables", "default_lang": "en",
+        "schema_version": 1, "title": "Tables",
         "sections": [{"id": "s", "master_page": "report-body", "title": "Tables", "blocks": [
             table(0, "all", None), table(1, "rows", None), table(2, "header", None),
             table(3, "none", None), table(4, "none", Some("ar")),
@@ -77,19 +77,19 @@ fn an_edge_is_drawn_once_by_the_heavier_line() {
         line(0, 0, TableLines::Header),
         [Some(CellLine::Thin), Some(CellLine::Medium), None, None]
     );
-    assert_eq!(
-        line(3, 0, TableLines::Header)[1],
-        Some(CellLine::Double)
-    );
+    assert_eq!(line(3, 0, TableLines::Header)[1], Some(CellLine::Double));
 }
 
 #[test]
 fn table_looks_reach_the_pdf() {
     let document = document();
-    let round: Document =
-        serde_json::from_str(&serde_json::to_string(&document).unwrap()).unwrap();
+    let round: Document = serde_json::from_str(&serde_json::to_string(&document).unwrap()).unwrap();
     assert_eq!(round, document);
-    assert!(!serde_json::to_string(&document).unwrap().contains("\"lines\":\"all\""));
+    assert!(
+        !serde_json::to_string(&document)
+            .unwrap()
+            .contains("\"lines\":\"all\"")
+    );
     let (assets, _) = report::assets();
     let (theme, data, charts) = (Theme::default(), report::fixture(), report::charts());
     let input = || input(&document, &theme, &data, &charts, &assets);
@@ -100,11 +100,11 @@ fn table_looks_reach_the_pdf() {
     for want in [
         "stroke: (x: none, y: 0.5pt",
         "stroke: none, table.header",
-        "thickness: 1.5pt",
+        "thickness: 1.50pt",
         "dash: \"dotted\"",
         "align: horizon",
         "align: bottom",
-        "pdf.artifact(line(",
+        "miter-limit: 2.0",
     ] {
         assert!(markup.contains(want), "{want}\n{markup}");
     }

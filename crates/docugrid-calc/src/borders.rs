@@ -391,13 +391,23 @@ mod tests {
     #[test]
     fn a_border_change_writes_the_edges_it_names() {
         let mut b = CalcWorkbook::new();
-        put(&mut b, block(), BorderEdges::Outside, Some(line(LineStyle::Medium)));
+        put(
+            &mut b,
+            block(),
+            BorderEdges::Outside,
+            Some(line(LineStyle::Medium)),
+        );
         let look = |b: &CalcWorkbook, r, c| b.look("Sheet1", r, c).borders.unwrap_or_default();
         let corner = look(&b, 2, 2);
         assert_eq!(corner.top, Some(line(LineStyle::Medium)));
         assert_eq!(corner.left, Some(line(LineStyle::Medium)));
         assert!(corner.bottom.is_none() && corner.right.is_none());
-        put(&mut b, block(), BorderEdges::Inside, Some(line(LineStyle::Dotted)));
+        put(
+            &mut b,
+            block(),
+            BorderEdges::Inside,
+            Some(line(LineStyle::Dotted)),
+        );
         let corner = look(&b, 2, 2);
         assert_eq!(corner.bottom, Some(line(LineStyle::Dotted)));
         assert_eq!(corner.top, Some(line(LineStyle::Medium)));
@@ -408,7 +418,12 @@ mod tests {
         put(&mut b, block(), BorderEdges::All, None);
         assert!(b.look("Sheet1", 3, 3).is_plain());
         // The sheet's first cell has nothing above it.
-        put(&mut b, CellRange::cell(1, 1), BorderEdges::All, Some(line(LineStyle::Thin)));
+        put(
+            &mut b,
+            CellRange::cell(1, 1),
+            BorderEdges::All,
+            Some(line(LineStyle::Thin)),
+        );
         let bad = BorderChange {
             edges: BorderEdges::All,
             line: Some(CellEdge {
@@ -439,7 +454,12 @@ mod tests {
                 style,
                 color: Some("#0B3D6B".into()),
             };
-            put(&mut b, CellRange::cell(row, 1), BorderEdges::Left, Some(line));
+            put(
+                &mut b,
+                CellRange::cell(row, 1),
+                BorderEdges::Left,
+                Some(line),
+            );
         }
         for (row, word) in (1..).zip(["top", "middle", "bottom"]) {
             b.format_range(
@@ -467,7 +487,12 @@ mod tests {
             .unwrap()
             .read_to_string(&mut xml)
             .unwrap();
-        for want in ["\"dashed\"", "\"dotted\"", "\"double\"", " vertical=\"bottom\""] {
+        for want in [
+            "\"dashed\"",
+            "\"dotted\"",
+            "\"double\"",
+            " vertical=\"bottom\"",
+        ] {
             assert!(xml.contains(want), "{want}");
         }
         assert!(!xml.contains("mediumdashed") && !xml.contains("slantdashdot"));

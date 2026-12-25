@@ -1,9 +1,7 @@
 //! Tables: the figure, its cells with the looks set in Calc, and the lines.
 //!
 //! Every edge that has a line of its own is written once, by the cell above
-//! or before it, so two cells never draw over each other. Typst has no
-//! double line: the edge gets no stroke, and two lines are placed over it
-//! from the cell (as artifacts, which a screen reader passes over).
+//! or before it, so two cells never draw over each other.
 
 use std::fmt::Write as _;
 
@@ -12,16 +10,6 @@ use docugrid_ast::{Block, Inline, TableLayout, TableLines};
 use super::{CompileError, Ctx, MAX_TABLE_CELLS, is_hex_colour, needs_landscape, num, rgb};
 use crate::data::{CellAlign, CellEdge, CellLine, CellVAlign, ColumnAlign, TableData};
 use crate::theme::{MasterPage, Orientation};
-
-/// What the cells of one table share.
-struct Look<'a> {
-    data: &'a TableData,
-    lines: TableLines,
-    rtl: bool,
-}
-
-/// Room between a cell's text and its edges, as `#set table` gives it.
-const INSET_PT: f64 = 5.0;
 
 impl Ctx<'_> {
     pub(super) fn table(
@@ -37,11 +25,6 @@ impl Ctx<'_> {
             return Ok(String::new());
         };
         let TableData { columns, rows, .. } = &data;
-        let look = Look {
-            data: &data,
-            lines,
-            rtl: block.is_rtl(),
-        };
         let n = columns.len();
         if n == 0 {
             return Err(CompileError::Invalid(format!(
@@ -86,7 +69,7 @@ impl Ctx<'_> {
             .enumerate()
             .map(|(k, c)| {
                 let body = self.cell_text(&c.header, &block.id, 0, k);
-                self.styled_cell(body, &look, (0, k))
+                self.styled_cell(body, &data, (0, k), lines)
             })
             .collect();
         t.push_str(&heads.join(", "));
@@ -100,7 +83,7 @@ impl Ctx<'_> {
                 } else {
                     cell
                 };
-                let cell = self.styled_cell(body, &look, (r + 1, k));
+                let cell = self.styled_cell(body, &data, (r + 1, k), lines);
                 let _ = write!(t, "{cell}, ");
             }
         }
@@ -123,10 +106,16 @@ impl Ctx<'_> {
     }
 
     /// One table cell with its look and lines.
-    fn styled_cell(&self, body: String, look: &Look, (row, col): (usize, usize)) -> String {
+    fn styled_cell(
+        &self,
+        body: String,
+        data: &TableData,
+        (row, col): (usize, usize),
+        lines: TableLines,
+    ) -> String {
         let mut body = body;
         let mut args = Vec::new();
-        if let Some(st) = look.data.style(row, col) {
+        if let Some(st) = data.style(row, col) {
             if st.bold {
                 body = format!("#strong[{body}]");
             }
@@ -154,9 +143,8 @@ impl Ctx<'_> {
                 args.push(format!("align: {}", align.join(" + ")));
             }
         }
-        let edges = look.data.edges(row, col, look.lines);
+        let edges = data.edges(row, col, lines);
         let mut strokes = Vec::new();
-        let mut doubles = String::new();
         for (side, edge) in [
             ("top", edges.top.filter(|_| row == 0)),
             ("left", edges.left.filter(|_| col == 0)),
@@ -164,12 +152,7 @@ impl Ctx<'_> {
             ("right", edges.right),
         ] {
             let Some(edge) = edge else { continue };
-            if edge.line == CellLine::Double {
-                strokes.push(format!("{side}: none"));
-                doubles.push_str(&self.double_line(side, &edge, look.rtl));
-            } else {
-                strokes.push(format!("{side}: {}", self.edge_stroke(&edge)));
-            }
+            strokes.push(format!("{side}: {}", self.edge_stroke(&edge)));
         }
         if !strokes.is_empty() {
             args.push(format!("stroke: ({})", strokes.join(", ")));
@@ -177,7 +160,7 @@ impl Ctx<'_> {
         if args.is_empty() {
             format!("[{body}]")
         } else {
-            format!("table.cell({})[{doubles}{body}]", args.join(", "))
+            format!("table.cell({})[{body}]", args.join(", "))
         }
     }
 
@@ -187,51 +170,22 @@ impl Ctx<'_> {
             CellLine::Dotted => "dotted",
             _ => "solid",
         };
+        // Drawn as two lines by `split_double_lines` in vendor/typst-layout.
+        let double = if edge.line == CellLine::Double {
+            ", miter-limit: 2.0"
+        } else {
+            ""
+        };
         let color = edge
             .color
             .as_deref()
             .filter(|c| is_hex_colour(c))
             .unwrap_or(&self.input.theme.typography.text_color);
         format!(
-            "(paint: {}, thickness: {}pt, dash: \"{dash}\")",
+            "(paint: {}, thickness: {}pt, dash: \"{dash}\"{double})",
             rgb(color),
             num(edge.line.width_pt())
         )
-    }
-
-    /// Two lines over an edge, one each side of it. In a table that runs
-    /// right to left the first column, and so its left edge, is at the
-    /// right.
-    fn double_line(&self, side: &str, edge: &CellEdge, rtl: bool) -> String {
-        let side = match (side, rtl) {
-            ("left", true) => "right",
-            ("right", true) => "left",
-            (side, _) => side,
-        };
-        let width = edge.line.width_pt();
-        let stroke = self.edge_stroke(edge);
-        let mut out = String::new();
-        for off in [INSET_PT - width, INSET_PT + width] {
-            let long = format!("100% + {}pt", num(2.0 * INSET_PT));
-            let (at, angle, along) = match side {
-                "top" | "bottom" => (format!("{side} + left"), "0deg", "dx"),
-                _ => (format!("top + {side}"), "90deg", "dy"),
-            };
-            let (across, sign) = match side {
-                "top" => ("dy", "-"),
-                "bottom" => ("dy", ""),
-                "left" => ("dx", "-"),
-                _ => ("dx", ""),
-            };
-            let _ = write!(
-                out,
-                "#place({at}, {along}: -{}pt, {across}: {sign}{}pt, \
-                 pdf.artifact(line(angle: {angle}, length: {long}, stroke: {stroke})))",
-                num(INSET_PT),
-                num(off)
-            );
-        }
-        out
     }
 }
 

@@ -367,4 +367,4 @@ Use a report of four pages or more.
 119. **From Excel:** copy cells with borders and coloured text and paste them in
     the report with their look: both come along.
 120. **A long table** over two pages: the lines round the header come again on the
-    second page, and the lines between rows don't break.
+    second page, and the table's bottom line closes each page.

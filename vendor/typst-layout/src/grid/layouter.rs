@@ -10,8 +10,8 @@ use typst_library::layout::grid::resolve::{
 };
 use typst_library::layout::resolve::Entry;
 use typst_library::layout::{
-    Abs, Axes, Dir, Fr, Fragment, Frame, FrameItem, Length, Point, Region, Regions, Rel,
-    Size, Sizing,
+    Abs, Axes, Dir, Fr, Fragment, Frame, FrameItem, Length, Point, Ratio, Region, Regions,
+    Rel, Size, Sizing,
 };
 use typst_library::text::TextElem;
 use typst_library::visualize::Geometry;
@@ -795,6 +795,9 @@ impl<'a> GridLayouter<'a> {
 
                 prev_y = Some(y);
             }
+
+            // DocuGrid patch: double lines.
+            split_double_lines(&mut lines);
 
             // Sort by increasing thickness, so that we draw larger strokes
             // on top. When the thickness is the same, sort by priority.
@@ -1872,4 +1875,32 @@ pub(super) fn points(
         offset += extent;
         offset
     })
+}
+
+/// DocuGrid patch: Typst has no double line for a grid. A line's miter limit
+/// means nothing, as it has no corners, so DocuGrid writes this one on an
+/// edge that is to have two lines, one each side of it.
+const DOUBLE_LINE_MITER: Ratio = Ratio::new(2.0);
+
+fn split_double_lines<P: Copy>(lines: &mut Vec<(Abs, P, Point, FrameItem)>) {
+    for i in 0..lines.len() {
+        let (thickness, priority, pos, item) = &mut lines[i];
+        let FrameItem::Shape(shape, _) = item else { continue };
+        let double = shape
+            .stroke
+            .as_ref()
+            .is_some_and(|s| s.miter_limit == DOUBLE_LINE_MITER);
+        let Geometry::Line(to) = shape.geometry else { continue };
+        if !double {
+            continue;
+        }
+        let off = if to.y.approx_eq(Abs::zero()) {
+            Point::with_y(*thickness)
+        } else {
+            Point::with_x(*thickness)
+        };
+        let second = (*thickness, *priority, *pos + off, item.clone());
+        *pos = *pos - off;
+        lines.push(second);
+    }
 }

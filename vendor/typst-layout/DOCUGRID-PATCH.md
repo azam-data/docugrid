@@ -101,3 +101,9 @@ is wide: `drop_cap_lines` (`inline/mod.rs`), `Preparation::drop` and
 `finalize.rs`. Such a paragraph is broken first-fit, also when justified; one
 with fewer lines gets empty ones to N; and `lines` in `flow/collect.rs` keeps
 its first N lines on one page.
+
+## Fourth change: double lines in tables
+
+`src/grid/layouter.rs`, `split_double_lines`: a grid line whose stroke has the
+miter limit 2 is drawn as two lines of its thickness, one each side of the
+edge. DocuGrid writes it for a cell border set to **Double** in Calc.

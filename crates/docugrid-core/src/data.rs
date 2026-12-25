@@ -3,10 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use docugrid_ast::{BlockContent, Document, Inline, ListItem};
+use docugrid_calc::LineStyle;
 use docugrid_calc::{CalcValue, CalcWorkbook};
 use docugrid_typeset::theme::Day;
-use docugrid_calc::LineStyle;
-use docugrid_typeset::{CellAlign, CellEdge, CellEdges, CellLine, CellStyle, CellVAlign, ColumnAlign, DocumentData, TableColumn, TableData};
+use docugrid_typeset::{
+    CellAlign, CellEdge, CellEdges, CellLine, CellStyle, CellVAlign, ColumnAlign, DocumentData,
+    TableColumn, TableData,
+};
 
 /// Pill values and table contents taken from the workbook at one moment,
 /// so rendering can run without holding the session.

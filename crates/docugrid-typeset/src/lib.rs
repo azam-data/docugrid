@@ -45,7 +45,10 @@ use typst_pdf::{PdfOptions, PdfStandard, PdfStandards, Timestamp};
 pub use compile::{
     CompileError, Compiled, Input, NO_SOURCES, NO_TERMS, compile, cover_width_mm, faded_picture,
 };
-pub use data::{CellAlign, CellEdge, CellEdges, CellLine, CellStyle, CellVAlign, ColumnAlign, DocumentData, NoData, TableColumn, TableData};
+pub use data::{
+    CellAlign, CellEdge, CellEdges, CellLine, CellStyle, CellVAlign, ColumnAlign, DocumentData,
+    NoData, TableColumn, TableData,
+};
 pub use docugrid_media::ExportPreset;
 pub use figcache::FigureCache;
 pub use job::{Job, JobOutput, LocalRunner, Prepared, Runner, run_job};
