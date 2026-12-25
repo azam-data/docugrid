@@ -309,7 +309,7 @@ fn block_texts<'a>(block: &'a Block, visit: &mut dyn FnMut(TextRef, &'a [Inline]
         };
         visit(place(None), inlines);
         for (i, inline) in inlines.iter().enumerate() {
-            if let Inline::Footnote { inlines } = inline {
+            if let Inline::Footnote { inlines, .. } = inline {
                 visit(place(Some(i)), inlines);
             }
         }
@@ -342,7 +342,8 @@ fn block_texts<'a>(block: &'a Block, visit: &mut dyn FnMut(TextRef, &'a [Inline]
         | BlockContent::PageBreak
         | BlockContent::ColumnBreak
         | BlockContent::Bibliography { .. }
-        | BlockContent::Index => {}
+        | BlockContent::Index
+        | BlockContent::Contents { .. } => {}
     }
 }
 
@@ -372,7 +373,7 @@ fn text_mut<'a>(block: &'a mut Block, text: &TextRef) -> Option<&'a mut Vec<Inli
     match text.footnote {
         None => Some(inlines),
         Some(i) => match inlines.get_mut(i)? {
-            Inline::Footnote { inlines } => Some(inlines),
+            Inline::Footnote { inlines, .. } => Some(inlines),
             _ => None,
         },
     }
@@ -560,6 +561,7 @@ mod tests {
                         dir: crate::Direction::default(),
                         lang: None,
                         span: None,
+                        format: Default::default(),
                         content,
                     })
                     .collect(),
@@ -568,6 +570,8 @@ mod tests {
             saved_texts: vec![],
             sources: vec![],
             citation_style: crate::CitationStyle::AuthorDate,
+            endnotes_at: crate::EndnotePlace::Report,
+            details: crate::DocumentDetails::default(),
         }
     }
 
@@ -688,6 +692,7 @@ mod tests {
                 bold("tal"),
                 Inline::Footnote {
                     inlines: vec![Inline::text("a total")],
+                    endnote: false,
                 },
                 Inline::DataPill {
                     reference: "S!A1".into(),
@@ -707,6 +712,7 @@ mod tests {
             BlockContent::Chart {
                 chart: "c".into(),
                 width: crate::ChartWidth::default(),
+                place: crate::Placement::default(),
                 caption: vec![Inline::text("Total")],
             },
         ]);
@@ -742,6 +748,7 @@ mod tests {
         };
         let note = |t: &str| Inline::Footnote {
             inlines: vec![Inline::text(t)],
+            endnote: false,
         };
         let mut doc = document(vec![
             paragraph(vec![

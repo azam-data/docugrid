@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 schemars = { workspace = true, optional = true }
 blake3.workspace = true
+# The local day, for dates in headers and footers.
+chrono.workspace = true
 docugrid-ast = { path = "../docugrid-ast" }
 docugrid-calc = { path = "../docugrid-calc" }
 docugrid-charts = { path = "../docugrid-charts" }

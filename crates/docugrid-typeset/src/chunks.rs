@@ -188,7 +188,7 @@ pub(crate) fn plan(compiled: &Compiled) -> Option<ChunkPlan> {
         let lists = |a: usize, b: usize| {
             compiled.spans[a..b]
                 .iter()
-                .any(|sp| sp.outlines.iter().any(|&o| o))
+                .any(|sp| !sp.outlines.is_empty())
         };
         let after_lists = window.clone().find(|&i| {
             let s = starts[i];
@@ -227,11 +227,9 @@ pub(crate) fn plan(compiled: &Compiled) -> Option<ChunkPlan> {
                 .and_then(|c| c.pagebreak)
         });
         let mut outlines = [false; 3];
-        for sp in &compiled.spans {
-            if sp.start >= s.at && sp.start < stop {
-                for (o, x) in outlines.iter_mut().zip(sp.outlines) {
-                    *o |= x;
-                }
+        for &(at, list) in compiled.spans.iter().flat_map(|sp| &sp.outlines) {
+            if (rest_from..stop).contains(&at) {
+                outlines[list as usize] = true;
             }
         }
         pieces.push(Piece {
@@ -543,8 +541,19 @@ fn piece_markup(
         .iter()
         .map(|(id, v)| format!("{}: {}", lit(id), v.as_deref().unwrap_or("none")))
         .collect();
+    // Whether a page is a left or a right one goes by the pages before the
+    // piece: only odd or even is told, so that one page more or less in an
+    // earlier piece does not lay out again a piece that shows no difference.
+    let facing = text_of.contains("dg-before") || text_of.contains("dg-pick(");
+    let before = if facing && k > 0 {
+        let pages: Option<usize> = infos[..k].iter().map(|i| i.as_ref().map(|i| i.pages)).sum();
+        complete &= pages.is_some();
+        pages.unwrap_or(0) % 2
+    } else {
+        0
+    };
     let defaults = format!(
-        "#let dg-hx = (outlined: false, bookmarked: true)\n#let dg-fx = (outlined: false)\n#let dg-ph = {}\n#let dg-far = {}\n#let dg-total = {total}\n",
+        "#let dg-hx = (outlined: false, bookmarked: true)\n#let dg-fx = (outlined: false)\n#let dg-ph = {}\n#let dg-far = {}\n#let dg-total = {total}\n#let dg-before = {before}\n",
         dict(
             pages
                 .iter()

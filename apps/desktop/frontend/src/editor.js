@@ -5,10 +5,12 @@ import { Fragment } from 'prosemirror-model';
 import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlock, deleteSelection } from 'prosemirror-commands';
+import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlockAs, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
-import { schema, isSafeLink, COLOR_RE } from './schema.js';
+import { schema, isSafeLink, keptAttrs, COLOR_RE } from './schema.js';
 import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
+import { applyLook, spansIn } from './celllook.js';
+import { DIVIDER, listPart } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
 import { call, callInOrder } from './ipc.js';
@@ -18,10 +20,11 @@ import { colorPanel } from './colorpicker.js';
 import { columnList } from './columnlist.js';
 import { openSparkline, sparklineView } from './sparklines.js';
 import { indexView, openIndexTerm } from './indexing.js';
+import { contentsView, crossRefView, noteView, openContents, openCrossRef, openNote } from './notes.js';
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
-import { columnWidthPt, firstLetterLength } from './pagemath.js';
+import { columnWidthPt, firstLetterLength, PLACES } from './pagemath.js';
 
 let view = null;
 let synced = []; // snapshot of what Rust holds
@@ -284,6 +287,20 @@ function refreshAllCharts() {
   }
 }
 
+/** How a table sits on the page, and the lines it has of itself (the
+ * borders set in Calc come over them): [value, name]. */
+export const TABLE_LAYOUTS = [
+  ['fit_margin', 'Fit to margins'],
+  ['auto_landscape', 'Landscape when wide'],
+  ['repeat_header', 'Repeat header on each page'],
+];
+export const TABLE_LINES = [
+  ['all', 'Lines round every cell'],
+  ['rows', 'Lines between rows'],
+  ['header', 'Lines at the header and end'],
+  ['none', 'No lines but your borders'],
+];
+
 const nodeViews = {
   section: (node) => sectionView(node),
   data_pill(node) {
@@ -309,18 +326,9 @@ const nodeViews = {
     });
     return { dom: el };
   },
-  cross_ref(node) {
-    return { dom: h('span', { class: 'cross-ref', title: `Cross-reference to ${node.attrs.target}` }, 'see ↗') };
-  },
-  footnote(node, v, getPos) {
-    const text = (node.attrs.inlines || []).map((i) => i.text || '').join('');
-    const el = h('sup', { class: 'footnote-mark', title: text || 'Footnote' }, '†');
-    el.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      editFootnote(getPos(), node);
-    });
-    return { dom: el };
-  },
+  cross_ref: (node, v, getPos) => crossRefView(node, reportBlocks, () => editCrossRef(getPos())),
+  footnote: (node, v, getPos) => noteView(node, () => editNote(getPos())),
+  contents: (node, v, getPos) => contentsView(node, () => editAtom(getPos(), openContents, 'Change contents list')),
   equation(node, v, getPos) {
     const status = h('span', { class: 'math-status' });
     const formula = h('div', { class: 'math-formula' }, node.attrs.latex || 'Empty equation');
@@ -335,21 +343,24 @@ const nodeViews = {
     return { dom, ignoreMutation: () => true };
   },
   table_ref(node, v, getPos) {
-    const layout = h(
-      'select',
-      { class: 'mini-select', 'aria-label': 'Table layout' },
-      [['fit_margin', 'Fit to margins'], ['auto_landscape', 'Landscape when wide'], ['repeat_header', 'Repeat header']].map(([value, label]) =>
-        h('option', { value, selected: node.attrs.layout === value }, label),
-      ),
-    );
-    layout.addEventListener('change', () => setAttr(getPos, { layout: layout.value }));
+    const choice = (attr, label, options) => {
+      const list = h(
+        'select',
+        { class: 'mini-select', 'aria-label': label },
+        options.map(([value, name]) => h('option', { value, selected: node.attrs[attr] === value }, name)),
+      );
+      list.addEventListener('change', () => setAttr(getPos, { [attr]: list.value }));
+      return list;
+    };
+    const layout = choice('layout', 'Table layout', TABLE_LAYOUTS);
+    const lines = choice('lines', 'Table lines', TABLE_LINES);
     const openInCalc = () => emit('open-table', { name: node.attrs.table, back: node.attrs.id });
     const open = h('button', { class: 'btn-subtle', type: 'button', onclick: openInCalc, title: 'Edit this table in Tables & Calc (or double-click the table)' }, 'Open in Calc');
     const body = h('div', { class: 'embed-body', dataset: { table: node.attrs.table }, title: 'Double-click to edit in Tables & Calc', ondblclick: openInCalc }, 'Loading table…');
     const dom = h(
       'div',
       { class: 'doc-block embed-frame', 'data-id': node.attrs.id },
-      h('div', { class: 'embed-toolbar' }, h('strong', null, `Table · ${node.attrs.table}`), h('span', { class: 'spacer' }), layout, open),
+      h('div', { class: 'embed-toolbar' }, h('strong', null, `Table · ${node.attrs.table}`), h('span', { class: 'spacer' }), layout, lines, open),
       body,
       captionInput(node, getPos, 'Table caption'),
     );
@@ -357,6 +368,7 @@ const nodeViews = {
     return { dom, stopEvent: stopInside(dom), ignoreMutation: () => true };
   },
   chart_ref(node, v, getPos) {
+    const place = placePicker('Chart', node, getPos);
     const width = h(
       'select',
       { class: 'mini-select', 'aria-label': 'Chart width' },
@@ -366,11 +378,11 @@ const nodeViews = {
     );
     width.addEventListener('change', () => setAttr(getPos, { width: width.value }));
     const edit = h('button', { class: 'btn-subtle', type: 'button', onclick: () => emit('edit-chart', node.attrs.chart) }, 'Edit chart');
-    const img = h('img', { class: 'chart-img', alt: `Chart ${node.attrs.chart}`, dataset: { chart: node.attrs.chart } });
+    const img = h('img', { class: `chart-img at-${node.attrs.place}`, alt: `Chart ${node.attrs.chart}`, dataset: { chart: node.attrs.chart } });
     const dom = h(
       'div',
       { class: 'doc-block embed-frame', 'data-id': node.attrs.id },
-      h('div', { class: 'embed-toolbar' }, h('strong', null, 'Chart'), h('span', { class: 'spacer' }), width, edit),
+      h('div', { class: 'embed-toolbar' }, h('strong', null, 'Chart'), h('span', { class: 'spacer' }), place, width, edit),
       img,
       captionInput(node, getPos, 'Chart caption'),
     );
@@ -383,12 +395,12 @@ const nodeViews = {
     return { dom, stopEvent: stopInside(dom), ignoreMutation: () => true };
   },
   image(node, v, getPos) {
-    const img = h('img', { class: 'doc-image', alt: node.attrs.alt });
+    const img = h('img', { class: `doc-image at-${node.attrs.place}`, alt: node.attrs.alt });
     // Phase 10 part 4: a width set on the pages shows here too.
     if (node.attrs.width) img.style.width = `${node.attrs.width}%`;
     const alt = h('input', { class: 'caption-input', type: 'text', placeholder: 'Alt text (read aloud by screen readers)', value: node.attrs.alt, 'aria-label': 'Alt text' });
     alt.addEventListener('change', () => setAttr(getPos, { alt: alt.value.trim() }));
-    const dom = h('div', { class: 'doc-block embed-frame', 'data-id': node.attrs.id }, img, alt, captionInput(node, getPos, 'Picture caption'));
+    const dom = h('div', { class: 'doc-block embed-frame', 'data-id': node.attrs.id }, h('div', { class: 'embed-toolbar' }, h('strong', null, 'Picture'), h('span', { class: 'spacer' }), placePicker('Picture', node, getPos)), img, alt, captionInput(node, getPos, 'Picture caption'));
     blobFor(`asset:${node.attrs.asset}`, () =>
       call('asset', { name: node.attrs.asset }).then((r) => (r.kind === 'image' ? base64Url(r.data_base64, r.mime) : null)),
     ).then((url) => {
@@ -405,6 +417,17 @@ const nodeViews = {
   },
 };
 
+/** The list that places a picture or chart across the column. */
+function placePicker(what, node, getPos) {
+  const select = h(
+    'select',
+    { class: 'mini-select', 'aria-label': `${what} place` },
+    PLACES.map(([value, label]) => h('option', { value, selected: node.attrs.place === value }, label)),
+  );
+  select.addEventListener('change', () => setAttr(getPos, { place: select.value }));
+  return select;
+}
+
 async function renderTablePreview(name, body) {
   const ov = await call('calc_overview');
   if (ov.kind !== 'calc_overview') return;
@@ -417,26 +440,23 @@ async function renderTablePreview(name, body) {
   const rows = Math.min(t.rows, 8) + 1;
   const cells = await call('calc_cells', { sheet: t.sheet, top: t.header_row, left: t.left_col, rows, cols: t.columns.length });
   if (cells.kind !== 'calc_cells') return;
-  // Bold, italic, fill and alignment from Calc show here as in the PDF.
-  const styled = (el, look) => {
-    if (!look) return el;
-    if (look.bold) el.style.fontWeight = '700';
-    if (look.italic) el.style.fontStyle = 'italic';
-    if (look.fill && /^#[0-9A-Fa-f]{6}$/.test(look.fill)) el.style.backgroundColor = look.fill;
-    if (['left', 'center', 'right'].includes(look.align)) el.style.textAlign = look.align;
-    return el;
-  };
+  // The cells' looks from Calc show here as in the PDF.
+  const spanAt = spansIn(cells);
+  const line = (row, r, tag) =>
+    h(
+      'tr',
+      null,
+      row.map((c, k) => {
+        const span = spanAt(r, k);
+        if (!span) return null; // under a merged cell
+        return applyLook(h(tag, { class: tag === 'td' && c.kind === 'number' ? 'num' : null }, c.text), cells.cells, r, k, span);
+      }),
+    );
   const table = h(
     'table',
     { class: 'embed-table' },
-    h('thead', null, h('tr', null, cells.cells[0].map((c) => styled(h('th', null, c.text), c.look)))),
-    h(
-      'tbody',
-      null,
-      cells.cells
-        .slice(1)
-        .map((row) => h('tr', null, row.map((c) => styled(h('td', { class: c.kind === 'number' ? 'num' : null }, c.text), c.look)))),
-    ),
+    h('thead', null, line(cells.cells[0], 0, 'th')),
+    h('tbody', null, cells.cells.slice(1).map((row, r) => line(row, r + 1, 'td'))),
   );
   fill(body, table, t.rows > 8 ? h('div', { class: 'embed-more' }, `${t.rows - 8} more rows in the PDF`) : null);
 }
@@ -464,17 +484,16 @@ function setBlockAttrs(attrs) {
 function applyStyle(value) {
   const b = currentBlock(view.state);
   if (!b) return;
-  const { id, dir, lang, span } = b.node.attrs;
   const inline = b.node.type === schema.nodes.list ? null : b.node.content;
   if (!b.node.isTextblock && !inline) return;
   let type;
   let attrs;
   if (value.startsWith('h')) {
     type = schema.nodes.heading;
-    attrs = { id, dir, lang, span, level: Number(value.slice(1)) };
+    attrs = { ...keptAttrs(b.node), level: Number(value.slice(1)) };
   } else {
     type = schema.nodes.paragraph;
-    attrs = { id, dir, lang, span, style: value, align: b.node.attrs.align || 'start' };
+    attrs = { ...keptAttrs(b.node), style: value, align: b.node.attrs.align || 'start' };
   }
   view.dispatch(view.state.tr.setNodeMarkup(b.pos, type, attrs));
   view.focus();
@@ -484,7 +503,6 @@ function toggleList(ordered) {
   const b = currentBlock(view.state);
   if (!b) return;
   const { state } = view;
-  const { id, dir, lang, span } = b.node.attrs;
   if (b.node.type === schema.nodes.list) {
     // Turn the list back into paragraphs (first keeps the id).
     if (b.node.attrs.ordered !== ordered) {
@@ -492,12 +510,14 @@ function toggleList(ordered) {
       return;
     }
     const paras = [];
+    const kept = keptAttrs(b.node);
     b.node.forEach((li, _o, i) => {
-      paras.push(schema.nodes.paragraph.create({ id: i === 0 ? id : null, dir, lang, span: i === 0 ? span : null }, li.firstChild.content));
+      const own = { ...kept, format: listPart(kept.format, i, b.node.childCount) };
+      paras.push(schema.nodes.paragraph.create(i === 0 ? own : { ...own, id: null, span: null }, li.firstChild.content));
     });
     view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));
   } else if (b.node.isTextblock) {
-    const list = schema.nodes.list.create({ id, dir, lang, span, ordered }, [
+    const list = schema.nodes.list.create({ ...keptAttrs(b.node), ordered }, [
       schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, b.node.content)]),
     ]);
     const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, list);
@@ -532,6 +552,13 @@ function splitListItem(state, dispatch) {
   if (dispatch) dispatch(state.tr.split($from.pos, 2).scrollIntoView());
   return true;
 }
+
+/** Enter in text. The paragraph after one with spacing of its own has it
+ * too; after a heading comes a plain one. */
+const enter = chainCommands(
+  splitListItem,
+  splitBlockAs((node, atEnd) => (atEnd && node.type === schema.nodes.paragraph && node.attrs.format ? { type: node.type, attrs: { format: node.attrs.format } } : null)),
+);
 
 /** Inserts (a table, chart, picture, equation, value, link, page break,
  * section) run through this (Phase 10 part 2), so with the pages on show
@@ -595,9 +622,13 @@ export function insertBlocks(blocks, label) {
   }, 'block');
 }
 
-function insertInline(node) {
+/** Puts `node` in at the cursor, in place of the selected words or, with
+ * `after`, after them. */
+function insertInline(node, after = false) {
   insertRunner(() => {
-    view.dispatch(view.state.tr.replaceSelectionWith(node, true).scrollIntoView());
+    const { tr, selection } = view.state;
+    if (after && selection instanceof TextSelection) tr.setSelection(TextSelection.create(tr.doc, selection.to));
+    view.dispatch(tr.replaceSelectionWith(node, !after).scrollIntoView());
     view.focus();
   }, 'inline');
 }
@@ -621,16 +652,36 @@ function clearFormatting() {
   const { state } = view;
   const { from, to } = state.selection;
   let tr = state.tr;
-  for (const name of ['bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size']) tr = tr.removeMark(from, to, schema.marks[name]);
+  for (const name of ['bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size', 'script', 'small_caps', 'letter_spacing']) tr = tr.removeMark(from, to, schema.marks[name]);
   view.dispatch(tr);
   view.focus();
 }
+
+/** Whether all the selected text (or what is typed next) is raised or
+ * lowered as `value` says. */
+function hasScript({ doc, selection, storedMarks }, value) {
+  const { from, to, empty, $from } = selection;
+  const has = (marks) => marks.some((m) => m.type === schema.marks.script && m.attrs.value === value);
+  if (empty) return has(storedMarks || $from.marks());
+  let all = true;
+  doc.nodesBetween(from, to, (node) => {
+    if (node.isText && !has(node.marks)) all = false;
+  });
+  return all;
+}
+
+const toggleScript = (value) => applyMark('script', hasScript(view.state, value) ? null : { value });
 
 export const editorCommands = {
   bold: () => toggleMark(schema.marks.bold)(view.state, view.dispatch),
   italic: () => toggleMark(schema.marks.italic)(view.state, view.dispatch),
   underline: () => toggleMark(schema.marks.underline)(view.state, view.dispatch),
   strike: () => toggleMark(schema.marks.strike)(view.state, view.dispatch),
+  superscript: () => toggleScript('super'),
+  subscript: () => toggleScript('sub'),
+  smallCaps: () => toggleMark(schema.marks.small_caps)(view.state, view.dispatch),
+  /** In tenths of a point; null for none. */
+  letterSpacing: (tenths) => applyMark('letter_spacing', tenths ? { value: tenths } : null),
   clear: clearFormatting,
   style: applyStyle,
   font: (v) => applyMark('font', v ? { value: v } : null),
@@ -649,6 +700,8 @@ export const editorCommands = {
   },
   lang: (v) => setBlockAttrs({ lang: v || null }),
   pageBreak: () => insertBlockAfter(schema.nodes.page_break.create()),
+  /** A divider line (Phase WP): an empty paragraph with a line below. */
+  divider: () => insertBlockAfter(schema.nodes.paragraph.create({ format: DIVIDER })),
   columnBreak: () => {
     const sec = currentSection();
     if (!sec || !sec.node.attrs.columns) {
@@ -680,6 +733,12 @@ export const editorCommands = {
     setBlockAttrs({ span: next === kind.byDefault ? null : next });
     toast(next ? 'This block now spans the columns' : 'This block now flows in the columns');
   },
+  /** A symbol, with the look of the text round it. */
+  symbol: (text) =>
+    insertRunner(() => {
+      view.dispatch(view.state.tr.insertText(text).scrollIntoView());
+      view.focus();
+    }, 'inline'),
   equation: () => openMath(cursorRect(), { inline: false, latex: '' }),
   inlineMath: () => openMath(cursorRect(), { inline: true, latex: '' }),
   value: () => openValuePicker(),
@@ -688,6 +747,10 @@ export const editorCommands = {
   bibliography: () => insertBlockAfter(schema.nodes.bibliography.create({ id: null, all: false })),
   markIndex: () => insertRunner(markIndex, 'selection'),
   index: () => insertBlockAfter(schema.nodes.index.create({ id: null })),
+  /** A footnote or an endnote after the cursor or the selected words. */
+  note: (endnote) => openNote({ inlines: [], endnote }, (attrs) => insertInline(schema.nodes.footnote.create(attrs), true), false),
+  crossRef: () => openCrossRef(reportBlocks(), null, (attrs) => insertInline(schema.nodes.cross_ref.create(attrs))),
+  contents: () => openContents({ list: 'headings' }, (attrs) => insertBlockAfter(schema.nodes.contents.create({ id: null, ...attrs })), false),
   table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
   chart: (id, caption) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption ? [{ type: 'text', text: caption }] : [] })),
   image: async () => {
@@ -700,33 +763,38 @@ export const editorCommands = {
   },
   link: () => insertRunner(editLink, 'selection'),
   section: () => insertRunner(addSection, 'block'),
-  /** A table block's layout ('fit_margin', 'auto_landscape' or
-   * 'repeat_header'), set when `layout` is given (Phase 10 part 2: the
+  /** A table block's `{ layout, lines }` (values in `TABLE_LAYOUTS` and
+   * `TABLE_LINES`), set first to what `change` holds (Phase 10 part 2: the
    * pages' cell menu); null when the block is not a table. */
-  tableLayout: (id, layout = null) => {
+  tableLook: (id, change = {}) => {
     const at = blockPosById(id);
     const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
     if (!node || node.type !== schema.nodes.table_ref) return null;
-    if (layout && layout !== node.attrs.layout) view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, layout }));
-    return layout || node.attrs.layout;
+    const next = { layout: node.attrs.layout, lines: node.attrs.lines, ...change };
+    if (next.layout !== node.attrs.layout || next.lines !== node.attrs.lines) {
+      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next }));
+    }
+    return next;
   },
-  /** A picture's or chart's block: `{ kind: 'image' | 'chart', width }`
-   * (a picture's percent of the column or null, a chart's preset); null
-   * for any other block. With `width`, sets it first as one undo step
-   * (Phase 10 part 4: a handle dragged on the pages). */
-  figure: (id, width = undefined) => {
+  /** A picture's or chart's block: `{ kind: 'image' | 'chart', width, place }`
+   * (a picture's percent of the column or null, a chart's preset; 'left',
+   * 'center' or 'right'); null for any other block. With `change` (a new
+   * `width` or `place`), sets it first as one undo step (Phase 10 part 4:
+   * the frame round it on the pages). */
+  figure: (id, change = {}) => {
     const at = blockPosById(id);
     const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
     if (!node) return null;
     const kind = node.type === schema.nodes.image ? 'image' : node.type === schema.nodes.chart_ref ? 'chart' : null;
     if (!kind) return null;
-    if (width !== undefined && width !== node.attrs.width) {
-      const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, width });
-      tr.setMeta('label', kind === 'image' ? 'Resize picture' : 'Resize chart');
+    const next = { width: node.attrs.width, place: node.attrs.place, ...change };
+    if (next.width !== node.attrs.width || next.place !== node.attrs.place) {
+      const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next });
+      const what = kind === 'image' ? 'picture' : 'chart';
+      tr.setMeta('label', next.place !== node.attrs.place ? `Place ${what}` : `Resize ${what}`);
       view.dispatch(tr);
-      return { kind, width };
     }
-    return { kind, width: node.attrs.width };
+    return { kind, ...next };
   },
   newTable: () => emit('new-doc-table'),
   /** Selects a block by ID and scrolls to it; false if it is not there. */
@@ -876,7 +944,7 @@ export const pageText = {
         return true;
       }
     }
-    return runInText(baseKeymap[back ? 'Backspace' : 'Delete']);
+    return runInText(baseKeymap[back ? 'Backspace' : 'Delete']) || removeMadeBeside(back);
   },
   /** Enter (Phase 9 part 2): splits the paragraph or heading at the caret
    * (over the selection); the caret goes to the start of the new one. In
@@ -886,7 +954,7 @@ export const pageText = {
     wordEnds();
     const sel = view.state.selection;
     if (!sel.empty && sel.$from.parent.type === schema.nodes.item_text && !runInText(deleteSelection)) return false;
-    return runInText(chainCommands(splitListItem, splitBlock));
+    return runInText(enter);
   },
   /** Shift+Enter: a line break in the same paragraph. */
   lineBreak() {
@@ -1337,7 +1405,7 @@ function headingRule(state, start, end, level) {
   const tr = state.tr.delete(start, end);
   const pos = $s.before();
   const node = tr.doc.nodeAt(pos);
-  return tr.setNodeMarkup(pos, schema.nodes.heading, { id: node.attrs.id, dir: node.attrs.dir, lang: node.attrs.lang, span: node.attrs.span, level });
+  return tr.setNodeMarkup(pos, schema.nodes.heading, { ...keptAttrs(node), level });
 }
 
 function listRule(state, start, end, ordered) {
@@ -1346,7 +1414,7 @@ function listRule(state, start, end, ordered) {
   const para = $s.parent;
   const pos = $s.before();
   const rest = para.content.cut(end - $s.start());
-  const list = schema.nodes.list.create({ id: para.attrs.id, dir: para.attrs.dir, lang: para.attrs.lang, span: para.attrs.span, ordered }, [
+  const list = schema.nodes.list.create({ ...keptAttrs(para), ordered }, [
     schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, rest)]),
   ]);
   const tr = state.tr.replaceWith(pos, pos + para.nodeSize, list);
@@ -1361,6 +1429,8 @@ function plugins() {
       'Mod-b': toggleMark(schema.marks.bold),
       'Mod-i': toggleMark(schema.marks.italic),
       'Mod-u': toggleMark(schema.marks.underline),
+      'Mod-=': () => (editorCommands.subscript(), true),
+      'Shift-Mod-=': () => (editorCommands.superscript(), true),
       'Mod-z': () => {
         undo();
         return true;
@@ -1402,7 +1472,13 @@ function plugins() {
           return true;
         }),
       ),
-      Enter: afterWord(splitListItem),
+      Enter: afterWord(enter),
+      // Phase WP: a tab in a paragraph goes to its next tab stop.
+      Tab: (state, dispatch) => {
+        if (state.selection.$from.parent.type !== schema.nodes.paragraph) return false;
+        if (dispatch) dispatch(state.tr.insertText('\t').scrollIntoView());
+        return true;
+      },
     }),
     keymap(baseKeymap),
     idPlugin,
@@ -1509,6 +1585,9 @@ function updateFormatStrip(v) {
   for (const name of ['bold', 'italic', 'underline', 'strike']) {
     $(`fmt-${name}`).classList.toggle('btn-active', marks.some((m) => m.type.name === name));
   }
+  const script = marks.find((m) => m.type === schema.marks.script)?.attrs.value;
+  $('fmt-superscript').classList.toggle('btn-active', script === 'super');
+  $('fmt-subscript').classList.toggle('btn-active', script === 'sub');
 }
 
 // ---------------------------------------------------------------- layer B: bubble menu
@@ -1579,12 +1658,38 @@ function showColorPopover(anchor, kind) {
   hideOnOutsideClick(pop);
 }
 
-/** A footnote's text, in a box of its own. */
-function editFootnote(pos, node) {
-  const text = (node.attrs.inlines || []).map((i) => i.text || '').join('');
-  promptText('Footnote', text, (value) => {
-    view.dispatch(view.state.tr.setNodeMarkup(pos, null, { inlines: value ? [{ type: 'text', text: value }] : [] }));
-  });
+/** The window to change the note at `pos`. */
+function editNote(pos) {
+  editAtom(pos, openNote, 'Change note');
+}
+
+/** The window to change where the cross-reference at `pos` goes. */
+function editCrossRef(pos) {
+  editAtom(pos, ({ target }, change) => openCrossRef(reportBlocks(), target, change), 'Change cross-reference');
+}
+
+/** The blocks that are made by the app and hold nothing of the writer's. */
+const MADE = ['contents', 'index', 'bibliography', 'page_break', 'column_break'];
+
+/** On the pages, where such a block can't be selected: takes out the one
+ * before the text the cursor is at the start of, or after its end. */
+function removeMadeBeside(back) {
+  const { doc, selection, tr } = view.state;
+  const { $head } = selection;
+  // In a list, the key is about its items.
+  if (!selection.empty || $head.depth !== 2) return false;
+  const edge = doc.resolve(back ? $head.before(2) : $head.after(2));
+  const node = back ? edge.nodeBefore : edge.nodeAfter;
+  if (!node || !MADE.includes(node.type.name)) return false;
+  view.dispatch(back ? tr.delete(edge.pos - node.nodeSize, edge.pos) : tr.delete(edge.pos, edge.pos + node.nodeSize));
+  return true;
+}
+
+/** Every block of the report, for the choice of a cross-reference. */
+function reportBlocks() {
+  const out = [];
+  view.state.doc.forEach((section) => section.forEach((b) => out.push({ type: b.type.name, id: b.attrs.id, text: b.textContent, attrs: b.attrs })));
+  return out;
 }
 
 /** The words round `$pos` that carry one link, or one mark of another
@@ -1610,7 +1715,7 @@ function linkRange($pos, type = schema.marks.link) {
 }
 
 /** Phase 10 part 5: a link round the cursor, or an inline equation, a
- * value or a footnote right beside it, opens its own editor where the
+ * value, a note or a cross-reference right beside it, opens its own editor where the
  * caret is (on the pages when they are on show). `dx` is how far (points)
  * from the cursor the click was, right is +: a click on such a thing puts
  * the cursor at its near edge, a click on a letter within half a letter.
@@ -1646,7 +1751,11 @@ export function openItemAtCursor(dx) {
     return true;
   }
   if (node && node.type === schema.nodes.footnote) {
-    editFootnote(pos, node);
+    editNote(pos);
+    return true;
+  }
+  if (node && node.type === schema.nodes.cross_ref) {
+    editCrossRef(pos);
     return true;
   }
   return false;
@@ -2208,6 +2317,11 @@ function currentSection() {
   return { node: $from.node(1), pos: $from.before(1) };
 }
 
+/** The section the cursor is in: `{ id, master_page, title, columns }`. */
+export function sectionHere() {
+  return currentSection()?.node.attrs || null;
+}
+
 function renderOutlineActive() {
   const sec = currentSection();
   if (!sec) return;
@@ -2312,6 +2426,8 @@ export function initEditor() {
     ['fmt-italic', 'italic'],
     ['fmt-underline', 'underline'],
     ['fmt-strike', 'strike'],
+    ['fmt-superscript', 'superscript'],
+    ['fmt-subscript', 'subscript'],
     ['fmt-clear', 'clear'],
     ['fmt-dir', 'dir'],
     ['fmt-link', 'link'],
@@ -2323,7 +2439,7 @@ export function initEditor() {
   ];
   // Formatting acts on the page selection when the pages show; the rest
   // (insert, link) on this editor's cursor.
-  const formatting = new Set(['bold', 'italic', 'underline', 'strike', 'clear', 'dir']);
+  const formatting = new Set(['bold', 'italic', 'underline', 'strike', 'superscript', 'subscript', 'clear', 'dir']);
   for (const [id, cmd] of strip) {
     $(id).addEventListener('mousedown', (e) => e.preventDefault());
     $(id).addEventListener('click', () => (formatting.has(cmd) ? format(() => editorCommands[cmd]()) : editorCommands[cmd]()));

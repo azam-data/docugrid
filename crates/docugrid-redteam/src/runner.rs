@@ -337,6 +337,7 @@ fn session(opts: &Options) -> Result<Session<FakeHost>, String> {
         view_key: Some([0x5A; 32]),
         font_dirs: Vec::new(),
         recent_list: None,
+        recovery_dir: None,
         dictionaries: None,
         writing_file: None,
     };

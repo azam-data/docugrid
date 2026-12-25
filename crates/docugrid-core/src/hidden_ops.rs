@@ -125,6 +125,7 @@ mod tests {
             dir: Default::default(),
             lang: None,
             span: None,
+            format: Default::default(),
             content,
         }
     }

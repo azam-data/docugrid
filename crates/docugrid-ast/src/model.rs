@@ -8,8 +8,9 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::AstError;
+use crate::{AstError, ParagraphFormat};
 
 /// Schema version written by this build.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -74,7 +75,7 @@ pub(crate) fn is_id(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-fn is_color(s: &str) -> bool {
+pub(crate) fn is_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -215,6 +216,81 @@ pub struct Document {
     /// How citations and the reference list are written.
     #[serde(default, skip_serializing_if = "CitationStyle::is_author_date")]
     pub citation_style: CitationStyle,
+    /// Where the report's endnotes are printed (Phase WP).
+    #[serde(default, skip_serializing_if = "EndnotePlace::is_report")]
+    pub endnotes_at: EndnotePlace,
+    /// Who wrote the report and what it is about (Phase WP).
+    #[serde(default, skip_serializing_if = "DocumentDetails::is_empty")]
+    pub details: DocumentDetails,
+}
+
+/// What the file says about the report beside its title: written to the
+/// properties of the PDF and of the Word copy, never on the pages.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DocumentDetails {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subject: String,
+    /// Words to find the file by; at most 50, without commas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
+}
+
+impl DocumentDetails {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.author.is_empty() && self.subject.is_empty() && self.keywords.is_empty()
+    }
+}
+
+/// Where endnotes are printed: after the last text of the report, or of
+/// the section they are in. Their numbers run on through the report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum EndnotePlace {
+    #[default]
+    Report,
+    Section,
+}
+
+impl EndnotePlace {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+    fn is_report(&self) -> bool {
+        *self == Self::Report
+    }
+}
+
+/// The number of an endnote as it is shown: i, ii, iii, iv.
+#[must_use]
+pub fn endnote_number(n: usize) -> String {
+    const PARTS: [(usize, &str); 13] = [
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    ];
+    let mut left = n;
+    let mut out = String::new();
+    for (value, letters) in PARTS {
+        while left >= value {
+            out.push_str(letters);
+            left -= value;
+        }
+    }
+    out
 }
 
 /// A work the report cites: a book, a circular, an article, a web page
@@ -411,10 +487,54 @@ pub struct Block {
     /// kind (see [`Block::spans_columns`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub span: Option<bool>,
+    /// Spacing, line spacing and indents (Phase WP); only on a paragraph, a
+    /// heading or a list.
+    #[serde(default, skip_serializing_if = "ParagraphFormat::is_auto")]
+    pub format: ParagraphFormat,
     pub content: BlockContent,
 }
 
+/// See [`Block::drop_cap`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DropCap {
+    /// How many lines tall it is.
+    pub lines: u8,
+    /// Bytes of the first text that it takes.
+    pub len: usize,
+}
+
 impl Block {
+    /// Whether its text runs right to left.
+    #[must_use]
+    pub fn is_rtl(&self) -> bool {
+        match self.dir {
+            Direction::Rtl => true,
+            Direction::Ltr => false,
+            Direction::Auto => self.lang == Some(Lang::Ar),
+        }
+    }
+
+    /// Its large first letter: when its format asks for one and its text
+    /// starts with a letter (an opening quote or bracket goes with it).
+    #[must_use]
+    pub fn drop_cap(&self) -> Option<DropCap> {
+        let lines = self.format.drop_cap_lines?;
+        let BlockContent::Paragraph { inlines, .. } = &self.content else {
+            return None;
+        };
+        let Some(Inline::Text { text, .. }) = inlines.first() else {
+            return None;
+        };
+        let opening = |c: char| matches!(c, '"' | '\'' | '“' | '‘' | '„' | '«' | '‹' | '(' | '[');
+        let start = text.len() - text.trim_start_matches(opening).len();
+        let letter = text[start..].graphemes(true).next()?;
+        letter.chars().next().filter(|c| c.is_alphanumeric())?;
+        Some(DropCap {
+            lines,
+            len: start + letter.len(),
+        })
+    }
+
     /// Whether this block must span the columns whatever `span` says: a
     /// page break, and anything that turns the page to landscape.
     #[must_use]
@@ -495,6 +615,29 @@ pub enum TableLayout {
     RepeatHeader,
 }
 
+/// The lines a table has of itself; the borders set on its cells in Calc
+/// come over them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum TableLines {
+    /// Round every cell.
+    #[default]
+    All,
+    /// Between the rows only.
+    Rows,
+    /// Above and below the column names, and at the table's end.
+    Header,
+    None,
+}
+
+impl TableLines {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+    fn is_all(&self) -> bool {
+        *self == Self::All
+    }
+}
+
 /// Chart width presets (blueprint §6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -504,6 +647,23 @@ pub enum ChartWidth {
     FullMargin,
     Half,
     AutoLandscape,
+}
+
+/// Where a picture or chart narrower than the column stands, with its
+/// caption (Phase WP).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum Placement {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+fn is_centered(p: &Placement) -> bool {
+    *p == Placement::Center
 }
 
 /// The width a picture is shown at, in mm: `width` percent of the column's
@@ -555,6 +715,8 @@ pub enum BlockContent {
         table: String,
         #[serde(default)]
         layout: TableLayout,
+        #[serde(default, skip_serializing_if = "TableLines::is_all")]
+        lines: TableLines,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },
@@ -563,6 +725,8 @@ pub enum BlockContent {
         chart: String,
         #[serde(default)]
         width: ChartWidth,
+        #[serde(default, skip_serializing_if = "is_centered")]
+        place: Placement,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },
@@ -580,6 +744,8 @@ pub enum BlockContent {
         /// the picture at its own size, no wider than the column.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         width: Option<u8>,
+        #[serde(default, skip_serializing_if = "is_centered")]
+        place: Placement,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },
@@ -592,10 +758,34 @@ pub enum BlockContent {
     /// The index: the terms marked in the text (`marks.index`) with their
     /// page numbers, in order of the alphabet (Phase 11).
     Index,
+    /// A list of the report's headings, tables or figures with their page
+    /// numbers (Phase WP); a Master Page can also start with one.
+    Contents {
+        #[serde(default)]
+        list: ContentsList,
+        /// Its title; `None` is the theme's own for that list, empty is none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// The lowest heading level listed, 1 to 3 (headings only); `None`
+        /// is all.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        levels: Option<u8>,
+    },
     PageBreak,
     /// Ends the current column; the next block starts at the top of the
     /// next column (a page break when there is one column).
     ColumnBreak,
+}
+
+/// What a contents list lists; figures are charts and pictures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum ContentsList {
+    #[default]
+    Headings,
+    Tables,
+    Figures,
 }
 
 /// A list item; nested items form sub-lists.
@@ -633,6 +823,18 @@ pub struct Marks {
     /// Size in half-points (22 = 11 pt), 2..=1638.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_half_pt: Option<u16>,
+    /// Raised or lowered and small (Phase WP).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<Script>,
+    /// Shows small letters as small capitals (Phase WP); the text stays as
+    /// it was typed.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub small_caps: bool,
+    /// More room between the letters (or less, below 0), in tenths of a
+    /// point, -50 to 200 (Phase WP). No effect on Arabic, whose letters
+    /// join.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub letter_spacing_tenths_pt: Option<i16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Link>,
     /// Lists these words in the report's index (Phase 11); they look the
@@ -658,7 +860,19 @@ impl IndexTerm {
     pub const MAX_CHARS: usize = 100;
 }
 
+/// Text above or below the line, as in 10² and H₂O.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum Script {
+    Super,
+    Sub,
+}
+
 impl Marks {
+    pub const MIN_LETTER_SPACING_TENTHS_PT: i16 = -50;
+    pub const MAX_LETTER_SPACING_TENTHS_PT: i16 = 200;
+
     /// No formatting.
     #[must_use]
     pub fn is_plain(&self) -> bool {
@@ -696,6 +910,10 @@ pub enum Inline {
     /// Footnote; may not contain another footnote.
     Footnote {
         inlines: Vec<Inline>,
+        /// An endnote (Phase WP): printed where [`Document::endnotes_at`]
+        /// says, not at the foot of the page.
+        #[serde(default, skip_serializing_if = "is_false")]
+        endnote: bool,
     },
     LineBreak,
 }
@@ -791,6 +1009,8 @@ impl Document {
             saved_texts: Vec::new(),
             sources: Vec::new(),
             citation_style: CitationStyle::AuthorDate,
+            endnotes_at: EndnotePlace::Report,
+            details: DocumentDetails::default(),
         })
     }
 
@@ -923,7 +1143,7 @@ impl Document {
                             f(id);
                         }
                     }
-                    Inline::Footnote { inlines } => walk(inlines, f),
+                    Inline::Footnote { inlines, .. } => walk(inlines, f),
                     _ => {}
                 }
             }
@@ -949,7 +1169,8 @@ impl Document {
                     | BlockContent::PageBreak
                     | BlockContent::ColumnBreak
                     | BlockContent::Bibliography { .. }
-                    | BlockContent::Index => {}
+                    | BlockContent::Index
+                    | BlockContent::Contents { .. } => {}
                 }
             }
         }

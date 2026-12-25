@@ -2591,6 +2591,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "unicode-normalization",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -2604,6 +2605,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "zip 9.9.0",
 ]
 
 [[package]]
@@ -2635,6 +2637,7 @@ name = "docugrid-core"
 version = "0.0.1"
 dependencies = [
  "blake3",
+ "chrono",
  "dgd-dataworker",
  "dgd-vault",
  "docugrid-ast",

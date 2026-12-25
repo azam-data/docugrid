@@ -11,17 +11,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::ops::Range;
 
 use docugrid_ast::{
-    Align, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Document, IndexItem,
-    IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle, Section, Sparkline, TableLayout,
-    index_items, index_mark_at,
+    AssetRef, Block, BlockContent, BlockId, ChartWidth, Citations, ContentsList, Direction,
+    Document, EndnotePlace, IndexItem, IndexPlace, Inline, Lang, ListItem, ParagraphStyle,
+    Placement, Section, Sparkline, index_items, index_mark_at,
 };
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
 use typst::utils::hash128;
 
-use crate::data::{CellAlign, CellStyle, ColumnAlign, DocumentData, TableData};
+use crate::data::DocumentData;
 use crate::figcache::{CachedFile, FigureCache};
 use crate::fonts::{FAMILIES, MATH_FAMILY};
 use crate::layers::Layer;
@@ -31,7 +32,18 @@ use crate::sparkline::{HEIGHT_EM, draw_sparkline};
 /// What an empty reference list says.
 pub const NO_SOURCES: &str = "No sources are cited yet.";
 use crate::textmap::{Slot, TextMap, TextPlace};
-use crate::theme::{Generated, MasterPage, Orientation, Running, RunningPart, Theme};
+use crate::theme::{
+    BindingSide, Generated, LineRestart, MasterPage, Orientation, Paper, Running, RunningPair,
+    RunningPart, Theme,
+};
+
+mod characters;
+mod notes;
+mod page_look;
+mod spacing;
+mod tables;
+
+pub use page_look::{cover_width_mm, faded_picture};
 
 /// Largest generated markup accepted.
 pub const MAX_MARKUP_BYTES: usize = 256 * 1024 * 1024;
@@ -100,9 +112,8 @@ pub(crate) struct SectionSpan {
     pub end: usize,
     /// Places a long section can be split, in order.
     pub cuts: Vec<Cut>,
-    /// Whether it starts with a table of contents, a list of tables, a
-    /// list of figures.
-    pub outlines: [bool; 3],
+    /// The contents lists in it: where each is, and what it lists.
+    pub outlines: Vec<(usize, ContentsList)>,
 }
 
 /// A block other pieces of a long report may need to know about: where it
@@ -132,14 +143,17 @@ pub(crate) struct Cut {
 /// `crate::chunks`). For a document laid out whole these are empty: real
 /// headings and figures take no extra arguments (`dg-hx`, `dg-fx`), no
 /// contents entry stands in for one laid out elsewhere (`dg-ph`), no
-/// reference goes to another piece (`dg-far`), and the page count is read
-/// from the layout (`dg-total`).
+/// reference goes to another piece (`dg-far`), the page count is read
+/// from the layout (`dg-total`), and no page comes before the first
+/// (`dg-before`: only whether that number is odd matters, for facing
+/// pages).
 pub(crate) const CHUNK_DEFAULTS: &str = concat!(
     "#let dg-hx = (:)\n",
     "#let dg-fx = (:)\n",
     "#let dg-ph = (:)\n",
     "#let dg-far = (:)\n",
     "#let dg-total = none\n",
+    "#let dg-before = 0\n",
 );
 
 /// References, links, the page count and the contents entries, written
@@ -197,6 +211,19 @@ const INDEX_FN: &str = concat!(
     "}\n",
 );
 
+/// Which header or footer a page shows, in a section whose Master Page has
+/// more than one: `first` on the page with the section's `<dg-first>` mark
+/// (value = section), `even` on even pages of the report, `other` on the
+/// rest; `none` where the Master Page has no such pages of their own.
+const PICK_FN: &str = concat!(
+    "#let dg-pick(sec, first, even, other) = context {\n",
+    "  let pg = here().page()\n",
+    "  if first != none and query(<dg-first>).any(m => m.value == sec and m.location().page() == pg) { first }\n",
+    "  else if even != none and calc.even(pg + dg-before) { even }\n",
+    "  else { other }\n",
+    "}\n",
+);
+
 /// What the index shows when no term is marked.
 pub const NO_TERMS: &str = "No terms are marked for the index yet.";
 
@@ -212,9 +239,11 @@ pub const COLUMN_RULE_COLOR: &str = "#B8BEC6";
 /// and the page background draws a line down each gap between the marks
 /// that fall on (or span) that page. `xs` are the gap centres from the page
 /// edge, `ytop` the top margin and `yfoot` the bottom of the text area.
+/// With mirrored margins the text of an even page is `shift` further right.
 const COLUMN_RULES_FN: &str = concat!(
-    "#let dg-col-rules(sec, xs, ytop, yfoot) = context {\n",
+    "#let dg-col-rules(sec, xs, ytop, yfoot, shift) = context {\n",
     "  let pg = here().page()\n",
+    "  let xs = if calc.even(pg + dg-before) { xs.map(x => x + shift) } else { xs }\n",
     "  let starts = query(<dg-col-start>).filter(m => m.value == sec)\n",
     "  let ends = query(<dg-col-end>).filter(m => m.value == sec)\n",
     "  for (s, e) in starts.zip(ends) {\n",
@@ -248,7 +277,8 @@ const COLUMN_RULES_FN: &str = concat!(
 /// starts in the first column and the grid fits the space left on the page
 /// (`foot` is the bottom of the text area, measured from the top of the
 /// page); otherwise the blocks flow through `columns` as before. `x0` is
-/// the left edge of the text area and `tw` its width. With `rtl` (Phase 10 part 5) the run is
+/// the left edge of the text area (on an odd and on an even page) and `tw`
+/// its width. With `rtl` (Phase 10 part 5) the run is
 /// Arabic: the text direction is set right to left around the call, so
 /// `columns` and the grid both fill from the right, and the first column
 /// is the rightmost.
@@ -269,6 +299,7 @@ const DG_RUN_FN: &str = concat!(
     "    let first = marks.find(m => m.location().page() == last)\n",
     "    if first != none {\n",
     "      let p = first.location().position()\n",
+    "      let x0 = x0.at(calc.rem(p.page + dg-before + 1, 2))\n",
     "      let col = calc.clamp(calc.floor((p.x - x0 + gap / 2).pt() / (w + gap).pt()), 0, n - 1)\n",
     "      if col == (if rtl { n - 1 } else { 0 }) {\n",
     "        split = first.value.at(1)\n",
@@ -402,12 +433,25 @@ fn num(v: f64) -> String {
     format!("{v:.2}")
 }
 
-/// Page width and height in millimetres, after turning for landscape.
-pub(crate) fn page_size_mm(mp: &MasterPage) -> (f64, f64) {
-    let (w, h) = mp.paper.size_mm();
-    match mp.orientation {
-        Orientation::Portrait => (w, h),
-        Orientation::Landscape => (h, w),
+/// A figure at its place across the column, its caption with it. Typst
+/// centres figures itself.
+fn placed(figure: String, place: Placement) -> String {
+    let side = match place {
+        Placement::Center => return figure,
+        Placement::Left => "left",
+        Placement::Right => "right",
+    };
+    format!("#[#show figure: set align({side})\n{figure}]")
+}
+
+/// The paper of `#set page`: a name Typst knows, or a width and height.
+fn paper_args(paper: Paper) -> String {
+    match paper.typst() {
+        Some(name) => format!("paper: {}", lit(name)),
+        None => {
+            let (w, h) = paper.size_mm();
+            format!("width: {}mm, height: {}mm", num(w), num(h))
+        }
     }
 }
 
@@ -416,11 +460,12 @@ pub(crate) fn page_size_mm(mp: &MasterPage) -> (f64, f64) {
 pub(crate) fn column_gap_centres_mm(mp: &MasterPage, count: u8, gap_mm: f64) -> Vec<f64> {
     let n = f64::from(count.max(1));
     let width = mp.text_width_mm();
+    let left = mp.page_margins().left;
     let col = ((width - gap_mm * (n - 1.0)) / n).max(0.0);
     (1..count)
         .map(|i| {
             let i = f64::from(i);
-            mp.margins.left + i * col + (i - 1.0) * gap_mm + gap_mm / 2.0
+            left + i * col + (i - 1.0) * gap_mm + gap_mm / 2.0
         })
         .collect()
 }
@@ -471,6 +516,9 @@ struct Ctx<'a> {
     /// Whether the section being written has columns (a column break
     /// on a one-column page would start a new page, so it is left out).
     col_breaks: bool,
+    /// The width of the section's text, and of one of its columns, in mm.
+    text_mm: f64,
+    column_mm: f64,
     chart_files: BTreeMap<String, String>,
     figures: Vec<(Layer, String)>,
     /// Write the page-map marks (see [`compile_marked`]).
@@ -480,9 +528,10 @@ struct Ctx<'a> {
     /// Whether the section being written can be split between blocks (it
     /// has no columns).
     cut_ok: bool,
-    /// The document's text runs so far, with their text lengths (the live
-    /// compile only, see [`crate::textmap`]).
-    runs: Option<Vec<(TextPlace, usize)>>,
+    /// The document's text runs so far, with their text lengths and where
+    /// each starts in its text (the live compile only, see
+    /// [`crate::textmap`]).
+    runs: Option<Vec<(TextPlace, usize, usize)>>,
     /// Which text of the block being written the next inlines are.
     slot: Slot,
     /// Index path of the inline being written (see [`TextPlace::inlines`]).
@@ -494,6 +543,16 @@ struct Ctx<'a> {
     index: Option<Vec<IndexItem>>,
     /// Whether the text being written is a heading's.
     in_heading: bool,
+    /// Whether the paragraph being written has a tab (see
+    /// `spacing::TAB_FN`), and a decimal tab stop.
+    tabbed: bool,
+    decimal: bool,
+    /// The large first letter of the paragraph being written, until its
+    /// text comes, and whether the text is in small capitals.
+    drop: Option<characters::DropLetter>,
+    small_caps: bool,
+    /// The report's endnotes, as far as they are written.
+    endnotes: notes::Endnotes,
 }
 
 /// Compiles a document to Typst markup and files.
@@ -551,6 +610,8 @@ fn compile_with<'a>(
         labelled: BTreeSet::new(),
         uses_math: false,
         col_breaks: false,
+        text_mm: 0.0,
+        column_mm: 0.0,
         chart_files: BTreeMap::new(),
         figures: Vec::new(),
         marks,
@@ -569,25 +630,35 @@ fn compile_with<'a>(
             .any(|b| matches!(b.content, BlockContent::Index))
             .then(|| index_items(input.document)),
         in_heading: false,
+        tabbed: false,
+        decimal: false,
+        drop: None,
+        small_caps: false,
+        endnotes: notes::Endnotes::default(),
     };
-    for id in input.document.broken_references() {
-        ctx.broken.insert(format!("#{id}"));
+    // The pages show a missing reference where it is (see `inlines`), so
+    // that a deleted block does not stop them; an export stops.
+    if !cache_live {
+        for id in input.document.broken_references() {
+            ctx.broken.insert(format!("#{id}"));
+        }
     }
     for id in input.document.broken_citations() {
         ctx.broken.insert(format!("citation of source {id}"));
     }
     ctx.scan();
     let mut body = String::new();
-    for section in &input.document.sections {
+    let last = input.document.sections.len().saturating_sub(1);
+    for (n, section) in input.document.sections.iter().enumerate() {
         let start = body.len();
         ctx.spans.push(SectionSpan {
             start,
             head_end: start,
             end: start,
             cuts: Vec::new(),
-            outlines: [false; 3],
+            outlines: Vec::new(),
         });
-        ctx.section(section, &mut body)?;
+        ctx.section(section, n == last, &mut body)?;
         if let Some(span) = ctx.spans.last_mut() {
             span.end = body.len();
         }
@@ -610,12 +681,20 @@ fn compile_with<'a>(
                     cut.at = shift.apply(cut.at);
                     cut.pagebreak = cut.pagebreak.map(|p| shift.apply(p));
                 }
+                for (at, _) in &mut span.outlines {
+                    *at = shift.apply(*at);
+                }
+            }
+            for (from, to) in &mut ctx.endnotes.lists {
+                *from = body_start + shift.apply(*from);
+                *to = body_start + shift.apply(*to);
             }
             (clean, text)
         }
         None => (body, TextMap::default()),
     };
     if cache_live {
+        text.set_endnotes(std::mem::take(&mut ctx.endnotes.lists));
         text.set_section_starts(ctx.spans.iter().map(|s| body_start + s.start).collect());
     }
     ctx.out.push_str(&body);
@@ -688,6 +767,14 @@ impl Ctx<'_> {
                         kind: ElemKind::Anchor,
                     });
                 }
+                for label in self.endnotes.marks_in(id) {
+                    out.push(ElemSource {
+                        section: si,
+                        block: bi,
+                        id: label,
+                        kind: ElemKind::Anchor,
+                    });
+                }
                 let kind = match &b.content {
                     BlockContent::Heading { level, inlines } => ElemKind::Heading {
                         level: (*level).clamp(1, 3),
@@ -707,6 +794,14 @@ impl Ctx<'_> {
                     block: bi,
                     id: id.to_string(),
                     kind,
+                });
+            }
+            for label in self.endnotes.printed_after(si) {
+                out.push(ElemSource {
+                    section: si,
+                    block: s.blocks.len(),
+                    id: label,
+                    kind: ElemKind::Anchor,
                 });
             }
         }
@@ -733,7 +828,7 @@ impl Ctx<'_> {
                             linked.insert(id.to_string());
                         }
                     }
-                    Inline::Footnote { inlines } => walk(inlines, linked, math),
+                    Inline::Footnote { inlines, .. } => walk(inlines, linked, math),
                     Inline::Math { .. } => *math = true,
                     _ => {}
                 }
@@ -784,6 +879,7 @@ impl Ctx<'_> {
                     BlockContent::ColumnBreak => Target::Text("column".into()),
                     BlockContent::Bibliography { .. } => Target::Text("references".into()),
                     BlockContent::Index => Target::Text("index".into()),
+                    BlockContent::Contents { .. } => Target::Text("contents".into()),
                 };
                 self.targets.insert(id, target);
             }
@@ -808,6 +904,17 @@ impl Ctx<'_> {
             p.push_str("#import \"mitex/specs/mod.typ\": mitex-scope\n");
         }
         let _ = writeln!(p, "#set document(title: {})", lit(&doc.title));
+        let details = &doc.details;
+        if !details.author.is_empty() {
+            let _ = writeln!(p, "#set document(author: {})", lit(&details.author));
+        }
+        if !details.subject.is_empty() {
+            let _ = writeln!(p, "#set document(description: {})", lit(&details.subject));
+        }
+        if !details.keywords.is_empty() {
+            let words: Vec<String> = details.keywords.iter().map(|w| lit(w)).collect();
+            let _ = writeln!(p, "#set document(keywords: ({},))", words.join(", "));
+        }
         let _ = writeln!(
             p,
             "#set text(font: {}, size: {}pt, fill: {}, lang: \"en\")",
@@ -816,6 +923,19 @@ impl Ctx<'_> {
             rgb(&typo.text_color)
         );
         let _ = writeln!(p, "#set par(leading: {}em)", num(typo.leading_em));
+        if typo.hyphenate {
+            p.push_str("#set text(hyphenate: true)\n");
+        }
+        if self
+            .input
+            .theme
+            .master_pages
+            .values()
+            .any(|m| m.line_numbers.is_some())
+        {
+            // As in Word, the lines of tables have no numbers.
+            p.push_str("#show table: set par.line(numbering: none)\n");
+        }
         let _ = writeln!(
             p,
             "#show math.equation: set text(font: ({}, {}))",
@@ -870,6 +990,14 @@ impl Ctx<'_> {
         if self.index.is_some() {
             p.push_str(INDEX_FN);
         }
+        if !self.endnotes.is_empty() {
+            p.push_str(notes::HIDE_IN_LISTS);
+        }
+        if doc.sections.iter().flat_map(|s| &s.blocks).any(|b| {
+            matches!(&b.content, BlockContent::Paragraph { inlines, .. } if spacing::has_tab(inlines))
+        }) {
+            p.push_str(spacing::TAB_FN);
+        }
         let _ = writeln!(p, "#show link: set text(fill: {})", rgb(&typo.link_color));
         p.push_str("#set table(stroke: 0.5pt + rgb(\"#C9CED6\"), inset: 5pt)\n");
         p.push_str("#show table.cell.where(y: 0): set text(weight: \"bold\")\n");
@@ -887,6 +1015,14 @@ impl Ctx<'_> {
         {
             p.push_str(DG_RUN_FN);
         }
+        if doc
+            .sections
+            .iter()
+            .filter_map(|s| self.master(&s.master_page))
+            .any(|mp| mp.first_page.is_some() || mp.even_pages.is_some())
+        {
+            p.push_str(PICK_FN);
+        }
         p.push_str(PREVIEW_LAYERS_MARKER);
         p.push('\n');
         self.out = p;
@@ -896,9 +1032,54 @@ impl Ctx<'_> {
         self.input.theme.master_pages.get(name)
     }
 
-    fn running(&self, r: &Running, mp: &MasterPage, section: &Section) -> String {
-        let part = |parts: &[RunningPart]| -> String {
-            let mut s = String::new();
+    /// The header of `section`'s pages, or with `footer` their footer, as an
+    /// argument of `#set page`.
+    fn running(
+        &mut self,
+        mp: &MasterPage,
+        section: &Section,
+        footer: bool,
+    ) -> Result<String, CompileError> {
+        let side = |p: &RunningPair| (if footer { &p.footer } else { &p.header }).clone();
+        let other = if footer { &mp.footer } else { &mp.header };
+        let first = mp.first_page.as_ref().map(side);
+        let even = mp.even_pages.as_ref().map(side);
+        if [Some(other), first.as_ref(), even.as_ref()]
+            .into_iter()
+            .flatten()
+            .all(Running::is_empty)
+        {
+            return Ok("none".into());
+        }
+        let mut shown = self.running_line(other, mp, section, footer)?;
+        if first.is_some() || even.is_some() {
+            let mut own = |r: Option<Running>| match r {
+                Some(r) => self.running_line(&r, mp, section, footer),
+                None => Ok("none".into()),
+            };
+            let (first, even) = (own(first)?, own(even)?);
+            shown = format!(
+                "dg-pick({}, {first}, {even}, {shown})",
+                lit(section.id.as_str())
+            );
+        }
+        let kind = if footer { "footer" } else { "header" };
+        Ok(format!("pdf.artifact(kind: \"{kind}\", {shown})"))
+    }
+
+    /// One header or footer: its three slots on a line.
+    fn running_line(
+        &mut self,
+        r: &Running,
+        mp: &MasterPage,
+        section: &Section,
+        footer: bool,
+    ) -> Result<String, CompileError> {
+        if r.is_empty() {
+            return Ok("[]".into());
+        }
+        let mut slots = [&r.start, &r.center, &r.end].map(|_| String::new());
+        for (s, parts) in slots.iter_mut().zip([&r.start, &r.center, &r.end]) {
             for p in parts {
                 match p {
                     RunningPart::Text { text: t } => s.push_str(&text(t)),
@@ -913,30 +1094,83 @@ impl Ctx<'_> {
                     RunningPart::SectionTitle => {
                         s.push_str(&text(section.title.as_deref().unwrap_or("")));
                     }
+                    RunningPart::Date { style } => {
+                        let day = self.data().today();
+                        s.push_str(&text(&day.map_or_else(String::new, |d| style.write(d))));
+                    }
+                    RunningPart::Picture { asset, height_mm } => {
+                        s.push_str(&self.running_picture(asset, *height_mm, mp, footer)?);
+                    }
                 }
                 s.push(' ');
             }
-            s
+        }
+        // Words beside a picture stand on its foot in a header, and level
+        // with its top in a footer: the side nearest the text.
+        let align = if r.has_picture() && !footer {
+            "(start + bottom, center + bottom, end + bottom)"
+        } else {
+            "(start, center, end)"
         };
-        format!(
-            "[#set text(size: 8.5pt, fill: rgb(\"#5B6470\")); #grid(columns: (1fr, auto, 1fr), align: (start, center, end), [{}], [{}], [{}])]",
-            part(&r.start),
-            part(&r.center),
-            part(&r.end)
-        )
+        Ok(format!(
+            "[#set text(size: 8.5pt, fill: rgb(\"#5B6470\")); #grid(columns: (1fr, auto, 1fr), align: {align}, [{}], [{}], [{}])]",
+            slots[0], slots[1], slots[2]
+        ))
     }
 
-    fn section(&mut self, section: &Section, out: &mut String) -> Result<(), CompileError> {
+    /// A picture in a header or footer.
+    fn running_picture(
+        &mut self,
+        asset: &AssetRef,
+        height_mm: u8,
+        mp: &MasterPage,
+        footer: bool,
+    ) -> Result<String, CompileError> {
+        let asset = asset.as_str();
+        let Some(bytes) = self.input.assets.get(asset) else {
+            self.broken.insert(format!("image {asset}"));
+            return Ok(String::new());
+        };
+        let size = docugrid_media::picture_size(bytes).unwrap_or((1, 1));
+        let width = mp.running_picture_width_mm(height_mm, footer, size);
+        let path = self.picture_file(asset, bytes, width, None)?;
+        Ok(format!(
+            "#box(image({}, width: {}mm));",
+            lit(&path),
+            num(width)
+        ))
+    }
+
+    /// Writes `section`; `last` is whether it is the report's last.
+    fn section(
+        &mut self,
+        section: &Section,
+        last: bool,
+        out: &mut String,
+    ) -> Result<(), CompileError> {
         let Some(mp) = self.master(&section.master_page).cloned() else {
             self.broken
                 .insert(format!("master page {}", section.master_page));
             return Ok(());
         };
-        let m = mp.margins;
+        let m = mp.page_margins();
+        // Typst's inside margin is at the left on odd pages. Whether a
+        // page is odd depends on the pages before: `chunks.rs` tells a piece
+        // of a long report, `live/warm.rs` a section laid out on its own (it
+        // sets the binding itself).
+        let (left, right, binding) = match (mp.mirror_margins, self.runs.is_some()) {
+            (false, _) => ("left", "right", ""),
+            (true, true) => ("inside", "outside", ""),
+            (true, false) => (
+                "inside",
+                "outside",
+                "binding: if calc.odd(dg-before) { right } else { left }, ",
+            ),
+        };
         let _ = write!(
             out,
-            "#set page(paper: {}, flipped: {}, margin: (top: {}mm, bottom: {}mm, left: {}mm, right: {}mm), columns: {}, numbering: {}",
-            lit(mp.paper.typst()),
+            "#set page({}, flipped: {}, {binding}margin: (top: {}mm, bottom: {}mm, {left}: {}mm, {right}: {}mm), columns: {}, numbering: {}",
+            paper_args(mp.paper),
             mp.orientation == Orientation::Landscape,
             num(m.top),
             num(m.bottom),
@@ -949,65 +1183,38 @@ impl Ctx<'_> {
             },
             mp.numbering.typst().map_or_else(|| "none".to_string(), lit),
         );
-        let header = if mp.header.start.is_empty()
-            && mp.header.center.is_empty()
-            && mp.header.end.is_empty()
-        {
-            "none".to_string()
-        } else {
-            format!(
-                "pdf.artifact(kind: \"header\", {})",
-                self.running(&mp.header, &mp, section)
-            )
-        };
-        let footer = if mp.footer.start.is_empty()
-            && mp.footer.center.is_empty()
-            && mp.footer.end.is_empty()
-        {
-            "none".to_string()
-        } else {
-            format!(
-                "pdf.artifact(kind: \"footer\", {})",
-                self.running(&mp.footer, &mp, section)
-            )
-        };
-        let watermark = mp.watermark.as_ref().map(|w| {
-            format!(
-                "pdf.artifact(kind: \"watermark\", place(center + horizon, rotate(-35deg, text(size: 64pt, weight: \"bold\", fill: {}.transparentize({}%))[{}])))",
-                rgb(&w.color),
-                100u8.saturating_sub(w.opacity_percent.min(100)),
-                text(&w.text)
-            )
-        });
-        let rules = section.columns.filter(|c| c.line && c.count > 1).map(|c| {
-            let (_, height) = page_size_mm(&mp);
-            let xs = column_gap_centres_mm(&mp, c.count, f64::from(c.gap_mm))
-                .iter()
-                .map(|x| format!("{}mm", num(*x)))
-                .collect::<Vec<_>>();
-            format!(
-                "pdf.artifact(kind: \"other\", dg-col-rules({}, ({},), {}mm, {}mm))",
-                lit(section.id.as_str()),
-                xs.join(", "),
-                num(m.top),
-                num(height - m.bottom)
-            )
-        });
-        let background = match (watermark, rules) {
-            (None, None) => "none".to_string(),
-            (Some(w), None) => w,
-            (None, Some(r)) => r,
-            (Some(w), Some(r)) => format!("[#{w}#{r}]"),
-        };
+        let bleed = self.input.preset.bleed_mm();
+        if bleed > 0.0 {
+            let _ = write!(out, ", bleed: {}mm", num(bleed));
+        }
+        if mp.binding.side == BindingSide::Top && !mp.binding.is_none() {
+            // Typst puts the header 30% of the top margin above the text:
+            // of the margin without the binding, or it would be bound in.
+            let _ = write!(out, ", header-ascent: {}mm", num(mp.margins.top * 0.3));
+        }
+        let header = self.running(&mp, section, false)?;
+        let footer = self.running(&mp, section, true)?;
+        let background = self.page_look(&mp, section)?;
         let _ = writeln!(
             out,
             ", header: {header}, footer: {footer}, background: {background})"
         );
+        // In the head, which each piece of a long section repeats.
+        self.line_numbers(&mp, out);
         if let Some(span) = self.spans.last_mut() {
             span.head_end = out.len();
         }
         if mp.restart_numbering {
             out.push_str("#counter(page).update(1)\n");
+        }
+        if mp
+            .line_numbers
+            .is_some_and(|l| l.restart == LineRestart::Section)
+        {
+            out.push_str("#metadata(none) <dg-lnr>\n");
+        }
+        if mp.first_page.is_some() {
+            let _ = writeln!(out, "#metadata({}) <dg-first>", lit(section.id.as_str()));
         }
         if self.marks {
             let _ = writeln!(out, "#metadata({}) <dg-s>", lit(section.id.as_str()));
@@ -1015,39 +1222,29 @@ impl Ctx<'_> {
         if mp.show_document_title {
             out.push_str("#title()\n\n");
         }
-        let typo = self.input.theme.typography.clone();
-        if let Some(span) = self.spans.last_mut() {
-            for g in &mp.generated {
-                let i = match g {
-                    Generated::TableOfContents => 0,
-                    Generated::ListOfTables => 1,
-                    Generated::ListOfFigures => 2,
-                };
-                span.outlines[i] = true;
-            }
-        }
         for g in &mp.generated {
-            let _ = match g {
-                Generated::TableOfContents => writeln!(
-                    out,
-                    "#outline(title: [{}], target: heading)\n",
-                    text(&typo.contents_title)
-                ),
-                Generated::ListOfTables => writeln!(
-                    out,
-                    "#outline(title: [{}], target: figure.where(kind: table))\n",
-                    text(&typo.tables_title)
-                ),
-                Generated::ListOfFigures => writeln!(
-                    out,
-                    "#outline(title: [{}], target: figure.where(kind: image))\n",
-                    text(&typo.figures_title)
-                ),
+            let list = match g {
+                Generated::TableOfContents => ContentsList::Headings,
+                Generated::ListOfTables => ContentsList::Tables,
+                Generated::ListOfFigures => ContentsList::Figures,
             };
+            self.note_contents(list, out.len());
+            let _ = writeln!(out, "{}\n", self.contents(list, None, None));
         }
         let blocks = &section.blocks;
         self.col_breaks = section.columns.is_some_and(|c| c.count > 1) || mp.columns > 1;
         self.cut_ok = !self.col_breaks;
+        self.text_mm = mp.text_width_mm();
+        self.column_mm = match section.columns {
+            Some(c) => {
+                let n = f64::from(c.count.max(1));
+                (self.text_mm - (n - 1.0) * f64::from(c.gap_mm)) / n
+            }
+            None => self.text_mm / f64::from(mp.columns.max(1)),
+        };
+        // Below a title or a contents list the first block is not the first
+        // on its page.
+        let top = !mp.show_document_title && mp.generated.is_empty();
         match section.columns {
             Some(cols) if cols.count > 1 => {
                 // Runs of blocks flow through the columns; a block that
@@ -1056,8 +1253,9 @@ impl Ctx<'_> {
                 let mut i = 0;
                 let mut run = 0usize;
                 while i < blocks.len() {
+                    out.push_str(&self.gap(blocks, i, top));
                     if blocks[i].spans_columns() {
-                        self.blocks(&blocks[i..=i], &mp, out)?;
+                        self.blocks(blocks, i..i + 1, &mp, out)?;
                         i += 1;
                         continue;
                     }
@@ -1066,10 +1264,12 @@ impl Ctx<'_> {
                         j += 1;
                     }
                     // Arabic runs fill their columns right to left.
-                    let rtl = blocks[i..j].iter().all(|b| {
-                        b.dir == Direction::Rtl
-                            || (b.dir == Direction::Auto && b.lang == Some(Lang::Ar))
-                    });
+                    let rtl = blocks[i..j].iter().all(Block::is_rtl);
+                    for b in &blocks[i..j] {
+                        if let BlockContent::Contents { list, .. } = b.content {
+                            self.note_contents(list, out.len());
+                        }
+                    }
                     // Marks for the line between the columns (see
                     // COLUMN_RULES_FN): where this run starts and ends.
                     let (mark_start, mark_end) = if cols.line {
@@ -1084,7 +1284,7 @@ impl Ctx<'_> {
                     // The last page of the run is balanced (DG_RUN_FN);
                     // an Arabic run fills its columns right to left.
                     let key = lit(&format!("{}/{run}", section.id));
-                    let items = self.block_items(&blocks[i..j], &mp)?;
+                    let items = self.block_items(blocks, i..j, &mp)?;
                     let mut list = String::new();
                     for (k, (markup, brk, _)) in items.into_iter().enumerate() {
                         if brk {
@@ -1096,13 +1296,17 @@ impl Ctx<'_> {
                             );
                         }
                     }
-                    let (width, height) = page_size_mm(&mp);
+                    let (width, height) = mp.page_size_mm();
                     let inner = format!(
-                        "{}#dg-run({key}, {}, {}mm, {}mm, {}mm, {}mm, {rtl}, (\n{list}))\n#metadata({key}) <dg-re>\n",
+                        "{}#dg-run({key}, {}, {}mm, {}, {}mm, {}mm, {rtl}, (\n{list}))\n#metadata({key}) <dg-re>\n",
                         if rtl { "#set text(dir: rtl)\n" } else { "" },
                         cols.count,
                         cols.gap_mm,
-                        num(m.left),
+                        format_args!(
+                            "({}mm, {}mm)",
+                            num(m.left),
+                            num(mp.even_page_margins().left)
+                        ),
                         num(width - m.left - m.right),
                         num(height - m.bottom),
                     );
@@ -1114,24 +1318,37 @@ impl Ctx<'_> {
                     i = j;
                 }
             }
-            _ => self.blocks(blocks, &mp, out)?,
+            _ => {
+                if !blocks.is_empty() {
+                    out.push_str(&self.gap(blocks, 0, top));
+                }
+                self.blocks(blocks, 0..blocks.len(), &mp, out)?;
+            }
         }
         self.cut_ok = false;
+        if last || self.input.document.endnotes_at == EndnotePlace::Section {
+            self.print_endnotes(out)?;
+        }
         // Each section starts on a new page.
         out.push_str("#pagebreak(weak: true)\n\n");
         Ok(())
     }
 
-    /// Blocks in order; consecutive half-width charts sit side by side.
+    /// The blocks of `range` in order; consecutive half-width charts sit
+    /// side by side.
     fn blocks(
         &mut self,
         blocks: &[Block],
+        range: Range<usize>,
         mp: &MasterPage,
         out: &mut String,
     ) -> Result<(), CompileError> {
         let cut_ok = self.cut_ok;
-        for (markup, brk, at) in self.block_items(blocks, mp)? {
+        for (markup, brk, at) in self.block_items(blocks, range, mp)? {
             let start = out.len();
+            if let BlockContent::Contents { list, .. } = blocks[at].content {
+                self.note_contents(list, start);
+            }
             if !brk {
                 out.push_str(&markup);
             } else if self.col_breaks {
@@ -1164,18 +1381,20 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    /// The markup of each block in order, as `(markup, is-column-break)`;
+    /// The markup of each block of `range` in order, as `(markup,
+    /// is-column-break, index)`, each but the first with the space before it;
     /// consecutive half-width charts sit side by side in one item. With
     /// page-map marks on, each item starts with `<dg-b>` and ends with
     /// `<dg-be>` marks for its blocks.
     fn block_items(
         &mut self,
         blocks: &[Block],
+        range: Range<usize>,
         mp: &MasterPage,
     ) -> Result<Vec<(String, bool, usize)>, CompileError> {
         let mut items = Vec::new();
-        let mut i = 0;
-        while i < blocks.len() {
+        let mut i = range.start;
+        while i < range.end {
             if matches!(blocks[i].content, BlockContent::ColumnBreak) {
                 items.push((String::new(), true, i));
                 i += 1;
@@ -1185,7 +1404,7 @@ impl Ctx<'_> {
             let mut out = String::new();
             // Consecutive half-width charts sit side by side.
             if Self::half_chart(&blocks[i]) {
-                while j < blocks.len() && Self::half_chart(&blocks[j]) {
+                while j < range.end && Self::half_chart(&blocks[j]) {
                     j += 1;
                 }
                 let mut cells = Vec::new();
@@ -1213,6 +1432,9 @@ impl Ctx<'_> {
                 let body = out.trim_end_matches('\n');
                 out = format!("{start}{body}\n{end}\n");
             }
+            if i > range.start {
+                out.insert_str(0, &self.gap(blocks, i, false));
+            }
             items.push((out, false, i));
             i = j;
         }
@@ -1237,6 +1459,8 @@ impl Ctx<'_> {
         }
     }
 
+    /// `inner` in the block's language and direction, hyphenated and its
+    /// lines numbered or not.
     fn wrap_lang(block: &Block, inner: &str) -> String {
         let mut set = String::new();
         if let Some(lang) = block.lang {
@@ -1246,6 +1470,12 @@ impl Ctx<'_> {
             Direction::Auto => {}
             Direction::Ltr => set.push_str("#set text(dir: ltr)\n"),
             Direction::Rtl => set.push_str("#set text(dir: rtl)\n"),
+        }
+        if block.format.no_hyphenation {
+            set.push_str("#set text(hyphenate: false)\n");
+        }
+        if block.format.no_line_numbers {
+            set.push_str("#set par.line(numbering: none)\n");
         }
         if set.is_empty() {
             inner.to_string()
@@ -1275,14 +1505,25 @@ impl Ctx<'_> {
                 inlines,
             } => {
                 self.slot = Slot::Body;
-                let mut inner = self.inlines(inlines, &block.id)?;
-                inner.push_str(&self.empty_line(inlines, &block.id));
-                inner = match align {
-                    Align::Start => inner,
-                    Align::Justify => format!("#set par(justify: true)\n{inner}"),
-                    Align::Center => format!("#align(center)[{inner}]"),
-                    Align::End => format!("#align(end)[{inner}]"),
+                self.tabbed = spacing::has_tab(inlines);
+                self.decimal = self.tabbed
+                    && block
+                        .format
+                        .tabs
+                        .iter()
+                        .any(|t| t.align == docugrid_ast::TabAlign::Decimal);
+                self.drop = self.drop_letter(block);
+                let inner = self.inlines(inlines, &block.id);
+                let mut inner = match inner {
+                    Ok(inner) => inner,
+                    Err(e) => {
+                        self.tabbed = false;
+                        return Err(e);
+                    }
                 };
+                inner.push_str(&self.empty_line(inlines, &block.id));
+                let inner = self.paragraph(block, *align, inner);
+                self.tabbed = false;
                 match style {
                     ParagraphStyle::Normal => inner,
                     ParagraphStyle::Callout => format!(
@@ -1299,16 +1540,25 @@ impl Ctx<'_> {
                 self.in_heading = false;
                 let mut inner = inner?;
                 inner.push_str(&self.empty_line(inlines, &block.id));
-                format!(
+                let heading = format!(
                     "#heading(level: {}, ..dg-hx)[{inner}] <{id}>",
                     (*level).clamp(1, 3)
-                )
+                );
+                self.line_spacing(block, heading)
             }
-            BlockContent::List { ordered, items } => self.list(*ordered, items, &block.id, &[])?,
+            BlockContent::List { ordered, items } => {
+                let list = self.list(*ordered, items, &block.id, &[])?;
+                self.line_spacing(block, list)
+            }
             BlockContent::PageBreak => "#pagebreak()".to_string(),
             BlockContent::ColumnBreak => String::new(),
             BlockContent::Bibliography { all } => self.bibliography(*all),
             BlockContent::Index => self.index(),
+            BlockContent::Contents {
+                list,
+                title,
+                levels,
+            } => self.contents(*list, title.as_deref(), *levels),
             BlockContent::Equation { latex } => {
                 let math = self.math(latex, &block.id)?;
                 // The mark after it gives the equation's bottom on the
@@ -1323,14 +1573,15 @@ impl Ctx<'_> {
             BlockContent::Table {
                 table,
                 layout,
+                lines,
                 caption,
-            } => self.table(table, *layout, caption, block, mp)?,
-            BlockContent::Chart { width, .. } => {
+            } => self.table(table, (*layout, *lines), caption, block, mp)?,
+            BlockContent::Chart { width, place, .. } => {
                 let fig = self.chart_figure(block, mp, "100%")?;
                 if *width == ChartWidth::AutoLandscape && mp.orientation == Orientation::Portrait {
                     format!("#page(flipped: true)[{fig}]")
                 } else {
-                    fig
+                    placed(fig, *place)
                 }
             }
             BlockContent::Image {
@@ -1339,14 +1590,12 @@ impl Ctx<'_> {
                 crop,
                 caption,
                 width,
-            } => self.image(
-                asset.as_str(),
-                alt,
-                (crop.as_ref(), *width),
-                caption,
-                block,
-                mp,
-            )?,
+                place,
+            } => {
+                let shape = (crop.as_ref(), *width);
+                let fig = self.image(asset.as_str(), alt, shape, caption, block, mp)?;
+                placed(fig, *place)
+            }
         };
         let anchor = if matches!(
             block.content,
@@ -1361,7 +1610,10 @@ impl Ctx<'_> {
             self.anchor(id)
         };
         out.push_str(&anchor);
-        out.push_str(&Self::wrap_lang(block, &body));
+        out.push_str(&Self::flow(
+            block,
+            Self::wrap_lang(block, &self.indented(block, self.boxed(block, body))),
+        ));
         out.push_str("\n\n");
         Ok(())
     }
@@ -1411,8 +1663,7 @@ impl Ctx<'_> {
             match i {
                 Inline::Text { text: t, marks } => {
                     s.push_str(&self.index_mark(inlines, n, id));
-                    let literal = self.doc_text(t, id);
-                    s.push_str(&self.marked(literal, marks));
+                    s.push_str(&self.marked_text(t, marks, id));
                 }
                 Inline::DataPill { reference } => match self.data().pill(reference) {
                     Some(v) => {
@@ -1445,13 +1696,22 @@ impl Ctx<'_> {
                         let label = if t.is_empty() { "↗" } else { t.as_str() };
                         let _ = write!(s, "#dg-link({})[{}];", lit(target.as_str()), text(label));
                     }
+                    None if self.runs.is_some() => s.push_str(notes::MISSING_REFERENCE),
                     None => {
                         self.broken.insert(format!("#{target}"));
                     }
                 },
-                Inline::Footnote { inlines } => {
+                Inline::Footnote {
+                    inlines,
+                    endnote: true,
+                } => s.push_str(&self.endnote(inlines, id)),
+                Inline::Footnote { inlines, .. } => {
                     let inner = self.inlines(inlines, id)?;
                     let _ = write!(s, "#footnote[{inner}];");
+                }
+                Inline::LineBreak if self.tabbed => {
+                    s.push_str(spacing::LINE_END_MARK);
+                    s.push_str("#linebreak();");
                 }
                 Inline::LineBreak => s.push_str("#linebreak();"),
             }
@@ -1566,9 +1826,52 @@ impl Ctx<'_> {
         ))
     }
 
-    /// The document's text `t` as markup (`#"t";`), recorded as a run of
-    /// block `id` in the live compile.
-    fn doc_text(&mut self, t: &str, id: &BlockId) -> String {
+    /// The document's text `t`, `from` bytes into its inline, as markup
+    /// (`#"t";`), recorded as a run of block `id` in the live compile.
+    fn doc_text(&mut self, t: &str, from: usize, id: &BlockId) -> String {
+        if self.tabbed && (t.contains('\t') || (self.decimal && t.contains('.'))) {
+            return self.tabbed_text(t, from, id);
+        }
+        self.text_piece(t, from, id)
+    }
+
+    /// The text `t` of a paragraph with tab stops: in pieces, each tab
+    /// ending its piece and followed by the room up to its stop, and with
+    /// a decimal stop a mark before each `.` (see `spacing::TAB_FN`). In
+    /// the live compile each piece is a run of its own.
+    fn tabbed_text(&mut self, t: &str, from: usize, id: &BlockId) -> String {
+        let mut out = String::new();
+        let mut start = 0;
+        for (i, c) in t.char_indices() {
+            let (cut, mark) = match c {
+                '\t' => (i + 1, spacing::TAB_MARK),
+                '.' if self.decimal => (i, spacing::DECIMAL_MARK),
+                _ => continue,
+            };
+            if cut > start {
+                out.push_str(&self.text_piece(&t[start..cut], from + start, id));
+            }
+            out.push_str(mark);
+            start = cut;
+        }
+        if start < t.len() {
+            out.push_str(&self.text_piece(&t[start..], from + start, id));
+        }
+        out
+    }
+
+    /// The piece `t` of a text, `from` bytes into it, as markup.
+    fn text_piece(&mut self, t: &str, from: usize, id: &BlockId) -> String {
+        if self.small_caps {
+            self.small_caps_piece(t, from, id)
+        } else {
+            self.run_piece(t, from, id)
+        }
+    }
+
+    /// A piece of text as it is shown, as markup (`#"t";`), recorded as a
+    /// run of block `id` in the live compile.
+    fn run_piece(&mut self, t: &str, from: usize, id: &BlockId) -> String {
         let Some(runs) = self.runs.as_mut() else {
             return text(t);
         };
@@ -1577,7 +1880,7 @@ impl Ctx<'_> {
             slot: self.slot.clone(),
             inlines: self.inline_path.clone(),
         };
-        runs.push((place, t.len()));
+        runs.push((place, t.len(), from));
         crate::textmap::marked_literal(runs.len() - 1, &lit(t))
     }
 
@@ -1599,6 +1902,7 @@ impl Ctx<'_> {
                 inlines: vec![0],
             },
             t.len(),
+            0,
         ));
         crate::textmap::marked_literal(runs.len() - 1, &lit(shown))
     }
@@ -1629,6 +1933,7 @@ impl Ctx<'_> {
                 inlines: vec![inlines.len()],
             },
             0,
+            0,
         ));
         crate::textmap::marked_literal(runs.len() - 1, &lit(EMPTY_LINE))
     }
@@ -1654,47 +1959,6 @@ impl Ctx<'_> {
         None
     }
 
-    /// `s` (the text's markup) with the text's marks applied.
-    fn marked(&mut self, mut s: String, marks: &Marks) -> String {
-        let mut args = Vec::new();
-        if marks.bold {
-            args.push("weight: \"bold\"".to_string());
-        }
-        if marks.italic {
-            args.push("style: \"italic\"".to_string());
-        }
-        if let Some(c) = &marks.color {
-            args.push(format!("fill: {}", rgb(c.as_str())));
-        }
-        if let Some(font) = &marks.font
-            && let Some(list) = self.font_list(font)
-        {
-            args.push(format!("font: {list}"));
-        }
-        if let Some(size) = marks.size_half_pt {
-            args.push(format!("size: {}pt", num(f64::from(size) / 2.0)));
-        }
-        if !args.is_empty() {
-            s = format!("#text({})[{s}];", args.join(", "));
-        }
-        if marks.underline {
-            s = format!("#underline[{s}];");
-        }
-        if marks.strike {
-            s = format!("#strike[{s}];");
-        }
-        if let Some(h) = &marks.highlight {
-            s = format!("#highlight(fill: {})[{s}];", rgb(h.as_str()));
-        }
-        if let Some(link) = &marks.link {
-            s = match link.as_str().strip_prefix('#') {
-                Some(id) => format!("#dg-link({})[{s}];", lit(id)),
-                None => format!("#link({})[{s}];", lit(link.as_str())),
-            };
-        }
-        s
-    }
-
     fn caption(&mut self, caption: &[Inline], id: &BlockId) -> Result<String, CompileError> {
         if caption.is_empty() {
             Ok("none".into())
@@ -1702,103 +1966,6 @@ impl Ctx<'_> {
             self.slot = Slot::Caption;
             Ok(format!("[{}]", self.inlines(caption, id)?))
         }
-    }
-
-    fn table(
-        &mut self,
-        name: &str,
-        layout: TableLayout,
-        caption: &[Inline],
-        block: &Block,
-        mp: &MasterPage,
-    ) -> Result<String, CompileError> {
-        let Some(data) = self.data().table(name) else {
-            self.broken.insert(format!("table {name}"));
-            return Ok(String::new());
-        };
-        let TableData {
-            columns,
-            rows,
-            styles,
-            header_styles,
-        } = data;
-        let n = columns.len();
-        if n == 0 {
-            return Err(CompileError::Invalid(format!(
-                "table {name} has no columns"
-            )));
-        }
-        if n.saturating_mul(rows.len() + 1) > MAX_TABLE_CELLS {
-            return Err(CompileError::Invalid(format!(
-                "table {name} has too many cells"
-            )));
-        }
-        let landscape = layout == TableLayout::AutoLandscape
-            && mp.orientation == Orientation::Portrait
-            && needs_landscape(
-                &columns,
-                &rows,
-                mp.text_width_mm(),
-                self.input.theme.typography.body_size_pt,
-            );
-        let widths = match layout {
-            TableLayout::FitMargin => format!("({})", vec!["1fr"; n].join(", ")),
-            TableLayout::RepeatHeader | TableLayout::AutoLandscape => {
-                format!("({})", vec!["auto"; n].join(", "))
-            }
-        };
-        let aligns: Vec<&str> = columns
-            .iter()
-            .map(|c| match c.align {
-                ColumnAlign::Start => "start",
-                ColumnAlign::End => "end",
-            })
-            .collect();
-        let mut t = String::new();
-        let _ = write!(
-            t,
-            "table(columns: {widths}, align: ({},), table.header(repeat: true, ",
-            aligns.join(", ")
-        );
-        let heads: Vec<String> = columns
-            .iter()
-            .enumerate()
-            .map(|(k, c)| {
-                let body = self.cell_text(&c.header, &block.id, 0, k);
-                styled_cell(body, header_styles.get(k))
-            })
-            .collect();
-        t.push_str(&heads.join(", "));
-        t.push_str("), ");
-        for (r, row) in rows.iter().enumerate() {
-            for (k, col) in columns.iter().enumerate() {
-                let cell = row.get(k).map_or("", String::as_str);
-                let cell = self.cell_text(cell, &block.id, r + 1, k);
-                let body = if col.align == ColumnAlign::End {
-                    format!("#text(number-width: \"tabular\")[{cell}]")
-                } else {
-                    cell
-                };
-                let cell = styled_cell(body, styles.get(r).and_then(|s| s.get(k)));
-                let _ = write!(t, "{cell}, ");
-            }
-        }
-        t.push(')');
-        let cap = self.caption(caption, &block.id)?;
-        let small = if n > 6 {
-            "#set text(size: 0.85em)\n"
-        } else {
-            ""
-        };
-        let fig = format!(
-            "#[{small}#figure(kind: table, ..dg-fx, caption: {cap}, {t}) <{}>]",
-            block.id
-        );
-        Ok(if landscape {
-            format!("#page(flipped: true)[{fig}]")
-        } else {
-            fig
-        })
     }
 
     fn chart_figure(
@@ -1862,22 +2029,16 @@ impl Ctx<'_> {
         ))
     }
 
-    fn image(
+    /// Makes the file of a picture shown `shown` mm wide, and gives its
+    /// path in the markup's files.
+    fn picture_file(
         &mut self,
         asset: &str,
-        alt: &str,
-        (crop, width): (Option<&docugrid_ast::Crop>, Option<u8>),
-        caption: &[Inline],
-        block: &Block,
-        mp: &MasterPage,
+        bytes: &[u8],
+        shown: f64,
+        crop: Option<&docugrid_ast::Crop>,
     ) -> Result<String, CompileError> {
-        let (assets, preset) = (self.input.assets, self.input.preset);
-        let Some(bytes) = assets.get(asset) else {
-            self.broken.insert(format!("image {asset}"));
-            return Ok(String::new());
-        };
-        let text_width = mp.text_width_mm() / f64::from(mp.columns.max(1));
-        let shown = docugrid_ast::image_width_mm(width, natural_width_mm(bytes), text_width);
+        let preset = self.input.preset;
         let crop = crop.map(|c| docugrid_media::Crop {
             left: c.left,
             top: c.top,
@@ -1891,28 +2052,43 @@ impl Ctx<'_> {
             crop.map(|c| (c.left, c.top, c.right, c.bottom)),
             format!("{preset:?}"),
         ));
-        let CachedFile { name, bytes } =
-            self.figure_file(key, || {
-                let prepared = docugrid_media::prepare_for_export(bytes, shown, crop, preset)
-                    .map_err(|e| CompileError::Image {
-                        asset: asset.to_string(),
-                        error: e.to_string(),
-                    })?;
-                let bytes = if prepared.format == Format::Svg {
-                    crate::outline::outline_text(&prepared.bytes).map_err(|error| {
-                        CompileError::Image {
-                            asset: asset.to_string(),
-                            error,
-                        }
-                    })?
-                } else {
-                    prepared.bytes
-                };
-                let name = docugrid_media::asset_name(&bytes, prepared.format);
-                Ok(CachedFile { name, bytes })
-            })?;
+        let failed = |error: String| CompileError::Image {
+            asset: asset.to_string(),
+            error,
+        };
+        let CachedFile { name, bytes } = self.figure_file(key, || {
+            let prepared = docugrid_media::prepare_for_export(bytes, shown, crop, preset)
+                .map_err(|e| failed(e.to_string()))?;
+            let bytes = if prepared.format == Format::Svg {
+                crate::outline::outline_text(&prepared.bytes).map_err(failed)?
+            } else {
+                prepared.bytes
+            };
+            let name = docugrid_media::asset_name(&bytes, prepared.format);
+            Ok(CachedFile { name, bytes })
+        })?;
         let path = format!("assets/{name}");
         self.files.entry(path.clone()).or_insert(bytes);
+        Ok(path)
+    }
+
+    fn image(
+        &mut self,
+        asset: &str,
+        alt: &str,
+        (crop, width): (Option<&docugrid_ast::Crop>, Option<u8>),
+        caption: &[Inline],
+        block: &Block,
+        mp: &MasterPage,
+    ) -> Result<String, CompileError> {
+        let assets = self.input.assets;
+        let Some(bytes) = assets.get(asset) else {
+            self.broken.insert(format!("image {asset}"));
+            return Ok(String::new());
+        };
+        let text_width = mp.text_width_mm() / f64::from(mp.columns.max(1));
+        let shown = docugrid_ast::image_width_mm(width, natural_width_mm(bytes), text_width);
+        let path = self.picture_file(asset, bytes, shown, crop)?;
         let mut alt = alt.trim().to_string();
         if alt.is_empty() {
             alt = plain(caption, self.data());
@@ -1974,49 +2150,12 @@ fn roxml_width(svg: &str) -> Option<f64> {
     rest[..rest.find('"')?].trim_end_matches("px").parse().ok()
 }
 
-/// One table cell, with the look set in Calc (bold, italic, fill, alignment).
-fn styled_cell(body: String, style: Option<&CellStyle>) -> String {
-    let Some(st) = style.filter(|s| !s.is_plain()) else {
-        return format!("[{body}]");
-    };
-    let mut body = body;
-    if st.bold {
-        body = format!("#strong[{body}]");
-    }
-    if st.italic {
-        body = format!("#emph[{body}]");
-    }
-    let mut args = Vec::new();
-    if let Some(fill) = st.fill.as_deref().filter(|f| is_hex_colour(f)) {
-        args.push(format!("fill: {}", rgb(fill)));
-    }
-    if let Some(a) = st.align {
-        args.push(format!(
-            "align: {}",
-            match a {
-                CellAlign::Left => "start",
-                CellAlign::Center => "center",
-                CellAlign::Right => "end",
-            }
-        ));
-    }
-    if args.is_empty() {
-        format!("[{body}]")
-    } else {
-        format!("table.cell({})[{body}]", args.join(", "))
-    }
-}
-
 /// Rough check whether a table is wider than the portrait text area: each
 /// column needs its longest cell at about 0.55 em per character plus
 /// padding. (The Word export uses the same rule.)
 #[must_use]
-pub fn needs_landscape(
-    columns: &[crate::data::TableColumn],
-    rows: &[Vec<String>],
-    text_width_mm: f64,
-    size_pt: f64,
-) -> bool {
+pub fn needs_landscape(data: &crate::data::TableData, text_width_mm: f64, size_pt: f64) -> bool {
+    let columns = &data.columns;
     if columns.len() >= LANDSCAPE_COLUMNS {
         return true;
     }
@@ -2028,10 +2167,14 @@ pub fn needs_landscape(
     let char_mm = size * 0.55 * 0.3528;
     let mut total = 0.0;
     for (k, c) in columns.iter().enumerate() {
-        let longest = rows
+        let longest = data
+            .rows
             .iter()
+            .enumerate()
             .take(500)
-            .filter_map(|r| r.get(k))
+            // A cell merged across has the room of all its columns.
+            .filter(|(r, _)| data.merges.at(r + 1, k).cols == 1)
+            .filter_map(|(_, r)| r.get(k))
             .map(|s| s.chars().count())
             .chain([c.header.chars().count()])
             .max()

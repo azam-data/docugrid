@@ -134,7 +134,7 @@ impl<'a> Collector<'a, '_, '_> {
         }
 
         let leading = styles.resolve(ParElem::leading);
-        self.lines(lines, leading, styles);
+        self.lines(lines, leading, styles, 0);
 
         for (c, _) in &self.children[end..] {
             let elem = c.to_packed::<TagElem>().unwrap();
@@ -177,7 +177,9 @@ impl<'a> Collector<'a, '_, '_> {
 
         self.output.push(Child::Rel(spacing.into(), 4));
 
-        self.lines(lines, leading, styles);
+        // DocuGrid patch: the lines beside a large first letter stay with it.
+        let drop = elem.label().and_then(crate::inline::drop_cap_lines);
+        self.lines(lines, leading, styles, drop.unwrap_or(0));
 
         self.output.push(Child::Rel(spacing.into(), 4));
         self.par_situation = ParSituation::Consecutive;
@@ -186,7 +188,13 @@ impl<'a> Collector<'a, '_, '_> {
     }
 
     /// Collect laid-out lines.
-    fn lines(&mut self, lines: Vec<Frame>, leading: Abs, styles: StyleChain<'a>) {
+    fn lines(
+        &mut self,
+        lines: Vec<Frame>,
+        leading: Abs,
+        styles: StyleChain<'a>,
+        together: usize,
+    ) {
         let align = styles.resolve(AlignElem::alignment);
         let costs = styles.get(TextElem::costs);
 
@@ -206,6 +214,13 @@ impl<'a> Collector<'a, '_, '_> {
         let back_2 = height_at(len.saturating_sub(2));
         let back_1 = height_at(len.saturating_sub(1));
 
+        let together: Abs = lines
+            .iter()
+            .take(together)
+            .enumerate()
+            .map(|(i, line)| line.height() + if i > 0 { leading } else { Abs::zero() })
+            .sum();
+
         for (i, frame) in lines.into_iter().enumerate() {
             if i > 0 {
                 self.output.push(Child::Rel(leading.into(), 5));
@@ -224,6 +239,7 @@ impl<'a> Collector<'a, '_, '_> {
             } else {
                 frame.height()
             };
+            let need = if i == 0 { need.max(together) } else { need };
 
             self.output
                 .push(Child::Line(self.boxed(LineChild { frame, align, need })));

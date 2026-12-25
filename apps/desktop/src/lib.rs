@@ -233,6 +233,12 @@ pub fn run() {
             // The editor windows belong to the main one: they close with it.
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 close_editors(window.app_handle());
+                // Busy or stopped: any recovery copy stays, to be offered.
+                if let Some(core) = window.app_handle().try_state::<Core>()
+                    && let Ok(mut session) = core.0.try_lock()
+                {
+                    session.closing();
+                }
             }
             // Unsaved changes: the page asks first, and sends close_window
             // only when the person says the changes may go.
@@ -281,6 +287,7 @@ pub fn run() {
                 view_key,
                 font_dirs: pc_font_dirs(),
                 recent_list: data_dir.as_ref().map(|dir| dir.join("recent-files.json")),
+                recovery_dir: data_dir.as_ref().map(|dir| dir.join("recovery")),
                 dictionaries: docugrid_core::default_dictionaries(),
                 writing_file: data_dir.map(|dir| dir.join("writing.json")),
                 ..SessionConfig::default()

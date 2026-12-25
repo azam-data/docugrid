@@ -101,7 +101,8 @@ struct RunIndex {
     /// The pages (0-based, first and last) of each run's block, from the
     /// page-map marks. Text the PDF shows again elsewhere (a heading in
     /// the contents list, a caption in the list of figures) has the same
-    /// span; only the copy on its block's pages counts.
+    /// span; only the copy on its block's pages counts. `None` for an
+    /// endnote, which is printed once, on a page of its own.
     pages: Vec<Option<(usize, usize)>>,
     /// Each run's text, as the markup's literal holds it (for copying).
     values: Vec<Option<String>>,
@@ -305,7 +306,8 @@ impl LiveLayout {
             files.parts.iter().map(|(p, m)| (p.as_str(), m.as_str())),
         );
         self.parts = files.map;
-        let result = warm::compile(&self.world, self.parts.roots(), self.document.as_ref());
+        let before = self.document.as_ref().map(|d| (d, self.pieces.as_slice()));
+        let result = warm::compile(&self.world, self.parts.roots(), before);
         let warm = finish(result)?;
         self.text = text;
         Ok(self.put(warm, true))
@@ -871,7 +873,12 @@ impl LiveLayout {
                     .map(|b| (b.id, (b.page.saturating_sub(1), b.end.saturating_sub(1))))
                     .collect();
                 index.pages = (0..self.text.len())
-                    .map(|run| blocks.get(self.text.block(run)?.as_str()).copied())
+                    .map(|run| {
+                        if self.text.in_endnotes(run) {
+                            return None;
+                        }
+                        blocks.get(self.text.block(run)?.as_str()).copied()
+                    })
                     .collect();
             }
             index
@@ -891,12 +898,13 @@ impl LiveLayout {
         let frame = &self.document.as_ref()?.pages().get(page)?.frame;
         // The nearest line first, then the nearest letter on it: a click
         // past the end of a short line (or on an empty one) stays on that
-        // line (Phase 9 part 2).
+        // line (Phase 9 part 2). A large first letter reaches over the line
+        // below it: of two letters clicked at once, the smaller counts.
         let mut best: Option<(R, usize, f64, NearGlyph)> = None;
         for_each_glyph(frame, Transform::identity(), &mut |g| {
             let dx = axis_distance(x, g.left, g.right);
             let dy = axis_distance(y, g.top, g.bottom);
-            let rank = (dy, dx);
+            let rank = (dy, dx, g.bottom - g.top);
             if best.as_ref().is_some_and(|b| b.3.rank <= rank) {
                 return;
             }
@@ -925,8 +933,8 @@ impl LiveLayout {
 
 /// The glyph a click is nearest to, and which side of it the caret goes.
 struct NearGlyph {
-    /// How far the click is from it: down, then across.
-    rank: (f64, f64),
+    /// How far the click is from it: down, then across; then its height.
+    rank: (f64, f64, f64),
     at: usize,
     /// The caret goes after the letter (its far side was clicked).
     after: bool,

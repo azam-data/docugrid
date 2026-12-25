@@ -15,9 +15,11 @@ export const GUIDE = {
    "title": "Writing",
    "pages": [
     "typing",
+    "paragraphs",
     "checking",
     "fonts-languages",
     "outline-sections",
+    "page-setup",
     "inserting",
     "references",
     "page-preview",
@@ -1208,11 +1210,227 @@ export const GUIDE = {
      ]
     },
     {
-     "t": "tip",
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "File"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Autosave"
+      },
+      {
+       "t": "text",
+       "v": " saves a report that has a file by itself, about every two minutes. It is off until you turn it on. If someone else changed the file in the meantime, autosave stops and tells you."
+      }
+     ]
+    },
+    {
+     "t": "h2",
      "c": [
       {
        "t": "text",
-       "v": "Save often. DocuGrid does not save by itself."
+       "v": "If DocuGrid closed unexpectedly"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "DocuGrid keeps a copy of unsaved changes every two minutes or so, even with Autosave off. After a crash or a power cut, start it again: "
+      },
+      {
+       "t": "bold",
+       "v": "Recovered reports"
+      },
+      {
+       "t": "text",
+       "v": " lists what was not saved. Click "
+      },
+      {
+       "t": "bold",
+       "v": "Open"
+      },
+      {
+       "t": "text",
+       "v": ", look at the report, and save it. A protected report still asks for its passphrase."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Go back to an earlier version"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A report can keep earlier versions of itself in its own file. Click "
+      },
+      {
+       "t": "bold",
+       "v": "File"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Version history"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Keep one now:"
+       },
+       {
+        "t": "text",
+        "v": " type a name, such as "
+       },
+       {
+        "t": "italic",
+        "v": "Sent to the board"
+       },
+       {
+        "t": "text",
+        "v": ", and click "
+       },
+       {
+        "t": "bold",
+        "v": "Keep this version"
+       },
+       {
+        "t": "text",
+        "v": ". Then save the report."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Keep one when you save:"
+       },
+       {
+        "t": "text",
+        "v": " tick the box, and each save keeps a version, up to one an hour. The newest 30 of these stay."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "See what changed:"
+       },
+       {
+        "t": "text",
+        "v": " click "
+       },
+       {
+        "t": "bold",
+        "v": "Compare"
+       },
+       {
+        "t": "text",
+        "v": " beside a version. Words taken out are struck through and new words are underlined. Changed cells in Tables & Calc are listed below. Pick another version in the list at the top to compare the two."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Go back:"
+       },
+       {
+        "t": "text",
+        "v": " click "
+       },
+       {
+        "t": "bold",
+        "v": "Go back to it"
+       },
+       {
+        "t": "text",
+        "v": ", then save. The report as it was is kept as a version first, so you can return to it. "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+Z"
+       },
+       {
+        "t": "text",
+        "v": " does not go back past this point."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Versions travel with the file."
+      },
+      {
+       "t": "text",
+       "v": " Anyone you give the .dgd file to can open its versions. Click "
+      },
+      {
+       "t": "bold",
+       "v": "Delete all versions"
+      },
+      {
+       "t": "text",
+       "v": " and save before you share it, if they should not see them. PDF and Word copies never have them."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Title, author and keywords"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "File"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Document details"
+      },
+      {
+       "t": "text",
+       "v": " sets the title, author, subject and keywords that people see in the properties of the PDF and the Word copy."
       }
      ]
     },
@@ -1762,6 +1980,33 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "Copies and versions"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The copies that DocuGrid keeps in case of a crash are locked with the same passphrase. So are the earlier versions in the file. See "
+      },
+      {
+       "t": "link",
+       "v": "Open, save and name your reports",
+       "to": "files"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
        "v": "The security list"
       }
      ]
@@ -2108,7 +2353,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " undoes a cell change. Column names, and a cell's look (bold, fill, alignment), are changed in Tables & Calc."
+       "v": " undoes a cell change. Column names, and a cell's look (bold, colours, borders, alignment), are changed in Tables & Calc."
       }
      ]
     },
@@ -2134,7 +2379,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "A few things can't be done on the pages yet, such as a cross-reference. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. A note at the top says so; click "
+       "v": "A few things can't be done on the pages yet, such as changing a contents list. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. A note at the top says so; click "
       },
       {
        "t": "bold",
@@ -2546,6 +2791,24 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Line spacing, indents, tab stops and borders are in "
+      },
+      {
+       "t": "link",
+       "v": "Spacing, tabs and borders of a paragraph",
+       "to": "paragraphs"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
      "t": "h2",
      "c": [
       {
@@ -2808,6 +3071,408 @@ export const GUIDE = {
        "t": "text",
        "v": " to redo. Typing is undone in bursts: one undo takes back what you typed since your last short pause."
       }
+     ]
+    }
+   ]
+  },
+  "paragraphs": {
+   "title": "Spacing, tabs and borders of a paragraph",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "These settings belong to the paragraphs you select, or to the one the cursor is in."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Space and indents"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "The "
+       },
+       {
+        "t": "bold",
+        "v": "↕"
+       },
+       {
+        "t": "text",
+        "v": " button on the "
+       },
+       {
+        "t": "bold",
+        "v": "Home"
+       },
+       {
+        "t": "text",
+        "v": " tab sets the line spacing, and adds or removes space above and below."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "⇥"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "⇤"
+       },
+       {
+        "t": "text",
+        "v": " move the paragraph in and out."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Paragraph window"
+       },
+       {
+        "t": "text",
+        "v": ", in the "
+       },
+       {
+        "t": "bold",
+        "v": "↕"
+       },
+       {
+        "t": "text",
+        "v": " menu, has everything in one place: space, indents, a first line further in or hanging, and all that follows on this page. It changes only what you touch."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A new paragraph made with "
+      },
+      {
+       "t": "code",
+       "v": "Enter"
+      },
+      {
+       "t": "text",
+       "v": " keeps the settings of the one before."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Tab stops and the ruler"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "code",
+       "v": "Tab"
+      },
+      {
+       "t": "text",
+       "v": " in a paragraph moves on to the next tab stop. Without stops of your own, there is one every 12.7 mm, as in Word."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click in the paragraph. The ruler shows over its page ("
+       },
+       {
+        "t": "bold",
+        "v": "View"
+       },
+       {
+        "t": "text",
+        "v": " › "
+       },
+       {
+        "t": "bold",
+        "v": "Ruler"
+       },
+       {
+        "t": "text",
+        "v": " hides it)."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click the ruler to add a stop. The small button at its left picks the kind: left, centre, right or decimal point."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Drag a stop to move it, or down off the ruler to remove it."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Double-click a stop to give it dots, dashes or a line that lead up to it, as in a price list."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Keep text together"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "In the "
+      },
+      {
+       "t": "bold",
+       "v": "Paragraph window"
+      },
+      {
+       "t": "text",
+       "v": ", under "
+      },
+      {
+       "t": "bold",
+       "v": "Page flow"
+      },
+      {
+       "t": "text",
+       "v": ":"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Keep with next:"
+       },
+       {
+        "t": "text",
+        "v": " the paragraph goes to the next page with the one after it."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Keep lines together:"
+       },
+       {
+        "t": "text",
+        "v": " it is never split over two pages."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Start on a new page:"
+       },
+       {
+        "t": "text",
+        "v": " it always starts a page."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "No single lines:"
+       },
+       {
+        "t": "text",
+        "v": " no line of it stands alone at the top or foot of a page."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Borders, shading and dividers"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "In the "
+      },
+      {
+       "t": "bold",
+       "v": "Paragraph window"
+      },
+      {
+       "t": "text",
+       "v": ", under "
+      },
+      {
+       "t": "bold",
+       "v": "Border and shading"
+      },
+      {
+       "t": "text",
+       "v": ", pick the sides, the line and its colour, and tick "
+      },
+      {
+       "t": "bold",
+       "v": "Shade it"
+      },
+      {
+       "t": "text",
+       "v": " for a colour behind the text. For a line across the page, click "
+      },
+      {
+       "t": "bold",
+       "v": "Insert"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Divider"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Small letters, large letters"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Superscript and subscript:"
+       },
+       {
+        "t": "text",
+        "v": " select the letters and click "
+       },
+       {
+        "t": "bold",
+        "v": "x²"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "x₂"
+       },
+       {
+        "t": "text",
+        "v": ", or press "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+Shift+="
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+="
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Small capitals and letter spacing:"
+       },
+       {
+        "t": "text",
+        "v": " select the words and click "
+       },
+       {
+        "t": "bold",
+        "v": "Aᴀ"
+       },
+       {
+        "t": "text",
+        "v": " on the "
+       },
+       {
+        "t": "bold",
+        "v": "Home"
+       },
+       {
+        "t": "text",
+        "v": " tab."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Large first letter:"
+       },
+       {
+        "t": "text",
+        "v": " the same menu makes the first letter two to six lines tall."
+       }
+      ]
      ]
     }
    ]
@@ -3906,6 +4571,24 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To change the paper, the margins or the design of a master page, see "
+      },
+      {
+       "t": "link",
+       "v": "Set up and design the page",
+       "to": "page-setup"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
      "t": "h3",
      "c": [
       {
@@ -3964,7 +4647,23 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": ". It shows as "
+        "v": ". "
+       },
+       {
+        "t": "bold",
+        "v": "Picture…"
+       },
+       {
+        "t": "text",
+        "v": " adds a logo and "
+       },
+       {
+        "t": "bold",
+        "v": "Date…"
+       },
+       {
+        "t": "text",
+        "v": " today's date. It shows as "
        },
        {
         "t": "code",
@@ -4149,6 +4848,419 @@ export const GUIDE = {
       {
        "t": "text",
        "v": "On the last page of a run of columns, the text is shared out so the columns end at about the same height, and a heading after the columns stays on that page. Arabic text fills its columns from the right, and is shared out the same way."
+      }
+     ]
+    }
+   ]
+  },
+  "page-setup": {
+   "title": "Set up and design the page",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The "
+      },
+      {
+       "t": "bold",
+       "v": "Layout"
+      },
+      {
+       "t": "text",
+       "v": " tab sets how the pages look. What you set belongs to the "
+      },
+      {
+       "t": "bold",
+       "v": "master page"
+      },
+      {
+       "t": "text",
+       "v": " of the section you are in, so every section with that master page changes. "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Z"
+      },
+      {
+       "t": "text",
+       "v": " takes each change back."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Paper, margins and page numbers"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click in the text and click "
+       },
+       {
+        "t": "bold",
+        "v": "Layout"
+       },
+       {
+        "t": "text",
+        "v": " › "
+       },
+       {
+        "t": "bold",
+        "v": "Page setup"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Set the paper, the orientation and the margins. "
+       },
+       {
+        "t": "bold",
+        "v": "Custom size"
+       },
+       {
+        "t": "text",
+        "v": " takes a width and a height of your own."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "If the report will be bound, set a "
+       },
+       {
+        "t": "bold",
+        "v": "binding margin"
+       },
+       {
+        "t": "text",
+        "v": " and the side it is bound on. The room is added to that side."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Pick how page numbers are written, such as 1, i or ১, and whether they start again in each section."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Apply"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To change the pages of this section only, choose "
+      },
+      {
+       "t": "bold",
+       "v": "A new master page, for this section only"
+      },
+      {
+       "t": "text",
+       "v": " and give it a name."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Different first, odd and even pages"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "In "
+      },
+      {
+       "t": "bold",
+       "v": "Page setup"
+      },
+      {
+       "t": "text",
+       "v": " you can also tick:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Different on the first page of each section:"
+       },
+       {
+        "t": "text",
+        "v": " the first page gets a header and footer of its own, empty at first."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Different on even pages:"
+       },
+       {
+        "t": "text",
+        "v": " for reports printed on both sides."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Mirror the margins of facing pages:"
+       },
+       {
+        "t": "text",
+        "v": " left and right become inside and outside."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Then double-click the top or bottom margin of a page to fill in its header or footer. The box says which pages it is for. "
+      },
+      {
+       "t": "bold",
+       "v": "Picture…"
+      },
+      {
+       "t": "text",
+       "v": " adds a logo, and "
+      },
+      {
+       "t": "bold",
+       "v": "Date…"
+      },
+      {
+       "t": "text",
+       "v": " a date that is always today's."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Watermark, colour and border"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click "
+      },
+      {
+       "t": "bold",
+       "v": "Layout"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Page design"
+      },
+      {
+       "t": "text",
+       "v": ". You can put words such as CONFIDENTIAL or a logo behind the text, colour the page, lay a photo over it, add a coloured band at one side, and draw a border. Tick "
+      },
+      {
+       "t": "bold",
+       "v": "On every master page of the report"
+      },
+      {
+       "t": "text",
+       "v": " to use the design on all pages, the cover too."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Line numbers"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "In "
+      },
+      {
+       "t": "bold",
+       "v": "Page setup"
+      },
+      {
+       "t": "text",
+       "v": ", set "
+      },
+      {
+       "t": "bold",
+       "v": "Line numbers"
+      },
+      {
+       "t": "text",
+       "v": " to "
+      },
+      {
+       "t": "bold",
+       "v": "Each page"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "Each section"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "bold",
+       "v": "Run on through the report"
+      },
+      {
+       "t": "text",
+       "v": ". "
+      },
+      {
+       "t": "bold",
+       "v": "Show every"
+      },
+      {
+       "t": "text",
+       "v": " 5 numbers only every fifth line. A paragraph can be left out: tick "
+      },
+      {
+       "t": "bold",
+       "v": "No line numbers"
+      },
+      {
+       "t": "text",
+       "v": " in its "
+      },
+      {
+       "t": "bold",
+       "v": "Paragraph window"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Hyphenation"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Layout"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Hyphenation"
+      },
+      {
+       "t": "text",
+       "v": " lets long words break at the end of a line. It works for English and other languages with hyphens, not for Bangla."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "For a print shop"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "In "
+      },
+      {
+       "t": "bold",
+       "v": "Publish"
+      },
+      {
+       "t": "text",
+       "v": ", pick the "
+      },
+      {
+       "t": "bold",
+       "v": "Print shop"
+      },
+      {
+       "t": "text",
+       "v": " preset. The PDF then has crop marks, and colours run 3 mm past the cut. Its colours are RGB; most print shops convert them, but ask yours."
       }
      ]
     }
@@ -4375,6 +5487,73 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To put a picture or a half-width chart at the side, click it and press "
+      },
+      {
+       "t": "bold",
+       "v": "Left"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "Centre"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "bold",
+       "v": "Right"
+      },
+      {
+       "t": "text",
+       "v": " above it."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "A symbol"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click "
+      },
+      {
+       "t": "bold",
+       "v": "Insert"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Symbol"
+      },
+      {
+       "t": "text",
+       "v": " and click the ones you need, such as ৳ or ©. The panel stays open until you close it, and shows the ones you used last."
+      }
+     ]
+    },
+    {
      "t": "h2",
      "c": [
       {
@@ -4404,7 +5583,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " and "
+       "v": " and the number pad’s "
       },
       {
        "t": "code",
@@ -4420,7 +5599,15 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": ", to zoom the pages in or out. "
+       "v": ", to zoom the pages in or out (the other "
+      },
+      {
+       "t": "code",
+       "v": "+"
+      },
+      {
+       "t": "text",
+       "v": " key makes superscript). "
       },
       {
        "t": "code",
@@ -4740,6 +5927,132 @@ export const GUIDE = {
       {
        "t": "text",
        "v": " tab adds citations, a list of the works you cite, and an index with page numbers. DocuGrid keeps them right when the report changes."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Footnotes and endnotes"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Put the cursor after a word and click "
+      },
+      {
+       "t": "bold",
+       "v": "Footnote"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "bold",
+       "v": "Endnote"
+      },
+      {
+       "t": "text",
+       "v": " on the "
+      },
+      {
+       "t": "bold",
+       "v": "Insert"
+      },
+      {
+       "t": "text",
+       "v": " tab. A footnote stands at the foot of its page, an endnote at the end of the report or of its section. Double-click a note's number to change its text or where it is printed. Delete the number and the note goes too."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Refer to a table, figure or heading"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click "
+      },
+      {
+       "t": "bold",
+       "v": "Insert"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Cross-reference"
+      },
+      {
+       "t": "text",
+       "v": " and pick what to refer to. The text says, for example, "
+      },
+      {
+       "t": "italic",
+       "v": "Table 2"
+      },
+      {
+       "t": "text",
+       "v": ", and changes by itself when the numbers do."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Add a contents list"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click "
+      },
+      {
+       "t": "bold",
+       "v": "Insert"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Contents list"
+      },
+      {
+       "t": "text",
+       "v": " for a list of the headings, tables or figures with their page numbers, anywhere in the report. To take it out, put the cursor at the start of the paragraph after it and press "
+      },
+      {
+       "t": "code",
+       "v": "Backspace"
+      },
+      {
+       "t": "text",
+       "v": "."
       }
      ]
     },
@@ -6582,6 +7895,196 @@ export const GUIDE = {
         "v": " deletes the table."
        }
       ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Borders, colours and merged cells"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Select cells in "
+      },
+      {
+       "t": "bold",
+       "v": "Tables & Calc"
+      },
+      {
+       "t": "text",
+       "v": " and use the "
+      },
+      {
+       "t": "bold",
+       "v": "Home"
+      },
+      {
+       "t": "text",
+       "v": " tab there. The report, the PDF and the Word copy show the same look."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Borders:"
+       },
+       {
+        "t": "text",
+        "v": " pick a line and a colour, then the sides. The window stays open until "
+       },
+       {
+        "t": "bold",
+        "v": "Done"
+       },
+       {
+        "t": "text",
+        "v": ". For a total, use "
+       },
+       {
+        "t": "bold",
+        "v": "Thin"
+       },
+       {
+        "t": "text",
+        "v": " at the "
+       },
+       {
+        "t": "bold",
+        "v": "Top"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Double"
+       },
+       {
+        "t": "text",
+        "v": " at the "
+       },
+       {
+        "t": "bold",
+        "v": "Bottom"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Text colour"
+       },
+       {
+        "t": "text",
+        "v": ", and "
+       },
+       {
+        "t": "bold",
+        "v": "Top"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Middle"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "Bottom"
+       },
+       {
+        "t": "text",
+        "v": " for where text stands in a tall row."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Merge:"
+       },
+       {
+        "t": "text",
+        "v": " "
+       },
+       {
+        "t": "bold",
+        "v": "Merge and centre"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Merge across"
+       },
+       {
+        "t": "text",
+        "v": " (each row by itself) or "
+       },
+       {
+        "t": "bold",
+        "v": "Unmerge cells"
+       },
+       {
+        "t": "text",
+        "v": ". Only the first cell keeps its content. Column names can be merged with each other, but not with the rows under them."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "For the light lines that every table has, right-click the table on the pages and pick "
+      },
+      {
+       "t": "bold",
+       "v": "Lines between rows"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "Lines at the header and end"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "bold",
+       "v": "No lines but your borders"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
      ]
     }
    ]
@@ -9858,7 +11361,15 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": ": a reference to another part of the report points at a block that was deleted."
+        "v": ": a reference to another part of the report points at a block that was deleted. The pages show "
+       },
+       {
+        "t": "bold",
+        "v": "[missing reference]"
+       },
+       {
+        "t": "text",
+        "v": " there. Double-click it to pick another."
        }
       ],
       [
@@ -10043,6 +11554,82 @@ export const GUIDE = {
        {
         "t": "text",
         "v": " and save first, unless you want to throw the changes away."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Autosave stopped: the file was changed by something else."
+       },
+       {
+        "t": "text",
+        "v": ": another person or program wrote the file. "
+       },
+       {
+        "t": "bold",
+        "v": "Save"
+       },
+       {
+        "t": "text",
+        "v": " replaces theirs with yours; "
+       },
+       {
+        "t": "bold",
+        "v": "Save As"
+       },
+       {
+        "t": "text",
+        "v": " keeps both."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Recovered reports"
+       },
+       {
+        "t": "text",
+        "v": " opens by itself: DocuGrid closed before some changes were saved. Open the report, check it and save it. See "
+       },
+       {
+        "t": "link",
+        "v": "Open, save and name your reports",
+        "to": "files"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "A report holds 200 versions at most."
+       },
+       {
+        "t": "text",
+        "v": ": delete some in "
+       },
+       {
+        "t": "bold",
+        "v": "File"
+       },
+       {
+        "t": "text",
+        "v": " › "
+       },
+       {
+        "t": "bold",
+        "v": "Version history"
+       },
+       {
+        "t": "text",
+        "v": "."
        }
       ]
      ]

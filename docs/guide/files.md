@@ -10,7 +10,26 @@ Each report is one file whose name ends in **.dgd**. The file holds everything: 
 - **Save As** (`Ctrl+Shift+S`) saves a copy under a new name or in another folder. From then on you are working on the new copy.
 - A dot (●) before the name in the top bar means there are changes you have not saved. Hold the mouse over the name to see **Unsaved changes** or **All changes saved**.
 
-> Save often. DocuGrid does not save by itself.
+**File** › **Autosave** saves a report that has a file by itself, about every two minutes. It is off until you turn it on. If someone else changed the file in the meantime, autosave stops and tells you.
+
+## If DocuGrid closed unexpectedly
+
+DocuGrid keeps a copy of unsaved changes every two minutes or so, even with Autosave off. After a crash or a power cut, start it again: **Recovered reports** lists what was not saved. Click **Open**, look at the report, and save it. A protected report still asks for its passphrase.
+
+## Go back to an earlier version
+
+A report can keep earlier versions of itself in its own file. Click **File** › **Version history**.
+
+- **Keep one now:** type a name, such as *Sent to the board*, and click **Keep this version**. Then save the report.
+- **Keep one when you save:** tick the box, and each save keeps a version, up to one an hour. The newest 30 of these stay.
+- **See what changed:** click **Compare** beside a version. Words taken out are struck through and new words are underlined. Changed cells in Tables & Calc are listed below. Pick another version in the list at the top to compare the two.
+- **Go back:** click **Go back to it**, then save. The report as it was is kept as a version first, so you can return to it. `Ctrl+Z` does not go back past this point.
+
+> **Versions travel with the file.** Anyone you give the .dgd file to can open its versions. Click **Delete all versions** and save before you share it, if they should not see them. PDF and Word copies never have them.
+
+## Title, author and keywords
+
+**File** › **Document details** sets the title, author, subject and keywords that people see in the properties of the PDF and the Word copy.
 
 ## Open a report
 

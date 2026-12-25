@@ -35,6 +35,6 @@ pub use package::{
     VaultLimits, open,
 };
 pub use save::{
-    DRAFT_EXTENSION, DraftId, DraftInfo, RecoveryStore, read_limited, save, write_atomic,
+    DRAFT_EXTENSION, DraftHold, DraftId, DraftInfo, RecoveryStore, read_limited, save, write_atomic,
 };
 pub use securebuf::SecureBuf;

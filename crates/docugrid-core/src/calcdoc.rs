@@ -100,8 +100,9 @@ fn map_inlines(list: &[Inline], f: &mut dyn FnMut(&str) -> String) -> Vec<Inline
             Inline::Math { latex } => Inline::Math {
                 latex: map_latex(latex, f),
             },
-            Inline::Footnote { inlines } => Inline::Footnote {
+            Inline::Footnote { inlines, endnote } => Inline::Footnote {
                 inlines: map_inlines(inlines, f),
+                endnote: *endnote,
             },
             other => other.clone(),
         })
@@ -131,7 +132,8 @@ fn map_content(c: &BlockContent, f: &mut dyn FnMut(&str) -> String) -> BlockCont
         BlockContent::PageBreak
         | BlockContent::ColumnBreak
         | BlockContent::Bibliography { .. }
-        | BlockContent::Index => {}
+        | BlockContent::Index
+        | BlockContent::Contents { .. } => {}
     }
     c
 }

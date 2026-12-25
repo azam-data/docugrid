@@ -9,14 +9,20 @@ pub enum ExportPreset {
     Print,
     /// 150 DPI, JPEG quality 78.
     Digital,
+    /// For a print shop: 300 DPI, JPEG quality 92, with room round the page
+    /// to trim it ([`BLEED_MM`]) and marks that show where.
+    PrintShop,
 }
+
+/// How far a print shop's page goes past its edges, in millimetres.
+pub const BLEED_MM: f64 = 3.0;
 
 impl ExportPreset {
     /// Pixels per inch.
     #[must_use]
     pub fn dpi(self) -> f64 {
         match self {
-            Self::Print => 300.0,
+            Self::Print | Self::PrintShop => 300.0,
             Self::Digital => 150.0,
         }
     }
@@ -27,6 +33,16 @@ impl ExportPreset {
         match self {
             Self::Print => 85,
             Self::Digital => 78,
+            Self::PrintShop => 92,
+        }
+    }
+
+    /// How far the page goes past its edges, in millimetres.
+    #[must_use]
+    pub fn bleed_mm(self) -> f64 {
+        match self {
+            Self::Print | Self::Digital => 0.0,
+            Self::PrintShop => BLEED_MM,
         }
     }
 }
@@ -121,6 +137,53 @@ pub fn prepare_for_export(
     let asset = match format {
         Format::Jpeg => encode_jpeg(&img, preset.jpeg_quality(), Track::Photo)?,
         _ => encode_png(&img, Track::Screenshot)?,
+    };
+    Ok(Prepared {
+        bytes: asset.bytes,
+        format: asset.format,
+        width: asset.width,
+        height: asset.height,
+    })
+}
+
+/// Fades a prepared picture to `percent` of its strength. One with parts
+/// that can be seen through (PNG), or with nothing known behind it (`over`
+/// is `None`), comes out as a PNG that can be seen through; a photo over the
+/// colour `over` is mixed with it and stays a photo, which is much smaller.
+/// An SVG has to be drawn as a PNG first.
+///
+/// # Errors
+/// [`MediaError`] when `picture` does not decode or is an SVG.
+pub fn fade(
+    picture: Prepared,
+    percent: u8,
+    over: Option<[u8; 3]>,
+    preset: ExportPreset,
+) -> Result<Prepared, MediaError> {
+    if percent >= 100 {
+        return Ok(picture);
+    }
+    let part = u32::from(percent);
+    let share =
+        |v: u8, rest: u8| ((u32::from(v) * part + u32::from(rest) * (100 - part)) / 100) as u8;
+    let asset = match (picture.format, over) {
+        (Format::Svg, _) => return Err(MediaError::Unsupported),
+        (Format::Jpeg, Some(over)) => {
+            let mut img = decode(&picture.bytes)?.to_rgb8();
+            for px in img.pixels_mut() {
+                for (v, rest) in px.0.iter_mut().zip(over) {
+                    *v = share(*v, rest);
+                }
+            }
+            encode_jpeg(&img.into(), preset.jpeg_quality(), Track::Photo)?
+        }
+        _ => {
+            let mut img = decode(&picture.bytes)?.to_rgba8();
+            for px in img.pixels_mut() {
+                px.0[3] = share(px.0[3], 0);
+            }
+            encode_png(&img.into(), Track::Screenshot)?
+        }
     };
     Ok(Prepared {
         bytes: asset.bytes,

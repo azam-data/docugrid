@@ -42,3 +42,13 @@ Click a cell in the table and open the **Table** tab:
 - **Resize:** adds or takes away rows and columns.
 - **To range:** keeps the cells but stops them being a table. Anything in the report that used it will need fixing.
 - **Delete:** deletes the table.
+
+## Borders, colours and merged cells
+
+Select cells in **Tables & Calc** and use the **Home** tab there. The report, the PDF and the Word copy show the same look.
+
+- **Borders:** pick a line and a colour, then the sides. The window stays open until **Done**. For a total, use **Thin** at the **Top** and **Double** at the **Bottom**.
+- **Text colour**, and **Top**, **Middle** or **Bottom** for where text stands in a tall row.
+- **Merge:** **Merge and centre**, **Merge across** (each row by itself) or **Unmerge cells**. Only the first cell keeps its content. Column names can be merged with each other, but not with the rows under them.
+
+For the light lines that every table has, right-click the table on the pages and pick **Lines between rows**, **Lines at the header and end** or **No lines but your borders**.

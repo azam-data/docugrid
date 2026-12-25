@@ -15,8 +15,10 @@
 //! sheet, so Excel opens the file with plain A1 formulas and DocuGrid gets
 //! its structured references back on open.
 
+pub mod borders;
 pub mod clip;
 pub mod edit;
+pub mod merges;
 pub mod moveref;
 mod series;
 pub mod structref;
@@ -29,10 +31,12 @@ use ironcalc_base::cell::CellValue;
 use ironcalc_base::types::{CellType, SheetState};
 use serde::{Deserialize, Serialize};
 
+pub use borders::{BorderChange, BorderEdges, CellBorders, CellEdge, LineStyle};
 pub use clip::{CellClip, PasteMode};
 pub use edit::{
     CalcSnapshot, CellLook, CellRange, FormatChange, Location, NamedRange, SheetLayout,
 };
+pub use merges::MergeChange;
 pub use structref::{CellContext, Rename, RewriteError, TableGeometry};
 
 /// Most data rows a calc table may hold (blueprint: 50k-row guardrail).
@@ -368,6 +372,9 @@ impl CalcWorkbook {
     }
 
     fn write_raw(&mut self, sheet: u32, row: i32, col: i32, input: &CellInput) -> Result<()> {
+        if self.is_covered(sheet, row, col) {
+            return Self::write_covered(row, col, input);
+        }
         match input {
             CellInput::Empty => self.model.set_user_input(sheet, row, col, String::new()),
             CellInput::Number(n) => self.model.update_cell_with_number(sheet, row, col, *n),
@@ -381,10 +388,24 @@ impl CalcWorkbook {
         .map_err(engine)
     }
 
+    /// A cell under a merged cell holds nothing; emptying it is no change.
+    fn write_covered(row: i32, col: i32, input: &CellInput) -> Result<()> {
+        if *input == CellInput::Empty {
+            return Ok(());
+        }
+        Err(CalcError::Cell(format!(
+            "{} is part of a merged cell; type in its first cell, or unmerge it",
+            CellRange::cell(row, col).a1()
+        )))
+    }
+
     /// Puts a value or formula in a cell.
     pub fn set_cell(&mut self, sheet: &str, row: i32, col: i32, input: CellInput) -> Result<()> {
         Self::check_cell(row, col)?;
         let index = self.sheet_index(sheet)?;
+        if self.is_covered(index, row, col) {
+            return Self::write_covered(row, col, &input);
+        }
         let addr = CellAddress {
             sheet: sheet.to_owned(),
             row,
@@ -482,7 +503,7 @@ impl CalcWorkbook {
                 )));
             }
         }
-        let index = self.sheet_index(&spec.sheet)?;
+        self.sheet_index(&spec.sheet)?;
         Self::check_cell(spec.header_row, spec.left_col)?;
         let geometry = TableGeometry {
             name: spec.name.clone(),
@@ -498,12 +519,8 @@ impl CalcWorkbook {
         Self::check_cell(spec.header_row, right)?;
         Self::check_rows(&rows, geometry.columns.len())?;
         self.check_room(&geometry, rows.len(), None)?;
-        for (i, c) in spec.columns.iter().enumerate() {
-            self.model
-                .update_cell_with_text(index, spec.header_row, spec.left_col + i as i32, c)
-                .map_err(engine)?;
-        }
         self.tables.insert(key, geometry);
+        self.tidy_merges(&spec.sheet)?;
         self.set_table_rows(&spec.name, rows)
     }
 
@@ -566,6 +583,7 @@ impl CalcWorkbook {
         let first = t.header_row + 1;
         let old_last = t.header_row + t.rows;
         let new_last = t.header_row + rows.len() as i32;
+        self.split_for_rows(index, &t, old_last, &rows)?;
         for row in (new_last + 1)..=old_last {
             for i in 0..t.columns.len() as i32 {
                 let col = t.left_col + i;
@@ -585,6 +603,7 @@ impl CalcWorkbook {
         let mut resized = t.clone();
         resized.rows = rows.len() as i32;
         self.tables.insert(key, resized);
+        self.tidy_merges(&t.sheet)?;
 
         for (r, values) in rows.into_iter().enumerate() {
             let row = first + r as i32;
@@ -915,7 +934,7 @@ impl CalcWorkbook {
             .map(Cursor::into_inner)
             .map_err(|e| CalcError::Xlsx(e.to_string()));
         self.remove_meta()?;
-        out
+        borders::to_file(out?)
     }
 
     /// Opens `.xlsx` bytes: DocuGrid's own `model.xlsx`, or any workbook
@@ -928,6 +947,8 @@ impl CalcWorkbook {
                 MAX_XLSX_BYTES / 1024 / 1024
             )));
         }
+        let renamed = borders::from_file(bytes);
+        let bytes = renamed.as_deref().unwrap_or(bytes);
         let workbook = ironcalc::import::load_from_xlsx_bytes(bytes, "model", "en", "UTC")
             .map_err(|e| CalcError::Xlsx(e.to_string()))?;
         let model = Model::from_workbook(workbook, "en").map_err(engine)?;
@@ -966,6 +987,9 @@ impl CalcWorkbook {
                 book.formulas.insert(addr, f);
             }
             book.rewrite_all()?;
+            for sheet in book.sheet_names() {
+                book.tidy_merges(&sheet)?;
+            }
         }
         book.evaluate();
         Ok(book)

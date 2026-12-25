@@ -2,11 +2,11 @@
 
 use docugrid_ast::{
     AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
-    Document, History, Inline, Lang, Link, ListItem, Marks, SavedText, Section, SectionId,
-    Transaction,
+    Document, History, Inline, Lang, Link, ListItem, Marks, ParagraphBorder, ParagraphFormat,
+    SavedText, Section, SectionId, TabStop, Transaction,
 };
 use proptest::prelude::*;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn para(id: &str, text: &str) -> Block {
     Block {
@@ -14,6 +14,7 @@ fn para(id: &str, text: &str) -> Block {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        format: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -30,6 +31,7 @@ fn sample() -> Document {
         dir: Direction::Auto,
         lang: Some(Lang::En),
         span: None,
+        format: Default::default(),
         content: BlockContent::Heading {
             level: 1,
             inlines: vec![Inline::text("Liquidity")],
@@ -40,6 +42,7 @@ fn sample() -> Document {
         dir: Direction::Ltr,
         lang: Some(Lang::Bn),
         span: None,
+        format: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -62,6 +65,7 @@ fn sample() -> Document {
                 },
                 Inline::Footnote {
                     inlines: vec![Inline::text("Source: ALCO pack")],
+                    endnote: false,
                 },
             ],
         },
@@ -71,6 +75,7 @@ fn sample() -> Document {
         dir: Direction::Rtl,
         lang: Some(Lang::Ar),
         span: None,
+        format: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -88,6 +93,7 @@ fn sample() -> Document {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        format: Default::default(),
         content: BlockContent::List {
             ordered: true,
             items: vec![ListItem {
@@ -106,6 +112,7 @@ fn sample() -> Document {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        format: Default::default(),
         content: BlockContent::Equation {
             latex: r"\text{CAR} = \frac{T1 + T2}{RWA}".into(),
         },
@@ -115,6 +122,7 @@ fn sample() -> Document {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        format: Default::default(),
         content: BlockContent::PageBreak,
     });
     doc.comments.push(Comment {
@@ -220,6 +228,9 @@ fn colours_fonts_and_references_are_strict() {
         ("font", json!("x{}")),
         ("size_half_pt", json!(0)),
         ("size_half_pt", json!(5000)),
+        ("letter_spacing_tenths_pt", json!(-51)),
+        ("letter_spacing_tenths_pt", json!(201)),
+        ("script", json!("superscript")),
     ];
     for (field, value) in cases {
         let mut v = sample_json();
@@ -399,11 +410,16 @@ fn undo_redo_limit_and_coalescing() {
         .unwrap();
     }
     assert_eq!(h.undo_depth(), 3);
+    assert_eq!((h.position(), h.applied()), (5, 5), "dropped steps count");
     while h.undo(&mut doc).unwrap() {}
+    assert_eq!((h.position(), h.applied()), (2, 5));
     assert_eq!(doc.title, "T1", "only the last 3 steps are kept");
     assert_eq!(h.redo_label(), Some("title 2"));
     while h.redo(&mut doc).unwrap() {}
     assert_eq!(doc.title, "T4");
+    h.undo(&mut doc).unwrap();
+    h.clear_redo();
+    assert!(!h.redo(&mut doc).unwrap());
 
     // Typing coalesces into one step until sealed.
     let mut doc = original.clone();
@@ -597,6 +613,158 @@ fn to_command(doc: &Document, op: &Op, n: usize) -> Command {
     }
 }
 
+#[test]
+fn spacing_is_checked_undone_and_left_out_when_automatic() {
+    let mut doc = sample();
+    let original = doc.clone();
+    let mut h = History::new(10);
+    let set = |block: &str, format| {
+        let block = BlockId::new(block).unwrap();
+        Transaction::single(
+            "Paragraph spacing",
+            Command::SetBlockFormat { block, format },
+        )
+    };
+    let format = ParagraphFormat {
+        space_before_pt: Some(0),
+        line_percent: Some(150),
+        first_line_tenths_mm: -127,
+        ..ParagraphFormat::default()
+    };
+    h.apply(&mut doc, set("h1", format)).unwrap();
+    let json = String::from_utf8(doc.to_json().unwrap()).unwrap();
+    assert!(json.contains(
+        r#""format":{"space_before_pt":0,"line_percent":150,"first_line_tenths_mm":-127}"#
+    ));
+    assert_eq!(Document::from_json(json.as_bytes()).unwrap(), doc);
+    h.undo(&mut doc).unwrap();
+    assert_eq!(doc, original);
+    assert!(
+        !String::from_utf8(doc.to_json().unwrap())
+            .unwrap()
+            .contains("format")
+    );
+
+    let plain = ParagraphFormat::default();
+    for bad in [
+        ParagraphFormat {
+            space_after_pt: Some(201),
+            ..plain.clone()
+        },
+        ParagraphFormat {
+            line_percent: Some(69),
+            ..plain.clone()
+        },
+        ParagraphFormat {
+            indent_end_tenths_mm: 1001,
+            ..plain.clone()
+        },
+        ParagraphFormat {
+            first_line_tenths_mm: -501,
+            ..plain.clone()
+        },
+        ParagraphFormat {
+            border: Some(ParagraphBorder {
+                top: false,
+                bottom: false,
+                start: false,
+                end: false,
+                ..ParagraphBorder::default()
+            }),
+            ..plain.clone()
+        },
+        ParagraphFormat {
+            border: Some(ParagraphBorder {
+                width_tenths_pt: 61,
+                ..ParagraphBorder::default()
+            }),
+            ..plain.clone()
+        },
+        ParagraphFormat {
+            shading: Some("red".into()),
+            ..plain.clone()
+        },
+        // Tab stops are for paragraphs, h1 is a heading.
+        ParagraphFormat {
+            tabs: vec![TabStop {
+                at_tenths_mm: 100,
+                ..TabStop::default()
+            }],
+            ..plain.clone()
+        },
+    ] {
+        assert!(matches!(
+            h.apply(&mut doc, set("h1", bad)),
+            Err(AstError::Invalid { .. })
+        ));
+        assert_eq!(doc, original);
+    }
+    // Page flow, borders and shading go on headings too; tab stops on
+    // paragraphs, in order.
+    let flow = ParagraphFormat {
+        keep_with_next: true,
+        allow_lone_lines: true,
+        border: Some(ParagraphBorder::divider()),
+        shading: Some("#EEF3F8".into()),
+        no_hyphenation: true,
+        ..plain.clone()
+    };
+    // A large first letter is not for headings.
+    let drop = ParagraphFormat {
+        drop_cap_lines: Some(3),
+        ..plain.clone()
+    };
+    assert!(h.apply(&mut doc, set("h1", drop)).is_err());
+    h.apply(&mut doc, set("h1", flow)).unwrap();
+    h.undo(&mut doc).unwrap();
+    let mut v = serde_json::to_value(&doc).unwrap();
+    let tabs = |list: Value| {
+        let mut v = v.clone();
+        v["sections"][0]["blocks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id": "pt", "format": {"tabs": list},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "a\tb"}]}}));
+        Document::from_json(v.to_string().as_bytes())
+    };
+    let ok = tabs(
+        json!([{"at_tenths_mm": 400}, {"at_tenths_mm": 900, "align": "decimal", "leader": "dots"}]),
+    );
+    assert!(ok.is_ok(), "{ok:?}");
+    assert!(
+        tabs(json!([{"at_tenths_mm": 900}, {"at_tenths_mm": 400}])).is_err(),
+        "in order"
+    );
+    assert!(tabs(json!([{"at_tenths_mm": 5001}])).is_err());
+    assert!(tabs(json!([{"at_tenths_mm": 400, "align": "left"}])).is_err());
+    // Only text takes it.
+    v["sections"][0]["blocks"] = json!([
+        {"id": "br", "format": {"space_after_pt": 6}, "content": {"type": "page_break"}}]);
+    assert!(Document::from_json(v.to_string().as_bytes()).is_err());
+}
+
+#[test]
+fn a_large_first_letter_is_a_whole_one() {
+    let block = |lines: u8, text: &str| {
+        let v = json!({"id": "p", "format": {"drop_cap_lines": lines},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": text}]}});
+        serde_json::from_value::<Block>(v).unwrap()
+    };
+    let letter = |text: &str| block(3, text).drop_cap().map(|d| text[..d.len].to_owned());
+    assert_eq!(letter("The rate").as_deref(), Some("T"));
+    assert_eq!(letter("“The rate”").as_deref(), Some("“T"));
+    assert_eq!(letter("ক্ষুদ্র ঋণ").as_deref(), Some("ক্ষু"));
+    assert_eq!(letter("5 years").as_deref(), Some("5"));
+    assert_eq!(letter(" The"), None);
+    assert_eq!(letter("(—)"), None);
+    let mut doc = sample();
+    for (lines, ok) in [(1, false), (2, true), (6, true), (7, false)] {
+        doc.sections[0].blocks.push(block(lines, "The rate"));
+        assert_eq!(doc.validate().is_ok(), ok, "{lines}");
+        doc.sections[0].blocks.pop();
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
@@ -760,4 +928,73 @@ fn saved_texts_are_kept_replaced_dropped_and_undone() {
         },
     ];
     assert!(doc.validate().is_err());
+}
+
+#[test]
+fn endnotes_and_contents_lists_are_checked_and_undo() {
+    let doc = |block: serde_json::Value| {
+        let v = serde_json::json!({"schema_version": 1, "title": "T", "sections": [
+            {"id": "s", "master_page": "report-body", "blocks": [{"id": "b", "content": block}]}]});
+        Document::from_json(&serde_json::to_vec(&v).unwrap())
+    };
+    let note = serde_json::json!({"type": "paragraph", "inlines": [
+        {"type": "footnote", "endnote": true, "inlines": [{"type": "text", "text": "N"}]}]});
+    let mut d = doc(note).unwrap();
+    // A report without the new settings is written as before.
+    let written = |d: &Document| String::from_utf8(d.to_json().unwrap()).unwrap();
+    assert!(!written(&d).contains("endnotes_at"));
+    let undo = docugrid_ast::Command::SetEndnotePlace {
+        at: docugrid_ast::EndnotePlace::Section,
+    }
+    .apply(&mut d)
+    .unwrap();
+    assert!(written(&d).contains("\"endnotes_at\""));
+    for c in undo {
+        c.apply(&mut d).unwrap();
+    }
+    assert!(!written(&d).contains("endnotes_at"));
+    for (block, ok) in [
+        (serde_json::json!({"type": "contents"}), true),
+        (
+            serde_json::json!({"type": "contents", "list": "tables", "title": ""}),
+            true,
+        ),
+        (serde_json::json!({"type": "contents", "levels": 3}), true),
+        (serde_json::json!({"type": "contents", "levels": 4}), false),
+        (
+            serde_json::json!({"type": "contents", "list": "figures", "levels": 1}),
+            false,
+        ),
+    ] {
+        assert_eq!(doc(block.clone()).is_ok(), ok, "{block}");
+    }
+    let shown: Vec<String> = [1, 4, 9, 14, 40, 1999]
+        .map(docugrid_ast::endnote_number)
+        .into();
+    assert_eq!(shown, ["i", "iv", "ix", "xiv", "xl", "mcmxcix"]);
+}
+
+#[test]
+fn document_details_are_checked_and_undo() {
+    let mut d = Document::new("T").unwrap();
+    let written = |d: &Document| String::from_utf8(d.to_json().unwrap()).unwrap();
+    assert!(!written(&d).contains("details"));
+    let details = |keywords: &[&str]| docugrid_ast::DocumentDetails {
+        author: "A. Rahman".into(),
+        subject: String::new(),
+        keywords: keywords.iter().map(|k| (*k).to_owned()).collect(),
+    };
+    let set = |k: &[&str]| docugrid_ast::Command::SetDetails {
+        details: details(k),
+    };
+    let undo = set(&["treasury", "liquidity"]).apply(&mut d).unwrap();
+    assert_eq!(Document::from_json(&d.to_json().unwrap()).unwrap(), d);
+    for bad in [&["a, b"][..], &[" "], &["x"; 51]] {
+        assert!(set(bad).apply(&mut d).is_err());
+    }
+    assert_eq!(d.details, details(&["treasury", "liquidity"]));
+    for c in undo {
+        c.apply(&mut d).unwrap();
+    }
+    assert!(!written(&d).contains("details"));
 }

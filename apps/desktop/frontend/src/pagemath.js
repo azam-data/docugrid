@@ -3,6 +3,8 @@
 // which move the caret. Pure functions, so they can be tested without a
 // page.
 
+import { formatDate } from './pagelook.js';
+
 /** CSS pixels per point (96 px to the inch, 72 points to the inch). */
 export const PX_PER_PT = 96 / 72;
 
@@ -138,10 +140,16 @@ export function undoKey(e) {
   return null;
 }
 
+/** The = key of the letters' part of the keyboard, + with Shift on most. */
+const isEqualsKey = (e) => e.code === 'Equal' || e.key === '=';
+
 /** The formatting a key applies on the pages (Phase 9 part 3): 'bold'
- * for Ctrl+B, 'italic' for Ctrl+I, 'underline' for Ctrl+U, else null. */
+ * for Ctrl+B, 'italic' for Ctrl+I, 'underline' for Ctrl+U, 'subscript' for
+ * Ctrl+= and 'superscript' for Ctrl+Shift+= (Phase WP), else null. */
 export function formatKey(e) {
-  if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
+  if (!e.ctrlKey || e.altKey || e.metaKey) return null;
+  if (isEqualsKey(e)) return e.shiftKey ? 'superscript' : 'subscript';
+  if (e.shiftKey) return null;
   return { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()] || null;
 }
 
@@ -196,17 +204,36 @@ export function firstLetterLength(text) {
   return text.codePointAt(0) > 0xffff ? 2 : 1;
 }
 
+/** The merged cell of `merges` (`{row, col, rows, cols}` each) that a table
+ * cell is part of, or the cell alone. */
+export function spanOf({ row, col }, merges = []) {
+  const over = (m) => row >= m.row && row < m.row + m.rows && col >= m.col && col < m.col + m.cols;
+  return merges.find(over) || { row, col, rows: 1, cols: 1 };
+}
+
 /** Where a key takes the caret from table cell `cell` (`{row, col}`, row 0
  * the header row) on the pages (Phase 10 part 1), in a table of `rows`
  * data rows and `columns` columns: Enter down, Shift+Enter up, Tab right
  * and on to the next row's first cell, Shift+Tab left and back to the row
- * above's last cell. Null when the key has nowhere to go in the table. */
-export function cellStep(cell, key, shift, { rows, columns }) {
+ * above's last cell. A merged cell is one step. Null when the key has
+ * nowhere to go in the table. */
+export function cellStep(cell, key, shift, { rows, columns, merges }) {
   const at = (row, col) => (row >= 0 && row <= rows && col >= 0 && col < columns ? { row, col } : null);
-  if (key === 'Enter') return at(cell.row + (shift ? -1 : 1), cell.col);
+  const start = (c) => at(spanOf(c, merges).row, spanOf(c, merges).col);
+  if (key === 'Enter') {
+    const from = spanOf(cell, merges);
+    const next = at(shift ? from.row - 1 : from.row + from.rows, cell.col);
+    return next && start(next);
+  }
   if (key !== 'Tab') return null;
-  if (shift) return cell.col > 0 ? at(cell.row, cell.col - 1) : at(cell.row - 1, columns - 1);
-  return cell.col < columns - 1 ? at(cell.row, cell.col + 1) : at(cell.row + 1, 0);
+  const step = (c) => {
+    if (shift) return c.col > 0 ? at(c.row, c.col - 1) : at(c.row - 1, columns - 1);
+    return c.col < columns - 1 ? at(c.row, c.col + 1) : at(c.row + 1, 0);
+  };
+  let next = step(cell);
+  // Past the cells under a merged one.
+  while (next && (start(next).row !== next.row || start(next).col !== next.col)) next = step(next);
+  return next;
 }
 
 /** The table cell (`{block, row, col}`) a caret on the pages is in, or
@@ -218,8 +245,31 @@ export function cellOf(caret) {
 
 /** Whether Tab in `cell` adds a row: it is the table's last cell (Phase 10
  * part 2). */
-export function addsRow(cell, key, shift, { rows, columns }) {
-  return key === 'Tab' && !shift && cell.row === rows && cell.col === columns - 1;
+export function addsRow(cell, key, shift, size) {
+  return key === 'Tab' && !shift && !cellStep(cell, key, shift, size);
+}
+
+/** The cell a row or column edit counts from: the far side of a merged cell
+ * for a row below or a column to the right. */
+export function editFrom(cell, edit, { merges }) {
+  const span = spanOf(cell, merges);
+  return {
+    ...cell,
+    row: edit === 'row_below' ? span.row + span.rows - 1 : cell.row,
+    col: edit === 'column_right' ? span.col + span.cols - 1 : cell.col,
+  };
+}
+
+/** The cell menu's merge items: `[change, label, cells]`, `cells` as
+ * `{row, col, rows, cols}` counted from `cell`'s merged cell. The column
+ * names merge with each other only. */
+export function cellMenuMerges(cell, { rows, columns, merges }) {
+  const span = spanOf(cell, merges);
+  const items = [];
+  if (span.col + span.cols < columns) items.push(['merge', 'Merge with the cell on the right', { ...span, cols: span.cols + 1 }]);
+  if (cell.row > 0 && span.row + span.rows <= rows) items.push(['merge', 'Merge with the cell below', { ...span, rows: span.rows + 1 }]);
+  if (span.rows > 1 || span.cols > 1) items.push(['unmerge', 'Unmerge cells', span]);
+  return items;
 }
 
 /** The cell (`{row, col}`) the caret goes to after `edit` made from
@@ -274,30 +324,67 @@ export const RUNNING_FIELDS = [
   ['section_title', '{section}', 'Section title'],
 ];
 
-/** A slot's parts as the text in its box: fields as `{page}` and the like. */
-export function runningToText(parts) {
+/** The ways a date can be written (`DateStyle` in theme.rs); the first is
+ * plain `{date}`. */
+const DATE_STYLES = ['long', 'short', 'numeric', 'iso', 'month', 'bangla'];
+
+const dateToken = (style) => (style === DATE_STYLES[0] ? '{date}' : `{date:${style}}`);
+
+/** Each way of writing `day`: `[token, how it looks]`. */
+export function dateChoices(day) {
+  return DATE_STYLES.map((style) => [dateToken(style), formatDate(day, style)]);
+}
+
+/** A slot's parts as the text in its box: fields as `{page}` and the like.
+ * Pictures are `{picture 1}`, by their place in `pictures`, which gets
+ * those it doesn't have. */
+export function runningToText(parts, pictures = []) {
   return (parts || [])
     .map((p) => {
       if (p.type === 'text') return p.text || '';
+      if (p.type === 'date') return dateToken(p.style);
+      if (p.type === 'picture') return `{picture ${pictures.push({ asset: p.asset, height_mm: p.height_mm })}}`;
       const f = RUNNING_FIELDS.find(([type]) => type === p.type);
       return f ? f[1] : '';
     })
     .join('');
 }
 
+/** The part that a field of the box stands for; null when it is not one. */
+function fieldPart(token, pictures) {
+  const field = RUNNING_FIELDS.find(([, t]) => t === token);
+  if (field) return { type: field[0] };
+  const style = DATE_STYLES.find((d) => dateToken(d) === token);
+  if (style) return { type: 'date', style };
+  const n = /^\{picture (\d+)\}$/.exec(token);
+  const picture = n && pictures[n[1] - 1];
+  return picture ? { type: 'picture', ...picture } : null;
+}
+
 /** The parts of a slot from the text in its box (`runningToText` read
  * back). Text other than the fields stays text, braces included. */
-export function textToRunning(text) {
+export function textToRunning(text, pictures = []) {
   const out = [];
-  const tokens = new RegExp(`(${RUNNING_FIELDS.map(([, t]) => t.replace(/[{}]/g, '\\$&')).join('|')})`);
-  for (const piece of String(text || '').split(tokens)) {
-    if (!piece) continue;
-    const f = RUNNING_FIELDS.find(([, t]) => t === piece);
-    if (f) out.push({ type: f[0] });
-    else out.push({ type: 'text', text: piece });
+  let words = '';
+  const flush = () => {
+    if (words) out.push({ type: 'text', text: words });
+    words = '';
+  };
+  for (const piece of String(text || '').split(/(\{[^{}]*\})/)) {
+    const part = fieldPart(piece, pictures);
+    if (part) {
+      flush();
+      out.push(part);
+    } else {
+      words += piece;
+    }
   }
+  flush();
   return out;
 }
+
+/** The heights a picture in a header or footer can have, in millimetres. */
+export const PICTURE_MM = { min: 3, max: 60, usual: 10 };
 
 /** True when two headers or footers hold the same parts. */
 export function sameRunning(a, b) {
@@ -305,6 +392,22 @@ export function sameRunning(a, b) {
 }
 
 // ---------------------------------------------------------- pictures and zoom (Phase 10 part 4)
+
+/** The ways a picture or chart can stand across its column. */
+export const PLACES = [
+  ['left', 'Left'],
+  ['center', 'Centre'],
+  ['right', 'Right'],
+];
+
+/** The left and right edges of a figure `width` wide while it is resized:
+ * the edge it stands at, or its middle, stays (`from`: its box before). */
+export function resizedEdges(from, place, width) {
+  if (place === 'left') return { left: from.left, right: from.left + width };
+  if (place === 'right') return { left: from.right - width, right: from.right };
+  const middle = (from.left + from.right) / 2;
+  return { left: middle - width / 2, right: middle + width / 2 };
+}
 
 /** The figure (`{ block, page, left, top, right, bottom }`, points) under
  * point `{ x, y }` on its page, if any; `slack` points around each counts,
@@ -340,12 +443,14 @@ export function columnWidthPt(look) {
 }
 
 /** A dragged handle's new width (points) for a figure `width` wide: a
- * figure sits centred, so it grows on both sides by what the handle
- * moved (`dx`, points, right is +) away from the middle. `handle` is the
- * corner or side: its name holds 'w' for a left one, 'e' for a right. */
-export function draggedWidth(width, handle, dx) {
+ * centred figure grows on both sides by what the handle moved (`dx`,
+ * points, right is +) away from the middle, one at the left or right
+ * (`place`) on one side. `handle` is the corner or side: its name holds 'w'
+ * for a left one, 'e' for a right. */
+export function draggedWidth(width, handle, dx, place = 'center') {
   const sign = handle.includes('w') ? -1 : 1;
-  return Math.max(1, width + 2 * sign * dx);
+  const sides = place === 'center' ? 2 : 1;
+  return Math.max(1, width + sides * sign * dx);
 }
 
 /** A width in points as a picture's width setting: percent of the column,
@@ -371,10 +476,11 @@ export function zoomStep(zoom, dir) {
   return [...ZOOMS].reverse().find((z) => z < zoom - 1e-6) ?? ZOOMS[0];
 }
 
-/** What a key means for the zoom: Ctrl with +/=, - or 0 (100%). */
+/** What a key means for the zoom: Ctrl with a + key of its own (as on the
+ * number pad), - or 0 (100%). The = key is for superscript and subscript. */
 export function zoomKey(e) {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
-  if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') return 'in';
+  if (e.code === 'NumpadAdd' || (e.key === '+' && !isEqualsKey(e))) return 'in';
   if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') return 'out';
   if (e.key === '0' || e.code === 'Numpad0') return 'reset';
   return null;

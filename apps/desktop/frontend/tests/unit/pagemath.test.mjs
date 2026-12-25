@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, marginAt, runningToText, textToRunning, sameRunning, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, cellMenuMerges, editFrom, marginAt, runningToText, textToRunning, sameRunning, dateChoices, draggedWidth, resizedEdges, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -85,6 +85,9 @@ test('Ctrl+B, Ctrl+I and Ctrl+U format on the pages', () => {
   assert.equal(formatKey(k('u')), 'underline');
   assert.equal(formatKey(k('b', { shiftKey: true })), null);
   assert.equal(formatKey(k('b', { ctrlKey: false })), null);
+  assert.equal(formatKey(k('=', { code: 'Equal' })), 'subscript');
+  assert.equal(formatKey(k('+', { code: 'Equal', shiftKey: true })), 'superscript');
+  assert.equal(formatKey(k('+', { code: 'NumpadAdd' })), null);
   assert.equal(formatKey(k('x')), null);
 });
 
@@ -146,6 +149,26 @@ test('Tab in the last cell adds a row (Phase 10 part 2)', () => {
   assert.ok(addsRow({ row: 0, col: 1 }, 'Tab', false, { rows: 0, columns: 2 }), 'a table with no data rows');
 });
 
+test('a merged cell is one step, and edits count from its far side (Phase WP session 10)', () => {
+  // A title over row 1, and column 0 of rows 2 and 3.
+  const size = { rows: 3, columns: 3, merges: [{ row: 1, col: 0, rows: 1, cols: 3 }, { row: 2, col: 0, rows: 2, cols: 1 }] };
+  assert.deepEqual(cellStep({ row: 1, col: 0 }, 'Tab', false, size), { row: 2, col: 0 });
+  assert.deepEqual(cellStep({ row: 2, col: 2 }, 'Tab', false, size), { row: 3, col: 1 });
+  assert.deepEqual(cellStep({ row: 3, col: 1 }, 'Tab', true, size), { row: 2, col: 2 });
+  assert.deepEqual(cellStep({ row: 0, col: 2 }, 'Enter', false, size), { row: 1, col: 0 });
+  assert.equal(cellStep({ row: 2, col: 0 }, 'Enter', false, size), null);
+  const last = { rows: 1, columns: 2, merges: [{ row: 1, col: 0, rows: 1, cols: 2 }] };
+  assert.ok(addsRow({ row: 1, col: 0 }, 'Tab', false, last));
+  assert.deepEqual(editFrom({ row: 2, col: 0 }, 'row_below', size), { row: 3, col: 0 });
+  assert.deepEqual(editFrom({ row: 1, col: 0 }, 'column_right', size), { row: 1, col: 2 });
+  assert.deepEqual(editFrom({ row: 2, col: 0 }, 'row_above', size), { row: 2, col: 0 });
+  assert.deepEqual(cellMenuMerges({ row: 2, col: 0 }, size), [
+    ['merge', 'Merge with the cell on the right', { row: 2, col: 0, rows: 2, cols: 2 }],
+    ['unmerge', 'Unmerge cells', { row: 2, col: 0, rows: 2, cols: 1 }],
+  ]);
+  assert.deepEqual(cellMenuMerges({ row: 0, col: 1 }, { rows: 3, columns: 2 }), [], 'names merge with names only');
+});
+
 test('after a row or column edit the caret goes to the matching cell', () => {
   const size = { rows: 3, columns: 3 };
   const at = { row: 2, col: 1 };
@@ -187,6 +210,38 @@ test('a header slot reads and writes as text with fields', () => {
   assert.equal(runningToText([]), '');
   assert.deepEqual(textToRunning('পৃষ্ঠা {page}'), [{ type: 'text', text: 'পৃষ্ঠা ' }, { type: 'page_number' }]);
   assert.ok(sameRunning({ start: parts, center: [], end: [] }, { start: textToRunning(runningToText(parts)), center: [], end: [] }));
+});
+
+test('a date and a picture go into a slot and come back', () => {
+  const logo = { type: 'picture', asset: 'a.png', height_mm: 12 };
+  const seal = { type: 'picture', asset: 'b.png', height_mm: 8 };
+  const pictures = [];
+  const start = [logo, { type: 'text', text: ' made ' }, { type: 'date', style: 'long' }];
+  assert.equal(runningToText(start, pictures), '{picture 1} made {date}');
+  assert.equal(runningToText([seal, { type: 'date', style: 'iso' }], pictures), '{picture 2}{date:iso}');
+  assert.deepEqual(textToRunning('{picture 1} made {date}', pictures), start);
+  assert.deepEqual(textToRunning('{picture 2}', pictures), [seal]);
+  // A picture or style that isn't there is text.
+  assert.deepEqual(textToRunning('{picture 3}{date:x}', pictures), [{ type: 'text', text: '{picture 3}{date:x}' }]);
+  const day = new Date(2026, 11, 4);
+  assert.deepEqual(dateChoices(day), [
+    ['{date}', '4 December 2026'],
+    ['{date:short}', '4 Dec 2026'],
+    ['{date:numeric}', '04/12/2026'],
+    ['{date:iso}', '2026-12-04'],
+    ['{date:month}', 'December 2026'],
+    ['{date:bangla}', '৪ ডিসেম্বর ২০২৬'],
+  ]);
+});
+
+test('a picture at the left or right is resized from the edge it stands at', () => {
+  const box = { left: 100, right: 200 };
+  assert.equal(draggedWidth(100, 'e', 10), 120);
+  assert.equal(draggedWidth(100, 'e', 10, 'left'), 110);
+  assert.equal(draggedWidth(100, 'w', -10, 'right'), 110);
+  assert.deepEqual(resizedEdges(box, 'left', 110), { left: 100, right: 210 });
+  assert.deepEqual(resizedEdges(box, 'right', 110), { left: 90, right: 200 });
+  assert.deepEqual(resizedEdges(box, 'center', 110), { left: 95, right: 205 });
 });
 
 test('two pages side by side fit the room, one by its widest', () => {

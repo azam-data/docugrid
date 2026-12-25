@@ -10,12 +10,14 @@ use std::sync::{Arc, PoisonError};
 
 use docugrid_ast::{BlockContent, BlockId, Inline, ListItem};
 use docugrid_typeset::{
-    Caret, ExportPreset, LiveCall, LiveReply, Slot, TextPlace, TextPos, TypesetError, prepare_live,
+    Caret, CellSpan, ExportPreset, LiveCall, LiveReply, Merges, Slot, TextPlace, TextPos,
+    TypesetError, prepare_live,
 };
 
 use super::{Result, Session, Step, typeset_message};
+use crate::data::table_spans;
 use crate::host::Host;
-use crate::ipc::{LiveCaretAt, LivePos, LiveSlot, Response};
+use crate::ipc::{LiveCaretAt, LivePos, LiveSlot, Response, SpanView};
 
 /// Most page pictures sent in one answer.
 pub(super) const MAX_LIVE_SVGS: usize = 20;
@@ -111,6 +113,9 @@ impl<H: Host> Session<H> {
         let t = calc
             .table(table)
             .ok_or_else(|| format!("There is no table named {table} in Calc."))?;
+        let spans = table_spans(calc, t);
+        // A cell under a merged cell is that cell.
+        let CellSpan { row, col, .. } = self.whole_cell(&found.content, row, col);
         let (Some(row), Some(col)) = (cell_row(t, row), cell_col(t, col)) else {
             return Err(format!("Table {} has no such cell.", t.name));
         };
@@ -135,6 +140,15 @@ impl<H: Host> Session<H> {
             input,
             header: row == t.header_row,
             source: t.source.clone(),
+            merges: spans
+                .into_iter()
+                .map(|s| SpanView {
+                    row: s.row,
+                    col: s.col,
+                    rows: s.rows,
+                    cols: s.cols,
+                })
+                .collect(),
         })
     }
 
@@ -198,16 +212,31 @@ impl<H: Host> Session<H> {
                         LiveSlot::Body => Slot::Body,
                         LiveSlot::Item(path) => Slot::Item(path.clone()),
                         LiveSlot::Caption => Slot::Caption,
-                        LiveSlot::Cell { row, col } => Slot::Cell {
-                            row: *row,
-                            col: *col,
-                        },
+                        LiveSlot::Cell { row, col } => {
+                            let whole = self.whole_cell(&found.content, *row, *col);
+                            Slot::Cell {
+                                row: whole.row,
+                                col: whole.col,
+                            }
+                        }
                     },
                     inlines: vec![index],
                 },
                 offset: byte,
             },
         })
+    }
+}
+
+impl<H: Host> Session<H> {
+    /// The merged cell that a cell of a table block is part of, or itself.
+    fn whole_cell(&self, content: &BlockContent, row: usize, col: usize) -> CellSpan {
+        let calc = &self.doc.calc;
+        let spans = match content {
+            BlockContent::Table { table, .. } => calc.table(table).map(|t| table_spans(calc, t)),
+            _ => None,
+        };
+        Merges::new(spans.unwrap_or_default()).at(row, col)
     }
 }
 
@@ -456,6 +485,7 @@ mod tests {
         let chart = BlockContent::Chart {
             chart: "c1".into(),
             width: Default::default(),
+            place: docugrid_ast::Placement::default(),
             caption: vec![Inline::text("Deposits")],
         };
         assert_eq!(

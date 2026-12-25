@@ -90,7 +90,7 @@ export async function preparePaste(clip, mode) {
   tables.forEach((t, i) => fillSlot(t.slot, 'table', { table: names[i], layout: 'fit_margin', caption: [] }));
   tellWhatStayedOut(left);
   if (!body.textContent.trim() && !body.querySelector('[data-kind]')) return null;
-  return { html: toHtml(body), tables: tables.map((t, i) => ({ name: names[i], header: t.header, cells: t.cells })) };
+  return { html: toHtml(body), tables: tables.map((t, i) => ({ name: names[i], header: t.header, cells: t.cells, merges: t.merges })) };
 }
 
 function refuse(clip) {

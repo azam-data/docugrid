@@ -57,6 +57,7 @@ fn package() -> Package {
         dir: Direction::Auto,
         lang: Some(Lang::Bn),
         span: None,
+        format: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -70,11 +71,13 @@ fn package() -> Package {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        format: Default::default(),
         content: BlockContent::Image {
             asset,
             alt: "logo".into(),
             crop: None,
             width: None,
+            place: docugrid_ast::Placement::default(),
             caption: vec![],
         },
     });

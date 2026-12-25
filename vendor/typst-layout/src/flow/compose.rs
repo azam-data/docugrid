@@ -775,7 +775,10 @@ fn layout_line_numbers(
     let mut locator = locator.split();
 
     // Reset page-scoped line numbers if currently at the first column.
-    if column == 0 && line_config.scope == LineNumberingScope::Page {
+    // DocuGrid patch: also where a `<dg-lnr>` mark is in the column (a
+    // section whose line numbers start again at 1; a section starts a page).
+    if column == 0 && (line_config.scope == LineNumberingScope::Page || has_line_reset(output))
+    {
         let reset = layout_line_number_reset(engine, config, &mut locator)?;
         output.push_frame(Point::zero(), reset);
     }
@@ -862,6 +865,18 @@ fn layout_line_numbers(
     }
 
     Ok(())
+}
+
+/// DocuGrid patch: whether the frame holds a `#metadata(..) <dg-lnr>` mark,
+/// which starts the line numbers again at 1.
+fn has_line_reset(frame: &Frame) -> bool {
+    frame.items().any(|(_, item)| match item {
+        FrameItem::Group(group) => has_line_reset(&group.frame),
+        FrameItem::Tag(Tag::Start(elem, _)) => {
+            elem.label().is_some_and(|l| l.resolve().as_str() == "dg-lnr")
+        }
+        _ => false,
+    })
 }
 
 /// Creates a frame that resets the line number counter.

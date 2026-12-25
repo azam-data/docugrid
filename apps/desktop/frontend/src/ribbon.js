@@ -19,6 +19,9 @@ import { editChecking, editWords, nextIssue } from './proofing.js';
 import { editAutoCorrect } from './autocorrect.js';
 import { savedTextMenu } from './savedtext.js';
 import { openSources } from './citations.js';
+import { openPageDesign } from './pagedesign.js';
+import { openPageSetup, toggleHyphenation } from './pagesetup.js';
+import { openSymbols } from './symbols.js';
 import { openHelp, contextPage } from './help.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
@@ -101,14 +104,14 @@ const PANELS = {
           pri: 3,
           rows: [
             ['fmt-style', 'fmt-font', 'fmt-size'],
-            ['fmt-bold', 'fmt-italic', 'fmt-underline', 'fmt-strike', 'fmt-color', 'fmt-highlight', 'fmt-case', 'fmt-clear'],
+            ['fmt-bold', 'fmt-italic', 'fmt-underline', 'fmt-strike', 'fmt-superscript', 'fmt-subscript', 'fmt-color', 'fmt-highlight', 'fmt-case', 'fmt-characters', 'fmt-clear'],
           ],
         },
         {
           name: 'Paragraph',
           pri: 2,
           rows: [
-            ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]'],
+            ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]', 'fmt-indent-less', 'fmt-indent-more', 'fmt-spacing'],
             ['fmt-dir', 'fmt-lang', 'fmt-hidden'],
           ],
         },
@@ -150,9 +153,20 @@ const PANELS = {
           ],
         },
         {
+          name: 'Notes and contents',
+          pri: 2,
+          items: [
+            { label: 'Footnote', icon: '†', tip: 'A note at the foot of the page, numbered at the cursor', run: () => editorCommands.note(false) },
+            { label: 'Endnote', icon: '‡', tip: 'A note printed at the end of the section or of the report', run: () => editorCommands.note(true) },
+            { label: 'Cross-reference', icon: '↗', tip: 'Refer to a heading, table, figure or equation by its number, which follows when it changes', run: () => editorCommands.crossRef() },
+            { label: 'Contents list', icon: '≣', tip: 'Insert a table of contents, a list of tables or a list of figures after this paragraph', run: () => editorCommands.contents() },
+          ],
+        },
+        {
           name: 'Text',
           pri: 2,
           items: [
+            { label: 'Symbol', icon: 'Ω', popup: true, tip: 'Put in a symbol: ৳ and other currencies, ©, arrows, Bangla and Arabic digits, spaces that never break', run: (e) => openSymbols(e) },
             {
               label: 'Saved text',
               icon: '❡',
@@ -175,6 +189,7 @@ const PANELS = {
           pri: 3,
           items: [
             { adopt: 'ins-break', label: 'Page break', icon: '⤓', tip: 'Page break (Ctrl+Enter)' },
+            { label: 'Divider', icon: '―', tip: 'A line across the column, after this paragraph', run: () => editorCommands.divider(), keepFocus: true },
             { adopt: 'ins-section', label: 'Section', icon: '§', tip: 'Start a new section' },
           ],
         },
@@ -203,8 +218,13 @@ const PANELS = {
         },
         {
           name: 'Pages',
-          pri: 1,
-          items: [{ label: 'Page break', icon: '⤓', tip: 'Page break (Ctrl+Enter)', run: press('ins-break'), keepFocus: true }],
+          pri: 3,
+          items: [
+            { label: 'Page setup', icon: '▭', tip: 'Paper, margins, binding, page numbers and contents lists for this section’s master page, or a new master page made from it', run: () => openPageSetup() },
+            { label: 'Page design', icon: '▨', tip: 'Watermark, page background and page border for this section’s master page, or for every page of the report', run: () => openPageDesign() },
+            { label: 'Page break', icon: '⤓', tip: 'Page break (Ctrl+Enter)', run: press('ins-break'), keepFocus: true },
+            { label: 'Hyphenation', icon: 'a-', tip: 'Break long English words at the end of a line with a hyphen, in the whole report, or not', run: () => toggleHyphenation() },
+          ],
         },
         {
           name: 'Document font',
@@ -261,6 +281,7 @@ const PANELS = {
           { adopt: 'btn-view-pages', label: 'Pages', icon: '▤', tip: 'Work on the real pages, laid out as in the PDF' },
           { adopt: 'btn-two-pages', label: 'Two pages', icon: '▯▯', tip: 'Show the pages two side by side, or one below the other' },
           { adopt: 'btn-view-classic', label: 'Classic editor', icon: '✎', tip: 'The editor of earlier versions, for typing' },
+          { adopt: 'btn-view-ruler', label: 'Ruler', icon: '📏', tip: 'Show or hide the ruler over the page, with the paragraph’s indents and tab stops' },
         ],
       },
       {
@@ -304,6 +325,8 @@ const PANELS = {
             { label: 'Italic', icon: 'I', tip: 'Italic (Ctrl+I)', run: calcCommands.italic },
             { label: 'Fill', icon: '▧', tip: 'Fill colour', run: calcCommands.fill },
             { label: 'No fill', icon: '□', tip: 'Remove the fill', run: calcCommands.noFill },
+            { label: 'Text colour', icon: 'A', tip: 'Text colour', run: calcCommands.textColor },
+            { label: 'Borders', icon: '⊞', tip: 'Lines round the selected cells: thin, thick, dashed, double…', run: calcCommands.borders },
           ],
         },
         {
@@ -314,6 +337,10 @@ const PANELS = {
             { label: 'Centre', icon: '↔', tip: 'Centre', run: calcCommands.align('center') },
             { label: 'Right', icon: '⇥', tip: 'Align right', run: calcCommands.align('right') },
             { label: 'Auto', icon: '≡', tip: 'Numbers right, text left', run: calcCommands.align('general') },
+            { label: 'Top', icon: '⤒', tip: 'Text at the top of the cell', run: calcCommands.vertical('top') },
+            { label: 'Middle', icon: '⇕', tip: 'Text in the middle of the cell, up and down', run: calcCommands.vertical('middle') },
+            { label: 'Bottom', icon: '⤓', tip: 'Text at the bottom of the cell', run: calcCommands.vertical('bottom') },
+            { label: 'Merge', icon: '⇹', tip: 'Merge the selected cells, or split merged ones', run: calcCommands.merge },
           ],
         },
         {

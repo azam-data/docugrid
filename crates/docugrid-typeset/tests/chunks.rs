@@ -210,6 +210,35 @@ fn a_report_laid_out_in_pieces_matches_one_laid_out_whole() {
     assert_eq!(roles(&layers), roles(&whole_layers));
 }
 
+/// Phase WP: author, subject and keywords are in the PDF's properties and
+/// its XMP metadata, whether it was laid out whole or in pieces.
+#[test]
+fn document_details_are_pdf_properties() {
+    let (mut document, _) = document();
+    document.details = docugrid_ast::DocumentDetails {
+        author: "A. Rahman".into(),
+        subject: "Liquidity \"Q3\"".into(),
+        keywords: vec!["LCR".into(), "NSFR".into()],
+    };
+    for budget in [usize::MAX / 4, 20_000] {
+        let made = make(&document, budget);
+        let pdf = lopdf::Document::load_mem(&made.pdf).unwrap();
+        let info = pdf.trailer.get(b"Info").unwrap().as_reference().unwrap();
+        let info = pdf.get_dictionary(info).unwrap();
+        let value = |key: &[u8]| lopdf::decode_text_string(info.get(key).unwrap()).unwrap();
+        assert_eq!(value(b"Author"), "A. Rahman");
+        assert_eq!(value(b"Subject"), "Liquidity \"Q3\"");
+        assert_eq!(value(b"Keywords"), "LCR, NSFR");
+        let xmp = pdf.catalog().unwrap().get(b"Metadata").unwrap();
+        let xmp = pdf.get_object(xmp.as_reference().unwrap()).unwrap();
+        let xmp = xmp.as_stream().unwrap().get_plain_content().unwrap();
+        let xmp = String::from_utf8(xmp).unwrap();
+        for word in ["A. Rahman", "Liquidity", "NSFR"] {
+            assert!(xmp.contains(word), "{word} in {xmp}");
+        }
+    }
+}
+
 /// Phase 11: the index gives the page of every place a term is marked at,
 /// in the pieces before and after it too, and each page once.
 #[test]
@@ -274,4 +303,45 @@ fn the_index_has_the_pages_of_every_piece() {
         }
         assert!(!strings(&made.pdf).iter().any(|t| t.contains("dgd-goto")));
     }
+}
+
+/// Phase WP: an endnote's number and its note link to each other, and a
+/// contents list in the middle of a section to its headings, across pieces.
+#[test]
+fn endnotes_and_contents_lists_link_across_pieces() {
+    let plain = |text: &str| json!({"type": "text", "text": text});
+    let filler = "The committee reviewed the position and noted the change. ".repeat(20);
+    let mut blocks = Vec::new();
+    for page in 0..6 {
+        if page == 4 {
+            blocks.push(json!({"id": "list", "content": {"type": "contents"}}));
+        }
+        blocks.push(json!({"id": format!("h{page}"), "content": {"type": "heading", "level": 1, "inlines": [plain("Position")]}}));
+        blocks.push(
+            json!({"id": format!("p{page}"), "content": {"type": "paragraph", "inlines": [
+            plain(&filler), {"type": "footnote", "endnote": true, "inlines": [plain("A source")]}]}}),
+        );
+        blocks.push(json!({"id": format!("b{page}"), "content": {"type": "page_break"}}));
+    }
+    blocks.push(json!({"id": "end", "content": {"type": "paragraph", "inlines": [plain("End")]}}));
+    let doc = json!({"schema_version": 1, "title": "Notes", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": blocks}]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let whole = make(&document, usize::MAX / 4);
+    let pieces = make(&document, 3_000);
+    assert!(pieces.pieces >= 3, "{} pieces", pieces.pieces);
+    assert_eq!(whole.pages, pieces.pages);
+    let links = |pdf: &[u8]| {
+        let pdf = lopdf::Document::load_mem(pdf).unwrap();
+        let all = pdf.objects.values().filter_map(|o| o.as_dict().ok());
+        all.filter(|d| {
+            d.get(b"Subtype")
+                .is_ok_and(|s| s.as_name().is_ok_and(|n| n == b"Link"))
+        })
+        .count()
+    };
+    // Six numbers, six notes and six headings, each a link.
+    assert!(links(&whole.pdf) >= 18, "{}", links(&whole.pdf));
+    assert_eq!(links(&pieces.pdf), links(&whole.pdf));
+    assert!(!strings(&pieces.pdf).iter().any(|t| t.contains("dgd-goto")));
 }

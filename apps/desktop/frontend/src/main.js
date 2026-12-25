@@ -1,6 +1,6 @@
 // App shell: workspaces, top bar, Trust Banner, protection modals, preview.
 import { call, callInOrder, settled, appInfo } from './ipc.js';
-import { $, h, fill, show, svgUrl, toast, placeNear, hideOnOutsideClick } from './dom.js';
+import { $, h, fill, show, svgUrl, toast, placeNear, hideOnOutsideClick, popMenu } from './dom.js';
 import { store, on, emit, setState, absorb } from './store.js';
 import { initEditor, setDocument, undo, redo, reloadDocument, editorCommands } from './editor.js';
 import { initCalc, calcUndo, calcRedo } from './calc.js';
@@ -14,6 +14,10 @@ import { findStep, initFind, openFind } from './find.js';
 import { initStatusBar } from './statusbar.js';
 import { initProofing, nextIssue } from './proofing.js';
 import { initQuickEdit, toCase } from './quickedit.js';
+import { initParagraph } from './paragraph.js';
+import { initRuler } from './ruler.js';
+import { initCharacters } from './characters.js';
+import { initSymbols } from './symbols.js';
 import { initHidden, toggleHidden } from './hidden.js';
 import { initAutoCorrect } from './autocorrect.js';
 import { askWriting } from './writing.js';
@@ -23,6 +27,9 @@ import { initRibbon, fit as fitRibbon } from './ribbon.js';
 import { fontGroups } from './fontlist.js';
 import { initHelp } from './help.js';
 import { initRecent } from './recent.js';
+import { initVersions, openVersions } from './versions.js';
+import { initSafety, openRecovery, tellRecovered, autosaveOn, toggleAutosave } from './safety.js';
+import { openDetails } from './details.js';
 import { initThumbs } from './thumbs.js';
 import { initPageEditor, editorMode, setEditorMode, focusDocument } from './pageedit.js';
 
@@ -155,6 +162,7 @@ async function handleDocumentAnswer(r) {
     setState(r.state);
     setDocument(r.document);
     emit('document-loaded');
+    tellRecovered(r.state);
   } else if (r.kind === 'needs_unlock') {
     $('unlock-file').textContent = r.file_name;
     $('unlock-pass').value = '';
@@ -172,15 +180,33 @@ async function newDocument() {
   handleDocumentAnswer(await callInOrder('new_document'));
 }
 
-/** Opens a report chosen in the dialog, or the one with `recent` (its id)
- * on the recent list. */
-async function openDocument(recent = null) {
+/** Opens a report chosen in the dialog, or by `cmd` the one with `id` on
+ * the recent list or among the recovery copies. */
+async function openDocument(cmd = 'open_document', id = null) {
   await settled();
   if (store.state && store.state.dirty && !(await confirmDiscard('Open another report? Unsaved changes in this one will be lost.'))) return;
-  handleDocumentAnswer(await (recent ? callInOrder('open_recent', { id: recent }) : callInOrder('open_document')));
+  handleDocumentAnswer(await callInOrder(cmd, id ? { id } : {}));
 }
 
-on('open-recent', openDocument);
+on('open-recent', (id) => openDocument('open_recent', id));
+on('open-recovered', (id) => openDocument('recover', id));
+on('open-answer', handleDocumentAnswer);
+
+/** The File menu, under its button. */
+function fileMenu(button) {
+  const box = button.getBoundingClientRect();
+  popMenu(
+    [
+      ['Document details…', openDetails, 'Title, author, subject and keywords, for the PDF and the Word copy'],
+      [`${autosaveOn() ? '✓ ' : ''}Autosave`, toggleAutosave, 'Save reports that have a file by themselves, every few minutes'],
+      ['Version history…', openVersions, 'Earlier versions kept in the file: compare them, or go back to one'],
+      ['Recovered reports…', () => openRecovery(), 'Unsaved changes kept from when DocuGrid closed unexpectedly'],
+    ],
+    box.left,
+    box.bottom + 4,
+    'File',
+  );
+}
 
 /** Shows why a document can't be made from the template. */
 function templateProblems(r) {
@@ -548,6 +574,7 @@ async function start() {
   bind('tpl-cancel', () => closeModal('modal-template'));
   bind('btn-save', () => save(false));
   bind('btn-save-as', () => save(true));
+  bind('btn-file-menu', (e) => fileMenu(e.currentTarget));
   bind('btn-undo', () => (calcHistory() ? calcUndo() : undo()));
   bind('btn-redo', () => (calcHistory() ? calcRedo() : redo()));
   bind('btn-refresh-data', refreshAll);
@@ -631,9 +658,15 @@ async function start() {
   initProofing();
   initAutoCorrect();
   initQuickEdit();
+  initParagraph();
+  initRuler();
+  initCharacters();
+  initSymbols();
   initHidden();
-  askWriting('writing_settings');
   initRecent();
+  initSafety();
+  initVersions();
+  askWriting('writing_settings');
 
   const info = await appInfo();
   if (info) $('app-version').textContent = `v${info.version}`;
@@ -645,10 +678,13 @@ async function start() {
   }
   $('doc-font').addEventListener('change', async (e) => {
     const r = await callInOrder('set_document_font', { font: e.target.value || null });
-    if (r.kind === 'document') setState(r.state);
-    else if (r.kind === 'error') toast(r.message, 'error');
+    if (r.kind === 'document') {
+      setState(r.state);
+      emit('theme-changed');
+    } else if (r.kind === 'error') toast(r.message, 'error');
   });
   handleDocumentAnswer(await call('document'));
+  openRecovery(false);
   // The window is closing with unsaved changes: ask, and close only on yes.
   let askingClose = false;
   globalThis.__dgAskClose = async () => {

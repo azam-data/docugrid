@@ -128,7 +128,7 @@ fn for_each_mark(block: &Block, f: &mut dyn FnMut(&IndexTerm, IndexPlace)) {
                 let inline = (!w.whole).then(|| (w.item.clone(), w.inline.clone()));
                 let block = w.block.id.clone();
                 f(index, IndexPlace { block, inline });
-            } else if let Inline::Footnote { inlines: inner } = i {
+            } else if let Inline::Footnote { inlines: inner, .. } = i {
                 inlines(w, inner, f);
             }
             w.inline.pop();
@@ -162,6 +162,7 @@ fn for_each_mark(block: &Block, f: &mut dyn FnMut(&IndexTerm, IndexPlace)) {
         BlockContent::Equation { .. }
         | BlockContent::Bibliography { .. }
         | BlockContent::Index
+        | BlockContent::Contents { .. }
         | BlockContent::PageBreak
         | BlockContent::ColumnBreak => {}
     }

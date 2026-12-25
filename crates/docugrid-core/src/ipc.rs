@@ -5,18 +5,19 @@
 //! refused. No answer ever carries a file-system path: files are shown by
 //! file name only, and the user picks files in native dialogs.
 
-use docugrid_ast::{Command, Document, SavedText, Sparkline};
-use docugrid_calc::{CellLook, CellRange, FormatChange, NamedRange, PasteMode};
+use docugrid_ast::{Command, Document, Fate, SavedText, Sparkline};
+use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
 use docugrid_pipeline::Value as PipelineValue;
 use docugrid_pipeline::{Cardinality, PivotLayout};
 use docugrid_spell::English;
 use docugrid_typeset::theme::{
-    Generated, Margins, MasterPage, Numbering, Orientation, Running, Typography, Watermark,
+    Binding, Generated, LineNumbers, Margins, MasterPage, Numbering, Orientation, PageBackground,
+    PageBorder, Paper, Running, RunningPair, Typography, Watermark,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Largest request accepted, in bytes (a large clipboard paste fits).
 pub const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
@@ -47,6 +48,142 @@ pub enum RunningPlace {
     Footer,
 }
 
+/// Which pages of a Master Page a header or footer is for (Phase WP).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum RunningPages {
+    /// Every page without one of its own.
+    #[default]
+    Other,
+    /// The first page of each section.
+    First,
+    /// The report's even pages.
+    Even,
+}
+
+/// What Page setup sets on a Master Page (Phase WP). In a request, what is
+/// left out stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PageSetup {
+    /// The Master Page's name in the app.
+    pub label: Option<String>,
+    pub paper: Option<Paper>,
+    pub orientation: Option<Orientation>,
+    /// All four, in millimetres (5 to 80), without the binding margin.
+    pub margins: Option<Margins>,
+    /// Room for the binding on one side, added to that margin; width 0 for
+    /// none.
+    pub binding: Option<Binding>,
+    pub numbering: Option<Numbering>,
+    /// Start page numbers at 1 in each section on this page.
+    pub restart_numbering: Option<bool>,
+    /// The first page of each section has a header and footer of its own,
+    /// empty to begin with.
+    pub different_first: Option<bool>,
+    /// Even pages have a header and footer of their own: to begin with, the
+    /// other pages' with start and end changed over.
+    pub different_even: Option<bool>,
+    /// Facing pages mirror each other's margins: `left` is the margin at
+    /// the bound edge and `right` the one at the outer edge.
+    pub mirror_margins: Option<bool>,
+    /// Print the report's title large at the top.
+    pub show_document_title: Option<bool>,
+    /// Contents lists printed at the start of each section on this page.
+    pub generated: Option<Vec<Generated>>,
+    /// Faint words or a picture behind the text; none when it has neither.
+    pub watermark: Option<Watermark>,
+    /// A colour, a picture and a band behind the text; what is left out
+    /// goes.
+    pub background: Option<PageBackground>,
+    /// A line round the page; none when it has no edges.
+    pub border: Option<PageBorder>,
+    /// Numbers beside the lines of the text; none when `every` is 0.
+    pub line_numbers: Option<LineNumbers>,
+}
+
+impl PageSetup {
+    /// Sets on `mp` what is given.
+    pub fn apply_to(self, mp: &mut MasterPage) {
+        fn put<T>(value: Option<T>, field: &mut T) {
+            if let Some(value) = value {
+                *field = value;
+            }
+        }
+        put(self.label, &mut mp.label);
+        put(self.paper, &mut mp.paper);
+        put(self.orientation, &mut mp.orientation);
+        put(self.margins, &mut mp.margins);
+        put(self.binding, &mut mp.binding);
+        put(self.numbering, &mut mp.numbering);
+        put(self.restart_numbering, &mut mp.restart_numbering);
+        put(self.mirror_margins, &mut mp.mirror_margins);
+        match self.different_first {
+            Some(true) => {
+                mp.first_page.get_or_insert_default();
+            }
+            Some(false) => mp.first_page = None,
+            None => {}
+        }
+        match self.different_even {
+            Some(true) if mp.even_pages.is_none() => {
+                mp.even_pages = Some(RunningPair {
+                    header: mp.header.mirrored(),
+                    footer: mp.footer.mirrored(),
+                });
+            }
+            Some(false) => mp.even_pages = None,
+            _ => {}
+        }
+        put(self.show_document_title, &mut mp.show_document_title);
+        put(self.generated, &mut mp.generated);
+        put(self.background, &mut mp.background);
+        put(
+            self.watermark.map(|w| (!w.is_none()).then_some(w)),
+            &mut mp.watermark,
+        );
+        put(
+            self.border.map(|b| (!b.is_none()).then_some(b)),
+            &mut mp.border,
+        );
+        put(
+            self.line_numbers.map(|l| (l.every > 0).then_some(l)),
+            &mut mp.line_numbers,
+        );
+    }
+}
+
+impl From<&MasterPage> for PageSetup {
+    fn from(mp: &MasterPage) -> Self {
+        Self {
+            label: Some(mp.label.clone()),
+            paper: Some(mp.paper),
+            orientation: Some(mp.orientation),
+            margins: Some(mp.margins),
+            binding: Some(mp.binding),
+            numbering: Some(mp.numbering),
+            restart_numbering: Some(mp.restart_numbering),
+            different_first: Some(mp.first_page.is_some()),
+            different_even: Some(mp.even_pages.is_some()),
+            mirror_margins: Some(mp.mirror_margins),
+            show_document_title: Some(mp.show_document_title),
+            generated: Some(mp.generated.clone()),
+            watermark: Some(mp.watermark.clone().unwrap_or_default()),
+            background: Some(mp.background.clone()),
+            border: Some(mp.border.clone().unwrap_or_else(|| PageBorder {
+                edges: BTreeSet::new(),
+                ..PageBorder::default()
+            })),
+            line_numbers: Some(mp.line_numbers.unwrap_or(LineNumbers {
+                every: 0,
+                ..LineNumbers::default()
+            })),
+        }
+    }
+}
+
 /// A table pasted into the report (Phase 11): becomes a new Calc table on
 /// the "Document tables" sheet. At most 10,000 cells.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +197,10 @@ pub struct PastedTable {
     /// The first row holds the column names.
     #[serde(default)]
     pub header: bool,
+    /// Its merged cells, counted from 1 in `cells`. One that can't be a
+    /// merged cell of a table (names with data, say) is left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merges: Vec<CellRange>,
 }
 
 /// One cell of a pasted table.
@@ -72,7 +213,7 @@ pub struct PastedCell {
     /// stays text, a leading `=` included: pasted text is never a formula.
     #[serde(default)]
     pub text: String,
-    /// Bold, italic, fill and alignment.
+    /// Bold, italic, colours, borders and alignment.
     #[serde(default)]
     pub look: CellLook,
 }
@@ -123,6 +264,38 @@ pub enum Request {
     ForgetRecent {
         #[serde(default)]
         id: Option<String>,
+    },
+    /// Keep unsaved changes safe (Phase WP): saves the report to its file
+    /// when autosave is on, else writes a recovery copy. The UI sends it
+    /// every few minutes. Answers `kept_safe`.
+    KeepSafe,
+    /// The recovery copies a DocuGrid that stopped left behind.
+    RecoveryCopies,
+    /// Open one of `recovery_copies` by its `id`; answers like
+    /// `open_document`.
+    Recover { id: String },
+    /// Delete one of `recovery_copies`; answers like it.
+    DropRecovery { id: String },
+    /// The versions kept in the report's file (Phase WP), newest first.
+    Versions,
+    /// Keep the report as it is now as a version; it is in the file from the
+    /// next save. Answers like `versions`.
+    KeepVersion { name: String },
+    /// Make one of `versions` the open report. The report as it was is kept
+    /// as a version first; undo steps go. Answers like `document`.
+    RestoreVersion { id: String },
+    /// Delete one of `versions`, or all of them without an `id`. Answers
+    /// like `versions`.
+    DropVersions {
+        #[serde(default)]
+        id: Option<String>,
+    },
+    /// What changed from the version `from` to the version `to`, or to the
+    /// report as it is now. Answers `compared`.
+    CompareVersions {
+        from: String,
+        #[serde(default)]
+        to: Option<String>,
     },
     /// Pick a template and check it (part 6-6): its fields when it is
     /// fine, or every problem when not. The checked template waits for
@@ -248,7 +421,8 @@ pub enum Request {
     IgnoreGrammar { rule: String, text: String },
     /// The user's writing settings: whether the text is checked while
     /// typing, for grammar too, which English is right, their own
-    /// dictionary, and AutoCorrect (Phase 11 part 5).
+    /// dictionary, AutoCorrect (Phase 11 part 5), the ruler, the symbols
+    /// used last, autosave and versions kept by saving (Phase WP).
     /// They belong to the user, not to the report. AutoCorrect works on
     /// typed letters only: text that a command puts in stays as given.
     WritingSettings,
@@ -272,6 +446,14 @@ pub enum Request {
         dashes: Option<bool>,
         #[serde(default)]
         replacements: Option<Vec<Replacement>>,
+        #[serde(default)]
+        ruler: Option<bool>,
+        #[serde(default)]
+        symbols: Option<Vec<String>>,
+        #[serde(default)]
+        autosave: Option<bool>,
+        #[serde(default)]
+        keep_versions: Option<bool>,
     },
     /// Undo one step.
     Undo,
@@ -418,13 +600,36 @@ pub enum Request {
     /// Set the document font for body text and headings (`None` or empty:
     /// Noto Sans).
     SetDocumentFont { font: Option<String> },
+    /// Break long English words at the end of a line with a hyphen, in the
+    /// whole report (Phase WP), or only in justified text (`false`).
+    SetHyphenation { on: bool },
     /// Replace a Master Page's running header or footer (Phase 10 part 3:
     /// edited in place on the pages). Every section on that Master Page
-    /// shows it.
+    /// shows it. `pages` says which of its pages (Phase WP): the first page
+    /// and even pages take one only when page setup gives them their own.
     SetRunning {
         master_page: String,
         part: RunningPlace,
+        #[serde(default)]
+        pages: RunningPages,
         running: Running,
+    },
+    /// Page setup (Phase WP): change a Master Page, so every section on it,
+    /// or make a copy of it called `new_name` with the changes. `section`
+    /// puts that section on the page. `all_pages` changes the others too.
+    /// One undo step.
+    SetPageSetup {
+        master_page: String,
+        #[serde(default)]
+        setup: Box<PageSetup>,
+        #[serde(default)]
+        new_name: Option<String>,
+        #[serde(default)]
+        section: Option<String>,
+        /// What to set on every Master Page of the report as well, such as
+        /// a watermark on all pages; without a `label`.
+        #[serde(default)]
+        all_pages: Option<Box<PageSetup>>,
     },
     /// Pick a picture, import it into the document and return it.
     InsertImage,
@@ -595,11 +800,19 @@ pub enum Request {
         rows: i32,
         columns: i32,
     },
-    /// Number format, bold, italic, fill or alignment for a range.
+    /// Number format, bold, italic, colours, borders or alignment for a range.
     CalcFormat {
         sheet: String,
         range: CellRange,
         change: FormatChange,
+    },
+    /// Merge the cells of a range (all in one, or each row) or split them.
+    /// The first content among them stays. A merge can't cross the edge of a
+    /// table or its row of column names.
+    CalcMerge {
+        sheet: String,
+        range: CellRange,
+        change: MergeChange,
     },
     /// Functions used in formulas that the engine does not have.
     CalcUnsupported,
@@ -857,6 +1070,9 @@ pub enum Preset {
     Print,
     /// 150 DPI, JPEG quality 78.
     Digital,
+    /// For a print shop: 300 DPI, JPEG quality 92, 3 mm of bleed round the
+    /// page and crop marks. It has no sign-back marks.
+    PrintShop,
 }
 
 /// A place on the page editor's pages: the piece of text (`run`, in
@@ -1013,7 +1229,7 @@ pub enum PdfLayer {
     Tables,
     Charts,
     Images,
-    /// Running headers, footers and the watermark.
+    /// Running headers, footers, the watermark, page background and border.
     MasterChrome,
 }
 
@@ -1048,6 +1264,99 @@ pub struct RecentView {
     pub id: String,
     pub file_name: String,
     pub at: u64,
+}
+
+/// A recovery copy left behind: the name of its report's file, or the title
+/// of one never saved, and when it was made (milliseconds since 1970, UTC).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecoveryView {
+    pub id: String,
+    pub name: String,
+    pub at: u64,
+    /// It asks for its report's passphrase.
+    pub protected: bool,
+}
+
+/// Why a version was kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionKind {
+    /// By hand, with a name.
+    Named,
+    /// By a save.
+    Timed,
+    /// Before going back to an earlier one.
+    Before,
+}
+
+/// A version kept in the report's file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VersionView {
+    pub id: String,
+    /// Milliseconds since 1970, UTC.
+    pub at: u64,
+    pub kind: VersionKind,
+    /// Empty unless it is `named`.
+    pub name: String,
+}
+
+/// What happened to a block between two versions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeKind {
+    Added,
+    Removed,
+    /// Its text changed.
+    Changed,
+    /// It stands elsewhere; its text may have changed too.
+    Moved,
+    /// Only its look changed.
+    Look,
+}
+
+/// A stretch of a compared text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TextPiece {
+    #[serde(serialize_with = "fate_word")]
+    pub fate: Fate,
+    pub text: String,
+}
+
+fn fate_word<S: serde::Serializer>(fate: &Fate, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(match fate {
+        Fate::Same => "same",
+        Fate::Removed => "removed",
+        Fate::Added => "added",
+    })
+}
+
+/// A block that differs between two versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BlockChange {
+    pub kind: ChangeKind,
+    /// The kind of block, in words.
+    pub what: &'static str,
+    /// The heading it stands under; may be empty.
+    pub under: String,
+    pub text: Vec<TextPiece>,
+}
+
+/// A cell of Tables & Calc that differs between two versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CellChange {
+    pub cell: String,
+    pub before: String,
+    pub after: String,
+}
+
+/// What `keep_safe` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeptHow {
+    /// There was nothing new to keep.
+    Nothing,
+    Copied,
+    Saved,
 }
 
 /// Rust → UI.
@@ -1089,6 +1398,31 @@ pub enum Response {
     /// The reports opened or saved lately, newest first.
     Recent {
         files: Vec<RecentView>,
+    },
+    /// What `keep_safe` did, and why autosave could not save, if it
+    /// couldn't.
+    KeptSafe {
+        how: KeptHow,
+        problem: Option<String>,
+        state: DocState,
+    },
+    /// The recovery copies left behind, newest first.
+    RecoveryCopies {
+        copies: Vec<RecoveryView>,
+    },
+    /// The versions in the report's file, newest first.
+    Versions {
+        versions: Vec<VersionView>,
+        state: DocState,
+    },
+    /// What differs between two versions.
+    Compared {
+        changes: Vec<BlockChange>,
+        /// The design (page setup, headers, fonts) differs.
+        theme: bool,
+        cells: Vec<CellChange>,
+        /// Changed cells beyond those in `cells`.
+        more_cells: usize,
     },
     /// A protected file needs its passphrase (and maybe a keyfile).
     NeedsUnlock {
@@ -1217,6 +1551,14 @@ pub enum Response {
         quotes: bool,
         dashes: bool,
         replacements: Vec<Replacement>,
+        /// Show the ruler over the page.
+        ruler: bool,
+        /// The symbols put in last, newest first.
+        symbols: Vec<String>,
+        /// Save a report that has a file by itself, every few minutes.
+        autosave: bool,
+        /// Keep a version of the report in its file when it is saved.
+        keep_versions: bool,
     },
     /// Where a place on the pages is in the old editor: the block, which
     /// text of it (`slot`) and, when that is text the pages can edit, the
@@ -1242,6 +1584,9 @@ pub enum Response {
         input: String,
         header: bool,
         source: Option<String>,
+        /// The merged cells of the table, counted as `LiveCell` counts.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        merges: Vec<SpanView>,
     },
     /// PDF export refused until these are fixed.
     ExportBlocked {
@@ -1324,6 +1669,10 @@ pub enum Response {
         frozen_rows: i32,
         frozen_columns: i32,
         cells: Vec<Vec<CellView>>,
+        /// The merged cells that reach into the window. The first cell of
+        /// each in the window has its content.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        merges: Vec<CellRange>,
     },
     /// Cells copied in Calc: the shown text for the system clipboard and
     /// where they came from.
@@ -1484,6 +1833,8 @@ pub struct DocState {
     /// File name only; `None` until first saved.
     pub file_name: Option<String>,
     pub dirty: bool,
+    /// Brought back from a recovery copy, and not saved since.
+    pub recovered: bool,
     pub protected: bool,
     pub keyfile: bool,
     pub can_undo: bool,
@@ -1505,6 +1856,10 @@ pub struct DocState {
     /// The theme's text sizes and colours, so the editor's sheets use the
     /// PDF's type.
     pub type_look: TypeLook,
+    /// Where the endnotes are printed (Phase WP).
+    pub endnotes_at: docugrid_ast::EndnotePlace,
+    /// Author, subject and keywords (Phase WP).
+    pub details: docugrid_ast::DocumentDetails,
     /// A protected file is waiting for its passphrase.
     pub locked_file: Option<String>,
 }
@@ -1517,36 +1872,49 @@ pub struct PageLook {
     pub label: String,
     pub width_mm: f64,
     pub height_mm: f64,
+    /// As laid out: with the binding margin on its side, and of odd pages
+    /// when the margins mirror.
     pub margins: Margins,
+    /// Even pages have the left and right margins changed over.
+    pub mirror_margins: bool,
     pub header: Running,
     pub footer: Running,
+    /// The first page's, and even pages', when they have their own.
+    pub first_page: Option<RunningPair>,
+    pub even_pages: Option<RunningPair>,
     pub numbering: Numbering,
     /// Page columns set by the Master Page itself (1 or 2).
     pub columns: u8,
     pub watermark: Option<Watermark>,
+    pub background: PageBackground,
+    pub border: Option<PageBorder>,
     pub show_document_title: bool,
     pub generated: Vec<Generated>,
+    /// What the Page setup window shows and sets.
+    pub setup: PageSetup,
 }
 
 impl From<&MasterPage> for PageLook {
     fn from(mp: &MasterPage) -> Self {
-        let (w, h) = mp.paper.size_mm();
-        let (width_mm, height_mm) = match mp.orientation {
-            Orientation::Portrait => (w, h),
-            Orientation::Landscape => (h, w),
-        };
+        let (width_mm, height_mm) = mp.page_size_mm();
         Self {
             label: mp.label.clone(),
             width_mm,
             height_mm,
-            margins: mp.margins,
+            margins: mp.page_margins(),
             header: mp.header.clone(),
             footer: mp.footer.clone(),
+            mirror_margins: mp.mirror_margins,
+            first_page: mp.first_page.clone(),
+            even_pages: mp.even_pages.clone(),
             numbering: mp.numbering,
             columns: mp.columns,
             watermark: mp.watermark.clone(),
+            background: mp.background.clone(),
+            border: mp.border.clone(),
             show_document_title: mp.show_document_title,
             generated: mp.generated.clone(),
+            setup: PageSetup::from(mp),
         }
     }
 }
@@ -1565,8 +1933,15 @@ pub struct TypeLook {
     pub contents_title: String,
     pub tables_title: String,
     pub figures_title: String,
+    /// What a cross-reference calls a table and a figure, and whether
+    /// equations have numbers (Phase WP).
+    pub table_supplement: String,
+    pub figure_supplement: String,
+    pub number_equations: bool,
     /// Document font, if not Noto Sans.
     pub font: Option<String>,
+    /// Long English words are hyphenated (Phase WP).
+    pub hyphenate: bool,
 }
 
 impl From<&Typography> for TypeLook {
@@ -1583,7 +1958,11 @@ impl From<&Typography> for TypeLook {
             contents_title: t.contents_title.clone(),
             tables_title: t.tables_title.clone(),
             figures_title: t.figures_title.clone(),
+            table_supplement: t.table_supplement.clone(),
+            figure_supplement: t.figure_supplement.clone(),
+            number_equations: t.number_equations,
             font: t.font.clone(),
+            hyphenate: t.hyphenate,
         }
     }
 }
@@ -1787,9 +2166,19 @@ pub struct CellView {
     pub formula: Option<String>,
     /// `number`, `text`, `bool`, `error` or `empty`.
     pub kind: &'static str,
-    /// Bold, italic, fill and alignment, when set.
+    /// Bold, italic, colours, borders and alignment, when set.
     #[serde(skip_serializing_if = "CellLook::is_plain")]
     pub look: CellLook,
+}
+
+/// A merged cell of a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SpanView {
+    /// 0 is the column names.
+    pub row: usize,
+    pub col: usize,
+    pub rows: usize,
+    pub cols: usize,
 }
 
 /// Sources and pipelines.

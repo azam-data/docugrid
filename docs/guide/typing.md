@@ -19,11 +19,11 @@ The keyboard works on the pages too:
 
 You can type straight onto the pages in ordinary paragraphs and headings: letters appear where the cursor is, `Backspace` and `Delete` remove them, and typing over a selection replaces it. `Enter` starts a new paragraph and `Shift+Enter` a new line, and an empty line shows on the page (and in the PDF) with room for the cursor. `Ctrl+Z` undoes and `Ctrl+Y` redoes, `Ctrl+X` cuts the selected text and `Ctrl+V` pastes.
 
-You can type in a table's cells on the pages too. A table shows a table from Tables & Calc, so the cells are Calc's: click a cell and type, and a small box opens over it; press `Enter` (or `Tab`) to put what you typed into the cell, or `Escape` to leave it as it was. To change what a cell holds rather than start afresh, press `F2` or double-click it: a formula shows with its `=`. `Tab` and `Shift+Tab` step from cell to cell, `Enter` goes down a row, `Delete` empties a cell, and `Ctrl+Z` undoes a cell change. Column names, and a cell's look (bold, fill, alignment), are changed in Tables & Calc.
+You can type in a table's cells on the pages too. A table shows a table from Tables & Calc, so the cells are Calc's: click a cell and type, and a small box opens over it; press `Enter` (or `Tab`) to put what you typed into the cell, or `Escape` to leave it as it was. To change what a cell holds rather than start afresh, press `F2` or double-click it: a formula shows with its `=`. `Tab` and `Shift+Tab` step from cell to cell, `Enter` goes down a row, `Delete` empties a cell, and `Ctrl+Z` undoes a cell change. Column names, and a cell's look (bold, colours, borders, alignment), are changed in Tables & Calc.
 
 To change an equation, a live value, a footnote or a link on the pages, double-click it: its own box opens, as in the classic editor. With the caret in a link, `Ctrl+K` opens the link's box too.
 
-A few things can't be done on the pages yet, such as a cross-reference. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. A note at the top says so; click **Back to pages** in it to go back. To work in the classic editor from the start, click **View** › **Classic editor**.
+A few things can't be done on the pages yet, such as changing a contents list. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. A note at the top says so; click **Back to pages** in it to go back. To work in the classic editor from the start, click **View** › **Classic editor**.
 
 ## Pick a style for the paragraph
 
@@ -54,6 +54,8 @@ Typing shortcuts work too. At the start of an empty line, type `#` and a space f
 ## Line up a paragraph
 
 On the **Home** tab, pick **Align to start**, **Centre** or **Justify**. *Start* means left for English, and right for Arabic.
+
+Line spacing, indents, tab stops and borders are in [Spacing, tabs and borders of a paragraph](paragraphs.md).
 
 ## Add a link
 

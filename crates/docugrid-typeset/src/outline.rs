@@ -76,6 +76,19 @@ pub fn outline_text(svg: &[u8]) -> Result<Vec<u8>, String> {
 /// `width_px` wide. Returns the PNG and its pixel size. Used for the
 /// picture Word shows when it cannot draw the SVG itself.
 pub fn rasterize_svg(svg: &[u8], width_px: u32) -> Result<(Vec<u8>, u32, u32), String> {
+    draw(svg, width_px, resvg::tiny_skia::Color::WHITE)
+}
+
+/// As [`rasterize_svg`], but what the SVG leaves empty can be seen through.
+pub(crate) fn draw_svg(svg: &[u8], width_px: u32) -> Result<(Vec<u8>, u32, u32), String> {
+    draw(svg, width_px, resvg::tiny_skia::Color::TRANSPARENT)
+}
+
+fn draw(
+    svg: &[u8],
+    width_px: u32,
+    paper: resvg::tiny_skia::Color,
+) -> Result<(Vec<u8>, u32, u32), String> {
     let options = usvg::Options {
         resources_dir: None,
         font_family: crate::fonts::FAMILIES[0].to_string(),
@@ -97,7 +110,7 @@ pub fn rasterize_svg(svg: &[u8], width_px: u32) -> Result<(Vec<u8>, u32, u32), S
     let height_px = ((f64::from(size.height()) * scale).round() as u32).clamp(1, 8000);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width_px, height_px)
         .ok_or_else(|| "picture too large".to_string())?;
-    pixmap.fill(resvg::tiny_skia::Color::WHITE);
+    pixmap.fill(paper);
     #[allow(clippy::cast_possible_truncation)]
     let transform = resvg::tiny_skia::Transform::from_scale(scale as f32, scale as f32);
     resvg::render(&tree, transform, &mut pixmap.as_mut());

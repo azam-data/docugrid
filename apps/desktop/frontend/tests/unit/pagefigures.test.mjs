@@ -42,11 +42,11 @@ test('zoom steps through its levels and stops at the ends', () => {
   assert.equal(zoomStep(1.2, 1), 1.25);
   assert.equal(zoomStep(ZOOMS[ZOOMS.length - 1], 1), ZOOMS[ZOOMS.length - 1]);
   assert.equal(zoomStep(ZOOMS[0], -1), ZOOMS[0]);
-  assert.equal(zoomKey({ ctrlKey: true, key: '=' }), 'in');
+  assert.equal(zoomKey({ ctrlKey: true, key: '+', code: 'NumpadAdd' }), 'in');
   assert.equal(zoomKey({ ctrlKey: true, key: '-' }), 'out');
   assert.equal(zoomKey({ ctrlKey: true, key: '0' }), 'reset');
-  assert.equal(zoomKey({ ctrlKey: false, key: '=' }), null);
-  assert.equal(zoomKey({ ctrlKey: true, altKey: true, key: '=' }), null);
+  assert.equal(zoomKey({ ctrlKey: true, key: '=', code: 'Equal' }), null);
+  assert.equal(zoomKey({ ctrlKey: true, altKey: true, key: '+', code: 'NumpadAdd' }), null);
 });
 
 test('display equations are found across their column and are not pictures', () => {

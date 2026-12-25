@@ -18,8 +18,10 @@
 
 mod cite;
 mod command;
+mod compare;
 mod error;
 mod find;
+mod format;
 mod history;
 mod index;
 mod model;
@@ -27,14 +29,19 @@ mod validate;
 
 pub use cite::{Citations, RefEntry, RefRun, cite_label, for_each_citation};
 pub use command::Command;
+pub use compare::{Fate, compare_lists, compare_texts};
 pub use error::AstError;
 pub use find::{FindOptions, Finder, TextMatch, TextRef, TextSlot, WordCount};
+pub use format::{
+    BorderStyle, Indents, ParagraphBorder, ParagraphFormat, TabAlign, TabLeader, TabStop,
+};
 pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
 pub use index::{IndexItem, IndexPlace, index_items, index_mark_at};
 pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citation, CitationStyle, Color,
-    Comment, CommentId, Crop, Direction, Document, IndexTerm, Inline, Lang, Link, ListItem, Marks,
-    ParagraphStyle, SCHEMA_VERSION, SavedText, Section, SectionColumns, SectionId, Source,
-    SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, image_width_mm,
+    Comment, CommentId, ContentsList, Crop, Direction, Document, DocumentDetails, DropCap,
+    EndnotePlace, IndexTerm, Inline, Lang, Link, ListItem, Marks, ParagraphStyle, Placement,
+    SCHEMA_VERSION, SavedText, Script, Section, SectionColumns, SectionId, Source, SourceId,
+    SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines, endnote_number, image_width_mm,
 };
 pub use validate::Limits;

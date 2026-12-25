@@ -3,7 +3,7 @@
 //!
 //! A Master Page is a named page design that sections point to by name
 //! (`Section::master_page`): paper, orientation, margins, running header and
-//! footer, watermark, page numbering, columns and the generated lists
+//! footer, watermark, background, borders, page numbering, columns and the generated lists
 //! (contents, tables, figures) printed at the start of the section.
 //!
 //! Like `document.json`, the theme is data, never code: every field is a
@@ -12,10 +12,30 @@
 
 use std::collections::BTreeMap;
 
+use docugrid_ast::AssetRef;
 use serde::{Deserialize, Serialize};
+
+mod look;
+
+pub use look::{
+    BAND_MM, BORDER_DISTANCE_MM, BORDER_PT, BackgroundPicture, Band, Edge, LineStyle,
+    PageBackground, PageBorder, WATERMARK_PT, WATERMARK_WIDTH, Watermark, WatermarkPicture,
+};
 
 /// Most Master Pages in one theme.
 pub const MAX_MASTER_PAGES: usize = 64;
+/// Shortest and longest side of a custom paper size, in millimetres (Word's
+/// largest page is 558.8 mm).
+pub const CUSTOM_PAPER_MM: std::ops::RangeInclusive<f64> = 50.0..=558.0;
+/// Widest binding margin in millimetres.
+pub const MAX_BINDING_MM: f64 = 50.0;
+/// Least width and height left for text between the margins, in millimetres.
+pub const MIN_TEXT_AREA_MM: f64 = 30.0;
+/// Heights a picture in a header or footer can have, in millimetres.
+pub const RUNNING_PICTURE_MM: std::ops::RangeInclusive<u8> = 3..=60;
+/// The share of the top or bottom margin that a header or footer can take:
+/// Typst keeps the rest between it and the text.
+const RUNNING_SHARE: f64 = 0.7;
 /// Longest text in a theme (header text, watermark, list titles).
 pub const MAX_THEME_TEXT: usize = 200;
 
@@ -80,6 +100,10 @@ pub struct Typography {
     /// and Arabic letters it lacks come from the bundled Noto fonts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    /// Breaks long English words at the end of a line with a hyphen
+    /// (Phase WP). Left out, Typst's own: only justified text is hyphenated.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hyphenate: bool,
 }
 
 impl Default for Typography {
@@ -100,31 +124,39 @@ impl Default for Typography {
             tables_title: "List of Tables".into(),
             figures_title: "List of Figures".into(),
             font: None,
+            hyphenate: false,
         }
     }
 }
 
 /// Paper sizes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Paper {
     #[default]
     A4,
     A3,
     Letter,
     Legal,
+    /// Any other size, upright: `width_mm` is the short side, and the
+    /// orientation turns the page.
+    Custom {
+        width_mm: f64,
+        height_mm: f64,
+    },
 }
 
 impl Paper {
-    /// Typst paper name.
+    /// Typst paper name; `None` for a custom size.
     #[must_use]
-    pub fn typst(self) -> &'static str {
+    pub fn typst(self) -> Option<&'static str> {
         match self {
-            Self::A4 => "a4",
-            Self::A3 => "a3",
-            Self::Letter => "us-letter",
-            Self::Legal => "us-legal",
+            Self::A4 => Some("a4"),
+            Self::A3 => Some("a3"),
+            Self::Letter => Some("us-letter"),
+            Self::Legal => Some("us-legal"),
+            Self::Custom { .. } => None,
         }
     }
 
@@ -136,6 +168,10 @@ impl Paper {
             Self::A3 => (297.0, 420.0),
             Self::Letter => (215.9, 279.4),
             Self::Legal => (215.9, 355.6),
+            Self::Custom {
+                width_mm,
+                height_mm,
+            } => (width_mm, height_mm),
         }
     }
 }
@@ -207,6 +243,61 @@ impl Default for Margins {
     }
 }
 
+impl Margins {
+    /// Those of the facing page: left and right change places.
+    #[must_use]
+    pub fn facing(self) -> Self {
+        Self {
+            left: self.right,
+            right: self.left,
+            ..self
+        }
+    }
+
+    /// The margin at `edge`.
+    #[must_use]
+    pub fn at(self, edge: Edge) -> f64 {
+        match edge {
+            Edge::Top => self.top,
+            Edge::Bottom => self.bottom,
+            Edge::Left => self.left,
+            Edge::Right => self.right,
+        }
+    }
+}
+
+/// The edge of the page that is bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BindingSide {
+    #[default]
+    Left,
+    /// For reports read from right to left.
+    Right,
+    /// For landscape pages bound with upright ones.
+    Top,
+}
+
+/// Room for the binding, added to the margin on one side.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Binding {
+    /// Millimetres (0 to 50); 0 is no binding margin.
+    pub width_mm: f64,
+    #[serde(default)]
+    pub side: BindingSide,
+}
+
+impl Binding {
+    /// Whether there is no binding margin.
+    #[must_use]
+    pub fn is_none(&self) -> bool {
+        self.width_mm <= 0.0
+    }
+}
+
 /// One piece of a running header or footer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -222,6 +313,24 @@ pub enum RunningPart {
     DocumentTitle,
     /// The section's title.
     SectionTitle,
+    /// The day the report is laid out: of the export in a PDF, and of the
+    /// day it is opened in a Word copy.
+    Date {
+        #[serde(default)]
+        style: DateStyle,
+    },
+    /// A picture of the report, such as a logo.
+    Picture {
+        asset: AssetRef,
+        /// Millimetres (3 to 60). One too tall for the margin it is in is
+        /// shown smaller.
+        #[serde(default = "default_picture_height")]
+        height_mm: u8,
+    },
+}
+
+fn default_picture_height() -> u8 {
+    10
 }
 
 /// A header or footer: three slots, start / centre / end.
@@ -235,10 +344,143 @@ pub struct Running {
 }
 
 impl Running {
-    fn is_empty(&self) -> bool {
-        self.start.is_empty() && self.center.is_empty() && self.end.is_empty()
+    /// Whether nothing is in any slot.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.parts().next().is_none()
+    }
+
+    /// The parts of all three slots, in order.
+    pub fn parts(&self) -> impl Iterator<Item = &RunningPart> {
+        self.start.iter().chain(&self.center).chain(&self.end)
+    }
+
+    /// Whether it shows a picture.
+    #[must_use]
+    pub fn has_picture(&self) -> bool {
+        self.parts()
+            .any(|p| matches!(p, RunningPart::Picture { .. }))
+    }
+
+    /// With start and end changed over, as on the facing page.
+    #[must_use]
+    pub fn mirrored(&self) -> Self {
+        Self {
+            start: self.end.clone(),
+            center: self.center.clone(),
+            end: self.start.clone(),
+        }
     }
 }
+
+/// The header and footer of some of a Master Page's pages.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields, default)]
+pub struct RunningPair {
+    pub header: Running,
+    pub footer: Running,
+}
+
+/// A day of the calendar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Day {
+    pub year: i32,
+    /// 1 to 12.
+    pub month: u8,
+    /// 1 to 31.
+    pub day: u8,
+}
+
+/// How a date is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum DateStyle {
+    /// 24 December 2026.
+    #[default]
+    Long,
+    /// 24 Dec 2026.
+    Short,
+    /// 24/12/2026.
+    Numeric,
+    /// 2026-12-24.
+    Iso,
+    /// December 2026.
+    Month,
+    /// ২৪ ডিসেম্বর ২০২৬.
+    Bangla,
+}
+
+impl DateStyle {
+    /// `day` in this style.
+    #[must_use]
+    pub fn write(self, day: Day) -> String {
+        let Day { year, month, day } = day;
+        let name = |names: [&'static str; 12]| names[usize::from(month.clamp(1, 12)) - 1];
+        match self {
+            Self::Long => format!("{day} {} {year}", name(MONTHS)),
+            Self::Short => {
+                // "Sept" and the like would be uneven: three letters each.
+                format!("{day} {} {year}", &name(MONTHS)[..3])
+            }
+            Self::Numeric => format!("{day:02}/{month:02}/{year}"),
+            Self::Iso => format!("{year:04}-{month:02}-{day:02}"),
+            Self::Month => format!("{} {year}", name(MONTHS)),
+            Self::Bangla => format!("{day} {} {year}", name(BANGLA_MONTHS))
+                .chars()
+                .map(|c| match c.to_digit(10) {
+                    Some(d) => char::from_u32('০' as u32 + d).unwrap_or(c),
+                    None => c,
+                })
+                .collect(),
+        }
+    }
+
+    /// The format of a Word date field that writes the same; `None` where
+    /// Word has none.
+    #[must_use]
+    pub fn word(self) -> Option<&'static str> {
+        match self {
+            Self::Long => Some("d MMMM yyyy"),
+            Self::Short => Some("d MMM yyyy"),
+            Self::Numeric => Some("dd/MM/yyyy"),
+            Self::Iso => Some("yyyy-MM-dd"),
+            Self::Month => Some("MMMM yyyy"),
+            Self::Bangla => None,
+        }
+    }
+}
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+const BANGLA_MONTHS: [&str; 12] = [
+    "জানুয়ারি",
+    "ফেব্রুয়ারি",
+    "মার্চ",
+    "এপ্রিল",
+    "মে",
+    "জুন",
+    "জুলাই",
+    "আগস্ট",
+    "সেপ্টেম্বর",
+    "অক্টোবর",
+    "নভেম্বর",
+    "ডিসেম্বর",
+];
 
 /// Lists generated at the start of a section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,26 +490,6 @@ pub enum Generated {
     TableOfContents,
     ListOfTables,
     ListOfFigures,
-}
-
-/// A diagonal text watermark.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Watermark {
-    pub text: String,
-    #[serde(default = "default_watermark_color")]
-    pub color: String,
-    /// 0 (invisible) to 100 (solid).
-    #[serde(default = "default_watermark_opacity")]
-    pub opacity_percent: u8,
-}
-
-fn default_watermark_color() -> String {
-    "#9AA4AE".into()
-}
-fn default_watermark_opacity() -> u8 {
-    18
 }
 
 /// A Master Page.
@@ -283,6 +505,15 @@ pub struct MasterPage {
     pub orientation: Orientation,
     #[serde(default)]
     pub margins: Margins,
+    /// Room for the binding, on top of the margins.
+    #[serde(default, skip_serializing_if = "Binding::is_none")]
+    pub binding: Binding,
+    /// The margins of facing pages mirror each other: `left` is the margin
+    /// at the bound edge and `right` the one at the outer edge, on odd and
+    /// even pages. A binding side of `right` is a report bound at the right
+    /// (read from right to left); left and right change places.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mirror_margins: bool,
     /// 1 or 2 text columns.
     #[serde(default = "one")]
     pub columns: u8,
@@ -290,8 +521,25 @@ pub struct MasterPage {
     pub header: Running,
     #[serde(default)]
     pub footer: Running,
+    /// The header and footer of the first page of each section on this
+    /// Master Page, when it has its own (often empty).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_page: Option<RunningPair>,
+    /// The header and footer of even pages (the 2nd, 4th, 6th … of the
+    /// report, whatever numbers they show), when they have their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub even_pages: Option<RunningPair>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watermark: Option<Watermark>,
+    /// What fills the page behind the text.
+    #[serde(default, skip_serializing_if = "PageBackground::is_none")]
+    pub background: PageBackground,
+    /// A line round the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<PageBorder>,
+    /// Numbers beside the lines of the text (Phase WP).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_numbers: Option<LineNumbers>,
     #[serde(default)]
     pub numbering: Numbering,
     /// Start page numbers at 1 for each section using this Master Page.
@@ -309,23 +557,184 @@ fn one() -> u8 {
     1
 }
 
+/// Numbers in the margin beside the lines of the text, as in Word: not in
+/// tables, headers, footers or notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LineNumbers {
+    /// Where they start again at 1.
+    #[serde(default)]
+    pub restart: LineRestart,
+    /// Shows every so many numbers (1 to 100): 5 shows 5, 10, 15 ….
+    #[serde(default = "one")]
+    pub every: u8,
+}
+
+impl Default for LineNumbers {
+    fn default() -> Self {
+        Self {
+            restart: LineRestart::default(),
+            every: 1,
+        }
+    }
+}
+
+/// Where line numbers start again at 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum LineRestart {
+    /// On each page.
+    #[default]
+    Page,
+    /// At the start of each section on this Master Page.
+    Section,
+    /// Never: they run on through the report.
+    Report,
+}
+
 impl MasterPage {
+    /// Page width and height in millimetres, after turning for landscape.
+    #[must_use]
+    pub fn page_size_mm(&self) -> (f64, f64) {
+        let (w, h) = self.paper.size_mm();
+        match self.orientation {
+            Orientation::Portrait => (w, h),
+            Orientation::Landscape => (h, w),
+        }
+    }
+
+    /// The margins as laid out, with the binding margin on its side: of
+    /// every page, or of odd pages when the margins mirror.
+    #[must_use]
+    pub fn page_margins(&self) -> Margins {
+        let mut m = self.unbound_margins();
+        match self.binding.side {
+            BindingSide::Left => m.left += self.binding.width_mm,
+            BindingSide::Right => m.right += self.binding.width_mm,
+            BindingSide::Top => m.top += self.binding.width_mm,
+        }
+        m
+    }
+
+    /// As [`MasterPage::page_margins`], without the binding margin.
+    #[must_use]
+    pub fn unbound_margins(&self) -> Margins {
+        if self.mirror_margins && self.binding.side == BindingSide::Right {
+            self.margins.facing()
+        } else {
+            self.margins
+        }
+    }
+
+    /// As [`MasterPage::page_margins`], of an even page.
+    #[must_use]
+    pub fn even_page_margins(&self) -> Margins {
+        let m = self.page_margins();
+        if self.mirror_margins { m.facing() } else { m }
+    }
+
+    /// Every header and footer that the page has, with its place in the
+    /// file.
+    pub fn all_running(&self) -> impl Iterator<Item = (&'static str, &Running)> {
+        fn own<'a>(
+            pair: Option<&'a RunningPair>,
+            [header, footer]: [&'static str; 2],
+        ) -> impl Iterator<Item = (&'static str, &'a Running)> {
+            pair.into_iter()
+                .flat_map(move |p| [(header, &p.header), (footer, &p.footer)])
+        }
+        let first = ["first_page.header", "first_page.footer"];
+        let even = ["even_pages.header", "even_pages.footer"];
+        [("header", &self.header), ("footer", &self.footer)]
+            .into_iter()
+            .chain(own(self.first_page.as_ref(), first))
+            .chain(own(self.even_pages.as_ref(), even))
+    }
+
+    /// The width a picture is shown at in the header (with `footer`, the
+    /// footer), in millimetres: `height_mm` tall, but no taller than its
+    /// room in the margin and no wider than the text. `size` is its own
+    /// width and height, in any unit.
+    #[must_use]
+    pub fn running_picture_width_mm(&self, height_mm: u8, footer: bool, size: (u32, u32)) -> f64 {
+        let margin = if footer {
+            self.margins.bottom
+        } else {
+            self.margins.top
+        };
+        let height = f64::from(height_mm).min(margin * RUNNING_SHARE);
+        let aspect = f64::from(size.0.max(1)) / f64::from(size.1.max(1));
+        (height * aspect).min(self.text_width_mm())
+    }
+
     /// Text area width in millimetres.
     #[must_use]
     pub fn text_width_mm(&self) -> f64 {
-        let (w, h) = self.paper.size_mm();
-        let width = match self.orientation {
-            Orientation::Portrait => w,
-            Orientation::Landscape => h,
-        };
-        (width - self.margins.left - self.margins.right).max(10.0)
+        let m = self.page_margins();
+        (self.page_size_mm().0 - m.left - m.right).max(10.0)
     }
 
     /// Text width of the same paper turned to landscape.
     #[must_use]
     pub fn landscape_text_width_mm(&self) -> f64 {
         let (w, h) = self.paper.size_mm();
-        (w.max(h) - self.margins.left - self.margins.right).max(10.0)
+        let m = self.page_margins();
+        (w.max(h) - m.left - m.right).max(10.0)
+    }
+
+    /// Checks paper, margins and binding, which must leave room for text.
+    fn validate_page(&self, at: &str) -> Result<(), ThemeError> {
+        if self
+            .line_numbers
+            .is_some_and(|l| !(1..=100).contains(&l.every))
+        {
+            return Err(bad(format!("{at}.line_numbers.every"), "must be 1 to 100"));
+        }
+        if let Paper::Custom {
+            width_mm,
+            height_mm,
+        } = self.paper
+        {
+            if ![width_mm, height_mm]
+                .iter()
+                .all(|v| CUSTOM_PAPER_MM.contains(v))
+            {
+                return Err(bad(
+                    format!("{at}.paper"),
+                    "a custom paper size must be 50 to 558 mm each way",
+                ));
+            }
+            if width_mm > height_mm {
+                return Err(bad(
+                    format!("{at}.paper"),
+                    "a custom paper's width is its short side: use landscape to turn the page",
+                ));
+            }
+        }
+        let m = self.margins;
+        if [m.top, m.bottom, m.left, m.right]
+            .iter()
+            .any(|v| !(5.0..=80.0).contains(v))
+        {
+            return Err(bad(format!("{at}.margins"), "margins must be 5 to 80 mm"));
+        }
+        if !(0.0..=MAX_BINDING_MM).contains(&self.binding.width_mm) {
+            return Err(bad(
+                format!("{at}.binding"),
+                "the binding margin must be 0 to 50 mm",
+            ));
+        }
+        let (w, h) = self.page_size_mm();
+        let m = self.page_margins();
+        if w - m.left - m.right < MIN_TEXT_AREA_MM || h - m.top - m.bottom < MIN_TEXT_AREA_MM {
+            return Err(bad(
+                format!("{at}.margins"),
+                "the margins must leave at least 30 mm for text each way",
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -363,10 +772,17 @@ impl Default for Theme {
                     left: 30.0,
                     right: 30.0,
                 },
+                binding: Binding::default(),
+                mirror_margins: false,
                 columns: 1,
                 header: Running::default(),
                 footer: Running::default(),
+                first_page: None,
+                even_pages: None,
                 watermark: None,
+                background: PageBackground::default(),
+                border: None,
+                line_numbers: None,
                 numbering: Numbering::None,
                 restart_numbering: false,
                 show_document_title: true,
@@ -380,10 +796,17 @@ impl Default for Theme {
                 paper: Paper::A4,
                 orientation: Orientation::Portrait,
                 margins: Margins::default(),
+                binding: Binding::default(),
+                mirror_margins: false,
                 columns: 1,
                 header: Running::default(),
                 footer: body_footer.clone(),
+                first_page: None,
+                even_pages: None,
                 watermark: None,
+                background: PageBackground::default(),
+                border: None,
+                line_numbers: None,
                 numbering: Numbering::LowerRoman,
                 restart_numbering: true,
                 show_document_title: false,
@@ -401,10 +824,17 @@ impl Default for Theme {
                 paper: Paper::A4,
                 orientation: Orientation::Portrait,
                 margins: Margins::default(),
+                binding: Binding::default(),
+                mirror_margins: false,
                 columns: 1,
                 header: body_header.clone(),
                 footer: body_footer.clone(),
+                first_page: None,
+                even_pages: None,
                 watermark: None,
+                background: PageBackground::default(),
+                border: None,
+                line_numbers: None,
                 numbering: Numbering::Arabic,
                 restart_numbering: false,
                 show_document_title: false,
@@ -423,10 +853,17 @@ impl Default for Theme {
                     left: 20.0,
                     right: 20.0,
                 },
+                binding: Binding::default(),
+                mirror_margins: false,
                 columns: 1,
                 header: body_header,
                 footer: body_footer,
+                first_page: None,
+                even_pages: None,
                 watermark: None,
+                background: PageBackground::default(),
+                border: None,
+                line_numbers: None,
                 numbering: Numbering::Arabic,
                 restart_numbering: false,
                 show_document_title: false,
@@ -539,53 +976,14 @@ impl Theme {
             if mp.label.is_empty() || !text_ok(&mp.label) {
                 return Err(bad(format!("{at}.label"), "1 to 200 printable characters"));
             }
-            let m = mp.margins;
-            if [m.top, m.bottom, m.left, m.right]
-                .iter()
-                .any(|v| !(5.0..=80.0).contains(v))
-            {
-                return Err(bad(format!("{at}.margins"), "margins must be 5 to 80 mm"));
-            }
+            mp.validate_page(&at)?;
             if !(1..=2).contains(&mp.columns) {
                 return Err(bad(format!("{at}.columns"), "1 or 2 columns"));
             }
-            for (part, running) in [("header", &mp.header), ("footer", &mp.footer)] {
-                for p in running
-                    .start
-                    .iter()
-                    .chain(&running.center)
-                    .chain(&running.end)
-                {
-                    if let RunningPart::Text { text } = p
-                        && !text_ok(text)
-                    {
-                        return Err(bad(
-                            format!("{at}.{part}"),
-                            "text too long or has control characters",
-                        ));
-                    }
-                }
-                if running.start.len() + running.center.len() + running.end.len() > 24 {
-                    return Err(bad(format!("{at}.{part}"), "at most 24 parts"));
-                }
+            for (part, running) in mp.all_running() {
+                validate_running(&format!("{at}.{part}"), running)?;
             }
-            if let Some(w) = &mp.watermark {
-                if w.text.trim().is_empty() || !text_ok(&w.text) {
-                    return Err(bad(
-                        format!("{at}.watermark.text"),
-                        "1 to 200 printable characters",
-                    ));
-                }
-                if !is_color(&w.color) {
-                    return Err(bad(
-                        format!("{at}.watermark.color"),
-                        "colours must be #RRGGBB",
-                    ));
-                }
-                if w.opacity_percent > 100 {
-                    return Err(bad(format!("{at}.watermark.opacity_percent"), "0 to 100"));
-                }
-            }
+            mp.validate_look(&at)?;
             if mp.generated.len() > 3 {
                 return Err(bad(format!("{at}.generated"), "at most 3 lists"));
             }
@@ -593,11 +991,35 @@ impl Theme {
         Ok(())
     }
 
-    /// Whether the header or footer of a Master Page has anything in it.
+    /// Whether a Master Page prints anything of its own on its pages.
     #[must_use]
     pub fn has_chrome(mp: &MasterPage) -> bool {
-        !mp.header.is_empty() || !mp.footer.is_empty() || mp.watermark.is_some()
+        mp.watermark.is_some()
+            || !mp.background.is_none()
+            || mp.border.is_some()
+            || mp.all_running().any(|(_, r)| !r.is_empty())
     }
+}
+
+fn validate_running(at: &str, running: &Running) -> Result<(), ThemeError> {
+    for part in running.parts() {
+        match part {
+            RunningPart::Text { text } if !text_ok(text) => {
+                return Err(bad(at, "text too long or has control characters"));
+            }
+            RunningPart::Picture { height_mm, .. } if !RUNNING_PICTURE_MM.contains(height_mm) => {
+                return Err(bad(
+                    at,
+                    "a picture in a header or footer must be 3 to 60 mm tall",
+                ));
+            }
+            _ => {}
+        }
+    }
+    if running.parts().count() > 24 {
+        return Err(bad(at, "at most 24 parts"));
+    }
+    Ok(())
 }
 
 /// Font names reach CSS and Typst: letters, digits, space, `-`, `_`, `.`

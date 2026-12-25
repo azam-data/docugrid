@@ -3,11 +3,15 @@
 
 use std::collections::HashSet;
 
-use crate::AstError;
+use crate::model::is_color;
 use crate::model::{
-    Block, BlockContent, Comment, Document, IndexTerm, Inline, ListItem, SCHEMA_VERSION, SavedText,
-    Section, SectionColumns, Source, Sparkline,
+    Block, BlockContent, Comment, ContentsList, Document, DocumentDetails, IndexTerm, Inline,
+    ListItem, Marks, SCHEMA_VERSION, SavedText, Section, SectionColumns, Source, Sparkline,
 };
+use crate::{AstError, ParagraphBorder, ParagraphFormat};
+
+/// Most keywords of a report.
+const MAX_KEYWORDS: usize = 50;
 
 /// Size and count limits for one document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,6 +156,15 @@ fn check_inlines(
                         "font size out of range",
                     ));
                 }
+                if let Some(spacing) = marks.letter_spacing_tenths_pt
+                    && !(Marks::MIN_LETTER_SPACING_TENTHS_PT..=Marks::MAX_LETTER_SPACING_TENTHS_PT)
+                        .contains(&spacing)
+                {
+                    return Err(invalid(
+                        format!("{at}.marks.letter_spacing_tenths_pt"),
+                        "letter spacing must be -5 to 20 pt",
+                    ));
+                }
                 if let Some(index) = &marks.index {
                     check_index_term(ctx, &format!("{at}.marks.index"), index)?;
                 }
@@ -171,7 +184,7 @@ fn check_inlines(
                 }
             }
             Inline::CrossRef { .. } | Inline::LineBreak => {}
-            Inline::Footnote { inlines } => {
+            Inline::Footnote { inlines, .. } => {
                 if in_footnote {
                     return Err(invalid(at, "footnotes cannot be nested"));
                 }
@@ -220,6 +233,7 @@ fn check_items(
 
 fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstError> {
     let mut count = 0usize;
+    check_format(&format!("{at}.format"), block)?;
     match &block.content {
         BlockContent::Paragraph { inlines, .. } => {
             check_inlines(ctx, &format!("{at}.inlines"), inlines, false, &mut count)?;
@@ -283,10 +297,114 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
             }
             check_inlines(ctx, &format!("{at}.caption"), caption, false, &mut count)?;
         }
+        BlockContent::Contents {
+            list,
+            title,
+            levels,
+        } => {
+            if let Some(title) = title {
+                check_short(ctx, &format!("{at}.title"), title, true)?;
+            }
+            if levels.is_some_and(|n| *list != ContentsList::Headings || !(1..=3).contains(&n)) {
+                return Err(invalid(
+                    format!("{at}.levels"),
+                    "levels is 1 to 3, for a list of headings only",
+                ));
+            }
+        }
         BlockContent::PageBreak
         | BlockContent::ColumnBreak
         | BlockContent::Bibliography { .. }
         | BlockContent::Index => {}
+    }
+    Ok(())
+}
+
+/// Spacing and indents within their limits, on a block that takes them.
+pub(crate) fn check_format(at: &str, block: &Block) -> Result<(), AstError> {
+    let f = &block.format;
+    if f.is_auto() {
+        return Ok(());
+    }
+    if !ParagraphFormat::applies_to(&block.content) {
+        return Err(invalid(
+            at,
+            "spacing and indents are for paragraphs, headings and lists",
+        ));
+    }
+    if [f.space_before_pt, f.space_after_pt]
+        .into_iter()
+        .flatten()
+        .any(|pt| pt > ParagraphFormat::MAX_SPACE_PT)
+    {
+        return Err(invalid(at, "space before and after must be 0 to 200 pt"));
+    }
+    if f.line_percent.is_some_and(|p| {
+        !(ParagraphFormat::MIN_LINE_PERCENT..=ParagraphFormat::MAX_LINE_PERCENT).contains(&p)
+    }) {
+        return Err(invalid(at, "line spacing must be 70 to 400 percent"));
+    }
+    if f.indent_start_tenths_mm.max(f.indent_end_tenths_mm) > ParagraphFormat::MAX_INDENT_TENTHS_MM
+    {
+        return Err(invalid(at, "indents must be 0 to 100 mm"));
+    }
+    if f.first_line_tenths_mm.unsigned_abs() > ParagraphFormat::MAX_FIRST_LINE_TENTHS_MM {
+        return Err(invalid(at, "the first line's indent must be -50 to 50 mm"));
+    }
+    if !f.tabs.is_empty() {
+        if !matches!(block.content, BlockContent::Paragraph { .. }) {
+            return Err(invalid(at, "tab stops are for paragraphs"));
+        }
+        if f.tabs.len() > ParagraphFormat::MAX_TABS {
+            return Err(invalid(at, "a paragraph has at most 20 tab stops"));
+        }
+        if f.tabs
+            .iter()
+            .any(|t| t.at_tenths_mm == 0 || t.at_tenths_mm > ParagraphFormat::MAX_TAB_TENTHS_MM)
+        {
+            return Err(invalid(
+                at,
+                "tab stops must be 0.1 to 500 mm from the column's start",
+            ));
+        }
+        if f.tabs
+            .windows(2)
+            .any(|w| w[0].at_tenths_mm >= w[1].at_tenths_mm)
+        {
+            return Err(invalid(
+                at,
+                "tab stops must be in order, each in its own place",
+            ));
+        }
+    }
+    if let Some(lines) = f.drop_cap_lines {
+        if !matches!(block.content, BlockContent::Paragraph { .. }) {
+            return Err(invalid(at, "a large first letter is for paragraphs"));
+        }
+        if !(ParagraphFormat::MIN_DROP_CAP_LINES..=ParagraphFormat::MAX_DROP_CAP_LINES)
+            .contains(&lines)
+        {
+            return Err(invalid(at, "a large first letter is 2 to 6 lines tall"));
+        }
+    }
+    if let Some(b) = &f.border {
+        if b.is_none() {
+            return Err(invalid(at, "a border needs at least one edge"));
+        }
+        if !(ParagraphBorder::MIN_WIDTH_TENTHS_PT..=ParagraphBorder::MAX_WIDTH_TENTHS_PT)
+            .contains(&b.width_tenths_pt)
+        {
+            return Err(invalid(at, "a border must be 0.2 to 6 pt thick"));
+        }
+        if b.padding_tenths_mm > ParagraphBorder::MAX_PADDING_TENTHS_MM {
+            return Err(invalid(at, "a border must be 0 to 10 mm from the text"));
+        }
+        if b.color.as_deref().is_some_and(|c| !is_color(c)) {
+            return Err(invalid(at, "a border's colour must be #RRGGBB"));
+        }
+    }
+    if f.shading.as_deref().is_some_and(|c| !is_color(c)) {
+        return Err(invalid(at, "shading must be a colour, #RRGGBB"));
     }
     Ok(())
 }
@@ -414,6 +532,7 @@ impl Document {
             return Err(invalid("schema_version", "unsupported schema version"));
         }
         check_short(&mut ctx, "title", &self.title, true)?;
+        check_details(&mut ctx, &self.details)?;
         if self.sections.is_empty() {
             return Err(AstError::LastSection);
         }
@@ -534,6 +653,32 @@ pub(crate) fn validate_saved_text(text: &SavedText, at: &str) -> Result<(), AstE
         total_text: 0,
     };
     check_saved_text(&mut ctx, at, text)
+}
+
+/// Validates the author, subject and keywords.
+pub(crate) fn validate_details(details: &DocumentDetails) -> Result<(), AstError> {
+    let limits = Limits::default();
+    let mut ctx = Ctx {
+        limits: &limits,
+        total_text: 0,
+    };
+    check_details(&mut ctx, details)
+}
+
+fn check_details(ctx: &mut Ctx<'_>, details: &DocumentDetails) -> Result<(), AstError> {
+    check_short(ctx, "details.author", &details.author, true)?;
+    check_short(ctx, "details.subject", &details.subject, true)?;
+    if details.keywords.len() > MAX_KEYWORDS {
+        return Err(AstError::Limit("too many keywords"));
+    }
+    for word in &details.keywords {
+        check_short(ctx, "details.keywords", word, false)?;
+        // The Word copy has them in one line, with commas between.
+        if word.contains(',') {
+            return Err(invalid("details.keywords", "must not contain commas"));
+        }
+    }
+    Ok(())
 }
 
 /// Validates the title.

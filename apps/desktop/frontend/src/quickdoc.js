@@ -5,7 +5,7 @@
 // change is one undo step with a label.
 import { Fragment, Slice } from 'prosemirror-model';
 import { TextSelection } from 'prosemirror-state';
-import { schema } from './schema.js';
+import { keptAttrs, schema } from './schema.js';
 import { newBlockId, nodeToBlock } from './ast.js';
 import { caseUnits, moveSpaces, nextCase, wordAt } from './quickmodel.js';
 
@@ -138,10 +138,10 @@ export function lookHere(view) {
     if (first) marks = first.marks;
   }
   const { parent } = selection.$from;
-  const { level, style, align } = parent.attrs;
+  const { level, style, align, format } = parent.attrs;
   let block = null;
-  if (parent.type === schema.nodes.heading) block = { type: parent.type, attrs: { level } };
-  if (parent.type === schema.nodes.paragraph) block = { type: parent.type, attrs: { style, align } };
+  if (parent.type === schema.nodes.heading) block = { type: parent.type, attrs: { level, format } };
+  if (parent.type === schema.nodes.paragraph) block = { type: parent.type, attrs: { style, align, format } };
   return { marks: marks.filter((m) => PAINTED.includes(m.type)), block };
 }
 
@@ -159,8 +159,7 @@ export function paint(view, look) {
   eachText(doc, from, to, (node, pos, a, b) => {
     const whole = a === 0 && b === node.content.size;
     if (!look.block || !whole || node.type === schema.nodes.item_text) return;
-    const { id, dir, lang, span } = node.attrs;
-    tr.setNodeMarkup(pos, look.block.type, { id, dir, lang, span, ...look.block.attrs });
+    tr.setNodeMarkup(pos, look.block.type, { ...keptAttrs(node), ...look.block.attrs });
   });
   if (from < to) {
     for (const type of PAINTED) tr.removeMark(from, to, type);

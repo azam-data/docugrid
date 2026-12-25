@@ -27,9 +27,30 @@ pub struct Preparation<'a> {
     pub indices: Vec<usize>,
     /// The span mapper.
     pub spans: SpanMapper,
+    /// DocuGrid patch: a large first letter: how many lines stand beside it
+    /// and its width.
+    pub drop: Option<(usize, Abs)>,
 }
 
 impl<'a> Preparation<'a> {
+    /// DocuGrid patch: a large first letter of `lines` lines, the first box.
+    pub fn drop_cap(&self, lines: usize) -> Option<(usize, Abs)> {
+        let width = self.items.iter().find_map(|(_, item)| match item {
+            Item::Frame(frame) => Some(frame.width()),
+            _ => None,
+        })?;
+        Some((lines, width))
+    }
+
+    /// DocuGrid patch: how much further in line `index` starts than the first
+    /// because of a large first letter.
+    pub fn drop_indent(&self, index: usize) -> Abs {
+        match self.drop {
+            Some((lines, width)) if (1..lines).contains(&index) => width,
+            _ => Abs::zero(),
+        }
+    }
+
     /// Get the item that contains the given `text_offset`.
     pub fn get(&self, offset: usize) -> &(Range, Item<'a>) {
         let idx = self.indices.get(offset).copied().unwrap_or(0);
@@ -117,6 +138,7 @@ pub fn prepare<'a>(
         items,
         indices,
         spans,
+        drop: None,
     })
 }
 

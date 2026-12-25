@@ -148,6 +148,14 @@ pub struct RecoveryStore {
     dir: PathBuf,
 }
 
+/// Held by the running program a draft belongs to. The system lets go of it
+/// when the program ends in any way, so a draft nobody holds was left
+/// behind.
+#[derive(Debug)]
+pub struct DraftHold {
+    _file: fs::File,
+}
+
 impl RecoveryStore {
     /// Opens (creating if needed) the draft folder.
     ///
@@ -161,6 +169,47 @@ impl RecoveryStore {
 
     fn path(&self, id: &DraftId) -> PathBuf {
         self.dir.join(format!("{}.{DRAFT_EXTENSION}", id.as_str()))
+    }
+
+    /// The draft folder.
+    #[must_use]
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    fn hold_path(&self, id: &DraftId) -> PathBuf {
+        self.dir.join(format!("{}.lock", id.as_str()))
+    }
+
+    /// Whether there is a draft `id`.
+    #[must_use]
+    pub fn has(&self, id: &DraftId) -> bool {
+        self.path(id).is_file()
+    }
+
+    /// Holds a draft, there already or to come, for this program. `None`
+    /// when it is held already.
+    ///
+    /// # Errors
+    /// I/O errors.
+    pub fn hold(&self, id: &DraftId) -> io::Result<Option<DraftHold>> {
+        let file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.hold_path(id))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(DraftHold { _file: file })),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(e)) => Err(e),
+        }
+    }
+
+    /// Whether a running program holds the draft.
+    #[must_use]
+    pub fn is_held(&self, id: &DraftId) -> bool {
+        fs::File::open(self.hold_path(id))
+            .is_ok_and(|f| matches!(f.try_lock_shared(), Err(fs::TryLockError::WouldBlock)))
     }
 
     /// Writes (or replaces) a draft atomically.
@@ -229,13 +278,17 @@ impl RecoveryStore {
     }
 
     /// Deletes a draft (after a normal save or when the user discards it).
+    /// Let go of its [`DraftHold`] first.
     ///
     /// # Errors
     /// I/O errors other than the draft already being gone.
     pub fn discard(&self, id: &DraftId) -> io::Result<()> {
-        match fs::remove_file(self.path(id)) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            other => other,
+        for path in [self.path(id), self.hold_path(id)] {
+            match fs::remove_file(path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
         }
+        Ok(())
     }
 }

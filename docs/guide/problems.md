@@ -11,7 +11,7 @@ The top bar shows this with a count when something in the report does not work o
 - **chart** and a name: the chart was deleted. Delete the block, or make the chart again.
 - **picture**: a picture's file is missing from the report. Delete it and insert it again.
 - **Master Page** and a name: a section uses a master page that is not in this report. Pick another master page for the section (see [Organise with the outline and sections](outline-sections.md)).
-- **cross-reference**: a reference to another part of the report points at a block that was deleted.
+- **cross-reference**: a reference to another part of the report points at a block that was deleted. The pages show **[missing reference]** there. Double-click it to pick another.
 - **The first heading … is Heading 2. Make it Heading 1**: the report's first heading must be Heading 1. Click in that heading and pick **Heading 1** in the style box.
 - **… is Heading 3 straight after a Heading 1. Make it Heading 2**: a heading skips a level. Change it as the message says, or add the missing heading above it.
 
@@ -32,6 +32,10 @@ The top bar shows this with a count when something in the report does not work o
 - **That did not unlock the file.**: the passphrase is wrong, or the keyfile is missing. Check **This file also needs its keyfile** if it needs one.
 - **Strong enough** never appears when protecting: the passphrase is too easy to guess. Click **Generate**, or use more words.
 - **Start a new report? Unsaved changes in this one will be lost.**: click **Cancel** and save first, unless you want to throw the changes away.
+
+- **Autosave stopped: the file was changed by something else.**: another person or program wrote the file. **Save** replaces theirs with yours; **Save As** keeps both.
+- **Recovered reports** opens by itself: DocuGrid closed before some changes were saved. Open the report, check it and save it. See [Open, save and name your reports](files.md).
+- **A report holds 200 versions at most.**: delete some in **File** › **Version history**.
 
 ## Data
 

@@ -14,7 +14,7 @@ use dgd_vault::crypto::{
     memory_lock_supported,
 };
 use dgd_vault::{
-    ContainerKind, Credentials, Expect, Package, Protection, VaultError, VaultLimits, open,
+    ContainerKind, Credentials, Expect, Opened, Package, Protection, VaultError, VaultLimits, open,
     read_limited, write_atomic,
 };
 use docugrid_ast::{
@@ -29,7 +29,6 @@ use docugrid_pipeline::{
     Limits as PipelineLimits, Pipeline, Source, SourceKind, TrustGate,
 };
 use docugrid_renderworker::client::{PoolOptions, RenderPool};
-use docugrid_typeset::theme::Running;
 use docugrid_typeset::{
     CompileError, Conformance, DocumentOptions, Input, Layer, LayerOptions, RenderOptions, Theme,
     TypesetError,
@@ -54,12 +53,18 @@ mod live_ops;
 mod paste_ops;
 #[path = "proof_ops.rs"]
 mod proof_ops;
+#[path = "safety_ops.rs"]
+mod safety_ops;
 #[path = "saved_ops.rs"]
 mod saved_ops;
 #[path = "signback_ops.rs"]
 mod signback_ops;
 #[path = "sql_ops.rs"]
 mod sql_ops;
+#[path = "theme_ops.rs"]
+mod theme_ops;
+#[path = "versions_ops.rs"]
+mod versions_ops;
 
 use docugrid_typeset::pcfonts::{self, DocFonts, Embedding, Font, InstalledFamily};
 
@@ -69,13 +74,14 @@ use crate::host::{FileKind, Host};
 use crate::ipc::{
     ColumnSummary, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
     MAX_REQUEST_BYTES, PageLook, PdfLayer, PipelineView, Preset, RelationshipView, Request,
-    Response, RowsView, RunningPlace, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView,
-    SourceView, TableView, TypeLook,
+    Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView, SourceView,
+    TableView, TypeLook,
 };
 use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
+use safety_ops::{Changes, Draft, Stamp};
 
 /// Longest a file's spreadsheet may take to load and calculate when it is
 /// opened (it is tried in a render worker first).
@@ -118,6 +124,9 @@ pub struct SessionConfig {
     /// The file that keeps the list of recent reports (Phase 11), in the
     /// app's own data folder. `None`: the list lasts for the session.
     pub recent_list: Option<PathBuf>,
+    /// The folder for recovery copies of unsaved changes (Phase WP), in the
+    /// app's own data folder. `None`: none are made.
+    pub recovery_dir: Option<PathBuf>,
     /// The folder with the spellcheck dictionaries (Phase 11 part 5).
     /// `None`: spelling is not checked.
     pub dictionaries: Option<PathBuf>,
@@ -140,6 +149,7 @@ impl Default for SessionConfig {
             view_key: None,
             font_dirs: Vec::new(),
             recent_list: None,
+            recovery_dir: None,
             dictionaries: None,
             writing_file: None,
         }
@@ -182,7 +192,16 @@ struct OpenDoc {
     assets: AssetStore,
     path: Option<PathBuf>,
     master: Option<MasterKey>,
-    dirty: bool,
+    changes: Changes,
+    /// The report's file as it was when opened or last saved.
+    stamp: Option<Stamp>,
+    /// The recovery copy of the unsaved changes, once there is one.
+    draft: Option<Draft>,
+    /// Brought back from a recovery copy, and not saved since.
+    recovered: bool,
+    /// The key of a report whose protection was turned off, until it is
+    /// saved that way.
+    old_master: Option<MasterKey>,
     /// Pasted text by source ID (session only).
     pasted: BTreeMap<String, String>,
     /// SQL tables' Parquet bytes by source ID (saved as
@@ -192,6 +211,8 @@ struct OpenDoc {
     sql_undo: Vec<sql_ops::SqlUndo>,
     /// Calc's own undo steps (session only).
     calc_history: calc_ops::CalcHistory,
+    /// Theme changes that can be undone (session only).
+    theme_history: theme_ops::ThemeHistory,
     /// Cells copied or cut in Calc, waiting for a paste (session only).
     calc_clip: Option<docugrid_calc::CellClip>,
     /// Faces found for each non-bundled family the document names, kept
@@ -201,6 +222,8 @@ struct OpenDoc {
     /// What agents did to the file through `dgd` (part 6-3); saved as
     /// `agent_log.json`.
     agent_log: AgentLog,
+    /// The earlier versions kept in the file (Phase WP).
+    versions: versions_ops::Versions,
 }
 
 impl OpenDoc {
@@ -213,6 +236,7 @@ impl OpenDoc {
                 dir: docugrid_ast::Direction::Auto,
                 lang: None,
                 span: None,
+                format: Default::default(),
                 content: BlockContent::Paragraph {
                     style: docugrid_ast::ParagraphStyle::Normal,
                     align: docugrid_ast::Align::Start,
@@ -232,20 +256,25 @@ impl OpenDoc {
             assets: AssetStore::new(),
             path: None,
             master: None,
-            dirty: false,
+            changes: Changes::default(),
+            stamp: None,
+            draft: None,
+            recovered: false,
+            old_master: None,
             pasted: BTreeMap::new(),
             snapshots: BTreeMap::new(),
             sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
+            theme_history: theme_ops::ThemeHistory::default(),
             calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log: AgentLog::default(),
+            versions: versions_ops::Versions::default(),
         })
     }
 
     fn from_package(
         package: Package,
-        path: PathBuf,
         master: Option<MasterKey>,
     ) -> std::result::Result<Self, String> {
         let theme = match package.part("theme.json") {
@@ -269,6 +298,7 @@ impl OpenDoc {
             Some(b) => AgentLog::from_json(b).map_err(|e| format!("agent_log.json: {e}"))?,
             None => AgentLog::default(),
         };
+        let versions = versions_ops::Versions::read(&package)?;
         let mut assets = AssetStore::new();
         let names: Vec<String> = package
             .part_names()
@@ -298,16 +328,22 @@ impl OpenDoc {
             charts,
             queries,
             assets,
-            path: Some(path),
+            path: None,
             master,
-            dirty: false,
+            changes: Changes::default(),
+            stamp: None,
+            draft: None,
+            recovered: false,
+            old_master: None,
             pasted: BTreeMap::new(),
             snapshots,
             sql_undo: Vec::new(),
             calc_history: calc_ops::CalcHistory::default(),
+            theme_history: theme_ops::ThemeHistory::default(),
             calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log,
+            versions,
             package,
         })
     }
@@ -400,10 +436,34 @@ fn drop_dangling_links(old: &DataQueries, q: &mut DataQueries) -> Result<()> {
     Ok(())
 }
 
+/// Where the bytes of a report being opened come from.
+enum OpenedFrom {
+    File(PathBuf),
+    /// A recovery copy, by its ID.
+    Recovery(String),
+}
+
+impl OpenedFrom {
+    fn expect(&self) -> Expect {
+        match self {
+            Self::File(_) => Expect::Document,
+            Self::Recovery(_) => Expect::Recovery,
+        }
+    }
+
+    /// The name to ask for a passphrase with.
+    fn name(&self) -> String {
+        match self {
+            Self::File(path) => file_name(path),
+            Self::Recovery(_) => "the recovered report".into(),
+        }
+    }
+}
+
 /// A protected file waiting for its passphrase.
 struct Locked {
     bytes: Vec<u8>,
-    path: PathBuf,
+    from: OpenedFrom,
 }
 
 /// The data worker and what it was started with.
@@ -498,7 +558,7 @@ impl<H: Host> Session<H> {
     /// desktop shell asks before the window closes).
     #[must_use]
     pub fn is_dirty(&self) -> bool {
-        self.doc.dirty
+        self.doc.changes.unsaved()
     }
 
     /// The host (tests use it to script dialogs).
@@ -521,7 +581,7 @@ impl<H: Host> Session<H> {
             doc.assets.insert(asset);
         }
         doc.theme = built.theme;
-        doc.dirty = true;
+        doc.changes.mark();
         self.doc = doc;
         self.locked = None;
         self.stop_engine();
@@ -628,6 +688,17 @@ impl<H: Host> Session<H> {
                 self.recent.forget(id.as_deref());
                 reply(self.recent_answer())
             }
+            Request::KeepSafe => reply(self.keep_safe()?),
+            Request::RecoveryCopies => reply(self.recovery_copies()),
+            Request::Recover { id } => reply(self.recover(&id)?),
+            Request::DropRecovery { id } => reply(self.drop_recovery(&id)?),
+            Request::Versions => reply(self.versions_answer()),
+            Request::KeepVersion { name } => reply(self.keep_version(&name)?),
+            Request::RestoreVersion { id } => reply(self.restore_version(&id)?),
+            Request::DropVersions { id } => reply(self.drop_versions(id.as_deref())?),
+            Request::CompareVersions { from, to } => {
+                reply(self.compare_versions(&from, to.as_deref())?)
+            }
             Request::TemplateOpen => reply(self.template_open()),
             Request::TemplateCreate { values } => reply(self.template_create(&values)?),
             Request::Unlock {
@@ -661,7 +732,7 @@ impl<H: Host> Session<H> {
                     .history
                     .apply(doc, tx)
                     .map_err(|e| format!("edit refused: {e}"))?;
-                self.doc.dirty = true;
+                self.doc.changes.mark();
                 reply(Response::Edited(self.state()))
             }
             Request::SealStep => {
@@ -716,6 +787,10 @@ impl<H: Host> Session<H> {
                 quotes,
                 dashes,
                 replacements,
+                ruler,
+                symbols,
+                autosave,
+                keep_versions,
             } => reply(self.set_writing_settings(WritingChange {
                 spelling,
                 grammar,
@@ -725,8 +800,15 @@ impl<H: Host> Session<H> {
                 quotes,
                 dashes,
                 replacements,
+                ruler,
+                symbols,
+                autosave,
+                keep_versions,
             })?),
             Request::Undo => {
+                if self.undo_theme()? {
+                    return reply(self.document_response());
+                }
                 match self
                     .doc
                     .calc_history
@@ -746,11 +828,14 @@ impl<H: Host> Session<H> {
                 }
                 let doc = self.doc.package.document_mut();
                 if self.doc.history.undo(doc).map_err(|e| e.to_string())? {
-                    self.doc.dirty = true;
+                    self.doc.changes.mark();
                 }
                 reply(self.document_response())
             }
             Request::Redo => {
+                if self.redo_theme()? {
+                    return reply(self.document_response());
+                }
                 if self
                     .doc
                     .calc_history
@@ -761,7 +846,7 @@ impl<H: Host> Session<H> {
                 }
                 let doc = self.doc.package.document_mut();
                 if self.doc.history.redo(doc).map_err(|e| e.to_string())? {
-                    self.doc.dirty = true;
+                    self.doc.changes.mark();
                 }
                 reply(self.document_response())
             }
@@ -863,11 +948,26 @@ impl<H: Host> Session<H> {
             }
             Request::Fonts => reply(self.fonts()),
             Request::SetDocumentFont { font } => reply(self.set_document_font(font)?),
+            Request::SetHyphenation { on } => reply(self.set_hyphenation(on)?),
             Request::SetRunning {
                 master_page,
                 part,
+                pages,
                 running,
-            } => reply(self.set_running(&master_page, part, running)?),
+            } => reply(self.set_running(&master_page, part, pages, running)?),
+            Request::SetPageSetup {
+                master_page,
+                setup,
+                new_name,
+                section,
+                all_pages,
+            } => reply(self.set_page_setup(
+                &master_page,
+                *setup,
+                new_name,
+                section.as_deref(),
+                all_pages.map(|all| *all),
+            )?),
             Request::InsertImage => reply(self.insert_image()?),
             Request::AddImage { data_base64 } => reply(self.add_image(&data_base64)?),
             Request::Asset { name } => {
@@ -942,6 +1042,7 @@ impl<H: Host> Session<H> {
             | Request::CalcSetHidden { .. }
             | Request::CalcFreeze { .. }
             | Request::CalcFormat { .. }
+            | Request::CalcMerge { .. }
             | Request::CalcUnsupported) => reply(self.calc_request(req)?),
             Request::CalcReferencedBy { table } => reply(Response::ReferencedBy {
                 uses: self.referenced_by(&table),
@@ -1236,8 +1337,10 @@ impl<H: Host> Session<H> {
                 keyfile,
             } => reply(self.protect(&passphrase, keyfile)?),
             Request::Unprotect => {
-                self.doc.master = None;
-                self.doc.dirty = true;
+                if let Some(master) = self.doc.master.take() {
+                    self.doc.old_master.get_or_insert(master);
+                }
+                self.doc.changes.mark();
                 reply(Response::State(self.state()))
             }
             Request::Security => {
@@ -1303,16 +1406,23 @@ impl<H: Host> Session<H> {
     fn state(&mut self) -> DocState {
         let broken = self.broken();
         let doc = &self.doc;
+        let theme_undo = doc.theme_history.undo_label(&doc.history);
+        let theme_redo = doc.theme_history.redo_label(&doc.history);
         DocState {
             title: doc.document().title.clone(),
             file_name: doc.path.as_deref().map(file_name),
-            dirty: doc.dirty,
+            dirty: doc.changes.unsaved(),
+            recovered: doc.recovered,
             protected: doc.master.is_some(),
             keyfile: doc.master.as_ref().is_some_and(MasterKey::uses_keyfile),
-            can_undo: doc.history.can_undo(),
-            can_redo: doc.history.can_redo(),
-            undo_label: doc.history.undo_label().map(str::to_owned),
-            redo_label: doc.history.redo_label().map(str::to_owned),
+            can_undo: theme_undo.is_some() || doc.history.can_undo(),
+            can_redo: theme_redo.is_some() || doc.history.can_redo(),
+            undo_label: theme_undo
+                .or_else(|| doc.history.undo_label())
+                .map(str::to_owned),
+            redo_label: theme_redo
+                .or_else(|| doc.history.redo_label())
+                .map(str::to_owned),
             calc_undo_label: doc.calc_history.undo_label(),
             calc_redo_label: doc.calc_history.redo_label(),
             trust_pending: linked_views(&doc.trust.pending()),
@@ -1330,7 +1440,9 @@ impl<H: Host> Session<H> {
                 .map(|(k, m)| (k.clone(), PageLook::from(m)))
                 .collect(),
             type_look: TypeLook::from(&doc.theme.typography),
-            locked_file: self.locked.as_ref().map(|l| file_name(&l.path)),
+            endnotes_at: doc.document().endnotes_at,
+            details: doc.document().details.clone(),
+            locked_file: self.locked.as_ref().map(|l| l.from.name()),
         }
     }
 
@@ -1362,6 +1474,11 @@ impl<H: Host> Session<H> {
             out.push(format!("citation of source {id}"));
         }
         out.extend(doc.heading_order_problems());
+        for name in theme_ops::theme_pictures(&self.doc.theme) {
+            if self.doc.assets.get(name).is_none() {
+                out.push(format!("picture {name}"));
+            }
+        }
         for s in &doc.sections {
             if !self.doc.theme.master_pages.contains_key(&s.master_page) {
                 out.push(format!("Master Page {}", s.master_page));
@@ -1436,20 +1553,46 @@ impl<H: Host> Session<H> {
     fn open_file(&mut self, path: PathBuf) -> Result<Response> {
         let limits = VaultLimits::default();
         let bytes = read_limited(&path, limits.max_container).map_err(|e| e.to_string())?;
-        if ContainerKind::detect(&bytes).map_err(|e| e.to_string())? == ContainerKind::Encrypted {
-            let name = file_name(&path);
-            self.locked = Some(Locked { bytes, path });
+        self.open_bytes(bytes, OpenedFrom::File(path))
+    }
+
+    /// Opens the bytes of a report, or keeps them until its passphrase is
+    /// given.
+    fn open_bytes(&mut self, bytes: Vec<u8>, from: OpenedFrom) -> Result<Response> {
+        let kind = ContainerKind::detect(&bytes).map_err(|e| e.to_string())?;
+        let sealed = match from {
+            OpenedFrom::File(_) => ContainerKind::Encrypted,
+            OpenedFrom::Recovery(_) => ContainerKind::EncryptedRecovery,
+        };
+        if kind == sealed {
+            let name = from.name();
+            self.locked = Some(Locked { bytes, from });
             return Ok(Response::NeedsUnlock { file_name: name });
         }
-        let opened = open(&bytes, Expect::Document, Credentials::None, &limits)
-            .map_err(|e| e.to_string())?;
-        self.check_workbook(&opened.package)?;
-        self.doc = OpenDoc::from_package(opened.package, path.clone(), None)?;
-        self.recent.add(&path);
-        self.trust_marked_views();
+        let limits = VaultLimits::default();
+        let opened =
+            open(&bytes, from.expect(), Credentials::None, &limits).map_err(|e| e.to_string())?;
+        self.show_opened(opened, &from)?;
         self.locked = None;
-        self.stop_engine();
         Ok(self.document_response())
+    }
+
+    /// Makes a package just read the open report. After an error, the
+    /// report open before still is.
+    fn show_opened(&mut self, opened: Opened, from: &OpenedFrom) -> Result<()> {
+        self.check_workbook(&opened.package)?;
+        let mut doc = OpenDoc::from_package(opened.package, opened.master)?;
+        match from {
+            OpenedFrom::File(path) => {
+                doc.now_saved(path.clone());
+                self.recent.add(path);
+            }
+            OpenedFrom::Recovery(id) => self.take_over(&mut doc, id)?,
+        }
+        self.doc = doc;
+        self.trust_marked_views();
+        self.stop_engine();
+        Ok(())
     }
 
     fn unlock(&mut self, passphrase: &str, use_keyfile: bool) -> Result<Response> {
@@ -1468,7 +1611,7 @@ impl<H: Host> Session<H> {
         };
         let opened = open(
             &locked.bytes,
-            Expect::Document,
+            locked.from.expect(),
             Credentials::Passphrase {
                 passphrase: &pass,
                 keyfile: keyfile.as_ref(),
@@ -1482,14 +1625,10 @@ impl<H: Host> Session<H> {
         let Some(locked) = self.locked.take() else {
             return Err("no protected file is waiting to be opened".into());
         };
-        if let Err(e) = self.check_workbook(&opened.package) {
+        if let Err(e) = self.show_opened(opened, &locked.from) {
             self.locked = Some(locked);
             return Err(e);
         }
-        self.doc = OpenDoc::from_package(opened.package, locked.path.clone(), opened.master)?;
-        self.recent.add(&locked.path);
-        self.trust_marked_views();
-        self.stop_engine();
         Ok(self.document_response())
     }
 
@@ -1504,20 +1643,26 @@ impl<H: Host> Session<H> {
                 }
             }
         };
-        self.write_parts()?;
+        self.write_file(path.clone())?;
+        Ok(Response::Saved {
+            file_name: file_name(&path),
+            state: self.state(),
+        })
+    }
+
+    /// Writes the report to `path`, which is its file from then on.
+    fn write_file(&mut self, path: PathBuf) -> Result<()> {
+        let shared = self.write_parts()?;
+        self.keep_timed(shared)?;
         let protection = match &self.doc.master {
             Some(m) => Protection::Encrypted(m),
             None => Protection::None,
         };
         dgd_vault::save(&path, &self.doc.package, protection).map_err(|e| e.to_string())?;
         self.recent.add(&path);
-        self.doc.path = Some(path.clone());
-        self.doc.dirty = false;
+        self.doc.now_saved(path);
         self.doc.history.seal_step();
-        Ok(Response::Saved {
-            file_name: file_name(&path),
-            state: self.state(),
-        })
+        Ok(())
     }
 
     /// The "saved here" mark over the document's saved SQL views, made with
@@ -1546,7 +1691,9 @@ impl<H: Host> Session<H> {
     }
 
     /// Puts theme, charts, queries, workbook and assets into the package.
-    fn write_parts(&mut self) -> Result<()> {
+    /// Answers with the names of the pictures and fonts that the report
+    /// itself uses; those that only its versions use stay too.
+    fn write_parts(&mut self) -> Result<std::collections::BTreeSet<String>> {
         // The file is marked as saved here only when every view in it is
         // approved; otherwise it carries no mark.
         let mark = if self.doc.trust.views_all_approved() {
@@ -1562,12 +1709,15 @@ impl<H: Host> Session<H> {
             .package
             .part_names()
             .filter(|n| n.starts_with("fonts/") && !kept_fonts.contains_key(*n))
+            .filter(|n| !d.versions.needs(n))
             .map(str::to_owned)
             .collect();
         for n in stale {
             d.package.remove_part(&n);
         }
+        let mut shared = std::collections::BTreeSet::new();
         for (name, bytes) in kept_fonts {
+            shared.insert(name.clone());
             if d.package.part(&name).is_none() {
                 d.package
                     .set_part(&name, bytes)
@@ -1630,13 +1780,14 @@ impl<H: Host> Session<H> {
         d.package
             .set_part("model.xlsx", xlsx)
             .map_err(|e| e.to_string())?;
-        // Keep only pictures the document still shows.
-        let used = used_assets(d.package.document());
+        // Keep only pictures the report, or a version of it, still shows.
+        let mut used = used_assets(d.package.document());
+        used.extend(theme_ops::theme_pictures(&d.theme).map(str::to_owned));
         let stale: Vec<String> = d
             .package
             .part_names()
             .filter(|n| n.starts_with("assets/"))
-            .filter(|n| !used.contains(n.trim_start_matches("assets/")))
+            .filter(|n| !used.contains(n.trim_start_matches("assets/")) && !d.versions.needs(n))
             .map(str::to_owned)
             .collect();
         for n in stale {
@@ -1651,7 +1802,8 @@ impl<H: Host> Session<H> {
                     .map_err(|e| e.to_string())?;
             }
         }
-        Ok(())
+        shared.extend(used.iter().map(|name| format!("assets/{name}")));
+        Ok(shared)
     }
 
     fn protect(&mut self, passphrase: &str, keyfile: bool) -> Result<Response> {
@@ -1672,7 +1824,9 @@ impl<H: Host> Session<H> {
         let master =
             MasterKey::create(&pass, key.as_ref(), self.config.kdf).map_err(|e| e.to_string())?;
         self.doc.master = Some(master);
-        self.doc.dirty = true;
+        // A recovery copy made without protection must not stay.
+        self.doc.draft = None;
+        self.doc.changes.mark();
         Ok(Response::State(self.state()))
     }
 
@@ -1697,44 +1851,6 @@ impl<H: Host> Session<H> {
                 .collect(),
             installed,
         }
-    }
-
-    /// Sets the document font (body text and headings). `None`: Noto Sans.
-    fn set_document_font(&mut self, font: Option<String>) -> Result<Response> {
-        let mut theme = self.doc.theme.clone();
-        theme.typography.font = font.filter(|f| !f.is_empty());
-        theme.validate().map_err(|e| e.to_string())?;
-        if theme != self.doc.theme {
-            self.doc.theme = theme;
-            self.doc.dirty = true;
-        }
-        Ok(self.document_response())
-    }
-
-    /// Replaces Master Page `master_page`'s header or footer (Phase 10
-    /// part 3). Like the document font, a theme change: the file is
-    /// changed, and the page editor keeps its own undo for it.
-    fn set_running(
-        &mut self,
-        master_page: &str,
-        part: RunningPlace,
-        running: Running,
-    ) -> Result<Response> {
-        let mut theme = self.doc.theme.clone();
-        let mp = theme
-            .master_pages
-            .get_mut(master_page)
-            .ok_or("That master page is not in this report.")?;
-        match part {
-            RunningPlace::Header => mp.header = running,
-            RunningPlace::Footer => mp.footer = running,
-        }
-        theme.validate().map_err(|e| e.to_string())?;
-        if theme != self.doc.theme {
-            self.doc.theme = theme;
-            self.doc.dirty = true;
-        }
-        Ok(self.document_response())
     }
 
     /// The faces of `family`: those kept in the file, plus this PC's faces
@@ -1956,6 +2072,7 @@ impl<H: Host> Session<H> {
         let preset = match preset {
             Preset::Print => ExportPreset::Print,
             Preset::Digital => ExportPreset::Digital,
+            Preset::PrintShop => ExportPreset::PrintShop,
         };
         let options = DocumentOptions {
             pdf: RenderOptions {
@@ -1966,7 +2083,9 @@ impl<H: Host> Session<H> {
             layers: LayerOptions {
                 enabled: layers,
                 hidden: typeset_layers(hidden),
-                signback_marks,
+                // Marks at the corners of the paper have no place in a
+                // printed book.
+                signback_marks: signback_marks && preset != ExportPreset::PrintShop,
             },
         };
         let runner = Arc::clone(&self.runner);
@@ -2117,7 +2236,7 @@ impl<H: Host> Session<H> {
             .add_asset(ext, asset.bytes.clone())
             .map_err(|e| e.to_string())?;
         self.doc.assets.insert(asset);
-        self.doc.dirty = true;
+        self.doc.changes.mark();
         Ok(Response::Image(view))
     }
 
@@ -2169,7 +2288,7 @@ impl<H: Host> Session<H> {
     fn after_calc_change(&mut self) {
         self.doc.calc.evaluate();
         self.refresh_bound_charts();
-        self.doc.dirty = true;
+        self.doc.changes.mark();
     }
 
     fn referenced_by(&self, table: &str) -> Vec<String> {
@@ -2290,7 +2409,7 @@ impl<H: Host> Session<H> {
             {
                 Ok(_) => {
                     self.doc.charts.charts.insert(id, next);
-                    self.doc.dirty = true;
+                    self.doc.changes.mark();
                 }
                 Err(e) => problems.push(format!(
                     "chart {}: {e}",
@@ -2339,7 +2458,7 @@ impl<H: Host> Session<H> {
         let json = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
         ChartSet::from_json(&json).map_err(|e| e.to_string())?;
         self.doc.charts = next;
-        self.doc.dirty = true;
+        self.doc.changes.mark();
         Ok(Response::ChartSaved { id })
     }
 
@@ -2469,7 +2588,7 @@ impl<H: Host> Session<H> {
         if sources_changed {
             self.sources_version += 1;
         }
-        self.doc.dirty = true;
+        self.doc.changes.mark();
         Ok(())
     }
 
@@ -3234,7 +3353,7 @@ fn block_references(b: &Block) -> Vec<(&'static str, String)> {
             match i {
                 Inline::DataPill { reference } => out.push(("Data Pill", reference.clone())),
                 Inline::Sparkline(s) => out.push(("Sparkline", s.reference.clone())),
-                Inline::Footnote { inlines } => walk(inlines, out),
+                Inline::Footnote { inlines, .. } => walk(inlines, out),
                 _ => {}
             }
         }
@@ -3258,7 +3377,8 @@ fn block_references(b: &Block) -> Vec<(&'static str, String)> {
         | BlockContent::PageBreak
         | BlockContent::ColumnBreak
         | BlockContent::Bibliography { .. }
-        | BlockContent::Index => {}
+        | BlockContent::Index
+        | BlockContent::Contents { .. } => {}
     }
     out
 }

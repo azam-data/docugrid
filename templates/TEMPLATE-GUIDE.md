@@ -104,12 +104,12 @@ the theme's headers, footers and watermark.
 "images": { "logo": "logo.png", "signature": "signature.png" }
 ```
 
-- The key (`logo`) is what image blocks name in `"asset"`. Keys follow the
+- The key (`logo`) is what image blocks and master pages name in `"asset"`. Keys follow the
   same rule as field names.
 - The value is a file name in the template's folder: PNG, JPEG or SVG, at
   most 8 MB. Just the name: no folders, no `..`.
-- Up to 16 pictures. A picture that no image block uses is a warning.
-- Pictures are centred on the page, at their own size or the text width,
+- Up to 16 pictures. A picture that nothing uses is a warning.
+- Pictures are centred on the page unless `place` says otherwise, at their own size or the text width,
   whichever is smaller.
 
 ## The theme: page designs and text styles
@@ -141,6 +141,7 @@ Every key is optional; the default is shown.
 | `leading_em` | `0.65` | 0.3 to 2.0: space between lines |
 | `number_headings` | `true` | `true` numbers headings 1, 1.1, 1.1.1 |
 | `number_equations` | `true` | `true` numbers display equations (1), (2) |
+| `hyphenate` | `false` | `true` breaks long English words at the end of a line with a hyphen |
 | `table_supplement` | `"Table"` | word before table numbers |
 | `figure_supplement` | `"Figure"` | word before figure numbers |
 | `contents_title` | `"Contents"` | title of the table of contents |
@@ -157,17 +158,43 @@ such as `"letter"` or `"report-body"`; up to 64 Master Pages.
 | Key | Needed | Default | Allowed |
 |---|---|---|---|
 | `label` | yes | | 1 to 200 characters, shown in the app |
-| `paper` | no | `"a4"` | `"a4"`, `"a3"`, `"letter"`, `"legal"` |
+| `paper` | no | `"a4"` | `"a4"`, `"a3"`, `"letter"`, `"legal"`, or a size of your own in millimetres, upright: `{"custom": {"width_mm": 176, "height_mm": 250}}`, each 50 to 558 and the width no more than the height |
 | `orientation` | no | `"portrait"` | `"portrait"`, `"landscape"` |
-| `margins` | no | `{"top": 25, "bottom": 22, "left": 22, "right": 22}` | each 5 to 80, in millimetres; give all four |
+| `margins` | no | `{"top": 25, "bottom": 22, "left": 22, "right": 22}` | each 5 to 80, in millimetres; give all four. They must leave at least 30 mm for text each way |
+| `binding` | no | none | room for the binding, added to one margin: `{"width_mm": 10, "side": "left"}`; 0 to 50, and `"left"`, `"right"` or `"top"` |
+| `mirror_margins` | no | `false` | `true` for printing on both sides: `left` is then the margin at the bound edge and `right` the one at the outer edge, on odd and even pages |
 | `columns` | no | `1` | `1` or `2` |
 | `header` | no | empty | a running line, see below |
 | `footer` | no | empty | a running line, see below |
-| `watermark` | no | none | `{"text": "DRAFT", "color": "#9AA4AE", "opacity_percent": 18}`; opacity 0 to 100 |
+| `first_page` | no | none | `{"header": ..., "footer": ...}` for the first page of each section on this page; what you leave out is empty |
+| `even_pages` | no | none | the same, for the 2nd, 4th, 6th … page of the report |
+| `watermark` | no | none | `{"text": "DRAFT", "color": "#9AA4AE", "opacity_percent": 18, "size_pt": 64}`; opacity 0 to 100, size 12 to 300. Or a picture in place of `text`: `{"picture": {"asset": "logo", "width_percent": 50}}`, 5 to 100 percent of the page's width. `"straight": true` leaves it unslanted |
+| `background` | no | none | any of a `color`, a `picture` and a `band`, see below |
+| `border` | no | none | a line round the page, see below |
+| `line_numbers` | no | none | numbers in the margin beside the lines: `{"restart": "page", "every": 1}`. `restart`: `"page"`, `"section"` or `"report"` (counts on); `every` 1 to 100: `5` shows only 5, 10, 15 … |
 | `numbering` | no | `"arabic"` | `"none"`, `"arabic"` (1, 2), `"lower_roman"` (i, ii), `"upper_roman"` (I, II), `"bangla"` (১, ২), `"arabic_indic"` (١, ٢) |
 | `restart_numbering` | no | `false` | `true` starts page numbers at 1 in this section |
 | `show_document_title` | no | `false` | `true` prints the document title at the top of the section (for covers) |
 | `generated` | no | `[]` | lists printed at the start of the section: `"table_of_contents"`, `"list_of_tables"`, `"list_of_figures"` |
+
+**Background and border.** The picture covers the whole page, and what does
+not fit its shape is cut off. A band is 1 to 300 mm wide, along `"top"`,
+`"bottom"`, `"left"` or `"right"` (with `mirror_margins`, `left` is the bound
+edge and `right` the outer one):
+
+```json
+"background": {
+  "color": "#F4F7FA",
+  "picture": { "asset": "photo", "opacity_percent": 40 },
+  "band": { "edge": "left", "width_mm": 15, "color": "#0B3D6B" }
+},
+"border": { "edges": ["top", "bottom", "left", "right"], "style": "solid", "width_pt": 1, "color": "#0B3D6B", "distance_mm": 10 }
+```
+
+In `border` everything can be left out: these are the usual values. `style`
+is `"solid"`, `"dashed"`, `"dotted"` or `"double"`, `width_pt` 0.25 to 6, and
+`distance_mm` 3 to 40 from the paper's edge, but no more than the margin.
+Keep a background pale: the text has to be easy to read on it.
 
 **Running lines (header and footer)** have three places, each a list of
 parts: `start` (left), `center` and `end` (right). At most 24 parts in
@@ -179,7 +206,15 @@ one line. A part is one of:
 { "type": "page_count" }
 { "type": "document_title" }
 { "type": "section_title" }
+{ "type": "date", "style": "long" }
+{ "type": "picture", "asset": "logo", "height_mm": 12 }
 ```
+
+A `date` is the day the PDF is made. Its `style` is `"long"` (24 December
+2026, the usual), `"short"` (24 Dec 2026), `"numeric"` (24/12/2026), `"iso"`
+(2026-12-24), `"month"` (December 2026) or `"bangla"` (২৪ ডিসেম্বর ২০২৬). A
+`picture`'s `asset` is a key of `images`, and its height 3 to 60 mm (10 when
+left out); one too tall for the page's margin is shown smaller.
 
 For example, "Page 3 of 10" on the right:
 
@@ -188,7 +223,7 @@ For example, "Page 3 of 10" on the right:
 ```
 
 Header and footer text is at most 200 characters per part and can hold
-fields. They can't hold pictures.
+fields.
 
 ## The document: sections, blocks and text
 
@@ -212,6 +247,11 @@ fields. They can't hold pictures.
   [Saved texts](#saved-texts)). May be left out.
 - `sources` and `citation_style`: the works the report cites (see
   [Sources and citations](#sources-and-citations)). May be left out.
+- `endnotes_at`: where endnotes are printed: `"report"` (at the end of the
+  report, the usual) or `"section"` (at the end of the section they are in).
+- `details`: `{"author": "", "subject": "", "keywords": ["", ""]}`, written to
+  the properties of the PDF and the Word copy, not on the pages. May be left
+  out, as may each of the three.
 
 ### A section
 
@@ -235,6 +275,23 @@ Besides `content`, a block may have:
 | `dir` | `"auto"`, `"ltr"`, `"rtl"` | text direction. Use `"rtl"` for Arabic |
 | `lang` | `"en"`, `"bn"`, `"ar"` | the block's language, for letter shapes and PDF readers (spelling goes by the letters used) |
 | `span` | `true`, `false` | in a section with columns: `true` runs across all columns |
+| `format` | an object, see below | a paragraph's, heading's or list's spacing, indents, tab stops and page flow |
+
+`format` holds only what differs from the report's own spacing:
+
+| Key | Allowed | What it is |
+|---|---|---|
+| `space_before_pt`, `space_after_pt` | 0 to 200 | Space above and below in points. Between two blocks the larger of the two holds. For a list, around the whole list. |
+| `line_percent` | 70 to 400 | Line spacing: `100` is single, `150` is 1.5 lines. |
+| `indent_start_tenths_mm`, `indent_end_tenths_mm` | 0 to 1000 | Indents in tenths of a mm (`100` is 10 mm): of the side the text starts at (left; right for Arabic), and of the other. |
+| `first_line_tenths_mm` | -500 to 500 | How much further in a paragraph's first line starts. Negative: a hanging indent, all lines but the first further in. |
+| `tabs` | up to 20 stops, in order | A paragraph's tab stops, such as `[{"at_tenths_mm": 1200, "align": "end", "leader": "dots"}]`: `at_tenths_mm` 1 to 5000 from the column's start (not the indent); `align` `"start"` (the usual; left, or right for Arabic), `"center"`, `"end"` or `"decimal"` (the decimal point at the stop); `leader` `"none"`, `"dots"`, `"dashes"` or `"line"`. A tab in the text (`\t` in JSON) goes to the next stop; past the last, to the next 12.7 mm. |
+| `keep_with_next`, `keep_together`, `page_break_before` | `true` | Keep it on the page of the next block; keep all its lines on one page; start it on a new page (not in page columns). |
+| `allow_lone_lines` | `true` | Lets a page start or end with a single line of it. Left out, a page keeps at least two lines of a paragraph together. |
+| `drop_cap_lines` | 2 to 6 | A paragraph's first letter, this many lines tall, with the lines beside it set in. |
+| `border` | an object | Lines round it: `top`, `bottom`, `start`, `end` (`true` for each edge with a line), `style` (`"solid"`, `"dashed"`, `"dotted"`, `"double"`), `width_tenths_pt` 2 to 60, `color`, `padding_tenths_mm` 0 to 100. An empty paragraph with only `bottom` is a divider line. |
+| `shading` | `#RRGGBB` | The colour behind it. |
+| `no_line_numbers`, `no_hyphenation` | `true` | Leaves its lines out of the line numbers; never breaks its words. |
 
 The kinds of `content`:
 
@@ -244,10 +301,11 @@ The kinds of `content`:
 | `heading` | `level`: 1, 2 or 3; `inlines` | The first heading must be level 1, and a level may not be skipped (2 after 1, 3 after 2). |
 | `list` | `ordered`: `true` (1, 2, 3) or `false` (bullets); `items` | Each item is `{"inlines": [...], "children": [...]}`; `children` are sub-items. |
 | `equation` | `latex` | A display equation in LaTeX, such as `"\\frac{a}{b} \\times 100"` (backslashes doubled in JSON). |
-| `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop` | `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. |
+| `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop`; `place` | `place`: `"left"`, `"center"` (the usual) or `"right"`. `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. |
 | `page_break` | none | Starts a new page. |
 | `bibliography` | `all`: `true` or `false` | The list of the works cited, made from `sources`; `true` lists every source. |
 | `index` | none | The words marked with `index` (see `marks` below), in order, with their page numbers. |
+| `contents` | `list`: `"headings"` (the usual), `"tables"` or `"figures"`; `title` (optional; `""` for none); `levels`: 1 to 3, headings only | A contents list with page numbers. The `front-matter` Master Page starts with such lists already. |
 | `column_break` | none | Starts the next column (a new page with one column). |
 
 ### Text inside a block (inlines)
@@ -257,7 +315,7 @@ The kinds of `content`:
 | `text` | `text`; `marks` (optional) | The text itself. |
 | `line_break` | none | A new line in the same paragraph. |
 | `math` | `latex` | Math inside a line. |
-| `footnote` | `inlines` | A footnote; it can't hold another footnote. |
+| `footnote` | `inlines`; `endnote`: `true` (optional) | A footnote, or with `endnote` a note printed at the end (see `endnotes_at`), numbered i, ii, iii. It can't hold another note. |
 | `cross_ref` | `target`: a block `id` | "see Table 3"; the block must have that id. |
 | `citation` | `source`: a source's `id`; `pages` (optional), such as `"12"` or `"12-14"` | "(Bangladesh Bank, 2023, p. 12)"; the source must be in `sources`. |
 
@@ -270,6 +328,9 @@ The kinds of `content`:
 | `highlight` | `#RRGGBB` background |
 | `font` | a font name (see `typography.font`) |
 | `size_half_pt` | size in half-points: 22 is 11 pt; 2 to 1638 |
+| `script` | `"super"` or `"sub"`: raised or lowered, as in 10² and H₂O |
+| `small_caps` | `true`: small letters as small capitals |
+| `letter_spacing_tenths_pt` | -50 to 200: more (or less) room between the letters, in tenths of a point; no effect on Arabic |
 | `link` | `"https://..."`, `"mailto:..."` or `"#block-id"` |
 | `index` | `{"term": "Ratios", "sub": "LCR"}` lists the words in the index: `term` is what it says, `sub` (optional) goes under it; 1 to 100 characters each |
 
@@ -310,9 +371,6 @@ then.
 - **Tables, charts, live values and sparklines** (`table`, `chart`,
   `data_pill` and `sparkline`): they need data, which comes later in Tables
   & Calc, Charts and the Data Panel. Put a heading or a short note where they go, or use a field.
-- **Pictures in headers or footers**: put a logo at the top of the first
-  page instead.
-- **Pictures aligned left or right**: pictures are centred.
 
 ## Checking a template and making a document
 

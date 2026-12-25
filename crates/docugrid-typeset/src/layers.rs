@@ -15,9 +15,10 @@
 //!   with its figure. A `Figure` inside a paragraph, heading, list or
 //!   caption is an inline sparkline: it is not counted, and stays in the
 //!   layer of its text.
-//! * **Master Pages:** running headers, footers and watermarks
-//!   (`/Artifact` with `/Type /Pagination` and a `/Header`, `/Footer` or
-//!   `/Watermark` subtype).
+//! * **Master Pages:** running headers and footers (`/Artifact` with `/Type
+//!   /Pagination` and a `/Header` or `/Footer` subtype), and the page's
+//!   background with the watermark, borders and lines between page columns
+//!   (`/Type /Background`).
 //! * **Text:** everything else that is tagged (paragraphs, headings, lists,
 //!   equations, contents lists, footnotes).
 //!
@@ -50,7 +51,8 @@ pub enum Layer {
     Charts,
     /// Pictures and logos, with their captions.
     Images,
-    /// Running headers, footers and watermarks from the Master Pages.
+    /// Running headers, footers and page backgrounds (with watermarks and
+    /// borders) from the Master Pages.
     MasterChrome,
 }
 
@@ -560,7 +562,7 @@ fn read_number_tree(
 enum Kind {
     /// Tagged content with this MCID.
     Tagged(i64),
-    /// Header, footer or watermark.
+    /// Header, footer or page background.
     Chrome,
     /// Any other artifact, or marked content without an MCID.
     Other,
@@ -771,10 +773,11 @@ fn scan(c: &[u8]) -> Option<Vec<Sequence>> {
                         let name = props.strip_prefix(b"/").unwrap_or(props);
                         Kind::Layered(Layer::from_resource(name))
                     } else if tag == b"/Artifact" {
-                        let chrome = find(props, b"/Pagination").is_some()
+                        let running = find(props, b"/Pagination").is_some()
                             && (find(props, b"/Header").is_some()
-                                || find(props, b"/Footer").is_some()
-                                || find(props, b"/Watermark").is_some());
+                                || find(props, b"/Footer").is_some());
+                        // Typst writes all of a page's background as one.
+                        let chrome = running || find(props, b"/Background").is_some();
                         if chrome { Kind::Chrome } else { Kind::Other }
                     } else {
                         mcid(props).map_or(Kind::Other, Kind::Tagged)

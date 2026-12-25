@@ -58,6 +58,40 @@ fn instructions(grants: &Grants) -> String {
          works cited, set_citation_style picks author_date or numbered, and citations lists them all. \
          Index: marks {\"index\":{\"term\":\"Ratios\",\"sub\":\"LCR\"}} on a text run lists those words in \
          the index (sub is optional), an index block prints it with page numbers, index_terms lists the terms. \
+         Notes: a footnote inline {\"type\":\"footnote\",\"inlines\":[...]} is a footnote, with \"endnote\":true \
+         an endnote; the edit command set_endnote_place {at: report|section} says where endnotes are printed. \
+         The edit command set_details {details: {author, subject, keywords: [...]}} fills in the properties of \
+         the PDF and the Word copy. \
+         A cross_ref inline {\"type\":\"cross_ref\",\"target\":block id} says that block's number or title. A contents \
+         block {\"type\":\"contents\",\"list\":\"headings\"|\"tables\"|\"figures\",\"title\",\"levels\"} lists them with \
+         their pages. \
+         Characters: marks also take script (super or sub), small_caps and \
+         letter_spacing_tenths_pt (-50 to 200). \
+         Spacing: a paragraph, heading or list has a format (space_before_pt, space_after_pt, \
+         line_percent, indents in tenths of a mm, tabs [{at_tenths_mm, align start|center|end|decimal, \
+         leader none|dots|dashes|line}] for a tab character in the text, keep_with_next, keep_together, \
+         page_break_before, allow_lone_lines, border {top, bottom, start, end, style \
+         solid|dashed|dotted|double, width_tenths_pt, color, padding_tenths_mm}, shading \"#RRGGBB\", \
+         no_line_numbers, no_hyphenation, drop_cap_lines 2 to 6 (a large first letter); an empty paragraph with a bottom border alone is a divider \
+         line); the edit command set_block_format sets it alone, and what it leaves out is automatic. \
+         set_hyphenation {on} breaks long English words with a hyphen in the whole report. \
+         Tables: a table block has lines all|rows|header|none (the table's own light lines); calc_format \
+         sets a range's look, {\"type\":\"border\",\"value\":{\"edges\":\"all\"|\"outside\"|\"inside\"|\"top\"|\
+         \"bottom\"|\"left\"|\"right\",\"line\":{\"style\":\"thin\"|\"medium\"|\"thick\"|\"dashed\"|\"dotted\"|\
+         \"double\",\"color\"}}} (no line: taken away), text_color and vertical top|middle|bottom|general; \
+         calc_merge {sheet, range, change merge|center|across|unmerge} merges cells within a table's \
+         names or within its data. \
+         Page setup: each section names a Master Page; set_page_setup changes one (paper, orientation, \
+         margins and binding in mm, mirrored margins, page numbers, contents lists, whether the first \
+         page and even pages have headers and footers of their own), or with new_name makes a copy of it, \
+         and section puts that section on it; page_looks in the state shows them all. \
+         It also sets what is behind the text: a watermark (words or a picture), a background (a \
+         colour, a picture, a band along one edge) and a border; what is in all_pages is set on \
+         every master page as well, and line_numbers {restart page|section|report, every} (every 0: \
+         none). export_pdf's preset print_shop adds bleed and crop marks. \
+         set_running writes a header or footer (pages: other, first or even) from text, page_number, \
+         page_count, document_title, section_title, date and picture parts (a picture's asset comes \
+         from add_image). An image or chart block's place is left, center or right. \
          Check it with document, preview (the first pages) or page_map \
          (where each block lands); live_layout, then live_svgs, draws any pages. \
          Then save or save_as, and export_pdf or export_docx. \

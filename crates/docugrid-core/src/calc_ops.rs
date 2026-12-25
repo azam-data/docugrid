@@ -2,7 +2,9 @@
 //! carried into the document as one joint step, and the impact check.
 
 use docugrid_ast::Transaction;
-use docugrid_calc::{CalcSnapshot, CalcWorkbook, CellLook, Rename, structref};
+use docugrid_calc::{
+    CalcSnapshot, CalcWorkbook, CellLook, CellRange, MergeChange, Rename, structref,
+};
 use docugrid_charts::ChartSet;
 
 use super::{Result, Session, parse_cell_input};
@@ -145,7 +147,7 @@ impl<H: Host> Session<H> {
         }
         self.doc.charts = next;
         self.doc.calc_history.push(step);
-        self.doc.dirty = true;
+        self.doc.changes.mark();
         Ok(out)
     }
 
@@ -283,6 +285,7 @@ impl<H: Host> Session<H> {
         if doc_changed {
             let doc = self.doc.package.document_mut();
             self.doc.history.undo(doc).map_err(|e| e.to_string())?;
+            self.doc.theme_history.forget_later(&self.doc.history);
         }
         self.doc.calc_history.redo.push(redo);
         self.after_calc_change();
@@ -505,10 +508,38 @@ impl<H: Host> Session<H> {
         let widths = calc
             .column_widths(sheet, &col_numbers)
             .map_err(|e| e.to_string())?;
+        let shown = |r: i32, c: i32| row_numbers.contains(&r) && col_numbers.contains(&c);
+        let merges: Vec<CellRange> = calc
+            .merges(sheet)
+            .into_iter()
+            .filter(|m| {
+                row_numbers.iter().any(|r| (m.top..=m.bottom).contains(r))
+                    && col_numbers.iter().any(|c| (m.left..=m.right).contains(c))
+            })
+            .collect();
+        // A merged cell whose first cell is out of the window (scrolled away
+        // or hidden) shows its content in the first cell that is in it.
+        let stands_for = |r: i32, c: i32| {
+            let m = merges
+                .iter()
+                .find(|m| (m.top..=m.bottom).contains(&r) && (m.left..=m.right).contains(&c));
+            let first = |list: &[i32], from: i32| list.iter().copied().find(|n| *n >= from);
+            match m {
+                Some(m)
+                    if !shown(m.top, m.left)
+                        && first(&row_numbers, m.top) == Some(r)
+                        && first(&col_numbers, m.left) == Some(c) =>
+                {
+                    (m.top, m.left)
+                }
+                _ => (r, c),
+            }
+        };
         let mut cells = Vec::with_capacity(row_numbers.len());
         for &r in &row_numbers {
             let mut line = Vec::with_capacity(col_numbers.len());
             for &c in &col_numbers {
+                let (r, c) = stands_for(r, c);
                 let value = calc.value(sheet, r, c).map_err(|e| e.to_string())?;
                 let kind = match value {
                     docugrid_calc::CalcValue::Empty => "empty",
@@ -524,10 +555,13 @@ impl<H: Host> Session<H> {
                         .map(str::to_owned)
                         .or_else(|| calc.engine_formula(sheet, r, c).ok().flatten()),
                     kind,
-                    look: if kind == "empty" && calc.look(sheet, r, c).fill.is_none() {
-                        CellLook::default()
-                    } else {
-                        calc.look(sheet, r, c)
+                    look: {
+                        let look = calc.look(sheet, r, c);
+                        if kind == "empty" && !look.shows_when_empty() {
+                            CellLook::default()
+                        } else {
+                            look
+                        }
                     },
                 });
             }
@@ -543,6 +577,7 @@ impl<H: Host> Session<H> {
             frozen_rows: layout.frozen_rows,
             frozen_columns: layout.frozen_columns,
             cells,
+            merges,
         })
     }
 
@@ -832,6 +867,26 @@ impl<H: Host> Session<H> {
             } => {
                 self.calc_change("Freeze panes", |c| c.set_freeze(&sheet, rows, columns))?;
                 self.calc_changed(false, None)
+            }
+            Request::CalcMerge {
+                sheet,
+                range,
+                change,
+            } => {
+                let label = if change == MergeChange::Unmerge {
+                    "Unmerge cells"
+                } else {
+                    "Merge cells"
+                };
+                let gone = self.calc_change(label, |c| c.merge_range(&sheet, range, change))?;
+                let message = (gone > 0).then(|| {
+                    format!(
+                        "A merged cell keeps its first content; {} cleared. Undo brings {} back.",
+                        plural(gone, "other cell was", "other cells were"),
+                        if gone == 1 { "it" } else { "them" }
+                    )
+                });
+                self.calc_changed(false, message)
             }
             Request::CalcFormat {
                 sheet,

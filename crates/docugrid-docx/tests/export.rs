@@ -105,8 +105,8 @@ fn report_becomes_a_word_file() {
             images += 1;
         }
         let id = r.attribute("Id").unwrap();
-        if ["rId1", "rId2", "rId3", "rId4"].contains(&id) {
-            continue; // styles, numbering, footnotes, settings
+        if ["rId1", "rId2", "rId3", "rId4", "rId5"].contains(&id) {
+            continue; // styles, numbering, footnotes, settings, endnotes
         }
         assert!(doc.contains(&format!("\"{id}\"")), "{id} is never used");
     }
@@ -172,6 +172,155 @@ fn sparklines_are_pictures_in_the_line() {
     assert!(xml.contains("descr=\"Sparkline of Capital[Quarters]: 6 values"));
     let svgs = parts.keys().filter(|k| k.ends_with(".svg")).count();
     assert_eq!(svgs, 1, "one file for both");
+}
+
+#[test]
+fn first_and_even_pages_a_date_a_logo_and_a_picture_at_the_left() {
+    use docugrid_typeset::theme::{DateStyle, Running, RunningPair, RunningPart};
+    let (store, names) = assets();
+    let para = |id: &str| {
+        serde_json::json!({"id": id, "content": {"type": "paragraph",
+            "inlines": [{"type": "text", "text": "Body"}]}})
+    };
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [para("b1"),
+            {"id": "pic", "content": {"type": "image", "asset": names[0], "alt": "Logo",
+                "width": 30, "place": "left"}}]},
+        {"id": "s2", "master_page": "cover", "blocks": [para("b2")]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let mut theme = Theme::default();
+    let page = theme.master_pages.get_mut("report-body").unwrap();
+    page.mirror_margins = true;
+    page.header.end = vec![RunningPart::Date {
+        style: DateStyle::Iso,
+    }];
+    let logo = || Running {
+        start: vec![RunningPart::Picture {
+            asset: serde_json::from_value(serde_json::json!(names[0])).unwrap(),
+            height_mm: 15,
+        }],
+        ..Running::default()
+    };
+    page.first_page = Some(RunningPair {
+        header: logo(),
+        footer: Running::default(),
+    });
+    page.even_pages = Some(RunningPair {
+        header: logo(),
+        footer: page.footer.clone(),
+    });
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    let files = unzip(&out.bytes);
+    let text = |name: &str| String::from_utf8(files[name].clone()).unwrap();
+    let settings = text("word/settings.xml");
+    assert!(settings.contains("<w:mirrorMargins/>"), "{settings}");
+    assert!(settings.contains("<w:evenAndOddHeaders/>"));
+
+    let body = text("word/document.xml");
+    let first = &body[..body.find("</w:sectPr>").unwrap()];
+    for kind in ["default", "even", "first"] {
+        assert!(
+            first.contains(&format!("<w:headerReference w:type=\"{kind}\"")),
+            "{first}"
+        );
+    }
+    assert!(first.ends_with("<w:titlePg/>"), "{first}");
+    assert!(first.contains("<w:jc w:val=\"left\"/>"));
+    // The cover has none: Word would show the section before's, so it gets
+    // empty ones, but no first page of its own.
+    let cover = &body[body.find("</w:sectPr>").unwrap() + 11..];
+    assert_eq!(cover.matches("<w:headerReference").count(), 2, "{cover}");
+    assert!(!cover.contains("titlePg"));
+
+    // The logo is one file, which each header names in its own relations.
+    let headers: Vec<&String> = files
+        .keys()
+        .filter(|n| n.starts_with("word/header"))
+        .collect();
+    let with_logo: Vec<_> = headers
+        .iter()
+        .filter(|n| text(n).contains("<w:drawing>"))
+        .collect();
+    assert_eq!(with_logo.len(), 2);
+    let target = |n: &str| {
+        let rels = text(
+            &n.replace("word/", "word/_rels/")
+                .replace(".xml", ".xml.rels"),
+        );
+        let from = rels.find("Target=\"").unwrap() + 8;
+        rels[from..from + rels[from..].find('"').unwrap()].to_owned()
+    };
+    assert_eq!(target(with_logo[0]), target(with_logo[1]));
+    assert!(files.contains_key(&format!("word/{}", target(with_logo[0]))));
+    assert!(
+        headers
+            .iter()
+            .any(|n| text(n).contains("DATE \\@ \"yyyy-MM-dd\""))
+    );
+}
+
+#[test]
+fn a_custom_page_with_a_binding_margin() {
+    use docugrid_typeset::theme::{Binding, BindingSide, Margins, Paper};
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "b1", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Body"}]}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let (store, _) = assets();
+    let page_with = |side: BindingSide| {
+        let mut theme = Theme::default();
+        let page = theme.master_pages.get_mut("report-body").unwrap();
+        page.paper = Paper::Custom {
+            width_mm: 176.0,
+            height_mm: 250.0,
+        };
+        page.margins = Margins {
+            top: 20.0,
+            bottom: 20.0,
+            left: 15.0,
+            right: 15.0,
+        };
+        page.binding = Binding {
+            width_mm: 10.0,
+            side,
+        };
+        theme.validate().unwrap();
+        let out = export(Input {
+            document: &document,
+            theme: &theme,
+            data: &fixture(),
+            charts: &charts(),
+            assets: &store,
+            preset: ExportPreset::Digital,
+            fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+        })
+        .expect("export");
+        String::from_utf8(unzip(&out.bytes)["word/document.xml"].clone()).unwrap()
+    };
+    let left = page_with(BindingSide::Left);
+    assert!(
+        left.contains("<w:pgSz w:w=\"9978\" w:h=\"14173\"/>"),
+        "{left}"
+    );
+    assert!(left.contains("w:left=\"850\"") && left.contains("w:gutter=\"567\""));
+    assert!(!left.contains("rtlGutter"));
+    let right = page_with(BindingSide::Right);
+    assert!(right.contains("w:gutter=\"567\"") && right.contains("<w:rtlGutter/></w:sectPr>"));
+    // At the top it is part of the margin.
+    let top = page_with(BindingSide::Top);
+    assert!(top.contains("w:top=\"1701\"") && top.contains("w:gutter=\"0\""));
 }
 
 #[test]
@@ -243,6 +392,123 @@ fn the_index_is_words_own() {
         "{:?}",
         out.warnings
     );
+}
+
+#[test]
+fn spacing_and_indents_are_words_own() {
+    let text = |t: &str| serde_json::json!([{"type": "text", "text": t}]);
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "p1", "content": {"type": "paragraph", "inlines": text("Plain")}},
+            {"id": "p2", "format": {"space_before_pt": 12, "space_after_pt": 0, "line_percent": 150,
+                "indent_start_tenths_mm": 100, "indent_end_tenths_mm": 50, "first_line_tenths_mm": 100},
+             "content": {"type": "paragraph", "align": "justify", "inlines": text("First")}},
+            {"id": "p3", "dir": "rtl", "format": {"first_line_tenths_mm": -100},
+             "content": {"type": "paragraph", "style": "quote", "inlines": text("Hanging")}},
+            {"id": "l1", "format": {"space_before_pt": 6, "space_after_pt": 18, "indent_start_tenths_mm": 100},
+             "content": {"type": "list", "ordered": false, "items": [
+                {"inlines": text("One"), "children": [{"inlines": text("Under")}]},
+                {"inlines": text("Two"), "children": [{"inlines": text("Last")}]}]}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &NoData,
+        charts: &charts(),
+        assets: &assets().0,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    // To look at: LOOK_DIR=/tmp/look cargo test ...
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/spacing.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let part = |name: &str| String::from_utf8(files[name].clone()).unwrap();
+    let xml = part("word/document.xml");
+    // The properties of the paragraph with `text`.
+    let props = |text: &str| {
+        let end = xml.find(&format!(">{text}</w:t>")).expect("the text");
+        let start = xml[..end].rfind("<w:p>").unwrap();
+        let p = &xml[start..end];
+        p[..p.find("</w:pPr>").unwrap_or(0)].to_owned()
+    };
+    assert_eq!(props("Plain"), "");
+    assert_eq!(
+        props("First"),
+        "<w:p><w:pPr><w:spacing w:before=\"240\" w:after=\"0\" w:line=\"361\" w:lineRule=\"auto\"/><w:ind w:left=\"567\" w:right=\"283\" w:firstLine=\"567\"/><w:jc w:val=\"both\"/>"
+    );
+    // The quote's own indent stays, and Word counts the hanging one in.
+    assert_eq!(
+        props("Hanging"),
+        "<w:p><w:pPr><w:pStyle w:val=\"Quote\"/><w:bidi/><w:ind w:left=\"1134\" w:right=\"567\" w:hanging=\"567\"/>"
+    );
+    // The space goes around the list, not between its items.
+    assert!(props("One").ends_with(
+        "<w:spacing w:before=\"120\"/><w:ind w:left=\"927\" w:right=\"0\" w:hanging=\"360\"/>"
+    ));
+    assert!(props("Under").ends_with("<w:ind w:left=\"1287\" w:right=\"0\" w:hanging=\"360\"/>"));
+    assert!(!props("Under").contains("w:spacing") && !props("Two").contains("w:spacing"));
+    assert!(props("Last").contains("<w:spacing w:after=\"360\"/>"));
+    // The report's own line spacing is single, as in the PDF.
+    assert!(part("word/styles.xml").contains("w:after=\"120\" w:line=\"240\""));
+}
+
+#[test]
+fn tab_stops_and_page_flow_are_words_own() {
+    let text = |t: &str| serde_json::json!([{"type": "text", "text": t}]);
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "p1", "format": {"tabs": [{"at_tenths_mm": 400},
+                {"at_tenths_mm": 1200, "align": "end", "leader": "dots"},
+                {"at_tenths_mm": 1500, "align": "decimal"}],
+                "keep_with_next": true, "page_break_before": true, "allow_lone_lines": true},
+             "content": {"type": "paragraph", "inlines": text("Name\tLeft\tRight")}},
+            {"id": "l1", "format": {"keep_together": true},
+             "content": {"type": "list", "ordered": false, "items": [
+                {"inlines": text("One")}, {"inlines": text("Two")}]}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &NoData,
+        charts: &charts(),
+        assets: &assets().0,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/tabs.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let xml = String::from_utf8(files["word/document.xml"].clone()).unwrap();
+    assert!(xml.contains(
+        "<w:pPr><w:keepNext/><w:pageBreakBefore/><w:widowControl w:val=\"0\"/><w:tabs><w:tab w:val=\"left\" w:pos=\"2268\"/><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"6803\"/><w:tab w:val=\"decimal\" w:pos=\"8504\"/></w:tabs></w:pPr>"
+    ), "{xml}");
+    assert!(xml.contains("<w:t xml:space=\"preserve\">Name</w:t><w:tab/><w:t xml:space=\"preserve\">Left</w:t><w:tab/>"));
+    // A list kept together: each item with the next, all its lines too.
+    let one = xml.find(">One<").unwrap();
+    let two = xml.find(">Two<").unwrap();
+    assert!(
+        xml[..one]
+            .rfind("<w:p>")
+            .map(|p| &xml[p..one])
+            .unwrap()
+            .contains("<w:keepNext/><w:keepLines/>")
+    );
+    let last = &xml[xml[..two].rfind("<w:p>").unwrap()..two];
+    assert!(
+        !last.contains("keepNext") && last.contains("<w:keepLines/>"),
+        "{last}"
+    );
+    let styles = String::from_utf8(files["word/styles.xml"].clone()).unwrap();
+    assert!(styles.contains("<w:pPr><w:widowControl/><w:spacing"));
 }
 
 #[test]
@@ -330,4 +596,332 @@ fn column_line_becomes_word_separator() {
         xml.contains("<w:cols w:num=\"2\" w:space=\"567\" w:sep=\"1\"/>"),
         "{xml}"
     );
+}
+
+#[test]
+fn the_watermark_background_and_border_are_in_the_word_copy() {
+    use docugrid_typeset::theme::{
+        BackgroundPicture, Band, Edge, PageBorder, Watermark, WatermarkPicture,
+    };
+    let paragraph = |id: &str| {
+        serde_json::json!({"id": id, "content": {"type": "paragraph",
+            "inlines": [{"type": "text", "text": "Body"}]}})
+    };
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "cover", "blocks": [paragraph("b1")]},
+        {"id": "s2", "master_page": "report-body", "blocks": [paragraph("b2")]},
+        {"id": "s3", "master_page": "front-matter", "blocks": [paragraph("b3")]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let (store, names) = assets();
+    let asset = |n: usize| serde_json::from_value(serde_json::json!(names[n])).unwrap();
+    let mut theme = Theme::default();
+    let cover = theme.master_pages.get_mut("cover").unwrap();
+    cover.background.color = Some("#FFF4D6".into());
+    cover.background.picture = Some(BackgroundPicture {
+        asset: asset(1),
+        opacity_percent: 40,
+    });
+    cover.watermark = Some(Watermark {
+        picture: Some(WatermarkPicture {
+            asset: asset(0),
+            width_percent: 60,
+        }),
+        ..Watermark::default()
+    });
+    let body = theme.master_pages.get_mut("report-body").unwrap();
+    body.watermark = Some(Watermark {
+        text: "R&D খসড়া".into(),
+        ..Watermark::default()
+    });
+    body.border = Some(PageBorder::default());
+    body.background.band = Some(Band {
+        edge: Edge::Left,
+        width_mm: 10.0,
+        color: "#0B3D6B".into(),
+    });
+    body.mirror_margins = true;
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/look.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let part = |name: &str| std::str::from_utf8(&files[name]).unwrap();
+    for name in files.keys().filter(|n| n.ends_with(".xml")) {
+        roxmltree::Document::parse(part(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    let headers: Vec<&str> = files
+        .keys()
+        .filter(|n| n.starts_with("word/header"))
+        .map(|n| part(n))
+        .collect();
+    let with = |words: &str| headers.iter().filter(|h| h.contains(words)).count();
+    // The cover: its colour, photo and logo, on odd and even pages.
+    assert_eq!(with("fillcolor=\"#FFF4D6\""), 2);
+    assert_eq!(with("<v:imagedata"), 2);
+    let photos = files
+        .keys()
+        .filter(|n| n.starts_with("word/media/"))
+        .count();
+    assert_eq!(photos, 2, "each picture is in the file once");
+    // The report's pages: the words, and a band that changes sides.
+    assert_eq!(with("string=\"R&amp;D খসড়া\""), 2);
+    assert_eq!(
+        with(
+            "margin-left:0.00pt;margin-top:0.00pt;mso-position-horizontal-relative:page;mso-position-vertical-relative:page\" o:allowincell=\"f\" fillcolor=\"#0B3D6B\""
+        ),
+        1
+    );
+    // The last section has nothing behind its text: it says so itself.
+    let doc = part("word/document.xml");
+    assert_eq!(doc.matches("<w:headerReference").count(), 6);
+    assert_eq!(doc.matches("<w:pgBorders").count(), 1);
+    assert!(
+        doc.contains("<w:pgBorders w:offsetFrom=\"page\"><w:top w:val=\"single\" w:sz=\"8\" w:space=\"28\" w:color=\"0B3D6B\"/>"),
+        "{doc}"
+    );
+    assert!(part("word/settings.xml").contains("<w:bordersDoNotSurroundHeader/>"));
+}
+
+#[test]
+fn borders_shading_line_numbers_and_hyphens_are_words_own() {
+    let text = |t: &str| serde_json::json!([{"type": "text", "text": t}]);
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "p1", "format": {"border": {"top": true, "start": true, "style": "dashed",
+                "width_tenths_pt": 10, "color": "#0B3D6B", "padding_tenths_mm": 20},
+                "shading": "#EEF3F8", "no_line_numbers": true, "no_hyphenation": true},
+             "content": {"type": "paragraph", "inlines": text("Boxed")}},
+            {"id": "p2", "format": {"border": {"bottom": true}},
+             "content": {"type": "paragraph", "inlines": []}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let mut theme = Theme::default();
+    theme.typography.hyphenate = true;
+    theme
+        .master_pages
+        .get_mut("report-body")
+        .unwrap()
+        .line_numbers = Some(
+        serde_json::from_value(serde_json::json!({"restart": "section", "every": 5})).unwrap(),
+    );
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &charts(),
+        assets: &assets().0,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/boxes.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let xml = String::from_utf8(files["word/document.xml"].clone()).unwrap();
+    assert!(xml.contains(
+        "<w:suppressLineNumbers/><w:pBdr><w:top w:val=\"dashed\" w:sz=\"8\" w:space=\"6\" w:color=\"0B3D6B\"/><w:left w:val=\"dashed\" w:sz=\"8\" w:space=\"6\" w:color=\"0B3D6B\"/></w:pBdr><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"EEF3F8\"/><w:suppressAutoHyphens/>"
+    ), "{xml}");
+    assert!(xml.contains(
+        "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/></w:pBdr>"
+    ));
+    assert!(xml.contains("<w:lnNumType w:countBy=\"5\" w:restart=\"newSection\"/><w:pgNumType"));
+    let settings = String::from_utf8(files["word/settings.xml"].clone()).unwrap();
+    assert!(settings.contains("<w:defaultTabStop w:val=\"720\"/><w:autoHyphenation/>"));
+}
+
+#[test]
+fn characters_and_a_large_first_letter_are_words_own() {
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "p1", "content": {"type": "paragraph", "inlines": [
+                {"type": "text", "text": "a", "marks": {"script": "super", "underline": true, "highlight": "#FFFF00"}},
+                {"type": "text", "text": "b", "marks": {"script": "sub"}},
+                {"type": "text", "text": "c", "marks": {"small_caps": true, "letter_spacing_tenths_pt": -5, "size_half_pt": 24}}]}},
+            {"id": "p2", "format": {"drop_cap_lines": 3, "space_after_pt": 6},
+             "content": {"type": "paragraph", "inlines": [
+                {"type": "text", "text": "The rate rose. ".repeat(30), "marks": {"bold": true}}]}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &NoData,
+        charts: &charts(),
+        assets: &assets().0,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/characters.docx"), &out.bytes).unwrap();
+    }
+    let xml = String::from_utf8(unzip(&out.bytes)["word/document.xml"].clone()).unwrap();
+    for part in [
+        // In the order the schema asks for.
+        "<w:rPr><w:u w:val=\"single\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"FFFF00\"/><w:vertAlign w:val=\"superscript\"/></w:rPr>",
+        "<w:rPr><w:vertAlign w:val=\"subscript\"/></w:rPr>",
+        "<w:rPr><w:smallCaps/><w:spacing w:val=\"-10\"/><w:sz w:val=\"24\"/>",
+        "<w:framePr w:dropCap=\"drop\" w:lines=\"3\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/>",
+        ">T</w:t></w:r></w:p>",
+        ">he rate rose. The rate",
+    ] {
+        assert!(xml.contains(part), "{part} in {xml}");
+    }
+}
+
+#[test]
+fn document_details_are_word_properties() {
+    let core = |details: serde_json::Value| {
+        let doc = serde_json::json!({"schema_version": 1, "title": "Test", "details": details, "sections": [
+            {"id": "s1", "master_page": "report-body", "blocks": []}]});
+        let document =
+            docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+        let (store, _) = assets();
+        let out = export(Input {
+            document: &document,
+            theme: &Theme::default(),
+            data: &fixture(),
+            charts: &charts(),
+            assets: &store,
+            preset: ExportPreset::Digital,
+            fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+        })
+        .expect("export");
+        String::from_utf8(unzip(&out.bytes)["docProps/core.xml"].clone()).unwrap()
+    };
+    let xml = core(
+        serde_json::json!({"author": "A & B", "subject": "Liquidity", "keywords": ["LCR", "NSFR"]}),
+    );
+    for part in [
+        "<dc:creator>A &amp; B</dc:creator>",
+        "<dc:subject>Liquidity</dc:subject>",
+        "<cp:keywords>LCR, NSFR</cp:keywords>",
+    ] {
+        assert!(xml.contains(part), "{part} in {xml}");
+    }
+    let xml = core(serde_json::json!({}));
+    assert!(
+        xml.contains("<dc:creator>DocuGrid</dc:creator></cp:"),
+        "{xml}"
+    );
+}
+
+#[test]
+fn endnotes_and_contents_lists_are_words_own() {
+    let text = |t: &str| serde_json::json!({"type": "text", "text": t});
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "endnotes_at": "section", "sections": [
+        {"id": "s1", "master_page": "report-body", "columns": {"count": 2, "gap_mm": 6}, "blocks": [
+            {"id": "b1", "content": {"type": "contents", "levels": 2}},
+            {"id": "h", "content": {"type": "heading", "level": 1, "inlines": [text("Head")]}},
+            {"id": "b2", "content": {"type": "contents", "list": "figures", "title": ""}},
+            {"id": "b3", "content": {"type": "paragraph", "inlines": [
+                text("A"),
+                {"type": "footnote", "inlines": [text("Foot")]},
+                {"type": "footnote", "endnote": true, "inlines": [
+                    {"type": "text", "text": "End", "marks": {"link": "https://example.com/"}}]}
+            ]}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let (store, _) = assets();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/notes.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let part = |name: &str| String::from_utf8(files[name].clone()).unwrap();
+    let xml = part("word/document.xml");
+    assert_eq!(xml.matches("<w:endnoteReference w:id=\"1\"/>").count(), 1);
+    assert_eq!(xml.matches("<w:footnoteReference w:id=\"1\"/>").count(), 1);
+    assert!(xml.contains(" TOC \\o \"1-2\" \\h \\z \\u "), "{xml}");
+    assert!(xml.contains(" TOC \\h \\z \\c \"Figure\" "));
+    assert_eq!(xml.matches("TOCHeading").count(), 1, "one has no title");
+    // Only the section's last part prints its notes.
+    let parts = xml.matches("<w:sectPr>").count();
+    assert_eq!(xml.matches("<w:noEndnote/>").count(), parts - 1);
+    assert!(!xml[xml.rfind("<w:sectPr>").unwrap()..].contains("noEndnote"));
+    let notes = part("word/endnotes.xml");
+    assert!(notes.contains("<w:endnoteRef/>") && notes.contains(">End</w:t>"));
+    let rels = part("word/_rels/endnotes.xml.rels");
+    assert!(rels.contains("https://example.com/"));
+    assert_eq!(rels.matches("<Relationship ").count(), 1);
+    assert!(!files.contains_key("word/_rels/footnotes.xml.rels"));
+    assert!(
+        part("word/settings.xml")
+            .contains("<w:pos w:val=\"sectEnd\"/><w:numFmt w:val=\"lowerRoman\"/>")
+    );
+    assert!(part("[Content_Types].xml").contains("/word/endnotes.xml"));
+}
+
+#[test]
+fn table_looks_are_words_own() {
+    let (store, _) = assets();
+    let (theme, data, charts) = (Theme::default(), fixture(), charts());
+    let document = serde_json::from_value(serde_json::json!({
+        "schema_version": 1, "title": "Tables",
+        "sections": [{"id": "s", "master_page": "report-body", "title": "Tables", "blocks": [
+            {"id": "a", "content": {"type": "table", "table": "Looks"}},
+            {"id": "b", "content": {"type": "table", "table": "Looks", "lines": "none"}},
+            {"id": "c", "content": {"type": "table", "table": "Merged", "lines": "none"}},
+        ]}],
+    }))
+    .unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &data,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .unwrap();
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/tables.docx"), &out.bytes).unwrap();
+    }
+    let xml = String::from_utf8(unzip(&out.bytes)["word/document.xml"].clone()).unwrap();
+    roxmltree::Document::parse(&xml).unwrap();
+    for want in [
+        "<w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"C9CED6\"/>",
+        "<w:insideV w:val=\"nil\"/>",
+        "<w:tcBorders><w:bottom w:val=\"single\" w:sz=\"12\" w:space=\"0\" w:color=\"0B3D6B\"/></w:tcBorders><w:shd",
+        "<w:bottom w:val=\"double\" w:sz=\"6\" w:space=\"0\" w:color=\"auto\"/>",
+        "<w:vAlign w:val=\"center\"/>",
+        "<w:color w:val=\"C00000\"/>",
+        // Merged cells: across, and down with a cell in each row.
+        "<w:tcPr><w:gridSpan w:val=\"3\"/>",
+        "<w:tcPr><w:vMerge w:val=\"restart\"/>",
+        "<w:tcPr><w:vMerge/>",
+    ] {
+        assert!(xml.contains(want), "{want}");
+    }
+    let merged = xml.rfind("<w:tbl>").unwrap();
+    let cells: Vec<usize> = xml[merged..]
+        .split("<w:tr>")
+        .skip(1)
+        .map(|row| row.matches("<w:tc>").count())
+        .collect();
+    assert_eq!(cells, [2, 1, 3, 3, 2]);
 }

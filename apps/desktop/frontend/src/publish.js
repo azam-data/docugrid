@@ -34,6 +34,13 @@ function syncLayerBoxes() {
   for (const c of document.querySelectorAll('#publish-layers input[data-layer]')) c.disabled = !on;
 }
 
+/** The print shop's copy goes without sign-back marks. */
+function syncPreset() {
+  const shop = $('select-pdf-preset').value === 'print_shop';
+  show($('print-shop-note'), shop);
+  $('chk-signback-marks').disabled = shop;
+}
+
 async function renderPages() {
   const canvas = $('pdf-preview-canvas');
   fill(canvas, h('div', { class: 'muted' }, 'Drawing pages…'));
@@ -120,6 +127,7 @@ export function initPublish() {
   on('quick-export', exportPdf);
   $('btn-export').addEventListener('click', exportPdf);
   $('btn-export-docx').addEventListener('click', exportDocx);
+  $('select-pdf-preset').addEventListener('change', syncPreset);
   $('chk-layers').addEventListener('change', () => {
     syncLayerBoxes();
     renderPages();

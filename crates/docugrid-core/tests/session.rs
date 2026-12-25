@@ -91,6 +91,7 @@ fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<Fa
         view_key: Some(key),
         font_dirs,
         recent_list: None,
+        recovery_dir: None,
         dictionaries: dictionaries(),
         writing_file: None,
     };
@@ -280,6 +281,216 @@ fn cancelled_dialogs_change_nothing() {
         kind(&call(&mut s, &json!({"cmd":"insert_image"}))),
         "cancelled"
     );
+}
+
+/// A session that keeps its settings and recovery copies in `dir`.
+fn session_in(dir: &Path) -> Session<FakeHost> {
+    let config = SessionConfig {
+        layout_in_app: Some(docugrid_core::layout_in_app()),
+        kdf: KdfParams {
+            m_cost_kib: 64 * 1024,
+            t_cost: 3,
+            p_cost: 1,
+        },
+        crash_guard: false,
+        recovery_dir: Some(dir.join("recovery")),
+        writing_file: Some(dir.join("writing.json")),
+        ..SessionConfig::default()
+    };
+    Session::new(FakeHost::default(), config).unwrap()
+}
+
+/// Ends a session as a crash does, with its recovery copy left in `dir`.
+fn crash(s: Session<FakeHost>, dir: &Path) {
+    let files = |from: &Path| -> Vec<std::path::PathBuf> {
+        let list = std::fs::read_dir(from).unwrap();
+        list.map(|e| e.unwrap().path()).collect()
+    };
+    let (kept, live) = (tempfile::tempdir().unwrap(), dir.join("recovery"));
+    for f in files(&live) {
+        std::fs::copy(&f, kept.path().join(f.file_name().unwrap())).unwrap();
+    }
+    drop(s);
+    assert!(files(&live).is_empty(), "a closed report leaves no copy");
+    for f in files(kept.path()) {
+        std::fs::copy(&f, live.join(f.file_name().unwrap())).unwrap();
+    }
+}
+
+fn type_text(s: &mut Session<FakeHost>, id: &str, text: &str) {
+    let section = first_section(s);
+    let r = insert(
+        s,
+        &section,
+        0,
+        paragraph(id, json!([{"type":"text","text":text}])),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+}
+
+fn copies(s: &mut Session<FakeHost>) -> Vec<Value> {
+    let r = call(s, &json!({"cmd":"recovery_copies"}));
+    r["copies"].as_array().unwrap().clone()
+}
+
+#[test]
+fn unsaved_changes_come_back_after_a_crash() {
+    let dir = tempfile::tempdir().unwrap();
+    let keep = json!({"cmd":"keep_safe"});
+    let mut s = session_in(dir.path());
+    assert_eq!(call(&mut s, &keep)["how"], "nothing");
+    let file = dir.path().join("Plan.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    type_text(&mut s, "b1", "Not saved yet");
+    let kept = call(&mut s, &keep);
+    assert_eq!(kept["how"], "copied", "{kept}");
+    assert_eq!(kept["state"]["dirty"], true);
+    assert_no_path(&kept, dir.path());
+    // Nothing new: nothing written.
+    assert_eq!(call(&mut s, &keep)["how"], "nothing");
+    // Another window doesn't offer the copy of a report that is open.
+    let mut other = session_in(dir.path());
+    assert!(copies(&mut other).is_empty());
+
+    crash(s, dir.path());
+    let list = copies(&mut other);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["name"], "Plan.dgd");
+    assert_eq!(list[0]["protected"], false);
+    let back = call(&mut other, &json!({"cmd":"recover","id":list[0]["id"]}));
+    assert_eq!(kind(&back), "document", "{back}");
+    assert!(back["document"].to_string().contains("Not saved yet"));
+    assert_eq!(back["state"]["dirty"], true);
+    assert_eq!(back["state"]["file_name"], "Plan.dgd");
+    assert_eq!(back["state"]["recovered"], true);
+    // Until it is saved the copy stays; then it goes.
+    let on = json!({"cmd":"set_writing_settings","autosave":true});
+    assert_eq!(call(&mut other, &on)["autosave"], true);
+    type_text(&mut other, "b2", "More");
+    assert_eq!(call(&mut other, &keep)["how"], "copied");
+    assert_eq!(kind(&call(&mut other, &json!({"cmd":"save"}))), "saved");
+    let left = std::fs::read_dir(dir.path().join("recovery")).unwrap();
+    assert_eq!(left.count(), 0);
+}
+
+#[test]
+fn a_changed_file_is_not_replaced_after_a_crash() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_in(dir.path());
+    let file = dir.path().join("Plan.dgd");
+    s.host_mut().save.push_back(file.clone());
+    call(&mut s, &json!({"cmd":"save"}));
+    type_text(&mut s, "b1", "Mine");
+    call(&mut s, &json!({"cmd":"keep_safe"}));
+    crash(s, dir.path());
+    std::fs::write(&file, "theirs").unwrap();
+
+    let mut s = session_in(dir.path());
+    let id = copies(&mut s)[0]["id"].clone();
+    let back = call(&mut s, &json!({"cmd":"recover","id":id}));
+    assert_eq!(back["state"]["file_name"], Value::Null, "{back}");
+    // No place chosen: not saved, and their file is as it was.
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "cancelled");
+    assert_eq!(std::fs::read(&file).unwrap(), b"theirs");
+    crash(s, dir.path());
+
+    // A copy nobody wants.
+    let mut s = session_in(dir.path());
+    let r = call(&mut s, &json!({"cmd":"drop_recovery","id":id}));
+    assert_eq!(r["copies"], json!([]));
+    let r = call(&mut s, &json!({"cmd":"recover","id":id}));
+    assert_eq!(kind(&r), "error");
+    let r = call(&mut s, &json!({"cmd":"recover","id":"../writing"}));
+    assert_eq!(kind(&r), "error");
+}
+
+#[test]
+fn the_copy_of_a_protected_report_needs_its_passphrase() {
+    let dir = tempfile::tempdir().unwrap();
+    let pass = "quarry lantern mosaic thirteen velvet orbit";
+    let mut s = session_in(dir.path());
+    let rename =
+        json!({"cmd":"edit","label":"Rename","commands":[{"op":"set_title","title":"Merger"}]});
+    call(&mut s, &rename);
+    type_text(&mut s, "b1", "Secret words");
+    call(&mut s, &json!({"cmd":"keep_safe"}));
+    // Made before the report was protected: gone at once.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"protect","passphrase":pass,"keyfile":false}),
+    );
+    assert_eq!(kind(&r), "state", "{r}");
+    let recovery = dir.path().join("recovery");
+    assert_eq!(std::fs::read_dir(&recovery).unwrap().count(), 0);
+    let file = dir.path().join("Deal.dgd");
+    s.host_mut().save.push_back(file);
+    call(&mut s, &json!({"cmd":"save"}));
+    // Turned off but not saved so: the copy is still protected.
+    call(&mut s, &json!({"cmd":"unprotect"}));
+    assert_eq!(call(&mut s, &json!({"cmd":"keep_safe"}))["how"], "copied");
+    for f in std::fs::read_dir(&recovery).unwrap() {
+        let f = f.unwrap();
+        if f.path().extension().is_some_and(|e| e == "lock") {
+            // Windows lets nobody read a file that is held.
+            assert_eq!(f.metadata().unwrap().len(), 0);
+            continue;
+        }
+        let bytes = std::fs::read(f.path()).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(!text.contains("Merger") && !text.starts_with("DGRD"));
+    }
+    crash(s, dir.path());
+
+    let mut s = session_in(dir.path());
+    let copy = copies(&mut s)[0].clone();
+    assert_eq!(copy["protected"], true);
+    let recover = json!({"cmd":"recover","id":copy["id"]});
+    assert_eq!(kind(&call(&mut s, &recover)), "needs_unlock");
+    let unlock = |p: &str| json!({"cmd":"unlock","passphrase":p,"keyfile":false});
+    assert_eq!(kind(&call(&mut s, &unlock("wrong words here"))), "error");
+    assert_eq!(copies(&mut s).len(), 1);
+    let back = call(&mut s, &unlock(pass));
+    assert_eq!(kind(&back), "document", "{back}");
+    assert_eq!(back["state"]["protected"], true);
+    assert_eq!(back["state"]["file_name"], "Deal.dgd");
+    assert!(back["document"].to_string().contains("Secret words"));
+    assert!(copies(&mut s).is_empty(), "it is this report's own now");
+}
+
+#[test]
+fn autosave_saves_but_never_over_a_changed_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let keep = json!({"cmd":"keep_safe"});
+    let mut s = session_in(dir.path());
+    call(
+        &mut s,
+        &json!({"cmd":"set_writing_settings","autosave":true}),
+    );
+    // No file yet: a copy.
+    type_text(&mut s, "b1", "One");
+    assert_eq!(call(&mut s, &keep)["how"], "copied");
+    let file = dir.path().join("Plan.dgd");
+    s.host_mut().save.push_back(file.clone());
+    call(&mut s, &json!({"cmd":"save"}));
+    let before = std::fs::read(&file).unwrap();
+    type_text(&mut s, "b2", "Two");
+    let r = call(&mut s, &keep);
+    assert_eq!(
+        (&r["how"], &r["state"]["dirty"]),
+        (&json!("saved"), &json!(false))
+    );
+    assert_ne!(std::fs::read(&file).unwrap(), before);
+
+    std::fs::write(&file, "theirs").unwrap();
+    type_text(&mut s, "b3", "Three");
+    let r = call(&mut s, &keep);
+    assert_eq!(r["how"], "copied");
+    assert!(r["problem"].as_str().unwrap().contains("changed"), "{r}");
+    assert_eq!(std::fs::read(&file).unwrap(), b"theirs");
+    s.closing();
+    let left = std::fs::read_dir(dir.path().join("recovery")).unwrap();
+    assert_eq!(left.count(), 0);
 }
 
 #[test]
@@ -1271,6 +1482,73 @@ fn charts_panel_lists_renames_duplicates_and_deletes_with_undo() {
         )),
         "error"
     );
+}
+
+/// Phase WP session 10: merged cells from Calc to the pages, and pasted.
+#[test]
+fn merged_cells_in_calc_and_on_the_pages() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Paste","commands":[{"op":"insert_block","section":sec,"index":0,
+                "block":{"id":"tb","content":{"type":"table","table":"P"}}}],
+            "tables":[{"name":"P","header":true,
+                "cells":[[{"text":"Item"},{"text":"Old"},{"text":"New"}],
+                         [{"text":"Assets"},{},{}],
+                         [{"text":"Cash"},{"text":"1"},{"text":"2"}]],
+                "merges":[{"top":2,"left":1,"bottom":2,"right":3},
+                          {"top":1,"left":2,"bottom":2,"right":2}]}]}),
+    );
+    assert_ne!(kind(&r), "error", "{r}");
+    let cell = |s: &mut Session<FakeHost>, row: usize, col: usize| {
+        call(
+            s,
+            &json!({"cmd":"live_cell","block":"tb","row":row,"col":col}),
+        )
+    };
+    let under = cell(&mut s, 1, 2);
+    // The merge of a name with data can't be; the other one came along.
+    assert_eq!(
+        under["merges"],
+        json!([{"row":1,"col":0,"rows":1,"cols":3}]),
+        "{under}"
+    );
+    assert_eq!(
+        (&under["input"], &under["col"]),
+        (&json!("Assets"), &json!(1))
+    );
+    let merge = |s: &mut Session<FakeHost>, area: [i32; 4], change: &str| {
+        let [top, left, bottom, right] = area;
+        call(
+            s,
+            &json!({"cmd":"calc_merge","sheet":"Document tables","change":change,
+                    "range":{"top":top,"left":left,"bottom":bottom,"right":right}}),
+        )
+    };
+    let r = merge(&mut s, [3, 2, 3, 3], "center");
+    assert!(
+        r["message"].as_str().unwrap().contains("1 other cell was"),
+        "{r}"
+    );
+    assert_eq!(r["state"]["calc_undo_label"], "Merge cells");
+    let grid = |s: &mut Session<FakeHost>, left: i32| {
+        call(
+            s,
+            &json!({"cmd":"calc_cells","sheet":"Document tables","top":2,"left":left,"rows":2,"cols":2}),
+        )
+    };
+    let g = grid(&mut s, 1);
+    assert_eq!(g["merges"].as_array().unwrap().len(), 2, "{g}");
+    assert_eq!(g["cells"][1][1]["look"]["align"], "center");
+    // Scrolled past its first column, a merged cell still shows its text.
+    let g = grid(&mut s, 2);
+    assert_eq!(g["cells"][0][0]["text"], "Assets", "{g}");
+    assert_eq!(kind(&merge(&mut s, [1, 1, 2, 1], "merge")), "error");
+    call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert_eq!(grid(&mut s, 2)["cells"][1][1]["text"], "2");
+    merge(&mut s, [2, 2, 2, 2], "unmerge");
+    assert!(cell(&mut s, 1, 2).get("merges").is_none());
 }
 
 #[test]
@@ -2315,6 +2593,200 @@ fn set_running_changes_a_master_pages_header_and_footer() {
 }
 
 #[test]
+fn first_and_even_pages_take_headers_of_their_own() {
+    // Phase WP session 2.
+    let mut s = session();
+    let set = |s: &mut _, pages: &str, part: Value| {
+        call(
+            s,
+            &json!({"cmd":"set_running","master_page":"report-body","part":"header",
+                "pages":pages,"running":{"start":[part]}}),
+        )
+    };
+    let word = |t: &str| json!({"type":"text","text":t});
+    // Only once page setup gives those pages their own.
+    let early = set(&mut s, "even", word("Even"));
+    assert_eq!(kind(&early), "error", "{early}");
+    let setup = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","setup":{
+            "different_first":true,"different_even":true,"mirror_margins":true}}),
+    );
+    let look = &setup["state"]["page_looks"]["report-body"];
+    assert_eq!(look["mirror_margins"], true);
+    assert_eq!(look["setup"]["different_even"], true);
+    assert_eq!(look["first_page"]["header"]["start"], json!([]));
+    // Even pages start as the mirror image of the others.
+    assert_eq!(look["even_pages"]["header"]["start"], look["header"]["end"]);
+    assert_eq!(look["even_pages"]["header"]["end"], look["header"]["start"]);
+
+    let even = set(&mut s, "even", word("Even"));
+    let look = &even["state"]["page_looks"]["report-body"];
+    assert_eq!(look["even_pages"]["header"]["start"][0]["text"], "Even");
+    assert_eq!(look["header"]["start"][0]["type"], "document_title");
+    let dated = set(&mut s, "other", json!({"type":"date","style":"iso"}));
+    assert_eq!(kind(&dated), "document", "{dated}");
+
+    // A logo must be in the report.
+    let asset = format!("{}.png", "a".repeat(64));
+    let unknown = set(&mut s, "first", json!({"type":"picture","asset":asset}));
+    assert_eq!(kind(&unknown), "error", "{unknown}");
+    let svg = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCA1Ij48cmVjdCB3aWR0aD0iMTAiIGhlaWdodD0iNSIvPjwvc3ZnPg==";
+    let added = call(&mut s, &json!({"cmd":"add_image","data_base64":svg}));
+    let logo = json!({"type":"picture","asset":added["asset"],"height_mm":12});
+    let first = set(&mut s, "first", logo.clone());
+    let look = &first["state"]["page_looks"]["report-body"];
+    assert_eq!(look["first_page"]["header"]["start"][0], logo);
+
+    // Turned off, they are gone; undo brings them back.
+    let off = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","setup":{"different_first":false}}),
+    );
+    let look = &off["state"]["page_looks"]["report-body"];
+    assert_eq!(look["first_page"], Value::Null);
+    let back = call(&mut s, &json!({"cmd":"undo"}));
+    let look = &back["state"]["page_looks"]["report-body"];
+    assert_eq!(look["first_page"]["header"]["start"][0], logo);
+
+    // The file keeps the logo, though no block shows it.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("logo.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let mut t = session();
+    t.host_mut().open.push_back(file);
+    let opened = call(&mut t, &json!({"cmd":"open_document"}));
+    assert_eq!(
+        opened["state"]["page_looks"]["report-body"]["first_page"]["header"]["start"][0],
+        logo
+    );
+    let kept = call(&mut t, &json!({"cmd":"asset","name":logo["asset"]}));
+    assert_eq!(kind(&kept), "image", "{kept}");
+}
+
+#[test]
+fn page_setup_changes_a_master_page_or_makes_a_new_one() {
+    // Phase WP: Layout > Page setup.
+    let mut s = session();
+    let doc = call(&mut s, &json!({"cmd":"document"}));
+    let section = doc["document"]["sections"][0]["id"].clone();
+    let old_page = doc["document"]["sections"][0]["master_page"].clone();
+
+    let set = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","setup":{
+            "orientation":"landscape","binding":{"width_mm":10.0,"side":"top"},
+            "numbering":"bangla","generated":["table_of_contents"]}}),
+    );
+    assert_eq!(kind(&set), "document", "{set}");
+    assert_eq!(set["state"]["dirty"], true);
+    let look = &set["state"]["page_looks"]["report-body"];
+    assert_eq!(
+        (&look["width_mm"], &look["height_mm"]),
+        (&json!(297.0), &json!(210.0))
+    );
+    assert_eq!(look["margins"]["top"], 35.0, "with the binding margin");
+    assert_eq!(look["setup"]["margins"]["top"], 25.0, "without it");
+    assert_eq!(look["setup"]["generated"], json!(["table_of_contents"]));
+    // What was not given stays: paper, name, header.
+    assert_eq!(look["setup"]["paper"], "a4");
+    assert_eq!(look["label"], "Report Body");
+    assert_eq!(look["header"]["start"][0]["type"], "document_title");
+
+    // A new page made from it, for one section: one undo step.
+    let made = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","new_name":"Annex A3","section":section,
+            "setup":{"paper":{"custom":{"width_mm":200.0,"height_mm":300.0}}}}),
+    );
+    assert_eq!(kind(&made), "document", "{made}");
+    assert_eq!(made["document"]["sections"][0]["master_page"], "annex-a3");
+    let annex = &made["state"]["page_looks"]["annex-a3"];
+    assert_eq!(
+        (&annex["label"], &annex["width_mm"]),
+        (&json!("Annex A3"), &json!(300.0))
+    );
+    assert_eq!(
+        made["state"]["page_looks"]["report-body"]["width_mm"],
+        297.0
+    );
+    assert_eq!(made["state"]["broken"], json!([]));
+
+    let undone = call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(undone["document"]["sections"][0]["master_page"], old_page);
+    assert!(undone["state"]["page_looks"]["annex-a3"].is_null());
+    assert_eq!(undone["state"]["redo_label"], "Page setup");
+    let again = call(&mut s, &json!({"cmd":"redo"}));
+    assert_eq!(again["document"]["sections"][0]["master_page"], "annex-a3");
+    assert_eq!(again["state"]["page_looks"]["annex-a3"]["width_mm"], 300.0);
+
+    for refused in [
+        json!({"cmd":"set_page_setup","master_page":"nope"}),
+        json!({"cmd":"set_page_setup","master_page":"cover","new_name":"annex a3"}),
+        json!({"cmd":"set_page_setup","master_page":"cover","new_name":" "}),
+        json!({"cmd":"set_page_setup","master_page":"cover","setup":{"margins":{"top":2.0,"bottom":20.0,"left":20.0,"right":20.0}}}),
+        json!({"cmd":"set_page_setup","master_page":"cover","new_name":"X","section":"no-such-section"}),
+    ] {
+        let r = call(&mut s, &refused);
+        assert_eq!(kind(&r), "error", "{refused}: {r}");
+    }
+    let state = call(&mut s, &json!({"cmd":"document"}));
+    assert_eq!(
+        state["state"]["master_pages"].as_array().unwrap().len(),
+        5,
+        "nothing half done"
+    );
+}
+
+#[test]
+fn theme_changes_undo_in_order_with_the_text() {
+    let mut s = session();
+    let title = |s: &mut Session<FakeHost>, t: &str| {
+        call(
+            s,
+            &json!({"cmd":"edit","label":"Rename","coalesce":"title","commands":[{"op":"set_title","title":t}]}),
+        )
+    };
+    let landscape = json!({"cmd":"set_page_setup","master_page":"report-body","setup":{"orientation":"landscape"}});
+    let seen = |r: &Value| {
+        (
+            r["document"]["title"].as_str().unwrap().to_owned(),
+            r["state"]["page_looks"]["report-body"]["width_mm"]
+                .as_f64()
+                .unwrap()
+                > 250.0,
+        )
+    };
+    title(&mut s, "One");
+    call(&mut s, &landscape);
+    // Not merged into the typing before the page change.
+    let two = title(&mut s, "Two");
+    assert_eq!(two["undo_label"], "Rename", "{two}");
+
+    let undo = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"undo"}));
+    let redo = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"redo"}));
+    let r = undo(&mut s);
+    assert_eq!(seen(&r), ("One".into(), true));
+    assert_eq!(r["state"]["undo_label"], "Page setup");
+    assert_eq!(seen(&undo(&mut s)), ("One".into(), false));
+    let r = undo(&mut s);
+    assert!(!seen(&r).1);
+    assert_eq!(r["state"]["can_undo"], false);
+    assert_eq!(seen(&redo(&mut s)), ("One".into(), false));
+    assert_eq!(seen(&redo(&mut s)), ("One".into(), true));
+    assert_eq!(seen(&redo(&mut s)), ("Two".into(), true));
+
+    // New typing after an undone page change: it can't be redone.
+    undo(&mut s);
+    undo(&mut s);
+    title(&mut s, "Three");
+    let r = redo(&mut s);
+    assert_eq!(seen(&r), ("Three".into(), false));
+    assert_eq!(r["state"]["can_redo"], false);
+}
+
+#[test]
 fn a_pasted_table_and_its_block_are_one_undo_step() {
     // Phase 11: a table pasted into the report becomes a Calc table.
     let mut s = session();
@@ -2631,10 +3103,10 @@ fn autocorrect_settings_are_the_users() {
     let bank = json!([{"typed":"bb","put":"Bangladesh Bank"}]);
     let r = call(
         &mut s,
-        &json!({"cmd":"set_writing_settings","dashes":false,"replacements":bank}),
+        &json!({"cmd":"set_writing_settings","dashes":false,"replacements":bank,"symbols":["৳"]}),
     );
     let now = json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":[],
-                     "quotes":true,"dashes":false,"replacements":bank});
+                     "quotes":true,"dashes":false,"replacements":bank,"ruler":true,"symbols":["৳"],"autosave":false,"keep_versions":false});
     assert_eq!(r, now);
     // One that can't be kept changes nothing.
     let bad = json!({"cmd":"set_writing_settings","quotes":false,
@@ -2666,7 +3138,7 @@ fn words_are_learned_ignored_and_taken_back() {
     assert_eq!(
         r,
         json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":["liqudity"],
-               "quotes":true,"dashes":true,"replacements":[]})
+               "quotes":true,"dashes":true,"replacements":[],"ruler":true,"symbols":[],"autosave":false,"keep_versions":false})
     );
     assert_eq!(left(&mut s), 4);
     // Ignored: not in the dictionary, but no longer an issue.
@@ -3076,4 +3548,281 @@ fn without_a_worker_or_the_engine_nothing_is_laid_out() {
         r.to_string().contains("docugrid-renderworker is missing"),
         "{r}"
     );
+}
+
+#[test]
+fn page_design_goes_on_one_master_page_or_on_all() {
+    // Phase WP: Layout > Page design.
+    let mut s = session();
+    call(&mut s, &json!({"cmd":"document"}));
+    let svg = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCA1Ij48cmVjdCB3aWR0aD0iMTAiIGhlaWdodD0iNSIvPjwvc3ZnPg==";
+    let logo = call(&mut s, &json!({"cmd":"add_image","data_base64":svg}))["asset"].clone();
+    let set = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body",
+            "setup":{"border":{"style":"dashed"},"background":{"picture":{"asset":logo}}},
+            "all_pages":{"watermark":{"text":"DRAFT"}}}),
+    );
+    assert_eq!(kind(&set), "document", "{set}");
+    let looks = &set["state"]["page_looks"];
+    for key in ["cover", "front-matter", "report-body", "wide-landscape"] {
+        assert_eq!(looks[key]["watermark"]["text"], "DRAFT", "{key}");
+    }
+    assert_eq!(
+        looks["report-body"]["border"]["edges"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    assert_eq!(looks["cover"]["border"], Value::Null);
+    assert_eq!(looks["cover"]["setup"]["border"]["edges"], json!([]));
+
+    // What the window sends back for "none" takes it away.
+    let bare = json!({"text":"","color":"#9AA4AE","opacity_percent":18});
+    let off = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"cover","setup":{"watermark":bare}}),
+    );
+    assert_eq!(
+        off["state"]["page_looks"]["cover"]["watermark"],
+        Value::Null
+    );
+    assert_eq!(
+        off["state"]["page_looks"]["report-body"]["watermark"]["text"],
+        "DRAFT"
+    );
+
+    // A mistake changes nothing and says what is wrong.
+    let wrong = |s: &mut Session<FakeHost>, setup: Value| {
+        let r = call(
+            s,
+            &json!({"cmd":"set_page_setup","master_page":"cover","setup":setup}),
+        );
+        assert_eq!(kind(&r), "error", "{r}");
+        r["message"].as_str().unwrap().to_owned()
+    };
+    let gone = json!({"background":{"picture":{"asset":format!("{}.png", "0".repeat(64))}}});
+    assert!(wrong(&mut s, gone).contains("not in this report"));
+    let far = json!({"border":{"distance_mm":35.0}});
+    assert!(wrong(&mut s, far).starts_with("The page border must be in the margins"));
+
+    // One step for one Apply, on all pages.
+    call(&mut s, &json!({"cmd":"undo"}));
+    let r = call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(
+        r["state"]["page_looks"]["wide-landscape"]["watermark"],
+        Value::Null
+    );
+    assert_eq!(
+        r["state"]["page_looks"]["report-body"]["border"],
+        Value::Null
+    );
+}
+
+#[test]
+fn line_numbers_and_hyphenation_are_undo_steps() {
+    // Phase WP session 6: Page setup's line numbers, Layout > Hyphenation.
+    let mut s = session();
+    let looks = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"state"}));
+    let set = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","setup":{
+            "line_numbers":{"restart":"section","every":5}}}),
+    );
+    assert_eq!(kind(&set), "document", "{set}");
+    let lines = &set["state"]["page_looks"]["report-body"]["setup"]["line_numbers"];
+    assert_eq!(lines, &json!({"restart":"section","every":5}));
+    let bad = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","setup":{
+            "line_numbers":{"every":101}}}),
+    );
+    assert_eq!(kind(&bad), "error", "{bad}");
+    let off = call(
+        &mut s,
+        &json!({"cmd":"set_page_setup","master_page":"report-body","setup":{
+            "line_numbers":{"every":0}}}),
+    );
+    assert_eq!(
+        off["state"]["page_looks"]["report-body"]["setup"]["line_numbers"]["every"],
+        0
+    );
+
+    let on = call(&mut s, &json!({"cmd":"set_hyphenation","on":true}));
+    assert_eq!(on["state"]["type_look"]["hyphenate"], true, "{on}");
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(looks(&mut s)["type_look"]["hyphenate"], false);
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(
+        looks(&mut s)["page_looks"]["report-body"]["setup"]["line_numbers"]["every"],
+        5
+    );
+}
+
+fn versions(answer: &Value) -> Vec<(String, String)> {
+    let word = |v: &Value| v.as_str().unwrap().to_owned();
+    let list = answer["versions"].as_array().unwrap();
+    list.iter()
+        .map(|v| (word(&v["kind"]), word(&v["name"])))
+        .collect()
+}
+
+fn set_text(s: &mut Session<FakeHost>, id: &str, text: &str) {
+    let block = paragraph(id, json!([{"type":"text","text":text}]));
+    let r = call(
+        s,
+        &json!({"cmd":"edit","label":"Typing","commands":[{"op":"replace_block","block":block}]}),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+}
+
+#[test]
+fn versions_are_kept_compared_and_gone_back_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let list = json!({"cmd":"versions"});
+    let mut s = session_in(dir.path());
+    type_text(&mut s, "b1", "The LCR was 112% in June.");
+    type_text(&mut s, "b2", "Leaves soon.");
+    let svg = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCA1Ij48cmVjdCB3aWR0aD0iMTAiIGhlaWdodD0iNSIvPjwvc3ZnPg==";
+    let image = call(&mut s, &json!({"cmd":"add_image","data_base64":svg}));
+    let asset = image["asset"].clone();
+    let section = first_section(&mut s);
+    let picture = json!({"id":"pic","content":{"type":"image","asset":asset,"alt":"Logo"}});
+    let r = insert(&mut s, &section, 0, picture);
+    assert_eq!(kind(&r), "edited", "{r}");
+
+    let empty = call(&mut s, &json!({"cmd":"keep_version","name":"  "}));
+    assert_eq!(kind(&empty), "error");
+    let r = call(&mut s, &json!({"cmd":"keep_version","name":"To the board"}));
+    assert_eq!(
+        versions(&r),
+        [("named".into(), "To the board".into())],
+        "{r}"
+    );
+    assert_eq!(r["state"]["dirty"], true);
+    let first = r["versions"][0]["id"].clone();
+
+    set_text(&mut s, "b1", "The LCR was 118% in June.");
+    for id in ["b2", "pic"] {
+        let gone =
+            json!({"cmd":"edit","label":"Delete","commands":[{"op":"remove_block","block":id}]});
+        assert_eq!(kind(&call(&mut s, &gone)), "edited");
+    }
+    type_text(&mut s, "b3", "New here.");
+    let cell = json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":2,"col":3,"input":"=1+1"});
+    let r = call(&mut s, &cell);
+    assert_ne!(kind(&r), "error", "{r}");
+    // In the file, with the picture that only the version shows.
+    let file = dir.path().join("Plan.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let mut s = session_in(dir.path());
+    s.host_mut().open.push_back(file);
+    call(&mut s, &json!({"cmd":"open_document"}));
+    assert_eq!(versions(&call(&mut s, &list)).len(), 1);
+
+    let r = call(&mut s, &json!({"cmd":"compare_versions","from":first}));
+    assert_eq!(kind(&r), "compared", "{r}");
+    let kinds = r["changes"].as_array().unwrap().iter();
+    let mut kinds: Vec<_> = kinds
+        .map(|c| {
+            format!(
+                "{} {}",
+                c["kind"].as_str().unwrap(),
+                c["what"].as_str().unwrap()
+            )
+        })
+        .collect();
+    kinds.sort();
+    assert_eq!(
+        kinds,
+        [
+            "added Paragraph",
+            "changed Paragraph",
+            "removed Paragraph",
+            "removed Picture"
+        ]
+    );
+    let changed = r["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["kind"] == "changed");
+    assert_eq!(
+        changed.unwrap()["text"],
+        json!([{"fate":"same","text":"The LCR was "},{"fate":"removed","text":"112"},
+               {"fate":"added","text":"118"},{"fate":"same","text":"% in June."}])
+    );
+    assert_eq!(
+        (&r["cells"], &r["more_cells"], &r["theme"]),
+        (
+            &json!([{"cell":"Sheet1!C2","before":"","after":"2 (=1+1)"}]),
+            &json!(0),
+            &json!(false)
+        )
+    );
+
+    let back = call(&mut s, &json!({"cmd":"restore_version","id":first}));
+    assert_eq!(kind(&back), "document", "{back}");
+    let text = back["document"].to_string();
+    assert!(text.contains("112%") && text.contains("Leaves soon") && !text.contains("New here"));
+    let state = &back["state"];
+    assert_eq!(
+        (&state["file_name"], &state["dirty"]),
+        (&json!("Plan.dgd"), &json!(true))
+    );
+    // What was open before is a version now, and it can be gone back to.
+    let r = call(&mut s, &list);
+    assert_eq!(versions(&r)[0], ("before".into(), String::new()));
+    let same = json!({"cmd":"compare_versions","from":first});
+    let same = call(&mut s, &same);
+    assert_eq!((&same["changes"], &same["cells"]), (&json!([]), &json!([])));
+    let back = call(
+        &mut s,
+        &json!({"cmd":"restore_version","id":r["versions"][0]["id"]}),
+    );
+    assert!(back["document"].to_string().contains("New here"));
+
+    // Deleted: out of the file, its picture too.
+    let r = call(&mut s, &json!({"cmd":"drop_versions","id":first}));
+    assert!(!versions(&r).iter().any(|v| v.0 == "named"));
+    assert_eq!(
+        kind(&call(&mut s, &json!({"cmd":"restore_version","id":first}))),
+        "error"
+    );
+    assert_eq!(versions(&call(&mut s, &json!({"cmd":"drop_versions"}))), []);
+    call(&mut s, &json!({"cmd":"save"}));
+    let bytes = std::fs::read(dir.path().join("Plan.dgd")).unwrap();
+    for part in [&b"versions"[..], &b"assets/"[..]] {
+        assert!(!bytes.windows(part.len()).any(|w| w == part));
+    }
+}
+
+#[test]
+fn saves_keep_a_version_by_the_hour_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_in(dir.path());
+    s.host_mut().save.push_back(dir.path().join("Plan.dgd"));
+    type_text(&mut s, "b1", "One");
+    call(&mut s, &json!({"cmd":"save"}));
+    let list = json!({"cmd":"versions"});
+    assert!(
+        versions(&call(&mut s, &list)).is_empty(),
+        "off until turned on"
+    );
+    let on = json!({"cmd":"set_writing_settings","keep_versions":true});
+    assert_eq!(call(&mut s, &on)["keep_versions"], true);
+    // Nothing changed: nothing kept.
+    call(&mut s, &json!({"cmd":"save"}));
+    assert!(versions(&call(&mut s, &list)).is_empty());
+    for n in 0..5 {
+        set_text(&mut s, "b1", &format!("Text {n}"));
+        call(&mut s, &json!({"cmd":"save"}));
+    }
+    let r = call(&mut s, &list);
+    // Two if the clock struck in between.
+    assert!((1..=2).contains(&versions(&r).len()), "{r}");
+    let newest = json!({"cmd":"compare_versions","from":r["versions"][0]["id"]});
+    assert_eq!(call(&mut s, &newest)["changes"], json!([]));
 }

@@ -66,7 +66,31 @@ pub(super) struct Parts {
     parts: Vec<Part>,
     /// The files laid out, one per piece, in page order: the main file when
     /// the markup is not split, else each section's root file.
-    roots: Vec<FileId>,
+    roots: Vec<Root>,
+}
+
+/// A file laid out as a piece.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Root {
+    pub id: FileId,
+    /// Its pages have margins that mirror, so it matters whether the piece
+    /// starts on an odd or an even page.
+    pub facing: bool,
+}
+
+impl Root {
+    fn new(path: &str, markup: &str) -> Self {
+        // Typst's name for the margin at the bound edge, in the first line
+        // of a section, its `#set page`.
+        let facing = markup
+            .lines()
+            .next()
+            .is_some_and(|l| l.contains("inside: "));
+        Self {
+            id: id(path),
+            facing,
+        }
+    }
 }
 
 /// The files to give the world for one update.
@@ -99,7 +123,11 @@ pub(super) fn split(markup: &str, starts: &[usize]) -> Files {
                     header: 0,
                     copy: false,
                 }],
-                roots: vec![id(MAIN_FILE)],
+                // The one piece starts on page 1.
+                roots: vec![Root {
+                    id: id(MAIN_FILE),
+                    facing: false,
+                }],
             },
         };
     }
@@ -129,7 +157,7 @@ pub(super) fn split(markup: &str, starts: &[usize]) -> Files {
         main.push_str(&include);
         let root = format!("dg-live-root-{n}.typ");
         map.push(prologue_part(&root, true));
-        roots.push(id(&root));
+        roots.push(Root::new(&root, &markup[start..end]));
         parts.push((root, format!("{prologue}{include}")));
         let mut text = String::with_capacity(IMPORT.len() + end - start);
         text.push_str(IMPORT);
@@ -175,7 +203,7 @@ impl Parts {
     }
 
     /// The files to lay out, one per piece, in page order.
-    pub(super) fn roots(&self) -> &[FileId] {
+    pub(super) fn roots(&self) -> &[Root] {
         &self.roots
     }
 }
@@ -183,6 +211,10 @@ impl Parts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn root_ids(files: &Files) -> Vec<FileId> {
+        files.map.roots().iter().map(|r| r.id).collect()
+    }
 
     #[test]
     fn sections_go_in_files_of_their_own_and_places_map_back() {
@@ -209,7 +241,7 @@ mod tests {
             )
         );
         assert_eq!(
-            files.map.roots(),
+            root_ids(&files),
             &[id("dg-live-root-0.typ"), id("dg-live-root-1.typ")]
         );
         assert_eq!(
@@ -242,7 +274,7 @@ mod tests {
             assert_eq!(files.main, markup);
             assert!(files.parts.is_empty());
             assert_eq!(files.map.markup_range(id(MAIN_FILE), 2..4), Some(2..4));
-            assert_eq!(files.map.roots(), &[id(MAIN_FILE)]);
+            assert_eq!(root_ids(&files), &[id(MAIN_FILE)]);
         }
     }
 }

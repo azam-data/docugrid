@@ -31,6 +31,7 @@ pub mod readback;
 mod sparkline;
 pub mod textmap;
 pub mod theme;
+pub mod trim;
 pub mod world;
 
 use std::collections::BTreeSet;
@@ -41,8 +42,13 @@ use typst::foundations::Datetime;
 use typst_layout::PagedDocument;
 use typst_pdf::{PdfOptions, PdfStandard, PdfStandards, Timestamp};
 
-pub use compile::{CompileError, Compiled, Input, NO_SOURCES, NO_TERMS, compile};
-pub use data::{CellAlign, CellStyle, ColumnAlign, DocumentData, NoData, TableColumn, TableData};
+pub use compile::{
+    CompileError, Compiled, Input, NO_SOURCES, NO_TERMS, compile, cover_width_mm, faded_picture,
+};
+pub use data::{
+    CellAlign, CellEdge, CellEdges, CellLine, CellSpan, CellStyle, CellVAlign, ColumnAlign,
+    DocumentData, Merges, NoData, TableColumn, TableData,
+};
 pub use docugrid_media::ExportPreset;
 pub use figcache::FigureCache;
 pub use job::{Job, JobOutput, LocalRunner, Prepared, Runner, run_job};
@@ -654,7 +660,8 @@ pub(crate) fn export_raw(
         .map_err(|errs| TypesetError::Export(errs.iter().map(|e| e.message.to_string()).collect()))
 }
 
-/// Adds layers and sign-back marks to a loaded PDF and packs it.
+/// Adds layers, sign-back marks and, for a print shop, crop marks to a
+/// loaded PDF and packs it.
 pub(crate) fn finish(
     mut doc: lopdf::Document,
     figures: &[Layer],
@@ -667,5 +674,7 @@ pub(crate) fn finish(
             TypesetError::Export(vec![format!("could not add sign-back marks: {e}")])
         })?;
     }
+    trim::add_crop_marks(&mut doc)
+        .map_err(|e| TypesetError::Export(vec![format!("could not add crop marks: {e}")]))?;
     Ok((compact::save(doc)?, report))
 }

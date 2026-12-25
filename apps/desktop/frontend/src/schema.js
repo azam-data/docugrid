@@ -1,6 +1,8 @@
 // The editor schema mirrors the document AST (crates/docugrid-ast) one to one,
 // so every edit can be expressed as AST commands for Rust to check and apply.
+import { isSpacing } from './charactermodel.js';
 import { isTerm, termLabel } from './indexmodel.js';
+import { formatCss, readFormat } from './paragraphmodel.js';
 import { Schema } from 'prosemirror-model';
 
 export const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -27,11 +29,27 @@ export function isSafeLink(href) {
 // writer. Only used when the section has page columns.
 const blockAttrs = { id: { default: null }, dir: { default: 'auto' }, lang: { default: null }, span: { default: null } };
 
+// Running text also has its spacing and indents (`paragraphmodel.js`); null:
+// all automatic.
+const textAttrs = { ...blockAttrs, format: { default: null } };
+
+/** What a paragraph, heading or list keeps when it becomes another of them. */
+export const keptAttrs = ({ attrs: { id, dir, lang, span, format } }) => ({ id, dir, lang, span, format });
+
+/** The room at the start of a callout or a quote, as in app.css, in px. */
+const STYLE_INSET = 12;
+
 function domAttrs(node, extra) {
   const a = { 'data-id': node.attrs.id || '' };
   if (node.attrs.dir !== 'auto') a.dir = node.attrs.dir;
   if (node.attrs.lang) a.lang = node.attrs.lang;
   if (node.attrs.span !== null) a['data-span'] = String(node.attrs.span);
+  if (node.attrs.format) {
+    if (node.attrs.format.drop_cap_lines) a['data-drop-cap'] = '';
+    a['data-format'] = JSON.stringify(node.attrs.format);
+    // ProseMirror sets it as a property, which the CSP allows.
+    a.style = formatCss(node.attrs.format, ['callout', 'quote'].includes(node.attrs.style) ? STYLE_INSET : 0);
+  }
   return { ...a, ...extra };
 }
 
@@ -77,7 +95,20 @@ function oneOf(dom, name, attr, values) {
   return values.includes(v) ? { [attr]: v } : {};
 }
 
-const pastedDir = (dom) => oneOf(dom, 'dir', 'dir', ['rtl']);
+const pastedFormat = (dom) => readFormat(dom.getAttribute('data-format'));
+
+/** A copied note's attributes; Rust checks its inlines again. */
+function pastedNote(dom) {
+  try {
+    const { inlines, endnote } = JSON.parse(dom.getAttribute('data-note'));
+    return Array.isArray(inlines) && inlines.length ? { inlines, endnote: endnote === true } : false;
+  } catch {
+    return false;
+  }
+}
+
+/** The direction and spacing that a pasted block came with. */
+const pastedLook = (dom) => ({ ...oneOf(dom, 'dir', 'dir', ['rtl']), format: pastedFormat(dom) });
 
 /** How a mark with a value is read from a paste: the cleaner's own span
  * (`data-color` …), its value checked again. */
@@ -128,7 +159,7 @@ export const schema = new Schema({
     paragraph: {
       group: 'block',
       content: 'inline*',
-      attrs: { ...blockAttrs, style: { default: 'normal' }, align: { default: 'start' } },
+      attrs: { ...textAttrs, style: { default: 'normal' }, align: { default: 'start' } },
       toDOM: (node) => [
         'p',
         domAttrs(node, { class: `doc-block doc-p style-${node.attrs.style} align-${node.attrs.align}` }),
@@ -136,7 +167,7 @@ export const schema = new Schema({
       ],
       parseDOM: [
         // The attributes are the paste cleaner's own (paste.js).
-        { tag: 'p', getAttrs: (dom) => ({ ...pastedDir(dom), ...oneOf(dom, 'data-align', 'align', ['center', 'end', 'justify']), ...oneOf(dom, 'data-style', 'style', ['callout', 'quote']) }) },
+        { tag: 'p', getAttrs: (dom) => ({ ...pastedLook(dom), ...oneOf(dom, 'data-align', 'align', ['center', 'end', 'justify']), ...oneOf(dom, 'data-style', 'style', ['callout', 'quote']) }) },
         { tag: 'blockquote', getAttrs: () => ({ style: 'quote' }) },
         { tag: 'pre' },
         { tag: 'div', priority: 10 },
@@ -146,18 +177,18 @@ export const schema = new Schema({
       group: 'block',
       content: 'inline*',
       defining: true,
-      attrs: { ...blockAttrs, level: { default: 1 } },
+      attrs: { ...textAttrs, level: { default: 1 } },
       toDOM: (node) => [`h${node.attrs.level}`, domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level}` }), 0],
-      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedDir(dom), level: Math.min(n, 3) }) })),
+      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedLook(dom), level: Math.min(n, 3) }) })),
     },
     list: {
       group: 'block',
       content: 'list_item+',
-      attrs: { ...blockAttrs, ordered: { default: false } },
+      attrs: { ...textAttrs, ordered: { default: false } },
       toDOM: (node) => [node.attrs.ordered ? 'ol' : 'ul', domAttrs(node, { class: 'doc-block doc-list' }), 0],
       parseDOM: [
-        { tag: 'ul', getAttrs: () => ({ ordered: false }) },
-        { tag: 'ol', getAttrs: () => ({ ordered: true }) },
+        { tag: 'ul', getAttrs: (dom) => ({ ordered: false, format: pastedFormat(dom) }) },
+        { tag: 'ol', getAttrs: (dom) => ({ ordered: true, format: pastedFormat(dom) }) },
       ],
     },
     list_item: {
@@ -176,18 +207,24 @@ export const schema = new Schema({
       toDOM: () => ['ul', { class: 'sublist' }, 0],
       parseDOM: [{ tag: 'ul.sublist', priority: 60 }],
     },
-    table_ref: atom('table', { table: { default: '' }, layout: { default: 'fit_margin' }, caption: { default: [] } }, 'embed-table-ref'),
-    chart_ref: atom('chart', { chart: { default: '' }, width: { default: 'full_margin' }, caption: { default: [] } }, 'embed-chart-ref'),
+    table_ref: atom('table', { table: { default: '' }, layout: { default: 'fit_margin' }, lines: { default: 'all' }, caption: { default: [] } }, 'embed-table-ref'),
+    chart_ref: atom('chart', { chart: { default: '' }, width: { default: 'full_margin' }, place: { default: 'center' }, caption: { default: [] } }, 'embed-chart-ref'),
     equation: atom('equation', { latex: { default: '' } }, 'math-block'),
     image: atom(
       'image',
-      { asset: { default: '' }, alt: { default: '' }, crop: { default: null }, width: { default: null }, caption: { default: [] } },
+      { asset: { default: '' }, alt: { default: '' }, crop: { default: null }, width: { default: null }, place: { default: 'center' }, caption: { default: [] } },
       'embed-image',
       (a) => typeof a.asset === 'string' && ASSET_RE.test(a.asset),
     ),
     page_break: atom('page_break', {}, 'page-break'),
     column_break: atom('column_break', {}, 'column-break'),
     index: atom('index', {}, 'index-list'),
+    contents: atom(
+      'contents',
+      { list: { default: 'headings' }, title: { default: null }, levels: { default: null } },
+      'contents-list',
+      (a) => ['headings', 'tables', 'figures'].includes(a.list) && [null, undefined, 1, 2, 3].includes(a.levels) && (a.title === null || a.title === undefined || typeof a.title === 'string'),
+    ),
     bibliography: atom('bibliography', { all: { default: false } }, 'bibliography', (a) => a.all === undefined || typeof a.all === 'boolean'),
     text: { group: 'inline' },
     data_pill: {
@@ -263,9 +300,9 @@ export const schema = new Schema({
       group: 'inline',
       inline: true,
       atom: true,
-      attrs: { inlines: { default: [] } },
-      toDOM: () => ['sup', { class: 'footnote-mark' }, '†'],
-      parseDOM: [],
+      attrs: { inlines: { default: [] }, endnote: { default: false } },
+      toDOM: ({ attrs }) => ['sup', { class: 'footnote-mark', 'data-note': JSON.stringify(attrs) }, attrs.endnote ? '‡' : '†'],
+      parseDOM: [{ tag: 'sup[data-note]', priority: 60, getAttrs: pastedNote }],
     },
     line_break: {
       group: 'inline',
@@ -321,6 +358,27 @@ export const schema = new Schema({
         if (isHalfPoints(v)) el.style.fontSize = `${Number(v) / 2}pt`;
       }),
       parseDOM: pastedValue('size', isHalfPoints, Number),
+    },
+    // Phase WP: raised or lowered text ('super' or 'sub').
+    script: {
+      attrs: { value: {} },
+      toDOM: (mark) => [mark.attrs.value === 'sub' ? 'sub' : 'sup', 0],
+      parseDOM: [
+        { tag: 'sup:not(.footnote-mark)', attrs: { value: 'super' } },
+        { tag: 'sub', attrs: { value: 'sub' } },
+      ],
+    },
+    small_caps: {
+      toDOM: () => ['span', { class: 'small-caps' }, 0],
+      parseDOM: [{ tag: 'span.small-caps' }],
+    },
+    // In tenths of a point.
+    letter_spacing: {
+      attrs: { value: {} },
+      toDOM: styledSpan((el, v) => {
+        if (isSpacing(v)) el.style.letterSpacing = `${Number(v) / 10}pt`;
+      }),
+      parseDOM: pastedValue('spacing', isSpacing, Number),
     },
     link: {
       attrs: { href: {} },

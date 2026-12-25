@@ -71,6 +71,10 @@ struct Run {
     /// Length of the text in bytes.
     len: usize,
     place: TextPlace,
+    /// Where it starts in the text of its place: 0 but in a paragraph with
+    /// tabs, whose text is cut at each tab (Phase WP).
+    #[serde(default)]
+    from: usize,
 }
 
 /// The runs of one live compile, in markup order (empty for every other
@@ -85,6 +89,10 @@ pub struct TextMap {
     /// part 2).
     #[serde(default)]
     sections: Vec<usize>,
+    /// Where the lists of endnotes start and end in the markup: a note
+    /// there is far from the block whose text it belongs to.
+    #[serde(default)]
+    endnotes: Vec<(usize, usize)>,
 }
 
 impl TextMap {
@@ -118,6 +126,19 @@ impl TextMap {
         self.sections = starts;
     }
 
+    /// Records where the lists of endnotes are.
+    pub(crate) fn set_endnotes(&mut self, lists: Vec<(usize, usize)>) {
+        self.endnotes = lists;
+    }
+
+    /// Whether a run is an endnote's text.
+    pub(crate) fn in_endnotes(&self, run: usize) -> bool {
+        self.runs.get(run).is_some_and(|r| {
+            let holds = |&(from, to): &(usize, usize)| from <= r.start && r.start < to;
+            self.endnotes.iter().any(holds)
+        })
+    }
+
     /// Where each run's literal starts in the markup, in run order.
     pub(crate) fn starts(&self) -> impl Iterator<Item = usize> + '_ {
         self.runs.iter().map(|r| r.start)
@@ -147,8 +168,22 @@ impl TextMap {
         let run = self.runs.get(pos.run)?;
         (pos.offset <= run.len).then(|| Caret {
             place: run.place.clone(),
-            offset: pos.offset,
+            offset: run.from + pos.offset,
         })
+    }
+
+    /// The position of `offset` in run `run`'s text, if it holds it.
+    fn within(&self, run: usize, offset: usize) -> Option<TextPos> {
+        let r = &self.runs[run];
+        let at = offset.checked_sub(r.from)?;
+        (at <= r.len).then_some(TextPos { run, offset: at })
+    }
+
+    /// Of the runs of one place (in order), the one that holds `offset`:
+    /// where one piece of a text ends and the next starts, the next (the
+    /// caret after a tab stands after its room).
+    fn piece(&self, runs: &[usize], offset: usize) -> Option<TextPos> {
+        runs.iter().rev().find_map(|&run| self.within(run, offset))
     }
 
     /// Where each of these stretches of the document's text (from, to) is
@@ -158,19 +193,12 @@ impl TextMap {
         &self,
         places: &[(usize, Caret, Caret)],
     ) -> Vec<(TextPos, TextPos, usize)> {
-        let runs: std::collections::HashMap<&TextPlace, usize> = self
-            .runs
-            .iter()
-            .enumerate()
-            .map(|(i, r)| (&r.place, i))
-            .collect();
-        let pos = |c: &Caret| {
-            let run = *runs.get(&c.place)?;
-            Some(TextPos {
-                run,
-                offset: c.offset,
-            })
-        };
+        let mut runs: std::collections::HashMap<&TextPlace, Vec<usize>> =
+            std::collections::HashMap::new();
+        for (i, r) in self.runs.iter().enumerate() {
+            runs.entry(&r.place).or_default().push(i);
+        }
+        let pos = |c: &Caret| self.piece(runs.get(&c.place)?, c.offset);
         let mut out: Vec<_> = places
             .iter()
             .filter_map(|(mark, from, to)| Some((pos(from)?, pos(to)?, *mark)))
@@ -182,11 +210,12 @@ impl TextMap {
     /// The layout position of a document place, if that text is laid out.
     #[must_use]
     pub fn pos(&self, caret: &Caret) -> Option<TextPos> {
-        let run = self.runs.iter().position(|r| r.place == caret.place)?;
-        (caret.offset <= self.runs[run].len).then_some(TextPos {
-            run,
-            offset: caret.offset,
-        })
+        let first = self.runs.iter().position(|r| r.place == caret.place)?;
+        // A text's pieces are runs one after another.
+        let runs: Vec<usize> = (first..self.runs.len())
+            .take_while(|&i| self.runs[i].place == caret.place)
+            .collect();
+        self.piece(&runs, caret.offset)
     }
 }
 
@@ -202,13 +231,13 @@ pub(crate) fn marked_literal(n: usize, literal: &str) -> String {
     format!("{MARK_OPEN}{n}{MARK_CLOSE}#{literal};")
 }
 
-/// Removes the run marks from `body`. `places[n]` and `lens[n]` belong to
-/// run `n`; `offset` is where `body` will start in the markup. Returns the
+/// Removes the run marks from `body`. `places[n]` (the place, the text's
+/// length, and where it starts in the place's text) belongs to run `n`; `offset` is where `body` will start in the markup. Returns the
 /// clean body, the map, and a function from offsets in the marked body to
 /// offsets in the clean one.
 pub(crate) fn take_marks(
     body: &str,
-    places: Vec<(TextPlace, usize)>,
+    places: Vec<(TextPlace, usize, usize)>,
     offset: usize,
 ) -> (String, TextMap, Shift) {
     let mut clean = String::with_capacity(body.len());
@@ -237,11 +266,12 @@ pub(crate) fn take_marks(
     let mut runs: Vec<Run> = places
         .into_iter()
         .zip(starts)
-        .filter_map(|((place, len), start)| {
+        .filter_map(|((place, len, from), start)| {
             Some(Run {
                 start: start?,
                 len,
                 place,
+                from,
             })
         })
         .collect();
@@ -251,6 +281,7 @@ pub(crate) fn take_marks(
         TextMap {
             runs,
             sections: Vec::new(),
+            endnotes: Vec::new(),
         },
         Shift { removed },
     )
@@ -296,7 +327,7 @@ mod tests {
             marked_literal(1, "\"two\""),
             marked_literal(0, "\"one\"")
         );
-        let places = vec![(place("b0", 0), 3), (place("b1", 0), 3)];
+        let places = vec![(place("b0", 0), 3, 0), (place("b1", 0), 3, 0)];
         let (clean, map, shift) = take_marks(&body, places, 10);
         assert_eq!(clean, "A #\"two\";B #\"one\";C");
         assert_eq!(map.len(), 2);

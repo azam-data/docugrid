@@ -55,6 +55,45 @@ export function formatPageNumber(n, numbering) {
   }
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const BANGLA_MONTHS = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+
+/** `day` (a Date, by the PC's clock) as the PDF writes it in `style`
+ * (`DateStyle` in theme.rs). */
+export function formatDate(day, style) {
+  const [y, m, d] = [day.getFullYear(), day.getMonth(), day.getDate()];
+  const two = (n) => String(n).padStart(2, '0');
+  switch (style) {
+    case 'short':
+      return `${d} ${MONTHS[m].slice(0, 3)} ${y}`;
+    case 'numeric':
+      return `${two(d)}/${two(m + 1)}/${y}`;
+    case 'iso':
+      return `${y}-${two(m + 1)}-${two(d)}`;
+    case 'month':
+      return `${MONTHS[m]} ${y}`;
+    case 'bangla':
+      return digits(`${d} ${BANGLA_MONTHS[m]} ${y}`, 0x09e6);
+    default:
+      return `${d} ${MONTHS[m]} ${y}`;
+  }
+}
+
+/** Which header and footer a page shows: 'first', 'even' or 'other', as
+ * `set_running` calls them. `page` counts from 1 through the whole PDF;
+ * `first` says that a section starts on it. */
+export function runningPages(look, page, first) {
+  if (first && look.first_page) return 'first';
+  if (look.even_pages && page % 2 === 0) return 'even';
+  return 'other';
+}
+
+/** The header or footer (`part`) of `look`'s `pages`. */
+export function runningOf(look, part, pages) {
+  const own = { first: look.first_page, even: look.even_pages }[pages];
+  return (own || look)[part];
+}
+
 /**
  * The pieces of one header or footer slot, in order. Text parts come out as
  * text; the page number and page count come out as marked fields: the real
@@ -89,6 +128,12 @@ export function runningPieces(parts, ctx) {
             : { kind: 'field', text: 'N', tip: 'Number of pages: the PDF fills it in when it lays out the pages' },
         );
         break;
+      case 'date':
+        out.push({ kind: 'field', text: formatDate(new Date(), p.style), tip: 'The day the PDF is made' });
+        break;
+      case 'picture':
+        out.push({ kind: 'picture', asset: p.asset, height_mm: p.height_mm });
+        break;
       default:
         break;
     }
@@ -118,6 +163,57 @@ export function sheetGeometry(look) {
     footer: { left: mm(m.left), right: mm(m.right), height: mm(m.bottom * 0.7) },
     watermarkTop: mm(look.height_mm / 2),
   };
+}
+
+/** A strength of 0 to 100 percent as a CSS opacity. */
+export const percent = (v) => String(Math.min(100, Math.max(0, v)) / 100);
+
+const COLOR = /^#[0-9A-Fa-f]{6}$/;
+const color = (c) => (COLOR.test(c) ? c : 'transparent');
+const FACING = { top: 'top', bottom: 'bottom', left: 'right', right: 'left' };
+
+/** The edge of an odd page that `edge` is: with margins that mirror, `left`
+ * is the bound edge, which can be at the right. It works both ways. */
+function oddEdge(look, edge) {
+  return look.mirror_margins && look.setup.binding.side === 'right' ? FACING[edge] : edge;
+}
+
+/**
+ * What a sheet draws behind the text, but for a watermark's words, in the
+ * order it is drawn: `{ kind, style, asset? }`, with the CSS of a box in the
+ * sheet and the stored picture it shows.
+ */
+export function behindBoxes(look) {
+  const out = [];
+  const { background: b = {}, border: r, watermark: w } = look;
+  const whole = { inset: '0' };
+  if (b.color) out.push({ kind: 'fill', style: { ...whole, background: color(b.color) } });
+  if (b.picture) out.push({ kind: 'photo', asset: b.picture.asset, style: { ...whole, opacity: percent(b.picture.opacity_percent) } });
+  if (b.band) {
+    const at = oddEdge(look, b.band.edge);
+    const far = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' }[at];
+    const across = at === 'top' || at === 'bottom' ? 'height' : 'width';
+    out.push({ kind: 'band', style: { ...whole, [far]: 'auto', [across]: mm(b.band.width_mm), background: color(b.band.color) } });
+  }
+  if (w && w.picture) {
+    const style = { top: mm(look.height_mm / 2), width: mm((look.width_mm * w.picture.width_percent) / 100), opacity: percent(w.opacity_percent) };
+    if (w.straight) style.rotate = '35deg';
+    out.push({ kind: 'logo', asset: w.picture.asset, style });
+  }
+  if (r) {
+    const style = {};
+    for (const [e, side] of [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']]) {
+      const set = oddEdge(look, e);
+      const drawn = r.edges.includes(set);
+      // The binding margin at this edge comes on top.
+      style[e] = drawn ? mm(r.distance_mm + look.margins[e] - look.setup.margins[set]) : '0';
+      // CSS counts both lines of a double border and the gap between.
+      const thick = r.width_pt * (r.style === 'double' ? 3 : 1);
+      style[`border${side}`] = drawn ? `${thick}pt ${r.style} ${color(r.color)}` : '0';
+    }
+    out.push({ kind: 'border', style });
+  }
+  return out;
 }
 
 /** Cap height of Noto Sans, in em: Typst measures a line from the cap

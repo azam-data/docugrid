@@ -406,7 +406,7 @@ pub fn wanted_families(
                         out.insert(f.clone());
                     }
                 }
-                Inline::Footnote { inlines: inner } => inlines(inner, out),
+                Inline::Footnote { inlines: inner, .. } => inlines(inner, out),
                 _ => {}
             }
         }

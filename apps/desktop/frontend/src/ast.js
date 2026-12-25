@@ -1,5 +1,6 @@
 // AST (Rust) <-> editor document, and editor changes -> AST commands.
 import { toAst } from './sparklinemodel.js';
+import { cleanFormat } from './paragraphmodel.js';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
 import { randomHex } from './dom.js';
 
@@ -19,6 +20,9 @@ function marksFrom(m) {
   if (m.highlight) out.push(schema.marks.highlight.create({ value: m.highlight }));
   if (m.font) out.push(schema.marks.font.create({ value: m.font }));
   if (m.size_half_pt) out.push(schema.marks.size.create({ value: m.size_half_pt }));
+  if (m.script) out.push(schema.marks.script.create({ value: m.script }));
+  if (m.small_caps) out.push(schema.marks.small_caps.create());
+  if (m.letter_spacing_tenths_pt) out.push(schema.marks.letter_spacing.create({ value: m.letter_spacing_tenths_pt }));
   if (m.link) out.push(schema.marks.link.create({ href: m.link }));
   if (m.index) out.push(schema.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
   return out;
@@ -47,7 +51,7 @@ export function inlinesToNodes(inlines) {
         out.push(schema.nodes.cross_ref.create({ target: i.target }));
         break;
       case 'footnote':
-        out.push(schema.nodes.footnote.create({ inlines: i.inlines }));
+        out.push(schema.nodes.footnote.create({ inlines: i.inlines, endnote: Boolean(i.endnote) }));
         break;
       case 'line_break':
         out.push(schema.nodes.line_break.create());
@@ -69,28 +73,31 @@ function itemsToNodes(items) {
 
 export function blockToNode(b) {
   const base = { id: b.id, dir: b.dir || 'auto', lang: b.lang || null, span: typeof b.span === 'boolean' ? b.span : null };
+  const text = { ...base, format: cleanFormat(b.format) };
   const c = b.content;
   switch (c.type) {
     case 'paragraph':
-      return schema.nodes.paragraph.create({ ...base, style: c.style || 'normal', align: c.align || 'start' }, inlinesToNodes(c.inlines));
+      return schema.nodes.paragraph.create({ ...text, style: c.style || 'normal', align: c.align || 'start' }, inlinesToNodes(c.inlines));
     case 'heading':
-      return schema.nodes.heading.create({ ...base, level: c.level }, inlinesToNodes(c.inlines));
+      return schema.nodes.heading.create({ ...text, level: c.level }, inlinesToNodes(c.inlines));
     case 'list':
-      return schema.nodes.list.create({ ...base, ordered: c.ordered }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
+      return schema.nodes.list.create({ ...text, ordered: c.ordered }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
     case 'table':
-      return schema.nodes.table_ref.create({ ...base, table: c.table, layout: c.layout || 'fit_margin', caption: c.caption || [] });
+      return schema.nodes.table_ref.create({ ...base, table: c.table, layout: c.layout || 'fit_margin', lines: c.lines || 'all', caption: c.caption || [] });
     case 'chart':
-      return schema.nodes.chart_ref.create({ ...base, chart: c.chart, width: c.width || 'full_margin', caption: c.caption || [] });
+      return schema.nodes.chart_ref.create({ ...base, chart: c.chart, width: c.width || 'full_margin', place: c.place || 'center', caption: c.caption || [] });
     case 'equation':
       return schema.nodes.equation.create({ ...base, latex: c.latex });
     case 'image':
-      return schema.nodes.image.create({ ...base, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, caption: c.caption || [] });
+      return schema.nodes.image.create({ ...base, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, place: c.place || 'center', caption: c.caption || [] });
     case 'page_break':
       return schema.nodes.page_break.create(base);
     case 'column_break':
       return schema.nodes.column_break.create(base);
     case 'index':
       return schema.nodes.index.create(base);
+    case 'contents':
+      return schema.nodes.contents.create({ ...base, list: c.list || 'headings', title: c.title ?? null, levels: c.levels ?? null });
     case 'bibliography':
       return schema.nodes.bibliography.create({ ...base, all: Boolean(c.all) });
     default:
@@ -117,6 +124,7 @@ function marksTo(marks) {
       case 'italic':
       case 'underline':
       case 'strike':
+      case 'small_caps':
         m[mk.type.name] = true;
         break;
       case 'color':
@@ -130,6 +138,12 @@ function marksTo(marks) {
         break;
       case 'size':
         m.size_half_pt = Number(mk.attrs.value);
+        break;
+      case 'script':
+        m.script = mk.attrs.value;
+        break;
+      case 'letter_spacing':
+        m.letter_spacing_tenths_pt = Number(mk.attrs.value);
         break;
       case 'link':
         if (isSafeLink(mk.attrs.href)) m.link = mk.attrs.href;
@@ -175,7 +189,7 @@ export function nodesToInlines(node) {
         out.push({ type: 'cross_ref', target: child.attrs.target });
         break;
       case 'footnote':
-        out.push({ type: 'footnote', inlines: child.attrs.inlines });
+        out.push({ type: 'footnote', inlines: child.attrs.inlines, ...(child.attrs.endnote && { endnote: true }) });
         break;
       case 'line_break':
         out.push({ type: 'line_break' });
@@ -203,6 +217,7 @@ export function nodeToBlock(node) {
   if (a.dir && a.dir !== 'auto') block.dir = a.dir;
   if (a.lang) block.lang = a.lang;
   if (typeof a.span === 'boolean') block.span = a.span;
+  if (a.format) block.format = a.format;
   switch (node.type.name) {
     case 'paragraph':
       block.content = { type: 'paragraph', style: a.style, align: a.align, inlines: nodesToInlines(node) };
@@ -215,10 +230,12 @@ export function nodeToBlock(node) {
       break;
     case 'table_ref':
       block.content = { type: 'table', table: a.table, layout: a.layout };
+      if (a.lines !== 'all') block.content.lines = a.lines;
       if (a.caption && a.caption.length) block.content.caption = a.caption;
       break;
     case 'chart_ref':
       block.content = { type: 'chart', chart: a.chart, width: a.width };
+      if (a.place !== 'center') block.content.place = a.place;
       if (a.caption && a.caption.length) block.content.caption = a.caption;
       break;
     case 'equation':
@@ -228,6 +245,7 @@ export function nodeToBlock(node) {
       block.content = { type: 'image', asset: a.asset, alt: a.alt };
       if (a.crop) block.content.crop = a.crop;
       if (a.width) block.content.width = a.width;
+      if (a.place !== 'center') block.content.place = a.place;
       if (a.caption && a.caption.length) block.content.caption = a.caption;
       break;
     case 'page_break':
@@ -238,6 +256,9 @@ export function nodeToBlock(node) {
       break;
     case 'index':
       block.content = { type: 'index' };
+      break;
+    case 'contents':
+      block.content = { type: 'contents', list: a.list, ...(a.title !== null && { title: a.title }), ...(a.levels && { levels: a.levels }) };
       break;
     case 'bibliography':
       block.content = a.all ? { type: 'bibliography', all: true } : { type: 'bibliography' };

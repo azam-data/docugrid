@@ -35,6 +35,7 @@ const BLOCKS = [...HEADINGS, ...PARAGRAPHS, 'ul', 'ol', 'table'].join(',');
 const TAG_LOOK = {
   b: { bold: true }, strong: { bold: true }, i: { italic: true }, em: { italic: true },
   u: { underline: true }, ins: { underline: true }, s: { strike: true }, strike: { strike: true }, del: { strike: true },
+  sup: { script: 'super' }, sub: { script: 'sub' },
 };
 
 // DocuGrid's own embeds and pills (copied inside the editor). They carry
@@ -45,6 +46,7 @@ const OWN = [
   ['span', 'data-cite', ['class', 'data-cite', 'data-cite-pages']],
   ['span', 'data-spark', ['class', 'data-spark', 'data-spark-style', 'data-spark-color']],
   ['span', 'data-latex', ['class', 'data-latex']],
+  ['sup', 'data-note', ['class', 'data-note']],
   ['span', 'data-target', ['class', 'data-target']],
 ];
 
@@ -63,7 +65,7 @@ const squeeze = (text) => text.replace(CONTROL, '').replace(/[\s\u00a0]+/g, ' ')
 /**
  * Reads pasted HTML. `keep`: with the fonts, sizes, colours and alignment
  * it had (`fonts`: the names the report can use); otherwise only structure,
- * bold, italic, underline, strikethrough and links stay, in the report's
+ * bold, italic, underline, strikethrough, raised and lowered text and links stay, in the report's
  * style. `embeds`: tables and pictures are taken out as data, else a table
  * becomes text and pictures go.
  *
@@ -173,6 +175,11 @@ function element(node, out, outer, at) {
   }
 }
 
+/** The spacing of a block copied in DocuGrid; schema.js checks it. */
+function keepFormat(node, el) {
+  if (node.hasAttribute('data-format')) el.setAttribute('data-format', node.getAttribute('data-format'));
+}
+
 /** A paragraph or heading; in a list item, a line of its own. Its pictures
  * come after it, and a paragraph that held only pictures goes. */
 function block(node, tag, out, look, at) {
@@ -185,6 +192,7 @@ function block(node, tag, out, look, at) {
   const el = doc.createElement(tag);
   const rtl = (node.closest('[dir]')?.getAttribute('dir') || '').toLowerCase() === 'rtl';
   if (rtl) el.setAttribute('dir', 'rtl');
+  keepFormat(node, el);
   if (tag === 'p') {
     const mine = node.classList.contains('doc-p') ? node.className : '';
     const style = /\bstyle-(callout|quote)\b/.exec(mine)?.[1] || (at.quote ? 'quote' : null);
@@ -219,7 +227,10 @@ function text(value, out, look, at) {
       if (look.highlight && look.highlight !== '#ffffff') wrap('span', 'data-highlight', look.highlight);
       if (look.font && (!fonts || fonts.has(look.font))) wrap('span', 'data-font', look.font);
       if (look.size) wrap('span', 'data-size', look.size);
+      if (look.spacing) wrap('span', 'data-spacing', look.spacing);
+      if (look.smallCaps) wrap('span', 'class', 'small-caps');
     }
+    if (look.script) wrap(look.script === 'sub' ? 'sub' : 'sup');
     if (look.strike) wrap('s');
     if (look.underline && !at.link) wrap('u');
     if (look.italic) wrap('em');
@@ -267,6 +278,7 @@ function list(node, out, look, at, nested = false) {
   const { doc } = at.paste;
   const el = doc.createElement(nested ? 'ul' : node.localName);
   if (nested) el.className = 'sublist';
+  else keepFormat(node, el);
   const after = at.after || doc.createDocumentFragment();
   items(node, el, look, { ...at, after });
   if (el.hasChildNodes()) out.appendChild(el);
@@ -354,7 +366,7 @@ function table(node, out, look, at) {
     paste.cells += cells;
     const slot = doc.createElement('div');
     out.appendChild(slot);
-    paste.tables.push({ slot, header: holdsNames(rows[0], grid), cells: grid });
+    paste.tables.push({ slot, header: holdsNames(rows[0], grid), cells: grid, merges: grid.merges });
     return;
   }
   if (paste.embeds && !at.inline) {
@@ -375,16 +387,19 @@ function table(node, out, look, at) {
 const cellLook = (cell, look, paste) => lookOf(cell, lookOf(cell.parentNode, look, paste), paste);
 
 /** The table's cells as shown, merged cells spread out (the text in the
- * first), without empty rows and columns at the end; null when empty. */
+ * first), without empty rows and columns at the end; null when empty. Its
+ * `merges` are the merged cells, counted from 1. */
 function tableGrid(rows, look, paste) {
   const grid = [];
   const taken = []; // per column, how many rows a cell above still covers
+  const above = []; // and the look of that cell
+  const merges = [];
   for (const row of rows) {
     const line = [];
     const skip = () => {
       while (taken[line.length] > 0) {
         taken[line.length] -= 1;
-        line.push({ text: '', look: {} });
+        line.push({ text: '', look: above[line.length] });
       }
     };
     for (const cell of Array.from(row.cells)) {
@@ -392,9 +407,15 @@ function tableGrid(rows, look, paste) {
       if (line.length > MAX_TABLE_COLUMNS) break;
       const across = Math.min(Math.max(1, cell.colSpan || 1), MAX_TABLE_COLUMNS + 1);
       const down = Math.max(1, cell.rowSpan || 1);
+      const value = cellValue(cell, look, paste);
+      if (across > 1 || down > 1) {
+        const [top, left] = [grid.length + 1, line.length + 1];
+        merges.push({ top, left, bottom: top + down - 1, right: left + across - 1 });
+      }
       for (let i = 0; i < across; i += 1) {
         taken[line.length] = down - 1;
-        line.push(i === 0 ? cellValue(cell, look, paste) : { text: '', look: {} });
+        above[line.length] = value.look;
+        line.push(i === 0 ? value : { text: '', look: value.look });
       }
     }
     skip();
@@ -404,11 +425,15 @@ function tableGrid(rows, look, paste) {
   while (grid.length && grid.at(-1).every((c) => !c.text)) grid.pop();
   const width = Math.max(0, ...grid.map((r) => r.findLastIndex((c) => c.text) + 1));
   if (!width) return null;
-  return grid.map((r) => Array.from({ length: width }, (_, i) => r[i] || { text: '', look: {} }));
+  const cells = grid.map((r) => Array.from({ length: width }, (_, i) => r[i] || { text: '', look: {} }));
+  cells.merges = merges
+    .map((m) => ({ ...m, bottom: Math.min(m.bottom, cells.length), right: Math.min(m.right, width) }))
+    .filter((m) => m.top <= m.bottom && m.left <= m.right && (m.top < m.bottom || m.left < m.right));
+  return cells;
 }
 
 /** A cell's text on one line, and the look Calc can keep: bold and italic
- * when all of it is, the fill and the alignment. */
+ * when all of it is, one text colour, the fill, the alignment and the borders. */
 function cellValue(cell, look, paste) {
   const runs = [];
   const collect = (el, outer) => {
@@ -429,12 +454,18 @@ function cellValue(cell, look, paste) {
   const shown = runs.filter((r) => squeeze(r[0]));
   if (shown.length && shown.every((r) => r[1].bold)) value.look.bold = true;
   if (shown.length && shown.every((r) => r[1].italic)) value.look.italic = true;
+  const textColor = shown[0]?.[1].color;
+  if (textColor && textColor !== '#000000' && shown.every((r) => r[1].color === textColor)) value.look.color = textColor;
   const align = shown.length ? shown[0][1].align : base.align;
   if (['left', 'center', 'right'].includes(align)) value.look.align = align;
   const fill = {};
   for (const el of [cell.parentNode, cell]) applyElement(fill, el, paste.sheet);
   const color = fill.highlight || cssColor(cell.getAttribute('bgcolor') || '');
   if (color && color !== '#ffffff') value.look.fill = color;
+  // Excel writes its default, the bottom, on every cell.
+  if (['top', 'middle'].includes(fill.valign)) value.look.valign = fill.valign;
+  const edges = Object.entries(applyElement({}, cell, paste.sheet).edges || {}).filter(([, edge]) => edge);
+  if (edges.length) value.look.borders = Object.fromEntries(edges);
   return value;
 }
 

@@ -12,6 +12,7 @@ use ironcalc_base::Model;
 use ironcalc_base::types::{Color, HorizontalAlignment, Style};
 use serde::{Deserialize, Serialize};
 
+use crate::borders::{BorderChange, CellBorders, borders_of, set_borders, vertical, vertical_word};
 use crate::structref::{self, Rename, RewriteError, TableGeometry};
 use crate::{
     CalcError, CalcValue, CalcWorkbook, CellAddress, CellInput, MAX_CALC_ROWS, MAX_COLUMN, MAX_ROW,
@@ -113,6 +114,21 @@ impl CellRange {
     pub(crate) fn contains(self, row: i32, col: i32) -> bool {
         (self.top..=self.bottom).contains(&row) && (self.left..=self.right).contains(&col)
     }
+    /// Whether the two share a cell.
+    pub(crate) fn touches(self, other: Self) -> bool {
+        self.top <= other.bottom
+            && other.top <= self.bottom
+            && self.left <= other.right
+            && other.left <= self.right
+    }
+    /// Whether all of `other` is in this range.
+    pub(crate) fn holds(self, other: Self) -> bool {
+        self.contains(other.top, other.left) && self.contains(other.bottom, other.right)
+    }
+    /// Every (row, column), row by row.
+    pub(crate) fn positions(self) -> impl Iterator<Item = (i32, i32)> {
+        (self.top..=self.bottom).flat_map(move |r| (self.left..=self.right).map(move |c| (r, c)))
+    }
     /// `B2` or `B2:D9`.
     #[must_use]
     pub fn a1(self) -> String {
@@ -180,6 +196,12 @@ pub enum FormatChange {
     Fill(Option<String>),
     /// `general`, `left`, `center` or `right`.
     Align(String),
+    /// Text colour `#RRGGBB`, or `None` for the text's own.
+    TextColor(Option<String>),
+    /// `top`, `middle`, `bottom`, or `general` (not set).
+    Vertical(String),
+    /// Lines on the edges of the range.
+    Border(BorderChange),
 }
 
 /// How a cell looks, for the grid and the document's tables.
@@ -198,6 +220,15 @@ pub struct CellLook {
     /// `left`, `center` or `right` when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align: Option<String>,
+    /// Text colour `#RRGGBB`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// `top`, `middle` or `bottom` when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valign: Option<String>,
+    /// The edges with a line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub borders: Option<CellBorders>,
 }
 
 impl CellLook {
@@ -205,6 +236,12 @@ impl CellLook {
     #[must_use]
     pub fn is_plain(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// Whether it shows on a cell that holds nothing.
+    #[must_use]
+    pub fn shows_when_empty(&self) -> bool {
+        self.fill.is_some() || self.borders.is_some()
     }
 }
 
@@ -246,11 +283,16 @@ fn alignment(word: &str) -> Result<HorizontalAlignment> {
     })
 }
 
-fn is_hex_colour(s: &str) -> bool {
+/// A checked `#RRGGBB` as the engine keeps it.
+fn colour(hex: Option<&str>) -> Color {
+    hex.map_or(Color::None, |c| Color::Rgb(c.to_uppercase()))
+}
+
+pub(crate) fn is_hex_colour(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
-fn colour_hex(c: &Color) -> Option<String> {
+pub(crate) fn colour_hex(c: &Color) -> Option<String> {
     match c {
         Color::Rgb(s) if is_hex_colour(s) => Some(s.to_uppercase()),
         Color::Rgb(s) if s.len() == 9 && s.starts_with('#') => {
@@ -488,7 +530,7 @@ impl CalcWorkbook {
             .map(|(r, c, _)| (r, c))
             .collect();
         for (row, col) in cells {
-            if self.header_table_at(sheet, row, col).is_some() {
+            if self.header_table_at(sheet, row, col).is_some() || self.is_covered(index, row, col) {
                 continue;
             }
             let addr = CellAddress {
@@ -569,6 +611,28 @@ impl CalcWorkbook {
                 *f = next;
             }
         }
+    }
+
+    /// What each filled cell of the workbook holds, by sheet (in the
+    /// workbook's order), row and column: its formula, if it has one, and
+    /// its value as shown. For comparing two workbooks.
+    #[must_use]
+    pub fn contents(&self) -> BTreeMap<(usize, i32, i32), (Option<String>, String)> {
+        let mut out = BTreeMap::new();
+        for (at, sheet) in self.sheet_names().iter().enumerate() {
+            let cells = self
+                .sheet_index(sheet)
+                .ok()
+                .and_then(|i| self.model.workbook.worksheet(i).ok());
+            for (row, col, _) in cells.iter().flat_map(|w| w.sheet_data.cells()) {
+                let shown = self.formatted(sheet, row, col).unwrap_or_default();
+                let formula = self.formula(sheet, row, col).map(str::to_owned);
+                if formula.is_some() || !shown.is_empty() {
+                    out.insert((at, row, col), (formula, shown));
+                }
+            }
+        }
+        out
     }
 
     /// The lowest row on a sheet that holds a value or belongs to a table
@@ -857,12 +921,10 @@ impl CalcWorkbook {
                 "a table needs between 1 and {MAX_TABLE_COLUMNS} columns"
             )));
         }
-        let index = self.sheet_index(&t.sheet)?;
         let mut g = t.clone();
         g.rows = rows;
         g.columns.truncate(cols);
         let mut seen: BTreeSet<String> = g.columns.iter().map(|c| c.to_lowercase()).collect();
-        let mut new_heads = Vec::new();
         for i in g.columns.len()..cols {
             let col = t.left_col + i32::try_from(i).unwrap_or(0);
             Self::check_cell(t.header_row, col)?;
@@ -882,16 +944,11 @@ impl CalcWorkbook {
                 label = format!("{base}{n}");
                 n += 1;
             }
-            g.columns.push(label.clone());
-            new_heads.push((col, label));
+            g.columns.push(label);
         }
         self.check_room(&g, rows_u, Some(&key))?;
-        for (col, label) in new_heads {
-            self.model
-                .update_cell_with_text(index, t.header_row, col, &label)
-                .map_err(engine)?;
-        }
         self.tables.insert(key, g);
+        self.tidy_merges(&t.sheet)?;
         self.rewrite_all()
     }
 
@@ -1419,6 +1476,7 @@ impl CalcWorkbook {
                 t.rows -= (hi - lo + 1).max(0);
             }
         }
+        self.keep_merged_content(sheet, false, row, end)?;
         self.model.delete_rows(index, row, count).map_err(engine)?;
         self.tables = next;
         self.after_shift(sheet, |a| {
@@ -1514,7 +1572,6 @@ impl CalcWorkbook {
         Self::check_cell(1, col)?;
         let index = self.sheet_index(sheet)?;
         let mut next = self.tables.clone();
-        let mut heads = Vec::new();
         for (key, t) in next.iter_mut().filter(|(_, t)| t.sheet == sheet) {
             let (_, _, left, right) = table_bounds(t);
             if grow == Some(key.as_str()) && col >= left && col <= right + 1 {
@@ -1531,8 +1588,7 @@ impl CalcWorkbook {
                         }
                     };
                     t.columns
-                        .insert(at + usize::try_from(i).unwrap_or(0), label.clone());
-                    heads.push((t.header_row, col + i, label));
+                        .insert(at + usize::try_from(i).unwrap_or(0), label);
                 }
                 if table_bounds(t).3 > MAX_COLUMN {
                     return Err(CalcError::Table(format!(
@@ -1561,12 +1617,8 @@ impl CalcWorkbook {
         self.model
             .insert_columns(index, col, count)
             .map_err(engine)?;
-        for (row, c, label) in heads {
-            self.model
-                .update_cell_with_text(index, row, c, &label)
-                .map_err(engine)?;
-        }
         self.tables = next;
+        self.write_headings(sheet)?;
         self.after_shift(sheet, |a| {
             Some(CellAddress {
                 col: if a.col >= col { a.col + count } else { a.col },
@@ -1615,10 +1667,12 @@ impl CalcWorkbook {
                 t.left_col -= count;
             }
         }
+        self.keep_merged_content(sheet, true, col, end)?;
         self.model
             .delete_columns(index, col, count)
             .map_err(engine)?;
         self.tables = next;
+        self.write_headings(sheet)?;
         self.after_shift(sheet, |a| {
             if a.col < col {
                 Some(a.clone())
@@ -1761,13 +1815,20 @@ impl CalcWorkbook {
             }
             _ => None,
         };
-        if let FormatChange::Fill(Some(c)) = change
+        if let FormatChange::Border(b) = change {
+            return self.border_range(index, range, b);
+        }
+        if let FormatChange::Fill(Some(c)) | FormatChange::TextColor(Some(c)) = change
             && !is_hex_colour(c)
         {
             return Err(CalcError::Cell("colours are written #RRGGBB".into()));
         }
         let align = match change {
             FormatChange::Align(a) => Some(alignment(a)?),
+            _ => None,
+        };
+        let valign = match change {
+            FormatChange::Vertical(v) => Some(vertical(v)?),
             _ => None,
         };
         for row in range.top..=range.bottom {
@@ -1787,11 +1848,16 @@ impl CalcWorkbook {
                     }
                     FormatChange::Bold(b) => style.font.b = *b,
                     FormatChange::Italic(i) => style.font.i = *i,
-                    FormatChange::Fill(c) => {
-                        style.fill.color = c
-                            .as_ref()
-                            .map_or(Color::None, |c| Color::Rgb(c.to_uppercase()));
+                    FormatChange::Fill(c) => style.fill.color = colour(c.as_deref()),
+                    FormatChange::TextColor(c) => style.font.color = colour(c.as_deref()),
+                    FormatChange::Vertical(_) => {
+                        let mut a = style.alignment.clone().unwrap_or_default();
+                        if let Some(v) = &valign {
+                            a.vertical = v.clone();
+                        }
+                        style.alignment = Some(a);
                     }
+                    FormatChange::Border(_) => {}
                     FormatChange::Align(_) => {
                         let mut a = style.alignment.clone().unwrap_or_default();
                         if let Some(h) = &align {
@@ -1829,11 +1895,26 @@ impl CalcWorkbook {
             .map_err(engine)?;
         style.font.b = look.bold;
         style.font.i = look.italic;
-        if let Some(c) = &look.fill {
-            if !is_hex_colour(c) {
-                return Err(CalcError::Cell("colours are written #RRGGBB".into()));
-            }
-            style.fill.color = Color::Rgb(c.to_uppercase());
+        if [&look.fill, &look.color]
+            .into_iter()
+            .flatten()
+            .any(|c| !is_hex_colour(c))
+        {
+            return Err(CalcError::Cell("colours are written #RRGGBB".into()));
+        }
+        if look.fill.is_some() {
+            style.fill.color = colour(look.fill.as_deref());
+        }
+        if look.color.is_some() {
+            style.font.color = colour(look.color.as_deref());
+        }
+        if let Some(b) = &look.borders {
+            set_borders(&mut style, b)?;
+        }
+        if let Some(v) = &look.valign {
+            let mut alignment_of = style.alignment.clone().unwrap_or_default();
+            alignment_of.vertical = vertical(v)?;
+            style.alignment = Some(alignment_of);
         }
         if let Some(a) = &look.align {
             let mut alignment_of = style.alignment.clone().unwrap_or_default();
@@ -1848,7 +1929,7 @@ impl CalcWorkbook {
             .map_err(engine)
     }
 
-    /// How a cell looks (bold, italic, fill, alignment).
+    /// How a cell looks (bold, italic, colours, alignment, borders).
     #[must_use]
     pub fn look(&self, sheet: &str, row: i32, col: i32) -> CellLook {
         let Ok(index) = self.sheet_index(sheet) else {
@@ -1869,6 +1950,9 @@ impl CalcWorkbook {
                 HorizontalAlignment::Right => Some("right".to_owned()),
                 _ => None,
             }),
+            color: colour_hex(&style.font.color),
+            valign: vertical_word(&style),
+            borders: borders_of(&style),
         }
     }
 

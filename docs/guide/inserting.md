@@ -24,9 +24,15 @@ A copy of the picture is saved inside the report, so it does not matter if the o
 
 With the picture selected, `Delete` removes it, the arrow keys move the cursor past it, and `Escape` lets it go. `Ctrl+Z` undoes a change in size or a delete.
 
+To put a picture or a half-width chart at the side, click it and press **Left**, **Centre** or **Right** above it.
+
+## A symbol
+
+Click **Insert** › **Symbol** and click the ones you need, such as ৳ or ©. The panel stays open until you close it, and shows the ones you used last.
+
 ## Zoom the pages
 
-Hold `Ctrl` and turn the mouse wheel, or press `Ctrl` and `+` or `-`, to zoom the pages in or out. `Ctrl+0` goes back to 100%. The zoom box beside **Classic editor** shows the zoom; pick a level there, or **Page width** to fit the page across the window. The zoom changes only how the pages look on screen, not the PDF.
+Hold `Ctrl` and turn the mouse wheel, or press `Ctrl` and the number pad’s `+` or `-`, to zoom the pages in or out (the other `+` key makes superscript). `Ctrl+0` goes back to 100%. The zoom box beside **Classic editor** shows the zoom; pick a level there, or **Page width** to fit the page across the window. The zoom changes only how the pages look on screen, not the PDF.
 
 ## An equation
 

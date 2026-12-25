@@ -2,6 +2,18 @@
 
 The **References** group on the **Insert** tab adds citations, a list of the works you cite, and an index with page numbers. DocuGrid keeps them right when the report changes.
 
+## Footnotes and endnotes
+
+Put the cursor after a word and click **Footnote** or **Endnote** on the **Insert** tab. A footnote stands at the foot of its page, an endnote at the end of the report or of its section. Double-click a note's number to change its text or where it is printed. Delete the number and the note goes too.
+
+## Refer to a table, figure or heading
+
+Click **Insert** › **Cross-reference** and pick what to refer to. The text says, for example, *Table 2*, and changes by itself when the numbers do.
+
+## Add a contents list
+
+Click **Insert** › **Contents list** for a list of the headings, tables or figures with their page numbers, anywhere in the report. To take it out, put the cursor at the start of the paragraph after it and press `Backspace`.
+
 ## Cite a work
 
 1. Click where the citation should go and click **Citation**.

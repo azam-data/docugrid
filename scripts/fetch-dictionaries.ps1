@@ -29,7 +29,17 @@ New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 foreach ($f in $Files) {
     $out = Join-Path $Dest $f.Name
     $tmp = "$out.part"
-    Invoke-WebRequest -Uri "$Base/$($f.Src)" -OutFile $tmp -UseBasicParsing
+    # The server is busy at times (503): wait a little longer each time.
+    for ($try = 1; ; $try++) {
+        try {
+            Invoke-WebRequest -Uri "$Base/$($f.Src)" -OutFile $tmp -UseBasicParsing
+            break
+        } catch {
+            if ($try -ge 6) { throw }
+            Write-Host "$($f.Name): try $try failed, trying again"
+            Start-Sleep -Seconds (10 * $try)
+        }
+    }
     if ($f.Sha) {
         $got = (Get-FileHash -Algorithm SHA256 $tmp).Hash.ToLowerInvariant()
         if ($got -ne $f.Sha) { Remove-Item $tmp -Force; throw "$($f.Name) hash mismatch: $got" }

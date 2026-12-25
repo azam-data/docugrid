@@ -190,7 +190,8 @@ fn check_content(name: &str, kind: PartKind, data: &[u8]) -> Result<(), VaultErr
         | PartKind::Theme
         | PartKind::DataQueries
         | PartKind::Charts
-        | PartKind::AgentLog => {
+        | PartKind::AgentLog
+        | PartKind::VersionList => {
             serde_json::from_slice::<serde::de::IgnoredAny>(data)
                 .map_err(|_| bad_part(name, "not well-formed JSON"))?;
         }
@@ -203,6 +204,11 @@ fn check_content(name: &str, kind: PartKind, data: &[u8]) -> Result<(), VaultErr
         PartKind::Model => {
             if !data.starts_with(b"PK\x03\x04") {
                 return Err(bad_part(name, "not an .xlsx file"));
+            }
+        }
+        PartKind::Version => {
+            if !data.starts_with(b"PK\x03\x04") {
+                return Err(bad_part(name, "not a version of the report"));
             }
         }
         PartKind::Snapshot => {
@@ -341,14 +347,86 @@ impl Package {
         refs
     }
 
-    fn zip(&self, encrypted: bool) -> Result<SecureBuf, VaultError> {
-        self.document.validate()?;
-        if let Some(missing) = self.missing_assets().first() {
-            return Err(bad_part(
+    /// The first picture the document shows must be here, and so all.
+    fn check_assets(&self) -> Result<(), VaultError> {
+        match self.missing_assets().first() {
+            Some(missing) => Err(bad_part(
                 missing.as_str(),
                 "image asset is missing from the package",
-            ));
+            )),
+            None => Ok(()),
         }
+    }
+
+    fn zip(&self, encrypted: bool) -> Result<SecureBuf, VaultError> {
+        self.check_assets()?;
+        self.zip_parts(encrypted, |_| true)
+    }
+
+    /// What of a package a version of the report has of its own. Pictures
+    /// and fonts stay beside it in the package, shared by all versions;
+    /// versions have no versions; what agents did is told once.
+    fn in_version(kind: PartKind) -> bool {
+        !matches!(
+            kind,
+            PartKind::Asset
+                | PartKind::Font
+                | PartKind::Version
+                | PartKind::VersionList
+                | PartKind::AgentLog
+        )
+    }
+
+    /// The report as it is now, to keep as a part named
+    /// `versions/<time>.zip`.
+    ///
+    /// # Errors
+    /// [`VaultError`] if the document is invalid.
+    pub fn to_version(&self) -> Result<Vec<u8>, VaultError> {
+        Ok(self.zip_parts(false, Self::in_version)?.as_slice().to_vec())
+    }
+
+    /// The package that the part `version` holds, with the parts named in
+    /// `shared` from this one.
+    ///
+    /// # Errors
+    /// [`VaultError`] if there is no such version, it is damaged, holds
+    /// something a version hasn't, or a picture of it is missing.
+    pub fn from_version(
+        &self,
+        version: &str,
+        shared: impl IntoIterator<Item = impl AsRef<str>>,
+        limits: &VaultLimits,
+    ) -> Result<Self, VaultError> {
+        let Some((PartKind::Version, zip)) = self.parts.get(version).map(|(k, d)| (*k, d)) else {
+            return Err(bad_part(version, "no such version in the package"));
+        };
+        let (mut package, _) = read_zip(zip, false, limits)?;
+        if let Some((name, _)) = package
+            .parts
+            .iter()
+            .find(|(_, (k, _))| !Self::in_version(*k))
+        {
+            return Err(bad_part(name, "not allowed in a version of the report"));
+        }
+        for name in shared {
+            let name = name.as_ref();
+            if let Some(part) = self.parts.get(name)
+                && matches!(part.0, PartKind::Asset | PartKind::Font)
+            {
+                package.parts.insert(name.to_owned(), part.clone());
+            }
+        }
+        package.check_assets()?;
+        Ok(package)
+    }
+
+    fn zip_parts(
+        &self,
+        encrypted: bool,
+        wanted: impl Fn(PartKind) -> bool,
+    ) -> Result<SecureBuf, VaultError> {
+        self.document.validate()?;
         let manifest = Manifest {
             format: "dgd".to_owned(),
             format_version: PACKAGE_FORMAT_VERSION,
@@ -368,6 +446,7 @@ impl Package {
         let mut ordered: Vec<(&str, PartKind, &[u8])> = self
             .parts
             .iter()
+            .filter(|(_, (k, _))| wanted(*k))
             .map(|(n, (k, d))| (n.as_str(), *k, d.as_slice()))
             .collect();
         ordered.sort_by(|a, b| (a.1, a.0).cmp(&(b.1, b.0)));
@@ -432,6 +511,17 @@ fn from_zip(
     encrypted: bool,
     limits: &VaultLimits,
 ) -> Result<(Package, Manifest), VaultError> {
+    let read = read_zip(zip, encrypted, limits)?;
+    read.0.check_assets()?;
+    Ok(read)
+}
+
+/// A package as its ZIP has it. The caller checks its pictures.
+fn read_zip(
+    zip: &[u8],
+    encrypted: bool,
+    limits: &VaultLimits,
+) -> Result<(Package, Manifest), VaultError> {
     let mut manifest = None;
     let mut document = None;
     let mut parts = BTreeMap::new();
@@ -456,12 +546,6 @@ fn from_zip(
     let document = document.ok_or(VaultError::Missing("document.json"))?;
     let package = Package { document, parts };
     manifest.check(encrypted, package.has_snapshots())?;
-    if let Some(missing) = package.missing_assets().first() {
-        return Err(bad_part(
-            missing.as_str(),
-            "image asset is missing from the package",
-        ));
-    }
     Ok((package, manifest))
 }
 

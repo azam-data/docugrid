@@ -27,6 +27,7 @@
         <button id="btn-recent" class="btn-subtle" type="button" aria-haspopup="menu" title="Open a report used lately">Recent ▾</button>
         <button id="btn-save" class="btn-subtle" type="button" title="Save (Ctrl+S)">Save</button>
         <button id="btn-save-as" class="btn-subtle" type="button" title="Save under a new name (Ctrl+Shift+S)">Save As</button>
+        <button id="btn-file-menu" class="btn-subtle" type="button" aria-haspopup="menu" title="Document details, autosave and recovered reports">File ▾</button>
         <div class="divider-v" aria-hidden="true"></div>
         <button id="btn-undo" class="btn-subtle" type="button" disabled>Undo</button>
         <button id="btn-redo" class="btn-subtle" type="button" disabled>Redo</button>
@@ -109,10 +110,13 @@
               <button id="fmt-italic" class="fmt-btn" type="button" title="Italic (Ctrl+I)" aria-label="Italic"><em>I</em></button>
               <button id="fmt-underline" class="fmt-btn" type="button" title="Underline (Ctrl+U)" aria-label="Underline"><u>U</u></button>
               <button id="fmt-strike" class="fmt-btn" type="button" title="Strikethrough" aria-label="Strikethrough"><s>S</s></button>
+              <button id="fmt-superscript" class="fmt-btn" type="button" title="Superscript, as in 10² (Ctrl+Shift+=)" aria-label="Superscript">x²</button>
+              <button id="fmt-subscript" class="fmt-btn" type="button" title="Subscript, as in H₂O (Ctrl+=)" aria-label="Subscript">x₂</button>
               <button id="fmt-color" class="fmt-btn" type="button" title="Text colour (theme palette)" aria-label="Text colour">A▾</button>
               <button id="fmt-highlight" class="fmt-btn" type="button" title="Highlight (theme palette)" aria-label="Highlight">▮▾</button>
               <button id="fmt-link" class="fmt-btn" type="button" title="Link (Ctrl+K)" aria-label="Link">🔗</button>
               <button id="fmt-case" class="fmt-btn" type="button" title="Change case (Shift+F3 goes round small letters, first letters and capitals)" aria-label="Change case" aria-haspopup="menu">Aa▾</button>
+              <button id="fmt-characters" class="fmt-btn" type="button" title="Small capitals, letter spacing and a large first letter" aria-label="Characters" aria-haspopup="menu">Aᴀ▾</button>
               <button id="fmt-painter" class="fmt-btn" type="button" aria-pressed="false">Format painter</button>
               <button id="fmt-clear" class="fmt-btn" type="button" title="Clear formatting" aria-label="Clear formatting">✕</button>
               <div class="divider-v" aria-hidden="true"></div>
@@ -121,6 +125,9 @@
               <button class="fmt-btn" type="button" data-align="justify" title="Justify" aria-label="Justify">☰</button>
               <button class="fmt-btn" type="button" data-list="bullet" title="Bullet list" aria-label="Bullet list">•≡</button>
               <button class="fmt-btn" type="button" data-list="ordered" title="Numbered list" aria-label="Numbered list">1.</button>
+              <button id="fmt-indent-less" class="fmt-btn" type="button" title="Less indent: 10 mm back out" aria-label="Less indent">⇤</button>
+              <button id="fmt-indent-more" class="fmt-btn" type="button" title="More indent: 10 mm further in" aria-label="More indent">⇥</button>
+              <button id="fmt-spacing" class="fmt-btn" type="button" title="Line spacing, space above and below, and the Paragraph window with all indents" aria-label="Line and paragraph spacing">↕</button>
               <button id="fmt-hidden" class="fmt-btn" type="button" aria-pressed="false" title="Hidden marks: show spaces, paragraph ends, line, page and column breaks (Ctrl+Shift+8)" aria-label="Hidden marks">¶</button>
               <button id="fmt-dir" class="fmt-btn" type="button" title="Text direction: automatic, left to right, or right to left">⇄ Auto</button>
               <select id="fmt-lang" title="Language of this block (letter shapes and PDF readers; spelling goes by the letters used)" aria-label="Language">
@@ -143,10 +150,11 @@
               <button id="btn-split-preview" class="btn-subtle" type="button" title="Show the real pages beside the editor (Ctrl+P)">Split Typst Preview</button>
               <button id="btn-view-pages" class="btn-subtle" type="button" aria-pressed="true" title="Work on the real pages, laid out as in the PDF">Pages</button>
               <button id="btn-view-classic" class="btn-subtle" type="button" aria-pressed="false" title="The editor of earlier versions, for typing">Classic editor</button>
+              <button id="btn-view-ruler" class="btn-subtle" type="button" aria-pressed="true" title="Show or hide the ruler over the page, with the paragraph’s indents and tab stops">Ruler</button>
               <button id="btn-two-pages" class="btn-subtle" type="button" aria-pressed="false">Two pages</button>
               <button id="btn-thumbs" class="btn-subtle" type="button" aria-pressed="false">Thumbnails</button>
               <button id="btn-spelling" class="btn-subtle" type="button" aria-pressed="false">Check typing</button>
-              <select id="page-zoom" class="mini-select page-zoom" aria-label="Zoom" title="Zoom of the pages (Ctrl+wheel, Ctrl+plus, Ctrl+minus, Ctrl+0)"></select>
+              <select id="page-zoom" class="mini-select page-zoom" aria-label="Zoom" title="Zoom of the pages (Ctrl+wheel, Ctrl+plus on the number pad, Ctrl+minus, Ctrl+0)"></select>
             </div>
           </div>
           <div class="panes-row">
@@ -379,8 +387,10 @@
                 <select id="select-pdf-preset">
                   <option value="print">Print / board pack (300 DPI)</option>
                   <option value="digital">Digital / email (150 DPI)</option>
+                  <option value="print_shop">Print shop (bleed and crop marks)</option>
                 </select>
                 <div class="muted">Every export is PDF/A-2a and PDF/UA-1.</div>
+                <div id="print-shop-note" class="muted hidden">Each page gets 3 mm more on every side, for colours and pictures that run to the edge, and marks that show where to cut. Colours stay RGB. It has no sign-back marks.</div>
               </div>
               <div class="panel-section">
                 <span class="panel-label">Before export</span>
@@ -398,7 +408,7 @@
                 <div class="layer-check-row"><label><input type="checkbox" data-layer="tables" checked> Tables</label></div>
                 <div class="layer-check-row"><label><input type="checkbox" data-layer="charts" checked> Charts</label></div>
                 <div class="layer-check-row"><label><input type="checkbox" data-layer="images" checked> Images</label></div>
-                <div class="layer-check-row"><label><input type="checkbox" data-layer="master_chrome" checked> Headers, footers and watermark</label></div>
+                <div class="layer-check-row"><label><input type="checkbox" data-layer="master_chrome" checked> Headers, footers, watermark, background and border</label></div>
               </div>
               <div class="panel-section">
                 <button id="btn-export" class="btn-primary" type="button">Export PDF…</button>
@@ -543,6 +553,7 @@
   </div>
 
   <div id="popover-color" class="floating-popover hidden" role="dialog" aria-label="Colour"></div>
+  <div id="popover-symbols" class="floating-popover symbol-panel hidden" role="dialog" aria-label="Symbols"></div>
   <div id="popover-columns" class="floating-popover hidden" role="dialog" aria-label="Page columns"></div>
 
   <div id="popover-value" class="floating-popover popover-wide hidden" role="dialog" aria-label="Insert a live value">

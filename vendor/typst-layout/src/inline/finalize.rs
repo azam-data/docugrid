@@ -1,4 +1,5 @@
 use typst_library::introspection::SplitLocator;
+use typst_library::layout::Frame;
 use typst_utils::Numeric;
 
 use super::*;
@@ -20,16 +21,30 @@ pub fn finalize(
     {
         region.x.min(
             p.config.hanging_indent
-                + lines.iter().map(|line| line.width).max().unwrap_or_default(),
+                + lines
+                    .iter()
+                    .enumerate()
+                    .map(|(i, line)| line.width + p.drop_indent(i))
+                    .max()
+                    .unwrap_or_default(),
         )
     } else {
         region.x
     };
 
     // Stack the lines into one frame per region.
-    lines
+    let mut frames = lines
         .iter()
-        .map(|line| commit(engine, p, line, width, region.y, locator))
-        .collect::<SourceResult<_>>()
-        .map(Fragment::frames)
+        .enumerate()
+        .map(|(i, line)| commit(engine, p, line, i, width, region.y, locator))
+        .collect::<SourceResult<Vec<_>>>()?;
+
+    // DocuGrid patch: a paragraph shorter than its large first letter goes on
+    // to the letter's foot.
+    if let (Some((n, _)), Some(last)) = (p.drop, frames.last()) {
+        let size = Size::new(width, last.height());
+        frames.resize_with(n.max(frames.len()), || Frame::soft(size));
+    }
+
+    Ok(Fragment::frames(frames))
 }

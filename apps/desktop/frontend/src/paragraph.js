@@ -1,0 +1,177 @@
+// Home > Paragraph (Phase WP): indents, line spacing, the space around, tab
+// stops, page flow, borders and shading of the selected paragraphs, headings
+// and lists, from buttons, a menu and a window; and a divider line. On the
+// pages they act on what is selected there.
+import { dialog } from './calc.js';
+import { $, h, popMenu, show, toast } from './dom.js';
+import { editorCommands, editorView, formatSelection } from './editor.js';
+import { focusDocument, pagesText } from './pageedit.js';
+import { formFields, heading, row, ticks } from './pageform.js';
+import { BORDER_STYLES, borderEdges, DROP_CAPS, FIRST_LINES, FLOWS, formatChange, formatFromForm, formFromFormat, indentBy, LINE_SPACINGS, spaceToggle, TAB_LEADERS, tabAligns, tabRows, withFormat } from './paragraphmodel.js';
+import { schema } from './schema.js';
+
+/** The selected blocks that can be spaced, as `{ node, pos }`. */
+function selectedBlocks() {
+  const { doc, selection } = editorView().state;
+  const blocks = [];
+  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+    if (node.type === schema.nodes.section) return true;
+    if (node.type.spec.attrs?.format) blocks.push({ node, pos });
+    return false;
+  });
+  return blocks;
+}
+
+/** Gives each selected block the format that `change` makes of its own. */
+export function changeFormat(change) {
+  if (pagesText.inCell()) {
+    toast('A table cell’s text is set out in Tables & Calc.');
+    return;
+  }
+  formatSelection(() => {
+    const view = editorView();
+    const { tr } = view.state;
+    for (const { node, pos } of selectedBlocks()) tr.setNodeAttribute(pos, 'format', change(node.attrs.format));
+    if (tr.docChanged) view.dispatch(tr.setMeta('label', 'Paragraph spacing'));
+  });
+}
+
+/** The first selected block that can be spaced, or null. */
+export async function spacedBlock() {
+  return pagesText.inCell() ? null : pagesText.read(() => selectedBlocks()[0]?.node ?? null);
+}
+
+/** The first selected block, or null with a word on what to do. */
+async function blockHere() {
+  const node = await spacedBlock();
+  if (!node) toast('Put the cursor in a paragraph, heading or list first.');
+  return node;
+}
+
+/** Whether a block's text runs right to left. */
+export const isRtl = (attrs) => attrs.dir === 'rtl' || (attrs.dir === 'auto' && attrs.lang === 'ar');
+
+/** The window's rows of tab stops: a place, how the text stands there and
+ * what fills the room, with a button to take each away. `rows()` reads
+ * them. */
+function tabEditor(format, rtl) {
+  const list = h('div', { class: 'tab-rows' });
+  const options = (choices) => choices.map(([value, text]) => h('option', { value }, text));
+  const add = (r) => {
+    const mm = h('input', { type: 'number', step: '0.5', min: '0', value: r.mm, 'aria-label': 'Tab stop place (mm)' });
+    const align = h('select', { 'aria-label': 'Tab stop kind' }, options(tabAligns(rtl)));
+    const leader = h('select', { 'aria-label': 'Tab stop leader' }, options(TAB_LEADERS));
+    align.value = r.align;
+    leader.value = r.leader;
+    const line = h('div', { class: 'ps-row tab-row' }, mm, align, leader);
+    line.append(h('button', { class: 'btn-subtle', type: 'button', title: 'Take this stop away', onclick: () => line.remove() }, '✕'));
+    list.append(line);
+  };
+  for (const r of tabRows(format)) add(r);
+  const more = h('button', { class: 'btn-subtle', type: 'button', onclick: () => add({ mm: '', align: 'start', leader: 'none' }) }, 'Add a stop');
+  const rows = () =>
+    [...list.querySelectorAll('.tab-row')].map((line) => {
+      const [mm, align, leader] = line.querySelectorAll('input, select');
+      return { mm: mm.value, align: align.value, leader: leader.value };
+    });
+  return { node: h('div', null, list, more), rows };
+}
+
+/** The Paragraph window, on the first selected block. */
+export async function openParagraph() {
+  const node = await blockHere();
+  if (!node) return;
+  const { attrs, type } = node;
+  const { inputs, pick, number, tick, color, read } = formFields('pf', formFromFormat(attrs.format));
+  const rtl = isRtl(attrs);
+  const tabs = tabEditor(attrs.format, rtl);
+  const isParagraph = type === schema.nodes.paragraph;
+  const [start, end] = rtl ? ['Right (mm)', 'Left (mm)'] : ['Left (mm)', 'Right (mm)'];
+  const by = number('by', 'By (mm)');
+  const firstLine = row(pick('special', 'First line', FIRST_LINES), by);
+  const form = h(
+    'div',
+    { class: 'page-setup' },
+    heading('Space'),
+    row(number('before', 'Above (pt)'), number('after', 'Below (pt)'), number('line', 'Line spacing (lines)')),
+    h('p', { class: 'muted' }, 'Leave Above or Below empty for the report’s own space. Between two paragraphs, the larger of the two holds.'),
+    heading('Indents'),
+    row(number('start', start), number('end', end)),
+    firstLine,
+    heading('Page flow'),
+    ticks(...FLOWS.map(([id, words]) => tick(id, words))),
+    heading('Border and shading'),
+    ticks(...borderEdges(rtl).map(([edge, words]) => tick(`edge_${edge}`, words))),
+    row(pick('border_style', 'Line', BORDER_STYLES), number('border_width', 'Thickness (points)'), color('border_color', 'Colour'), number('border_padding', 'From the text (mm)')),
+    row(tick('shaded', 'Shade it'), color('shading', 'Shading')),
+    heading('Lines and words'),
+    ticks(tick('no_line_numbers', 'No line numbers'), tick('no_hyphenation', 'Don’t hyphenate')),
+    isParagraph && row(pick('drop_cap', 'Large first letter', DROP_CAPS.map(([n, words]) => [String(n), words]))),
+    isParagraph && heading('Tab stops'),
+    isParagraph && h('p', { class: 'muted' }, 'From the column’s start, in mm. Past the last stop, a tab goes to the next 12.7 mm. Click the ruler over the page to add a stop; drag one off it to take it away.'),
+    isParagraph && tabs.node,
+  );
+  for (const id of ['before', 'after']) inputs[id].placeholder = 'Automatic';
+  inputs.line.step = '0.05';
+  const shade = () => (inputs.shading.disabled = !inputs.shaded.checked);
+  inputs.shaded.addEventListener('change', shade);
+  shade();
+  const follow = () => show(by, inputs.special.value !== 'none');
+  inputs.special.addEventListener('change', follow);
+  follow();
+  show(firstLine, isParagraph);
+  dialog('Paragraph', form, [], 'Apply', () => {
+    const { format, error } = formatFromForm({ ...read(), tabs: isParagraph ? tabs.rows() : tabRows(attrs.format) });
+    if (error) {
+      toast(error, 'error');
+      return false;
+    }
+    const change = formatChange(attrs.format, format);
+    changeFormat((f) => withFormat(f, change));
+    return true;
+  });
+}
+
+async function spacingMenu(e) {
+  const box = e.currentTarget.getBoundingClientRect();
+  const node = await blockHere();
+  if (!node) return;
+  const { format } = node.attrs;
+  const now = format?.line_percent ?? 100;
+  const lines = LINE_SPACINGS.map((p) => [
+    `${p === now ? '✓ ' : ''}${(p / 100).toFixed(p % 10 ? 2 : 1)} lines`,
+    () => changeFormat((f) => withFormat(f, { line_percent: p === 100 ? undefined : p })),
+  ]);
+  const space = (id, words) => {
+    const { set, change } = spaceToggle(format, id);
+    return [`${set ? 'Remove' : 'Add'} space ${words}`, () => changeFormat((f) => withFormat(f, change))];
+  };
+  popMenu(
+    [
+      ...lines,
+      null,
+      space('space_before_pt', 'above'),
+      space('space_after_pt', 'below'),
+      ['Automatic spacing', () => changeFormat((f) => withFormat(f, { space_before_pt: undefined, space_after_pt: undefined, line_percent: undefined }))],
+      null,
+      ['Paragraph window…', openParagraph],
+      ['Insert a divider line', () => editorCommands.divider()],
+    ],
+    box.left,
+    box.bottom + 4,
+    'Line and paragraph spacing',
+    focusDocument,
+  );
+}
+
+export function initParagraph() {
+  const buttons = {
+    'fmt-indent-less': () => changeFormat((f) => indentBy(f, -1)),
+    'fmt-indent-more': () => changeFormat((f) => indentBy(f, 1)),
+    'fmt-spacing': spacingMenu,
+  };
+  for (const [id, run] of Object.entries(buttons)) {
+    $(id).addEventListener('mousedown', (e) => e.preventDefault());
+    $(id).addEventListener('click', run);
+  }
+}
