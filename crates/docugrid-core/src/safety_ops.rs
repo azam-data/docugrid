@@ -249,7 +249,7 @@ impl<H: Host> Session<H> {
                 });
             }
         }
-        copies.sort_by(|a, b| b.at.cmp(&a.at));
+        copies.sort_by_key(|c| std::cmp::Reverse(c.at));
         Response::RecoveryCopies { copies }
     }
 
