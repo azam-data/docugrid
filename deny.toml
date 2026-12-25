@@ -38,6 +38,12 @@ ignore = [
     # DocuGrid's own code no longer calls it (fsType is read by hand in
     # docugrid-typeset/src/pcfonts.rs). Remove when Typst moves to skrifa.
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser via typst, charts-rs, fontdb; unmaintained, no fixed release, no known flaw" },
+    # chrono 0.4.46 was marked unmaintained in December 2026; no version of it
+    # is free of the notice. IronCalc 0.9.1 (latest), the spreadsheet engine,
+    # needs it. It is not a security finding. The owner agreed to this
+    # exception on 2026-12-25. DocuGrid's own code calls it in one place
+    # (`today` in docugrid-core/src/util.rs). Remove when IronCalc moves off it.
+    { id = "RUSTSEC-2026-0543", reason = "chrono via ironcalc; unmaintained, no fixed release, no known flaw" },
 ]
 
 [licenses]

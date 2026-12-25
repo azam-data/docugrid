@@ -667,3 +667,8 @@ to install the tools on a new cloud machine.
   that need the data engine, unit tests, `npm run check`, clippy; both editors in
   jsdom (`versions.mjs` in the project folder's `.task-notes`; session 11's
   `safety.mjs` still passes). Not tried: how it looks, the Windows app by hand.
+- **Speed at the phase's end** (Linux, render worker, 95 in 100 keys): 22, 43 and
+  100 ms on 33, 108 and 297 pages (Phase 11: 18, 37 and 90 on another machine;
+  not timed side by side).
+- `deny.toml` has an exception for `chrono` (unmaintained, needed by IronCalc);
+  the owner said yes on 2026-12-25.

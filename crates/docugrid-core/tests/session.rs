@@ -430,7 +430,13 @@ fn the_copy_of_a_protected_report_needs_its_passphrase() {
     call(&mut s, &json!({"cmd":"unprotect"}));
     assert_eq!(call(&mut s, &json!({"cmd":"keep_safe"}))["how"], "copied");
     for f in std::fs::read_dir(&recovery).unwrap() {
-        let bytes = std::fs::read(f.unwrap().path()).unwrap();
+        let f = f.unwrap();
+        if f.path().extension().is_some_and(|e| e == "lock") {
+            // Windows lets nobody read a file that is held.
+            assert_eq!(f.metadata().unwrap().len(), 0);
+            continue;
+        }
+        let bytes = std::fs::read(f.path()).unwrap();
         let text = String::from_utf8_lossy(&bytes);
         assert!(!text.contains("Merger") && !text.starts_with("DGRD"));
     }
