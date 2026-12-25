@@ -447,6 +447,7 @@ mod tests {
             sources,
             citation_style: style,
             endnotes_at: crate::EndnotePlace::Report,
+            details: crate::DocumentDetails::default(),
         }
     }
 

@@ -235,7 +235,7 @@ impl<H: Host> Session<H> {
             at: self.doc.history.position(),
             with_edit,
         });
-        self.doc.dirty = true;
+        self.doc.changes.mark();
         Ok(())
     }
 
@@ -259,7 +259,7 @@ impl<H: Host> Session<H> {
             d.theme_history.redo_applied = d.history.applied();
         }
         d.theme_history.redo.push(step);
-        d.dirty = true;
+        d.changes.mark();
         Ok(true)
     }
 
@@ -280,7 +280,7 @@ impl<H: Host> Session<H> {
         }
         std::mem::swap(&mut d.theme, &mut step.theme);
         d.theme_history.undo.push(step);
-        d.dirty = true;
+        d.changes.mark();
         Ok(true)
     }
 }

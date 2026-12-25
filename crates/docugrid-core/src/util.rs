@@ -24,6 +24,16 @@ pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Resul
     dgd_vault::write_atomic(path, &json)
 }
 
+/// A time as milliseconds since 1970 (UTC).
+pub(crate) fn millis(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+pub(crate) fn now_ms() -> u64 {
+    millis(SystemTime::now())
+}
+
 /// Today by the PC's own clock and time zone.
 #[must_use]
 pub(crate) fn today() -> Day {

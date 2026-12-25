@@ -249,6 +249,9 @@ fields.
   [Sources and citations](#sources-and-citations)). May be left out.
 - `endnotes_at`: where endnotes are printed: `"report"` (at the end of the
   report, the usual) or `"section"` (at the end of the section they are in).
+- `details`: `{"author": "", "subject": "", "keywords": ["", ""]}`, written to
+  the properties of the PDF and the Word copy, not on the pages. May be left
+  out, as may each of the three.
 
 ### A section
 

@@ -55,6 +55,7 @@ fn session() -> Session<FakeHost> {
         view_key: Some([7; 32]),
         font_dirs: Vec::new(),
         recent_list: None,
+        recovery_dir: None,
         dictionaries: None,
         writing_file: None,
     };

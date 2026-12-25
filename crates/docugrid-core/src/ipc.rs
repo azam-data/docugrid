@@ -265,6 +265,17 @@ pub enum Request {
         #[serde(default)]
         id: Option<String>,
     },
+    /// Keep unsaved changes safe (Phase WP): saves the report to its file
+    /// when autosave is on, else writes a recovery copy. The UI sends it
+    /// every few minutes. Answers `kept_safe`.
+    KeepSafe,
+    /// The recovery copies a DocuGrid that stopped left behind.
+    RecoveryCopies,
+    /// Open one of `recovery_copies` by its `id`; answers like
+    /// `open_document`.
+    Recover { id: String },
+    /// Delete one of `recovery_copies`; answers like it.
+    DropRecovery { id: String },
     /// Pick a template and check it (part 6-6): its fields when it is
     /// fine, or every problem when not. The checked template waits for
     /// `template_create`.
@@ -389,8 +400,8 @@ pub enum Request {
     IgnoreGrammar { rule: String, text: String },
     /// The user's writing settings: whether the text is checked while
     /// typing, for grammar too, which English is right, their own
-    /// dictionary, AutoCorrect (Phase 11 part 5), the ruler and the symbols
-    /// used last (Phase WP).
+    /// dictionary, AutoCorrect (Phase 11 part 5), the ruler, the symbols
+    /// used last and autosave (Phase WP).
     /// They belong to the user, not to the report. AutoCorrect works on
     /// typed letters only: text that a command puts in stays as given.
     WritingSettings,
@@ -418,6 +429,8 @@ pub enum Request {
         ruler: Option<bool>,
         #[serde(default)]
         symbols: Option<Vec<String>>,
+        #[serde(default)]
+        autosave: Option<bool>,
     },
     /// Undo one step.
     Undo,
@@ -1230,6 +1243,27 @@ pub struct RecentView {
     pub at: u64,
 }
 
+/// A recovery copy left behind: the name of its report's file, or the title
+/// of one never saved, and when it was made (milliseconds since 1970, UTC).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecoveryView {
+    pub id: String,
+    pub name: String,
+    pub at: u64,
+    /// It asks for its report's passphrase.
+    pub protected: bool,
+}
+
+/// What `keep_safe` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeptHow {
+    /// There was nothing new to keep.
+    Nothing,
+    Copied,
+    Saved,
+}
+
 /// Rust → UI.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -1269,6 +1303,17 @@ pub enum Response {
     /// The reports opened or saved lately, newest first.
     Recent {
         files: Vec<RecentView>,
+    },
+    /// What `keep_safe` did, and why autosave could not save, if it
+    /// couldn't.
+    KeptSafe {
+        how: KeptHow,
+        problem: Option<String>,
+        state: DocState,
+    },
+    /// The recovery copies left behind, newest first.
+    RecoveryCopies {
+        copies: Vec<RecoveryView>,
     },
     /// A protected file needs its passphrase (and maybe a keyfile).
     NeedsUnlock {
@@ -1401,6 +1446,8 @@ pub enum Response {
         ruler: bool,
         /// The symbols put in last, newest first.
         symbols: Vec<String>,
+        /// Save a report that has a file by itself, every few minutes.
+        autosave: bool,
     },
     /// Where a place on the pages is in the old editor: the block, which
     /// text of it (`slot`) and, when that is text the pages can edit, the
@@ -1675,6 +1722,8 @@ pub struct DocState {
     /// File name only; `None` until first saved.
     pub file_name: Option<String>,
     pub dirty: bool,
+    /// Brought back from a recovery copy, and not saved since.
+    pub recovered: bool,
     pub protected: bool,
     pub keyfile: bool,
     pub can_undo: bool,
@@ -1698,6 +1747,8 @@ pub struct DocState {
     pub type_look: TypeLook,
     /// Where the endnotes are printed (Phase WP).
     pub endnotes_at: docugrid_ast::EndnotePlace,
+    /// Author, subject and keywords (Phase WP).
+    pub details: docugrid_ast::DocumentDetails,
     /// A protected file is waiting for its passphrase.
     pub locked_file: Option<String>,
 }

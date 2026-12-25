@@ -904,6 +904,17 @@ impl Ctx<'_> {
             p.push_str("#import \"mitex/specs/mod.typ\": mitex-scope\n");
         }
         let _ = writeln!(p, "#set document(title: {})", lit(&doc.title));
+        let details = &doc.details;
+        if !details.author.is_empty() {
+            let _ = writeln!(p, "#set document(author: {})", lit(&details.author));
+        }
+        if !details.subject.is_empty() {
+            let _ = writeln!(p, "#set document(description: {})", lit(&details.subject));
+        }
+        if !details.keywords.is_empty() {
+            let words: Vec<String> = details.keywords.iter().map(|w| lit(w)).collect();
+            let _ = writeln!(p, "#set document(keywords: ({},))", words.join(", "));
+        }
         let _ = writeln!(
             p,
             "#set text(font: {}, size: {}pt, fill: {}, lang: \"en\")",

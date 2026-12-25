@@ -571,6 +571,7 @@ mod tests {
             sources: vec![],
             citation_style: crate::CitationStyle::AuthorDate,
             endnotes_at: crate::EndnotePlace::Report,
+            details: crate::DocumentDetails::default(),
         }
     }
 

@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    Block, BlockId, CitationStyle, Comment, CommentId, Document, EndnotePlace, SavedText, Section,
-    SectionColumns, SectionId, Source, SourceId,
+    Block, BlockId, CitationStyle, Comment, CommentId, Document, DocumentDetails, EndnotePlace,
+    SavedText, Section, SectionColumns, SectionId, Source, SourceId,
 };
 use crate::validate::{self, Limits, is_object_name};
 use crate::{AstError, ParagraphFormat};
@@ -108,6 +108,10 @@ pub enum Command {
     /// Where the endnotes are printed (Phase WP).
     SetEndnotePlace {
         at: EndnotePlace,
+    },
+    /// Author, subject and keywords, all three at once (Phase WP).
+    SetDetails {
+        details: DocumentDetails,
     },
 }
 
@@ -411,6 +415,11 @@ impl Command {
             Command::SetEndnotePlace { at } => {
                 let old = std::mem::replace(&mut doc.endnotes_at, at);
                 Ok(vec![Command::SetEndnotePlace { at: old }])
+            }
+            Command::SetDetails { details } => {
+                validate::validate_details(&details)?;
+                let old = std::mem::replace(&mut doc.details, details);
+                Ok(vec![Command::SetDetails { details: old }])
             }
         }
     }

@@ -62,7 +62,7 @@ impl<H: Host> Session<H> {
             .history
             .apply(doc, tx)
             .map_err(|e| format!("edit refused: {e}"))?;
-        self.doc.dirty = true;
+        self.doc.changes.mark();
         Ok(Response::Edited(self.state()))
     }
 }

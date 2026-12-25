@@ -973,3 +973,28 @@ fn endnotes_and_contents_lists_are_checked_and_undo() {
         .into();
     assert_eq!(shown, ["i", "iv", "ix", "xiv", "xl", "mcmxcix"]);
 }
+
+#[test]
+fn document_details_are_checked_and_undo() {
+    let mut d = Document::new("T").unwrap();
+    let written = |d: &Document| String::from_utf8(d.to_json().unwrap()).unwrap();
+    assert!(!written(&d).contains("details"));
+    let details = |keywords: &[&str]| docugrid_ast::DocumentDetails {
+        author: "A. Rahman".into(),
+        subject: String::new(),
+        keywords: keywords.iter().map(|k| (*k).to_owned()).collect(),
+    };
+    let set = |k: &[&str]| docugrid_ast::Command::SetDetails {
+        details: details(k),
+    };
+    let undo = set(&["treasury", "liquidity"]).apply(&mut d).unwrap();
+    assert_eq!(Document::from_json(&d.to_json().unwrap()).unwrap(), d);
+    for bad in [&["a, b"][..], &[" "], &["x"; 51]] {
+        assert!(set(bad).apply(&mut d).is_err());
+    }
+    assert_eq!(d.details, details(&["treasury", "liquidity"]));
+    for c in undo {
+        c.apply(&mut d).unwrap();
+    }
+    assert!(!written(&d).contains("details"));
+}

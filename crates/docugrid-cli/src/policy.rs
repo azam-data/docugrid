@@ -63,6 +63,10 @@ impl Policy {
 const RECENT: &str =
     "the list of recent reports is for people; agents open files with open_document";
 
+/// Why agents have nothing to do with recovery copies: they are of reports
+/// that people had open.
+const RECOVERY: &str = "recovery copies are for people working in DocuGrid; agents save with save";
+
 /// Why agents don't see the writing settings: they are one person's, for
 /// all their reports.
 const WRITING: &str = "the writing settings and the user's own dictionary are for people";
@@ -82,6 +86,10 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::RecentFiles { .. } => ("recent_files", Policy::PeopleOnly(RECENT)),
         Request::OpenRecent { .. } => ("open_recent", Policy::PeopleOnly(RECENT)),
         Request::ForgetRecent { .. } => ("forget_recent", Policy::PeopleOnly(RECENT)),
+        Request::KeepSafe { .. } => ("keep_safe", Policy::PeopleOnly(RECOVERY)),
+        Request::RecoveryCopies { .. } => ("recovery_copies", Policy::PeopleOnly(RECOVERY)),
+        Request::Recover { .. } => ("recover", Policy::PeopleOnly(RECOVERY)),
+        Request::DropRecovery { .. } => ("drop_recovery", Policy::PeopleOnly(RECOVERY)),
         Request::TemplateOpen { .. } => (
             "template_open",
             Policy::PeopleOnly("agents make documents from templates with dgd template new"),
@@ -279,6 +287,10 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("recent_files", Policy::PeopleOnly(RECENT)),
     ("open_recent", Policy::PeopleOnly(RECENT)),
     ("forget_recent", Policy::PeopleOnly(RECENT)),
+    ("keep_safe", Policy::PeopleOnly(RECOVERY)),
+    ("recovery_copies", Policy::PeopleOnly(RECOVERY)),
+    ("recover", Policy::PeopleOnly(RECOVERY)),
+    ("drop_recovery", Policy::PeopleOnly(RECOVERY)),
     (
         "template_open",
         Policy::PeopleOnly("agents make documents from templates with dgd template new"),

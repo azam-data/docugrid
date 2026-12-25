@@ -219,6 +219,31 @@ pub struct Document {
     /// Where the report's endnotes are printed (Phase WP).
     #[serde(default, skip_serializing_if = "EndnotePlace::is_report")]
     pub endnotes_at: EndnotePlace,
+    /// Who wrote the report and what it is about (Phase WP).
+    #[serde(default, skip_serializing_if = "DocumentDetails::is_empty")]
+    pub details: DocumentDetails,
+}
+
+/// What the file says about the report beside its title: written to the
+/// properties of the PDF and of the Word copy, never on the pages.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DocumentDetails {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subject: String,
+    /// Words to find the file by; at most 50, without commas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
+}
+
+impl DocumentDetails {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.author.is_empty() && self.subject.is_empty() && self.keywords.is_empty()
+    }
 }
 
 /// Where endnotes are printed: after the last text of the report, or of
@@ -985,6 +1010,7 @@ impl Document {
             sources: Vec::new(),
             citation_style: CitationStyle::AuthorDate,
             endnotes_at: EndnotePlace::Report,
+            details: DocumentDetails::default(),
         })
     }
 

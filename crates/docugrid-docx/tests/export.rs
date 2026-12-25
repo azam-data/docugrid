@@ -783,6 +783,40 @@ fn characters_and_a_large_first_letter_are_words_own() {
 }
 
 #[test]
+fn document_details_are_word_properties() {
+    let core = |details: serde_json::Value| {
+        let doc = serde_json::json!({"schema_version": 1, "title": "Test", "details": details, "sections": [
+            {"id": "s1", "master_page": "report-body", "blocks": []}]});
+        let document =
+            docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+        let (store, _) = assets();
+        let out = export(Input {
+            document: &document,
+            theme: &Theme::default(),
+            data: &fixture(),
+            charts: &charts(),
+            assets: &store,
+            preset: ExportPreset::Digital,
+            fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+        })
+        .expect("export");
+        part(&out.bytes, "docProps/core.xml")
+    };
+    let xml = core(
+        serde_json::json!({"author": "A & B", "subject": "Liquidity", "keywords": ["LCR", "NSFR"]}),
+    );
+    for part in [
+        "<dc:creator>A &amp; B</dc:creator>",
+        "<dc:subject>Liquidity</dc:subject>",
+        "<cp:keywords>LCR, NSFR</cp:keywords>",
+    ] {
+        assert!(xml.contains(part), "{part} in {xml}");
+    }
+    let xml = core(serde_json::json!({}));
+    assert!(xml.contains("<dc:creator>DocuGrid</dc:creator></cp:"), "{xml}");
+}
+
+#[test]
 fn endnotes_and_contents_lists_are_words_own() {
     let text = |t: &str| serde_json::json!({"type": "text", "text": t});
     let doc = serde_json::json!({"schema_version": 1, "title": "Test", "endnotes_at": "section", "sections": [

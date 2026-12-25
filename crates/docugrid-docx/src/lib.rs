@@ -31,9 +31,9 @@ use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
     Align, Block, BlockContent, BlockId, BorderStyle, ChartWidth, Citations, ContentsList,
-    EndnotePlace, Indents, IndexTerm, Inline, Lang, ListItem, Marks, ParagraphBorder,
-    ParagraphFormat, ParagraphStyle, Placement, Script, Section, Sparkline, TabAlign, TabLeader,
-    TabStop, TableLayout, TableLines, index_mark_at,
+    DocumentDetails, EndnotePlace, Indents, IndexTerm, Inline, Lang, ListItem, Marks,
+    ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement, Script, Section, Sparkline,
+    TabAlign, TabLeader, TabStop, TableLayout, TableLines, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
@@ -1994,6 +1994,23 @@ fn rels_xml(fixed: &str, rels: &[Rel]) -> String {
     xml
 }
 
+/// The file's properties beside its title, as Word's File > Info shows them.
+fn details_props(details: &DocumentDetails) -> String {
+    let author = match details.author.as_str() {
+        "" => "DocuGrid",
+        author => author,
+    };
+    let mut out = format!("<dc:creator>{}</dc:creator>", esc(author));
+    if !details.subject.is_empty() {
+        let _ = write!(out, "<dc:subject>{}</dc:subject>", esc(&details.subject));
+    }
+    if !details.keywords.is_empty() {
+        let words = details.keywords.join(", ");
+        let _ = write!(out, "<cp:keywords>{}</cp:keywords>", esc(&words));
+    }
+    out
+}
+
 /// Writes the Word copy.
 ///
 /// # Errors
@@ -2060,8 +2077,9 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
     );
     let core = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>{}</dc:title><dc:creator>DocuGrid</dc:creator></cp:coreProperties>"#,
-        esc(&w.input.document.title)
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>{}</dc:title>{}</cp:coreProperties>"#,
+        esc(&w.input.document.title),
+        details_props(&w.input.document.details)
     );
     let app = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>DocuGrid</Application></Properties>"#;

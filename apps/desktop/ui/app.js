@@ -4944,15 +4944,15 @@
       }
     }
     close($to) {
-      let close3 = this.findCloseLevel($to);
-      if (!close3)
+      let close4 = this.findCloseLevel($to);
+      if (!close4)
         return null;
-      while (this.depth > close3.depth)
+      while (this.depth > close4.depth)
         this.closeFrontierNode();
-      if (close3.fit.childCount)
-        this.placed = addToFragment(this.placed, close3.depth, close3.fit);
-      $to = close3.move;
-      for (let d = close3.depth + 1; d <= $to.depth; d++) {
+      if (close4.fit.childCount)
+        this.placed = addToFragment(this.placed, close4.depth, close4.fit);
+      $to = close4.move;
+      for (let d = close4.depth + 1; d <= $to.depth; d++) {
         let node = $to.node(d), add = node.type.contentMatch.fillBefore(node.content, true, $to.index(d));
         this.openFrontierNode(node.type, node.attrs, add);
       }
@@ -15648,7 +15648,7 @@
     });
     const ok = h("button", { class: danger ? "btn-danger" : "btn-primary", type: "button" }, okLabel);
     const cancel = h("button", { class: "btn-subtle", type: "button" }, "Cancel");
-    const close3 = () => {
+    const close4 = () => {
       show(modal, false);
       modal.onkeydown = null;
       if (store.workspace === "calc") $("calc-grid-container").focus({ preventScroll: true });
@@ -15661,10 +15661,10 @@
         else if (el.type === "number") values[id] = Number(el.value);
         else values[id] = el.value.trim();
       }
-      if (await done(values)) close3();
+      if (await done(values)) close4();
     };
     ok.onclick = submit2;
-    cancel.onclick = close3;
+    cancel.onclick = close4;
     fill(
       $("modal-calc-card"),
       h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
@@ -15672,7 +15672,7 @@
       h("div", { class: "modal-footer" }, fields.length || okLabel !== "Close" ? cancel : null, ok)
     );
     modal.onkeydown = (e) => {
-      if (e.key === "Escape") close3();
+      if (e.key === "Escape") close4();
       else if (e.key === "Enter" && e.target.tagName === "INPUT") submit2();
     };
     show(modal, true);
@@ -15787,7 +15787,7 @@
   }
   function colorDialog(title, current3, noneLabel, apply2) {
     const modal = $("modal-calc");
-    const close3 = () => {
+    const close4 = () => {
       show(modal, false);
       modal.onkeydown = null;
       $("calc-grid-container").focus({ preventScroll: true });
@@ -15798,7 +15798,7 @@
       used,
       noneLabel,
       pick: (c) => {
-        close3();
+        close4();
         apply2(c && HEX2.test(c) ? c.toUpperCase() : null);
       }
     });
@@ -15806,10 +15806,10 @@
       $("modal-calc-card"),
       h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
       h("div", { class: "modal-body" }, panel),
-      h("div", { class: "modal-footer" }, h("button", { class: "btn-subtle", type: "button", onclick: close3 }, "Cancel"))
+      h("div", { class: "modal-footer" }, h("button", { class: "btn-subtle", type: "button", onclick: close4 }, "Cancel"))
     );
     modal.onkeydown = (e) => {
-      if (e.key === "Escape") close3();
+      if (e.key === "Escape") close4();
     };
     show(modal, true);
     (panel.querySelector(".swatch.active") || panel.querySelector(".swatch")).focus();
@@ -15923,7 +15923,7 @@
   function bordersDialog() {
     if (!needSel()) return;
     const modal = $("modal-calc");
-    const close3 = () => {
+    const close4 = () => {
       show(modal, false);
       modal.onkeydown = null;
       $("calc-grid-container").focus({ preventScroll: true });
@@ -15971,10 +15971,10 @@
         ),
         h("p", { class: "columns-note" }, "A table’s own light lines are set in the report: right-click the table on the pages.")
       ),
-      h("div", { class: "modal-footer" }, h("button", { class: "btn-primary", type: "button", onclick: close3 }, "Done"))
+      h("div", { class: "modal-footer" }, h("button", { class: "btn-primary", type: "button", onclick: close4 }, "Done"))
     );
     modal.onkeydown = (e) => {
-      if (e.key === "Escape") close3();
+      if (e.key === "Escape") close4();
     };
     show(modal, true);
     style.focus();
@@ -16024,7 +16024,7 @@
   }
   function nameManager() {
     const names = store.overview?.names || [];
-    const close3 = () => show($("modal-calc"), false);
+    const close4 = () => show($("modal-calc"), false);
     const list2 = names.length ? names.map(
       (n) => h(
         "div",
@@ -16039,7 +16039,7 @@
             class: "btn-subtle btn-xs",
             type: "button",
             onclick: () => {
-              close3();
+              close4();
               goTo(n.name);
             }
           },
@@ -16246,7 +16246,7 @@
     groups.addEventListener("change", refill);
     list2.addEventListener("change", showSyntax);
     calc.holdEdit = Boolean(calc.editing);
-    const close3 = (name) => {
+    const close4 = (name) => {
       show(modal, false);
       modal.onkeydown = null;
       calc.holdEdit = false;
@@ -16254,9 +16254,9 @@
       else if (target && target.isConnected) target.focus();
       else $("calc-grid-container").focus({ preventScroll: true });
     };
-    const ok = h("button", { id: "fx-insert", class: "btn-primary", type: "button", onclick: () => list2.value && close3(list2.value) }, "Insert");
-    const cancel = h("button", { class: "btn-subtle", type: "button", onclick: () => close3(null) }, "Cancel");
-    list2.addEventListener("dblclick", () => list2.value && close3(list2.value));
+    const ok = h("button", { id: "fx-insert", class: "btn-primary", type: "button", onclick: () => list2.value && close4(list2.value) }, "Insert");
+    const cancel = h("button", { class: "btn-subtle", type: "button", onclick: () => close4(null) }, "Cancel");
+    list2.addEventListener("dblclick", () => list2.value && close4(list2.value));
     fill(
       $("modal-calc-card"),
       h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, "Insert function")),
@@ -16264,10 +16264,10 @@
       h("div", { class: "modal-footer" }, cancel, ok)
     );
     modal.onkeydown = (e) => {
-      if (e.key === "Escape") close3(null);
+      if (e.key === "Escape") close4(null);
       else if (e.key === "Enter" && list2.value) {
         e.preventDefault();
-        close3(list2.value);
+        close4(list2.value);
       } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.target === search2) {
         e.preventDefault();
         list2.focus();
@@ -19529,7 +19529,7 @@
         })
       );
     }
-    let timer5 = 0;
+    let timer6 = 0;
     async function check() {
       const ref = input.value.trim();
       if (!ref) return null;
@@ -19540,8 +19540,8 @@
       return v;
     }
     input.oninput = () => {
-      window.clearTimeout(timer5);
-      timer5 = window.setTimeout(check, 250);
+      window.clearTimeout(timer6);
+      timer6 = window.setTimeout(check, 250);
     };
     const insert2 = () => {
       const ref = input.value.trim();
@@ -19571,7 +19571,7 @@
     $("math-title").textContent = inline2 ? "Inline equation" : "Display equation";
     placeNear(pop, rect);
     input.focus();
-    let timer5 = 0;
+    let timer6 = 0;
     const check = async () => {
       const r = await call("check_equation", { latex: input.value });
       if (r.kind !== "equation") return;
@@ -19579,8 +19579,8 @@
       status.classList.toggle("error", !r.ok);
     };
     input.oninput = () => {
-      window.clearTimeout(timer5);
-      timer5 = window.setTimeout(check, 300);
+      window.clearTimeout(timer6);
+      timer6 = window.setTimeout(check, 300);
     };
     if (input.value) check();
     else status.textContent = "LaTeX, e.g. \\frac{a}{b}. Use {{Table[Column]}} for live values.";
@@ -19653,12 +19653,12 @@
       const { doc: doc3 } = view.state;
       const at = locateBlock(doc3, id);
       if (!at) return false;
-      const plan = planMove(sectionLevels(doc3), at.si, at.i, dir);
-      if (plan.error) {
-        toast(plan.error);
+      const plan2 = planMove(sectionLevels(doc3), at.si, at.i, dir);
+      if (plan2.error) {
+        toast(plan2.error);
         return false;
       }
-      moveRun(plan.from, plan.to, moveLabel(doc3, plan.from));
+      moveRun(plan2.from, plan2.to, moveLabel(doc3, plan2.from));
       return true;
     },
     /** Moves a block (with its heading run) before `beforeId`, or to the start of `sectionId`. */
@@ -20577,7 +20577,7 @@
       paint7.scrollLeft = box.scrollLeft;
       gutter.scrollTop = box.scrollTop;
     };
-    const close3 = () => {
+    const close4 = () => {
       list2 = { start: 0, items: [] };
       moved = false;
       box.removeAttribute("aria-activedescendant");
@@ -20590,21 +20590,21 @@
       const word = /^[A-Za-z_][A-Za-z0-9_]*$/.test(item2.label) ? item2.label : `"${item2.label.replaceAll('"', '""')}"`;
       const tail = item2.kind === "function" ? "(" : "";
       box.setRangeText(word + tail, list2.start, pos, "end");
-      close3();
+      close4();
       draw6();
       box.focus();
       wantColumns(box.value);
     };
     const show2 = (force = false) => {
       if (box.selectionStart !== box.selectionEnd) {
-        close3();
+        close4();
         return;
       }
       list2 = suggest(box.value, box.selectionStart, ctx(), 12, force);
       chosen = 0;
       moved = false;
       if (!list2.items.length) {
-        close3();
+        close4();
         if (force) fill(strip, h("span", { class: "muted" }, "No suggestions here."));
         return;
       }
@@ -20642,21 +20642,21 @@
       strip.children[chosen]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       box.setAttribute("aria-activedescendant", `dd-sql-opt-${chosen}`);
     };
-    let timer5 = null;
+    let timer6 = null;
     box.addEventListener("input", (e) => {
       errorAt = null;
       draw6();
       if (e.inputType === "insertText" || e.inputType === "insertCompositionText") show2();
-      else close3();
-      clearTimeout(timer5);
-      timer5 = setTimeout(() => wantColumns(box.value), 400);
+      else close4();
+      clearTimeout(timer6);
+      timer6 = setTimeout(() => wantColumns(box.value), 400);
     });
     box.addEventListener("scroll", sync2);
     let blurTimer = null;
     box.addEventListener("blur", () => {
       clearTimeout(blurTimer);
       blurTimer = setTimeout(() => {
-        if (document.activeElement !== box) close3();
+        if (document.activeElement !== box) close4();
       }, 150);
     });
     box.addEventListener("focus", () => clearTimeout(blurTimer));
@@ -20677,18 +20677,18 @@
       } else if (open3 && e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        close3();
+        close4();
       } else if (open3 && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End")) {
-        close3();
+        close4();
       }
     });
-    close3();
+    close4();
     draw6();
     return {
       el,
       strip,
       refresh: draw6,
-      close: close3,
+      close: close4,
       /** Marks where an error message points, if it says, and puts the caret there. */
       showError(message, base2 = 0) {
         const at = errorPosition(message);
@@ -21529,7 +21529,7 @@
   }
   function dataDialog(title, body, actions = [], onCancel = null) {
     const modal = $("modal-data");
-    const close3 = page2 ? void 0 : () => {
+    const close4 = page2 ? void 0 : () => {
       show(modal, false);
       modal.onkeydown = null;
     };
@@ -21542,18 +21542,18 @@
         "div",
         { class: "modal-footer" },
         page2 ? null : h("button", { class: "btn-subtle", type: "button", onclick: () => cancel() }, actions.length ? "Cancel" : "Close"),
-        actions.map(([label2, run2]) => h("button", { class: "btn-primary", type: "button", onclick: () => run2(close3) }, label2))
+        actions.map(([label2, run2]) => h("button", { class: "btn-primary", type: "button", onclick: () => run2(close4) }, label2))
       )
     );
     const cancel = () => {
-      close3();
+      close4();
       if (onCancel) onCancel();
     };
     modal.onkeydown = page2 ? null : (e) => {
       if (e.key === "Escape") cancel();
     };
     show(modal, true);
-    return close3;
+    return close4;
   }
   function popOutButton(editor, args, ready = () => true) {
     const btn = h(
@@ -21561,7 +21561,7 @@
       { id: `dd-${editor}-popout`, class: "btn-subtle btn-xs", type: "button", title: "Open this editor in a window of its own, maximised on your other monitor if you have one" },
       "⧉ Pop out"
     );
-    let close3 = null;
+    let close4 = null;
     btn.onclick = async () => {
       if (!ready()) return;
       const r = await call("open_editor_window", { editor, ...args });
@@ -21569,9 +21569,9 @@
         toast(r.message || "The editor could not open in its own window.", "error");
         return;
       }
-      if (close3) close3();
+      if (close4) close4();
     };
-    return { btn: page2 ? null : btn, closeWith: (fn) => close3 = fn };
+    return { btn: page2 ? null : btn, closeWith: (fn) => close4 = fn };
   }
   async function useCalcTable() {
     const ov = await call("calc_overview");
@@ -21587,13 +21587,13 @@
       [
         [
           "Use table",
-          async (close3) => {
+          async (close4) => {
             const r = await callInOrder("data_add_calc_source", { table: pick.value });
             if (r.kind === "error") {
               toast(r.message, "error");
               return;
             }
-            close3();
+            close4();
             data.view = r;
             data.pipeline = r.pipelines.length ? r.pipelines[r.pipelines.length - 1].id : null;
             data.offset = 0;
@@ -21912,7 +21912,7 @@
       ),
       h("label", { class: "pb-totals" }, caption("Totals"), totals)
     );
-    async function create(close3, thenChart = false) {
+    async function create(close4, thenChart = false) {
       const name = nameBox.value.trim();
       if (!name) {
         toast("Give the pivot table a name.", "error");
@@ -21994,13 +21994,13 @@
       if (r.kind === "error") {
         toast(r.message, "error");
         if (editing && r.message.startsWith("The pivot was saved")) {
-          close3();
+          close4();
           loadData();
           emit("charts-changed");
         }
         return;
       }
-      close3();
+      close4();
       const id = editing ? editing.id : r.pipelines[r.pipelines.length - 1].id;
       data.view = r;
       data.pipeline = id;
@@ -22026,7 +22026,7 @@
     dataDialog(
       editing ? "Edit pivot" : "Pivot table",
       body,
-      editing ? [["Save pivot", create]] : [["Create pivot chart", (close3) => create(close3, true)], ["Create pivot table", create]]
+      editing ? [["Save pivot", create]] : [["Create pivot chart", (close4) => create(close4, true)], ["Create pivot table", create]]
     );
     $("modal-data-card").classList.add("wide");
     await loadFields();
@@ -22583,7 +22583,7 @@
     };
     let saving = false;
     let saved = box.value;
-    const save3 = async (close3) => {
+    const save3 = async (close4) => {
       if (saving) return;
       saving = true;
       editor.close();
@@ -22603,7 +22603,7 @@
         loadPreview();
       }
       saved = box.value;
-      if (close3) close3();
+      if (close4) close4();
       const n = (currentPipeline()?.steps || []).length;
       toast(`Applied Steps saved: ${n} step${n === 1 ? "" : "s"}.`);
     };
@@ -22645,7 +22645,7 @@
         views3,
         help
       ),
-      [["Save", (close3) => save3(close3)]]
+      [["Save", (close4) => save3(close4)]]
     );
     popOut.closeWith(closeDialog);
     $("modal-data-card").classList.add("wide");
@@ -22835,7 +22835,7 @@
         [
           [
             "Add file",
-            async (close3) => {
+            async (close4) => {
               if (busy) return;
               if (!cols.some((c) => c.keep)) {
                 status.className = "sql-error";
@@ -22855,7 +22855,7 @@
                 data.view = out;
                 absorb(await call("state"));
               }
-              close3();
+              close4();
               resolve(true);
             }
           ]
@@ -24984,14 +24984,14 @@
       menu = h("div", { id: "page-cell-menu", class: "context-menu hidden", role: "menu", "aria-label": "Table cell" });
       document.body.append(menu);
     }
-    const close3 = () => {
+    const close4 = () => {
       show(menu, false);
       document.removeEventListener("mousedown", outside, true);
       document.removeEventListener("keydown", outside, true);
     };
     const outside = (ev) => {
       if (ev.type === "keydown" ? ev.key === "Escape" : !menu.contains(ev.target)) {
-        close3();
+        close4();
         if (ev.type === "keydown") focusPages();
       }
     };
@@ -25005,7 +25005,7 @@
         disabled: extra.disabled || null,
         title: extra.title || null,
         onclick: () => {
-          close3();
+          close4();
           focusPages();
           run2();
         }
@@ -40114,6 +40114,151 @@
     showPanel(store.workspace || "document");
   }
 
+  // src/safety.js
+  var EVERY_MS = 2 * 60 * 1e3;
+  var REST_MS = 3e3;
+  var LONGEST_WAIT_MS = 60 * 1e3;
+  var timer5 = null;
+  var lastInput = 0;
+  var autosave = false;
+  var told = "";
+  function plan(state) {
+    if (state.dirty && timer5 === null) timer5 = window.setTimeout(keepSafe, EVERY_MS, Date.now() + EVERY_MS);
+  }
+  async function keepSafe(due) {
+    const now = Date.now();
+    if (now - lastInput < REST_MS && now - due < LONGEST_WAIT_MS) {
+      timer5 = window.setTimeout(keepSafe, REST_MS, due);
+      return;
+    }
+    await settled();
+    const r = await callInOrder("keep_safe");
+    timer5 = null;
+    const problem = r.kind === "error" ? r.message : r.problem || "";
+    if (problem && problem !== told) toast(problem, "error");
+    told = problem;
+    if (r.kind === "error") plan(store.state);
+    else absorb(r);
+  }
+  var close3 = () => show($("modal-calc"), false);
+  function copyRow(copy2, redraw) {
+    const what = [whenLabel(copy2.at, Date.now()), copy2.protected ? "asks for its passphrase" : ""].filter(Boolean).join(", ");
+    return h(
+      "div",
+      { class: "recovery-row" },
+      h("div", { class: "recovery-name" }, h("strong", { dir: "auto" }, copy2.name), h("div", { class: "muted" }, what)),
+      h(
+        "button",
+        {
+          class: "btn-primary btn-xs",
+          type: "button",
+          onclick: () => {
+            close3();
+            emit("open-recovered", copy2.id);
+          }
+        },
+        "Open"
+      ),
+      h(
+        "button",
+        {
+          class: "btn-subtle btn-xs",
+          type: "button",
+          onclick: async (e) => {
+            const button2 = e.currentTarget;
+            if (!button2.dataset.sure) {
+              button2.dataset.sure = "1";
+              button2.textContent = "Delete for good?";
+              return;
+            }
+            const r = await call("drop_recovery", { id: copy2.id });
+            if (r.kind === "error") toast(r.message, "error");
+            else if (r.copies.length) redraw(r.copies);
+            else close3();
+          }
+        },
+        "Delete"
+      )
+    );
+  }
+  async function openRecovery(asked2 = true) {
+    const r = await call("recovery_copies");
+    if (r.kind !== "recovery_copies" || !r.copies.length) {
+      if (asked2) toast(r.message || "There are no recovered reports.");
+      return;
+    }
+    const list2 = h("div", { class: "recovery-list" });
+    const draw6 = (copies) => fill(list2, copies.map((c) => copyRow(c, draw6)));
+    draw6(r.copies);
+    const intro = h("div", null, h("p", null, "DocuGrid closed before these changes were saved. Open one to look at it, then save it. Any you leave stay here."), list2);
+    dialog("Recovered reports", intro, [], "Close", () => true);
+  }
+  function tellRecovered(state) {
+    if (!state.recovered) return;
+    toast(state.file_name ? "This is the recovered report. Check it, then save it." : "This is the recovered report. Its file is new, changed or gone, so Save will ask where to keep it.");
+  }
+  var autosaveOn = () => autosave;
+  async function toggleAutosave() {
+    if (!await askWriting("set_writing_settings", { autosave: !autosave })) return;
+    toast(autosave ? "Autosave is on: reports that have a file are saved every few minutes." : "Autosave is off. Recovery copies are still made.");
+  }
+  function initSafety() {
+    on("state", plan);
+    on("writing-settings", (s) => {
+      autosave = s.autosave;
+    });
+    for (const type of ["keydown", "pointerdown"]) {
+      document.addEventListener(type, () => lastInput = Date.now(), { capture: true, passive: true });
+    }
+  }
+
+  // src/detailsmodel.js
+  function keywordsFrom(text2) {
+    const words2 = /* @__PURE__ */ new Map();
+    for (const part of text2.split(/[,;\n]/)) {
+      const word = part.trim().replace(/\s+/g, " ");
+      if (word && !words2.has(word.toLowerCase())) words2.set(word.toLowerCase(), word);
+    }
+    return [...words2.values()];
+  }
+  function detailCommands(title, details, values) {
+    const next = { author: values.author.trim(), subject: values.subject.trim(), keywords: keywordsFrom(values.keywords) };
+    const commands = [];
+    const named = values.title.trim() || "Untitled report";
+    if (named !== title) commands.push({ op: "set_title", title: named });
+    const same = next.author === details.author && next.subject === details.subject && next.keywords.join() === details.keywords.join();
+    if (!same) commands.push({ op: "set_details", details: next });
+    return commands;
+  }
+  var fullDetails = (d) => ({ author: "", subject: "", keywords: [], ...d });
+
+  // src/details.js
+  function openDetails() {
+    if (!store.state) return;
+    const { title } = store.state;
+    const details = fullDetails(store.state.details);
+    const fields = [
+      { id: "title", label: "Title", value: title },
+      { id: "author", label: "Author", value: details.author },
+      { id: "subject", label: "Subject", value: details.subject },
+      { id: "keywords", label: "Keywords, with commas between", value: details.keywords.join(", ") }
+    ];
+    const intro = "Anyone who gets the PDF or the Word copy can see these in its properties. They are not printed on the pages, except the title where your design shows it.";
+    dialog("Document details", intro, fields, "Save details", async (values) => {
+      const commands = detailCommands(title, details, values);
+      if (!commands.length) return true;
+      const r = await callInOrder("edit", { label: "Document details", commands });
+      if (r.kind === "error") {
+        toast(r.message, "error");
+        return false;
+      }
+      absorb(r);
+      await reloadDocument();
+      emit("document-changed");
+      return true;
+    });
+  }
+
   // src/thumbs.js
   var DRAW_AFTER_MS = 700;
   var thumbs = {
@@ -40362,6 +40507,7 @@
       setState(r.state);
       setDocument(r.document);
       emit("document-loaded");
+      tellRecovered(r.state);
     } else if (r.kind === "needs_unlock") {
       $("unlock-file").textContent = r.file_name;
       $("unlock-pass").value = "";
@@ -40377,12 +40523,26 @@
     if (store.state && store.state.dirty && !await confirmDiscard("Start a new report? Unsaved changes in this one will be lost.")) return;
     handleDocumentAnswer(await callInOrder("new_document"));
   }
-  async function openDocument(recent3 = null) {
+  async function openDocument(cmd = "open_document", id = null) {
     await settled();
     if (store.state && store.state.dirty && !await confirmDiscard("Open another report? Unsaved changes in this one will be lost.")) return;
-    handleDocumentAnswer(await (recent3 ? callInOrder("open_recent", { id: recent3 }) : callInOrder("open_document")));
+    handleDocumentAnswer(await callInOrder(cmd, id ? { id } : {}));
   }
-  on("open-recent", openDocument);
+  on("open-recent", (id) => openDocument("open_recent", id));
+  on("open-recovered", (id) => openDocument("recover", id));
+  function fileMenu(button2) {
+    const box = button2.getBoundingClientRect();
+    popMenu(
+      [
+        ["Document details…", openDetails, "Title, author, subject and keywords, for the PDF and the Word copy"],
+        [`${autosaveOn() ? "✓ " : ""}Autosave`, toggleAutosave, "Save reports that have a file by themselves, every few minutes"],
+        ["Recovered reports…", () => openRecovery(), "Unsaved changes kept from when DocuGrid closed unexpectedly"]
+      ],
+      box.left,
+      box.bottom + 4,
+      "File"
+    );
+  }
   function templateProblems(r) {
     $("tpl-title").textContent = `${r.file_name}: fix these first`;
     $("tpl-description").textContent = "DocuGrid could not make a document from this template. Fix each problem in the template file (or paste this list to the AI model that wrote it), then try again.";
@@ -40703,6 +40863,7 @@
     bind2("tpl-cancel", () => closeModal("modal-template"));
     bind2("btn-save", () => save2(false));
     bind2("btn-save-as", () => save2(true));
+    bind2("btn-file-menu", (e) => fileMenu(e.currentTarget));
     bind2("btn-undo", () => calcHistory() ? calcUndo() : undo());
     bind2("btn-redo", () => calcHistory() ? calcRedo() : redo());
     bind2("btn-refresh-data", refreshAll);
@@ -40790,8 +40951,9 @@
     initCharacters();
     initSymbols();
     initHidden();
-    askWriting("writing_settings");
     initRecent();
+    initSafety();
+    askWriting("writing_settings");
     const info = await appInfo();
     if (info) $("app-version").textContent = `v${info.version}`;
     const fonts = await call("fonts");
@@ -40808,6 +40970,7 @@
       } else if (r.kind === "error") toast(r.message, "error");
     });
     handleDocumentAnswer(await call("document"));
+    openRecovery(false);
     let askingClose = false;
     globalThis.__dgAskClose = async () => {
       if (askingClose) return;

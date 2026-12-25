@@ -91,6 +91,7 @@ fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<Fa
         view_key: Some(key),
         font_dirs,
         recent_list: None,
+        recovery_dir: None,
         dictionaries: dictionaries(),
         writing_file: None,
     };
@@ -280,6 +281,208 @@ fn cancelled_dialogs_change_nothing() {
         kind(&call(&mut s, &json!({"cmd":"insert_image"}))),
         "cancelled"
     );
+}
+
+/// A session that keeps its settings and recovery copies in `dir`.
+fn session_in(dir: &Path) -> Session<FakeHost> {
+    let config = SessionConfig {
+        layout_in_app: Some(docugrid_core::layout_in_app()),
+        kdf: KdfParams {
+            m_cost_kib: 64 * 1024,
+            t_cost: 3,
+            p_cost: 1,
+        },
+        crash_guard: false,
+        recovery_dir: Some(dir.join("recovery")),
+        writing_file: Some(dir.join("writing.json")),
+        ..SessionConfig::default()
+    };
+    Session::new(FakeHost::default(), config).unwrap()
+}
+
+/// Ends a session as a crash does, with its recovery copy left in `dir`.
+fn crash(s: Session<FakeHost>, dir: &Path) {
+    let files = |from: &Path| -> Vec<std::path::PathBuf> {
+        let list = std::fs::read_dir(from).unwrap();
+        list.map(|e| e.unwrap().path()).collect()
+    };
+    let (kept, live) = (tempfile::tempdir().unwrap(), dir.join("recovery"));
+    for f in files(&live) {
+        std::fs::copy(&f, kept.path().join(f.file_name().unwrap())).unwrap();
+    }
+    drop(s);
+    assert!(files(&live).is_empty(), "a closed report leaves no copy");
+    for f in files(kept.path()) {
+        std::fs::copy(&f, live.join(f.file_name().unwrap())).unwrap();
+    }
+}
+
+fn type_text(s: &mut Session<FakeHost>, id: &str, text: &str) {
+    let section = first_section(s);
+    let r = insert(
+        s,
+        &section,
+        0,
+        paragraph(id, json!([{"type":"text","text":text}])),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+}
+
+fn copies(s: &mut Session<FakeHost>) -> Vec<Value> {
+    let r = call(s, &json!({"cmd":"recovery_copies"}));
+    r["copies"].as_array().unwrap().clone()
+}
+
+#[test]
+fn unsaved_changes_come_back_after_a_crash() {
+    let dir = tempfile::tempdir().unwrap();
+    let keep = json!({"cmd":"keep_safe"});
+    let mut s = session_in(dir.path());
+    assert_eq!(call(&mut s, &keep)["how"], "nothing");
+    let file = dir.path().join("Plan.dgd");
+    s.host_mut().saves.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    type_text(&mut s, "b1", "Not saved yet");
+    let kept = call(&mut s, &keep);
+    assert_eq!(kept["how"], "copied", "{kept}");
+    assert_eq!(kept["state"]["dirty"], true);
+    assert_no_path(&kept, dir.path());
+    // Nothing new: nothing written.
+    assert_eq!(call(&mut s, &keep)["how"], "nothing");
+    // Another window doesn't offer the copy of a report that is open.
+    let mut other = session_in(dir.path());
+    assert!(copies(&mut other).is_empty());
+
+    crash(s, dir.path());
+    let list = copies(&mut other);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["name"], "Plan.dgd");
+    assert_eq!(list[0]["protected"], false);
+    let back = call(&mut other, &json!({"cmd":"recover","id":list[0]["id"]}));
+    assert_eq!(kind(&back), "document", "{back}");
+    assert!(back["document"].to_string().contains("Not saved yet"));
+    assert_eq!(back["state"]["dirty"], true);
+    assert_eq!(back["state"]["file_name"], "Plan.dgd");
+    assert_eq!(back["state"]["recovered"], true);
+    // Until it is saved the copy stays; then it goes.
+    let on = json!({"cmd":"set_writing_settings","autosave":true});
+    assert_eq!(call(&mut other, &on)["autosave"], true);
+    type_text(&mut other, "b2", "More");
+    assert_eq!(call(&mut other, &keep)["how"], "copied");
+    assert_eq!(kind(&call(&mut other, &json!({"cmd":"save"}))), "saved");
+    let left = std::fs::read_dir(dir.path().join("recovery")).unwrap();
+    assert_eq!(left.count(), 0);
+}
+
+#[test]
+fn a_changed_file_is_not_replaced_after_a_crash() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_in(dir.path());
+    let file = dir.path().join("Plan.dgd");
+    s.host_mut().saves.push_back(file.clone());
+    call(&mut s, &json!({"cmd":"save"}));
+    type_text(&mut s, "b1", "Mine");
+    call(&mut s, &json!({"cmd":"keep_safe"}));
+    crash(s, dir.path());
+    std::fs::write(&file, "theirs").unwrap();
+
+    let mut s = session_in(dir.path());
+    let id = copies(&mut s)[0]["id"].clone();
+    let back = call(&mut s, &json!({"cmd":"recover","id":id}));
+    assert_eq!(back["state"]["file_name"], Value::Null, "{back}");
+    // No place chosen: not saved, and their file is as it was.
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "cancelled");
+    assert_eq!(std::fs::read(&file).unwrap(), b"theirs");
+    crash(s, dir.path());
+
+    // A copy nobody wants.
+    let mut s = session_in(dir.path());
+    let r = call(&mut s, &json!({"cmd":"drop_recovery","id":id}));
+    assert_eq!(r["copies"], json!([]));
+    let r = call(&mut s, &json!({"cmd":"recover","id":id}));
+    assert_eq!(kind(&r), "error");
+    let r = call(&mut s, &json!({"cmd":"recover","id":"../writing"}));
+    assert_eq!(kind(&r), "error");
+}
+
+#[test]
+fn the_copy_of_a_protected_report_needs_its_passphrase() {
+    let dir = tempfile::tempdir().unwrap();
+    let pass = "quarry lantern mosaic thirteen velvet orbit";
+    let mut s = session_in(dir.path());
+    let section = first_section(&mut s);
+    let rename = json!({"cmd":"edit","label":"Rename","commands":[{"op":"set_title","title":"Merger"}]});
+    call(&mut s, &rename);
+    type_text(&mut s, "b1", "Secret words");
+    call(&mut s, &json!({"cmd":"keep_safe"}));
+    // Made before the report was protected: gone at once.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"protect","passphrase":pass,"keyfile":false}),
+    );
+    assert_eq!(kind(&r), "state", "{r}");
+    let recovery = dir.path().join("recovery");
+    assert_eq!(std::fs::read_dir(&recovery).unwrap().count(), 0);
+    let file = dir.path().join("Deal.dgd");
+    s.host_mut().saves.push_back(file);
+    call(&mut s, &json!({"cmd":"save"}));
+    // Turned off but not saved so: the copy is still protected.
+    call(&mut s, &json!({"cmd":"unprotect"}));
+    assert_eq!(call(&mut s, &json!({"cmd":"keep_safe"}))["how"], "copied");
+    for f in std::fs::read_dir(&recovery).unwrap() {
+        let bytes = std::fs::read(f.unwrap().path()).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(!text.contains("Merger") && !text.starts_with("DGRD"));
+    }
+    crash(s, dir.path());
+
+    let mut s = session_in(dir.path());
+    let copy = copies(&mut s)[0].clone();
+    assert_eq!(copy["protected"], true);
+    let recover = json!({"cmd":"recover","id":copy["id"]});
+    assert_eq!(kind(&call(&mut s, &recover)), "needs_unlock");
+    let unlock = |p: &str| json!({"cmd":"unlock","passphrase":p,"keyfile":false});
+    assert_eq!(kind(&call(&mut s, &unlock("wrong words here"))), "error");
+    assert_eq!(copies(&mut s).len(), 1);
+    let back = call(&mut s, &unlock(pass));
+    assert_eq!(kind(&back), "document", "{back}");
+    assert_eq!(back["state"]["protected"], true);
+    assert_eq!(back["state"]["file_name"], "Deal.dgd");
+    assert!(back["document"].to_string().contains("Secret words"));
+    assert!(copies(&mut s).is_empty(), "it is this report's own now");
+    assert!(!section.is_empty());
+}
+
+#[test]
+fn autosave_saves_but_never_over_a_changed_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let keep = json!({"cmd":"keep_safe"});
+    let mut s = session_in(dir.path());
+    call(
+        &mut s,
+        &json!({"cmd":"set_writing_settings","autosave":true}),
+    );
+    // No file yet: a copy.
+    type_text(&mut s, "b1", "One");
+    assert_eq!(call(&mut s, &keep)["how"], "copied");
+    let file = dir.path().join("Plan.dgd");
+    s.host_mut().saves.push_back(file.clone());
+    call(&mut s, &json!({"cmd":"save"}));
+    let before = std::fs::read(&file).unwrap();
+    type_text(&mut s, "b2", "Two");
+    let r = call(&mut s, &keep);
+    assert_eq!((&r["how"], &r["state"]["dirty"]), (&json!("saved"), &json!(false)));
+    assert_ne!(std::fs::read(&file).unwrap(), before);
+
+    std::fs::write(&file, "theirs").unwrap();
+    type_text(&mut s, "b3", "Three");
+    let r = call(&mut s, &keep);
+    assert_eq!(r["how"], "copied");
+    assert!(r["problem"].as_str().unwrap().contains("changed"), "{r}");
+    assert_eq!(std::fs::read(&file).unwrap(), b"theirs");
+    s.closing();
+    let left = std::fs::read_dir(dir.path().join("recovery")).unwrap();
+    assert_eq!(left.count(), 0);
 }
 
 #[test]

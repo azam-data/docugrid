@@ -46,7 +46,8 @@ to install the tools on a new cloud machine.
    (Done.)
 10. **WP-4b, merged cells:** in Calc, reports, the tagged PDF, Word, `.xlsx`.
     (Done.)
-11. **WP-5a, safety:** autosave, recovery copies, document details.
+11. **WP-5a, safety:** autosave, recovery copies, document details. (In
+    progress: core, details and windows written; next: tests, notes, checks.)
 12. **WP-5b, versions:** version history, comparing two; the phase's end.
 
 ## Page setup (session 1)

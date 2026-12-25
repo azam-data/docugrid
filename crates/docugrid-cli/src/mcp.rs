@@ -60,6 +60,8 @@ fn instructions(grants: &Grants) -> String {
          the index (sub is optional), an index block prints it with page numbers, index_terms lists the terms. \
          Notes: a footnote inline {\"type\":\"footnote\",\"inlines\":[...]} is a footnote, with \"endnote\":true \
          an endnote; the edit command set_endnote_place {at: report|section} says where endnotes are printed. \
+         The edit command set_details {details: {author, subject, keywords: [...]}} fills in the properties of \
+         the PDF and the Word copy. \
          A cross_ref inline {\"type\":\"cross_ref\",\"target\":block id} says that block's number or title. A contents \
          block {\"type\":\"contents\",\"list\":\"headings\"|\"tables\"|\"figures\",\"title\",\"levels\"} lists them with \
          their pages. \

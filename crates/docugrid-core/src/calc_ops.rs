@@ -147,7 +147,7 @@ impl<H: Host> Session<H> {
         }
         self.doc.charts = next;
         self.doc.calc_history.push(step);
-        self.doc.dirty = true;
+        self.doc.changes.mark();
         Ok(out)
     }
 

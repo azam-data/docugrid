@@ -7,12 +7,11 @@
 //! refuse an open or a save: it starts empty, or stays as it was.
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::ipc::RecentView;
-use crate::util::{file_name, read_json, write_json};
+use crate::util::{file_name, now_ms, read_json, write_json};
 
 /// Reports kept on the list.
 const MAX_RECENT: usize = 10;
@@ -47,12 +46,6 @@ fn same_path_key(path: &str) -> String {
     } else {
         path.to_owned()
     }
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// The recent reports, newest first.

@@ -5,10 +5,13 @@ use std::collections::HashSet;
 
 use crate::model::is_color;
 use crate::model::{
-    Block, BlockContent, Comment, ContentsList, Document, IndexTerm, Inline, ListItem, Marks,
-    SCHEMA_VERSION, SavedText, Section, SectionColumns, Source, Sparkline,
+    Block, BlockContent, Comment, ContentsList, Document, DocumentDetails, IndexTerm, Inline,
+    ListItem, Marks, SCHEMA_VERSION, SavedText, Section, SectionColumns, Source, Sparkline,
 };
 use crate::{AstError, ParagraphBorder, ParagraphFormat};
+
+/// Most keywords of a report.
+const MAX_KEYWORDS: usize = 50;
 
 /// Size and count limits for one document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -529,6 +532,7 @@ impl Document {
             return Err(invalid("schema_version", "unsupported schema version"));
         }
         check_short(&mut ctx, "title", &self.title, true)?;
+        check_details(&mut ctx, &self.details)?;
         if self.sections.is_empty() {
             return Err(AstError::LastSection);
         }
@@ -649,6 +653,32 @@ pub(crate) fn validate_saved_text(text: &SavedText, at: &str) -> Result<(), AstE
         total_text: 0,
     };
     check_saved_text(&mut ctx, at, text)
+}
+
+/// Validates the author, subject and keywords.
+pub(crate) fn validate_details(details: &DocumentDetails) -> Result<(), AstError> {
+    let limits = Limits::default();
+    let mut ctx = Ctx {
+        limits: &limits,
+        total_text: 0,
+    };
+    check_details(&mut ctx, details)
+}
+
+fn check_details(ctx: &mut Ctx<'_>, details: &DocumentDetails) -> Result<(), AstError> {
+    check_short(ctx, "details.author", &details.author, true)?;
+    check_short(ctx, "details.subject", &details.subject, true)?;
+    if details.keywords.len() > MAX_KEYWORDS {
+        return Err(AstError::Limit("too many keywords"));
+    }
+    for word in &details.keywords {
+        check_short(ctx, "details.keywords", word, false)?;
+        // The Word copy has them in one line, with commas between.
+        if word.contains(',') {
+            return Err(invalid("details.keywords", "must not contain commas"));
+        }
+    }
+    Ok(())
 }
 
 /// Validates the title.

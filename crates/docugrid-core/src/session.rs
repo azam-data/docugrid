@@ -14,7 +14,7 @@ use dgd_vault::crypto::{
     memory_lock_supported,
 };
 use dgd_vault::{
-    ContainerKind, Credentials, Expect, Package, Protection, VaultError, VaultLimits, open,
+    ContainerKind, Credentials, Expect, Opened, Package, Protection, VaultError, VaultLimits, open,
     read_limited, write_atomic,
 };
 use docugrid_ast::{
@@ -53,6 +53,8 @@ mod live_ops;
 mod paste_ops;
 #[path = "proof_ops.rs"]
 mod proof_ops;
+#[path = "safety_ops.rs"]
+mod safety_ops;
 #[path = "saved_ops.rs"]
 mod saved_ops;
 #[path = "signback_ops.rs"]
@@ -77,6 +79,7 @@ use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
+use safety_ops::{Changes, Draft, Stamp};
 
 /// Longest a file's spreadsheet may take to load and calculate when it is
 /// opened (it is tried in a render worker first).
@@ -119,6 +122,9 @@ pub struct SessionConfig {
     /// The file that keeps the list of recent reports (Phase 11), in the
     /// app's own data folder. `None`: the list lasts for the session.
     pub recent_list: Option<PathBuf>,
+    /// The folder for recovery copies of unsaved changes (Phase WP), in the
+    /// app's own data folder. `None`: none are made.
+    pub recovery_dir: Option<PathBuf>,
     /// The folder with the spellcheck dictionaries (Phase 11 part 5).
     /// `None`: spelling is not checked.
     pub dictionaries: Option<PathBuf>,
@@ -141,6 +147,7 @@ impl Default for SessionConfig {
             view_key: None,
             font_dirs: Vec::new(),
             recent_list: None,
+            recovery_dir: None,
             dictionaries: None,
             writing_file: None,
         }
@@ -183,7 +190,16 @@ struct OpenDoc {
     assets: AssetStore,
     path: Option<PathBuf>,
     master: Option<MasterKey>,
-    dirty: bool,
+    changes: Changes,
+    /// The report's file as it was when opened or last saved.
+    stamp: Option<Stamp>,
+    /// The recovery copy of the unsaved changes, once there is one.
+    draft: Option<Draft>,
+    /// Brought back from a recovery copy, and not saved since.
+    recovered: bool,
+    /// The key of a report whose protection was turned off, until it is
+    /// saved that way.
+    old_master: Option<MasterKey>,
     /// Pasted text by source ID (session only).
     pasted: BTreeMap<String, String>,
     /// SQL tables' Parquet bytes by source ID (saved as
@@ -236,7 +252,11 @@ impl OpenDoc {
             assets: AssetStore::new(),
             path: None,
             master: None,
-            dirty: false,
+            changes: Changes::default(),
+            stamp: None,
+            draft: None,
+            recovered: false,
+            old_master: None,
             pasted: BTreeMap::new(),
             snapshots: BTreeMap::new(),
             sql_undo: Vec::new(),
@@ -250,7 +270,6 @@ impl OpenDoc {
 
     fn from_package(
         package: Package,
-        path: PathBuf,
         master: Option<MasterKey>,
     ) -> std::result::Result<Self, String> {
         let theme = match package.part("theme.json") {
@@ -303,9 +322,13 @@ impl OpenDoc {
             charts,
             queries,
             assets,
-            path: Some(path),
+            path: None,
             master,
-            dirty: false,
+            changes: Changes::default(),
+            stamp: None,
+            draft: None,
+            recovered: false,
+            old_master: None,
             pasted: BTreeMap::new(),
             snapshots,
             sql_undo: Vec::new(),
@@ -406,10 +429,34 @@ fn drop_dangling_links(old: &DataQueries, q: &mut DataQueries) -> Result<()> {
     Ok(())
 }
 
+/// Where the bytes of a report being opened come from.
+enum OpenedFrom {
+    File(PathBuf),
+    /// A recovery copy, by its ID.
+    Recovery(String),
+}
+
+impl OpenedFrom {
+    fn expect(&self) -> Expect {
+        match self {
+            Self::File(_) => Expect::Document,
+            Self::Recovery(_) => Expect::Recovery,
+        }
+    }
+
+    /// The name to ask for a passphrase with.
+    fn name(&self) -> String {
+        match self {
+            Self::File(path) => file_name(path),
+            Self::Recovery(_) => "the recovered report".into(),
+        }
+    }
+}
+
 /// A protected file waiting for its passphrase.
 struct Locked {
     bytes: Vec<u8>,
-    path: PathBuf,
+    from: OpenedFrom,
 }
 
 /// The data worker and what it was started with.
@@ -504,7 +551,7 @@ impl<H: Host> Session<H> {
     /// desktop shell asks before the window closes).
     #[must_use]
     pub fn is_dirty(&self) -> bool {
-        self.doc.dirty
+        self.doc.changes.unsaved()
     }
 
     /// The host (tests use it to script dialogs).
@@ -527,7 +574,7 @@ impl<H: Host> Session<H> {
             doc.assets.insert(asset);
         }
         doc.theme = built.theme;
-        doc.dirty = true;
+        doc.changes.mark();
         self.doc = doc;
         self.locked = None;
         self.stop_engine();
@@ -634,6 +681,10 @@ impl<H: Host> Session<H> {
                 self.recent.forget(id.as_deref());
                 reply(self.recent_answer())
             }
+            Request::KeepSafe => reply(self.keep_safe()?),
+            Request::RecoveryCopies => reply(self.recovery_copies()),
+            Request::Recover { id } => reply(self.recover(&id)?),
+            Request::DropRecovery { id } => reply(self.drop_recovery(&id)?),
             Request::TemplateOpen => reply(self.template_open()),
             Request::TemplateCreate { values } => reply(self.template_create(&values)?),
             Request::Unlock {
@@ -667,7 +718,7 @@ impl<H: Host> Session<H> {
                     .history
                     .apply(doc, tx)
                     .map_err(|e| format!("edit refused: {e}"))?;
-                self.doc.dirty = true;
+                self.doc.changes.mark();
                 reply(Response::Edited(self.state()))
             }
             Request::SealStep => {
@@ -724,6 +775,7 @@ impl<H: Host> Session<H> {
                 replacements,
                 ruler,
                 symbols,
+                autosave,
             } => reply(self.set_writing_settings(WritingChange {
                 spelling,
                 grammar,
@@ -735,6 +787,7 @@ impl<H: Host> Session<H> {
                 replacements,
                 ruler,
                 symbols,
+                autosave,
             })?),
             Request::Undo => {
                 if self.undo_theme()? {
@@ -759,7 +812,7 @@ impl<H: Host> Session<H> {
                 }
                 let doc = self.doc.package.document_mut();
                 if self.doc.history.undo(doc).map_err(|e| e.to_string())? {
-                    self.doc.dirty = true;
+                    self.doc.changes.mark();
                 }
                 reply(self.document_response())
             }
@@ -777,7 +830,7 @@ impl<H: Host> Session<H> {
                 }
                 let doc = self.doc.package.document_mut();
                 if self.doc.history.redo(doc).map_err(|e| e.to_string())? {
-                    self.doc.dirty = true;
+                    self.doc.changes.mark();
                 }
                 reply(self.document_response())
             }
@@ -1268,8 +1321,10 @@ impl<H: Host> Session<H> {
                 keyfile,
             } => reply(self.protect(&passphrase, keyfile)?),
             Request::Unprotect => {
-                self.doc.master = None;
-                self.doc.dirty = true;
+                if let Some(master) = self.doc.master.take() {
+                    self.doc.old_master.get_or_insert(master);
+                }
+                self.doc.changes.mark();
                 reply(Response::State(self.state()))
             }
             Request::Security => {
@@ -1340,7 +1395,8 @@ impl<H: Host> Session<H> {
         DocState {
             title: doc.document().title.clone(),
             file_name: doc.path.as_deref().map(file_name),
-            dirty: doc.dirty,
+            dirty: doc.changes.unsaved(),
+            recovered: doc.recovered,
             protected: doc.master.is_some(),
             keyfile: doc.master.as_ref().is_some_and(MasterKey::uses_keyfile),
             can_undo: theme_undo.is_some() || doc.history.can_undo(),
@@ -1369,7 +1425,8 @@ impl<H: Host> Session<H> {
                 .collect(),
             type_look: TypeLook::from(&doc.theme.typography),
             endnotes_at: doc.document().endnotes_at,
-            locked_file: self.locked.as_ref().map(|l| file_name(&l.path)),
+            details: doc.document().details.clone(),
+            locked_file: self.locked.as_ref().map(|l| l.from.name()),
         }
     }
 
@@ -1480,20 +1537,46 @@ impl<H: Host> Session<H> {
     fn open_file(&mut self, path: PathBuf) -> Result<Response> {
         let limits = VaultLimits::default();
         let bytes = read_limited(&path, limits.max_container).map_err(|e| e.to_string())?;
-        if ContainerKind::detect(&bytes).map_err(|e| e.to_string())? == ContainerKind::Encrypted {
-            let name = file_name(&path);
-            self.locked = Some(Locked { bytes, path });
+        self.open_bytes(bytes, OpenedFrom::File(path))
+    }
+
+    /// Opens the bytes of a report, or keeps them until its passphrase is
+    /// given.
+    fn open_bytes(&mut self, bytes: Vec<u8>, from: OpenedFrom) -> Result<Response> {
+        let kind = ContainerKind::detect(&bytes).map_err(|e| e.to_string())?;
+        let sealed = match from {
+            OpenedFrom::File(_) => ContainerKind::Encrypted,
+            OpenedFrom::Recovery(_) => ContainerKind::EncryptedRecovery,
+        };
+        if kind == sealed {
+            let name = from.name();
+            self.locked = Some(Locked { bytes, from });
             return Ok(Response::NeedsUnlock { file_name: name });
         }
-        let opened = open(&bytes, Expect::Document, Credentials::None, &limits)
-            .map_err(|e| e.to_string())?;
-        self.check_workbook(&opened.package)?;
-        self.doc = OpenDoc::from_package(opened.package, path.clone(), None)?;
-        self.recent.add(&path);
-        self.trust_marked_views();
+        let limits = VaultLimits::default();
+        let opened =
+            open(&bytes, from.expect(), Credentials::None, &limits).map_err(|e| e.to_string())?;
+        self.show_opened(opened, &from)?;
         self.locked = None;
-        self.stop_engine();
         Ok(self.document_response())
+    }
+
+    /// Makes a package just read the open report. After an error, the
+    /// report open before still is.
+    fn show_opened(&mut self, opened: Opened, from: &OpenedFrom) -> Result<()> {
+        self.check_workbook(&opened.package)?;
+        let mut doc = OpenDoc::from_package(opened.package, opened.master)?;
+        match from {
+            OpenedFrom::File(path) => {
+                doc.now_saved(path.clone());
+                self.recent.add(path);
+            }
+            OpenedFrom::Recovery(id) => self.take_over(&mut doc, id)?,
+        }
+        self.doc = doc;
+        self.trust_marked_views();
+        self.stop_engine();
+        Ok(())
     }
 
     fn unlock(&mut self, passphrase: &str, use_keyfile: bool) -> Result<Response> {
@@ -1512,7 +1595,7 @@ impl<H: Host> Session<H> {
         };
         let opened = open(
             &locked.bytes,
-            Expect::Document,
+            locked.from.expect(),
             Credentials::Passphrase {
                 passphrase: &pass,
                 keyfile: keyfile.as_ref(),
@@ -1526,14 +1609,10 @@ impl<H: Host> Session<H> {
         let Some(locked) = self.locked.take() else {
             return Err("no protected file is waiting to be opened".into());
         };
-        if let Err(e) = self.check_workbook(&opened.package) {
+        if let Err(e) = self.show_opened(opened, &locked.from) {
             self.locked = Some(locked);
             return Err(e);
         }
-        self.doc = OpenDoc::from_package(opened.package, locked.path.clone(), opened.master)?;
-        self.recent.add(&locked.path);
-        self.trust_marked_views();
-        self.stop_engine();
         Ok(self.document_response())
     }
 
@@ -1548,6 +1627,15 @@ impl<H: Host> Session<H> {
                 }
             }
         };
+        self.write_file(path.clone())?;
+        Ok(Response::Saved {
+            file_name: file_name(&path),
+            state: self.state(),
+        })
+    }
+
+    /// Writes the report to `path`, which is its file from then on.
+    fn write_file(&mut self, path: PathBuf) -> Result<()> {
         self.write_parts()?;
         let protection = match &self.doc.master {
             Some(m) => Protection::Encrypted(m),
@@ -1555,13 +1643,9 @@ impl<H: Host> Session<H> {
         };
         dgd_vault::save(&path, &self.doc.package, protection).map_err(|e| e.to_string())?;
         self.recent.add(&path);
-        self.doc.path = Some(path.clone());
-        self.doc.dirty = false;
+        self.doc.now_saved(path);
         self.doc.history.seal_step();
-        Ok(Response::Saved {
-            file_name: file_name(&path),
-            state: self.state(),
-        })
+        Ok(())
     }
 
     /// The "saved here" mark over the document's saved SQL views, made with
@@ -1717,7 +1801,9 @@ impl<H: Host> Session<H> {
         let master =
             MasterKey::create(&pass, key.as_ref(), self.config.kdf).map_err(|e| e.to_string())?;
         self.doc.master = Some(master);
-        self.doc.dirty = true;
+        // A recovery copy made without protection must not stay.
+        self.doc.draft = None;
+        self.doc.changes.mark();
         Ok(Response::State(self.state()))
     }
 
@@ -2127,7 +2213,7 @@ impl<H: Host> Session<H> {
             .add_asset(ext, asset.bytes.clone())
             .map_err(|e| e.to_string())?;
         self.doc.assets.insert(asset);
-        self.doc.dirty = true;
+        self.doc.changes.mark();
         Ok(Response::Image(view))
     }
 
@@ -2179,7 +2265,7 @@ impl<H: Host> Session<H> {
     fn after_calc_change(&mut self) {
         self.doc.calc.evaluate();
         self.refresh_bound_charts();
-        self.doc.dirty = true;
+        self.doc.changes.mark();
     }
 
     fn referenced_by(&self, table: &str) -> Vec<String> {
@@ -2300,7 +2386,7 @@ impl<H: Host> Session<H> {
             {
                 Ok(_) => {
                     self.doc.charts.charts.insert(id, next);
-                    self.doc.dirty = true;
+                    self.doc.changes.mark();
                 }
                 Err(e) => problems.push(format!(
                     "chart {}: {e}",
@@ -2349,7 +2435,7 @@ impl<H: Host> Session<H> {
         let json = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
         ChartSet::from_json(&json).map_err(|e| e.to_string())?;
         self.doc.charts = next;
-        self.doc.dirty = true;
+        self.doc.changes.mark();
         Ok(Response::ChartSaved { id })
     }
 
@@ -2479,7 +2565,7 @@ impl<H: Host> Session<H> {
         if sources_changed {
             self.sources_version += 1;
         }
-        self.doc.dirty = true;
+        self.doc.changes.mark();
         Ok(())
     }
 
