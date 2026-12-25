@@ -96,10 +96,10 @@ impl Ctx<'_> {
     }
 
     /// Note `number` as a small raised number in the text's colour, linked
-    /// to `label`.
+    /// to `label`. A size of its own, as few fonts have raised letters.
     fn note_link(&self, label: &str, number: usize) -> String {
         format!(
-            "#dg-link({})[#text(fill: {})[#super[{}]]]",
+            "#dg-link({})[#text(fill: {})[#super(typographic: false, size: 0.72em)[{}]]]",
             lit(label),
             super::rgb(&self.input.theme.typography.text_color),
             text(&endnote_number(number))

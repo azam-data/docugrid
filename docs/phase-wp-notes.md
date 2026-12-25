@@ -467,3 +467,14 @@ to install the tools on a new cloud machine.
   or "above/below" in a cross-reference; in Word a reference is a link with
   its text, not a field, so it doesn't renumber there.
 - **For session 12's guide pages:** all of the above.
+- **Clicks in an endnote:** the live layout counts a run only on its block's
+  pages (a heading is shown again in a contents list); `TextMap::in_endnotes`
+  leaves the endnotes out of that rule.
+- **Checked on the cloud machine:** ast, typeset (`tests/notes.rs`: whole, in
+  pieces and live, by report and by section; `chunks.rs`: the links across
+  pieces of a PDF), media, docx, core and cli tests but the three that need
+  the data engine, unit tests, `npm run check`, clippy; both editors in jsdom
+  (`notes.mjs` in the project folder's `.task-notes`); a PDF with Bangla and
+  Arabic endnotes and a Word copy (in LibreOffice) looked at as pictures.
+  Not run: e2e (`notes.spec.mjs`), the Windows app, real Word, veraPDF, the
+  typing speed (a report with no notes gets nothing new in its markup).

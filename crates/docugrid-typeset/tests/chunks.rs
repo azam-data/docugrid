@@ -275,3 +275,44 @@ fn the_index_has_the_pages_of_every_piece() {
         assert!(!strings(&made.pdf).iter().any(|t| t.contains("dgd-goto")));
     }
 }
+
+/// Phase WP: an endnote's number and its note link to each other, and a
+/// contents list in the middle of a section to its headings, across pieces.
+#[test]
+fn endnotes_and_contents_lists_link_across_pieces() {
+    let plain = |text: &str| json!({"type": "text", "text": text});
+    let filler = "The committee reviewed the position and noted the change. ".repeat(20);
+    let mut blocks = Vec::new();
+    for page in 0..6 {
+        if page == 4 {
+            blocks.push(json!({"id": "list", "content": {"type": "contents"}}));
+        }
+        blocks.push(json!({"id": format!("h{page}"), "content": {"type": "heading", "level": 1, "inlines": [plain("Position")]}}));
+        blocks.push(
+            json!({"id": format!("p{page}"), "content": {"type": "paragraph", "inlines": [
+            plain(&filler), {"type": "footnote", "endnote": true, "inlines": [plain("A source")]}]}}),
+        );
+        blocks.push(json!({"id": format!("b{page}"), "content": {"type": "page_break"}}));
+    }
+    blocks.push(json!({"id": "end", "content": {"type": "paragraph", "inlines": [plain("End")]}}));
+    let doc = json!({"schema_version": 1, "title": "Notes", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": blocks}]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let whole = make(&document, usize::MAX / 4);
+    let pieces = make(&document, 3_000);
+    assert!(pieces.pieces >= 3, "{} pieces", pieces.pieces);
+    assert_eq!(whole.pages, pieces.pages);
+    let links = |pdf: &[u8]| {
+        let pdf = lopdf::Document::load_mem(pdf).unwrap();
+        let all = pdf.objects.values().filter_map(|o| o.as_dict().ok());
+        all.filter(|d| {
+            d.get(b"Subtype")
+                .is_ok_and(|s| s.as_name().is_ok_and(|n| n == b"Link"))
+        })
+        .count()
+    };
+    // Six numbers, six notes and six headings, each a link.
+    assert!(links(&whole.pdf) >= 18, "{}", links(&whole.pdf));
+    assert_eq!(links(&pieces.pdf), links(&whole.pdf));
+    assert!(!strings(&pieces.pdf).iter().any(|t| t.contains("dgd-goto")));
+}
