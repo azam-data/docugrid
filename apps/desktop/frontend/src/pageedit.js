@@ -126,7 +126,7 @@ import {
 import { runningOf, runningPages } from './pagelook.js';
 import { startList } from './recent.js';
 
-/** A4 in points, for the empty page of a blank document. */
+/** A4 in points, for the empty sheet before the first layout. */
 const A4 = [595.28, 841.89];
 
 /** How long typing must pause before the pages are laid out from nothing
@@ -245,6 +245,7 @@ export function setEditorMode(mode) {
   $('btn-view-classic').setAttribute('aria-pressed', String(!pages));
   if (pages) {
     window.clearTimeout(live.timer);
+    startCaret();
     relayout();
     focusPages();
   } else {
@@ -267,11 +268,7 @@ export function focusDocument() {
  * more. */
 async function relayout() {
   if (live.mode !== 'pages') return;
-  if (documentIsBlank()) {
-    // Nothing to lay out: an empty page, and no worker started for it.
-    showBlank();
-    return;
-  }
+  if (!live.pages.length) showPaper();
   if (live.busy) {
     live.again = true;
     return;
@@ -308,7 +305,7 @@ async function relayout() {
  * meanwhile; a change stops the check. Nothing happens on screen when the
  * pages were right, which is nearly always. */
 async function recheck() {
-  if (live.mode !== 'pages' || live.busy || documentIsBlank()) return;
+  if (live.mode !== 'pages' || live.busy) return;
   const r = await call('live_recheck');
   if (live.mode !== 'pages') return;
   if (r.kind === 'live_checking') {
@@ -318,13 +315,23 @@ async function recheck() {
   }
 }
 
-function showBlank() {
-  forgetPages();
-  show($('live-warning'), false);
-  const sheet = h('div', { class: 'live-page live-blank' }, h('p', { class: 'live-blank-text' }, 'This report is empty. Press any key to start writing.'), startList());
+/** An empty sheet until the first pages are laid out. */
+function showPaper() {
+  if ($('live-pages').firstChild) return;
+  const sheet = h('div', { class: 'live-page live-paper' });
   sizeSheet(sheet, A4);
   fill($('live-pages'), sheet);
-  emit('page-count', 1);
+}
+
+/** The recent reports, on the first page while nothing is written. */
+function showStart() {
+  const list = $('live-pages').querySelector('.start-recent');
+  if (!documentIsBlank()) {
+    if (list) list.remove();
+  } else if (!list && live.pages.length) {
+    const start = startList();
+    if (start) live.pages[0].el.append(start);
+  }
 }
 
 /** Makes one sheet per page at its size and marks changed pages for a new
@@ -343,7 +350,7 @@ function setPages(sizes, changed) {
     if (!live.again) followEditor();
   } else if (changed.length || sizes.length !== live.pages.length) placeAgain();
   const host = $('live-pages');
-  if (host.querySelector('.live-blank')) fill(host);
+  if (host.querySelector('.live-paper')) fill(host);
   while (live.pages.length > sizes.length) {
     const p = live.pages.pop();
     if (p.url) URL.revokeObjectURL(p.url);
@@ -364,6 +371,7 @@ function setPages(sizes, changed) {
     p.h = ht;
     sizeSheet(p.el, [w, ht]);
   });
+  showStart();
   for (const i of changed) if (live.pages[i]) live.pages[i].stale = true;
   // The pictures' boxes of changed pages are asked for again on use.
   if (sizes.length !== before) live.figures.clear();
@@ -442,6 +450,15 @@ function clearCaret() {
   live.dragging = false;
   drawShade([]);
   for (const c of document.querySelectorAll('#live-pages .live-caret')) show(c, false);
+}
+
+/** Before any click or key, the caret is where the classic editor's cursor
+ * is: the start of a report just opened (see `follow`). Keys typed before
+ * the first pages show go in there too. */
+function startCaret() {
+  clearCaret();
+  live.caption = null;
+  live.follow = true;
 }
 
 /** After the pages changed: looks the caret (and the selection's start)
@@ -558,10 +575,10 @@ async function select() {
 async function onMouseDown(e) {
   if (e.button !== 0 || !e.target.closest('.live-page')) return;
   e.preventDefault();
+  focusPages();
+  if (!live.pages.length) return;
   live.follow = false;
   live.placeToken += 1;
-  focusPages();
-  if (e.target.closest('.live-blank')) return;
   const handle = e.target.closest('.live-fig-handle');
   if (handle && live.figure) {
     startResize(handle.dataset.handle, e.clientX);
@@ -774,6 +791,7 @@ async function onKeyDown(e) {
       dropCarry();
       return;
     }
+    if (!live.focus) return;
     live.follow = false;
     if (live.anchor) drawShade([]);
     live.anchor = live.focus;
@@ -885,7 +903,7 @@ function queueKey(work) {
   live.keys = live.keys
     .then(async () => {
       await caughtUp();
-      live.follow = false;
+      if (live.pages.length) live.follow = false;
       return work();
     })
     .finally(() => {
@@ -1071,7 +1089,6 @@ async function editOnPage(edit, key, there = null) {
     await typeHere(key);
     if (there) there();
   };
-  if (!live.focus || documentIsBlank()) return handOver();
   if (!live.follow && !(await editorTakesCaret())) return handOver();
   if (!edit(live.caption)) return handOver();
   // The report changed after any cell: Ctrl+Z undoes the report first.
@@ -1558,7 +1575,7 @@ function setTableLook(cell, change) {
  * the block the caret is in, a table's cell or caption included; a value,
  * inline equation or link needs the caret in text. */
 function insertAtCaret(command, kind) {
-  if (live.mode !== 'pages' || !live.focus || documentIsBlank()) return command();
+  if (live.mode !== 'pages' || !live.focus) return command();
   live.keys = live.keys.then(async () => {
     await caughtUp();
     await cellsCaughtUp();
@@ -1626,7 +1643,7 @@ async function editItemAt(point, rect) {
     return openEquation(eq.block, rect);
   }
   const focus = live.focus;
-  if (!focus || !focus.at || documentIsBlank() || !(await editorTakesCaret())) return false;
+  if (!focus || !focus.at || !(await editorTakesCaret())) return false;
   if (live.caption) {
     live.caption = null;
     return false;
@@ -1676,7 +1693,7 @@ async function sectionOfPage(page) {
  * page's header or footer for editing. True when it did. */
 async function runningAt(point) {
   const page = live.pages[point.page];
-  if (!page || documentIsBlank()) return false;
+  if (!page) return false;
   const looks = (store.state && store.state.page_looks) || {};
   // Every Master Page's margins are tried first, so a click in the text
   // area needs no lookup.
@@ -2314,8 +2331,8 @@ function setZoom(zoom, clientX = null, clientY = null) {
   if (live.cellBox) finishCell(null);
   live.zoom = z;
   for (const p of live.pages) sizeSheet(p.el, [p.w, p.h]);
-  const blank = editor.querySelector('.live-blank');
-  if (blank) sizeSheet(blank, A4);
+  const paper = editor.querySelector('.live-paper');
+  if (paper) sizeSheet(paper, A4);
   editor.scrollLeft = fx * editor.scrollWidth - ox;
   editor.scrollTop = fy * editor.scrollHeight - oy;
   if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
@@ -2434,7 +2451,10 @@ export function initPageEditor() {
   };
   on('document-changed', later);
   on('calc-changed', later);
-  on('document-loaded', later);
+  on('document-loaded', () => {
+    startCaret();
+    later();
+  });
   // A page, header or font changed: a step of the report's own undo.
   on('theme-changed', () => {
     clearSideUndo();

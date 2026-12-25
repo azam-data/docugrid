@@ -42,6 +42,8 @@
           el.className = value2;
         } else if (key === "dataset") {
           for (const [k, v] of Object.entries(value2)) el.dataset[k] = String(v);
+        } else if (key === "style") {
+          Object.assign(el.style, value2);
         } else if (key === "text") {
           el.textContent = String(value2);
         } else if (value2 === true) {
@@ -18001,6 +18003,7 @@
   }
   function setDocument(astDoc, keepSelection = false) {
     generation += 1;
+    typedAt = null;
     const pmDoc = docToNode(astDoc);
     placeholderIds = /* @__PURE__ */ new Set();
     let tr = EditorState.create({ doc: pmDoc }).tr;
@@ -20116,14 +20119,9 @@
   }
   function documentIsBlank() {
     if (!view) return true;
-    let blank = true;
-    view.state.doc.descendants((node) => {
-      if (!blank) return false;
-      if (node.type === schema.nodes.section || node.type === schema.nodes.doc) return true;
-      if (node.type !== schema.nodes.paragraph || node.content.size > 0) blank = false;
-      return false;
-    });
-    return blank;
+    const { doc: doc3 } = view.state;
+    const block3 = doc3.childCount === 1 && doc3.firstChild.childCount === 1 && doc3.firstChild.firstChild;
+    return Boolean(block3) && block3.type === schema.nodes.paragraph && block3.content.size === 0;
   }
   function editorView() {
     return view;
@@ -24026,6 +24024,7 @@
     $("btn-view-classic").setAttribute("aria-pressed", String(!pages));
     if (pages) {
       window.clearTimeout(live.timer);
+      startCaret();
       relayout();
       focusPages();
     } else {
@@ -24040,10 +24039,7 @@
   }
   async function relayout() {
     if (live.mode !== "pages") return;
-    if (documentIsBlank()) {
-      showBlank();
-      return;
-    }
+    if (!live.pages.length) showPaper();
     if (live.busy) {
       live.again = true;
       return;
@@ -24071,7 +24067,7 @@
     }
   }
   async function recheck() {
-    if (live.mode !== "pages" || live.busy || documentIsBlank()) return;
+    if (live.mode !== "pages" || live.busy) return;
     const r = await call("live_recheck");
     if (live.mode !== "pages") return;
     if (r.kind === "live_checking") {
@@ -24080,13 +24076,20 @@
       setPages(r.sizes, r.changed);
     }
   }
-  function showBlank() {
-    forgetPages();
-    show($("live-warning"), false);
-    const sheet = h("div", { class: "live-page live-blank" }, h("p", { class: "live-blank-text" }, "This report is empty. Press any key to start writing."), startList());
+  function showPaper() {
+    if ($("live-pages").firstChild) return;
+    const sheet = h("div", { class: "live-page live-paper" });
     sizeSheet(sheet, A4);
     fill($("live-pages"), sheet);
-    emit("page-count", 1);
+  }
+  function showStart() {
+    const list2 = $("live-pages").querySelector(".start-recent");
+    if (!documentIsBlank()) {
+      if (list2) list2.remove();
+    } else if (!list2 && live.pages.length) {
+      const start2 = startList();
+      if (start2) live.pages[0].el.append(start2);
+    }
   }
   function setPages(sizes, changed) {
     const before = live.pages.length;
@@ -24097,7 +24100,7 @@
       if (!live.again) followEditor();
     } else if (changed.length || sizes.length !== live.pages.length) placeAgain();
     const host = $("live-pages");
-    if (host.querySelector(".live-blank")) fill(host);
+    if (host.querySelector(".live-paper")) fill(host);
     while (live.pages.length > sizes.length) {
       const p = live.pages.pop();
       if (p.url) URL.revokeObjectURL(p.url);
@@ -24118,6 +24121,7 @@
       p.h = ht;
       sizeSheet(p.el, [w, ht]);
     });
+    showStart();
     for (const i2 of changed) if (live.pages[i2]) live.pages[i2].stale = true;
     if (sizes.length !== before) live.figures.clear();
     for (const i2 of changed) live.figures.delete(i2);
@@ -24183,6 +24187,11 @@
     live.dragging = false;
     drawShade([]);
     for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
+  }
+  function startCaret() {
+    clearCaret();
+    live.caption = null;
+    live.follow = true;
   }
   async function placeAgain() {
     const { anchor, focus } = live;
@@ -24277,10 +24286,10 @@
   async function onMouseDown(e) {
     if (e.button !== 0 || !e.target.closest(".live-page")) return;
     e.preventDefault();
+    focusPages();
+    if (!live.pages.length) return;
     live.follow = false;
     live.placeToken += 1;
-    focusPages();
-    if (e.target.closest(".live-blank")) return;
     const handle = e.target.closest(".live-fig-handle");
     if (handle && live.figure) {
       startResize(handle.dataset.handle, e.clientX);
@@ -24460,6 +24469,7 @@
         dropCarry();
         return;
       }
+      if (!live.focus) return;
       live.follow = false;
       if (live.anchor) drawShade([]);
       live.anchor = live.focus;
@@ -24551,7 +24561,7 @@
     live.pendingKeys += 1;
     live.keys = live.keys.then(async () => {
       await caughtUp();
-      live.follow = false;
+      if (live.pages.length) live.follow = false;
       return work();
     }).finally(() => {
       live.pendingKeys -= 1;
@@ -24684,7 +24694,6 @@
       await typeHere(key);
       if (there) there();
     };
-    if (!live.focus || documentIsBlank()) return handOver();
     if (!live.follow && !await editorTakesCaret()) return handOver();
     if (!edit(live.caption)) return handOver();
     clearSideUndo();
@@ -25072,7 +25081,7 @@
     });
   }
   function insertAtCaret(command, kind) {
-    if (live.mode !== "pages" || !live.focus || documentIsBlank()) return command();
+    if (live.mode !== "pages" || !live.focus) return command();
     live.keys = live.keys.then(async () => {
       await caughtUp();
       await cellsCaughtUp();
@@ -25128,7 +25137,7 @@
       return openEquation(eq.block, rect);
     }
     const focus = live.focus;
-    if (!focus || !focus.at || documentIsBlank() || !await editorTakesCaret()) return false;
+    if (!focus || !focus.at || !await editorTakesCaret()) return false;
     if (live.caption) {
       live.caption = null;
       return false;
@@ -25165,7 +25174,7 @@
   }
   async function runningAt(point) {
     const page3 = live.pages[point.page];
-    if (!page3 || documentIsBlank()) return false;
+    if (!page3) return false;
     const looks = store.state && store.state.page_looks || {};
     const near = Object.values(looks).some((l) => marginAt(point.y, page3.h, l.margins));
     if (!near) return false;
@@ -25703,8 +25712,8 @@
     if (live.cellBox) finishCell(null);
     live.zoom = z;
     for (const p of live.pages) sizeSheet(p.el, [p.w, p.h]);
-    const blank = editor.querySelector(".live-blank");
-    if (blank) sizeSheet(blank, A4);
+    const paper = editor.querySelector(".live-paper");
+    if (paper) sizeSheet(paper, A4);
     editor.scrollLeft = fx * editor.scrollWidth - ox;
     editor.scrollTop = fy * editor.scrollHeight - oy;
     if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
@@ -25810,7 +25819,10 @@
     };
     on("document-changed", later2);
     on("calc-changed", later2);
-    on("document-loaded", later2);
+    on("document-loaded", () => {
+      startCaret();
+      later2();
+    });
     on("theme-changed", () => {
       clearSideUndo();
       if (live.mode === "pages") relayout();
@@ -27075,7 +27087,7 @@
     const from = (mm3) => `${px(rtl ? widthMm - mm3 : mm3)}px`;
     for (let mm3 = 0; mm3 <= widthMm; mm3 += 5) {
       const big = mm3 % 10 === 0;
-      scaleEl.append(h("span", { class: big ? "ruler-tick big" : "ruler-tick", style: `left: ${from(mm3)}` }, big && mm3 ? String(mm3 / 10) : ""));
+      scaleEl.append(h("span", { class: big ? "ruler-tick big" : "ruler-tick", style: { left: from(mm3) } }, big && mm3 ? String(mm3 / 10) : ""));
     }
     const f = format3 ?? {};
     const start2 = (f.indent_start_tenths_mm ?? 0) / 10;
@@ -27083,9 +27095,9 @@
     const hang = start2 + Math.max(0, -(f.first_line_tenths_mm ?? 0)) / 10;
     const end = widthMm - (f.indent_end_tenths_mm ?? 0) / 10;
     scaleEl.append(
-      h("span", { class: "ruler-indent top", style: `left: ${from(first)}`, title: "First line" }, "▽"),
-      h("span", { class: "ruler-indent", style: `left: ${from(hang)}`, title: "Indent" }, "△"),
-      h("span", { class: "ruler-indent", style: `left: ${from(end)}`, title: "Indent at the other side" }, "△")
+      h("span", { class: "ruler-indent top", style: { left: from(first) }, title: "First line" }, "▽"),
+      h("span", { class: "ruler-indent", style: { left: from(hang) }, title: "Indent" }, "△"),
+      h("span", { class: "ruler-indent", style: { left: from(end) }, title: "Indent at the other side" }, "△")
     );
     for (const t of ruler.block.para ? f.tabs ?? [] : []) {
       const align = t.align ?? "start";
@@ -27093,7 +27105,7 @@
       scaleEl.append(
         h(
           "span",
-          { class: "ruler-tab", style: `left: ${from(t.at_tenths_mm / 10)}`, dataset: { at: t.at_tenths_mm }, title: `${words2} tab stop, ${t.at_tenths_mm / 10} mm. Drag it, or off the ruler to take it away.` },
+          { class: "ruler-tab", style: { left: from(t.at_tenths_mm / 10) }, dataset: { at: t.at_tenths_mm }, title: `${words2} tab stop, ${t.at_tenths_mm / 10} mm. Drag it, or off the ruler to take it away.` },
           mark2(align, rtl)
         )
       );
@@ -41477,6 +41489,7 @@
         },
         tab.label
       );
+      tabBtn.addEventListener("mousedown", (e) => e.preventDefault());
       tabBtn.addEventListener("click", () => {
         if (ribbon.folded) setFolded(false);
         selectTab(name, tab.id);
@@ -42245,6 +42258,7 @@
       setState(r.state);
       setDocument(r.document);
       emit("document-loaded");
+      if (store.workspace === "document") focusDocument();
       tellRecovered(r.state);
     } else if (r.kind === "needs_unlock") {
       $("unlock-file").textContent = r.file_name;

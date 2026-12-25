@@ -118,6 +118,7 @@ function isUntouchedPlaceholder(b) {
  * changed, for undo and redo on the pages), or an editor position. */
 export function setDocument(astDoc, keepSelection = false) {
   generation += 1;
+  typedAt = null;
   const pmDoc = docToNode(astDoc);
   // Give placeholders ids now; they are not in Rust yet.
   placeholderIds = new Set();
@@ -2572,17 +2573,12 @@ function blockPosById(id) {
   return found;
 }
 
-/** Whether the document holds nothing yet: only empty paragraphs. */
+/** Whether nothing is written yet: the report is one empty paragraph. */
 export function documentIsBlank() {
   if (!view) return true;
-  let blank = true;
-  view.state.doc.descendants((node) => {
-    if (!blank) return false;
-    if (node.type === schema.nodes.section || node.type === schema.nodes.doc) return true;
-    if (node.type !== schema.nodes.paragraph || node.content.size > 0) blank = false;
-    return false;
-  });
-  return blank;
+  const { doc } = view.state;
+  const block = doc.childCount === 1 && doc.firstChild.childCount === 1 && doc.firstChild.firstChild;
+  return Boolean(block) && block.type === schema.nodes.paragraph && block.content.size === 0;
 }
 
 export function editorView() {

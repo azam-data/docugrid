@@ -40,3 +40,21 @@ test('the menu, the buttons and the window space what is selected', async ({ pag
   await page.click('#modal-calc .btn-primary');
   await expect.poll(() => formats(app)).toEqual(Array(3).fill({ space_after_pt: 0, line_percent: 150, first_line_tenths_mm: -127 }));
 });
+
+test('the ruler has its marks along the text, where the tab stops are', async ({ page, app }) => {
+  const format = { indent_start_tenths_mm: 100, tabs: [{ at_tenths_mm: 500 }] };
+  await fillReport(app, page, [{ ...paragraph('p1', 'One'), format }]);
+  await page.locator('#page-input').focus();
+  await page.keyboard.press('Control+Home');
+  await expect(page.locator('.ruler-tab')).toBeVisible({ timeout: 30_000 });
+  // Each mark's place in mm from the ruler's left edge.
+  const places = await page.locator('.ruler-scale').evaluate((scale) => {
+    const mm = (el) => (el.getBoundingClientRect().left - scale.getBoundingClientRect().left) / Number(scale.parentNode.dataset.pxPerMm);
+    const middle = (el) => mm(el) + el.getBoundingClientRect().width / 2 / Number(scale.parentNode.dataset.pxPerMm);
+    const all = (q) => [...scale.querySelectorAll(q)];
+    return { ticks: all('.ruler-tick').slice(0, 5).map(mm), indent: middle(all('.ruler-indent')[1]), tab: middle(all('.ruler-tab')[0]) };
+  });
+  places.ticks.forEach((at, i) => expect(at).toBeCloseTo(i * 5, 0));
+  expect(places.indent).toBeCloseTo(10, 0);
+  expect(places.tab).toBeCloseTo(50, 0);
+});

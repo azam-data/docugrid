@@ -362,7 +362,7 @@ select:focus, input:focus { border-color: var(--accent); }
 
 .editor-scroll {
   flex: 1; overflow: auto; padding: 20px 24px 70px;
-  background: var(--bg-chrome); display: flex; justify-content: safe center;
+  background: var(--bg-chrome); display: flex; flex-direction: column; align-items: safe center;
 }
 /* The page editor (Phase 7): the real pages, laid out as in the PDF, with a
    caret and selection shading drawn over them. */
@@ -480,10 +480,8 @@ select:focus, input:focus { border-color: var(--accent); }
   white-space: nowrap; font-size: 11px; color: #FFFFFF; background: #1E3A8A; border-radius: 3px;
 }
 .page-zoom { width: auto; }
-.live-blank { display: flex; flex-direction: column; align-items: center; }
-.live-blank-text { margin-top: 120px; color: var(--paper-muted, #6B7280); font-size: 13px; }
-/* Phase 11: recent reports on the empty page. */
-.start-recent { width: min(420px, 80%); margin-top: 48px; cursor: default; color: #1F2937; }
+/* Phase 11: recent reports on the empty page, well below its first line. */
+.start-recent { position: absolute; top: 25%; left: 50%; transform: translateX(-50%); width: min(420px, 80%); cursor: default; color: #1F2937; }
 .start-title { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #6B7280; }
 .start-row { display: flex; align-items: center; border-top: 1px solid #E5E7EB; }
 .start-file {
@@ -523,7 +521,7 @@ select:focus, input:focus { border-color: var(--accent); }
 .thumb:focus-visible { outline: none; background: var(--accent-soft); }
 .live-warning { max-width: 794px; margin: 0 auto 12px; }
 /* Phase 10 part 5: handed over from the pages to the Classic editor. */
-.back-to-pages { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; max-width: 794px; margin: 0 auto 12px; background: var(--amber-bg); border: 1px solid var(--amber-border); color: var(--amber-text); border-radius: var(--radius-sm); padding: 6px 9px; font-size: 12px; }
+.back-to-pages { position: sticky; top: 0; z-index: 5; flex: none; display: flex; align-items: center; gap: 12px; max-width: 794px; margin: 0 auto 12px; background: var(--amber-bg); border: 1px solid var(--amber-border); color: var(--amber-text); border-radius: var(--radius-sm); padding: 6px 9px; font-size: 12px; }
 .back-to-pages span { flex: 1; }
 
 /* Page view: the editor is a desk of page sheets (one per section). */

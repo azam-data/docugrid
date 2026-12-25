@@ -162,6 +162,7 @@ async function handleDocumentAnswer(r) {
     setState(r.state);
     setDocument(r.document);
     emit('document-loaded');
+    if (store.workspace === 'document') focusDocument();
     tellRecovered(r.state);
   } else if (r.kind === 'needs_unlock') {
     $('unlock-file').textContent = r.file_name;

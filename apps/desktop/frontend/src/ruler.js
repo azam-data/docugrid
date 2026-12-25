@@ -78,7 +78,7 @@ async function draw() {
   const from = (mm) => `${px(rtl ? widthMm - mm : mm)}px`;
   for (let mm = 0; mm <= widthMm; mm += 5) {
     const big = mm % 10 === 0;
-    scaleEl.append(h('span', { class: big ? 'ruler-tick big' : 'ruler-tick', style: `left: ${from(mm)}` }, big && mm ? String(mm / 10) : ''));
+    scaleEl.append(h('span', { class: big ? 'ruler-tick big' : 'ruler-tick', style: { left: from(mm) } }, big && mm ? String(mm / 10) : ''));
   }
   const f = format ?? {};
   const start = (f.indent_start_tenths_mm ?? 0) / 10;
@@ -86,9 +86,9 @@ async function draw() {
   const hang = start + Math.max(0, -(f.first_line_tenths_mm ?? 0)) / 10;
   const end = widthMm - (f.indent_end_tenths_mm ?? 0) / 10;
   scaleEl.append(
-    h('span', { class: 'ruler-indent top', style: `left: ${from(first)}`, title: 'First line' }, '▽'),
-    h('span', { class: 'ruler-indent', style: `left: ${from(hang)}`, title: 'Indent' }, '△'),
-    h('span', { class: 'ruler-indent', style: `left: ${from(end)}`, title: 'Indent at the other side' }, '△'),
+    h('span', { class: 'ruler-indent top', style: { left: from(first) }, title: 'First line' }, '▽'),
+    h('span', { class: 'ruler-indent', style: { left: from(hang) }, title: 'Indent' }, '△'),
+    h('span', { class: 'ruler-indent', style: { left: from(end) }, title: 'Indent at the other side' }, '△'),
   );
   for (const t of ruler.block.para ? (f.tabs ?? []) : []) {
     const align = t.align ?? 'start';
@@ -96,7 +96,7 @@ async function draw() {
     scaleEl.append(
       h(
         'span',
-        { class: 'ruler-tab', style: `left: ${from(t.at_tenths_mm / 10)}`, dataset: { at: t.at_tenths_mm }, title: `${words} tab stop, ${t.at_tenths_mm / 10} mm. Drag it, or off the ruler to take it away.` },
+        { class: 'ruler-tab', style: { left: from(t.at_tenths_mm / 10) }, dataset: { at: t.at_tenths_mm }, title: `${words} tab stop, ${t.at_tenths_mm / 10} mm. Drag it, or off the ruler to take it away.` },
         mark(align, rtl),
       ),
     );

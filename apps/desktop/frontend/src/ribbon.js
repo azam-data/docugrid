@@ -817,6 +817,8 @@ function buildPanel(name, tabs) {
       },
       tab.label,
     );
+    // As the ribbon's buttons: typing goes on in the report after a press.
+    tabBtn.addEventListener('mousedown', (e) => e.preventDefault());
     tabBtn.addEventListener('click', () => {
       if (ribbon.folded) setFolded(false);
       selectTab(name, tab.id);
