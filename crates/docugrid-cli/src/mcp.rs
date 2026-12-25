@@ -76,7 +76,9 @@ fn instructions(grants: &Grants) -> String {
          Tables: a table block has lines all|rows|header|none (the table's own light lines); calc_format \
          sets a range's look, {\"type\":\"border\",\"value\":{\"edges\":\"all\"|\"outside\"|\"inside\"|\"top\"|\
          \"bottom\"|\"left\"|\"right\",\"line\":{\"style\":\"thin\"|\"medium\"|\"thick\"|\"dashed\"|\"dotted\"|\
-         \"double\",\"color\"}}} (no line: taken away), text_color and vertical top|middle|bottom|general. \
+         \"double\",\"color\"}}} (no line: taken away), text_color and vertical top|middle|bottom|general; \
+         calc_merge {sheet, range, change merge|center|across|unmerge} merges cells within a table's \
+         names or within its data. \
          Page setup: each section names a Master Page; set_page_setup changes one (paper, orientation, \
          margins and binding in mm, mirrored margins, page numbers, contents lists, whether the first \
          page and even pages have headers and footers of their own), or with new_name makes a copy of it, \

@@ -366,7 +366,7 @@ function table(node, out, look, at) {
     paste.cells += cells;
     const slot = doc.createElement('div');
     out.appendChild(slot);
-    paste.tables.push({ slot, header: holdsNames(rows[0], grid), cells: grid });
+    paste.tables.push({ slot, header: holdsNames(rows[0], grid), cells: grid, merges: grid.merges });
     return;
   }
   if (paste.embeds && !at.inline) {
@@ -387,16 +387,19 @@ function table(node, out, look, at) {
 const cellLook = (cell, look, paste) => lookOf(cell, lookOf(cell.parentNode, look, paste), paste);
 
 /** The table's cells as shown, merged cells spread out (the text in the
- * first), without empty rows and columns at the end; null when empty. */
+ * first), without empty rows and columns at the end; null when empty. Its
+ * `merges` are the merged cells, counted from 1. */
 function tableGrid(rows, look, paste) {
   const grid = [];
   const taken = []; // per column, how many rows a cell above still covers
+  const above = []; // and the look of that cell
+  const merges = [];
   for (const row of rows) {
     const line = [];
     const skip = () => {
       while (taken[line.length] > 0) {
         taken[line.length] -= 1;
-        line.push({ text: '', look: {} });
+        line.push({ text: '', look: above[line.length] });
       }
     };
     for (const cell of Array.from(row.cells)) {
@@ -404,9 +407,15 @@ function tableGrid(rows, look, paste) {
       if (line.length > MAX_TABLE_COLUMNS) break;
       const across = Math.min(Math.max(1, cell.colSpan || 1), MAX_TABLE_COLUMNS + 1);
       const down = Math.max(1, cell.rowSpan || 1);
+      const value = cellValue(cell, look, paste);
+      if (across > 1 || down > 1) {
+        const [top, left] = [grid.length + 1, line.length + 1];
+        merges.push({ top, left, bottom: top + down - 1, right: left + across - 1 });
+      }
       for (let i = 0; i < across; i += 1) {
         taken[line.length] = down - 1;
-        line.push(i === 0 ? cellValue(cell, look, paste) : { text: '', look: {} });
+        above[line.length] = value.look;
+        line.push(i === 0 ? value : { text: '', look: value.look });
       }
     }
     skip();
@@ -416,7 +425,11 @@ function tableGrid(rows, look, paste) {
   while (grid.length && grid.at(-1).every((c) => !c.text)) grid.pop();
   const width = Math.max(0, ...grid.map((r) => r.findLastIndex((c) => c.text) + 1));
   if (!width) return null;
-  return grid.map((r) => Array.from({ length: width }, (_, i) => r[i] || { text: '', look: {} }));
+  const cells = grid.map((r) => Array.from({ length: width }, (_, i) => r[i] || { text: '', look: {} }));
+  cells.merges = merges
+    .map((m) => ({ ...m, bottom: Math.min(m.bottom, cells.length), right: Math.min(m.right, width) }))
+    .filter((m) => m.top <= m.bottom && m.left <= m.right && (m.top < m.bottom || m.left < m.right));
+  return cells;
 }
 
 /** A cell's text on one line, and the look Calc can keep: bold and italic

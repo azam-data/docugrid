@@ -7,7 +7,7 @@ import { call, callInOrder } from './ipc.js';
 import { $, h, fill, show, toast, columnLetter, placeNear, popMenu } from './dom.js';
 import { store, on, emit, absorb } from './store.js';
 import { colorPanel } from './colorpicker.js';
-import { applyLook, LINE_NAMES } from './celllook.js';
+import { applyLook, LINE_NAMES, spansIn } from './celllook.js';
 import { promptText, setDocument } from './editor.js';
 import { attachFormulaHelp, hideFormulaHelp } from './fxhelp.js';
 import { BY_GROUP, FUNCTIONS, MAIN_GROUPS, MORE_GROUPS, syntaxText } from './functions.js';
@@ -51,16 +51,49 @@ function tableAt(row, col, sheet = calc.sheet) {
   );
 }
 
-/** The selection as { top, left, bottom, right }. */
+/** The merged cell over a cell, or null. */
+function mergeAt(row, col) {
+  const merges = calc.view?.sheet === calc.sheet ? calc.view.merges || [] : [];
+  return merges.find((m) => row >= m.top && row <= m.bottom && col >= m.left && col <= m.right) || null;
+}
+
+/** The cell to select for `row`, `col`: the first one of a merged cell. */
+function firstOf(row, col) {
+  const m = mergeAt(row, col);
+  return m ? { row: m.top, col: m.left } : { row, col };
+}
+
+/** `r`, larger where a merged cell sticks out of it. Whole rows and columns
+ * stay as they are. */
+function withWholeMerges(r) {
+  if (r.right - r.left >= 16383 || r.bottom - r.top >= 1048575) return r;
+  const merges = calc.view?.sheet === calc.sheet ? calc.view.merges || [] : [];
+  const out = { ...r };
+  for (let grown = true; grown; ) {
+    grown = false;
+    for (const m of merges) {
+      if (m.top > out.bottom || m.bottom < out.top || m.left > out.right || m.right < out.left) continue;
+      if (m.top >= out.top && m.bottom <= out.bottom && m.left >= out.left && m.right <= out.right) continue;
+      out.top = Math.min(out.top, m.top);
+      out.left = Math.min(out.left, m.left);
+      out.bottom = Math.max(out.bottom, m.bottom);
+      out.right = Math.max(out.right, m.right);
+      grown = true;
+    }
+  }
+  return out;
+}
+
+/** The selection as { top, left, bottom, right }, merged cells whole. */
 function selRange() {
   if (!calc.sel) return null;
   const a = calc.anchor || calc.sel;
-  return {
+  return withWholeMerges({
     top: Math.min(a.row, calc.sel.row),
     left: Math.min(a.col, calc.sel.col),
     bottom: Math.max(a.row, calc.sel.row),
     right: Math.max(a.col, calc.sel.col),
-  };
+  });
 }
 
 function rangeText(r) {
@@ -233,6 +266,7 @@ function renderGrid() {
       h('th', { class: c <= v.frozen_columns ? 'frozen-col' : null, onmousedown: (e) => selectColumn(c, e.shiftKey) }, columnLetter(c)),
     ),
   );
+  const spanAt = spansIn(v);
   const body = v.cells.map((row, r) => {
     const R = v.row_numbers[r];
     return h(
@@ -240,7 +274,9 @@ function renderGrid() {
       { class: R <= v.frozen_rows ? 'frozen-row' : null },
       h('td', { class: 'row-num', onmousedown: (e) => selectRow(R, e.shiftKey) }, String(R)),
       row.map((cell, c) => {
-        const C = v.col_numbers[c];
+        const span = spanAt(r, c);
+        if (!span) return null; // under a merged cell
+        const { row: R, col: C } = span;
         const t = tableAt(R, C);
         const cls = ['excel-cell-static'];
         if (cell.kind === 'number') cls.push('num');
@@ -276,7 +312,7 @@ function renderGrid() {
           },
           cell.text,
         );
-        applyLook(td, v.cells, r, c);
+        applyLook(td, v.cells, r, c, span);
         return td;
       }),
     );
@@ -315,7 +351,9 @@ function stickPanes(table) {
     [...tr.cells].forEach((cell, i) => {
       if (i === 0 || cell.classList.contains('frozen-col')) {
         if (i === 0 && !v.frozen_columns) return;
-        cell.style.left = `${lefts[i]}px`;
+        // Cells under a merged one aren't there, so count by column.
+        const place = cell.dataset.col ? v.col_numbers.indexOf(Number(cell.dataset.col)) + 1 : i;
+        cell.style.left = `${lefts[place]}px`;
         if (i === 0) cell.classList.add('frozen-col');
       }
     });
@@ -331,8 +369,11 @@ function page(dr, dc) {
 function cellAt(row, col) {
   const v = calc.view;
   if (!v) return null;
-  const r = v.row_numbers.indexOf(row);
-  const c = v.col_numbers.indexOf(col);
+  // A merged cell whose first cell is scrolled away shows further on.
+  const m = mergeAt(row, col);
+  const seen = (list, n, last) => (m && !list.includes(n) ? list.findIndex((x) => x > n && x <= last) : list.indexOf(n));
+  const r = seen(v.row_numbers, row, m?.bottom);
+  const c = seen(v.col_numbers, col, m?.right);
   return r >= 0 && c >= 0 ? v.cells[r][c] : null;
 }
 
@@ -435,7 +476,7 @@ function selectCell(row, col, extend) {
   if (extend && calc.sel) {
     if (!calc.anchor) calc.anchor = calc.sel;
   } else calc.anchor = null;
-  calc.sel = { row, col };
+  calc.sel = extend ? { row, col } : firstOf(row, col);
   showSelection();
 }
 
@@ -463,8 +504,12 @@ async function move(dr, dc, extend) {
     if (i >= 0 && list[i + d] !== undefined) return list[i + d];
     return Math.min(max, Math.max(1, at + d));
   };
-  const row = dr ? step(v.row_numbers, calc.sel.row, dr, 1048576) : calc.sel.row;
-  const col = dc ? step(v.col_numbers, calc.sel.col, dc, 16384) : calc.sel.col;
+  // Out of a merged cell, the way starts at its far side.
+  const m = mergeAt(calc.sel.row, calc.sel.col);
+  const from = m ? { row: dr > 0 ? m.bottom : m.top, col: dc > 0 ? m.right : m.left } : calc.sel;
+  let row = dr ? step(v.row_numbers, from.row, dr, 1048576) : calc.sel.row;
+  let col = dc ? step(v.col_numbers, from.col, dc, 16384) : calc.sel.col;
+  if (!extend) ({ row, col } = firstOf(row, col));
   if (extend) {
     if (!calc.anchor) calc.anchor = calc.sel;
   } else calc.anchor = null;
@@ -803,6 +848,12 @@ export async function tableEditFromPages(table, edit, row, col) {
   return change('calc_table_edit', { table, edit, row, col });
 }
 
+/** Phase WP session 10: cells of a table on the pages merged or split. The
+ * answer, or null on an error (shown). */
+export async function mergeFromPages(sheet, range, how) {
+  return change('calc_merge', { sheet, range, change: how });
+}
+
 export async function calcUndo() {
   await change('calc_undo');
 }
@@ -1113,6 +1164,23 @@ function vertical(to) {
   if (!needSel()) return;
   const cell = cellAt(calc.sel.row, calc.sel.col);
   format('vertical', cell?.look?.valign === to ? 'general' : to);
+}
+
+const MERGES = [
+  ['center', 'Merge and centre', 'One cell of the selected ones, its text in the middle'],
+  ['across', 'Merge across', 'One cell in each selected row'],
+  ['merge', 'Merge cells', 'One cell of the selected ones'],
+  null,
+  ['unmerge', 'Unmerge cells', 'Split the merged cells in the selection again'],
+];
+
+/** The Merge menu, under its button. */
+function mergeMenu(e) {
+  if (!needSel()) return;
+  const range = selRange();
+  const box = e.currentTarget.getBoundingClientRect();
+  const run = (how) => () => change('calc_merge', { sheet: calc.sheet, range, change: how });
+  popMenu(MERGES.map((m) => m && [m[1], run(m[0]), m[2]]), box.left, box.bottom + 2, `Merge ${rangeText(range)}`);
 }
 
 /** The line last chosen in the Borders window. */
@@ -1539,6 +1607,7 @@ export const calcCommands = {
   align: (a) => () => format('align', a),
   textColor,
   borders: bordersDialog,
+  merge: mergeMenu,
   vertical: (v) => () => vertical(v),
   numberFormat: (preset) => () => format('number_format', preset),
   decimals: (by) => () => format('decimals', by),

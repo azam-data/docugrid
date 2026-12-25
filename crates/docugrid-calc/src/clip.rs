@@ -43,6 +43,8 @@ pub struct CellClip {
     sheet: String,
     range: CellRange,
     cells: Vec<Vec<ClipCell>>,
+    /// The merged cells wholly in `range`.
+    merges: Vec<CellRange>,
     cut: bool,
     text: String,
 }
@@ -108,6 +110,7 @@ impl CalcWorkbook {
             sheet: sheet.to_owned(),
             range,
             cells,
+            merges: self.merges_in(index, range),
             cut,
             text: lines.join("\r\n"),
         })
@@ -162,6 +165,7 @@ impl CalcWorkbook {
         .map_err(|_| CalcError::Cell("the paste would run off the sheet".into()))?;
         let index = self.sheet_index(sheet)?;
 
+        let looks = matches!(mode, PasteMode::All | PasteMode::Formats);
         // Each source cell with where it lands.
         let placed = clip.cells.iter().enumerate().flat_map(|(r, line)| {
             line.iter().enumerate().map(move |(c, cell)| {
@@ -184,9 +188,19 @@ impl CalcWorkbook {
             if let (Ok(i), Ok(j)) = (i, j) {
                 inputs[i][j] = input;
             }
-            if matches!(mode, PasteMode::All | PasteMode::Formats) {
+            if looks {
                 styles.push((row, col, cell.style.clone()));
             }
+        }
+        // Merged cells come with the formatting; those in the way are split.
+        if clip.cut {
+            let from = self.sheet_index(&clip.sheet)?;
+            for m in &clip.merges {
+                self.split_merges(from, *m)?;
+            }
+        }
+        if looks {
+            self.split_merges(index, target)?;
         }
         if mode != PasteMode::Formats {
             self.set_cells(sheet, top, left, inputs)?;
@@ -195,6 +209,11 @@ impl CalcWorkbook {
             self.model
                 .set_cell_style(index, row, col, &style)
                 .map_err(engine)?;
+        }
+        if looks {
+            for m in &clip.merges {
+                self.add_merge(sheet, landed(*m, clip.range, target, transpose))?;
+            }
         }
         if clip.cut {
             self.empty_cut_source(clip, sheet, target)?;
@@ -223,6 +242,23 @@ impl CalcWorkbook {
             }
         }
         Ok(())
+    }
+}
+
+/// Where a merged cell of the copied range lands.
+fn landed(m: CellRange, from: CellRange, to: CellRange, transpose: bool) -> CellRange {
+    let place = |row: i32, col: i32| {
+        let (dr, dc) = (row - from.top, col - from.left);
+        let (dr, dc) = if transpose { (dc, dr) } else { (dr, dc) };
+        (to.top + dr, to.left + dc)
+    };
+    let (top, left) = place(m.top, m.left);
+    let (bottom, right) = place(m.bottom, m.right);
+    CellRange {
+        top,
+        left,
+        bottom,
+        right,
     }
 }
 

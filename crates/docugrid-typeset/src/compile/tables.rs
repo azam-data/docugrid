@@ -1,14 +1,15 @@
 //! Tables: the figure, its cells with the looks set in Calc, and the lines.
 //!
 //! Every edge that has a line of its own is written once, by the cell above
-//! or before it, so two cells never draw over each other.
+//! or before it, so two cells never draw over each other; beside a merged
+//! cell, which can have several cells along one side, both write it.
 
 use std::fmt::Write as _;
 
 use docugrid_ast::{Block, Inline, TableLayout, TableLines};
 
 use super::{CompileError, Ctx, MAX_TABLE_CELLS, is_hex_colour, needs_landscape, num, rgb};
-use crate::data::{CellAlign, CellEdge, CellLine, CellVAlign, ColumnAlign, TableData};
+use crate::data::{CellAlign, CellEdge, CellLine, CellSpan, CellVAlign, ColumnAlign, TableData};
 use crate::theme::{MasterPage, Orientation};
 
 impl Ctx<'_> {
@@ -39,8 +40,7 @@ impl Ctx<'_> {
         let landscape = layout == TableLayout::AutoLandscape
             && mp.orientation == Orientation::Portrait
             && needs_landscape(
-                columns,
-                rows,
+                &data,
                 mp.text_width_mm(),
                 self.input.theme.typography.body_size_pt,
             );
@@ -67,6 +67,7 @@ impl Ctx<'_> {
         let heads: Vec<String> = columns
             .iter()
             .enumerate()
+            .filter(|(k, _)| !data.merges.covers(0, *k))
             .map(|(k, c)| {
                 let body = self.cell_text(&c.header, &block.id, 0, k);
                 self.styled_cell(body, &data, (0, k), lines)
@@ -76,6 +77,9 @@ impl Ctx<'_> {
         t.push_str("), ");
         for (r, row) in rows.iter().enumerate() {
             for (k, col) in columns.iter().enumerate() {
+                if data.merges.covers(r + 1, k) {
+                    continue;
+                }
                 let cell = row.get(k).map_or("", String::as_str);
                 let cell = self.cell_text(cell, &block.id, r + 1, k);
                 let body = if col.align == ColumnAlign::End {
@@ -115,6 +119,13 @@ impl Ctx<'_> {
     ) -> String {
         let mut body = body;
         let mut args = Vec::new();
+        let span = data.merges.at(row, col);
+        if span.cols > 1 {
+            args.push(format!("colspan: {}", span.cols));
+        }
+        if span.rows > 1 {
+            args.push(format!("rowspan: {}", span.rows));
+        }
         if let Some(st) = data.style(row, col) {
             if st.bold {
                 body = format!("#strong[{body}]");
@@ -143,11 +154,21 @@ impl Ctx<'_> {
                 args.push(format!("align: {}", align.join(" + ")));
             }
         }
-        let edges = data.edges(row, col, lines);
+        let edges = data.span_edges(span, lines);
+        let merged = |s: CellSpan| s.rows > 1 || s.cols > 1;
+        let after_merged = |r: usize, c: usize| merged(span) || merged(data.merges.at(r, c));
         let mut strokes = Vec::new();
         for (side, edge) in [
-            ("top", edges.top.filter(|_| row == 0)),
-            ("left", edges.left.filter(|_| col == 0)),
+            (
+                "top",
+                edges.top.filter(|_| row == 0 || after_merged(row - 1, col)),
+            ),
+            (
+                "left",
+                edges
+                    .left
+                    .filter(|_| col == 0 || after_merged(row, col - 1)),
+            ),
             ("bottom", edges.bottom),
             ("right", edges.right),
         ] {

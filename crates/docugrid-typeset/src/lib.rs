@@ -46,8 +46,8 @@ pub use compile::{
     CompileError, Compiled, Input, NO_SOURCES, NO_TERMS, compile, cover_width_mm, faded_picture,
 };
 pub use data::{
-    CellAlign, CellEdge, CellEdges, CellLine, CellStyle, CellVAlign, ColumnAlign, DocumentData,
-    NoData, TableColumn, TableData,
+    CellAlign, CellEdge, CellEdges, CellLine, CellSpan, CellStyle, CellVAlign, ColumnAlign,
+    DocumentData, Merges, NoData, TableColumn, TableData,
 };
 pub use docugrid_media::ExportPreset;
 pub use figcache::FigureCache;

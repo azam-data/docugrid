@@ -340,6 +340,7 @@ const PANELS = {
             { label: 'Top', icon: '⤒', tip: 'Text at the top of the cell', run: calcCommands.vertical('top') },
             { label: 'Middle', icon: '⇕', tip: 'Text in the middle of the cell, up and down', run: calcCommands.vertical('middle') },
             { label: 'Bottom', icon: '⤓', tip: 'Text at the bottom of the cell', run: calcCommands.vertical('bottom') },
+            { label: 'Merge', icon: '⇹', tip: 'Merge the selected cells, or split merged ones', run: calcCommands.merge },
           ],
         },
         {

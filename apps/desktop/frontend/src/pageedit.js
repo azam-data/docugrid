@@ -74,7 +74,7 @@ import {
   TABLE_LINES,
 } from './editor.js';
 import { pasted, preparePaste, readClip, setPasteRunner, takeMode } from './pasting.js';
-import { setCellFromPages, tableEditFromPages, calcUndo, calcRedo, dialog } from './calc.js';
+import { setCellFromPages, tableEditFromPages, mergeFromPages, calcUndo, calcRedo, dialog } from './calc.js';
 import {
   PX_PER_PT,
   toPoints,
@@ -98,6 +98,8 @@ import {
   addsRow,
   cellAfterEdit,
   cellMenuEdits,
+  cellMenuMerges,
+  editFrom,
   marginAt,
   RUNNING_FIELDS,
   dateChoices,
@@ -1280,7 +1282,7 @@ async function stepCell(cell, key, shift) {
   if (info.kind !== 'live_cell') return;
   const next = cellStep(cell, key, shift, info);
   if (next) await placeCell({ block: cell.block, ...next });
-  else if (addsRow(cell, key, shift, info)) await tableEdit(cell, info, 'row_below', { row: cell.row + 1, col: 0 });
+  else if (addsRow(cell, key, shift, info)) await tableEdit(cell, info, 'row_below', { row: info.rows + 1, col: 0 });
 }
 
 /** Puts the caret at the start of `cell`'s text; the caret, or null when
@@ -1365,7 +1367,7 @@ function finishCell(step) {
   if (step && !next && addsRow(open.cell, step.key, step.shift, open.info)) {
     live.keys = live.keys.then(async () => {
       await commitCell(open, value, null);
-      await tableEdit(open.cell, open.info, 'row_below', { row: open.cell.row + 1, col: 0 });
+      await tableEdit(open.cell, open.info, 'row_below', { row: open.info.rows + 1, col: 0 });
     });
     return;
   }
@@ -1400,10 +1402,22 @@ async function tableEdit(cell, info, edit, target = null) {
     toast(`Table ${info.table} is filled by the pipeline ${info.source}, so its rows and columns come from there (Data panel).`);
     return;
   }
-  const r = await tableEditFromPages(info.table, edit, cell.row, cell.col);
+  const from = editFrom(cell, edit, info);
+  const r = await tableEditFromPages(info.table, edit, from.row, from.col);
   if (!r) return;
   sideChange('cell');
-  live.cellTarget = { block: cell.block, ...(target || cellAfterEdit(cell, edit, info)) };
+  live.cellTarget = { block: cell.block, ...(target || cellAfterEdit(from, edit, info)) };
+  relayout();
+}
+
+/** Merges or splits the cells `area` of the table at `cell`, as one Calc
+ * step; the caret stays in the first of them. */
+async function mergeCells(cell, info, how, area) {
+  const range = { top: info.row, left: info.col, bottom: info.row + area.rows - 1, right: info.col + area.cols - 1 };
+  const r = await mergeFromPages(info.sheet, range, how);
+  if (!r) return;
+  sideChange('cell');
+  live.cellTarget = { block: cell.block, row: area.row, col: area.col };
   relayout();
 }
 
@@ -1478,12 +1492,19 @@ function cellMenu(cell, info, x, y) {
         })
       : h('div', { class: 'menu-sep', role: 'separator' }),
   );
+  const merging = cellMenuMerges(cell, info).map(([how, label, area]) =>
+    item(label, () => (live.keys = live.keys.then(() => mergeCells(cell, info, how, area))), {
+      disabled: Boolean(fromPipeline),
+      title: fromPipeline || (how === 'merge' ? 'The merged cell keeps the text of the first' : null),
+    }),
+  );
   const current = editorCommands.tableLook(cell.block);
   const choices = (key, options) => options.map(([value, label]) => item(label, () => setTableLook(cell, { [key]: value }), { checked: current?.[key] === value }));
   fill(
     menu,
     edits,
     h('div', { class: 'menu-sep', role: 'separator' }),
+    merging.length ? [merging, h('div', { class: 'menu-sep', role: 'separator' })] : null,
     choices('layout', TABLE_LAYOUTS),
     h('div', { class: 'menu-sep', role: 'separator' }),
     choices('lines', TABLE_LINES),

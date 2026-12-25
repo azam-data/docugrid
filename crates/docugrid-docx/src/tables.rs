@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use docugrid_ast::{Color, Lang, Marks, TableLines};
 use docugrid_typeset::{
-    CellAlign, CellEdge, CellEdges, CellLine, CellVAlign, ColumnAlign, TableData,
+    CellAlign, CellEdge, CellEdges, CellLine, CellSpan, CellVAlign, ColumnAlign, TableData,
 };
 
 use super::{Writer, hex, twips};
@@ -31,6 +31,11 @@ impl Writer<'_> {
             let head = if row == 0 { "<w:tblHeader/>" } else { "" };
             let _ = write!(t, "<w:tr><w:trPr><w:cantSplit/>{head}</w:trPr>");
             for col in 0..data.columns.len() {
+                // A cell merged across is one cell; one merged down has a
+                // cell in each of its rows.
+                if data.merges.at(row, col).col != col {
+                    continue;
+                }
                 t.push_str(&self.cell_xml(data, (row, col), lines, lang));
             }
             t.push_str("</w:tr>");
@@ -48,7 +53,9 @@ impl Writer<'_> {
         lang: Option<Lang>,
     ) -> String {
         let column = &data.columns[col];
+        let span = data.merges.at(row, col);
         let text = match row.checked_sub(1) {
+            _ if span.row != row => "",
             None => column.header.as_str(),
             Some(r) => data.rows[r].get(col).map_or("", String::as_str),
         };
@@ -64,7 +71,23 @@ impl Writer<'_> {
             (Some(CellAlign::Right), _) | (None, ColumnAlign::End) => "<w:jc w:val=\"end\"/>",
             (Some(CellAlign::Left), _) | (None, ColumnAlign::Start) => "",
         };
-        let mut props = borders(&data.edges(row, col, lines));
+        let mut props = String::new();
+        if span.cols > 1 {
+            let _ = write!(props, "<w:gridSpan w:val=\"{}\"/>", span.cols);
+        }
+        if span.rows > 1 {
+            props.push_str(if span.row == row {
+                "<w:vMerge w:val=\"restart\"/>"
+            } else {
+                "<w:vMerge/>"
+            });
+        }
+        let part = CellSpan {
+            row,
+            rows: 1,
+            ..span
+        };
+        props.push_str(&borders(&data.span_edges(part, lines)));
         let fill = match &style.fill {
             Some(f) => Some(hex(f)),
             None => (row == 0).then(|| "EEF1F4".to_owned()),

@@ -4,7 +4,7 @@
 //! looks and picture bytes; everything is checked again here.
 
 use docugrid_ast::Command;
-use docugrid_calc::{CellInput, edit::MAX_PASTE_CELLS};
+use docugrid_calc::{CellInput, CellRange, MergeChange, edit::MAX_PASTE_CELLS};
 
 use super::chart_ops::{DOC_TABLES_SHEET, place_doc_table};
 use super::{Result, Session};
@@ -61,6 +61,15 @@ impl<H: Host> Session<H> {
                             c.set_look(DOC_TABLES_SHEET, row, col, &p.cell.look, format)?;
                         }
                     }
+                }
+                for m in &t.merges {
+                    let range = CellRange {
+                        top: m.top.saturating_add(first - 1),
+                        bottom: m.bottom.saturating_add(first - 1),
+                        ..*m
+                    };
+                    // Names with data, say, can't be one cell here.
+                    let _ = c.merge_range(DOC_TABLES_SHEET, range, MergeChange::Merge);
                 }
             }
             Ok(())

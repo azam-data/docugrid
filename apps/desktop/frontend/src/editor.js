@@ -9,7 +9,7 @@ import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlo
 import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { schema, isSafeLink, keptAttrs, COLOR_RE } from './schema.js';
 import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
-import { applyLook } from './celllook.js';
+import { applyLook, spansIn } from './celllook.js';
 import { DIVIDER, listPart } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
@@ -441,18 +441,22 @@ async function renderTablePreview(name, body) {
   const cells = await call('calc_cells', { sheet: t.sheet, top: t.header_row, left: t.left_col, rows, cols: t.columns.length });
   if (cells.kind !== 'calc_cells') return;
   // The cells' looks from Calc show here as in the PDF.
-  const styled = (el, row, col) => applyLook(el, cells.cells, row, col);
+  const spanAt = spansIn(cells);
+  const line = (row, r, tag) =>
+    h(
+      'tr',
+      null,
+      row.map((c, k) => {
+        const span = spanAt(r, k);
+        if (!span) return null; // under a merged cell
+        return applyLook(h(tag, { class: tag === 'td' && c.kind === 'number' ? 'num' : null }, c.text), cells.cells, r, k, span);
+      }),
+    );
   const table = h(
     'table',
     { class: 'embed-table' },
-    h('thead', null, h('tr', null, cells.cells[0].map((c, k) => styled(h('th', null, c.text), 0, k)))),
-    h(
-      'tbody',
-      null,
-      cells.cells
-        .slice(1)
-        .map((row, r) => h('tr', null, row.map((c, k) => styled(h('td', { class: c.kind === 'number' ? 'num' : null }, c.text), r + 1, k)))),
-    ),
+    h('thead', null, line(cells.cells[0], 0, 'th')),
+    h('tbody', null, cells.cells.slice(1).map((row, r) => line(row, r + 1, 'td'))),
   );
   fill(body, table, t.rows > 8 ? h('div', { class: 'embed-more' }, `${t.rows - 8} more rows in the PDF`) : null);
 }

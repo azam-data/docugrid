@@ -973,6 +973,7 @@ impl<H: Host> Session<H> {
             | Request::CalcSetHidden { .. }
             | Request::CalcFreeze { .. }
             | Request::CalcFormat { .. }
+            | Request::CalcMerge { .. }
             | Request::CalcUnsupported) => reply(self.calc_request(req)?),
             Request::CalcReferencedBy { table } => reply(Response::ReferencedBy {
                 uses: self.referenced_by(&table),

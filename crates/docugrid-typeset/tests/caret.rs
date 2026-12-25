@@ -7,7 +7,7 @@ use docugrid_media::AssetStore;
 use docugrid_typeset::job::STACK_SIZE;
 use docugrid_typeset::{
     CaretBox, CaretHit, CaretMove, ColumnAlign, DocumentData, ExportPreset, FigureCache, HiddenAt,
-    HiddenCall, HiddenEnd, HiddenKind, Input, LiveLayout, Moved, NoData, Slot, TableColumn,
+    HiddenCall, HiddenEnd, HiddenKind, Input, LiveLayout, Merges, Moved, NoData, Slot, TableColumn,
     TableData, TextPlace, TextPos, Theme, prepare_live,
 };
 use serde_json::{Value, json};
@@ -950,6 +950,7 @@ impl DocumentData for SalesData {
             ],
             styles: Vec::new(),
             header_styles: Vec::new(),
+            merges: Merges::default(),
         })
     }
 }

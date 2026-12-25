@@ -847,6 +847,7 @@ fn table_looks_are_words_own() {
         "sections": [{"id": "s", "master_page": "report-body", "title": "Tables", "blocks": [
             {"id": "a", "content": {"type": "table", "table": "Looks"}},
             {"id": "b", "content": {"type": "table", "table": "Looks", "lines": "none"}},
+            {"id": "c", "content": {"type": "table", "table": "Merged", "lines": "none"}},
         ]}],
     }))
     .unwrap();
@@ -872,7 +873,18 @@ fn table_looks_are_words_own() {
         "<w:bottom w:val=\"double\" w:sz=\"6\" w:space=\"0\" w:color=\"auto\"/>",
         "<w:vAlign w:val=\"center\"/>",
         "<w:color w:val=\"C00000\"/>",
+        // Merged cells: across, and down with a cell in each row.
+        "<w:tcPr><w:gridSpan w:val=\"3\"/>",
+        "<w:tcPr><w:vMerge w:val=\"restart\"/>",
+        "<w:tcPr><w:vMerge/>",
     ] {
         assert!(xml.contains(want), "{want}");
     }
+    let merged = xml.rfind("<w:tbl>").unwrap();
+    let cells: Vec<usize> = xml[merged..]
+        .split("<w:tr>")
+        .skip(1)
+        .map(|row| row.matches("<w:tc>").count())
+        .collect();
+    assert_eq!(cells, [2, 1, 3, 3, 2]);
 }

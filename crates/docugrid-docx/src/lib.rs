@@ -1068,8 +1068,7 @@ impl<'a> Writer<'a> {
             && let Some((section, mp)) = self.current.clone()
             && mp.orientation == Orientation::Portrait
             && needs_landscape(
-                &data.columns,
-                &data.rows,
+                &data,
                 self.text_width_mm,
                 self.input.theme.typography.body_size_pt,
             )

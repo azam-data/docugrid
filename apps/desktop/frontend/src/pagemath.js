@@ -204,17 +204,36 @@ export function firstLetterLength(text) {
   return text.codePointAt(0) > 0xffff ? 2 : 1;
 }
 
+/** The merged cell of `merges` (`{row, col, rows, cols}` each) that a table
+ * cell is part of, or the cell alone. */
+export function spanOf({ row, col }, merges = []) {
+  const over = (m) => row >= m.row && row < m.row + m.rows && col >= m.col && col < m.col + m.cols;
+  return merges.find(over) || { row, col, rows: 1, cols: 1 };
+}
+
 /** Where a key takes the caret from table cell `cell` (`{row, col}`, row 0
  * the header row) on the pages (Phase 10 part 1), in a table of `rows`
  * data rows and `columns` columns: Enter down, Shift+Enter up, Tab right
  * and on to the next row's first cell, Shift+Tab left and back to the row
- * above's last cell. Null when the key has nowhere to go in the table. */
-export function cellStep(cell, key, shift, { rows, columns }) {
+ * above's last cell. A merged cell is one step. Null when the key has
+ * nowhere to go in the table. */
+export function cellStep(cell, key, shift, { rows, columns, merges }) {
   const at = (row, col) => (row >= 0 && row <= rows && col >= 0 && col < columns ? { row, col } : null);
-  if (key === 'Enter') return at(cell.row + (shift ? -1 : 1), cell.col);
+  const start = (c) => at(spanOf(c, merges).row, spanOf(c, merges).col);
+  if (key === 'Enter') {
+    const from = spanOf(cell, merges);
+    const next = at(shift ? from.row - 1 : from.row + from.rows, cell.col);
+    return next && start(next);
+  }
   if (key !== 'Tab') return null;
-  if (shift) return cell.col > 0 ? at(cell.row, cell.col - 1) : at(cell.row - 1, columns - 1);
-  return cell.col < columns - 1 ? at(cell.row, cell.col + 1) : at(cell.row + 1, 0);
+  const step = (c) => {
+    if (shift) return c.col > 0 ? at(c.row, c.col - 1) : at(c.row - 1, columns - 1);
+    return c.col < columns - 1 ? at(c.row, c.col + 1) : at(c.row + 1, 0);
+  };
+  let next = step(cell);
+  // Past the cells under a merged one.
+  while (next && (start(next).row !== next.row || start(next).col !== next.col)) next = step(next);
+  return next;
 }
 
 /** The table cell (`{block, row, col}`) a caret on the pages is in, or
@@ -226,8 +245,31 @@ export function cellOf(caret) {
 
 /** Whether Tab in `cell` adds a row: it is the table's last cell (Phase 10
  * part 2). */
-export function addsRow(cell, key, shift, { rows, columns }) {
-  return key === 'Tab' && !shift && cell.row === rows && cell.col === columns - 1;
+export function addsRow(cell, key, shift, size) {
+  return key === 'Tab' && !shift && !cellStep(cell, key, shift, size);
+}
+
+/** The cell a row or column edit counts from: the far side of a merged cell
+ * for a row below or a column to the right. */
+export function editFrom(cell, edit, { merges }) {
+  const span = spanOf(cell, merges);
+  return {
+    ...cell,
+    row: edit === 'row_below' ? span.row + span.rows - 1 : cell.row,
+    col: edit === 'column_right' ? span.col + span.cols - 1 : cell.col,
+  };
+}
+
+/** The cell menu's merge items: `[change, label, cells]`, `cells` as
+ * `{row, col, rows, cols}` counted from `cell`'s merged cell. The column
+ * names merge with each other only. */
+export function cellMenuMerges(cell, { rows, columns, merges }) {
+  const span = spanOf(cell, merges);
+  const items = [];
+  if (span.col + span.cols < columns) items.push(['merge', 'Merge with the cell on the right', { ...span, cols: span.cols + 1 }]);
+  if (cell.row > 0 && span.row + span.rows <= rows) items.push(['merge', 'Merge with the cell below', { ...span, rows: span.rows + 1 }]);
+  if (span.rows > 1 || span.cols > 1) items.push(['unmerge', 'Unmerge cells', span]);
+  return items;
 }
 
 /** The cell (`{row, col}`) the caret goes to after `edit` made from

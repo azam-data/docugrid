@@ -2143,12 +2143,8 @@ fn roxml_width(svg: &str) -> Option<f64> {
 /// column needs its longest cell at about 0.55 em per character plus
 /// padding. (The Word export uses the same rule.)
 #[must_use]
-pub fn needs_landscape(
-    columns: &[crate::data::TableColumn],
-    rows: &[Vec<String>],
-    text_width_mm: f64,
-    size_pt: f64,
-) -> bool {
+pub fn needs_landscape(data: &crate::data::TableData, text_width_mm: f64, size_pt: f64) -> bool {
+    let columns = &data.columns;
     if columns.len() >= LANDSCAPE_COLUMNS {
         return true;
     }
@@ -2160,10 +2156,14 @@ pub fn needs_landscape(
     let char_mm = size * 0.55 * 0.3528;
     let mut total = 0.0;
     for (k, c) in columns.iter().enumerate() {
-        let longest = rows
+        let longest = data
+            .rows
             .iter()
+            .enumerate()
             .take(500)
-            .filter_map(|r| r.get(k))
+            // A cell merged across has the room of all its columns.
+            .filter(|(r, _)| data.merges.at(r + 1, k).cols == 1)
+            .filter_map(|(_, r)| r.get(k))
             .map(|s| s.chars().count())
             .chain([c.header.chars().count()])
             .max()

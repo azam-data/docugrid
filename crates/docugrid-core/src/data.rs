@@ -3,12 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use docugrid_ast::{BlockContent, Document, Inline, ListItem};
-use docugrid_calc::LineStyle;
-use docugrid_calc::{CalcValue, CalcWorkbook};
+use docugrid_calc::{CalcValue, CalcWorkbook, LineStyle, TableGeometry};
 use docugrid_typeset::theme::Day;
 use docugrid_typeset::{
-    CellAlign, CellEdge, CellEdges, CellLine, CellStyle, CellVAlign, ColumnAlign, DocumentData,
-    TableColumn, TableData,
+    CellAlign, CellEdge, CellEdges, CellLine, CellSpan, CellStyle, CellVAlign, ColumnAlign,
+    DocumentData, Merges, TableColumn, TableData,
 };
 
 /// Pill values and table contents taken from the workbook at one moment,
@@ -41,6 +40,7 @@ impl ResolvedData {
         let mut tables = BTreeMap::new();
         let geometries: Vec<_> = calc.tables().cloned().collect();
         for t in geometries {
+            let merges = Merges::new(table_spans(calc, &t));
             let mut rows = Vec::new();
             let mut styles = Vec::new();
             let mut numeric = vec![true; t.columns.len()];
@@ -53,7 +53,10 @@ impl ResolvedData {
                     let col = t.left_col + i32::try_from(c).unwrap_or(0);
                     looks.push(cell_style(&calc.look(&t.sheet, row, col)));
                     let text = calc.formatted(&t.sheet, row, col).unwrap_or_default();
+                    let r = usize::try_from(r).unwrap_or(0);
                     match calc.value(&t.sheet, row, col) {
+                        // Text across several columns says nothing of one.
+                        _ if merges.at(r + 1, c).cols > 1 => {}
                         Ok(CalcValue::Number(_)) => seen[c] = true,
                         Ok(CalcValue::Empty) => {}
                         _ => numeric[c] = false,
@@ -95,6 +98,7 @@ impl ResolvedData {
                     rows,
                     styles,
                     header_styles,
+                    merges,
                 },
             );
         }
@@ -166,6 +170,7 @@ impl DocumentData for ResolvedData {
                 rows: Vec::new(),
                 styles: Vec::new(),
                 header_styles: Vec::new(),
+                merges: Merges::default(),
             }),
             None => None,
         }
@@ -255,6 +260,26 @@ fn references(document: &Document) -> (Vec<String>, Vec<String>) {
         out.pills.into_iter().collect(),
         out.series.into_iter().collect(),
     )
+}
+
+/// The merged cells of a table's column names and data, counted in the table
+/// (row 0 is the names). Calc keeps a merge within one of the two.
+pub(crate) fn table_spans(calc: &CalcWorkbook, t: &TableGeometry) -> Vec<CellSpan> {
+    let rows = usize::try_from(t.rows).unwrap_or(0);
+    calc.merges(&t.sheet)
+        .into_iter()
+        .filter_map(|m| {
+            let size = |from: i32, to: i32| usize::try_from(to - from + 1).ok();
+            let span = CellSpan {
+                row: usize::try_from(m.top - t.header_row).ok()?,
+                col: usize::try_from(m.left - t.left_col).ok()?,
+                rows: size(m.top, m.bottom)?,
+                cols: size(m.left, m.right)?,
+            };
+            (span.row + span.rows <= rows + 1 && span.col + span.cols <= t.columns.len())
+                .then_some(span)
+        })
+        .collect()
 }
 
 /// A Calc cell look as the typesetter takes it.

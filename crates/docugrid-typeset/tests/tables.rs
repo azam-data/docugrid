@@ -1,4 +1,5 @@
-//! Phase WP session 9: table borders, text colour and vertical alignment.
+//! Phase WP sessions 9 and 10: table borders, text colour, vertical
+//! alignment and merged cells.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "support/report.rs"]
@@ -109,8 +110,16 @@ fn table_looks_reach_the_pdf() {
         assert!(markup.contains(want), "{want}\n{markup}");
     }
     // Tagged and checked by Typst as PDF/A and PDF/UA.
-    let out = render_document(
-        input(),
+    let pdf = pdf(input());
+    // To look at: LOOK_DIR=/tmp/look cargo test ...
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/tables.pdf"), &pdf).unwrap();
+    }
+}
+
+fn pdf(input: Input<'_>) -> Vec<u8> {
+    render_document(
+        input,
         &DocumentOptions {
             pdf: RenderOptions {
                 conformance: Conformance::PdfA2aAndUa1,
@@ -127,9 +136,87 @@ fn table_looks_reach_the_pdf() {
             layers: LayerOptions::default(),
         },
     )
+    .unwrap()
+    .pdf
+}
+
+#[test]
+fn a_merged_cell_has_one_line_a_side() {
+    let data = report::fixture().table("Merged").unwrap();
+    let line = |row, col, lines| {
+        let e = data.span_edges(data.merges.at(row, col), lines);
+        [e.top, e.bottom, e.left, e.right].map(|e| e.map(|e| e.line))
+    };
+    assert!(data.merges.covers(1, 2) && !data.merges.covers(1, 0));
+    // The thick line is over one cell below the title: that cell draws it.
+    assert_eq!(line(1, 0, TableLines::None)[1], None);
+    assert_eq!(line(2, 2, TableLines::None)[0], Some(CellLine::Thick));
+    assert_eq!(line(2, 1, TableLines::None)[0], None);
+    // The total's lines go along both of its merged numbers.
+    let total = line(4, 1, TableLines::None);
+    assert_eq!(total[..2], [Some(CellLine::Thin), Some(CellLine::Double)]);
+    // Nothing is drawn between the parts.
+    assert!(data.edges(4, 1, TableLines::None).right.is_none());
+    assert_eq!(line(0, 1, TableLines::Header)[1], Some(CellLine::Medium));
+}
+
+#[test]
+fn merged_cells_reach_the_pdf_with_their_headers() {
+    let document: Document = serde_json::from_value(json!({
+        "schema_version": 1, "title": "Merged",
+        "sections": [{"id": "s", "master_page": "report-body", "title": "Merged", "blocks": [
+            {"id": "m", "content": {"type": "table", "table": "Merged", "layout": "auto_landscape"}},
+            {"id": "n", "content": {"type": "table", "table": "Merged", "lines": "none"}},
+            {"id": "o", "lang": "ar", "content": {"type": "table", "table": "Merged", "lines": "header"}},
+        ]}],
+    }))
     .unwrap();
-    // To look at: LOOK_DIR=/tmp/look cargo test ...
+    let (assets, _) = report::assets();
+    let (theme, data, charts) = (Theme::default(), report::fixture(), report::charts());
+    let pdf = pdf(input(&document, &theme, &data, &charts, &assets));
     if let Ok(dir) = std::env::var("LOOK_DIR") {
-        std::fs::write(format!("{dir}/tables.pdf"), &out.pdf).unwrap();
+        std::fs::write(format!("{dir}/merged.pdf"), &pdf).unwrap();
     }
+    let doc = lopdf::Document::load_mem(&pdf).unwrap();
+    let role = |d: &lopdf::Dictionary| {
+        d.get(b"S")
+            .and_then(|s| s.as_name())
+            .ok()
+            .map(<[u8]>::to_vec)
+    };
+    let mut spans = Vec::new();
+    let mut cells = 0;
+    for d in doc.objects.values().filter_map(|o| o.as_dict().ok()) {
+        let role = role(d);
+        if role.as_deref() != Some(b"TD") && role.as_deref() != Some(b"TH") {
+            continue;
+        }
+        let attributes = format!("{:?}", d.get(b"A"));
+        if role.as_deref() == Some(b"TD") {
+            cells += 1;
+            // A screen reader finds the column name of each cell.
+            assert!(attributes.contains("Headers"), "{attributes}");
+        }
+        for kind in ["ColSpan", "RowSpan"] {
+            if attributes.contains(kind) {
+                spans.push((role.clone(), kind));
+            }
+        }
+    }
+    // Title, one cell for two rows, two numbers twice, a total and its number.
+    assert_eq!(cells, 3 * 8);
+    let count = |name: &[u8], kind| {
+        spans
+            .iter()
+            .filter(|(r, k)| r.as_deref() == Some(name) && *k == kind)
+            .count()
+    };
+    assert_eq!(
+        (
+            count(b"TH", "ColSpan"),
+            count(b"TD", "ColSpan"),
+            count(b"TD", "RowSpan")
+        ),
+        (3, 6, 3)
+    );
 }

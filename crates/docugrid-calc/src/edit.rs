@@ -114,6 +114,21 @@ impl CellRange {
     pub(crate) fn contains(self, row: i32, col: i32) -> bool {
         (self.top..=self.bottom).contains(&row) && (self.left..=self.right).contains(&col)
     }
+    /// Whether the two share a cell.
+    pub(crate) fn touches(self, other: Self) -> bool {
+        self.top <= other.bottom
+            && other.top <= self.bottom
+            && self.left <= other.right
+            && other.left <= self.right
+    }
+    /// Whether all of `other` is in this range.
+    pub(crate) fn holds(self, other: Self) -> bool {
+        self.contains(other.top, other.left) && self.contains(other.bottom, other.right)
+    }
+    /// Every (row, column), row by row.
+    pub(crate) fn positions(self) -> impl Iterator<Item = (i32, i32)> {
+        (self.top..=self.bottom).flat_map(move |r| (self.left..=self.right).map(move |c| (r, c)))
+    }
     /// `B2` or `B2:D9`.
     #[must_use]
     pub fn a1(self) -> String {
@@ -515,7 +530,7 @@ impl CalcWorkbook {
             .map(|(r, c, _)| (r, c))
             .collect();
         for (row, col) in cells {
-            if self.header_table_at(sheet, row, col).is_some() {
+            if self.header_table_at(sheet, row, col).is_some() || self.is_covered(index, row, col) {
                 continue;
             }
             let addr = CellAddress {
@@ -884,12 +899,10 @@ impl CalcWorkbook {
                 "a table needs between 1 and {MAX_TABLE_COLUMNS} columns"
             )));
         }
-        let index = self.sheet_index(&t.sheet)?;
         let mut g = t.clone();
         g.rows = rows;
         g.columns.truncate(cols);
         let mut seen: BTreeSet<String> = g.columns.iter().map(|c| c.to_lowercase()).collect();
-        let mut new_heads = Vec::new();
         for i in g.columns.len()..cols {
             let col = t.left_col + i32::try_from(i).unwrap_or(0);
             Self::check_cell(t.header_row, col)?;
@@ -909,16 +922,11 @@ impl CalcWorkbook {
                 label = format!("{base}{n}");
                 n += 1;
             }
-            g.columns.push(label.clone());
-            new_heads.push((col, label));
+            g.columns.push(label);
         }
         self.check_room(&g, rows_u, Some(&key))?;
-        for (col, label) in new_heads {
-            self.model
-                .update_cell_with_text(index, t.header_row, col, &label)
-                .map_err(engine)?;
-        }
         self.tables.insert(key, g);
+        self.tidy_merges(&t.sheet)?;
         self.rewrite_all()
     }
 
@@ -1446,6 +1454,7 @@ impl CalcWorkbook {
                 t.rows -= (hi - lo + 1).max(0);
             }
         }
+        self.keep_merged_content(sheet, false, row, end)?;
         self.model.delete_rows(index, row, count).map_err(engine)?;
         self.tables = next;
         self.after_shift(sheet, |a| {
@@ -1541,7 +1550,6 @@ impl CalcWorkbook {
         Self::check_cell(1, col)?;
         let index = self.sheet_index(sheet)?;
         let mut next = self.tables.clone();
-        let mut heads = Vec::new();
         for (key, t) in next.iter_mut().filter(|(_, t)| t.sheet == sheet) {
             let (_, _, left, right) = table_bounds(t);
             if grow == Some(key.as_str()) && col >= left && col <= right + 1 {
@@ -1558,8 +1566,7 @@ impl CalcWorkbook {
                         }
                     };
                     t.columns
-                        .insert(at + usize::try_from(i).unwrap_or(0), label.clone());
-                    heads.push((t.header_row, col + i, label));
+                        .insert(at + usize::try_from(i).unwrap_or(0), label);
                 }
                 if table_bounds(t).3 > MAX_COLUMN {
                     return Err(CalcError::Table(format!(
@@ -1588,12 +1595,8 @@ impl CalcWorkbook {
         self.model
             .insert_columns(index, col, count)
             .map_err(engine)?;
-        for (row, c, label) in heads {
-            self.model
-                .update_cell_with_text(index, row, c, &label)
-                .map_err(engine)?;
-        }
         self.tables = next;
+        self.write_headings(sheet)?;
         self.after_shift(sheet, |a| {
             Some(CellAddress {
                 col: if a.col >= col { a.col + count } else { a.col },
@@ -1642,10 +1645,12 @@ impl CalcWorkbook {
                 t.left_col -= count;
             }
         }
+        self.keep_merged_content(sheet, true, col, end)?;
         self.model
             .delete_columns(index, col, count)
             .map_err(engine)?;
         self.tables = next;
+        self.write_headings(sheet)?;
         self.after_shift(sheet, |a| {
             if a.col < col {
                 Some(a.clone())

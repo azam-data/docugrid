@@ -13778,21 +13778,39 @@
     ["double", "Double"]
   ];
   var heavier = (a, b) => (!a || b && WEIGHT.indexOf(b.style) > WEIGHT.indexOf(a.style) ? b : a) || null;
-  function edgesAt(cells, row2, col2) {
-    const own = cells[row2]?.[col2]?.look?.borders;
-    const beside = (r, c, side) => cells[r]?.[c]?.look?.borders?.[side];
+  function spansIn({ merges, row_numbers: rows, col_numbers: cols }) {
+    const spans = /* @__PURE__ */ new Map();
+    const within3 = (list2, from, to) => list2.flatMap((n, i2) => n >= from && n <= to ? [i2] : []);
+    for (const m of merges || []) {
+      const down = within3(rows, m.top, m.bottom);
+      const across = within3(cols, m.left, m.right);
+      for (const r of down) for (const c of across) spans.set(`${r},${c}`, null);
+      if (down.length && across.length) spans.set(`${down[0]},${across[0]}`, { rows: down.length, cols: across.length, row: m.top, col: m.left });
+    }
+    return (r, c) => {
+      const span = spans.get(`${r},${c}`);
+      return span === void 0 ? { rows: 1, cols: 1, row: rows[r], col: cols[c] } : span;
+    };
+  }
+  function edgesAt(cells, row2, col2, { rows = 1, cols = 1 } = {}) {
+    const line = (r, c, side) => cells[r]?.[c]?.look?.borders?.[side];
+    const first = (count2, pick) => Array.from({ length: count2 }, (_, i2) => pick(i2)).find(Boolean) || null;
+    const bottom = row2 + rows - 1;
+    const right = col2 + cols - 1;
     return {
-      top: heavier(own?.top, beside(row2 - 1, col2, "bottom")),
-      bottom: heavier(own?.bottom, beside(row2 + 1, col2, "top")),
-      left: heavier(own?.left, beside(row2, col2 - 1, "right")),
-      right: heavier(own?.right, beside(row2, col2 + 1, "left"))
+      top: first(cols, (i2) => heavier(line(row2, col2 + i2, "top"), line(row2 - 1, col2 + i2, "bottom"))),
+      bottom: first(cols, (i2) => heavier(line(bottom, col2 + i2, "bottom"), line(bottom + 1, col2 + i2, "top"))),
+      left: first(rows, (i2) => heavier(line(row2 + i2, col2, "left"), line(row2 + i2, col2 - 1, "right"))),
+      right: first(rows, (i2) => heavier(line(row2 + i2, right, "right"), line(row2 + i2, right + 1, "left")))
     };
   }
   function edgeCss(edge) {
     if (!edge || !Object.hasOwn(LINES, edge.style)) return "";
     return `${LINES[edge.style]} ${HEX.test(edge.color || "") ? edge.color : "#111827"}`;
   }
-  function applyLook(el, cells, row2, col2) {
+  function applyLook(el, cells, row2, col2, span = {}) {
+    if (span.rows > 1) el.rowSpan = span.rows;
+    if (span.cols > 1) el.colSpan = span.cols;
     const look2 = cells[row2][col2].look || {};
     if (look2.bold) el.style.fontWeight = "700";
     if (look2.italic) el.style.fontStyle = "italic";
@@ -13800,7 +13818,7 @@
     if (HEX.test(look2.color || "")) el.style.color = look2.color;
     if (["left", "center", "right"].includes(look2.align)) el.style.textAlign = look2.align;
     if (["top", "middle", "bottom"].includes(look2.valign)) el.style.verticalAlign = look2.valign;
-    const edges = edgesAt(cells, row2, col2);
+    const edges = edgesAt(cells, row2, col2, span);
     for (const side of SIDES) if (edges[side]) el.style.setProperty(`border-${side}`, edgeCss(edges[side]));
     return el;
   }
@@ -14362,7 +14380,7 @@
       paste.cells += cells;
       const slot2 = doc3.createElement("div");
       out.appendChild(slot2);
-      paste.tables.push({ slot: slot2, header: holdsNames(rows[0], grid), cells: grid });
+      paste.tables.push({ slot: slot2, header: holdsNames(rows[0], grid), cells: grid, merges: grid.merges });
       return;
     }
     if (paste.embeds && !at.inline) {
@@ -14383,12 +14401,14 @@
   function tableGrid(rows, look2, paste) {
     const grid = [];
     const taken = [];
+    const above = [];
+    const merges = [];
     for (const row2 of rows) {
       const line = [];
       const skip = () => {
         while (taken[line.length] > 0) {
           taken[line.length] -= 1;
-          line.push({ text: "", look: {} });
+          line.push({ text: "", look: above[line.length] });
         }
       };
       for (const cell of Array.from(row2.cells)) {
@@ -14396,9 +14416,15 @@
         if (line.length > MAX_TABLE_COLUMNS) break;
         const across = Math.min(Math.max(1, cell.colSpan || 1), MAX_TABLE_COLUMNS + 1);
         const down = Math.max(1, cell.rowSpan || 1);
+        const value2 = cellValue(cell, look2, paste);
+        if (across > 1 || down > 1) {
+          const [top, left] = [grid.length + 1, line.length + 1];
+          merges.push({ top, left, bottom: top + down - 1, right: left + across - 1 });
+        }
         for (let i2 = 0; i2 < across; i2 += 1) {
           taken[line.length] = down - 1;
-          line.push(i2 === 0 ? cellValue(cell, look2, paste) : { text: "", look: {} });
+          above[line.length] = value2.look;
+          line.push(i2 === 0 ? value2 : { text: "", look: value2.look });
         }
       }
       skip();
@@ -14408,7 +14434,9 @@
     while (grid.length && grid.at(-1).every((c) => !c.text)) grid.pop();
     const width = Math.max(0, ...grid.map((r) => r.findLastIndex((c) => c.text) + 1));
     if (!width) return null;
-    return grid.map((r) => Array.from({ length: width }, (_, i2) => r[i2] || { text: "", look: {} }));
+    const cells = grid.map((r) => Array.from({ length: width }, (_, i2) => r[i2] || { text: "", look: {} }));
+    cells.merges = merges.map((m) => ({ ...m, bottom: Math.min(m.bottom, cells.length), right: Math.min(m.right, width) })).filter((m) => m.top <= m.bottom && m.left <= m.right && (m.top < m.bottom || m.left < m.right));
+    return cells;
   }
   function cellValue(cell, look2, paste) {
     const runs = [];
@@ -14902,15 +14930,41 @@
       (t) => t.sheet === sheet && row2 >= t.header_row && row2 <= t.header_row + t.rows && col2 >= t.left_col && col2 < t.left_col + t.columns.length
     ) || null;
   }
+  function mergeAt(row2, col2) {
+    const merges = calc.view?.sheet === calc.sheet ? calc.view.merges || [] : [];
+    return merges.find((m) => row2 >= m.top && row2 <= m.bottom && col2 >= m.left && col2 <= m.right) || null;
+  }
+  function firstOf(row2, col2) {
+    const m = mergeAt(row2, col2);
+    return m ? { row: m.top, col: m.left } : { row: row2, col: col2 };
+  }
+  function withWholeMerges(r) {
+    if (r.right - r.left >= 16383 || r.bottom - r.top >= 1048575) return r;
+    const merges = calc.view?.sheet === calc.sheet ? calc.view.merges || [] : [];
+    const out = { ...r };
+    for (let grown = true; grown; ) {
+      grown = false;
+      for (const m of merges) {
+        if (m.top > out.bottom || m.bottom < out.top || m.left > out.right || m.right < out.left) continue;
+        if (m.top >= out.top && m.bottom <= out.bottom && m.left >= out.left && m.right <= out.right) continue;
+        out.top = Math.min(out.top, m.top);
+        out.left = Math.min(out.left, m.left);
+        out.bottom = Math.max(out.bottom, m.bottom);
+        out.right = Math.max(out.right, m.right);
+        grown = true;
+      }
+    }
+    return out;
+  }
   function selRange() {
     if (!calc.sel) return null;
     const a = calc.anchor || calc.sel;
-    return {
+    return withWholeMerges({
       top: Math.min(a.row, calc.sel.row),
       left: Math.min(a.col, calc.sel.col),
       bottom: Math.max(a.row, calc.sel.row),
       right: Math.max(a.col, calc.sel.col)
-    };
+    });
   }
   function rangeText(r) {
     const a = `${columnLetter(r.left)}${r.top}`;
@@ -15060,6 +15114,7 @@
         (c) => h("th", { class: c <= v.frozen_columns ? "frozen-col" : null, onmousedown: (e) => selectColumn(c, e.shiftKey) }, columnLetter(c))
       )
     );
+    const spanAt = spansIn(v);
     const body = v.cells.map((row2, r) => {
       const R = v.row_numbers[r];
       return h(
@@ -15067,41 +15122,43 @@
         { class: R <= v.frozen_rows ? "frozen-row" : null },
         h("td", { class: "row-num", onmousedown: (e) => selectRow(R, e.shiftKey) }, String(R)),
         row2.map((cell, c) => {
-          const C = v.col_numbers[c];
-          const t = tableAt(R, C);
+          const span = spanAt(r, c);
+          if (!span) return null;
+          const { row: R2, col: C } = span;
+          const t = tableAt(R2, C);
           const cls = ["excel-cell-static"];
           if (cell.kind === "number") cls.push("num");
           if (cell.kind === "error") cls.push("cell-error");
           if (cell.formula) cls.push("excel-cell-formula");
-          if (t && R === t.header_row) cls.push("cell-header");
+          if (t && R2 === t.header_row) cls.push("cell-header");
           else if (t) cls.push("cell-in-table");
           if (C <= v.frozen_columns) cls.push("frozen-col");
-          if (inRange(R, C)) cls.push("cell-selected");
-          if (inCopied(R, C)) cls.push(calc.clip.cut ? "cell-cut" : "cell-copied");
+          if (inRange(R2, C)) cls.push("cell-selected");
+          if (inCopied(R2, C)) cls.push(calc.clip.cut ? "cell-cut" : "cell-copied");
           const td = h(
             "td",
             {
               class: cls.join(" "),
-              dataset: { row: R, col: C },
+              dataset: { row: R2, col: C },
               title: cell.formula || null,
               onmousedown: (e) => {
                 if (e.button !== 0) return;
-                if (calc.editing && calc.editing.row === R && calc.editing.col === C) return;
+                if (calc.editing && calc.editing.row === R2 && calc.editing.col === C) return;
                 if (pointTarget()) {
                   e.preventDefault();
-                  pointAt(R, C, e.shiftKey);
+                  pointAt(R2, C, e.shiftKey);
                   calc.dragging = "point";
                   return;
                 }
-                selectCell(R, C, e.shiftKey);
+                selectCell(R2, C, e.shiftKey);
                 calc.dragging = "select";
                 $("calc-grid-container").focus({ preventScroll: true });
               },
-              ondblclick: () => editCell(R, C)
+              ondblclick: () => editCell(R2, C)
             },
             cell.text
           );
-          applyLook(td, v.cells, r, c);
+          applyLook(td, v.cells, r, c, span);
           return td;
         })
       );
@@ -15138,7 +15195,8 @@
       [...tr.cells].forEach((cell, i2) => {
         if (i2 === 0 || cell.classList.contains("frozen-col")) {
           if (i2 === 0 && !v.frozen_columns) return;
-          cell.style.left = `${lefts[i2]}px`;
+          const place2 = cell.dataset.col ? v.col_numbers.indexOf(Number(cell.dataset.col)) + 1 : i2;
+          cell.style.left = `${lefts[place2]}px`;
           if (i2 === 0) cell.classList.add("frozen-col");
         }
       });
@@ -15152,8 +15210,10 @@
   function cellAt(row2, col2) {
     const v = calc.view;
     if (!v) return null;
-    const r = v.row_numbers.indexOf(row2);
-    const c = v.col_numbers.indexOf(col2);
+    const m = mergeAt(row2, col2);
+    const seen = (list2, n, last) => m && !list2.includes(n) ? list2.findIndex((x) => x > n && x <= last) : list2.indexOf(n);
+    const r = seen(v.row_numbers, row2, m?.bottom);
+    const c = seen(v.col_numbers, col2, m?.right);
     return r >= 0 && c >= 0 ? v.cells[r][c] : null;
   }
   function editText(cell) {
@@ -15241,7 +15301,7 @@
     if (extend && calc.sel) {
       if (!calc.anchor) calc.anchor = calc.sel;
     } else calc.anchor = null;
-    calc.sel = { row: row2, col: col2 };
+    calc.sel = extend ? { row: row2, col: col2 } : firstOf(row2, col2);
     showSelection();
   }
   function selectRow(row2, extend) {
@@ -15265,8 +15325,11 @@
       if (i2 >= 0 && list2[i2 + d] !== void 0) return list2[i2 + d];
       return Math.min(max, Math.max(1, at + d));
     };
-    const row2 = dr ? step(v.row_numbers, calc.sel.row, dr, 1048576) : calc.sel.row;
-    const col2 = dc ? step(v.col_numbers, calc.sel.col, dc, 16384) : calc.sel.col;
+    const m = mergeAt(calc.sel.row, calc.sel.col);
+    const from = m ? { row: dr > 0 ? m.bottom : m.top, col: dc > 0 ? m.right : m.left } : calc.sel;
+    let row2 = dr ? step(v.row_numbers, from.row, dr, 1048576) : calc.sel.row;
+    let col2 = dc ? step(v.col_numbers, from.col, dc, 16384) : calc.sel.col;
+    if (!extend) ({ row: row2, col: col2 } = firstOf(row2, col2));
     if (extend) {
       if (!calc.anchor) calc.anchor = calc.sel;
     } else calc.anchor = null;
@@ -15554,6 +15617,9 @@
   async function tableEditFromPages(table2, edit, row2, col2) {
     return change("calc_table_edit", { table: table2, edit, row: row2, col: col2 });
   }
+  async function mergeFromPages(sheet, range, how) {
+    return change("calc_merge", { sheet, range, change: how });
+  }
   async function calcUndo() {
     await change("calc_undo");
   }
@@ -15829,6 +15895,20 @@
     if (!needSel()) return;
     const cell = cellAt(calc.sel.row, calc.sel.col);
     format("vertical", cell?.look?.valign === to ? "general" : to);
+  }
+  var MERGES = [
+    ["center", "Merge and centre", "One cell of the selected ones, its text in the middle"],
+    ["across", "Merge across", "One cell in each selected row"],
+    ["merge", "Merge cells", "One cell of the selected ones"],
+    null,
+    ["unmerge", "Unmerge cells", "Split the merged cells in the selection again"]
+  ];
+  function mergeMenu(e) {
+    if (!needSel()) return;
+    const range = selRange();
+    const box = e.currentTarget.getBoundingClientRect();
+    const run2 = (how) => () => change("calc_merge", { sheet: calc.sheet, range, change: how });
+    popMenu(MERGES.map((m) => m && [m[1], run2(m[0]), m[2]]), box.left, box.bottom + 2, `Merge ${rangeText(range)}`);
   }
   var pen = { style: "thin", color: "" };
   var BORDER_EDGES = [
@@ -16209,6 +16289,7 @@
     align: (a) => () => format("align", a),
     textColor,
     borders: bordersDialog,
+    merge: mergeMenu,
     vertical: (v) => () => vertical(v),
     numberFormat: (preset) => () => format("number_format", preset),
     decimals: (by) => () => format("decimals", by),
@@ -17632,19 +17713,49 @@
     }
     return text2.codePointAt(0) > 65535 ? 2 : 1;
   }
-  function cellStep(cell, key, shift2, { rows, columns }) {
+  function spanOf({ row: row2, col: col2 }, merges = []) {
+    const over = (m) => row2 >= m.row && row2 < m.row + m.rows && col2 >= m.col && col2 < m.col + m.cols;
+    return merges.find(over) || { row: row2, col: col2, rows: 1, cols: 1 };
+  }
+  function cellStep(cell, key, shift2, { rows, columns, merges }) {
     const at = (row2, col2) => row2 >= 0 && row2 <= rows && col2 >= 0 && col2 < columns ? { row: row2, col: col2 } : null;
-    if (key === "Enter") return at(cell.row + (shift2 ? -1 : 1), cell.col);
+    const start2 = (c) => at(spanOf(c, merges).row, spanOf(c, merges).col);
+    if (key === "Enter") {
+      const from = spanOf(cell, merges);
+      const next2 = at(shift2 ? from.row - 1 : from.row + from.rows, cell.col);
+      return next2 && start2(next2);
+    }
     if (key !== "Tab") return null;
-    if (shift2) return cell.col > 0 ? at(cell.row, cell.col - 1) : at(cell.row - 1, columns - 1);
-    return cell.col < columns - 1 ? at(cell.row, cell.col + 1) : at(cell.row + 1, 0);
+    const step = (c) => {
+      if (shift2) return c.col > 0 ? at(c.row, c.col - 1) : at(c.row - 1, columns - 1);
+      return c.col < columns - 1 ? at(c.row, c.col + 1) : at(c.row + 1, 0);
+    };
+    let next = step(cell);
+    while (next && (start2(next).row !== next.row || start2(next).col !== next.col)) next = step(next);
+    return next;
   }
   function cellOf(caret) {
     const cell = caret && caret.slot && caret.slot.cell;
     return cell ? { block: caret.block, row: cell.row, col: cell.col } : null;
   }
-  function addsRow(cell, key, shift2, { rows, columns }) {
-    return key === "Tab" && !shift2 && cell.row === rows && cell.col === columns - 1;
+  function addsRow(cell, key, shift2, size) {
+    return key === "Tab" && !shift2 && !cellStep(cell, key, shift2, size);
+  }
+  function editFrom(cell, edit, { merges }) {
+    const span = spanOf(cell, merges);
+    return {
+      ...cell,
+      row: edit === "row_below" ? span.row + span.rows - 1 : cell.row,
+      col: edit === "column_right" ? span.col + span.cols - 1 : cell.col
+    };
+  }
+  function cellMenuMerges(cell, { rows, columns, merges }) {
+    const span = spanOf(cell, merges);
+    const items2 = [];
+    if (span.col + span.cols < columns) items2.push(["merge", "Merge with the cell on the right", { ...span, cols: span.cols + 1 }]);
+    if (cell.row > 0 && span.row + span.rows <= rows) items2.push(["merge", "Merge with the cell below", { ...span, rows: span.rows + 1 }]);
+    if (span.rows > 1 || span.cols > 1) items2.push(["unmerge", "Unmerge cells", span]);
+    return items2;
   }
   function cellAfterEdit(cell, edit, { rows, columns }) {
     const { row: row2, col: col2 } = cell;
@@ -18172,16 +18283,21 @@
     const rows = Math.min(t.rows, 8) + 1;
     const cells = await call("calc_cells", { sheet: t.sheet, top: t.header_row, left: t.left_col, rows, cols: t.columns.length });
     if (cells.kind !== "calc_cells") return;
-    const styled = (el, row2, col2) => applyLook(el, cells.cells, row2, col2);
+    const spanAt = spansIn(cells);
+    const line = (row2, r, tag) => h(
+      "tr",
+      null,
+      row2.map((c, k) => {
+        const span = spanAt(r, k);
+        if (!span) return null;
+        return applyLook(h(tag, { class: tag === "td" && c.kind === "number" ? "num" : null }, c.text), cells.cells, r, k, span);
+      })
+    );
     const table2 = h(
       "table",
       { class: "embed-table" },
-      h("thead", null, h("tr", null, cells.cells[0].map((c, k) => styled(h("th", null, c.text), 0, k)))),
-      h(
-        "tbody",
-        null,
-        cells.cells.slice(1).map((row2, r) => h("tr", null, row2.map((c, k) => styled(h("td", { class: c.kind === "number" ? "num" : null }, c.text), r + 1, k))))
-      )
+      h("thead", null, line(cells.cells[0], 0, "th")),
+      h("tbody", null, cells.cells.slice(1).map((row2, r) => line(row2, r + 1, "td")))
     );
     fill(body, table2, t.rows > 8 ? h("div", { class: "embed-more" }, `${t.rows - 8} more rows in the PDF`) : null);
   }
@@ -23562,7 +23678,7 @@
     tables.forEach((t, i2) => fillSlot(t.slot, "table", { table: names[i2], layout: "fit_margin", caption: [] }));
     tellWhatStayedOut(left);
     if (!body.textContent.trim() && !body.querySelector("[data-kind]")) return null;
-    return { html: toHtml(body), tables: tables.map((t, i2) => ({ name: names[i2], header: t.header, cells: t.cells })) };
+    return { html: toHtml(body), tables: tables.map((t, i2) => ({ name: names[i2], header: t.header, cells: t.cells, merges: t.merges })) };
   }
   function refuse(clip) {
     if (clip.files && !clip.image) toast("Only PNG and JPEG pictures can be pasted as files. Use Insert > Image, or link data files in the Data panel.");
@@ -24727,7 +24843,7 @@
     if (info.kind !== "live_cell") return;
     const next = cellStep(cell, key, shift2, info);
     if (next) await placeCell({ block: cell.block, ...next });
-    else if (addsRow(cell, key, shift2, info)) await tableEdit(cell, info, "row_below", { row: cell.row + 1, col: 0 });
+    else if (addsRow(cell, key, shift2, info)) await tableEdit(cell, info, "row_below", { row: info.rows + 1, col: 0 });
   }
   async function placeCell(cell) {
     live.cellTarget = null;
@@ -24798,7 +24914,7 @@
     if (step && !next && addsRow(open3.cell, step.key, step.shift, open3.info)) {
       live.keys = live.keys.then(async () => {
         await commitCell(open3, value2, null);
-        await tableEdit(open3.cell, open3.info, "row_below", { row: open3.cell.row + 1, col: 0 });
+        await tableEdit(open3.cell, open3.info, "row_below", { row: open3.info.rows + 1, col: 0 });
       });
       return;
     }
@@ -24824,10 +24940,19 @@
       toast(`Table ${info.table} is filled by the pipeline ${info.source}, so its rows and columns come from there (Data panel).`);
       return;
     }
-    const r = await tableEditFromPages(info.table, edit, cell.row, cell.col);
+    const from = editFrom(cell, edit, info);
+    const r = await tableEditFromPages(info.table, edit, from.row, from.col);
     if (!r) return;
     sideChange("cell");
-    live.cellTarget = { block: cell.block, ...target || cellAfterEdit(cell, edit, info) };
+    live.cellTarget = { block: cell.block, ...target || cellAfterEdit(from, edit, info) };
+    relayout();
+  }
+  async function mergeCells(cell, info, how, area) {
+    const range = { top: info.row, left: info.col, bottom: info.row + area.rows - 1, right: info.col + area.cols - 1 };
+    const r = await mergeFromPages(info.sheet, range, how);
+    if (!r) return;
+    sideChange("cell");
+    live.cellTarget = { block: cell.block, row: area.row, col: area.col };
     relayout();
   }
   function onContextMenu(e) {
@@ -24894,12 +25019,19 @@
         title: fromPipeline
       }) : h("div", { class: "menu-sep", role: "separator" })
     );
+    const merging = cellMenuMerges(cell, info).map(
+      ([how, label2, area]) => item2(label2, () => live.keys = live.keys.then(() => mergeCells(cell, info, how, area)), {
+        disabled: Boolean(fromPipeline),
+        title: fromPipeline || (how === "merge" ? "The merged cell keeps the text of the first" : null)
+      })
+    );
     const current3 = editorCommands.tableLook(cell.block);
     const choices = (key, options) => options.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key]: value2 }), { checked: current3?.[key] === value2 }));
     fill(
       menu,
       edits,
       h("div", { class: "menu-sep", role: "separator" }),
+      merging.length ? [merging, h("div", { class: "menu-sep", role: "separator" })] : null,
       choices("layout", TABLE_LAYOUTS),
       h("div", { class: "menu-sep", role: "separator" }),
       choices("lines", TABLE_LINES),
@@ -39300,7 +39432,8 @@
               { label: "Auto", icon: "≡", tip: "Numbers right, text left", run: calcCommands.align("general") },
               { label: "Top", icon: "⤒", tip: "Text at the top of the cell", run: calcCommands.vertical("top") },
               { label: "Middle", icon: "⇕", tip: "Text in the middle of the cell, up and down", run: calcCommands.vertical("middle") },
-              { label: "Bottom", icon: "⤓", tip: "Text at the bottom of the cell", run: calcCommands.vertical("bottom") }
+              { label: "Bottom", icon: "⤓", tip: "Text at the bottom of the cell", run: calcCommands.vertical("bottom") },
+              { label: "Merge", icon: "⇹", tip: "Merge the selected cells, or split merged ones", run: calcCommands.merge }
             ]
           },
           {

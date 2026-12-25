@@ -20,16 +20,38 @@ export const LINE_NAMES = [
 
 const heavier = (a, b) => (!a || (b && WEIGHT.indexOf(b.style) > WEIGHT.indexOf(a.style)) ? b : a) || null;
 
+/** Where the merged cells of a `calc_cells` answer fall in its window: a
+ * function from a cell's place in it to `{ rows, cols, row, col }` (how many
+ * of the window's rows and columns it takes, and the sheet row and column of
+ * its first cell), or null for a cell under a merged one, not to be drawn. */
+export function spansIn({ merges, row_numbers: rows, col_numbers: cols }) {
+  const spans = new Map();
+  const within = (list, from, to) => list.flatMap((n, i) => (n >= from && n <= to ? [i] : []));
+  for (const m of merges || []) {
+    const down = within(rows, m.top, m.bottom);
+    const across = within(cols, m.left, m.right);
+    for (const r of down) for (const c of across) spans.set(`${r},${c}`, null);
+    if (down.length && across.length) spans.set(`${down[0]},${across[0]}`, { rows: down.length, cols: across.length, row: m.top, col: m.left });
+  }
+  return (r, c) => {
+    const span = spans.get(`${r},${c}`);
+    return span === undefined ? { rows: 1, cols: 1, row: rows[r], col: cols[c] } : span;
+  };
+}
+
 /** The lines round the cell at `row`, `col` of `cells` (rows of
- * `{ look }`): its own and those of the cells beside it. */
-export function edgesAt(cells, row, col) {
-  const own = cells[row]?.[col]?.look?.borders;
-  const beside = (r, c, side) => cells[r]?.[c]?.look?.borders?.[side];
+ * `{ look }`): its own and those of the cells beside it. A merged cell takes
+ * `rows` and `cols` of them, and on each side the first line there. */
+export function edgesAt(cells, row, col, { rows = 1, cols = 1 } = {}) {
+  const line = (r, c, side) => cells[r]?.[c]?.look?.borders?.[side];
+  const first = (count, pick) => Array.from({ length: count }, (_, i) => pick(i)).find(Boolean) || null;
+  const bottom = row + rows - 1;
+  const right = col + cols - 1;
   return {
-    top: heavier(own?.top, beside(row - 1, col, 'bottom')),
-    bottom: heavier(own?.bottom, beside(row + 1, col, 'top')),
-    left: heavier(own?.left, beside(row, col - 1, 'right')),
-    right: heavier(own?.right, beside(row, col + 1, 'left')),
+    top: first(cols, (i) => heavier(line(row, col + i, 'top'), line(row - 1, col + i, 'bottom'))),
+    bottom: first(cols, (i) => heavier(line(bottom, col + i, 'bottom'), line(bottom + 1, col + i, 'top'))),
+    left: first(rows, (i) => heavier(line(row + i, col, 'left'), line(row + i, col - 1, 'right'))),
+    right: first(rows, (i) => heavier(line(row + i, right, 'right'), line(row + i, right + 1, 'left'))),
   };
 }
 
@@ -39,8 +61,11 @@ export function edgeCss(edge) {
   return `${LINES[edge.style]} ${HEX.test(edge.color || '') ? edge.color : '#111827'}`;
 }
 
-/** Puts the look of the cell at `row`, `col` of `cells` on its element. */
-export function applyLook(el, cells, row, col) {
+/** Puts the look of the cell at `row`, `col` of `cells` on its element, and
+ * its `span` when it is a merged one. */
+export function applyLook(el, cells, row, col, span = {}) {
+  if (span.rows > 1) el.rowSpan = span.rows;
+  if (span.cols > 1) el.colSpan = span.cols;
   const look = cells[row][col].look || {};
   if (look.bold) el.style.fontWeight = '700';
   if (look.italic) el.style.fontStyle = 'italic';
@@ -48,7 +73,7 @@ export function applyLook(el, cells, row, col) {
   if (HEX.test(look.color || '')) el.style.color = look.color;
   if (['left', 'center', 'right'].includes(look.align)) el.style.textAlign = look.align;
   if (['top', 'middle', 'bottom'].includes(look.valign)) el.style.verticalAlign = look.valign;
-  const edges = edgesAt(cells, row, col);
+  const edges = edgesAt(cells, row, col, span);
   for (const side of SIDES) if (edges[side]) el.style.setProperty(`border-${side}`, edgeCss(edges[side]));
   return el;
 }

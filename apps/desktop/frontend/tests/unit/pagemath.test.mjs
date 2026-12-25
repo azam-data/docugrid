@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, marginAt, runningToText, textToRunning, sameRunning, dateChoices, draggedWidth, resizedEdges, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, cellMenuMerges, editFrom, marginAt, runningToText, textToRunning, sameRunning, dateChoices, draggedWidth, resizedEdges, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -147,6 +147,26 @@ test('Tab in the last cell adds a row (Phase 10 part 2)', () => {
   assert.ok(!addsRow({ row: 2, col: 2 }, 'Enter', false, size), 'Enter stops in the last row');
   assert.ok(!addsRow({ row: 1, col: 2 }, 'Tab', false, size));
   assert.ok(addsRow({ row: 0, col: 1 }, 'Tab', false, { rows: 0, columns: 2 }), 'a table with no data rows');
+});
+
+test('a merged cell is one step, and edits count from its far side (Phase WP session 10)', () => {
+  // A title over row 1, and column 0 of rows 2 and 3.
+  const size = { rows: 3, columns: 3, merges: [{ row: 1, col: 0, rows: 1, cols: 3 }, { row: 2, col: 0, rows: 2, cols: 1 }] };
+  assert.deepEqual(cellStep({ row: 1, col: 0 }, 'Tab', false, size), { row: 2, col: 0 });
+  assert.deepEqual(cellStep({ row: 2, col: 2 }, 'Tab', false, size), { row: 3, col: 1 });
+  assert.deepEqual(cellStep({ row: 3, col: 1 }, 'Tab', true, size), { row: 2, col: 2 });
+  assert.deepEqual(cellStep({ row: 0, col: 2 }, 'Enter', false, size), { row: 1, col: 0 });
+  assert.equal(cellStep({ row: 2, col: 0 }, 'Enter', false, size), null);
+  const last = { rows: 1, columns: 2, merges: [{ row: 1, col: 0, rows: 1, cols: 2 }] };
+  assert.ok(addsRow({ row: 1, col: 0 }, 'Tab', false, last));
+  assert.deepEqual(editFrom({ row: 2, col: 0 }, 'row_below', size), { row: 3, col: 0 });
+  assert.deepEqual(editFrom({ row: 1, col: 0 }, 'column_right', size), { row: 1, col: 2 });
+  assert.deepEqual(editFrom({ row: 2, col: 0 }, 'row_above', size), { row: 2, col: 0 });
+  assert.deepEqual(cellMenuMerges({ row: 2, col: 0 }, size), [
+    ['merge', 'Merge with the cell on the right', { row: 2, col: 0, rows: 2, cols: 2 }],
+    ['unmerge', 'Unmerge cells', { row: 2, col: 0, rows: 2, cols: 1 }],
+  ]);
+  assert.deepEqual(cellMenuMerges({ row: 0, col: 1 }, { rows: 3, columns: 2 }), [], 'names merge with names only');
 });
 
 test('after a row or column edit the caret goes to the matching cell', () => {

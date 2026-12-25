@@ -1273,6 +1273,73 @@ fn charts_panel_lists_renames_duplicates_and_deletes_with_undo() {
     );
 }
 
+/// Phase WP session 10: merged cells from Calc to the pages, and pasted.
+#[test]
+fn merged_cells_in_calc_and_on_the_pages() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let r = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Paste","commands":[{"op":"insert_block","section":sec,"index":0,
+                "block":{"id":"tb","content":{"type":"table","table":"P"}}}],
+            "tables":[{"name":"P","header":true,
+                "cells":[[{"text":"Item"},{"text":"Old"},{"text":"New"}],
+                         [{"text":"Assets"},{},{}],
+                         [{"text":"Cash"},{"text":"1"},{"text":"2"}]],
+                "merges":[{"top":2,"left":1,"bottom":2,"right":3},
+                          {"top":1,"left":2,"bottom":2,"right":2}]}]}),
+    );
+    assert_ne!(kind(&r), "error", "{r}");
+    let cell = |s: &mut Session<FakeHost>, row: usize, col: usize| {
+        call(
+            s,
+            &json!({"cmd":"live_cell","block":"tb","row":row,"col":col}),
+        )
+    };
+    let under = cell(&mut s, 1, 2);
+    // The merge of a name with data can't be; the other one came along.
+    assert_eq!(
+        under["merges"],
+        json!([{"row":1,"col":0,"rows":1,"cols":3}]),
+        "{under}"
+    );
+    assert_eq!(
+        (&under["input"], &under["col"]),
+        (&json!("Assets"), &json!(1))
+    );
+    let merge = |s: &mut Session<FakeHost>, area: [i32; 4], change: &str| {
+        let [top, left, bottom, right] = area;
+        call(
+            s,
+            &json!({"cmd":"calc_merge","sheet":"Document tables","change":change,
+                    "range":{"top":top,"left":left,"bottom":bottom,"right":right}}),
+        )
+    };
+    let r = merge(&mut s, [3, 2, 3, 3], "center");
+    assert!(
+        r["message"].as_str().unwrap().contains("1 other cell was"),
+        "{r}"
+    );
+    assert_eq!(r["state"]["calc_undo_label"], "Merge cells");
+    let grid = |s: &mut Session<FakeHost>, left: i32| {
+        call(
+            s,
+            &json!({"cmd":"calc_cells","sheet":"Document tables","top":2,"left":left,"rows":2,"cols":2}),
+        )
+    };
+    let g = grid(&mut s, 1);
+    assert_eq!(g["merges"].as_array().unwrap().len(), 2, "{g}");
+    assert_eq!(g["cells"][1][1]["look"]["align"], "center");
+    // Scrolled past its first column, a merged cell still shows its text.
+    let g = grid(&mut s, 2);
+    assert_eq!(g["cells"][0][0]["text"], "Assets", "{g}");
+    assert_eq!(kind(&merge(&mut s, [1, 1, 2, 1], "merge")), "error");
+    call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert_eq!(grid(&mut s, 2)["cells"][1][1]["text"], "2");
+    merge(&mut s, [2, 2, 2, 2], "unmerge");
+    assert!(cell(&mut s, 1, 2).get("merges").is_none());
+}
+
 #[test]
 fn new_tables_from_the_document_stack_on_their_own_sheet() {
     let mut s = session();

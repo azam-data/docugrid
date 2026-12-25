@@ -6,7 +6,7 @@
 //! file name only, and the user picks files in native dialogs.
 
 use docugrid_ast::{Command, Document, SavedText, Sparkline};
-use docugrid_calc::{CellLook, CellRange, FormatChange, NamedRange, PasteMode};
+use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
 use docugrid_pipeline::Value as PipelineValue;
@@ -197,6 +197,10 @@ pub struct PastedTable {
     /// The first row holds the column names.
     #[serde(default)]
     pub header: bool,
+    /// Its merged cells, counted from 1 in `cells`. One that can't be a
+    /// merged cell of a table (names with data, say) is left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merges: Vec<CellRange>,
 }
 
 /// One cell of a pasted table.
@@ -765,6 +769,14 @@ pub enum Request {
         sheet: String,
         range: CellRange,
         change: FormatChange,
+    },
+    /// Merge the cells of a range (all in one, or each row) or split them.
+    /// The first content among them stays. A merge can't cross the edge of a
+    /// table or its row of column names.
+    CalcMerge {
+        sheet: String,
+        range: CellRange,
+        change: MergeChange,
     },
     /// Functions used in formulas that the engine does not have.
     CalcUnsupported,
@@ -1414,6 +1426,9 @@ pub enum Response {
         input: String,
         header: bool,
         source: Option<String>,
+        /// The merged cells of the table, counted as `LiveCell` counts.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        merges: Vec<SpanView>,
     },
     /// PDF export refused until these are fixed.
     ExportBlocked {
@@ -1496,6 +1511,10 @@ pub enum Response {
         frozen_rows: i32,
         frozen_columns: i32,
         cells: Vec<Vec<CellView>>,
+        /// The merged cells that reach into the window. The first cell of
+        /// each in the window has its content.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        merges: Vec<CellRange>,
     },
     /// Cells copied in Calc: the shown text for the system clipboard and
     /// where they came from.
@@ -1988,6 +2007,16 @@ pub struct CellView {
     /// Bold, italic, colours, borders and alignment, when set.
     #[serde(skip_serializing_if = "CellLook::is_plain")]
     pub look: CellLook,
+}
+
+/// A merged cell of a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SpanView {
+    /// 0 is the column names.
+    pub row: usize,
+    pub col: usize,
+    pub rows: usize,
+    pub cols: usize,
 }
 
 /// Sources and pipelines.
