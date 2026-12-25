@@ -39,29 +39,33 @@ test('a page is turned, bound and undone, and a section gets a page of its own',
   expect((await looks(app))['report-body-2'].setup.paper).toEqual({ custom: { width_mm: 176, height_mm: 250 } });
 });
 
-test('the first page and even pages have headers of their own, with a date', async ({ page, app }) => {
-  const pages = [paragraph('p1', 'One'), { id: 'b1', content: { type: 'page_break' } }, paragraph('p2', 'Two')];
-  await fillReport(app, page, pages);
-  const key = (await coreDocument(app)).sections[0].master_page;
-  await openSetup(page);
-  await page.check('#ps-mirror');
-  await expect(page.locator('label:has(#ps-left)')).toHaveText('Inside');
-  await page.check('#ps-first');
-  await page.check('#ps-even');
-  await page.click('#modal-calc .btn-primary');
-  await expect.poll(async () => (await looks(app))[key].mirror_margins).toBe(true);
+test.describe('on the pages', () => {
+  test.use({ startEditor: 'pages' });
 
-  const sheet = page.locator('.live-page');
-  await expect(sheet).toHaveCount(2);
-  const box = page.locator('.page-running-box');
-  await sheet.nth(0).dblclick({ position: { x: 200, y: 40 } });
-  await expect(box.locator('strong')).toContainText('first page of each section');
-  await box.locator('select').selectOption('{date:iso}');
-  await expect(box.locator('input').first()).toHaveValue('{date:iso}');
-  await box.locator('button:has-text("Done")').click();
-  await expect.poll(async () => (await looks(app))[key].first_page.header.start).toEqual([{ type: 'date', style: 'iso' }]);
+  test('the first page and even pages have headers of their own, with a date', async ({ page, app }) => {
+    const pages = [paragraph('p1', 'One'), { id: 'b1', content: { type: 'page_break' } }, paragraph('p2', 'Two')];
+    await fillReport(app, page, pages);
+    const key = (await coreDocument(app)).sections[0].master_page;
+    await openSetup(page);
+    await page.check('#ps-mirror');
+    await expect(page.locator('label:has(#ps-left)')).toHaveText('Inside');
+    await page.check('#ps-first');
+    await page.check('#ps-even');
+    await page.click('#modal-calc .btn-primary');
+    await expect.poll(async () => (await looks(app))[key].mirror_margins).toBe(true);
 
-  await sheet.nth(1).dblclick({ position: { x: 200, y: 40 } });
-  await expect(box.locator('strong')).toContainText('even pages');
-  await page.keyboard.press('Escape');
+    const sheet = page.locator('.live-page');
+    await expect(sheet).toHaveCount(2);
+    const box = page.locator('.page-running-box');
+    await sheet.nth(0).dblclick({ position: { x: 200, y: 40 } });
+    await expect(box.locator('strong')).toContainText('first page of each section');
+    await box.locator('select').selectOption('{date:iso}');
+    await expect(box.locator('input').first()).toHaveValue('{date:iso}');
+    await box.locator('button:has-text("Done")').click();
+    await expect.poll(async () => (await looks(app))[key].first_page.header.start).toEqual([{ type: 'date', style: 'iso' }]);
+
+    await sheet.nth(1).dblclick({ position: { x: 200, y: 40 } });
+    await expect(box.locator('strong')).toContainText('even pages');
+    await page.keyboard.press('Escape');
+  });
 });

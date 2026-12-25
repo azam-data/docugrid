@@ -29,6 +29,9 @@ test('a source is added, cited and listed', async ({ page, app }) => {
 test('words are marked for the index everywhere, listed, and taken out', async ({ page, app }) => {
   await page.locator('#editor .ProseMirror').click();
   await page.keyboard.type('Liquidity is strong. The liquidity ratio rose');
+  // Typed and counted: an answer to the typing that comes in the same
+  // moment as the keys below could put the cursor back.
+  await expect(page.locator('#status-words')).toHaveText('7 words');
   await page.keyboard.press('Home');
   await page.keyboard.press('Control+Shift+ArrowRight');
   await expect(page.locator('#status-words')).toHaveText('1 of 7 words');

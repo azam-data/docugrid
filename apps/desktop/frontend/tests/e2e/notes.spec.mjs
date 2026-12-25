@@ -34,7 +34,8 @@ test('a cross-reference follows its heading, and a contents list goes in', async
   await page.keyboard.type('See ');
   await insert(page, 'Cross-reference');
   await page.click('#modal-calc .btn-primary');
-  await expect(page.locator('#editor .cross-ref')).toHaveText('Capital');
+  // Headings are numbered, so the reference says the number, as the PDF does.
+  await expect(page.locator('#editor .cross-ref')).toHaveText('Section 1');
 
   await insert(page, 'Contents list');
   await page.selectOption('#cd-levels', '2');
