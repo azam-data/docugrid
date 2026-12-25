@@ -623,3 +623,13 @@ to install the tools on a new cloud machine.
 - **For session 12:** version history can keep whole packages with
   `write_parts`; the guide pages need all of the above (`files.md`,
   `protect.md`, `problems.md`).
+- **Checked on the cloud machine:** ast, vault, core (four new tests in
+  `tests/session.rs`; `crash` there ends a session as a crash does) and cli tests
+  but the three that need the data engine, typeset
+  (`chunks.rs`: details in the PDF's Info and XMP, whole and in pieces), docx,
+  unit tests, `npm run check`, clippy; both editors in jsdom with the app core
+  killed (`safety.mjs` in the project folder's `.task-notes`; its `driver.mjs`
+  shortens long timers). Not run: e2e (no new one written), the Windows app
+  (**its `lib.rs` changed and was not compiled here**: `recovery_dir`, and
+  `closing()` when the main window goes), file locks on Windows, the typing
+  speed (nothing here runs on a key but a clock being read).
