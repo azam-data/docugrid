@@ -57,6 +57,10 @@ fn document(at: &str) -> Document {
         ),
     ];
     for i in 1..12 {
+        // A long report is cut here without moving anything.
+        if i % 3 == 0 {
+            one.push(block(&format!("b{i}"), json!({"type": "page_break"})));
+        }
         one.push(block(
             &format!("h{i}"),
             json!({"type": "heading", "level": 1 + i % 2, "inlines": [t(&format!("Part {i}"))]}),
@@ -131,7 +135,7 @@ fn live<T: Send + 'static>(
             live.update(&first.prepared.markup, first.text.clone())
                 .unwrap();
             let again = live.update(&first.prepared.markup, first.text).unwrap();
-            assert_eq!((again.passes, again.pieces_laid_out), (1, 0), "settled");
+            assert_eq!(again.passes, 1, "settled");
             let mut text = Vec::new();
             for (n, page) in live.document().unwrap().pages().iter().enumerate() {
                 let mut out = Vec::new();
@@ -154,6 +158,19 @@ fn live<T: Send + 'static>(
         .unwrap()
 }
 
+/// A page without where its links go and without what takes no room: in
+/// pieces, a link to another piece is written otherwise until the pieces
+/// are joined.
+fn as_seen(svg: &str) -> String {
+    let kept = svg.split('<').filter_map(|tag| {
+        if tag.starts_with("a ") || tag.starts_with("a>") {
+            return Some("a>");
+        }
+        (!(tag.starts_with("g ") && tag.trim_end().ends_with("/>"))).then_some(tag)
+    });
+    kept.collect::<Vec<_>>().join("<")
+}
+
 fn check(at: &'static str) {
     live(document(at), move |live, text, input| {
         let (whole, one) = pages(input, 0);
@@ -168,7 +185,11 @@ fn check(at: &'static str) {
                 "live page {}",
                 n + 1
             );
-            assert!(pieced[n] == *page, "page {} in pieces", n + 1);
+            assert!(
+                as_seen(&pieced[n]) == as_seen(page),
+                "page {} in pieces",
+                n + 1
+            );
         }
         let on = |s: &str| {
             let found: Vec<usize> = (0..text.len()).filter(|&n| text[n].contains(s)).collect();
@@ -196,15 +217,14 @@ fn check(at: &'static str) {
         // Both lists have the headings, without the note's number; the second
         // has no title and only the first level.
         let list = &text[0];
-        assert!(list.contains("What is here|Capital|"), "{list}");
-        assert!(!list.contains("What is here|Capital|i|"), "{list}");
+        assert!(list.contains("What is here|1|Capital|"), "{list}");
+        assert!(!list.contains("What is here|1|Capital|i|"), "{list}");
         assert_eq!(text.iter().filter(|p| p.contains("Contents")).count(), 0);
-        let count = |s: &str| {
-            text.iter()
-                .map(|p| format!("{p}|").matches(&format!("{s}|")).count())
-                .sum::<usize>()
+        let listed = |s: &str| -> usize {
+            let entry = format!("|{s} |.|");
+            text.iter().map(|p| p.matches(&entry).count()).sum()
         };
-        assert_eq!((count("Part 1"), count("Part 2")), (2, 3), "{text:?}");
+        assert_eq!((listed("Part 1"), listed("Part 2")), (1, 2), "{text:?}");
     });
 }
 

@@ -41,7 +41,7 @@ to install the tools on a new cloud machine.
 7. **WP-3a, characters:** superscript, subscript, letter spacing, small
    caps, a large first letter, the symbol picker. (Done.)
 8. **WP-3b, notes:** endnotes, and Insert buttons for footnotes, endnotes,
-   cross-references and contents lists anywhere.
+   cross-references and contents lists anywhere. (Done.)
 9. **WP-4a, table looks:** border styles, text colour, vertical alignment.
 10. **WP-4b, merged cells:** in Calc, reports, the tagged PDF, Word, `.xlsx`.
 11. **WP-5a, safety:** autosave, recovery copies, document details.
@@ -427,3 +427,43 @@ to install the tools on a new cloud machine.
   Windows app, real Word, the typing speed (text with none of these adds
   nothing to the markup; an arrow key reads one page's letters once more).
   The template guide also lacked session 6's keys, which its test found.
+
+## Notes, cross-references and contents lists (session 8)
+
+- **In the file:** an endnote is a footnote inline with `endnote: true` (one
+  kind of inline, so find, proofing and the rest needed nothing);
+  `Document::endnotes_at` (`report`, the usual, or `section`; command
+  `set_endnote_place`); the block `contents` (`list`: `headings`, `tables`,
+  `figures`; `title`: left out is the theme's, empty is none; `levels`: 1 to
+  3, headings only). All left out when not used; an older DocuGrid refuses
+  a report that has any of them.
+- **PDF** (`compile/notes.rs`; the top of the file says how): Typst has no
+  endnotes. DocuGrid numbers them (`endnote_number`: i, ii) and writes the
+  numbers in, so whole, in pieces and live are the same. Labels `dg-en.N`
+  (the note) and `dg-er.N` (its number in the text) go to `chunks.rs` as
+  `ElemKind::Anchor`. In a heading or a caption the note links back to the
+  block itself, as those are shown again in the contents lists.
+- **Contents lists:** `Ctx::contents` writes them for blocks and Master Pages
+  alike. `SectionSpan::outlines` is now where each list is, so the piece of a
+  long report that holds it gets the headings of the others.
+- **Missing references:** the live compile writes **[missing reference]** in
+  place of stopping (before, deleting what a reference went to stopped the
+  pages); an export still stops and says so.
+- **Word:** `endnotes.xml`; the place is a setting of the file
+  (`w:endnotePr`), and the parts of a section with columns but its last have
+  `w:noEndnote`. A link in a note is now in the notes' own relations (it was
+  in the document's, where Word doesn't look).
+- **UI:** `notes.js` (windows, classic views), `notesmodel.js` (unit tested:
+  `editedNote` keeps the look and live values of what was not changed,
+  `crossRefTargets` numbers as the pages do). `editorCommands.note`,
+  `crossRef`, `contents`. The state has `endnotes_at`, and `type_look` the
+  names of tables and figures. Copy and paste keep notes (`data-note`).
+  Backspace and Delete on the pages take out a contents list, index,
+  reference list or break beside the text (`removeMadeBeside`).
+- **Known limits:** a contents list can't be opened on the pages: change it in
+  the classic editor, or take it out and put in another; a note's text is
+  typed in its window, plain (bold and the like come from the text round it);
+  endnote numbers run on, never again from i in each section; no page number
+  or "above/below" in a cross-reference; in Word a reference is a link with
+  its text, not a field, so it doesn't renumber there.
+- **For session 12's guide pages:** all of the above.

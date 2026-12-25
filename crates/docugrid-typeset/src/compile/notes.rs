@@ -45,6 +45,8 @@ pub(super) struct Endnotes {
     marks: Vec<(BlockId, String)>,
     /// The labels of printed notes, with the section they are after.
     printed: Vec<(usize, String)>,
+    /// Where each list of notes starts and ends in the body.
+    pub(super) lists: Vec<(usize, usize)>,
 }
 
 impl Endnotes {
@@ -111,6 +113,7 @@ impl Ctx<'_> {
             return Ok(());
         }
         let section = self.spans.len().saturating_sub(1);
+        let start = out.len();
         out.push_str(
             "#v(1.4em, weak: true)\n#block(sticky: true, pdf.artifact(line(length: 30%, stroke: 0.5pt)))\n#[\n\
              #set text(size: 0.85em)\n\
@@ -137,6 +140,7 @@ impl Ctx<'_> {
             out.push('\n');
         }
         out.push_str("]\n\n");
+        self.endnotes.lists.push((start, out.len()));
         Ok(())
     }
 

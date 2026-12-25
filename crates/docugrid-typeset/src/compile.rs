@@ -684,11 +684,16 @@ fn compile_with<'a>(
                     *at = shift.apply(*at);
                 }
             }
+            for (from, to) in &mut ctx.endnotes.lists {
+                *from = body_start + shift.apply(*from);
+                *to = body_start + shift.apply(*to);
+            }
             (clean, text)
         }
         None => (body, TextMap::default()),
     };
     if cache_live {
+        text.set_endnotes(std::mem::take(&mut ctx.endnotes.lists));
         text.set_section_starts(ctx.spans.iter().map(|s| body_start + s.start).collect());
     }
     ctx.out.push_str(&body);

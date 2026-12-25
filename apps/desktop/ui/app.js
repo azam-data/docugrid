@@ -16364,7 +16364,7 @@
     let end = 0;
     while (end < Math.min(old.length, now.length) - start2 && old[old.length - 1 - end].c === now[now.length - 1 - end]) end += 1;
     const marks = old.slice(0, start2).findLast(({ from }) => from.type === "text")?.from.marks;
-    const typed = now.slice(start2, now.length - end).filter((c) => c !== ITEM);
+    const items2 = old.slice(start2, old.length - end).filter(({ c }) => c === ITEM);
     const out = [];
     const add = ({ c, from }) => {
       if (from.type !== "text") {
@@ -16377,7 +16377,10 @@
     };
     const fresh = { type: "text", ...marks && { marks } };
     old.slice(0, start2).forEach(add);
-    typed.forEach((c) => add({ c, from: c === "\n" ? { type: "line_break" } : fresh }));
+    for (const c of now.slice(start2, now.length - end)) {
+      if (c !== ITEM) add({ c, from: c === "\n" ? { type: "line_break" } : fresh });
+      else if (items2.length) add(items2.shift());
+    }
     old.slice(old.length - end).forEach(add);
     return out;
   }
@@ -18435,7 +18438,7 @@
           return true;
         }
       }
-      return runInText(baseKeymap[back2 ? "Backspace" : "Delete"]);
+      return runInText(baseKeymap[back2 ? "Backspace" : "Delete"]) || removeMadeBeside(back2);
     },
     /** Enter (Phase 9 part 2): splits the paragraph or heading at the caret
      * (over the selection); the caret goes to the start of the new one. In
@@ -19039,6 +19042,17 @@
   }
   function editCrossRef(pos) {
     editAtom(pos, ({ target }, change2) => openCrossRef(reportBlocks(), target, change2), "Change cross-reference");
+  }
+  var MADE = ["contents", "index", "bibliography", "page_break", "column_break"];
+  function removeMadeBeside(back2) {
+    const { doc: doc3, selection, tr } = view.state;
+    const { $head } = selection;
+    if (!selection.empty || $head.depth !== 2) return false;
+    const edge = doc3.resolve(back2 ? $head.before(2) : $head.after(2));
+    const node = back2 ? edge.nodeBefore : edge.nodeAfter;
+    if (!node || !MADE.includes(node.type.name)) return false;
+    view.dispatch(back2 ? tr.delete(edge.pos - node.nodeSize, edge.pos) : tr.delete(edge.pos, edge.pos + node.nodeSize));
+    return true;
   }
   function reportBlocks() {
     const out = [];

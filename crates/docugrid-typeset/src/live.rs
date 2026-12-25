@@ -101,7 +101,8 @@ struct RunIndex {
     /// The pages (0-based, first and last) of each run's block, from the
     /// page-map marks. Text the PDF shows again elsewhere (a heading in
     /// the contents list, a caption in the list of figures) has the same
-    /// span; only the copy on its block's pages counts.
+    /// span; only the copy on its block's pages counts. `None` for an
+    /// endnote, which is printed once, on a page of its own.
     pages: Vec<Option<(usize, usize)>>,
     /// Each run's text, as the markup's literal holds it (for copying).
     values: Vec<Option<String>>,
@@ -872,7 +873,12 @@ impl LiveLayout {
                     .map(|b| (b.id, (b.page.saturating_sub(1), b.end.saturating_sub(1))))
                     .collect();
                 index.pages = (0..self.text.len())
-                    .map(|run| blocks.get(self.text.block(run)?.as_str()).copied())
+                    .map(|run| {
+                        if self.text.in_endnotes(run) {
+                            return None;
+                        }
+                        blocks.get(self.text.block(run)?.as_str()).copied()
+                    })
                     .collect();
             }
             index

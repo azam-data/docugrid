@@ -926,7 +926,7 @@ export const pageText = {
         return true;
       }
     }
-    return runInText(baseKeymap[back ? 'Backspace' : 'Delete']);
+    return runInText(baseKeymap[back ? 'Backspace' : 'Delete']) || removeMadeBeside(back);
   },
   /** Enter (Phase 9 part 2): splits the paragraph or heading at the caret
    * (over the selection); the caret goes to the start of the new one. In
@@ -1648,6 +1648,23 @@ function editNote(pos) {
 /** The window to change where the cross-reference at `pos` goes. */
 function editCrossRef(pos) {
   editAtom(pos, ({ target }, change) => openCrossRef(reportBlocks(), target, change), 'Change cross-reference');
+}
+
+/** The blocks that are made by the app and hold nothing of the writer's. */
+const MADE = ['contents', 'index', 'bibliography', 'page_break', 'column_break'];
+
+/** On the pages, where such a block can't be selected: takes out the one
+ * before the text the cursor is at the start of, or after its end. */
+function removeMadeBeside(back) {
+  const { doc, selection, tr } = view.state;
+  const { $head } = selection;
+  // In a list, the key is about its items.
+  if (!selection.empty || $head.depth !== 2) return false;
+  const edge = doc.resolve(back ? $head.before(2) : $head.after(2));
+  const node = back ? edge.nodeBefore : edge.nodeAfter;
+  if (!node || !MADE.includes(node.type.name)) return false;
+  view.dispatch(back ? tr.delete(edge.pos - node.nodeSize, edge.pos) : tr.delete(edge.pos, edge.pos + node.nodeSize));
+  return true;
 }
 
 /** Every block of the report, for the choice of a cross-reference. */

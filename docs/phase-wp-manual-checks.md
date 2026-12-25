@@ -297,3 +297,44 @@ Use a report of four pages or more.
 96. **PDF and Word:** export both. In Word, **Font** should show the same
     superscript, small caps and spacing, and **Insert > Drop Cap** should be on
     for the paragraph with the large letter, its foot on the third line.
+
+## Notes, cross-references and contents lists (session 8)
+
+97. **Footnote:** put the cursor after a word, press **Insert > Footnote**, type a
+    text and press **Insert**. A small number comes after the word and the note
+    stands at the foot of that page. Add one before it: the numbers move on.
+98. **Endnote:** press **Insert > Endnote**. Its number is i, ii, iii, and the note
+    is printed after the last text of the report, under a short line.
+99. **Endnotes by section:** in a report with two sections, double-click an
+    endnote's number and set **All endnotes are printed** to **At the end of
+    their section**. Each section now ends with its own; the numbers run on.
+100. **Change a note:** double-click a note's number on the pages: its window
+    opens. Change the text, or turn a footnote into an endnote with
+    **Printed**. Delete the number in the text: the note goes too. `Ctrl+Z`
+    brings it back.
+101. **Typing with notes:** walk past a note's number with the arrow keys, and
+    type before and after it. Words with bold in a note stay bold when you
+    change other words of it.
+102. **Cross-reference:** press **Insert > Cross-reference**. Pick **Headings**,
+    **Tables**, **Figures** or **Equations**, then one of the list. The text
+    says "Table 2" or the heading's number. Put a table in before it: the text
+    becomes "Table 3".
+103. **A reference to something deleted:** delete the table it goes to. The pages
+    show **[missing reference]** in red and typing goes on; exporting a PDF
+    says that a cross-reference is broken. Double-click it to pick another.
+104. **Contents list:** press **Insert > Contents list** in the middle of a report.
+    Try all three lists, another title, no title, and **Headings 1 and 2**. The
+    page numbers should be right, also after you add pages.
+105. **Take it out:** put the cursor at the start of the paragraph after the list
+    and press `Backspace`: the list goes. The same now works after a page
+    break, the index and the reference list.
+106. **Classic editor:** a footnote shows as †, an endnote as ‡, a reference as its
+    name. A click on each, and on a contents list, opens its window. Copy a
+    paragraph with a note and paste it: the note comes along.
+107. **PDF:** export. A click on an endnote's number goes to the note, and a click
+    on the note's own number goes back. References and contents lines are links.
+108. **Word:** export. Notes should be Word's own footnotes and endnotes, at the
+    place you chose. Choose **Update field** on the contents lists to fill them.
+109. **A long report** (100 pages or more): put a contents list in the middle and
+    an endnote on an early page, and export the PDF: page numbers and links
+    should be right.

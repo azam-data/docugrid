@@ -89,6 +89,10 @@ pub struct TextMap {
     /// part 2).
     #[serde(default)]
     sections: Vec<usize>,
+    /// Where the lists of endnotes start and end in the markup: a note
+    /// there is far from the block whose text it belongs to.
+    #[serde(default)]
+    endnotes: Vec<(usize, usize)>,
 }
 
 impl TextMap {
@@ -120,6 +124,19 @@ impl TextMap {
     /// Records where each section's markup starts.
     pub(crate) fn set_section_starts(&mut self, starts: Vec<usize>) {
         self.sections = starts;
+    }
+
+    /// Records where the lists of endnotes are.
+    pub(crate) fn set_endnotes(&mut self, lists: Vec<(usize, usize)>) {
+        self.endnotes = lists;
+    }
+
+    /// Whether a run is an endnote's text.
+    pub(crate) fn in_endnotes(&self, run: usize) -> bool {
+        self.runs.get(run).is_some_and(|r| {
+            let holds = |&(from, to): &(usize, usize)| from <= r.start && r.start < to;
+            self.endnotes.iter().any(holds)
+        })
     }
 
     /// Where each run's literal starts in the markup, in run order.
@@ -264,6 +281,7 @@ pub(crate) fn take_marks(
         TextMap {
             runs,
             sections: Vec::new(),
+            endnotes: Vec::new(),
         },
         Shift { removed },
     )

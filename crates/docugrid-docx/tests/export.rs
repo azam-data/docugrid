@@ -105,8 +105,8 @@ fn report_becomes_a_word_file() {
             images += 1;
         }
         let id = r.attribute("Id").unwrap();
-        if ["rId1", "rId2", "rId3", "rId4"].contains(&id) {
-            continue; // styles, numbering, footnotes, settings
+        if ["rId1", "rId2", "rId3", "rId4", "rId5"].contains(&id) {
+            continue; // styles, numbering, footnotes, settings, endnotes
         }
         assert!(doc.contains(&format!("\"{id}\"")), "{id} is never used");
     }
