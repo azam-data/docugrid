@@ -424,3 +424,28 @@ Use a report of four pages or more.
 142. **Document details:** fill in **File > Document details**. The PDF's properties in
     Foxit and **File > Info** in Word show the title, author, subject and
     keywords. `Ctrl+Z` takes them back.
+
+## Version history (session 12)
+
+143. **Keep a version:** open **File > Version history**, type a name and press **Keep
+    this version**. Save, close and open the report: the version is listed.
+144. **Compare:** change a few words, delete a paragraph, change a cell in Tables &
+    Calc, then press **Compare**. Old words are struck through, new ones
+    underlined, and the cell is listed with its value before and after. Try it
+    with a Bangla paragraph too.
+145. **Two versions:** keep a second version, press **Compare** on the first, and pick
+    the second in the list at the top.
+146. **Go back:** press **Go back to it**. The pages, tables and page setup are as
+    they were then. The list now has **Kept before going back**, and going back
+    to that brings your later text again.
+147. **A picture:** keep a version, delete a picture, save, open again and go back: the
+    picture is there.
+148. **When saving:** tick **Also keep one when I save**, change something and save,
+    twice. One version is added, not two. The tick is still there after a
+    restart.
+149. **Protected:** the same in a protected report: it still asks for its passphrase,
+    and its versions work after that.
+150. **Delete:** **Delete all versions**, then save: the list is empty and the file is
+    smaller again.
+151. **The guide:** press `F1` and look at **Set up and design the page** and
+    **Spacing, tabs and borders of a paragraph**. Do the names match the buttons?

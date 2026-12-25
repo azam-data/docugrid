@@ -49,6 +49,8 @@ to install the tools on a new cloud machine.
 11. **WP-5a, safety:** autosave, recovery copies, document details.
     (Done.)
 12. **WP-5b, versions:** version history, comparing two; the phase's end.
+    (Session 12 in progress. Done: the code, its tests, the guide pages. Next:
+    speed test, the one pull request, full checks, merge.)
 
 ## Page setup (session 1)
 
@@ -633,3 +635,33 @@ to install the tools on a new cloud machine.
   (**its `lib.rs` changed and was not compiled here**: `recovery_dir`, and
   `closing()` when the main window goes), file locks on Windows, the typing
   speed (nothing here runs on a key but a clock being read).
+
+## Version history and comparing (session 12)
+
+- **In the file:** `versions.json` (the list) and `versions/<time>.zip`, each a
+  small package of its own (`Package::to_version`, `from_version` in the vault):
+  document, theme, workbook, charts, data steps, SQL tables. Pictures and fonts
+  are the report's own parts, shared; the list says which a version uses, and
+  `write_parts` keeps those (`Versions::needs`). It now answers with the names
+  the report itself uses. An older DocuGrid refuses a file with versions.
+- **Core** (`versions_ops.rs`; the top of the file says how): `versions`,
+  `keep_version { name }`, `restore_version { id }`, `drop_versions { id? }`,
+  `compare_versions { from, to? }` → `compared`. Agents have none of them. The
+  writing setting `keep_versions` (off until turned on) makes `write_file` keep
+  one on a save that changed something: the last save of an hour replaces that
+  hour's. At most 30 without a name, 200 in all.
+- **Going back** keeps the report as it was first (`before`), then makes a new
+  `OpenDoc` with the old one's file, key, recovery copy, versions and agent log.
+  Undo steps go.
+- **Comparing:** `docugrid-ast/src/compare.rs` (`compare_lists`,
+  `compare_texts`: common words, own code, no new package). Blocks are matched
+  by their IDs; live values and table cells are compared as shown; `look` is
+  everything else about a block. **Phase TC** can use it for its own compare.
+- **UI:** `versions.js`, `versionsmodel.js`; **File > Version history**. Store
+  event `open-answer` shows an answer of the kind `document`.
+- **Known limits:** a paragraph cut and pasted counts as one removed and one
+  added; a citation, reference or small chart that changed shows as a changed
+  look; the window doesn't jump to a change on the pages; versions make the
+  file bigger by about the size of its text and workbook each.
+- **Guide:** new pages `paragraphs.md` and `page-setup.md`; the phase's other
+  features are in the pages they belong to.

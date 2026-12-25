@@ -36,6 +36,10 @@ If the passphrase is wrong, DocuGrid says so and you can try again.
 3. Click **Remove protection**.
 4. Save the report. From this save on, the file opens without a passphrase.
 
+## Copies and versions
+
+The copies that DocuGrid keeps in case of a crash are locked with the same passphrase. So are the earlier versions in the file. See [Open, save and name your reports](files.md).
+
 ## The security list
 
 The box that opens from the lock also lists how DocuGrid keeps your work safe on this computer, with a ✓ for each part that is on. You do not need to change anything there. If a line has a ✕ or a !, your IT team may want to know.
