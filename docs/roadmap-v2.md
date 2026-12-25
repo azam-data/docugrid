@@ -5,13 +5,14 @@ history stay in [roadmap.md](roadmap.md). From Phase 11 on, each phase is
 one pull request, built in sessions as [How a phase is built](#how-a-phase-is-built)
 says, and each phase starts only on the owner's go.
 
-Last updated: 2026-12-22. The word processor review added Phase WP and
-placed its gaps (PR #65). A second and third pass, on the owner's request,
-added 12 more word processor gaps, paste options, a Calc copy fix and page
-makeup, all in v2; moved the five v3 items into v2 (Phases TC and DB, and
-parts of WP and MD); merged similar work so the phases not yet built take
-fewer sessions; and moved to one pull request per phase. Nothing is left
-in v3.
+Last updated: 2026-12-25 (six additions from a comparison with Word's
+ribbon, see [below](#added-on-2026-12-25)). On 2026-12-22, the word
+processor review added Phase WP and placed its gaps (PR #65). A second and
+third pass, on the owner's request, added 12 more word processor gaps,
+paste options, a Calc copy fix and page makeup, all in v2; moved the five
+v3 items into v2 (Phases TC and DB, and parts of WP and MD); merged similar
+work so the phases not yet built take fewer sessions; and moved to one pull
+request per phase. Nothing is left in v3.
 
 ## How a phase is built
 
@@ -55,7 +56,7 @@ full check. No planned feature was dropped.
 
 | | Phases | Sessions |
 |---|---|---|
-| **v2** | 24 (Phases 7 to 26, and MD, WP, TC and DB) | about 133 |
+| **v2** | 24 (Phases 7 to 26, and MD, WP, TC and DB) | about 139 |
 | **v3** | none planned | none |
 
 | Group, in build order | Phases | Before | Now |
@@ -64,10 +65,10 @@ full check. No planned feature was dropped.
 | Writing tools: paste, find, spelling and grammar, references | 1 (11) | 9 | 11 |
 | Word processor basics: page, paragraph, notes, tables, versions | 1 (WP) | 8 | 12 |
 | Comments and track changes | 1 (TC) | 7 (13d, and 6 in v3) | 6 |
-| Templates, own styles and list formats | 1 (12) | 6 | 4 |
+| Templates, own styles, list formats and the report's look | 1 (12) | 6 | 5 |
 | Several documents in one file, printing and mail merge | 1 (MD) | 7 | 7 |
-| Known limits from v1 | 1 (13) | 5 (13d moved to TC) | 4 |
-| Free-layout pages, text wrap and sidebars | 2 (14, 15) | 11 | 9 |
+| Known limits from v1, and an easier ribbon | 1 (13) | 5 (13d moved to TC) | 7 |
+| Free-layout pages, text wrap, sidebars and picture tools | 2 (14, 15) | 11 | 10 |
 | Sign-back on any PDF | 1 (16) | 4 | 3 |
 | Smaller files | 1 (17) | 4 | 3 |
 | Pivots: the full review below | 2 (18, 19) | 12 | 10 |
@@ -77,11 +78,11 @@ full check. No planned feature was dropped.
 | Encrypted sharing with other people | 1 (24) | 8 | 7 |
 | Live database links and data change tracking | 1 (DB) | 9 (v3) | 8 |
 | Editable charts in Word, PDF layers, opening Word files | 1 (25) | 9 | 8 |
-| Security, installer, code signing and guide | 1 (26) | 6 | 5 |
-| **All** | **24** | **146** (131 in v2, 15 in v3) | **133** |
+| Security, check before sending, installer, code signing and guide | 1 (26) | 6 | 6 |
+| **All** | **24** | **146** (131 in v2, 15 in v3) | **139** |
 
 "Before" is the plan after PR #65. The work not yet built went from 126
-sessions (111 in v2 and 15 in v3) to 113, while about 25 more features
+sessions (111 in v2 and 15 in v3) to 113 on 2026-12-22, while about 25 more features
 joined it: the 12 more word processor gaps, the paste options, the Calc
 copy fix, 8 page makeup features, and line numbers, hyphenation and mail
 merge from v3. Some parts moved to the phase where the same code is built:
@@ -89,6 +90,19 @@ merged cells (was 22b) to WP-4; pictures in headers and footers and
 pictures placed left or right (were 12b) to WP-1; the format painter and
 document details (were 25d) to 11-6 and WP-5; comments on the pages (was
 13d) to Phase TC.
+
+### Added on 2026-12-25
+
+The owner compared Word's ribbon with the Document panel and added the six
+useful things that were in no phase. They take 6 sessions (133 to 139 in
+all), placed where the same code is built:
+
+1. The report's look in one window, and
+2. an Align right button and centred headings: 12-3.
+3. An easier ribbon, command search and go to page: 13-3.
+4. Equation buttons: 13-4.
+5. Picture tools (crop, rotate, border): 14.
+6. A check before sending: 26-3.
 
 ## Order
 
@@ -338,7 +352,7 @@ branch `phase-tc`.
   the Word copy with Word's own tracked changes, and a PDF of the final
   text or with the marks. The last session of the phase.
 
-### Phase 12: Templates, own styles and list formats (4 sessions)
+### Phase 12: Templates, own styles, list formats and the report's look (5 sessions)
 
 One pull request, branch `phase-12`. (Pictures in headers and footers, and
 pictures placed left, centre or right, were 12b; they moved to WP-1.)
@@ -354,6 +368,14 @@ pictures placed left, centre or right, were 12b; they moved to WP-1.)
   i, 1.1, bullets of your choice, start at a number, continue the list
   above); kept in the file and in templates, in the PDF and the Word
   copy. MD-4 builds its per-document changes on these styles.
+- **12-3 (1):** the report's look, in one window on the Layout tab: body
+  text size, heading sizes and colour, text and link colour, and numbered
+  headings on or off, with a few ready-made looks to pick from. The file
+  already holds these (`Typography` in `theme.rs`), but today only a
+  template can set them. Then an **Align right** button (the file has it,
+  no button does) with Word's keys for left, centre, right and justify
+  where they are free, and headings that can be centred or placed right,
+  in the PDF and the Word copy. The last session of the phase.
 
 ### Phase MD: Several documents in one file, printing and mail merge (7 sessions)
 
@@ -427,7 +449,7 @@ MD-5 at 6 rather than 4:
 - Comments are kept on the whole document today; they move with each
   document in MD-1.
 
-### Phase 13: Known limits from v1 (4 sessions)
+### Phase 13: Known limits from v1, and an easier ribbon (7 sessions)
 
 One pull request, branch `phase-13`. (Comments on the pages, 13d, moved to
 Phase TC.)
@@ -438,12 +460,23 @@ Phase TC.)
   editor that sees new sources.
 - **13-2 (2):** Review Studio keeps its state, more than one sign-back
   round per export, and undo of font changes.
-- **13-3 (1):** MCP: offer a smaller set of tools for AI apps that cap
+- **13-3 (2):** a ribbon that a Word user finds their way in: a
+  **References** tab (footnotes, endnotes, cross-references, contents
+  lists, citations, sources and the index, moved from the crowded Insert
+  tab); a **Table** and a **Picture** tab that show while one is selected,
+  with what is only in the right-click menu today; a **Header and footer**
+  button on the Insert tab (today a double-click on the page's margin);
+  a search box that finds any command by name; and go to a page or a
+  heading (`Ctrl+G`).
+- **13-4 (1):** equation buttons: click to put in a fraction, root, power,
+  sum, brackets, matrix or Greek letter, with the equation drawn as it is
+  built. Typing LaTeX stays.
+- **13-5 (1):** MCP: offer a smaller set of tools for AI apps that cap
   tools; a contents page in the PDF guide; the app remembers the editor
   chosen under View (pages or classic) between runs. The last session of
   the phase.
 
-### Phases 14 and 15: Free-layout pages, text wrap and sidebars (9 sessions)
+### Phases 14 and 15: Free-layout pages, text wrap, sidebars and picture tools (10 sessions)
 
 A drag-and-drop canvas for brochures and covers (blueprint v2), with an
 explicit reading order so the PDF stays PDF/UA. The frames that place
@@ -451,12 +484,13 @@ things on the canvas also place pictures and boxes beside the text on
 ordinary pages, so text wrap and sidebars are built with them. One pull
 request per phase, branches `phase-14` and `phase-15`.
 
-- **14 (5):** the canvas page type: frames for text, pictures, charts and
+- **14 (6):** the canvas page type: frames for text, pictures, charts and
   shapes, snapping, layers, and the reading order list. On ordinary pages:
   text wrap, so a picture or chart placed left or right (WP-1) has the
   paragraphs flow beside it, and sidebars and pull quotes (a key figure or
   a quote in a box beside the text), in the PDF (reading order kept) and
-  the Word copy.
+  the Word copy. Picture tools, on the Picture tab of 13-3: crop (the file
+  has a place for it, nothing in the app sets it), rotate, and a border.
 - **15 (4):** frames that link so text flows from one to the next, export
   to PDF and Word, and templates for covers and one-page flyers, with
   agent commands in each session.
@@ -655,7 +689,7 @@ details, 25d, moved to 11-6 and WP-5.)
   what could not be brought in; checked against the booby-trapped file
   tests like a `.dgd`.
 
-### Phase 26: Security, installer, code signing and guide (5 sessions)
+### Phase 26: Security, check before sending, installer, code signing and guide (6 sessions)
 
 One pull request, branch `phase-26`.
 
@@ -666,7 +700,13 @@ One pull request, branch `phase-26`.
   signing in CI (for example Azure Trusted Signing), so SmartScreen and
   company antivirus trust the app; it needs a paid signing account, and the
   owner decides before this part.
-- **26-3 (1):** the guide's pictures in the dark theme too, and the guide
+- **26-3 (1):** a check before sending, added to **Before export**:
+  pictures and charts with no description, comments and tracked changes
+  still open, and hidden or personal data that would go out with the file
+  (author, older versions, hidden rows, sheets the report does not use),
+  each with a button to go to it or remove it. It warns; it does not stop
+  the export.
+- **26-4 (1):** the guide's pictures in the dark theme too, and the guide
   in Bangla, done last so the pages it translates are final.
 
 ## v3
