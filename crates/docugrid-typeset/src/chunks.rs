@@ -188,7 +188,7 @@ pub(crate) fn plan(compiled: &Compiled) -> Option<ChunkPlan> {
         let lists = |a: usize, b: usize| {
             compiled.spans[a..b]
                 .iter()
-                .any(|sp| sp.outlines.iter().any(|&o| o))
+                .any(|sp| !sp.outlines.is_empty())
         };
         let after_lists = window.clone().find(|&i| {
             let s = starts[i];
@@ -227,11 +227,9 @@ pub(crate) fn plan(compiled: &Compiled) -> Option<ChunkPlan> {
                 .and_then(|c| c.pagebreak)
         });
         let mut outlines = [false; 3];
-        for sp in &compiled.spans {
-            if sp.start >= s.at && sp.start < stop {
-                for (o, x) in outlines.iter_mut().zip(sp.outlines) {
-                    *o |= x;
-                }
+        for &(at, list) in compiled.spans.iter().flat_map(|sp| &sp.outlines) {
+            if (rest_from..stop).contains(&at) {
+                outlines[list as usize] = true;
             }
         }
         pieces.push(Piece {

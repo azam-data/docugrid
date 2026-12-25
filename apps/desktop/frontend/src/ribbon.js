@@ -153,6 +153,16 @@ const PANELS = {
           ],
         },
         {
+          name: 'Notes and contents',
+          pri: 2,
+          items: [
+            { label: 'Footnote', icon: '†', tip: 'A note at the foot of the page, numbered at the cursor', run: () => editorCommands.note(false) },
+            { label: 'Endnote', icon: '‡', tip: 'A note printed at the end of the section or of the report', run: () => editorCommands.note(true) },
+            { label: 'Cross-reference', icon: '↗', tip: 'Refer to a heading, table, figure or equation by its number, which follows when it changes', run: () => editorCommands.crossRef() },
+            { label: 'Contents list', icon: '≣', tip: 'Insert a table of contents, a list of tables or a list of figures after this paragraph', run: () => editorCommands.contents() },
+          ],
+        },
+        {
           name: 'Text',
           pri: 2,
           items: [

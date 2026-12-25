@@ -51,7 +51,7 @@ export function inlinesToNodes(inlines) {
         out.push(schema.nodes.cross_ref.create({ target: i.target }));
         break;
       case 'footnote':
-        out.push(schema.nodes.footnote.create({ inlines: i.inlines }));
+        out.push(schema.nodes.footnote.create({ inlines: i.inlines, endnote: Boolean(i.endnote) }));
         break;
       case 'line_break':
         out.push(schema.nodes.line_break.create());
@@ -96,6 +96,8 @@ export function blockToNode(b) {
       return schema.nodes.column_break.create(base);
     case 'index':
       return schema.nodes.index.create(base);
+    case 'contents':
+      return schema.nodes.contents.create({ ...base, list: c.list || 'headings', title: c.title ?? null, levels: c.levels ?? null });
     case 'bibliography':
       return schema.nodes.bibliography.create({ ...base, all: Boolean(c.all) });
     default:
@@ -187,7 +189,7 @@ export function nodesToInlines(node) {
         out.push({ type: 'cross_ref', target: child.attrs.target });
         break;
       case 'footnote':
-        out.push({ type: 'footnote', inlines: child.attrs.inlines });
+        out.push({ type: 'footnote', inlines: child.attrs.inlines, ...(child.attrs.endnote && { endnote: true }) });
         break;
       case 'line_break':
         out.push({ type: 'line_break' });
@@ -253,6 +255,9 @@ export function nodeToBlock(node) {
       break;
     case 'index':
       block.content = { type: 'index' };
+      break;
+    case 'contents':
+      block.content = { type: 'contents', list: a.list, ...(a.title !== null && { title: a.title }), ...(a.levels && { levels: a.levels }) };
       break;
     case 'bibliography':
       block.content = a.all ? { type: 'bibliography', all: true } : { type: 'bibliography' };

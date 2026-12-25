@@ -46,6 +46,7 @@ const OWN = [
   ['span', 'data-cite', ['class', 'data-cite', 'data-cite-pages']],
   ['span', 'data-spark', ['class', 'data-spark', 'data-spark-style', 'data-spark-color']],
   ['span', 'data-latex', ['class', 'data-latex']],
+  ['sup', 'data-note', ['class', 'data-note']],
   ['span', 'data-target', ['class', 'data-target']],
 ];
 

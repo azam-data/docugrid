@@ -1367,6 +1367,7 @@ impl<H: Host> Session<H> {
                 .map(|(k, m)| (k.clone(), PageLook::from(m)))
                 .collect(),
             type_look: TypeLook::from(&doc.theme.typography),
+            endnotes_at: doc.document().endnotes_at,
             locked_file: self.locked.as_ref().map(|l| file_name(&l.path)),
         }
     }
@@ -3242,7 +3243,7 @@ fn block_references(b: &Block) -> Vec<(&'static str, String)> {
             match i {
                 Inline::DataPill { reference } => out.push(("Data Pill", reference.clone())),
                 Inline::Sparkline(s) => out.push(("Sparkline", s.reference.clone())),
-                Inline::Footnote { inlines } => walk(inlines, out),
+                Inline::Footnote { inlines, .. } => walk(inlines, out),
                 _ => {}
             }
         }
@@ -3266,7 +3267,8 @@ fn block_references(b: &Block) -> Vec<(&'static str, String)> {
         | BlockContent::PageBreak
         | BlockContent::ColumnBreak
         | BlockContent::Bibliography { .. }
-        | BlockContent::Index => {}
+        | BlockContent::Index
+        | BlockContent::Contents { .. } => {}
     }
     out
 }

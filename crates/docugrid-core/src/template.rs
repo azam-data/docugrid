@@ -453,7 +453,7 @@ fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Vec<(String, &'
         for (i, inline) in list.iter_mut().enumerate() {
             match inline {
                 Inline::Text { text, .. } => out.push((format!("{at}.inlines[{i}]"), text)),
-                Inline::Footnote { inlines: inner } => {
+                Inline::Footnote { inlines: inner, .. } => {
                     inlines(&format!("{at}.inlines[{i}]"), inner, out)
                 }
                 _ => {}
@@ -478,6 +478,9 @@ fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Vec<(String, &'
                 | BlockContent::Table { caption, .. }
                 | BlockContent::Chart { caption, .. } => {
                     inlines(&format!("{at}.caption"), caption, out);
+                }
+                BlockContent::Contents { title: Some(t), .. } => {
+                    out.push((format!("{at}.title"), t));
                 }
                 _ => {}
             }
@@ -651,7 +654,7 @@ fn find_inline_kinds(content: &BlockContent, out: &mut Vec<&'static str>) {
             match i {
                 Inline::DataPill { .. } => out.push("data_pill"),
                 Inline::Sparkline(_) => out.push("sparkline"),
-                Inline::Footnote { inlines } => walk(inlines, out),
+                Inline::Footnote { inlines, .. } => walk(inlines, out),
                 _ => {}
             }
         }
@@ -677,7 +680,7 @@ fn font_names(content: &BlockContent) -> Vec<String> {
         for i in list {
             match i {
                 Inline::Text { marks, .. } => out.extend(marks.font.clone()),
-                Inline::Footnote { inlines } => walk(inlines, out),
+                Inline::Footnote { inlines, .. } => walk(inlines, out),
                 _ => {}
             }
         }

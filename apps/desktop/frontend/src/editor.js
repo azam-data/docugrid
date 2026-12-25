@@ -19,6 +19,7 @@ import { colorPanel } from './colorpicker.js';
 import { columnList } from './columnlist.js';
 import { openSparkline, sparklineView } from './sparklines.js';
 import { indexView, openIndexTerm } from './indexing.js';
+import { contentsView, crossRefView, noteView, openContents, openCrossRef, openNote } from './notes.js';
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
@@ -310,18 +311,9 @@ const nodeViews = {
     });
     return { dom: el };
   },
-  cross_ref(node) {
-    return { dom: h('span', { class: 'cross-ref', title: `Cross-reference to ${node.attrs.target}` }, 'see ↗') };
-  },
-  footnote(node, v, getPos) {
-    const text = (node.attrs.inlines || []).map((i) => i.text || '').join('');
-    const el = h('sup', { class: 'footnote-mark', title: text || 'Footnote' }, '†');
-    el.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      editFootnote(getPos(), node);
-    });
-    return { dom: el };
-  },
+  cross_ref: (node, v, getPos) => crossRefView(node, reportBlocks, () => editCrossRef(getPos())),
+  footnote: (node, v, getPos) => noteView(node, () => editNote(getPos())),
+  contents: (node, v, getPos) => contentsView(node, () => editAtom(getPos(), openContents, 'Change contents list')),
   equation(node, v, getPos) {
     const status = h('span', { class: 'math-status' });
     const formula = h('div', { class: 'math-formula' }, node.attrs.latex || 'Empty equation');
@@ -615,9 +607,13 @@ export function insertBlocks(blocks, label) {
   }, 'block');
 }
 
-function insertInline(node) {
+/** Puts `node` in at the cursor, in place of the selected words or, with
+ * `after`, after them. */
+function insertInline(node, after = false) {
   insertRunner(() => {
-    view.dispatch(view.state.tr.replaceSelectionWith(node, true).scrollIntoView());
+    const { tr, selection } = view.state;
+    if (after && selection instanceof TextSelection) tr.setSelection(TextSelection.create(tr.doc, selection.to));
+    view.dispatch(tr.replaceSelectionWith(node, !after).scrollIntoView());
     view.focus();
   }, 'inline');
 }
@@ -736,6 +732,10 @@ export const editorCommands = {
   bibliography: () => insertBlockAfter(schema.nodes.bibliography.create({ id: null, all: false })),
   markIndex: () => insertRunner(markIndex, 'selection'),
   index: () => insertBlockAfter(schema.nodes.index.create({ id: null })),
+  /** A footnote or an endnote after the cursor or the selected words. */
+  note: (endnote) => openNote({ inlines: [], endnote }, (attrs) => insertInline(schema.nodes.footnote.create(attrs), true), false),
+  crossRef: () => openCrossRef(reportBlocks(), null, (attrs) => insertInline(schema.nodes.cross_ref.create(attrs))),
+  contents: () => openContents({ list: 'headings' }, (attrs) => insertBlockAfter(schema.nodes.contents.create({ id: null, ...attrs })), false),
   table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
   chart: (id, caption) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption ? [{ type: 'text', text: caption }] : [] })),
   image: async () => {
@@ -1640,12 +1640,21 @@ function showColorPopover(anchor, kind) {
   hideOnOutsideClick(pop);
 }
 
-/** A footnote's text, in a box of its own. */
-function editFootnote(pos, node) {
-  const text = (node.attrs.inlines || []).map((i) => i.text || '').join('');
-  promptText('Footnote', text, (value) => {
-    view.dispatch(view.state.tr.setNodeMarkup(pos, null, { inlines: value ? [{ type: 'text', text: value }] : [] }));
-  });
+/** The window to change the note at `pos`. */
+function editNote(pos) {
+  editAtom(pos, openNote, 'Change note');
+}
+
+/** The window to change where the cross-reference at `pos` goes. */
+function editCrossRef(pos) {
+  editAtom(pos, ({ target }, change) => openCrossRef(reportBlocks(), target, change), 'Change cross-reference');
+}
+
+/** Every block of the report, for the choice of a cross-reference. */
+function reportBlocks() {
+  const out = [];
+  view.state.doc.forEach((section) => section.forEach((b) => out.push({ type: b.type.name, id: b.attrs.id, text: b.textContent, attrs: b.attrs })));
+  return out;
 }
 
 /** The words round `$pos` that carry one link, or one mark of another
@@ -1671,7 +1680,7 @@ function linkRange($pos, type = schema.marks.link) {
 }
 
 /** Phase 10 part 5: a link round the cursor, or an inline equation, a
- * value or a footnote right beside it, opens its own editor where the
+ * value, a note or a cross-reference right beside it, opens its own editor where the
  * caret is (on the pages when they are on show). `dx` is how far (points)
  * from the cursor the click was, right is +: a click on such a thing puts
  * the cursor at its near edge, a click on a letter within half a letter.
@@ -1707,7 +1716,11 @@ export function openItemAtCursor(dx) {
     return true;
   }
   if (node && node.type === schema.nodes.footnote) {
-    editFootnote(pos, node);
+    editNote(pos);
+    return true;
+  }
+  if (node && node.type === schema.nodes.cross_ref) {
+    editCrossRef(pos);
     return true;
   }
   return false;

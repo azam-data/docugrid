@@ -14,9 +14,9 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use docugrid_ast::{
-    AssetRef, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Document, IndexItem,
-    IndexPlace, Inline, Lang, ListItem, ParagraphStyle, Placement, Section, Sparkline, TableLayout,
-    index_items, index_mark_at,
+    AssetRef, Block, BlockContent, BlockId, ChartWidth, Citations, ContentsList, Direction,
+    Document, EndnotePlace, IndexItem, IndexPlace, Inline, Lang, ListItem, ParagraphStyle,
+    Placement, Section, Sparkline, TableLayout, index_items, index_mark_at,
 };
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
@@ -38,6 +38,7 @@ use crate::theme::{
 };
 
 mod characters;
+mod notes;
 mod page_look;
 mod spacing;
 
@@ -110,9 +111,8 @@ pub(crate) struct SectionSpan {
     pub end: usize,
     /// Places a long section can be split, in order.
     pub cuts: Vec<Cut>,
-    /// Whether it starts with a table of contents, a list of tables, a
-    /// list of figures.
-    pub outlines: [bool; 3],
+    /// The contents lists in it: where each is, and what it lists.
+    pub outlines: Vec<(usize, ContentsList)>,
 }
 
 /// A block other pieces of a long report may need to know about: where it
@@ -550,6 +550,8 @@ struct Ctx<'a> {
     /// text comes, and whether the text is in small capitals.
     drop: Option<characters::DropLetter>,
     small_caps: bool,
+    /// The report's endnotes, as far as they are written.
+    endnotes: notes::Endnotes,
 }
 
 /// Compiles a document to Typst markup and files.
@@ -631,25 +633,31 @@ fn compile_with<'a>(
         decimal: false,
         drop: None,
         small_caps: false,
+        endnotes: notes::Endnotes::default(),
     };
-    for id in input.document.broken_references() {
-        ctx.broken.insert(format!("#{id}"));
+    // The pages show a missing reference where it is (see `inlines`), so
+    // that a deleted block does not stop them; an export stops.
+    if !cache_live {
+        for id in input.document.broken_references() {
+            ctx.broken.insert(format!("#{id}"));
+        }
     }
     for id in input.document.broken_citations() {
         ctx.broken.insert(format!("citation of source {id}"));
     }
     ctx.scan();
     let mut body = String::new();
-    for section in &input.document.sections {
+    let last = input.document.sections.len().saturating_sub(1);
+    for (n, section) in input.document.sections.iter().enumerate() {
         let start = body.len();
         ctx.spans.push(SectionSpan {
             start,
             head_end: start,
             end: start,
             cuts: Vec::new(),
-            outlines: [false; 3],
+            outlines: Vec::new(),
         });
-        ctx.section(section, &mut body)?;
+        ctx.section(section, n == last, &mut body)?;
         if let Some(span) = ctx.spans.last_mut() {
             span.end = body.len();
         }
@@ -671,6 +679,9 @@ fn compile_with<'a>(
                 for cut in &mut span.cuts {
                     cut.at = shift.apply(cut.at);
                     cut.pagebreak = cut.pagebreak.map(|p| shift.apply(p));
+                }
+                for (at, _) in &mut span.outlines {
+                    *at = shift.apply(*at);
                 }
             }
             (clean, text)
@@ -750,6 +761,14 @@ impl Ctx<'_> {
                         kind: ElemKind::Anchor,
                     });
                 }
+                for label in self.endnotes.marks_in(id) {
+                    out.push(ElemSource {
+                        section: si,
+                        block: bi,
+                        id: label,
+                        kind: ElemKind::Anchor,
+                    });
+                }
                 let kind = match &b.content {
                     BlockContent::Heading { level, inlines } => ElemKind::Heading {
                         level: (*level).clamp(1, 3),
@@ -769,6 +788,14 @@ impl Ctx<'_> {
                     block: bi,
                     id: id.to_string(),
                     kind,
+                });
+            }
+            for label in self.endnotes.printed_after(si) {
+                out.push(ElemSource {
+                    section: si,
+                    block: s.blocks.len(),
+                    id: label,
+                    kind: ElemKind::Anchor,
                 });
             }
         }
@@ -795,7 +822,7 @@ impl Ctx<'_> {
                             linked.insert(id.to_string());
                         }
                     }
-                    Inline::Footnote { inlines } => walk(inlines, linked, math),
+                    Inline::Footnote { inlines, .. } => walk(inlines, linked, math),
                     Inline::Math { .. } => *math = true,
                     _ => {}
                 }
@@ -846,6 +873,7 @@ impl Ctx<'_> {
                     BlockContent::ColumnBreak => Target::Text("column".into()),
                     BlockContent::Bibliography { .. } => Target::Text("references".into()),
                     BlockContent::Index => Target::Text("index".into()),
+                    BlockContent::Contents { .. } => Target::Text("contents".into()),
                 };
                 self.targets.insert(id, target);
             }
@@ -944,6 +972,9 @@ impl Ctx<'_> {
         p.push_str(CHUNK_FNS);
         if self.index.is_some() {
             p.push_str(INDEX_FN);
+        }
+        if !self.endnotes.is_empty() {
+            p.push_str(notes::HIDE_IN_LISTS);
         }
         if doc.sections.iter().flat_map(|s| &s.blocks).any(|b| {
             matches!(&b.content, BlockContent::Paragraph { inlines, .. } if spacing::has_tab(inlines))
@@ -1093,7 +1124,13 @@ impl Ctx<'_> {
         ))
     }
 
-    fn section(&mut self, section: &Section, out: &mut String) -> Result<(), CompileError> {
+    /// Writes `section`; `last` is whether it is the report's last.
+    fn section(
+        &mut self,
+        section: &Section,
+        last: bool,
+        out: &mut String,
+    ) -> Result<(), CompileError> {
         let Some(mp) = self.master(&section.master_page).cloned() else {
             self.broken
                 .insert(format!("master page {}", section.master_page));
@@ -1168,35 +1205,14 @@ impl Ctx<'_> {
         if mp.show_document_title {
             out.push_str("#title()\n\n");
         }
-        let typo = self.input.theme.typography.clone();
-        if let Some(span) = self.spans.last_mut() {
-            for g in &mp.generated {
-                let i = match g {
-                    Generated::TableOfContents => 0,
-                    Generated::ListOfTables => 1,
-                    Generated::ListOfFigures => 2,
-                };
-                span.outlines[i] = true;
-            }
-        }
         for g in &mp.generated {
-            let _ = match g {
-                Generated::TableOfContents => writeln!(
-                    out,
-                    "#outline(title: [{}], target: heading)\n",
-                    text(&typo.contents_title)
-                ),
-                Generated::ListOfTables => writeln!(
-                    out,
-                    "#outline(title: [{}], target: figure.where(kind: table))\n",
-                    text(&typo.tables_title)
-                ),
-                Generated::ListOfFigures => writeln!(
-                    out,
-                    "#outline(title: [{}], target: figure.where(kind: image))\n",
-                    text(&typo.figures_title)
-                ),
+            let list = match g {
+                Generated::TableOfContents => ContentsList::Headings,
+                Generated::ListOfTables => ContentsList::Tables,
+                Generated::ListOfFigures => ContentsList::Figures,
             };
+            self.note_contents(list, out.len());
+            let _ = writeln!(out, "{}\n", self.contents(list, None, None));
         }
         let blocks = &section.blocks;
         self.col_breaks = section.columns.is_some_and(|c| c.count > 1) || mp.columns > 1;
@@ -1232,6 +1248,11 @@ impl Ctx<'_> {
                     }
                     // Arabic runs fill their columns right to left.
                     let rtl = blocks[i..j].iter().all(Block::is_rtl);
+                    for b in &blocks[i..j] {
+                        if let BlockContent::Contents { list, .. } = b.content {
+                            self.note_contents(list, out.len());
+                        }
+                    }
                     // Marks for the line between the columns (see
                     // COLUMN_RULES_FN): where this run starts and ends.
                     let (mark_start, mark_end) = if cols.line {
@@ -1288,6 +1309,9 @@ impl Ctx<'_> {
             }
         }
         self.cut_ok = false;
+        if last || self.input.document.endnotes_at == EndnotePlace::Section {
+            self.print_endnotes(out)?;
+        }
         // Each section starts on a new page.
         out.push_str("#pagebreak(weak: true)\n\n");
         Ok(())
@@ -1305,6 +1329,9 @@ impl Ctx<'_> {
         let cut_ok = self.cut_ok;
         for (markup, brk, at) in self.block_items(blocks, range, mp)? {
             let start = out.len();
+            if let BlockContent::Contents { list, .. } = blocks[at].content {
+                self.note_contents(list, start);
+            }
             if !brk {
                 out.push_str(&markup);
             } else if self.col_breaks {
@@ -1510,6 +1537,11 @@ impl Ctx<'_> {
             BlockContent::ColumnBreak => String::new(),
             BlockContent::Bibliography { all } => self.bibliography(*all),
             BlockContent::Index => self.index(),
+            BlockContent::Contents {
+                list,
+                title,
+                levels,
+            } => self.contents(*list, title.as_deref(), *levels),
             BlockContent::Equation { latex } => {
                 let math = self.math(latex, &block.id)?;
                 // The mark after it gives the equation's bottom on the
@@ -1646,11 +1678,16 @@ impl Ctx<'_> {
                         let label = if t.is_empty() { "↗" } else { t.as_str() };
                         let _ = write!(s, "#dg-link({})[{}];", lit(target.as_str()), text(label));
                     }
+                    None if self.runs.is_some() => s.push_str(notes::MISSING_REFERENCE),
                     None => {
                         self.broken.insert(format!("#{target}"));
                     }
                 },
-                Inline::Footnote { inlines } => {
+                Inline::Footnote {
+                    inlines,
+                    endnote: true,
+                } => s.push_str(&self.endnote(inlines, id)),
+                Inline::Footnote { inlines, .. } => {
                     let inner = self.inlines(inlines, id)?;
                     let _ = write!(s, "#footnote[{inner}];");
                 }

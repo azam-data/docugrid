@@ -256,7 +256,7 @@ pub fn for_each_citation(doc: &Document, mut f: impl FnMut(&Citation)) {
         for i in list {
             match i {
                 Inline::Citation(c) => f(c),
-                Inline::Footnote { inlines: inner } => inlines(inner, f),
+                Inline::Footnote { inlines: inner, .. } => inlines(inner, f),
                 _ => {}
             }
         }
@@ -446,6 +446,7 @@ mod tests {
             saved_texts: vec![],
             sources,
             citation_style: style,
+            endnotes_at: crate::EndnotePlace::Report,
         }
     }
 

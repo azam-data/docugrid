@@ -10018,7 +10018,7 @@
   var brokenClipboardAPI = ios && webkit_version < 604;
   handlers.copy = editHandlers.cut = (view2, _event) => {
     let event = _event;
-    let sel = view2.state.selection, cut = event.type == "cut";
+    let sel = view2.state.selection, cut2 = event.type == "cut";
     if (sel.empty)
       return;
     let data2 = brokenClipboardAPI ? null : event.clipboardData;
@@ -10031,7 +10031,7 @@
     } else {
       captureCopy(view2, dom);
     }
-    if (cut)
+    if (cut2)
       view2.dispatch(view2.state.tr.deleteSelection().scrollIntoView().setMeta("uiEvent", "cut"));
   };
   function sliceSingleNode(slice) {
@@ -13101,6 +13101,14 @@
     return values.includes(v) ? { [attr]: v } : {};
   }
   var pastedFormat = (dom) => readFormat(dom.getAttribute("data-format"));
+  function pastedNote(dom) {
+    try {
+      const { inlines, endnote } = JSON.parse(dom.getAttribute("data-note"));
+      return Array.isArray(inlines) && inlines.length ? { inlines, endnote: endnote === true } : false;
+    } catch {
+      return false;
+    }
+  }
   var pastedLook = (dom) => ({ ...oneOf(dom, "dir", "dir", ["rtl"]), format: pastedFormat(dom) });
   function pastedValue(name, check, read = (v) => v) {
     return [
@@ -13205,6 +13213,12 @@
       page_break: atom("page_break", {}, "page-break"),
       column_break: atom("column_break", {}, "column-break"),
       index: atom("index", {}, "index-list"),
+      contents: atom(
+        "contents",
+        { list: { default: "headings" }, title: { default: null }, levels: { default: null } },
+        "contents-list",
+        (a) => ["headings", "tables", "figures"].includes(a.list) && [null, void 0, 1, 2, 3].includes(a.levels) && (a.title === null || a.title === void 0 || typeof a.title === "string")
+      ),
       bibliography: atom("bibliography", { all: { default: false } }, "bibliography", (a) => a.all === void 0 || typeof a.all === "boolean"),
       text: { group: "inline" },
       data_pill: {
@@ -13280,9 +13294,9 @@
         group: "inline",
         inline: true,
         atom: true,
-        attrs: { inlines: { default: [] } },
-        toDOM: () => ["sup", { class: "footnote-mark" }, "†"],
-        parseDOM: []
+        attrs: { inlines: { default: [] }, endnote: { default: false } },
+        toDOM: ({ attrs }) => ["sup", { class: "footnote-mark", "data-note": JSON.stringify(attrs) }, attrs.endnote ? "‡" : "†"],
+        parseDOM: [{ tag: "sup[data-note]", priority: 60, getAttrs: pastedNote }]
       },
       line_break: {
         group: "inline",
@@ -13454,7 +13468,7 @@
           out.push(schema.nodes.cross_ref.create({ target: i2.target }));
           break;
         case "footnote":
-          out.push(schema.nodes.footnote.create({ inlines: i2.inlines }));
+          out.push(schema.nodes.footnote.create({ inlines: i2.inlines, endnote: Boolean(i2.endnote) }));
           break;
         case "line_break":
           out.push(schema.nodes.line_break.create());
@@ -13497,6 +13511,8 @@
         return schema.nodes.column_break.create(base2);
       case "index":
         return schema.nodes.index.create(base2);
+      case "contents":
+        return schema.nodes.contents.create({ ...base2, list: c.list || "headings", title: c.title ?? null, levels: c.levels ?? null });
       case "bibliography":
         return schema.nodes.bibliography.create({ ...base2, all: Boolean(c.all) });
       default:
@@ -13583,7 +13599,7 @@
           out.push({ type: "cross_ref", target: child.attrs.target });
           break;
         case "footnote":
-          out.push({ type: "footnote", inlines: child.attrs.inlines });
+          out.push({ type: "footnote", inlines: child.attrs.inlines, ...child.attrs.endnote && { endnote: true } });
           break;
         case "line_break":
           out.push({ type: "line_break" });
@@ -13647,6 +13663,9 @@
         break;
       case "index":
         block3.content = { type: "index" };
+        break;
+      case "contents":
+        block3.content = { type: "contents", list: a.list, ...a.title !== null && { title: a.title }, ...a.levels && { levels: a.levels } };
         break;
       case "bibliography":
         block3.content = a.all ? { type: "bibliography", all: true } : { type: "bibliography" };
@@ -13736,12 +13755,12 @@
     return cmds;
   }
   function collectPills(pmDoc) {
-    const refs = /* @__PURE__ */ new Set();
+    const refs2 = /* @__PURE__ */ new Set();
     pmDoc.descendants((n) => {
-      if (n.type.name === "data_pill") refs.add(n.attrs.reference);
+      if (n.type.name === "data_pill") refs2.add(n.attrs.reference);
       return true;
     });
-    return [...refs];
+    return [...refs2];
   }
 
   // src/outlinemodel.js
@@ -13849,68 +13868,68 @@
       return at < 0 ? null : [d.slice(0, at).trim().toLowerCase(), d.slice(at + 1).replace(/!important/i, "").trim()];
     }).filter(Boolean);
   }
-  function applyStyle(look, text2) {
+  function applyStyle(look2, text2) {
     for (const [name, value2] of declarations(text2)) {
       const v = value2.toLowerCase();
       if (v === "inherit") continue;
       switch (name) {
         case "font-weight":
-          look.bold = v === "bold" || v === "bolder" || Number(v) >= 600;
+          look2.bold = v === "bold" || v === "bolder" || Number(v) >= 600;
           break;
         case "font-style":
-          look.italic = v === "italic" || v === "oblique";
+          look2.italic = v === "italic" || v === "oblique";
           break;
         case "text-decoration":
         case "text-decoration-line":
-          if (/\bunderline\b/.test(v)) look.underline = true;
-          else if (v === "none") look.underline = false;
-          if (/\bline-through\b/.test(v)) look.strike = true;
+          if (/\bunderline\b/.test(v)) look2.underline = true;
+          else if (v === "none") look2.underline = false;
+          if (/\bline-through\b/.test(v)) look2.strike = true;
           break;
         case "color":
-          look.color = cssColor(v);
+          look2.color = cssColor(v);
           break;
         case "background":
         case "background-color":
         case "mso-highlight": {
           const c = cssColor(name === "background" ? v.split(/\s+(?![^(]*\))/)[0] : v);
-          if (c || name === "mso-highlight") look.highlight = c;
+          if (c || name === "mso-highlight") look2.highlight = c;
           break;
         }
         case "font-family": {
           const font = value2.split(",")[0].replace(/["']/g, "").trim();
-          look.font = /^[A-Za-z0-9 ]{1,64}$/.test(font) ? font : null;
+          look2.font = /^[A-Za-z0-9 ]{1,64}$/.test(font) ? font : null;
           break;
         }
         case "font-size":
-          look.size = halfPoints(v);
+          look2.size = halfPoints(v);
           break;
         case "vertical-align":
-          if (v === "super" || v === "sub") look.script = v;
-          else if (v === "baseline") look.script = null;
+          if (v === "super" || v === "sub") look2.script = v;
+          else if (v === "baseline") look2.script = null;
           break;
         case "font-variant":
         case "font-variant-caps":
-          look.smallCaps = /\bsmall-caps\b/.test(v);
+          look2.smallCaps = /\bsmall-caps\b/.test(v);
           break;
         case "letter-spacing":
-          look.spacing = cssSpacing(v);
+          look2.spacing = cssSpacing(v);
           break;
         case "text-align":
-          look.align = ["start", "center", "end", "justify", "left", "right"].includes(v) ? v : null;
+          look2.align = ["start", "center", "end", "justify", "left", "right"].includes(v) ? v : null;
           break;
         case "display":
-          if (v === "none") look.hidden = true;
+          if (v === "none") look2.hidden = true;
           break;
         case "mso-hide":
-          if (v === "all") look.hidden = true;
+          if (v === "all") look2.hidden = true;
           break;
         case "mso-list":
-          look.list = value2;
+          look2.list = value2;
           break;
         default:
       }
     }
-    return look;
+    return look2;
   }
   function readSheet(text2) {
     const rules = /* @__PURE__ */ new Map();
@@ -13927,16 +13946,16 @@
     }
     return rules;
   }
-  function applyElement(look, el, sheet) {
+  function applyElement(look2, el, sheet) {
     const tag = el.localName;
     const classes = (el.getAttribute("class") || "").split(/\s+/).filter(Boolean).slice(0, 8);
     for (const key of [tag, ...classes.map((c) => `.${c}`), ...classes.map((c) => `${tag}.${c}`)]) {
       const rule = sheet.get(key);
-      if (rule) applyStyle(look, rule);
+      if (rule) applyStyle(look2, rule);
     }
     const own = el.getAttribute("style");
-    if (own) applyStyle(look, own);
-    return look;
+    if (own) applyStyle(look2, own);
+    return look2;
   }
 
   // src/paste.js
@@ -14024,6 +14043,7 @@
     ["span", "data-cite", ["class", "data-cite", "data-cite-pages"]],
     ["span", "data-spark", ["class", "data-spark", "data-spark-style", "data-spark-color"]],
     ["span", "data-latex", ["class", "data-latex"]],
+    ["sup", "data-note", ["class", "data-note"]],
     ["span", "data-target", ["class", "data-target"]]
   ];
   var MAX_TABLE_CELLS = 1e4;
@@ -14057,10 +14077,10 @@
     slot2.setAttribute("data-kind", kind);
     slot2.setAttribute("data-json", JSON.stringify(attrs));
   }
-  function walk(src, out, look, at) {
+  function walk(src, out, look2, at) {
     for (const node of Array.from(src.childNodes)) {
-      if (node.nodeType === 3) text(node.nodeValue, out, look, at);
-      else if (node.nodeType === 1) element(node, out, look, at);
+      if (node.nodeType === 3) text(node.nodeValue, out, look2, at);
+      else if (node.nodeType === 1) element(node, out, look2, at);
     }
   }
   function element(node, out, outer, at) {
@@ -14073,53 +14093,53 @@
       (own.localName === "div" && at.after ? at.after : out).append(own);
       return;
     }
-    const look = lookOf(node, outer, paste);
-    if (look.hidden) return;
+    const look2 = lookOf(node, outer, paste);
+    if (look2.hidden) return;
     if (tag === "img") {
       picture(node, out, at);
     } else if (tag === "br") {
       const gap = !at.inline && !out.localName.match(/^(?:p|pre|h\d|a)$/) && (!out.lastChild || /^(?:p|pre|h\d|div|ul|ol)$/.test(out.lastChild.localName || ""));
       if (!gap && !/page-break|section-break/i.test(node.getAttribute("style") || "")) out.appendChild(doc3.createElement("br"));
     } else if (tag === "table") {
-      table(node, out, look, at);
+      table(node, out, look2, at);
     } else if (tag === "ul" || tag === "ol") {
-      if (at.lists) at.lists.push([node, look]);
-      else if (at.inline) walk(node, out, look, at);
-      else list(node, out, look, at);
+      if (at.lists) at.lists.push([node, look2]);
+      else if (at.inline) walk(node, out, look2, at);
+      else list(node, out, look2, at);
     } else if (HEADINGS.has(tag)) {
-      block(node, tag, out, look, { ...at, heading: !at.inline });
+      block(node, tag, out, look2, { ...at, heading: !at.inline });
     } else if (PARAGRAPHS.has(tag)) {
       const quote = at.quote || tag === "blockquote";
-      if (!at.inline && node.querySelector(BLOCKS)) walk(node, out, look, { ...at, quote });
-      else block(node, tag === "pre" ? "pre" : "p", out, look, { ...at, quote });
+      if (!at.inline && node.querySelector(BLOCKS)) walk(node, out, look2, { ...at, quote });
+      else block(node, tag === "pre" ? "pre" : "p", out, look2, { ...at, quote });
     } else if (tag === "a" || node.classList.contains("safe-link")) {
       const href = node.getAttribute(tag === "a" ? "href" : "data-href");
       if (at.link || !isSafeLink(href) || href.startsWith("#")) {
-        walk(node, out, look, at);
+        walk(node, out, look2, at);
         return;
       }
       const a = doc3.createElement("a");
       a.setAttribute("href", href);
-      walk(node, a, look, { ...at, link: true });
+      walk(node, a, look2, { ...at, link: true });
       out.appendChild(a);
     } else if (node.classList.contains("index-mark") && !at.index) {
       const mark4 = doc3.createElement("span");
       mark4.className = "index-mark";
       for (const name of ["data-index", "data-index-sub"]) if (node.hasAttribute(name)) mark4.setAttribute(name, node.getAttribute(name));
-      walk(node, mark4, look, { ...at, index: true });
+      walk(node, mark4, look2, { ...at, index: true });
       out.appendChild(mark4);
     } else if (tag !== "o:p" || squeeze(node.textContent)) {
-      walk(node, out, look, at);
+      walk(node, out, look2, at);
     }
   }
   function keepFormat(node, el) {
     if (node.hasAttribute("data-format")) el.setAttribute("data-format", node.getAttribute("data-format"));
   }
-  function block(node, tag, out, look, at) {
+  function block(node, tag, out, look2, at) {
     const { doc: doc3, keep } = at.paste;
     if (at.inline) {
       if (out.hasChildNodes() && out.lastChild.localName !== "br") out.appendChild(doc3.createElement("br"));
-      walk(node, out, look, at);
+      walk(node, out, look2, at);
       return;
     }
     const el = doc3.createElement(tag);
@@ -14129,12 +14149,12 @@
     if (tag === "p") {
       const mine = node.classList.contains("doc-p") ? node.className : "";
       const style = /\bstyle-(callout|quote)\b/.exec(mine)?.[1] || (at.quote ? "quote" : null);
-      const align = /\balign-(center|end|justify)\b/.exec(mine)?.[1] || (keep ? paragraphAlign(look.align, rtl) : null);
+      const align = /\balign-(center|end|justify)\b/.exec(mine)?.[1] || (keep ? paragraphAlign(look2.align, rtl) : null);
       if (style) el.setAttribute("data-style", style);
       if (align) el.setAttribute("data-align", align);
     }
     const after = doc3.createDocumentFragment();
-    walk(node, el, look, { ...at, after });
+    walk(node, el, look2, { ...at, after });
     if (!after.hasChildNodes() || squeeze(el.textContent)) out.appendChild(el);
     out.appendChild(after);
   }
@@ -14142,7 +14162,7 @@
     if (align === "center" || align === "justify" || align === "end") return align;
     return align === (rtl ? "left" : "right") ? "end" : null;
   }
-  function text(value2, out, look, at) {
+  function text(value2, out, look2, at) {
     const { doc: doc3, keep, fonts } = at.paste;
     let node = doc3.createTextNode(value2.replace(CONTROL, ""));
     const wrap2 = (tag, name, v) => {
@@ -14151,36 +14171,36 @@
       el.appendChild(node);
       node = el;
     };
-    if (squeeze(value2) || value2.includes(" ") || look.underline || look.highlight) {
+    if (squeeze(value2) || value2.includes(" ") || look2.underline || look2.highlight) {
       if (keep) {
-        if (look.color && look.color !== "#000000" && !at.link) wrap2("span", "data-color", look.color);
-        if (look.highlight && look.highlight !== "#ffffff") wrap2("span", "data-highlight", look.highlight);
-        if (look.font && (!fonts || fonts.has(look.font))) wrap2("span", "data-font", look.font);
-        if (look.size) wrap2("span", "data-size", look.size);
-        if (look.spacing) wrap2("span", "data-spacing", look.spacing);
-        if (look.smallCaps) wrap2("span", "class", "small-caps");
+        if (look2.color && look2.color !== "#000000" && !at.link) wrap2("span", "data-color", look2.color);
+        if (look2.highlight && look2.highlight !== "#ffffff") wrap2("span", "data-highlight", look2.highlight);
+        if (look2.font && (!fonts || fonts.has(look2.font))) wrap2("span", "data-font", look2.font);
+        if (look2.size) wrap2("span", "data-size", look2.size);
+        if (look2.spacing) wrap2("span", "data-spacing", look2.spacing);
+        if (look2.smallCaps) wrap2("span", "class", "small-caps");
       }
-      if (look.script) wrap2(look.script === "sub" ? "sub" : "sup");
-      if (look.strike) wrap2("s");
-      if (look.underline && !at.link) wrap2("u");
-      if (look.italic) wrap2("em");
-      if (look.bold && !at.heading) wrap2("strong");
+      if (look2.script) wrap2(look2.script === "sub" ? "sub" : "sup");
+      if (look2.strike) wrap2("s");
+      if (look2.underline && !at.link) wrap2("u");
+      if (look2.italic) wrap2("em");
+      if (look2.bold && !at.heading) wrap2("strong");
     }
     out.appendChild(node);
   }
   function lookOf(node, outer, { sheet }) {
     const tag = node.localName;
-    const look = { ...outer, ...TAG_LOOK[tag] };
+    const look2 = { ...outer, ...TAG_LOOK[tag] };
     const aligned = (node.getAttribute("align") || "").toLowerCase();
-    if (["left", "center", "right", "justify"].includes(aligned)) look.align = aligned;
+    if (["left", "center", "right", "justify"].includes(aligned)) look2.align = aligned;
     if (tag === "font") {
-      if (node.hasAttribute("color")) look.color = cssColor(node.getAttribute("color"));
-      if (/^[A-Za-z0-9 ]{1,64}$/.test(node.getAttribute("face") || "")) look.font = node.getAttribute("face");
+      if (node.hasAttribute("color")) look2.color = cssColor(node.getAttribute("color"));
+      if (/^[A-Za-z0-9 ]{1,64}$/.test(node.getAttribute("face") || "")) look2.font = node.getAttribute("face");
     }
     const highlight = outer.highlight;
-    applyElement(look, node, sheet);
-    if (PARAGRAPHS.has(tag) || HEADINGS.has(tag) || tag === "table" || tag === "body") look.highlight = highlight;
-    return look;
+    applyElement(look2, node, sheet);
+    if (PARAGRAPHS.has(tag) || HEADINGS.has(tag) || tag === "table" || tag === "body") look2.highlight = highlight;
+    return look2;
   }
   function ownElement(node, doc3) {
     for (const [tag, marker, attrs] of OWN) {
@@ -14195,21 +14215,21 @@
     }
     return null;
   }
-  function list(node, out, look, at, nested = false) {
+  function list(node, out, look2, at, nested = false) {
     const { doc: doc3 } = at.paste;
     const el = doc3.createElement(nested ? "ul" : node.localName);
     if (nested) el.className = "sublist";
     else keepFormat(node, el);
     const after = at.after || doc3.createDocumentFragment();
-    items(node, el, look, { ...at, after });
+    items(node, el, look2, { ...at, after });
     if (el.hasChildNodes()) out.appendChild(el);
     if (!at.after) out.appendChild(after);
   }
-  function items(node, el, look, at) {
+  function items(node, el, look2, at) {
     const { doc: doc3 } = at.paste;
     for (const child of Array.from(node.children)) {
       if (DROP.has(child.localName)) continue;
-      const own = lookOf(child, look, at.paste);
+      const own = lookOf(child, look2, at.paste);
       if (own.hidden) continue;
       const inList = child.localName === "ul" || child.localName === "ol";
       if (inList && el.lastChild) {
@@ -14227,10 +14247,10 @@
     }
   }
   function sublist(li, lists2, at) {
-    for (const [node, look] of lists2) {
+    for (const [node, look2] of lists2) {
       const there = li.lastChild.localName === "ul" ? li.lastChild : null;
-      if (there) items(node, there, look, { ...at, lists: null });
-      else list(node, li, look, { ...at, inline: false, lists: null }, true);
+      if (there) items(node, there, look2, { ...at, lists: null });
+      else list(node, li, look2, { ...at, inline: false, lists: null }, true);
     }
   }
   function wordLists(body) {
@@ -14260,15 +14280,15 @@
       }
     }
   }
-  function table(node, out, look, at) {
+  function table(node, out, look2, at) {
     const { paste } = at;
     const { doc: doc3 } = paste;
-    const rows = Array.from(node.rows).filter((r) => !lookOf(r, look, paste).hidden);
+    const rows = Array.from(node.rows).filter((r) => !lookOf(r, look2, paste).hidden);
     if (node.querySelector("table") || node.getAttribute("role") === "presentation" || rows.reduce((n, r) => n + r.cells.length, 0) <= 1) {
-      for (const row2 of rows) for (const cell of Array.from(row2.cells)) walk(cell, out, cellLook(cell, look, paste), at);
+      for (const row2 of rows) for (const cell of Array.from(row2.cells)) walk(cell, out, cellLook(cell, look2, paste), at);
       return;
     }
-    const grid = paste.embeds && !at.inline ? tableGrid(rows, look, paste) : null;
+    const grid = paste.embeds && !at.inline ? tableGrid(rows, look2, paste) : null;
     const cells = grid ? grid.length * grid[0].length : 0;
     if (grid && grid[0].length <= MAX_TABLE_COLUMNS && paste.cells + cells <= MAX_TABLE_CELLS) {
       paste.cells += cells;
@@ -14285,14 +14305,14 @@
       const line = at.inline ? out : doc3.createElement("p");
       if (at.inline && out.hasChildNodes()) out.appendChild(doc3.createElement("br"));
       for (const cell of Array.from(row2.cells)) {
-        walk(cell, line, cellLook(cell, look, paste), { ...at, inline: true, after: null });
+        walk(cell, line, cellLook(cell, look2, paste), { ...at, inline: true, after: null });
         line.appendChild(doc3.createTextNode("	"));
       }
       if (!at.inline) out.appendChild(line);
     }
   }
-  var cellLook = (cell, look, paste) => lookOf(cell, lookOf(cell.parentNode, look, paste), paste);
-  function tableGrid(rows, look, paste) {
+  var cellLook = (cell, look2, paste) => lookOf(cell, lookOf(cell.parentNode, look2, paste), paste);
+  function tableGrid(rows, look2, paste) {
     const grid = [];
     const taken = [];
     for (const row2 of rows) {
@@ -14310,7 +14330,7 @@
         const down = Math.max(1, cell.rowSpan || 1);
         for (let i2 = 0; i2 < across; i2 += 1) {
           taken[line.length] = down - 1;
-          line.push(i2 === 0 ? cellValue(cell, look, paste) : { text: "", look: {} });
+          line.push(i2 === 0 ? cellValue(cell, look2, paste) : { text: "", look: {} });
         }
       }
       skip();
@@ -14322,7 +14342,7 @@
     if (!width) return null;
     return grid.map((r) => Array.from({ length: width }, (_, i2) => r[i2] || { text: "", look: {} }));
   }
-  function cellValue(cell, look, paste) {
+  function cellValue(cell, look2, paste) {
     const runs = [];
     const collect = (el, outer) => {
       for (const node of Array.from(el.childNodes)) {
@@ -14335,7 +14355,7 @@
         collect(node, own);
       }
     };
-    const base2 = cellLook(cell, look, paste);
+    const base2 = cellLook(cell, look2, paste);
     collect(cell, base2);
     const value2 = { text: squeeze(runs.map((r) => r[0]).join("")), look: {} };
     if (!paste.keep) return value2;
@@ -14947,12 +14967,12 @@
     const r = selRange();
     return Boolean(r) && row2 >= r.top && row2 <= r.bottom && col2 >= r.left && col2 <= r.right;
   }
-  function applyLook(td, look) {
-    if (!look) return;
-    if (look.bold) td.style.fontWeight = "700";
-    if (look.italic) td.style.fontStyle = "italic";
-    if (look.fill && HEX.test(look.fill)) td.style.backgroundColor = look.fill;
-    if (["left", "center", "right"].includes(look.align)) td.style.textAlign = look.align;
+  function applyLook(td, look2) {
+    if (!look2) return;
+    if (look2.bold) td.style.fontWeight = "700";
+    if (look2.italic) td.style.fontStyle = "italic";
+    if (look2.fill && HEX.test(look2.fill)) td.style.backgroundColor = look2.fill;
+    if (["left", "center", "right"].includes(look2.align)) td.style.textAlign = look2.align;
   }
   function renderGrid() {
     const v = calc.view;
@@ -15325,14 +15345,14 @@
     const norm = (t) => String(t).replace(/\r\n?/g, "\n").replace(/\n$/, "");
     return norm(a) === norm(b);
   }
-  function copyCells(e, cut) {
+  function copyCells(e, cut2) {
     if (calc.editing || !calc.sel) return;
     e.preventDefault();
     e.clipboardData.setData("text/plain", selectionText());
-    holdCopy(cut);
+    holdCopy(cut2);
   }
-  async function holdCopy(cut) {
-    const r = await call("calc_copy", { sheet: calc.sheet, range: selRange(), cut });
+  async function holdCopy(cut2) {
+    const r = await call("calc_copy", { sheet: calc.sheet, range: selRange(), cut: cut2 });
     if (r.kind === "error") {
       toast(r.message, "error");
       return;
@@ -15363,9 +15383,9 @@
       return;
     }
     const r = selRange();
-    const cut = calc.clip.cut;
+    const cut2 = calc.clip.cut;
     const done = await change("calc_paste", { sheet: calc.sheet, top: r.top, left: r.left, mode, transpose });
-    if (done && cut) forgetCopy();
+    if (done && cut2) forgetCopy();
   }
   function pasteMenu(x, y) {
     if (!needSel()) return;
@@ -16326,8 +16346,236 @@
     );
   }
 
+  // src/notesmodel.js
+  var ITEM = "￼";
+  var MAX_TITLE = 200;
+  function characters(inlines) {
+    return inlines.flatMap((from) => {
+      if (from.type === "text") return [...from.text].map((c) => ({ c, from }));
+      return [{ c: from.type === "line_break" ? "\n" : ITEM, from }];
+    });
+  }
+  var noteText = (inlines) => characters(inlines || []).map(({ c }) => c).join("");
+  function editedNote(inlines, text2) {
+    const old = characters(inlines || []);
+    const now = [...text2.replace(/\r\n?/g, "\n").trim()];
+    let start2 = 0;
+    while (start2 < Math.min(old.length, now.length) && old[start2].c === now[start2]) start2 += 1;
+    let end = 0;
+    while (end < Math.min(old.length, now.length) - start2 && old[old.length - 1 - end].c === now[now.length - 1 - end]) end += 1;
+    const marks = old.slice(0, start2).findLast(({ from }) => from.type === "text")?.from.marks;
+    const typed = now.slice(start2, now.length - end).filter((c) => c !== ITEM);
+    const out = [];
+    const add = ({ c, from }) => {
+      if (from.type !== "text") {
+        out.push(from);
+        return;
+      }
+      const last = out[out.length - 1];
+      if (last?.type === "text" && JSON.stringify(last.marks) === JSON.stringify(from.marks)) last.text += c;
+      else out.push({ ...from, text: c });
+    };
+    const fresh = { type: "text", ...marks && { marks } };
+    old.slice(0, start2).forEach(add);
+    typed.forEach((c) => add({ c, from: c === "\n" ? { type: "line_break" } : fresh }));
+    old.slice(old.length - end).forEach(add);
+    return out;
+  }
+  var KINDS = { table_ref: "table", chart_ref: "figure", image: "figure", equation: "equation", heading: "heading" };
+  var cut = (s, max) => [...s].length > max ? `${[...s].slice(0, max - 1).join("")}…` : s;
+  function crossRefTargets(blocks, look2 = {}) {
+    const counts = { table: 0, figure: 0, equation: 0 };
+    const numbers = [0, 0, 0];
+    const out = [];
+    for (const { type, id, text: text2, attrs } of blocks) {
+      const kind = KINDS[type];
+      if (kind === "heading") {
+        const level = attrs.level || 1;
+        numbers[level - 1] += 1;
+        numbers.fill(0, level);
+        const number = numbers.slice(0, level).join(".");
+        const name = look2.number_headings ? `Section ${number}` : text2;
+        const words2 = look2.number_headings ? `${number} ${text2}` : text2;
+        if (id && text2.trim()) out.push({ id, kind, name, line: `${" ".repeat(level - 1)}${cut(words2, 90)}` });
+      } else if (kind) {
+        counts[kind] += 1;
+        const n = counts[kind];
+        const name = {
+          table: `${look2.table_supplement || "Table"} ${n}`,
+          figure: `${look2.figure_supplement || "Figure"} ${n}`,
+          equation: look2.number_equations === false ? "equation" : `Equation ${n}`
+        }[kind];
+        const about = kind === "equation" ? attrs.latex : noteText(attrs.caption).replaceAll("\n", " ") || attrs.table || attrs.alt || "";
+        if (id) out.push({ id, kind, name, line: cut(about ? `${name}: ${about}` : name, 90) });
+      }
+    }
+    return out;
+  }
+  var LISTS = [
+    ["headings", "Contents (the headings)"],
+    ["tables", "List of tables"],
+    ["figures", "List of figures"]
+  ];
+  var themeTitle = (list2, look2) => look2?.[{ headings: "contents_title", tables: "tables_title", figures: "figures_title" }[list2]] ?? "";
+  var contentsTitle = ({ list: list2, title }, look2) => title ?? themeTitle(list2, look2);
+  function contentsFromForm({ list: list2, title, levels }, look2) {
+    if ([...title].length > MAX_TITLE) return { error: `A title is ${MAX_TITLE} characters at most.` };
+    const n = Number(levels);
+    return {
+      attrs: {
+        list: list2,
+        title: title === themeTitle(list2, look2) ? null : title,
+        levels: list2 === "headings" && n < 3 ? n : null
+      }
+    };
+  }
+
+  // src/notes.js
+  var look = () => store.state?.type_look;
+  function openNote(attrs, put2, change2 = true) {
+    const endnote = Boolean(attrs.endnote);
+    const name = endnote ? "endnote" : "footnote";
+    const at = store.state?.endnotes_at || "report";
+    const fields = [{ id: "text", label: "Text", type: "textarea", value: noteText(attrs.inlines) }];
+    if (change2) {
+      const options = [["foot", "At the foot of its page (footnote)"], ["end", "With the endnotes"]];
+      fields.push({ id: "place", label: "Printed", type: "select", value: endnote ? "end" : "foot", options });
+    }
+    if (endnote) {
+      const options = [["report", "At the end of the report"], ["section", "At the end of their section"]];
+      fields.push({ id: "at", label: "All endnotes are printed", type: "select", value: at, options });
+    }
+    const intro = change2 ? "To take the note out, delete its number in the text." : `The number goes in at the cursor, numbered with the other ${name}s.`;
+    dialog(change2 ? `Change ${name}` : name === "endnote" ? "Endnote" : "Footnote", intro, fields, change2 ? "Change" : "Insert", async (values) => {
+      const inlines = editedNote(attrs.inlines, values.text);
+      if (!inlines.length) {
+        toast("Type the note’s text first.", "error");
+        return false;
+      }
+      put2({ inlines, endnote: change2 ? values.place === "end" : endnote });
+      if (values.at && values.at !== at) await setEndnotePlace(values.at);
+      return true;
+    });
+  }
+  async function setEndnotePlace(at) {
+    const r = await callInOrder("edit", { label: "Place of endnotes", commands: [{ op: "set_endnote_place", at }] });
+    if (r.kind === "error") toast(r.message, "error");
+    else absorb(r);
+  }
+  var GROUPS2 = [["heading", "Headings"], ["table", "Tables"], ["figure", "Figures"], ["equation", "Equations"]];
+  function openCrossRef(blocks, target, put2) {
+    const all = crossRefTargets(blocks, look());
+    if (!all.length) {
+      toast("There is no heading, table, figure or equation to refer to yet.");
+      return;
+    }
+    const kind = h("select", { id: "cr-kind" });
+    const list2 = h("select", { id: "cr-target", size: 10 });
+    const there = GROUPS2.filter(([k]) => all.some((t) => t.kind === k));
+    kind.append(...there.map(([value2, label2]) => h("option", { value: value2 }, label2)));
+    const draw6 = () => {
+      const mine = all.filter((t) => t.kind === kind.value);
+      list2.replaceChildren(...mine.map((t) => h("option", { value: t.id }, t.line)));
+      list2.value = mine.some((t) => t.id === target) ? target : mine[0].id;
+    };
+    kind.value = all.find((t) => t.id === target)?.kind ?? there[0][0];
+    kind.onchange = draw6;
+    draw6();
+    const body = h(
+      "div",
+      null,
+      h("p", null, "The text says its number or title, which follows when it changes. In the PDF it is a link."),
+      h("label", { class: "field" }, h("span", { class: "panel-label" }, "Refer to"), kind),
+      h("label", { class: "field" }, h("span", { class: "panel-label" }, "Which one"), list2)
+    );
+    dialog(target ? "Change cross-reference" : "Cross-reference", body, [], target ? "Change" : "Insert", () => {
+      put2({ target: list2.value });
+      return true;
+    });
+  }
+  function openContents(attrs, put2, change2 = true) {
+    const fields = [
+      { id: "list", label: "List", type: "select", value: attrs.list, options: LISTS },
+      { id: "title", label: "Title (empty for none)", value: contentsTitle(attrs, look()) },
+      { id: "levels", label: "Headings listed", type: "select", value: String(attrs.levels || 3), options: [["1", "Heading 1 only"], ["2", "Headings 1 and 2"], ["3", "All headings"]] }
+    ];
+    dialog(change2 ? "Change contents list" : "Contents list", "Goes in after this paragraph. The pages fill it in and keep its page numbers right.", fields, change2 ? "Change" : "Insert", (values) => {
+      const made = contentsFromForm(values, look());
+      if (made.error) {
+        toast(made.error, "error");
+        return false;
+      }
+      put2(made.attrs);
+      return true;
+    });
+    const [list2, title, levels] = ["list", "title", "levels"].map((id) => document.getElementById(`cd-${id}`));
+    let own = contentsTitle({ list: list2.value }, look());
+    const pick = () => {
+      const next = contentsTitle({ list: list2.value }, look());
+      if (title.value === own) title.value = next;
+      own = next;
+      levels.disabled = list2.value !== "headings";
+    };
+    list2.addEventListener("change", pick);
+    pick();
+  }
+  function noteView(node, edit) {
+    const { endnote, inlines } = node.attrs;
+    const name = endnote ? "Endnote" : "Footnote";
+    const el = h("sup", { class: "footnote-mark", title: `${name}: ${noteText(inlines)}` }, endnote ? "‡" : "†");
+    el.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      edit();
+    });
+    return { dom: el };
+  }
+  var refs = /* @__PURE__ */ new Set();
+  var blocksNow = () => [];
+  var timer3 = 0;
+  function refreshSoon2() {
+    if (!refs.size) return;
+    window.clearTimeout(timer3);
+    timer3 = window.setTimeout(() => {
+      const names = new Map(crossRefTargets(blocksNow(), look()).map((t) => [t.id, t.name]));
+      for (const { target, el } of refs) {
+        el.textContent = names.get(target) ?? "missing reference";
+        el.classList.toggle("broken", !names.has(target));
+        el.title = names.has(target) ? "Cross-reference (click to change)" : "What this referred to is gone (click to pick another)";
+      }
+    }, 150);
+  }
+  on("state", refreshSoon2);
+  on("document-loaded", refreshSoon2);
+  function crossRefView(node, blocks, edit) {
+    const v = { target: node.attrs.target, el: h("span", { class: "cross-ref" }, "…") };
+    blocksNow = blocks;
+    refs.add(v);
+    refreshSoon2();
+    v.el.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      edit();
+    });
+    return { dom: v.el, ignoreMutation: () => true, destroy: () => refs.delete(v) };
+  }
+  function contentsView(node, edit) {
+    const { attrs } = node;
+    const label2 = LISTS.find(([list2]) => list2 === attrs.list)[1];
+    const dom = h(
+      "div",
+      { class: "doc-block embed contents-list", "data-id": attrs.id, title: "Contents list (click to change)" },
+      h("div", { class: "embed-label" }, attrs.levels ? `${label2}, down to Heading ${attrs.levels}` : label2),
+      h("p", null, contentsTitle(attrs, look()) || "No title"),
+      h("p", { class: "muted" }, "The pages show the list with its page numbers.")
+    );
+    dom.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      edit();
+    });
+    return { dom, ignoreMutation: () => true };
+  }
+
   // src/citemodel.js
-  var KINDS = [
+  var KINDS2 = [
     ["report", "Report or circular"],
     ["book", "Book"],
     ["article", "Article or chapter"],
@@ -16383,12 +16631,12 @@
   var known = { style: "author_date", sources: [], list: [], list_all: [] };
   var cites = /* @__PURE__ */ new Set();
   var lists = /* @__PURE__ */ new Set();
-  var timer3 = 0;
+  var timer4 = 0;
   var asked = 0;
-  function refreshSoon2() {
+  function refreshSoon3() {
     if (!cites.size && !lists.size) return;
-    window.clearTimeout(timer3);
-    timer3 = window.setTimeout(refresh, 150);
+    window.clearTimeout(timer4);
+    timer4 = window.setTimeout(refresh, 150);
   }
   async function refresh() {
     asked += 1;
@@ -16400,8 +16648,8 @@
     lists.forEach(paintList);
     return known;
   }
-  on("state", refreshSoon2);
-  on("document-loaded", refreshSoon2);
+  on("state", refreshSoon3);
+  on("document-loaded", refreshSoon3);
   function paintCite(v) {
     const s = known.sources.find((x) => x.source.id === v.attrs.source);
     v.el.classList.toggle("broken", !s);
@@ -16416,7 +16664,7 @@
     const v = { attrs, el: h("span", { class: "citation" }) };
     cites.add(v);
     paintCite(v);
-    refreshSoon2();
+    refreshSoon3();
     v.el.addEventListener("mousedown", (e) => {
       e.preventDefault();
       edit();
@@ -16429,7 +16677,7 @@
     const v = { all: node.attrs.all, el: body };
     lists.add(v);
     paintList(v);
-    refreshSoon2();
+    refreshSoon3();
     dom.addEventListener("mousedown", (e) => {
       e.preventDefault();
       edit();
@@ -16451,7 +16699,7 @@
     const s = view2?.source || { kind: "report", title: "", authors: [] };
     const ids = known.sources.map((x) => x.source.id);
     const fields = [
-      { id: "kind", label: "Kind", type: "select", value: s.kind || "report", options: KINDS },
+      { id: "kind", label: "Kind", type: "select", value: s.kind || "report", options: KINDS2 },
       { id: "authors", label: "Authors, one a line (people as Family, Given)", type: "textarea", value: (s.authors || []).join("\n") },
       { id: "title", label: "Title", value: s.title },
       { id: "year", label: "Year", value: s.year ?? "" },
@@ -16688,14 +16936,14 @@
         return `${d} ${MONTHS[m]} ${y}`;
     }
   }
-  function runningPages(look, page3, first) {
-    if (first && look.first_page) return "first";
-    if (look.even_pages && page3 % 2 === 0) return "even";
+  function runningPages(look2, page3, first) {
+    if (first && look2.first_page) return "first";
+    if (look2.even_pages && page3 % 2 === 0) return "even";
     return "other";
   }
-  function runningOf(look, part, pages) {
-    const own = { first: look.first_page, even: look.even_pages }[pages];
-    return (own || look)[part];
+  function runningOf(look2, part, pages) {
+    const own = { first: look2.first_page, even: look2.even_pages }[pages];
+    return (own || look2)[part];
   }
   function runningPieces(parts, ctx) {
     const out = [];
@@ -16736,47 +16984,47 @@
     return !r || ["start", "center", "end"].every((k) => !(r[k] && r[k].length));
   }
   var mm2 = (v) => `${Math.round(v * 100) / 100}mm`;
-  function sheetGeometry(look) {
-    const m = look.margins;
+  function sheetGeometry(look2) {
+    const m = look2.margins;
     return {
-      width: mm2(look.width_mm),
-      minHeight: mm2(look.height_mm),
+      width: mm2(look2.width_mm),
+      minHeight: mm2(look2.height_mm),
       padding: `${mm2(m.top)} ${mm2(m.right)} ${mm2(m.bottom)} ${mm2(m.left)}`,
       header: { left: mm2(m.left), right: mm2(m.right), height: mm2(m.top * 0.7) },
       footer: { left: mm2(m.left), right: mm2(m.right), height: mm2(m.bottom * 0.7) },
-      watermarkTop: mm2(look.height_mm / 2)
+      watermarkTop: mm2(look2.height_mm / 2)
     };
   }
   var percent = (v) => String(Math.min(100, Math.max(0, v)) / 100);
   var COLOR = /^#[0-9A-Fa-f]{6}$/;
   var color = (c) => COLOR.test(c) ? c : "transparent";
   var FACING = { top: "top", bottom: "bottom", left: "right", right: "left" };
-  function oddEdge(look, edge) {
-    return look.mirror_margins && look.setup.binding.side === "right" ? FACING[edge] : edge;
+  function oddEdge(look2, edge) {
+    return look2.mirror_margins && look2.setup.binding.side === "right" ? FACING[edge] : edge;
   }
-  function behindBoxes(look) {
+  function behindBoxes(look2) {
     const out = [];
-    const { background: b = {}, border: r, watermark: w } = look;
+    const { background: b = {}, border: r, watermark: w } = look2;
     const whole3 = { inset: "0" };
     if (b.color) out.push({ kind: "fill", style: { ...whole3, background: color(b.color) } });
     if (b.picture) out.push({ kind: "photo", asset: b.picture.asset, style: { ...whole3, opacity: percent(b.picture.opacity_percent) } });
     if (b.band) {
-      const at = oddEdge(look, b.band.edge);
+      const at = oddEdge(look2, b.band.edge);
       const far = { top: "bottom", bottom: "top", left: "right", right: "left" }[at];
       const across = at === "top" || at === "bottom" ? "height" : "width";
       out.push({ kind: "band", style: { ...whole3, [far]: "auto", [across]: mm2(b.band.width_mm), background: color(b.band.color) } });
     }
     if (w && w.picture) {
-      const style = { top: mm2(look.height_mm / 2), width: mm2(look.width_mm * w.picture.width_percent / 100), opacity: percent(w.opacity_percent) };
+      const style = { top: mm2(look2.height_mm / 2), width: mm2(look2.width_mm * w.picture.width_percent / 100), opacity: percent(w.opacity_percent) };
       if (w.straight) style.rotate = "35deg";
       out.push({ kind: "logo", asset: w.picture.asset, style });
     }
     if (r) {
       const style = {};
       for (const [e, side] of [["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"]]) {
-        const set = oddEdge(look, e);
+        const set = oddEdge(look2, e);
         const drawn = r.edges.includes(set);
-        style[e] = drawn ? mm2(r.distance_mm + look.margins[e] - look.setup.margins[set]) : "0";
+        style[e] = drawn ? mm2(r.distance_mm + look2.margins[e] - look2.setup.margins[set]) : "0";
         const thick = r.width_pt * (r.style === "double" ? 3 : 1);
         style[`border${side}`] = drawn ? `${thick}pt ${r.style} ${color(r.color)}` : "0";
       }
@@ -16801,9 +17049,9 @@
       "--dg-font": cssFontList(t.font)
     };
   }
-  function sheetTag(look, label2, columns) {
-    const name = look && look.label || label2 || "Master Page";
-    const n = columns ? columns.count : look && look.columns > 1 ? look.columns : 1;
+  function sheetTag(look2, label2, columns) {
+    const name = look2 && look2.label || label2 || "Master Page";
+    const n = columns ? columns.count : look2 && look2.columns > 1 ? look2.columns : 1;
     return n > 1 ? `${name} · ${n} columns` : name;
   }
   function sectionBreaks(map, sectionId, blocks) {
@@ -16882,8 +17130,8 @@
     img.style.height = `min(${height_mm}mm, 100%)`;
     return showAsset(img, asset);
   }
-  function behind(look) {
-    return behindBoxes(look).map(({ kind, asset, style }) => {
+  function behind(look2) {
+    return behindBoxes(look2).map(({ kind, asset, style }) => {
       const box = h(asset ? "img" : "div", { class: `sheet-look sheet-${kind}` });
       Object.assign(box.style, style);
       return asset ? showAsset(box, asset) : box;
@@ -16918,9 +17166,9 @@
       delete dom.dataset.colGap;
       delete dom.dataset.colLine;
     }
-    const look = lookFor(a.master_page);
-    tag.textContent = sheetTag(look, masterLabel(a.master_page), a.columns);
-    if (!look) {
+    const look2 = lookFor(a.master_page);
+    tag.textContent = sheetTag(look2, masterLabel(a.master_page), a.columns);
+    if (!look2) {
       dom.classList.add("sheet-unknown");
       for (const k of ["width", "minHeight", "padding"]) dom.style[k] = "";
       running(header, null);
@@ -16931,7 +17179,7 @@
       return;
     }
     dom.classList.remove("sheet-unknown");
-    const g = sheetGeometry(look);
+    const g = sheetGeometry(look2);
     dom.style.width = g.width;
     dom.style.minHeight = g.minHeight;
     dom.style.padding = g.padding;
@@ -16943,19 +17191,19 @@
       el.style.right = at.right;
       el.style.height = at.height;
     }
-    if (!a.columns && look.columns > 1) dom.dataset.masterColumns = String(look.columns);
+    if (!a.columns && look2.columns > 1) dom.dataset.masterColumns = String(look2.columns);
     else delete dom.dataset.masterColumns;
-    const ctx = { title: store.state && store.state.title || "", sectionTitle: a.title, numbering: look.numbering };
+    const ctx = { title: store.state && store.state.title || "", sectionTitle: a.title, numbering: look2.numbering };
     const pages = sectionBreaks(pageMap, a.id, blockIds(node));
-    const first = runningPages(look, pages ? pages.first : 1, true);
-    const last = pages ? runningPages(look, pages.last, pages.last === pages.first) : first;
-    running(header, runningOf(look, "header", first), pages ? { ...ctx, ...pageNumbers(pageMap, pages.first) } : ctx);
-    running(footer, runningOf(look, "footer", last), pages ? { ...ctx, ...pageNumbers(pageMap, pages.last) } : ctx);
+    const first = runningPages(look2, pages ? pages.first : 1, true);
+    const last = pages ? runningPages(look2, pages.last, pages.last === pages.first) : first;
+    running(header, runningOf(look2, "header", first), pages ? { ...ctx, ...pageNumbers(pageMap, pages.first) } : ctx);
+    running(footer, runningOf(look2, "footer", last), pages ? { ...ctx, ...pageNumbers(pageMap, pages.last) } : ctx);
     const t = store.state && store.state.type_look;
     fill(
       top,
-      look.show_document_title ? h("div", { class: "sheet-doc-title" }, ctx.title) : null,
-      (look.generated || []).map((g2) => {
+      look2.show_document_title ? h("div", { class: "sheet-doc-title" }, ctx.title) : null,
+      (look2.generated || []).map((g2) => {
         const [key, fallback] = GENERATED[g2] || [null, g2];
         return h(
           "div",
@@ -16965,9 +17213,9 @@
         );
       })
     );
-    top.classList.toggle("hidden", !look.show_document_title && !(look.generated || []).length);
-    fill(back2, behind(look));
-    const w = look.watermark;
+    top.classList.toggle("hidden", !look2.show_document_title && !(look2.generated || []).length);
+    fill(back2, behind(look2));
+    const w = look2.watermark;
     if (w && w.text) {
       mark4.classList.remove("hidden");
       mark4.textContent = w.text;
@@ -17018,8 +17266,8 @@
   }
   function pageGap(section, brk) {
     const a = section.attrs;
-    const look = lookFor(a.master_page);
-    const ctx = { title: store.state && store.state.title || "", sectionTitle: a.title, numbering: look ? look.numbering : "arabic" };
+    const look2 = lookFor(a.master_page);
+    const ctx = { title: store.state && store.state.title || "", sectionTitle: a.title, numbering: look2 ? look2.numbering : "arabic" };
     const foot = h("div", { class: "page-gap-foot" });
     const head = h("div", { class: "page-gap-head" });
     const fillEl = h("div", { class: "page-gap-fill" });
@@ -17037,12 +17285,12 @@
       ),
       head
     );
-    if (look) {
-      const g = sheetGeometry(look);
-      const m = look.margins;
+    if (look2) {
+      const g = sheetGeometry(look2);
+      const m = look2.margins;
       dom.style.marginLeft = `calc(-${m.left}mm - 1px)`;
       dom.style.marginRight = `calc(-${m.right}mm - 1px)`;
-      dom.dataset.bodyMm = String(look.height_mm - m.top - m.bottom);
+      dom.dataset.bodyMm = String(look2.height_mm - m.top - m.bottom);
       foot.style.height = `${m.bottom}mm`;
       head.style.height = `${m.top}mm`;
       const f = h("div", { class: "sheet-footer" });
@@ -17057,9 +17305,9 @@
       }
       const pages = sectionBreaks(pageMap, a.id, blockIds(section));
       const above = brk.page - 1;
-      const kind = runningPages(look, above, !!pages && above === pages.first);
-      running(f, runningOf(look, "footer", kind), { ...ctx, ...prev });
-      running(hd, runningOf(look, "header", runningPages(look, brk.page, false)), { ...ctx, ...next });
+      const kind = runningPages(look2, above, !!pages && above === pages.first);
+      running(f, runningOf(look2, "footer", kind), { ...ctx, ...prev });
+      running(hd, runningOf(look2, "header", runningPages(look2, brk.page, false)), { ...ctx, ...next });
       foot.append(f);
       head.append(hd);
     }
@@ -17078,11 +17326,11 @@
   function layoutPages() {
     for (const s of sheets) {
       const { dom } = s;
-      const look = lookFor(s.node.attrs.master_page);
+      const look2 = lookFor(s.node.attrs.master_page);
       const gaps = dom.querySelectorAll(":scope > .sheet-body > .page-gap");
-      if (!look || !gaps.length) continue;
-      const m = look.margins;
-      const bodyPx = (look.height_mm - m.top - m.bottom) * PX_PER_MM;
+      if (!look2 || !gaps.length) continue;
+      const m = look2.margins;
+      const bodyPx = (look2.height_mm - m.top - m.bottom) * PX_PER_MM;
       let start2 = dom.getBoundingClientRect().top + m.top * PX_PER_MM;
       for (const gap of gaps) {
         const fillEl = gap.firstChild;
@@ -17092,7 +17340,7 @@
       }
       const end = start2 + bodyPx + m.bottom * PX_PER_MM;
       const need = (end - dom.getBoundingClientRect().top) / PX_PER_MM;
-      dom.style.minHeight = `${Math.max(look.height_mm, Math.ceil(need))}mm`;
+      dom.style.minHeight = `${Math.max(look2.height_mm, Math.ceil(need))}mm`;
     }
   }
   function applyTypeLook() {
@@ -17206,13 +17454,13 @@
   function editPlainText(text2, anchor, head, kind, key = "") {
     const from = Math.max(0, Math.min(anchor, head, text2.length));
     const to = Math.min(Math.max(anchor, head), text2.length);
-    const cut = (a, b) => ({ text: text2.slice(0, a) + text2.slice(b), caret: a });
+    const cut2 = (a, b) => ({ text: text2.slice(0, a) + text2.slice(b), caret: a });
     if (kind === "text") return { text: text2.slice(0, from) + key + text2.slice(to), caret: from + key.length };
     if (kind !== "back" && kind !== "delete") return null;
-    if (from < to) return cut(from, to);
+    if (from < to) return cut2(from, to);
     const pair = (i2) => /[\ud800-\udbff]/.test(text2[i2] || "") && /[\udc00-\udfff]/.test(text2[i2 + 1] || "");
-    if (kind === "back") return from === 0 ? { text: text2, caret: 0 } : cut(from - (pair(from - 2) ? 2 : 1), from);
-    return from === text2.length ? { text: text2, caret: from } : cut(from, from + (pair(from) ? 2 : 1));
+    if (kind === "back") return from === 0 ? { text: text2, caret: 0 } : cut2(from - (pair(from - 2) ? 2 : 1), from);
+    return from === text2.length ? { text: text2, caret: from } : cut2(from, from + (pair(from) ? 2 : 1));
   }
   function isSelectAllKey(e) {
     return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === "a" || e.key === "A");
@@ -17350,10 +17598,10 @@
     const boxes = (figures || []).filter((f) => f.equation).map((f) => ({ ...f, right: f.left + (columnOf(f.block) || 1e6) }));
     return figureAt(boxes, point);
   }
-  function columnWidthPt(look) {
-    if (!look || !look.margins) return 0;
-    const text2 = Math.max(10, look.width_mm - look.margins.left - look.margins.right);
-    return text2 / Math.max(1, look.columns || 1) * PT_PER_MM;
+  function columnWidthPt(look2) {
+    if (!look2 || !look2.margins) return 0;
+    const text2 = Math.max(10, look2.width_mm - look2.margins.left - look2.margins.right);
+    return text2 / Math.max(1, look2.columns || 1) * PT_PER_MM;
   }
   function draggedWidth(width, handle, dx, place2 = "center") {
     const sign = handle.includes("w") ? -1 : 1;
@@ -17559,11 +17807,11 @@
   }
   async function refreshPills() {
     if (!view) return;
-    const refs = collectPills(view.state.doc);
-    if (!refs.length) return;
-    const resp = await call("resolve_pills", { references: refs });
+    const refs2 = collectPills(view.state.doc);
+    if (!refs2.length) return;
+    const resp = await call("resolve_pills", { references: refs2 });
     if (resp.kind !== "pills") return;
-    refs.forEach((r, i2) => store.pills.set(r, resp.values[i2]));
+    refs2.forEach((r, i2) => store.pills.set(r, resp.values[i2]));
     for (const p of pillEls) paintPill(p);
   }
   function paintPill(p) {
@@ -17650,18 +17898,9 @@
       });
       return { dom: el };
     },
-    cross_ref(node) {
-      return { dom: h("span", { class: "cross-ref", title: `Cross-reference to ${node.attrs.target}` }, "see ↗") };
-    },
-    footnote(node, v, getPos) {
-      const text2 = (node.attrs.inlines || []).map((i2) => i2.text || "").join("");
-      const el = h("sup", { class: "footnote-mark", title: text2 || "Footnote" }, "†");
-      el.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        editFootnote(getPos(), node);
-      });
-      return { dom: el };
-    },
+    cross_ref: (node, v, getPos) => crossRefView(node, reportBlocks, () => editCrossRef(getPos())),
+    footnote: (node, v, getPos) => noteView(node, () => editNote(getPos())),
+    contents: (node, v, getPos) => contentsView(node, () => editAtom(getPos(), openContents, "Change contents list")),
     equation(node, v, getPos) {
       const status = h("span", { class: "math-status" });
       const formula = h("div", { class: "math-formula" }, node.attrs.latex || "Empty equation");
@@ -17768,12 +18007,12 @@
     const rows = Math.min(t.rows, 8) + 1;
     const cells = await call("calc_cells", { sheet: t.sheet, top: t.header_row, left: t.left_col, rows, cols: t.columns.length });
     if (cells.kind !== "calc_cells") return;
-    const styled = (el, look) => {
-      if (!look) return el;
-      if (look.bold) el.style.fontWeight = "700";
-      if (look.italic) el.style.fontStyle = "italic";
-      if (look.fill && /^#[0-9A-Fa-f]{6}$/.test(look.fill)) el.style.backgroundColor = look.fill;
-      if (["left", "center", "right"].includes(look.align)) el.style.textAlign = look.align;
+    const styled = (el, look2) => {
+      if (!look2) return el;
+      if (look2.bold) el.style.fontWeight = "700";
+      if (look2.italic) el.style.fontStyle = "italic";
+      if (look2.fill && /^#[0-9A-Fa-f]{6}$/.test(look2.fill)) el.style.backgroundColor = look2.fill;
+      if (["left", "center", "right"].includes(look2.align)) el.style.textAlign = look2.align;
       return el;
     };
     const table2 = h(
@@ -17919,9 +18158,11 @@
       view.focus();
     }, "block");
   }
-  function insertInline(node) {
+  function insertInline(node, after = false) {
     insertRunner(() => {
-      view.dispatch(view.state.tr.replaceSelectionWith(node, true).scrollIntoView());
+      const { tr, selection } = view.state;
+      if (after && selection instanceof TextSelection) tr.setSelection(TextSelection.create(tr.doc, selection.to));
+      view.dispatch(tr.replaceSelectionWith(node, !after).scrollIntoView());
       view.focus();
     }, "inline");
   }
@@ -18031,6 +18272,10 @@
     bibliography: () => insertBlockAfter(schema.nodes.bibliography.create({ id: null, all: false })),
     markIndex: () => insertRunner(markIndex, "selection"),
     index: () => insertBlockAfter(schema.nodes.index.create({ id: null })),
+    /** A footnote or an endnote after the cursor or the selected words. */
+    note: (endnote) => openNote({ inlines: [], endnote }, (attrs) => insertInline(schema.nodes.footnote.create(attrs), true), false),
+    crossRef: () => openCrossRef(reportBlocks(), null, (attrs) => insertInline(schema.nodes.cross_ref.create(attrs))),
+    contents: () => openContents({ list: "headings" }, (attrs) => insertBlockAfter(schema.nodes.contents.create({ id: null, ...attrs })), false),
     table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
     chart: (id, caption2) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption2 ? [{ type: "text", text: caption2 }] : [] })),
     image: async () => {
@@ -18301,8 +18546,8 @@
       const { doc: doc3, tr } = view.state;
       const marks = spots.flatMap((s, i2) => {
         if (!s) return [];
-        const look = { class: i2 === current3 ? "found found-now" : "found" };
-        return [s.whole ? Decoration.node(s.from, s.to, look) : Decoration.inline(s.from, s.to, look)];
+        const look2 = { class: i2 === current3 ? "found found-now" : "found" };
+        return [s.whole ? Decoration.node(s.from, s.to, look2) : Decoration.inline(s.from, s.to, look2)];
       });
       tr.setMeta(findKey, DecorationSet.create(doc3, marks));
       const now = go2 && spots[current3];
@@ -18400,8 +18645,8 @@
       const marks = spots.flatMap((s, i2) => {
         if (!s) return [];
         const issue = issues[i2];
-        const look = { class: `proof proof-${issue.kind}${s.whole ? " proof-whole" : ""}` };
-        return [s.whole ? Decoration.node(s.from, s.to, look, { issue }) : Decoration.inline(s.from, s.to, look, { issue })];
+        const look2 = { class: `proof proof-${issue.kind}${s.whole ? " proof-whole" : ""}` };
+        return [s.whole ? Decoration.node(s.from, s.to, look2, { issue }) : Decoration.inline(s.from, s.to, look2, { issue })];
       });
       view.dispatch(tr.setMeta(proofKey, DecorationSet.create(doc3, marks)));
     },
@@ -18789,11 +19034,16 @@
     placeNear(pop, anchor.getBoundingClientRect());
     hideOnOutsideClick(pop);
   }
-  function editFootnote(pos, node) {
-    const text2 = (node.attrs.inlines || []).map((i2) => i2.text || "").join("");
-    promptText("Footnote", text2, (value2) => {
-      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { inlines: value2 ? [{ type: "text", text: value2 }] : [] }));
-    });
+  function editNote(pos) {
+    editAtom(pos, openNote, "Change note");
+  }
+  function editCrossRef(pos) {
+    editAtom(pos, ({ target }, change2) => openCrossRef(reportBlocks(), target, change2), "Change cross-reference");
+  }
+  function reportBlocks() {
+    const out = [];
+    view.state.doc.forEach((section) => section.forEach((b) => out.push({ type: b.type.name, id: b.attrs.id, text: b.textContent, attrs: b.attrs })));
+    return out;
   }
   function linkRange($pos, type = schema.marks.link) {
     const isLinked = (n) => n && n.isText ? type.isInSet(n.marks) : null;
@@ -18845,7 +19095,11 @@
       return true;
     }
     if (node && node.type === schema.nodes.footnote) {
-      editFootnote(pos, node);
+      editNote(pos);
+      return true;
+    }
+    if (node && node.type === schema.nodes.cross_ref) {
+      editCrossRef(pos);
       return true;
     }
     return false;
@@ -18987,7 +19241,7 @@
         })
       );
     }
-    let timer4 = 0;
+    let timer5 = 0;
     async function check() {
       const ref = input.value.trim();
       if (!ref) return null;
@@ -18998,8 +19252,8 @@
       return v;
     }
     input.oninput = () => {
-      window.clearTimeout(timer4);
-      timer4 = window.setTimeout(check, 250);
+      window.clearTimeout(timer5);
+      timer5 = window.setTimeout(check, 250);
     };
     const insert2 = () => {
       const ref = input.value.trim();
@@ -19029,7 +19283,7 @@
     $("math-title").textContent = inline2 ? "Inline equation" : "Display equation";
     placeNear(pop, rect);
     input.focus();
-    let timer4 = 0;
+    let timer5 = 0;
     const check = async () => {
       const r = await call("check_equation", { latex: input.value });
       if (r.kind !== "equation") return;
@@ -19037,8 +19291,8 @@
       status.classList.toggle("error", !r.ok);
     };
     input.oninput = () => {
-      window.clearTimeout(timer4);
-      timer4 = window.setTimeout(check, 300);
+      window.clearTimeout(timer5);
+      timer5 = window.setTimeout(check, 300);
     };
     if (input.value) check();
     else status.textContent = "LaTeX, e.g. \\frac{a}{b}. Use {{Table[Column]}} for live values.";
@@ -20100,14 +20354,14 @@
       strip.children[chosen]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       box.setAttribute("aria-activedescendant", `dd-sql-opt-${chosen}`);
     };
-    let timer4 = null;
+    let timer5 = null;
     box.addEventListener("input", (e) => {
       errorAt = null;
       draw6();
       if (e.inputType === "insertText" || e.inputType === "insertCompositionText") show2();
       else close3();
-      clearTimeout(timer4);
-      timer4 = setTimeout(() => wantColumns(box.value), 400);
+      clearTimeout(timer5);
+      timer5 = setTimeout(() => wantColumns(box.value), 400);
     });
     box.addEventListener("scroll", sync2);
     let blurTimer = null;
@@ -22440,7 +22694,7 @@
   }
 
   // src/charts.js
-  var KINDS2 = [
+  var KINDS3 = [
     ["bar", "Bar"],
     ["horizontal_bar", "Horizontal bar"],
     ["stacked_bar", "Stacked bar"],
@@ -22529,7 +22783,7 @@
   function renderThumbs() {
     fill(
       $("cc-thumb-grid"),
-      KINDS2.map(
+      KINDS3.map(
         ([kind, label2]) => h(
           "button",
           {
@@ -22780,7 +23034,7 @@
   }
 
   // src/chartspanel.js
-  var KIND_LABEL = new Map(KINDS2);
+  var KIND_LABEL = new Map(KINDS3);
   var cp = {
     charts: [],
     selected: null,
@@ -24613,25 +24867,25 @@
     const near = Object.values(looks).some((l) => marginAt(point.y, page3.h, l.margins));
     if (!near) return false;
     const sec = await sectionOfPage(point.page);
-    const look = sec && looks[sec.master_page];
-    const part = look && marginAt(point.y, page3.h, look.margins);
+    const look2 = sec && looks[sec.master_page];
+    const part = look2 && marginAt(point.y, page3.h, look2.margins);
     if (!part) return false;
-    const before = look.first_page && point.page > 0 ? await sectionOfPage(point.page - 1) : null;
-    const pages = runningPages(look, point.page + 1, !before || before.id !== sec.id);
-    openRunningBox(point.page, sec.master_page, look, part, pages);
+    const before = look2.first_page && point.page > 0 ? await sectionOfPage(point.page - 1) : null;
+    const pages = runningPages(look2, point.page + 1, !before || before.id !== sec.id);
+    openRunningBox(point.page, sec.master_page, look2, part, pages);
     return true;
   }
-  function pagesInWords(look, pages) {
+  function pagesInWords(look2, pages) {
     if (pages === "first") return "first page of each section";
     if (pages === "even") return "even pages";
-    if (look.even_pages) return "odd pages";
-    return look.first_page ? "pages after the first" : null;
+    if (look2.even_pages) return "odd pages";
+    return look2.first_page ? "pages after the first" : null;
   }
-  function openRunningBox(pageIndex, master, look, part, pages) {
+  function openRunningBox(pageIndex, master, look2, part, pages) {
     closeRunningBox();
     const editor = $("page-editor");
     const page3 = live.pages[pageIndex];
-    const before = runningOf(look, part, pages);
+    const before = runningOf(look2, part, pages);
     const pictures3 = [];
     const name = part === "header" ? "Header" : "Footer";
     const inputs = ["start", "center", "end"].map((slot3) => {
@@ -24697,8 +24951,8 @@
     const cancel = h("button", { type: "button", class: "btn-subtle" }, "Cancel");
     const box = h(
       "div",
-      { class: "page-running-box", role: "dialog", "aria-label": `${name} of ${look.label}` },
-      h("div", { class: "page-running-head" }, h("strong", {}, [name, look.label, pagesInWords(look, pages)].filter(Boolean).join(" · ")), h("span", { class: "muted" }, ` Every section on this master page shows it.`)),
+      { class: "page-running-box", role: "dialog", "aria-label": `${name} of ${look2.label}` },
+      h("div", { class: "page-running-head" }, h("strong", {}, [name, look2.label, pagesInWords(look2, pages)].filter(Boolean).join(" · ")), h("span", { class: "muted" }, ` Every section on this master page shows it.`)),
       h(
         "div",
         { class: "page-running-slots" },
@@ -24931,7 +25185,7 @@
     }
     return false;
   }
-  function drawMarks(layer, marks, look) {
+  function drawMarks(layer, marks, look2) {
     const byPage = /* @__PURE__ */ new Map();
     for (const m of marks) {
       if (!byPage.has(m.at.page)) byPage.set(m.at.page, []);
@@ -24944,7 +25198,7 @@
       fill(
         host,
         list2.map((m) => {
-          const box = h("div", { class: look(m) });
+          const box = h("div", { class: look2(m) });
           Object.assign(box.style, shadeStyle(m.at, scale()));
           return box;
         })
@@ -25034,9 +25288,9 @@
     typedAt: () => live.follow ? reportProof.typedAt() : null,
     /** Underlines `marks`, in place of those before; `look(mark)` gives the
      * class. */
-    draw(marks, look) {
-      live.proof = { marks, look };
-      drawMarks(".live-proofs", marks, look);
+    draw(marks, look2) {
+      live.proof = { marks, look: look2 };
+      drawMarks(".live-proofs", marks, look2);
     }
   };
   var pagesText = {
@@ -25727,7 +25981,7 @@
     looking: false,
     noted: false
   };
-  var KINDS3 = {
+  var KINDS4 = {
     spelling: {
       title: "Spelling",
       async fixes(issue) {
@@ -25865,7 +26119,7 @@
     );
   }
   async function fix(issue, text2) {
-    const label2 = `${KINDS3[issue.kind].title} change`;
+    const label2 = `${KINDS4[issue.kind].title} change`;
     if (!reportProof.put(issue, text2, label2)) {
       const r = await callInOrder("replace", { text: issue.text, with: text2, match_case: true, at: issue.at });
       if (r.kind !== "replaced" || !r.count) {
@@ -25879,7 +26133,7 @@
   }
   async function openMenu(issue, x, y, closed = () => {
   }) {
-    const kind = KINDS3[issue.kind];
+    const kind = KINDS4[issue.kind];
     const fixes = await kind.fixes(issue);
     const lines = fixes.map((text2) => [fixLabel(text2), () => fix(issue, text2), text2 ? `Change to ${text2}` : "Delete the underlined text"]);
     const note = kind.note ? [kind.note(issue)] : [];
@@ -26080,13 +26334,13 @@
   }
   function withoutIds(slice, copy2) {
     const last = slice.content.childCount - 1;
-    const strip = (node, cut) => cut && "id" in node.attrs ? node.type.create({ ...node.attrs, id: null }, node.content, node.marks) : node;
+    const strip = (node, cut2) => cut2 && "id" in node.attrs ? node.type.create({ ...node.attrs, id: null }, node.content, node.marks) : node;
     const deep = (fragment, open4) => {
       const nodes = [];
       fragment.forEach((n, _o, i2) => {
-        const cut = copy2 || open4.start && i2 === 0 || open4.end && i2 === last;
+        const cut2 = copy2 || open4.start && i2 === 0 || open4.end && i2 === last;
         const inner = n.type === schema.nodes.section ? n.copy(deep(n.content, open4)) : n;
-        nodes.push(strip(inner, cut));
+        nodes.push(strip(inner, cut2));
       });
       return Fragment.from(nodes);
     };
@@ -26174,7 +26428,7 @@
     if (parent.type === schema.nodes.paragraph) block3 = { type: parent.type, attrs: { style, align, format: format3 } };
     return { marks: marks.filter((m) => PAINTED.includes(m.type)), block: block3 };
   }
-  function paint5(view2, look) {
+  function paint5(view2, look2) {
     const { doc: doc3, selection, tr } = view2.state;
     let { from, to } = selection;
     const { $from } = selection;
@@ -26185,12 +26439,12 @@
     }
     eachText(doc3, from, to, (node, pos, a, b) => {
       const whole3 = a === 0 && b === node.content.size;
-      if (!look.block || !whole3 || node.type === schema.nodes.item_text) return;
-      tr.setNodeMarkup(pos, look.block.type, { ...keptAttrs(node), ...look.block.attrs });
+      if (!look2.block || !whole3 || node.type === schema.nodes.item_text) return;
+      tr.setNodeMarkup(pos, look2.block.type, { ...keptAttrs(node), ...look2.block.attrs });
     });
     if (from < to) {
       for (const type of PAINTED) tr.removeMark(from, to, type);
-      for (const mark4 of look.marks) tr.addMark(from, to, mark4);
+      for (const mark4 of look2.marks) tr.addMark(from, to, mark4);
     }
     if (tr.docChanged) view2.dispatch(tr.setMeta("label", "Format painter"));
   }
@@ -26239,11 +26493,11 @@
     popMenu(CASES.map(([how, label2]) => [label2, () => toCase(how)]), box.left, box.bottom + 4, "Change case", focusDocument);
   }
   var painter = { look: null, keep: false };
-  function setPainter(look, keep = false) {
-    Object.assign(painter, { look, keep });
-    $("fmt-painter").classList.toggle("btn-active", Boolean(look));
-    $("fmt-painter").setAttribute("aria-pressed", String(Boolean(look)));
-    document.body.classList.toggle("painting", Boolean(look));
+  function setPainter(look2, keep = false) {
+    Object.assign(painter, { look: look2, keep });
+    $("fmt-painter").classList.toggle("btn-active", Boolean(look2));
+    $("fmt-painter").setAttribute("aria-pressed", String(Boolean(look2)));
+    document.body.classList.toggle("painting", Boolean(look2));
   }
   async function pressPainter(e) {
     if (e.detail === 2) {
@@ -26256,14 +26510,14 @@
       return;
     }
     painter.keep = false;
-    const look = await pagesText.read(() => lookHere(editorView()));
-    if (look) setPainter(look, painter.keep);
+    const look2 = await pagesText.read(() => lookHere(editorView()));
+    if (look2) setPainter(look2, painter.keep);
     else toast("Put the cursor in the text whose look you want first.");
   }
   function onSelected() {
-    const { look, keep } = painter;
-    if (!look) return;
-    onSelection(() => paint5(editorView(), look));
+    const { look: look2, keep } = painter;
+    if (!look2) return;
+    onSelection(() => paint5(editorView(), look2));
     if (!keep) setPainter(null);
   }
   function initQuickEdit() {
@@ -26463,7 +26717,7 @@
   // src/ruler.js
   var PT_PER_MM2 = 72 / 25.4;
   var OFF_PX = 24;
-  var KINDS4 = ["start", "center", "end", "decimal"];
+  var KINDS5 = ["start", "center", "end", "decimal"];
   var mark2 = (align, rtl) => ({ start: rtl ? "┘" : "└", center: "┴", end: rtl ? "└" : "┘", decimal: "┴·" })[align];
   var ruler = {
     /** View > Ruler, kept with the user's writing settings. */
@@ -26482,10 +26736,10 @@
   }
   function textArea(page3) {
     const section = pagesText.section();
-    const look = section && store.state?.page_looks?.[section.master_page];
-    if (!look) return null;
-    const m = look.margins;
-    const [left, right] = look.mirror_margins && page3 % 2 === 1 ? [m.right, m.left] : [m.left, m.right];
+    const look2 = section && store.state?.page_looks?.[section.master_page];
+    if (!look2) return null;
+    const m = look2.margins;
+    const [left, right] = look2.mirror_margins && page3 % 2 === 1 ? [m.right, m.left] : [m.left, m.right];
     return [left, right];
   }
   function later() {
@@ -26549,8 +26803,8 @@
     kind.addEventListener("mousedown", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      ruler.kind = KINDS4[(KINDS4.indexOf(ruler.kind) + 1) % KINDS4.length];
-      const words2 = tabAligns(ruler.block?.rtl)[KINDS4.indexOf(ruler.kind)][1];
+      ruler.kind = KINDS5[(KINDS5.indexOf(ruler.kind) + 1) % KINDS5.length];
+      const words2 = tabAligns(ruler.block?.rtl)[KINDS5.indexOf(ruler.kind)][1];
       kind.textContent = mark2(ruler.kind, ruler.block?.rtl);
       kind.title = `A click on the ruler adds a ${words2.toLowerCase()} stop: click to change it`;
     });
@@ -26629,9 +26883,9 @@
   }
   async function charactersMenu(e) {
     const box = e.currentTarget.getBoundingClientRect();
-    const look = await pagesText.read(() => lookHere(editorView()));
+    const look2 = await pagesText.read(() => lookHere(editorView()));
     const block3 = await spacedBlock();
-    const mark4 = (name) => look?.marks.find((m) => m.type.name === name);
+    const mark4 = (name) => look2?.marks.find((m) => m.type.name === name);
     const spacing = Number(mark4("letter_spacing")?.attrs.value ?? 0);
     const ticked = (on2, words2) => on2 ? `✓ ${words2}` : words2;
     const drop = block3?.type.name === "paragraph" ? block3.attrs.format?.drop_cap_lines ?? 0 : null;
@@ -27850,7 +28104,7 @@
     ["bangla", "১, ২, ৩"],
     ["arabic_indic", "١, ٢, ٣"]
   ];
-  var LISTS = [
+  var LISTS2 = [
     ["table_of_contents", "Contents"],
     ["list_of_tables", "List of tables"],
     ["list_of_figures", "List of figures"]
@@ -27888,7 +28142,7 @@
       every: setup.line_numbers && setup.line_numbers.every > 0 ? setup.line_numbers.every : 1
     };
     for (const m of MARGINS) form[m] = setup.margins[m];
-    for (const [id] of LISTS) form[id] = setup.generated.includes(id);
+    for (const [id] of LISTS2) form[id] = setup.generated.includes(id);
     return form;
   }
   function textArea2(setup) {
@@ -27924,7 +28178,7 @@
       different_first: form.first,
       different_even: form.even,
       show_document_title: form.title,
-      generated: LISTS.map(([id]) => id).filter((id) => form[id]),
+      generated: LISTS2.map(([id]) => id).filter((id) => form[id]),
       // `every` 0 takes them away.
       line_numbers: lines === "none" ? { every: 0 } : { restart: lines, every: form.every }
     };
@@ -27974,7 +28228,7 @@
       row(pick("lines", "Start at 1", LINE_NUMBERS), mm3("every", "Show every")),
       h("p", { class: "muted" }, "In the margin beside the text, not in tables. A paragraph can leave them out in its Paragraph window."),
       heading("At the start of the section"),
-      ticks(tick("title", "Report title, large"), LISTS.map(([id, label2]) => tick(id, label2)))
+      ticks(tick("title", "Report title, large"), LISTS2.map(([id, label2]) => tick(id, label2)))
     );
     inputs.every.step = "1";
     const follow2 = () => {
@@ -27999,8 +28253,8 @@
   function setupTarget() {
     const section = pagesText.section() || sectionHere();
     const looks = store.state && store.state.page_looks || {};
-    const look = section && looks[section.master_page];
-    if (!look) {
+    const look2 = section && looks[section.master_page];
+    if (!look2) {
       toast("This section’s master page is not in the report. Pick another one in the outline first.", "error");
       return null;
     }
@@ -28009,7 +28263,7 @@
       if (s.attrs.master_page === section.master_page) sections += 1;
     });
     const used = sections === 1 ? "the one section" : `all ${sections} sections`;
-    return { section, look, looks, used };
+    return { section, look: look2, looks, used };
   }
   async function sendSetup(request) {
     const r = await callInOrder("set_page_setup", request);
@@ -28026,9 +28280,9 @@
   function openPageSetup() {
     const target = setupTarget();
     if (!target) return;
-    const { section, look, looks, used } = target;
+    const { section, look: look2, looks, used } = target;
     const names = Object.values(looks).map((l) => l.label);
-    const form = pageForm({ ...formFromSetup(look.setup), apply: "page" }, used, copyName(look.label, names));
+    const form = pageForm({ ...formFromSetup(look2.setup), apply: "page" }, used, copyName(look2.label, names));
     dialog("Page setup", form.node, [], "Apply", () => {
       const values = form.read();
       const { setup, error } = setupFromForm(values);
@@ -28140,12 +28394,12 @@
   function openPageDesign() {
     const target = setupTarget();
     if (!target) return;
-    const { section, look, looks, used } = target;
+    const { section, look: look2, looks, used } = target;
     const same = sameEverywhere(Object.values(looks).map((l) => l.setup));
-    const values = formFromDesign(look.setup);
+    const values = formFromDesign(look2.setup);
     for (const part of PARTS) values[`all-${part}`] = same[part];
-    const form = designForm(values, look.setup.mirror_margins);
-    const intro = h("p", { class: "muted" }, `Drawn behind the text of ${used} on ${look.label}.`);
+    const form = designForm(values, look2.setup.mirror_margins);
+    const intro = h("p", { class: "muted" }, `Drawn behind the text of ${used} on ${look2.label}.`);
     dialog("Page design", h("div", null, intro, form.node), [], "Apply", () => {
       const read = form.read();
       const { design, error } = designFromForm(read);
@@ -38687,6 +38941,16 @@
               { label: "Sources", icon: "📚", tip: "Add and change the works the report cites, and the citation style", run: () => openSources() },
               { label: "Mark for index", icon: "🔖", tip: "List the selected words in the index, or change how they are listed", run: () => editorCommands.markIndex() },
               { label: "Index", icon: "🔤", tip: "Insert the index: the marked words with their page numbers", run: () => editorCommands.index() }
+            ]
+          },
+          {
+            name: "Notes and contents",
+            pri: 2,
+            items: [
+              { label: "Footnote", icon: "†", tip: "A note at the foot of the page, numbered at the cursor", run: () => editorCommands.note(false) },
+              { label: "Endnote", icon: "‡", tip: "A note printed at the end of the section or of the report", run: () => editorCommands.note(true) },
+              { label: "Cross-reference", icon: "↗", tip: "Refer to a heading, table, figure or equation by its number, which follows when it changes", run: () => editorCommands.crossRef() },
+              { label: "Contents list", icon: "≣", tip: "Insert a table of contents, a list of tables or a list of figures after this paragraph", run: () => editorCommands.contents() }
             ]
           },
           {

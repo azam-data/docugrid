@@ -781,3 +781,59 @@ fn characters_and_a_large_first_letter_are_words_own() {
         assert!(xml.contains(part), "{part} in {xml}");
     }
 }
+
+#[test]
+fn endnotes_and_contents_lists_are_words_own() {
+    let text = |t: &str| serde_json::json!({"type": "text", "text": t});
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "endnotes_at": "section", "sections": [
+        {"id": "s1", "master_page": "report-body", "columns": {"count": 2, "gap_mm": 6}, "blocks": [
+            {"id": "b1", "content": {"type": "contents", "levels": 2}},
+            {"id": "h", "content": {"type": "heading", "level": 1, "inlines": [text("Head")]}},
+            {"id": "b2", "content": {"type": "contents", "list": "figures", "title": ""}},
+            {"id": "b3", "content": {"type": "paragraph", "inlines": [
+                text("A"),
+                {"type": "footnote", "inlines": [text("Foot")]},
+                {"type": "footnote", "endnote": true, "inlines": [
+                    {"type": "text", "text": "End", "marks": {"link": "https://example.com/"}}]}
+            ]}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let (store, _) = assets();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/notes.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let part = |name: &str| String::from_utf8(files[name].clone()).unwrap();
+    let xml = part("word/document.xml");
+    assert_eq!(xml.matches("<w:endnoteReference w:id=\"1\"/>").count(), 1);
+    assert_eq!(xml.matches("<w:footnoteReference w:id=\"1\"/>").count(), 1);
+    assert!(xml.contains(" TOC \\o \"1-2\" \\h \\z \\u "), "{xml}");
+    assert!(xml.contains(" TOC \\h \\z \\c \"Figure\" "));
+    assert_eq!(xml.matches("TOCHeading").count(), 1, "one has no title");
+    // Only the section's last part prints its notes.
+    let parts = xml.matches("<w:sectPr>").count();
+    assert_eq!(xml.matches("<w:noEndnote/>").count(), parts - 1);
+    assert!(!xml[xml.rfind("<w:sectPr>").unwrap()..].contains("noEndnote"));
+    let notes = part("word/endnotes.xml");
+    assert!(notes.contains("<w:endnoteRef/>") && notes.contains(">End</w:t>"));
+    let rels = part("word/_rels/endnotes.xml.rels");
+    assert!(rels.contains("https://example.com/"));
+    assert_eq!(rels.matches("<Relationship ").count(), 1);
+    assert!(!files.contains_key("word/_rels/footnotes.xml.rels"));
+    assert!(
+        part("word/settings.xml")
+            .contains("<w:pos w:val=\"sectEnd\"/><w:numFmt w:val=\"lowerRoman\"/>")
+    );
+    assert!(part("[Content_Types].xml").contains("/word/endnotes.xml"));
+}

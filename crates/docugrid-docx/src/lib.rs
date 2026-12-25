@@ -11,7 +11,7 @@
 //! * charts as SVG pictures with a PNG fallback for older Word versions;
 //! * pictures (crop applied);
 //! * equations as Office Math, so they stay editable;
-//! * footnotes, cross-references (as links to bookmarks), captions with
+//! * footnotes, endnotes, cross-references (as links to bookmarks), captions with
 //!   Word's own `SEQ` numbering, and contents lists as Word fields;
 //! * one Word section per DocuGrid section, with paper size, orientation,
 //!   margins, columns, headers, footers, page numbers, page borders and
@@ -29,9 +29,10 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
-    Align, Block, BlockContent, BlockId, BorderStyle, ChartWidth, Citations, Indents, IndexTerm,
-    Inline, Lang, ListItem, Marks, ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement,
-    Script, Section, Sparkline, TabAlign, TabLeader, TabStop, TableLayout, index_mark_at,
+    Align, Block, BlockContent, BlockId, BorderStyle, ChartWidth, Citations, ContentsList,
+    EndnotePlace, Indents, IndexTerm, Inline, Lang, ListItem, Marks, ParagraphBorder,
+    ParagraphFormat, ParagraphStyle, Placement, Script, Section, Sparkline, TabAlign, TabLeader,
+    TabStop, TableLayout, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
@@ -279,6 +280,7 @@ struct Target {
     text: String,
 }
 
+#[derive(Clone)]
 struct Rel {
     id: String,
     kind: &'static str,
@@ -305,6 +307,7 @@ struct Writer<'a> {
     sparklines: BTreeMap<String, Picture>,
     images: BTreeMap<String, Picture>,
     footnotes: Vec<String>,
+    endnotes: Vec<String>,
     /// Ordered flag of each list instance (`w:num`), in order.
     lists: Vec<bool>,
     targets: BTreeMap<String, Target>,
@@ -357,6 +360,7 @@ impl<'a> Writer<'a> {
             sparklines: BTreeMap::new(),
             images: BTreeMap::new(),
             footnotes: Vec::new(),
+            endnotes: Vec::new(),
             lists: Vec::new(),
             targets: BTreeMap::new(),
             broken: BTreeSet::new(),
@@ -443,6 +447,7 @@ impl<'a> Writer<'a> {
                 BlockContent::ColumnBreak => "column".into(),
                 BlockContent::Bibliography { .. } => "references".into(),
                 BlockContent::Index => "index".into(),
+                BlockContent::Contents { .. } => "contents".into(),
             };
             self.targets.insert(
                 block.id.as_str().to_string(),
@@ -636,15 +641,20 @@ impl<'a> Writer<'a> {
                         self.broken.insert(format!("#{target}"));
                     }
                 },
-                Inline::Footnote { inlines } => {
+                Inline::Footnote { inlines, endnote } => {
                     let inner = self.inlines(inlines, lang);
-                    let id = self.footnotes.len() + 1;
-                    self.footnotes.push(format!(
-                        "<w:footnote w:id=\"{id}\"><w:p><w:pPr><w:pStyle w:val=\"FootnoteText\"/></w:pPr><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> </w:t></w:r>{inner}</w:p></w:footnote>"
+                    let (notes, kind, style) = if *endnote {
+                        (&mut self.endnotes, "endnote", "Endnote")
+                    } else {
+                        (&mut self.footnotes, "footnote", "Footnote")
+                    };
+                    let id = notes.len() + 1;
+                    notes.push(format!(
+                        "<w:{kind} w:id=\"{id}\"><w:p><w:pPr><w:pStyle w:val=\"{style}Text\"/></w:pPr><w:r><w:rPr><w:rStyle w:val=\"{style}Reference\"/></w:rPr><w:{kind}Ref/></w:r><w:r><w:t xml:space=\"preserve\"> </w:t></w:r>{inner}</w:p></w:{kind}>"
                     ));
                     let _ = write!(
                         s,
-                        "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"{id}\"/></w:r>"
+                        "<w:r><w:rPr><w:rStyle w:val=\"{style}Reference\"/></w:rPr><w:{kind}Reference w:id=\"{id}\"/></w:r>"
                     );
                 }
                 Inline::LineBreak => s.push_str("<w:r><w:br/></w:r>"),
@@ -1267,6 +1277,11 @@ impl<'a> Writer<'a> {
                     list_field("INDEX \\e \", \" \\c \"1\"")
                 );
             }
+            BlockContent::Contents {
+                list,
+                title,
+                levels,
+            } => self.contents(*list, title.as_deref(), *levels, out),
             BlockContent::ColumnBreak => {
                 // In one column Word would treat it as a page break.
                 if self.part_cols > 1 {
@@ -1275,6 +1290,37 @@ impl<'a> Writer<'a> {
             }
         }
         Ok(())
+    }
+
+    /// A contents list as Word's own field; `title` `None` is the theme's,
+    /// empty is none.
+    fn contents(
+        &mut self,
+        list: ContentsList,
+        title: Option<&str>,
+        levels: Option<u8>,
+        out: &mut String,
+    ) {
+        self.needs_update = true;
+        let typo = &self.input.theme.typography;
+        let (own, instr) = match list {
+            ContentsList::Headings => {
+                let n = levels.unwrap_or(3);
+                let instr = format!("TOC \\o \"1-{n}\" \\h \\z \\u");
+                (&typo.contents_title, instr)
+            }
+            ContentsList::Tables => (&typo.tables_title, "TOC \\h \\z \\c \"Table\"".into()),
+            ContentsList::Figures => (&typo.figures_title, "TOC \\h \\z \\c \"Figure\"".into()),
+        };
+        let title = title.unwrap_or(own);
+        if !title.trim().is_empty() {
+            let _ = write!(
+                out,
+                "<w:p><w:pPr><w:pStyle w:val=\"TOCHeading\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>",
+                esc(title)
+            );
+        }
+        let _ = write!(out, "<w:p>{}</w:p>", list_field(&instr));
     }
 
     /// The reference list: one paragraph a work, with a hanging indent
@@ -1578,13 +1624,20 @@ impl<'a> Writer<'a> {
             return;
         }
         let restart = std::mem::take(&mut self.restart_pending);
-        let sect = self.sect_pr(&section, &mp, turn, restart);
+        let sect = self.sect_pr(&section, &mp, turn, restart, false);
         let _ = write!(out, "<w:p><w:pPr>{sect}</w:pPr></w:p>");
         self.part_new_page = false;
         self.part_empty = true;
     }
 
-    fn sect_pr(&mut self, section: &Section, mp: &MasterPage, turn: bool, restart: bool) -> String {
+    fn sect_pr(
+        &mut self,
+        section: &Section,
+        mp: &MasterPage,
+        turn: bool,
+        restart: bool,
+        last: bool,
+    ) -> String {
         let (w, h) = mp.paper.size_mm();
         let landscape = (mp.orientation == Orientation::Landscape) != turn;
         let (w, h, orient) = if landscape {
@@ -1669,6 +1722,10 @@ impl<'a> Writer<'a> {
                 if self.part_line { " w:sep=\"1\"" } else { "" }
             );
         }
+        if !last && self.input.document.endnotes_at == EndnotePlace::Section {
+            // The notes wait for the section's last part.
+            s.push_str("<w:noEndnote/>");
+        }
         if own_first {
             s.push_str("<w:titlePg/>");
         }
@@ -1682,7 +1739,6 @@ impl<'a> Writer<'a> {
     fn body(&mut self) -> Result<String, DocxError> {
         let mut body = String::new();
         let sections = self.input.document.sections.clone();
-        let typo = self.input.theme.typography.clone();
         let count = sections.len();
         for (n, section) in sections.iter().enumerate() {
             let Some(mp) = self
@@ -1717,20 +1773,12 @@ impl<'a> Writer<'a> {
                 );
             }
             for g in &mp.generated {
-                self.needs_update = true;
-                let (title, instr) = match g {
-                    Generated::TableOfContents => {
-                        (&typo.contents_title, "TOC \\o \"1-3\" \\h \\z \\u")
-                    }
-                    Generated::ListOfTables => (&typo.tables_title, "TOC \\h \\z \\c \"Table\""),
-                    Generated::ListOfFigures => (&typo.figures_title, "TOC \\h \\z \\c \"Figure\""),
+                let list = match g {
+                    Generated::TableOfContents => ContentsList::Headings,
+                    Generated::ListOfTables => ContentsList::Tables,
+                    Generated::ListOfFigures => ContentsList::Figures,
                 };
-                let _ = write!(
-                    body,
-                    "<w:p><w:pPr><w:pStyle w:val=\"TOCHeading\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p><w:p>{}</w:p>",
-                    esc(title),
-                    list_field(instr)
-                );
+                self.contents(list, None, None, &mut body);
             }
             for block in &section.blocks {
                 if let Some(c) = section.columns {
@@ -1744,7 +1792,7 @@ impl<'a> Writer<'a> {
                 self.block(block, &mut body)?;
             }
             let restart = std::mem::take(&mut self.restart_pending);
-            let sect = self.sect_pr(section, &mp, false, restart);
+            let sect = self.sect_pr(section, &mp, false, restart, true);
             if n + 1 == count {
                 body.push_str(&sect);
             } else {
@@ -1900,6 +1948,8 @@ fn styles(theme: &docugrid_typeset::Theme) -> String {
 <w:style w:type="paragraph" w:styleId="TOCHeading"><w:name w:val="TOC Heading"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{heading}"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr></w:style>
 <w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="EndnoteText"><w:name w:val="endnote text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:sz w:val="{small}"/><w:szCs w:val="{small}"/></w:rPr></w:style>
+<w:style w:type="character" w:styleId="EndnoteReference"><w:name w:val="endnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>
 <w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="{link}"/><w:u w:val="single"/></w:rPr></w:style>
 <w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
 <w:style w:type="table" w:styleId="DocuGridTable"><w:name w:val="DocuGrid Table"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="8" w:space="0" w:color="{heading}"/><w:bottom w:val="single" w:sz="8" w:space="0" w:color="{heading}"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="D5DAE0"/></w:tblBorders><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
@@ -1955,14 +2005,15 @@ fn numbering(lists: &[bool]) -> String {
     s
 }
 
-fn footnotes(notes: &[String]) -> String {
+/// The part that holds the footnotes or the endnotes (`kind`).
+fn notes_xml(kind: &str, notes: &[String]) -> String {
     let mut s = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:footnotes {NS}><w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{kind}s {NS}><w:{kind} w:type=\"separator\" w:id=\"-1\"><w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr><w:r><w:separator/></w:r></w:p></w:{kind}><w:{kind} w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:{kind}>"
     );
     for n in notes {
         s.push_str(n);
     }
-    s.push_str("</w:footnotes>");
+    let _ = write!(s, "</w:{kind}s>");
     s
 }
 
@@ -2008,13 +2059,13 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document {NS}><w:body>{body}</w:body></w:document>"
     );
     let rels = rels_xml(
-        r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>"#,
+        r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/><Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes" Target="endnotes.xml"/>"#,
         &w.rels,
     );
 
     let mut types = String::from(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="svg" ContentType="image/svg+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>"#,
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="svg" ContentType="image/svg+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/endnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>"#,
     );
     for (part, ct) in &w.content_overrides {
         let _ = write!(
@@ -2046,9 +2097,13 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
     } else {
         ""
     };
+    let notes_at = match w.input.document.endnotes_at {
+        EndnotePlace::Report => "<w:pos w:val=\"docEnd\"/>",
+        EndnotePlace::Section => "<w:pos w:val=\"sectEnd\"/>",
+    };
     let settings = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{mirror}{borders}<w:defaultTabStop w:val="720"/>{hyphens}{even}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{mirror}{borders}<w:defaultTabStop w:val="720"/>{hyphens}{even}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:endnotePr>{notes_at}<w:numFmt w:val="lowerRoman"/><w:endnote w:id="-1"/><w:endnote w:id="0"/></w:endnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
     );
     let core = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -2072,12 +2127,22 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
             "word/numbering.xml".into(),
             numbering(&w.lists).into_bytes(),
         ),
-        (
-            "word/footnotes.xml".into(),
-            footnotes(&w.footnotes).into_bytes(),
-        ),
         ("word/settings.xml".into(), settings.into_bytes()),
     ];
+    for (kind, notes) in [("footnote", &w.footnotes), ("endnote", &w.endnotes)] {
+        let xml = notes_xml(kind, notes);
+        // A link or a picture in a note is looked up in the notes' own
+        // relations, not the document's.
+        let used = |r: &&Rel| xml.contains(&format!("\"{}\"", r.id));
+        let own: Vec<Rel> = w.rels.iter().filter(used).cloned().collect();
+        if !own.is_empty() {
+            files.push((
+                format!("word/_rels/{kind}s.xml.rels"),
+                rels_xml("", &own).into_bytes(),
+            ));
+        }
+        files.push((format!("word/{kind}s.xml"), xml.into_bytes()));
+    }
     for (name, xml) in std::mem::take(&mut w.parts) {
         files.push((name, xml.into_bytes()));
     }

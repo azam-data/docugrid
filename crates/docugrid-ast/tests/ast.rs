@@ -65,6 +65,7 @@ fn sample() -> Document {
                 },
                 Inline::Footnote {
                     inlines: vec![Inline::text("Source: ALCO pack")],
+                    endnote: false,
                 },
             ],
         },
@@ -927,4 +928,48 @@ fn saved_texts_are_kept_replaced_dropped_and_undone() {
         },
     ];
     assert!(doc.validate().is_err());
+}
+
+#[test]
+fn endnotes_and_contents_lists_are_checked_and_undo() {
+    let doc = |block: serde_json::Value| {
+        let v = serde_json::json!({"schema_version": 1, "title": "T", "sections": [
+            {"id": "s", "master_page": "report-body", "blocks": [{"id": "b", "content": block}]}]});
+        Document::from_json(&serde_json::to_vec(&v).unwrap())
+    };
+    let note = serde_json::json!({"type": "paragraph", "inlines": [
+        {"type": "footnote", "endnote": true, "inlines": [{"type": "text", "text": "N"}]}]});
+    let mut d = doc(note).unwrap();
+    // A report without the new settings is written as before.
+    let written = |d: &Document| String::from_utf8(d.to_json().unwrap()).unwrap();
+    assert!(!written(&d).contains("endnotes_at"));
+    let undo = docugrid_ast::Command::SetEndnotePlace {
+        at: docugrid_ast::EndnotePlace::Section,
+    }
+    .apply(&mut d)
+    .unwrap();
+    assert!(written(&d).contains("\"endnotes_at\""));
+    for c in undo {
+        c.apply(&mut d).unwrap();
+    }
+    assert!(!written(&d).contains("endnotes_at"));
+    for (block, ok) in [
+        (serde_json::json!({"type": "contents"}), true),
+        (
+            serde_json::json!({"type": "contents", "list": "tables", "title": ""}),
+            true,
+        ),
+        (serde_json::json!({"type": "contents", "levels": 3}), true),
+        (serde_json::json!({"type": "contents", "levels": 4}), false),
+        (
+            serde_json::json!({"type": "contents", "list": "figures", "levels": 1}),
+            false,
+        ),
+    ] {
+        assert_eq!(doc(block.clone()).is_ok(), ok, "{block}");
+    }
+    let shown: Vec<String> = [1, 4, 9, 14, 40, 1999]
+        .map(docugrid_ast::endnote_number)
+        .into();
+    assert_eq!(shown, ["i", "iv", "ix", "xiv", "xl", "mcmxcix"]);
 }

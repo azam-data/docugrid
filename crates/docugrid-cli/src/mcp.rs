@@ -58,6 +58,11 @@ fn instructions(grants: &Grants) -> String {
          works cited, set_citation_style picks author_date or numbered, and citations lists them all. \
          Index: marks {\"index\":{\"term\":\"Ratios\",\"sub\":\"LCR\"}} on a text run lists those words in \
          the index (sub is optional), an index block prints it with page numbers, index_terms lists the terms. \
+         Notes: a footnote inline {\"type\":\"footnote\",\"inlines\":[...]} is a footnote, with \"endnote\":true \
+         an endnote; the edit command set_endnote_place {at: report|section} says where endnotes are printed. \
+         A cross_ref inline {\"type\":\"cross_ref\",\"target\":block id} says that block's number or title. A contents \
+         block {\"type\":\"contents\",\"list\":\"headings\"|\"tables\"|\"figures\",\"title\",\"levels\"} lists them with \
+         their pages. \
          Characters: marks also take script (super or sub), small_caps and \
          letter_spacing_tenths_pt (-50 to 200). \
          Spacing: a paragraph, heading or list has a format (space_before_pt, space_after_pt, \

@@ -247,6 +247,8 @@ fields.
   [Saved texts](#saved-texts)). May be left out.
 - `sources` and `citation_style`: the works the report cites (see
   [Sources and citations](#sources-and-citations)). May be left out.
+- `endnotes_at`: where endnotes are printed: `"report"` (at the end of the
+  report, the usual) or `"section"` (at the end of the section they are in).
 
 ### A section
 
@@ -300,6 +302,7 @@ The kinds of `content`:
 | `page_break` | none | Starts a new page. |
 | `bibliography` | `all`: `true` or `false` | The list of the works cited, made from `sources`; `true` lists every source. |
 | `index` | none | The words marked with `index` (see `marks` below), in order, with their page numbers. |
+| `contents` | `list`: `"headings"` (the usual), `"tables"` or `"figures"`; `title` (optional; `""` for none); `levels`: 1 to 3, headings only | A contents list with page numbers. The `front-matter` Master Page starts with such lists already. |
 | `column_break` | none | Starts the next column (a new page with one column). |
 
 ### Text inside a block (inlines)
@@ -309,7 +312,7 @@ The kinds of `content`:
 | `text` | `text`; `marks` (optional) | The text itself. |
 | `line_break` | none | A new line in the same paragraph. |
 | `math` | `latex` | Math inside a line. |
-| `footnote` | `inlines` | A footnote; it can't hold another footnote. |
+| `footnote` | `inlines`; `endnote`: `true` (optional) | A footnote, or with `endnote` a note printed at the end (see `endnotes_at`), numbered i, ii, iii. It can't hold another note. |
 | `cross_ref` | `target`: a block `id` | "see Table 3"; the block must have that id. |
 | `citation` | `source`: a source's `id`; `pages` (optional), such as `"12"` or `"12-14"` | "(Bangladesh Bank, 2023, p. 12)"; the source must be in `sources`. |
 

@@ -97,6 +97,16 @@ function oneOf(dom, name, attr, values) {
 
 const pastedFormat = (dom) => readFormat(dom.getAttribute('data-format'));
 
+/** A copied note's attributes; Rust checks its inlines again. */
+function pastedNote(dom) {
+  try {
+    const { inlines, endnote } = JSON.parse(dom.getAttribute('data-note'));
+    return Array.isArray(inlines) && inlines.length ? { inlines, endnote: endnote === true } : false;
+  } catch {
+    return false;
+  }
+}
+
 /** The direction and spacing that a pasted block came with. */
 const pastedLook = (dom) => ({ ...oneOf(dom, 'dir', 'dir', ['rtl']), format: pastedFormat(dom) });
 
@@ -209,6 +219,12 @@ export const schema = new Schema({
     page_break: atom('page_break', {}, 'page-break'),
     column_break: atom('column_break', {}, 'column-break'),
     index: atom('index', {}, 'index-list'),
+    contents: atom(
+      'contents',
+      { list: { default: 'headings' }, title: { default: null }, levels: { default: null } },
+      'contents-list',
+      (a) => ['headings', 'tables', 'figures'].includes(a.list) && [null, undefined, 1, 2, 3].includes(a.levels) && (a.title === null || a.title === undefined || typeof a.title === 'string'),
+    ),
     bibliography: atom('bibliography', { all: { default: false } }, 'bibliography', (a) => a.all === undefined || typeof a.all === 'boolean'),
     text: { group: 'inline' },
     data_pill: {
@@ -284,9 +300,9 @@ export const schema = new Schema({
       group: 'inline',
       inline: true,
       atom: true,
-      attrs: { inlines: { default: [] } },
-      toDOM: () => ['sup', { class: 'footnote-mark' }, '†'],
-      parseDOM: [],
+      attrs: { inlines: { default: [] }, endnote: { default: false } },
+      toDOM: ({ attrs }) => ['sup', { class: 'footnote-mark', 'data-note': JSON.stringify(attrs) }, attrs.endnote ? '‡' : '†'],
+      parseDOM: [{ tag: 'sup[data-note]', priority: 60, getAttrs: pastedNote }],
     },
     line_break: {
       group: 'inline',

@@ -966,7 +966,10 @@ textarea { font-family: var(--font-mono); resize: vertical; }
 .ProseMirror-gapcursor { display: none; }
 .data-pill.broken, .inline-sparkline.broken { background: #FEF2F2; color: #991B1B; border-bottom-color: #FCA5A5; }
 .math-inline { font-family: var(--font-serif); background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 3px; padding: 0 4px; cursor: pointer; }
-.cross-ref { color: #1D4ED8; font-size: 12px; }
+.cross-ref { color: #1D4ED8; cursor: pointer; }
+.cross-ref.broken { color: #991B1B; background: #FEF2F2; }
+.contents-list { padding: 6px 0; cursor: pointer; }
+.contents-list .embed-label { font-size: 10px; color: var(--paper-muted); text-transform: uppercase; letter-spacing: 0.05em; }
 .footnote-mark { color: #1D4ED8; cursor: pointer; }
 .math-block.has-error { border-color: #FCA5A5; }
 .math-status { display: block; font-size: 11px; color: #991B1B; }

@@ -5,8 +5,8 @@ use std::collections::HashSet;
 
 use crate::model::is_color;
 use crate::model::{
-    Block, BlockContent, Comment, Document, IndexTerm, Inline, ListItem, Marks, SCHEMA_VERSION,
-    SavedText, Section, SectionColumns, Source, Sparkline,
+    Block, BlockContent, Comment, ContentsList, Document, IndexTerm, Inline, ListItem, Marks,
+    SCHEMA_VERSION, SavedText, Section, SectionColumns, Source, Sparkline,
 };
 use crate::{AstError, ParagraphBorder, ParagraphFormat};
 
@@ -181,7 +181,7 @@ fn check_inlines(
                 }
             }
             Inline::CrossRef { .. } | Inline::LineBreak => {}
-            Inline::Footnote { inlines } => {
+            Inline::Footnote { inlines, .. } => {
                 if in_footnote {
                     return Err(invalid(at, "footnotes cannot be nested"));
                 }
@@ -293,6 +293,21 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
                 ));
             }
             check_inlines(ctx, &format!("{at}.caption"), caption, false, &mut count)?;
+        }
+        BlockContent::Contents {
+            list,
+            title,
+            levels,
+        } => {
+            if let Some(title) = title {
+                check_short(ctx, &format!("{at}.title"), title, true)?;
+            }
+            if levels.is_some_and(|n| *list != ContentsList::Headings || !(1..=3).contains(&n)) {
+                return Err(invalid(
+                    format!("{at}.levels"),
+                    "levels is 1 to 3, for a list of headings only",
+                ));
+            }
         }
         BlockContent::PageBreak
         | BlockContent::ColumnBreak

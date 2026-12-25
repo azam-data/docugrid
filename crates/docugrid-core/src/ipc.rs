@@ -1677,6 +1677,8 @@ pub struct DocState {
     /// The theme's text sizes and colours, so the editor's sheets use the
     /// PDF's type.
     pub type_look: TypeLook,
+    /// Where the endnotes are printed (Phase WP).
+    pub endnotes_at: docugrid_ast::EndnotePlace,
     /// A protected file is waiting for its passphrase.
     pub locked_file: Option<String>,
 }
@@ -1750,6 +1752,11 @@ pub struct TypeLook {
     pub contents_title: String,
     pub tables_title: String,
     pub figures_title: String,
+    /// What a cross-reference calls a table and a figure, and whether
+    /// equations have numbers (Phase WP).
+    pub table_supplement: String,
+    pub figure_supplement: String,
+    pub number_equations: bool,
     /// Document font, if not Noto Sans.
     pub font: Option<String>,
     /// Long English words are hyphenated (Phase WP).
@@ -1770,6 +1777,9 @@ impl From<&Typography> for TypeLook {
             contents_title: t.contents_title.clone(),
             tables_title: t.tables_title.clone(),
             figures_title: t.figures_title.clone(),
+            table_supplement: t.table_supplement.clone(),
+            figure_supplement: t.figure_supplement.clone(),
+            number_equations: t.number_equations,
             font: t.font.clone(),
             hyphenate: t.hyphenate,
         }

@@ -37,9 +37,9 @@ pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
 pub use index::{IndexItem, IndexPlace, index_items, index_mark_at};
 pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citation, CitationStyle, Color,
-    Comment, CommentId, Crop, Direction, Document, DropCap, IndexTerm, Inline, Lang, Link,
-    ListItem, Marks, ParagraphStyle, Placement, SCHEMA_VERSION, SavedText, Script, Section,
-    SectionColumns, SectionId, Source, SourceId, SourceKind, Sparkline, SparklineStyle,
-    TableLayout, image_width_mm,
+    Comment, CommentId, ContentsList, Crop, Direction, Document, DropCap, EndnotePlace, IndexTerm,
+    Inline, Lang, Link, ListItem, Marks, ParagraphStyle, Placement, SCHEMA_VERSION, SavedText,
+    Script, Section, SectionColumns, SectionId, Source, SourceId, SourceKind, Sparkline,
+    SparklineStyle, TableLayout, endnote_number, image_width_mm,
 };
 pub use validate::Limits;

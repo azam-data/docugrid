@@ -218,7 +218,7 @@ fn references(document: &Document) -> (Vec<String>, Vec<String>) {
                     out.series.insert(s.reference.trim().to_owned());
                 }
                 Inline::Math { latex: l } => latex(l, out),
-                Inline::Footnote { inlines: inner } => inlines(inner, out),
+                Inline::Footnote { inlines: inner, .. } => inlines(inner, out),
                 _ => {}
             }
         }
@@ -242,7 +242,8 @@ fn references(document: &Document) -> (Vec<String>, Vec<String>) {
                 BlockContent::PageBreak
                 | BlockContent::ColumnBreak
                 | BlockContent::Bibliography { .. }
-                | BlockContent::Index => {}
+                | BlockContent::Index
+                | BlockContent::Contents { .. } => {}
             }
         }
     }

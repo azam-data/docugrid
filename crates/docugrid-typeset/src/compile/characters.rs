@@ -160,6 +160,9 @@ impl Ctx<'_> {
         }
         if let Some(link) = &marks.link {
             s = match link.as_str().strip_prefix('#') {
+                // The pages show words whose target is gone without a link;
+                // an export says so.
+                Some(id) if self.runs.is_some() && !self.targets.contains_key(id) => s,
                 Some(id) => format!("#dg-link({})[{s}];", lit(id)),
                 None => format!("#link({})[{s}];", lit(link.as_str())),
             };

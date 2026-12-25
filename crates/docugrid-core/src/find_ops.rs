@@ -239,7 +239,7 @@ impl<H: Host> Session<H> {
         let block = self.doc.document().block(&m.text.block)?;
         let mut inlines = slot_inlines(&block.content, &p.slot)?;
         if let Some(i) = m.text.footnote {
-            let Inline::Footnote { inlines: note } = &inlines[i] else {
+            let Inline::Footnote { inlines: note, .. } = &inlines[i] else {
                 return None;
             };
             inlines = note;

@@ -216,6 +216,56 @@ pub struct Document {
     /// How citations and the reference list are written.
     #[serde(default, skip_serializing_if = "CitationStyle::is_author_date")]
     pub citation_style: CitationStyle,
+    /// Where the report's endnotes are printed (Phase WP).
+    #[serde(default, skip_serializing_if = "EndnotePlace::is_report")]
+    pub endnotes_at: EndnotePlace,
+}
+
+/// Where endnotes are printed: after the last text of the report, or of
+/// the section they are in. Their numbers run on through the report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum EndnotePlace {
+    #[default]
+    Report,
+    Section,
+}
+
+impl EndnotePlace {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+    fn is_report(&self) -> bool {
+        *self == Self::Report
+    }
+}
+
+/// The number of an endnote as it is shown: i, ii, iii, iv.
+#[must_use]
+pub fn endnote_number(n: usize) -> String {
+    const PARTS: [(usize, &str); 13] = [
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    ];
+    let mut left = n;
+    let mut out = String::new();
+    for (value, letters) in PARTS {
+        while left >= value {
+            out.push_str(letters);
+            left -= value;
+        }
+    }
+    out
 }
 
 /// A work the report cites: a book, a circular, an article, a web page
@@ -658,10 +708,34 @@ pub enum BlockContent {
     /// The index: the terms marked in the text (`marks.index`) with their
     /// page numbers, in order of the alphabet (Phase 11).
     Index,
+    /// A list of the report's headings, tables or figures with their page
+    /// numbers (Phase WP); a Master Page can also start with one.
+    Contents {
+        #[serde(default)]
+        list: ContentsList,
+        /// Its title; `None` is the theme's own for that list, empty is none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// The lowest heading level listed, 1 to 3 (headings only); `None`
+        /// is all.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        levels: Option<u8>,
+    },
     PageBreak,
     /// Ends the current column; the next block starts at the top of the
     /// next column (a page break when there is one column).
     ColumnBreak,
+}
+
+/// What a contents list lists; figures are charts and pictures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum ContentsList {
+    #[default]
+    Headings,
+    Tables,
+    Figures,
 }
 
 /// A list item; nested items form sub-lists.
@@ -786,6 +860,10 @@ pub enum Inline {
     /// Footnote; may not contain another footnote.
     Footnote {
         inlines: Vec<Inline>,
+        /// An endnote (Phase WP): printed where [`Document::endnotes_at`]
+        /// says, not at the foot of the page.
+        #[serde(default, skip_serializing_if = "is_false")]
+        endnote: bool,
     },
     LineBreak,
 }
@@ -881,6 +959,7 @@ impl Document {
             saved_texts: Vec::new(),
             sources: Vec::new(),
             citation_style: CitationStyle::AuthorDate,
+            endnotes_at: EndnotePlace::Report,
         })
     }
 
@@ -1013,7 +1092,7 @@ impl Document {
                             f(id);
                         }
                     }
-                    Inline::Footnote { inlines } => walk(inlines, f),
+                    Inline::Footnote { inlines, .. } => walk(inlines, f),
                     _ => {}
                 }
             }
@@ -1039,7 +1118,8 @@ impl Document {
                     | BlockContent::PageBreak
                     | BlockContent::ColumnBreak
                     | BlockContent::Bibliography { .. }
-                    | BlockContent::Index => {}
+                    | BlockContent::Index
+                    | BlockContent::Contents { .. } => {}
                 }
             }
         }
