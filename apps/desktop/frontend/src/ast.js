@@ -20,6 +20,9 @@ function marksFrom(m) {
   if (m.highlight) out.push(schema.marks.highlight.create({ value: m.highlight }));
   if (m.font) out.push(schema.marks.font.create({ value: m.font }));
   if (m.size_half_pt) out.push(schema.marks.size.create({ value: m.size_half_pt }));
+  if (m.script) out.push(schema.marks.script.create({ value: m.script }));
+  if (m.small_caps) out.push(schema.marks.small_caps.create());
+  if (m.letter_spacing_tenths_pt) out.push(schema.marks.letter_spacing.create({ value: m.letter_spacing_tenths_pt }));
   if (m.link) out.push(schema.marks.link.create({ href: m.link }));
   if (m.index) out.push(schema.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
   return out;
@@ -119,6 +122,7 @@ function marksTo(marks) {
       case 'italic':
       case 'underline':
       case 'strike':
+      case 'small_caps':
         m[mk.type.name] = true;
         break;
       case 'color':
@@ -132,6 +136,12 @@ function marksTo(marks) {
         break;
       case 'size':
         m.size_half_pt = Number(mk.attrs.value);
+        break;
+      case 'script':
+        m.script = mk.attrs.value;
+        break;
+      case 'letter_spacing':
+        m.letter_spacing_tenths_pt = Number(mk.attrs.value);
         break;
       case 'link':
         if (isSafeLink(mk.attrs.href)) m.link = mk.attrs.href;

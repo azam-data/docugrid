@@ -5,8 +5,8 @@ use std::collections::HashSet;
 
 use crate::model::is_color;
 use crate::model::{
-    Block, BlockContent, Comment, Document, IndexTerm, Inline, ListItem, SCHEMA_VERSION, SavedText,
-    Section, SectionColumns, Source, Sparkline,
+    Block, BlockContent, Comment, Document, IndexTerm, Inline, ListItem, Marks, SCHEMA_VERSION,
+    SavedText, Section, SectionColumns, Source, Sparkline,
 };
 use crate::{AstError, ParagraphBorder, ParagraphFormat};
 
@@ -151,6 +151,15 @@ fn check_inlines(
                     return Err(invalid(
                         format!("{at}.marks.size_half_pt"),
                         "font size out of range",
+                    ));
+                }
+                if let Some(spacing) = marks.letter_spacing_tenths_pt
+                    && !(Marks::MIN_LETTER_SPACING_TENTHS_PT..=Marks::MAX_LETTER_SPACING_TENTHS_PT)
+                        .contains(&spacing)
+                {
+                    return Err(invalid(
+                        format!("{at}.marks.letter_spacing_tenths_pt"),
+                        "letter spacing must be -5 to 20 pt",
                     ));
                 }
                 if let Some(index) = &marks.index {
@@ -348,6 +357,16 @@ pub(crate) fn check_format(at: &str, block: &Block) -> Result<(), AstError> {
                 at,
                 "tab stops must be in order, each in its own place",
             ));
+        }
+    }
+    if let Some(lines) = f.drop_cap_lines {
+        if !matches!(block.content, BlockContent::Paragraph { .. }) {
+            return Err(invalid(at, "a large first letter is for paragraphs"));
+        }
+        if !(ParagraphFormat::MIN_DROP_CAP_LINES..=ParagraphFormat::MAX_DROP_CAP_LINES)
+            .contains(&lines)
+        {
+            return Err(invalid(at, "a large first letter is 2 to 6 lines tall"));
         }
     }
     if let Some(b) = &f.border {

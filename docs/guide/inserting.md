@@ -26,7 +26,7 @@ With the picture selected, `Delete` removes it, the arrow keys move the cursor p
 
 ## Zoom the pages
 
-Hold `Ctrl` and turn the mouse wheel, or press `Ctrl` and `+` or `-`, to zoom the pages in or out. `Ctrl+0` goes back to 100%. The zoom box beside **Classic editor** shows the zoom; pick a level there, or **Page width** to fit the page across the window. The zoom changes only how the pages look on screen, not the PDF.
+Hold `Ctrl` and turn the mouse wheel, or press `Ctrl` and the number pad’s `+` or `-`, to zoom the pages in or out (the other `+` key makes superscript). `Ctrl+0` goes back to 100%. The zoom box beside **Classic editor** shows the zoom; pick a level there, or **Page width** to fit the page across the window. The zoom changes only how the pages look on screen, not the PDF.
 
 ## An equation
 

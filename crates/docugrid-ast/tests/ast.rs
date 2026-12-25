@@ -227,6 +227,9 @@ fn colours_fonts_and_references_are_strict() {
         ("font", json!("x{}")),
         ("size_half_pt", json!(0)),
         ("size_half_pt", json!(5000)),
+        ("letter_spacing_tenths_pt", json!(-51)),
+        ("letter_spacing_tenths_pt", json!(201)),
+        ("script", json!("superscript")),
     ];
     for (field, value) in cases {
         let mut v = sample_json();
@@ -705,6 +708,12 @@ fn spacing_is_checked_undone_and_left_out_when_automatic() {
         no_hyphenation: true,
         ..plain.clone()
     };
+    // A large first letter is not for headings.
+    let drop = ParagraphFormat {
+        drop_cap_lines: Some(3),
+        ..plain.clone()
+    };
+    assert!(h.apply(&mut doc, set("h1", drop)).is_err());
     h.apply(&mut doc, set("h1", flow)).unwrap();
     h.undo(&mut doc).unwrap();
     let mut v = serde_json::to_value(&doc).unwrap();
@@ -731,6 +740,28 @@ fn spacing_is_checked_undone_and_left_out_when_automatic() {
     v["sections"][0]["blocks"] = json!([
         {"id": "br", "format": {"space_after_pt": 6}, "content": {"type": "page_break"}}]);
     assert!(Document::from_json(v.to_string().as_bytes()).is_err());
+}
+
+#[test]
+fn a_large_first_letter_is_a_whole_one() {
+    let block = |lines: u8, text: &str| {
+        let v = json!({"id": "p", "format": {"drop_cap_lines": lines},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": text}]}});
+        serde_json::from_value::<Block>(v).unwrap()
+    };
+    let letter = |text: &str| block(3, text).drop_cap().map(|d| text[..d.len].to_owned());
+    assert_eq!(letter("The rate").as_deref(), Some("T"));
+    assert_eq!(letter("“The rate”").as_deref(), Some("“T"));
+    assert_eq!(letter("ক্ষুদ্র ঋণ").as_deref(), Some("ক্ষু"));
+    assert_eq!(letter("5 years").as_deref(), Some("5"));
+    assert_eq!(letter(" The"), None);
+    assert_eq!(letter("(—)"), None);
+    let mut doc = sample();
+    for (lines, ok) in [(1, false), (2, true), (6, true), (7, false)] {
+        doc.sections[0].blocks.push(block(lines, "The rate"));
+        assert_eq!(doc.validate().is_ok(), ok, "{lines}");
+        doc.sections[0].blocks.pop();
+    }
 }
 
 proptest! {

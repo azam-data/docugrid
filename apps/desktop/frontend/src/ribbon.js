@@ -21,6 +21,7 @@ import { savedTextMenu } from './savedtext.js';
 import { openSources } from './citations.js';
 import { openPageDesign } from './pagedesign.js';
 import { openPageSetup, toggleHyphenation } from './pagesetup.js';
+import { openSymbols } from './symbols.js';
 import { openHelp, contextPage } from './help.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
@@ -103,7 +104,7 @@ const PANELS = {
           pri: 3,
           rows: [
             ['fmt-style', 'fmt-font', 'fmt-size'],
-            ['fmt-bold', 'fmt-italic', 'fmt-underline', 'fmt-strike', 'fmt-color', 'fmt-highlight', 'fmt-case', 'fmt-clear'],
+            ['fmt-bold', 'fmt-italic', 'fmt-underline', 'fmt-strike', 'fmt-superscript', 'fmt-subscript', 'fmt-color', 'fmt-highlight', 'fmt-case', 'fmt-characters', 'fmt-clear'],
           ],
         },
         {
@@ -155,6 +156,7 @@ const PANELS = {
           name: 'Text',
           pri: 2,
           items: [
+            { label: 'Symbol', icon: 'Ω', popup: true, tip: 'Put in a symbol: ৳ and other currencies, ©, arrows, Bangla and Arabic digits, spaces that never break', run: (e) => openSymbols(e) },
             {
               label: 'Saved text',
               icon: '❡',

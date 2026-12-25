@@ -35,6 +35,7 @@ const BLOCKS = [...HEADINGS, ...PARAGRAPHS, 'ul', 'ol', 'table'].join(',');
 const TAG_LOOK = {
   b: { bold: true }, strong: { bold: true }, i: { italic: true }, em: { italic: true },
   u: { underline: true }, ins: { underline: true }, s: { strike: true }, strike: { strike: true }, del: { strike: true },
+  sup: { script: 'super' }, sub: { script: 'sub' },
 };
 
 // DocuGrid's own embeds and pills (copied inside the editor). They carry
@@ -63,7 +64,7 @@ const squeeze = (text) => text.replace(CONTROL, '').replace(/[\s\u00a0]+/g, ' ')
 /**
  * Reads pasted HTML. `keep`: with the fonts, sizes, colours and alignment
  * it had (`fonts`: the names the report can use); otherwise only structure,
- * bold, italic, underline, strikethrough and links stay, in the report's
+ * bold, italic, underline, strikethrough, raised and lowered text and links stay, in the report's
  * style. `embeds`: tables and pictures are taken out as data, else a table
  * becomes text and pictures go.
  *
@@ -225,7 +226,10 @@ function text(value, out, look, at) {
       if (look.highlight && look.highlight !== '#ffffff') wrap('span', 'data-highlight', look.highlight);
       if (look.font && (!fonts || fonts.has(look.font))) wrap('span', 'data-font', look.font);
       if (look.size) wrap('span', 'data-size', look.size);
+      if (look.spacing) wrap('span', 'data-spacing', look.spacing);
+      if (look.smallCaps) wrap('span', 'class', 'small-caps');
     }
+    if (look.script) wrap(look.script === 'sub' ? 'sub' : 'sup');
     if (look.strike) wrap('s');
     if (look.underline && !at.link) wrap('u');
     if (look.italic) wrap('em');

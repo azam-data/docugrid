@@ -4404,7 +4404,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " and "
+       "v": " and the number pad’s "
       },
       {
        "t": "code",
@@ -4420,7 +4420,15 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": ", to zoom the pages in or out. "
+       "v": ", to zoom the pages in or out (the other "
+      },
+      {
+       "t": "code",
+       "v": "+"
+      },
+      {
+       "t": "text",
+       "v": " key makes superscript). "
       },
       {
        "t": "code",

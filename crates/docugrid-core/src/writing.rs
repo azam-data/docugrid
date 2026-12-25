@@ -1,5 +1,6 @@
 //! What the user set for writing (Phase 11 part 5): their own dictionary,
-//! what is checked while typing, which English is right, and AutoCorrect.
+//! what is checked while typing, which English is right, AutoCorrect, the
+//! ruler and the symbols used last.
 //!
 //! Kept in one small JSON file in the app's local data folder, never in a
 //! document. It is read again before each use, so two windows share it.
@@ -24,6 +25,9 @@ const MAX_PUT_CHARS: usize = 1_000;
 /// Most grammar rules turned off, and the longest name of one (bytes).
 const MAX_RULES_OFF: usize = 2_000;
 const MAX_RULE_BYTES: usize = 100;
+/// Most symbols remembered as used last, and the longest of one (bytes).
+const MAX_SYMBOLS: usize = 16;
+const MAX_SYMBOL_BYTES: usize = 8;
 /// Longest settings file read.
 const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
 const VERSION: u32 = 1;
@@ -69,6 +73,10 @@ pub(crate) struct WritingSettings {
     /// The user's own replacements, in alphabetical order, one for each
     /// `typed`.
     pub(crate) replacements: Vec<Replacement>,
+    /// Show the ruler over the page.
+    pub(crate) ruler: bool,
+    /// The symbols put in last, newest first.
+    pub(crate) symbols: Vec<String>,
 }
 
 impl Default for WritingSettings {
@@ -83,6 +91,8 @@ impl Default for WritingSettings {
             quotes: true,
             dashes: true,
             replacements: Vec::new(),
+            ruler: true,
+            symbols: Vec::new(),
         }
     }
 }
@@ -98,6 +108,8 @@ pub(crate) struct WritingChange {
     pub(crate) quotes: Option<bool>,
     pub(crate) dashes: Option<bool>,
     pub(crate) replacements: Option<Vec<Replacement>>,
+    pub(crate) ruler: Option<bool>,
+    pub(crate) symbols: Option<Vec<String>>,
 }
 
 impl WritingSettings {
@@ -115,6 +127,10 @@ impl WritingSettings {
         }
         if let Some(replacements) = new.replacements {
             self.replacements = replacements;
+        }
+        self.ruler = new.ruler.unwrap_or(self.ruler);
+        if let Some(symbols) = new.symbols {
+            self.symbols = symbols;
         }
     }
 }
@@ -176,6 +192,10 @@ impl Writing {
             || new.rules_off.iter().any(|r| r.len() > MAX_RULE_BYTES)
         {
             return Err("Those are not grammar rules DocuGrid has.".into());
+        }
+        new.symbols.truncate(MAX_SYMBOLS);
+        if new.symbols.iter().any(|s| s.len() > MAX_SYMBOL_BYTES) {
+            return Err("Those are not symbols DocuGrid has.".into());
         }
         // Of two for the same `typed`, the later one counts.
         let mut replacements = BTreeMap::new();

@@ -85,6 +85,9 @@ test('Ctrl+B, Ctrl+I and Ctrl+U format on the pages', () => {
   assert.equal(formatKey(k('u')), 'underline');
   assert.equal(formatKey(k('b', { shiftKey: true })), null);
   assert.equal(formatKey(k('b', { ctrlKey: false })), null);
+  assert.equal(formatKey(k('=', { code: 'Equal' })), 'subscript');
+  assert.equal(formatKey(k('+', { code: 'Equal', shiftKey: true })), 'superscript');
+  assert.equal(formatKey(k('+', { code: 'NumpadAdd' })), null);
   assert.equal(formatKey(k('x')), null);
 });
 

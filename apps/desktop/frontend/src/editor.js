@@ -641,16 +641,36 @@ function clearFormatting() {
   const { state } = view;
   const { from, to } = state.selection;
   let tr = state.tr;
-  for (const name of ['bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size']) tr = tr.removeMark(from, to, schema.marks[name]);
+  for (const name of ['bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size', 'script', 'small_caps', 'letter_spacing']) tr = tr.removeMark(from, to, schema.marks[name]);
   view.dispatch(tr);
   view.focus();
 }
+
+/** Whether all the selected text (or what is typed next) is raised or
+ * lowered as `value` says. */
+function hasScript({ doc, selection, storedMarks }, value) {
+  const { from, to, empty, $from } = selection;
+  const has = (marks) => marks.some((m) => m.type === schema.marks.script && m.attrs.value === value);
+  if (empty) return has(storedMarks || $from.marks());
+  let all = true;
+  doc.nodesBetween(from, to, (node) => {
+    if (node.isText && !has(node.marks)) all = false;
+  });
+  return all;
+}
+
+const toggleScript = (value) => applyMark('script', hasScript(view.state, value) ? null : { value });
 
 export const editorCommands = {
   bold: () => toggleMark(schema.marks.bold)(view.state, view.dispatch),
   italic: () => toggleMark(schema.marks.italic)(view.state, view.dispatch),
   underline: () => toggleMark(schema.marks.underline)(view.state, view.dispatch),
   strike: () => toggleMark(schema.marks.strike)(view.state, view.dispatch),
+  superscript: () => toggleScript('super'),
+  subscript: () => toggleScript('sub'),
+  smallCaps: () => toggleMark(schema.marks.small_caps)(view.state, view.dispatch),
+  /** In tenths of a point; null for none. */
+  letterSpacing: (tenths) => applyMark('letter_spacing', tenths ? { value: tenths } : null),
   clear: clearFormatting,
   style: applyStyle,
   font: (v) => applyMark('font', v ? { value: v } : null),
@@ -702,6 +722,12 @@ export const editorCommands = {
     setBlockAttrs({ span: next === kind.byDefault ? null : next });
     toast(next ? 'This block now spans the columns' : 'This block now flows in the columns');
   },
+  /** A symbol, with the look of the text round it. */
+  symbol: (text) =>
+    insertRunner(() => {
+      view.dispatch(view.state.tr.insertText(text).scrollIntoView());
+      view.focus();
+    }, 'inline'),
   equation: () => openMath(cursorRect(), { inline: false, latex: '' }),
   inlineMath: () => openMath(cursorRect(), { inline: true, latex: '' }),
   value: () => openValuePicker(),
@@ -1385,6 +1411,8 @@ function plugins() {
       'Mod-b': toggleMark(schema.marks.bold),
       'Mod-i': toggleMark(schema.marks.italic),
       'Mod-u': toggleMark(schema.marks.underline),
+      'Mod-=': () => (editorCommands.subscript(), true),
+      'Shift-Mod-=': () => (editorCommands.superscript(), true),
       'Mod-z': () => {
         undo();
         return true;
@@ -1539,6 +1567,9 @@ function updateFormatStrip(v) {
   for (const name of ['bold', 'italic', 'underline', 'strike']) {
     $(`fmt-${name}`).classList.toggle('btn-active', marks.some((m) => m.type.name === name));
   }
+  const script = marks.find((m) => m.type === schema.marks.script)?.attrs.value;
+  $('fmt-superscript').classList.toggle('btn-active', script === 'super');
+  $('fmt-subscript').classList.toggle('btn-active', script === 'sub');
 }
 
 // ---------------------------------------------------------------- layer B: bubble menu
@@ -2347,6 +2378,8 @@ export function initEditor() {
     ['fmt-italic', 'italic'],
     ['fmt-underline', 'underline'],
     ['fmt-strike', 'strike'],
+    ['fmt-superscript', 'superscript'],
+    ['fmt-subscript', 'subscript'],
     ['fmt-clear', 'clear'],
     ['fmt-dir', 'dir'],
     ['fmt-link', 'link'],
@@ -2358,7 +2391,7 @@ export function initEditor() {
   ];
   // Formatting acts on the page selection when the pages show; the rest
   // (insert, link) on this editor's cursor.
-  const formatting = new Set(['bold', 'italic', 'underline', 'strike', 'clear', 'dir']);
+  const formatting = new Set(['bold', 'italic', 'underline', 'strike', 'superscript', 'subscript', 'clear', 'dir']);
   for (const [id, cmd] of strip) {
     $(id).addEventListener('mousedown', (e) => e.preventDefault());
     $(id).addEventListener('click', () => (formatting.has(cmd) ? format(() => editorCommands[cmd]()) : editorCommands[cmd]()));

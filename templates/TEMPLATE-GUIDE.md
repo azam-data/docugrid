@@ -281,6 +281,7 @@ Besides `content`, a block may have:
 | `tabs` | up to 20 stops, in order | A paragraph's tab stops, such as `[{"at_tenths_mm": 1200, "align": "end", "leader": "dots"}]`: `at_tenths_mm` 1 to 5000 from the column's start (not the indent); `align` `"start"` (the usual; left, or right for Arabic), `"center"`, `"end"` or `"decimal"` (the decimal point at the stop); `leader` `"none"`, `"dots"`, `"dashes"` or `"line"`. A tab in the text (`\t` in JSON) goes to the next stop; past the last, to the next 12.7 mm. |
 | `keep_with_next`, `keep_together`, `page_break_before` | `true` | Keep it on the page of the next block; keep all its lines on one page; start it on a new page (not in page columns). |
 | `allow_lone_lines` | `true` | Lets a page start or end with a single line of it. Left out, a page keeps at least two lines of a paragraph together. |
+| `drop_cap_lines` | 2 to 6 | A paragraph's first letter, this many lines tall, with the lines beside it set in. |
 
 The kinds of `content`:
 
@@ -316,6 +317,9 @@ The kinds of `content`:
 | `highlight` | `#RRGGBB` background |
 | `font` | a font name (see `typography.font`) |
 | `size_half_pt` | size in half-points: 22 is 11 pt; 2 to 1638 |
+| `script` | `"super"` or `"sub"`: raised or lowered, as in 10² and H₂O |
+| `small_caps` | `true`: small letters as small capitals |
+| `letter_spacing_tenths_pt` | -50 to 200: more (or less) room between the letters, in tenths of a point; no effect on Arabic |
 | `link` | `"https://..."`, `"mailto:..."` or `"#block-id"` |
 | `index` | `{"term": "Ratios", "sub": "LCR"}` lists the words in the index: `term` is what it says, `sub` (optional) goes under it; 1 to 100 characters each |
 

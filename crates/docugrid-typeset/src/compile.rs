@@ -15,8 +15,8 @@ use std::ops::Range;
 
 use docugrid_ast::{
     AssetRef, Block, BlockContent, BlockId, ChartWidth, Citations, Direction, Document, IndexItem,
-    IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle, Placement, Section, Sparkline,
-    TableLayout, index_items, index_mark_at,
+    IndexPlace, Inline, Lang, ListItem, ParagraphStyle, Placement, Section, Sparkline, TableLayout,
+    index_items, index_mark_at,
 };
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
@@ -37,6 +37,7 @@ use crate::theme::{
     RunningPart, Theme,
 };
 
+mod characters;
 mod page_look;
 mod spacing;
 
@@ -545,6 +546,10 @@ struct Ctx<'a> {
     /// `spacing::TAB_FN`), and a decimal tab stop.
     tabbed: bool,
     decimal: bool,
+    /// The large first letter of the paragraph being written, until its
+    /// text comes, and whether the text is in small capitals.
+    drop: Option<characters::DropLetter>,
+    small_caps: bool,
 }
 
 /// Compiles a document to Typst markup and files.
@@ -624,6 +629,8 @@ fn compile_with<'a>(
         in_heading: false,
         tabbed: false,
         decimal: false,
+        drop: None,
+        small_caps: false,
     };
     for id in input.document.broken_references() {
         ctx.broken.insert(format!("#{id}"));
@@ -1461,6 +1468,7 @@ impl Ctx<'_> {
                         .tabs
                         .iter()
                         .any(|t| t.align == docugrid_ast::TabAlign::Decimal);
+                self.drop = self.drop_letter(block);
                 let inner = self.inlines(inlines, &block.id);
                 let mut inner = match inner {
                     Ok(inner) => inner,
@@ -1605,8 +1613,7 @@ impl Ctx<'_> {
             match i {
                 Inline::Text { text: t, marks } => {
                     s.push_str(&self.index_mark(inlines, n, id));
-                    let literal = self.doc_text(t, id);
-                    s.push_str(&self.marked(literal, marks));
+                    s.push_str(&self.marked_text(t, marks, id));
                 }
                 Inline::DataPill { reference } => match self.data().pill(reference) {
                     Some(v) => {
@@ -1764,20 +1771,20 @@ impl Ctx<'_> {
         ))
     }
 
-    /// The document's text `t` as markup (`#"t";`), recorded as a run of
-    /// block `id` in the live compile.
-    fn doc_text(&mut self, t: &str, id: &BlockId) -> String {
+    /// The document's text `t`, `from` bytes into its inline, as markup
+    /// (`#"t";`), recorded as a run of block `id` in the live compile.
+    fn doc_text(&mut self, t: &str, from: usize, id: &BlockId) -> String {
         if self.tabbed && (t.contains('\t') || (self.decimal && t.contains('.'))) {
-            return self.tabbed_text(t, id);
+            return self.tabbed_text(t, from, id);
         }
-        self.text_piece(t, 0, id)
+        self.text_piece(t, from, id)
     }
 
     /// The text `t` of a paragraph with tab stops: in pieces, each tab
     /// ending its piece and followed by the room up to its stop, and with
     /// a decimal stop a mark before each `.` (see `spacing::TAB_FN`). In
     /// the live compile each piece is a run of its own.
-    fn tabbed_text(&mut self, t: &str, id: &BlockId) -> String {
+    fn tabbed_text(&mut self, t: &str, from: usize, id: &BlockId) -> String {
         let mut out = String::new();
         let mut start = 0;
         for (i, c) in t.char_indices() {
@@ -1787,20 +1794,29 @@ impl Ctx<'_> {
                 _ => continue,
             };
             if cut > start {
-                out.push_str(&self.text_piece(&t[start..cut], start, id));
+                out.push_str(&self.text_piece(&t[start..cut], from + start, id));
             }
             out.push_str(mark);
             start = cut;
         }
         if start < t.len() {
-            out.push_str(&self.text_piece(&t[start..], start, id));
+            out.push_str(&self.text_piece(&t[start..], from + start, id));
         }
         out
     }
 
-    /// The piece `t` of a text, `from` bytes into it, as markup (`#"t";`),
-    /// recorded as a run of block `id` in the live compile.
+    /// The piece `t` of a text, `from` bytes into it, as markup.
     fn text_piece(&mut self, t: &str, from: usize, id: &BlockId) -> String {
+        if self.small_caps {
+            self.small_caps_piece(t, from, id)
+        } else {
+            self.run_piece(t, from, id)
+        }
+    }
+
+    /// A piece of text as it is shown, as markup (`#"t";`), recorded as a
+    /// run of block `id` in the live compile.
+    fn run_piece(&mut self, t: &str, from: usize, id: &BlockId) -> String {
         let Some(runs) = self.runs.as_mut() else {
             return text(t);
         };
@@ -1886,47 +1902,6 @@ impl Ctx<'_> {
             self.warnings.push(note);
         }
         None
-    }
-
-    /// `s` (the text's markup) with the text's marks applied.
-    fn marked(&mut self, mut s: String, marks: &Marks) -> String {
-        let mut args = Vec::new();
-        if marks.bold {
-            args.push("weight: \"bold\"".to_string());
-        }
-        if marks.italic {
-            args.push("style: \"italic\"".to_string());
-        }
-        if let Some(c) = &marks.color {
-            args.push(format!("fill: {}", rgb(c.as_str())));
-        }
-        if let Some(font) = &marks.font
-            && let Some(list) = self.font_list(font)
-        {
-            args.push(format!("font: {list}"));
-        }
-        if let Some(size) = marks.size_half_pt {
-            args.push(format!("size: {}pt", num(f64::from(size) / 2.0)));
-        }
-        if !args.is_empty() {
-            s = format!("#text({})[{s}];", args.join(", "));
-        }
-        if marks.underline {
-            s = format!("#underline[{s}];");
-        }
-        if marks.strike {
-            s = format!("#strike[{s}];");
-        }
-        if let Some(h) = &marks.highlight {
-            s = format!("#highlight(fill: {})[{s}];", rgb(h.as_str()));
-        }
-        if let Some(link) = &marks.link {
-            s = match link.as_str().strip_prefix('#') {
-                Some(id) => format!("#dg-link({})[{s}];", lit(id)),
-                None => format!("#link({})[{s}];", lit(link.as_str())),
-            };
-        }
-        s
     }
 
     fn caption(&mut self, caption: &[Inline], id: &BlockId) -> Result<String, CompileError> {

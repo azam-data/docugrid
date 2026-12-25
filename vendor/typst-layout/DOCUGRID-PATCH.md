@@ -1,8 +1,9 @@
 # DocuGrid patch to `typst-layout` 0.15.1
 
 This directory is the unmodified `typst-layout` 0.15.1 crate from crates.io
-(Apache-2.0, <https://github.com/typst/typst>, licence in `LICENSE`) with two
-changes, in `src/inline/shaping.rs` and `src/flow/compose.rs`. It is wired in through `[patch.crates-io]`
+(Apache-2.0, <https://github.com/typst/typst>, licence in `LICENSE`) with three
+changes, in `src/inline/shaping.rs`, `src/flow/compose.rs`, and (the large
+first letter) `src/inline/` and `src/flow/collect.rs`. It is wired in through `[patch.crates-io]`
 in the workspace `Cargo.toml`.
 
 ## Problem
@@ -89,3 +90,14 @@ numbers can also start again at each section (Phase WP). A section always
 starts a page, so `layout_line_numbers` in `src/flow/compose.rs` also resets
 the count at the top of a page whose first column holds a `<dg-lnr>` mark
 (`has_line_reset`), which the compiler writes at a section's start.
+
+## Third change: a large first letter
+
+Typst has no drop cap, and markup can't set in only some lines of a
+paragraph. In a paragraph labelled `<dg-drop-N>` (Phase WP) the first box is
+the letter, and lines 2 to N start (and break) as much further in as the box
+is wide: `drop_cap_lines` (`inline/mod.rs`), `Preparation::drop` and
+`drop_indent` (`prepare.rs`), used in `linebreak.rs`, `line.rs` and
+`finalize.rs`. Such a paragraph is broken first-fit, also when justified; one
+with fewer lines gets empty ones to N; and `lines` in `flow/collect.rs` keeps
+its first N lines on one page.

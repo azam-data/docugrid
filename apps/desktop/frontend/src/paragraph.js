@@ -7,7 +7,7 @@ import { $, h, popMenu, show, toast } from './dom.js';
 import { editorCommands, editorView, formatSelection } from './editor.js';
 import { focusDocument, pagesText } from './pageedit.js';
 import { formFields, heading, row, ticks } from './pageform.js';
-import { BORDER_STYLES, borderEdges, FIRST_LINES, FLOWS, formatChange, formatFromForm, formFromFormat, indentBy, LINE_SPACINGS, spaceToggle, TAB_LEADERS, tabAligns, tabRows, withFormat } from './paragraphmodel.js';
+import { BORDER_STYLES, borderEdges, DROP_CAPS, FIRST_LINES, FLOWS, formatChange, formatFromForm, formFromFormat, indentBy, LINE_SPACINGS, spaceToggle, TAB_LEADERS, tabAligns, tabRows, withFormat } from './paragraphmodel.js';
 import { schema } from './schema.js';
 
 /** The selected blocks that can be spaced, as `{ node, pos }`. */
@@ -106,6 +106,7 @@ export async function openParagraph() {
     row(tick('shaded', 'Shade it'), color('shading', 'Shading')),
     heading('Lines and words'),
     ticks(tick('no_line_numbers', 'No line numbers'), tick('no_hyphenation', 'Don’t hyphenate')),
+    isParagraph && row(pick('drop_cap', 'Large first letter', DROP_CAPS.map(([n, words]) => [String(n), words]))),
     isParagraph && heading('Tab stops'),
     isParagraph && h('p', { class: 'muted' }, 'From the column’s start, in mm. Past the last stop, a tab goes to the next 12.7 mm. Click the ruler over the page to add a stop; drag one off it to take it away.'),
     isParagraph && tabs.node,

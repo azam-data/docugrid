@@ -58,12 +58,14 @@ fn instructions(grants: &Grants) -> String {
          works cited, set_citation_style picks author_date or numbered, and citations lists them all. \
          Index: marks {\"index\":{\"term\":\"Ratios\",\"sub\":\"LCR\"}} on a text run lists those words in \
          the index (sub is optional), an index block prints it with page numbers, index_terms lists the terms. \
+         Characters: marks also take script (super or sub), small_caps and \
+         letter_spacing_tenths_pt (-50 to 200). \
          Spacing: a paragraph, heading or list has a format (space_before_pt, space_after_pt, \
          line_percent, indents in tenths of a mm, tabs [{at_tenths_mm, align start|center|end|decimal, \
          leader none|dots|dashes|line}] for a tab character in the text, keep_with_next, keep_together, \
          page_break_before, allow_lone_lines, border {top, bottom, start, end, style \
          solid|dashed|dotted|double, width_tenths_pt, color, padding_tenths_mm}, shading \"#RRGGBB\", \
-         no_line_numbers, no_hyphenation; an empty paragraph with a bottom border alone is a divider \
+         no_line_numbers, no_hyphenation, drop_cap_lines 2 to 6 (a large first letter); an empty paragraph with a bottom border alone is a divider \
          line); the edit command set_block_format sets it alone, and what it leaves out is automatic. \
          set_hyphenation {on} breaks long English words with a hyphen in the whole report. \
          Page setup: each section names a Master Page; set_page_setup changes one (paper, orientation, \

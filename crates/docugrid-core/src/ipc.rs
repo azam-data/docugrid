@@ -385,7 +385,8 @@ pub enum Request {
     IgnoreGrammar { rule: String, text: String },
     /// The user's writing settings: whether the text is checked while
     /// typing, for grammar too, which English is right, their own
-    /// dictionary, and AutoCorrect (Phase 11 part 5).
+    /// dictionary, AutoCorrect (Phase 11 part 5), the ruler and the symbols
+    /// used last (Phase WP).
     /// They belong to the user, not to the report. AutoCorrect works on
     /// typed letters only: text that a command puts in stays as given.
     WritingSettings,
@@ -409,6 +410,10 @@ pub enum Request {
         dashes: Option<bool>,
         #[serde(default)]
         replacements: Option<Vec<Replacement>>,
+        #[serde(default)]
+        ruler: Option<bool>,
+        #[serde(default)]
+        symbols: Option<Vec<String>>,
     },
     /// Undo one step.
     Undo,
@@ -1380,6 +1385,10 @@ pub enum Response {
         quotes: bool,
         dashes: bool,
         replacements: Vec<Replacement>,
+        /// Show the ruler over the page.
+        ruler: bool,
+        /// The symbols put in last, newest first.
+        symbols: Vec<String>,
     },
     /// Where a place on the pages is in the old editor: the block, which
     /// text of it (`slot`) and, when that is text the pages can edit, the

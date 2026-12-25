@@ -892,12 +892,13 @@ impl LiveLayout {
         let frame = &self.document.as_ref()?.pages().get(page)?.frame;
         // The nearest line first, then the nearest letter on it: a click
         // past the end of a short line (or on an empty one) stays on that
-        // line (Phase 9 part 2).
+        // line (Phase 9 part 2). A large first letter reaches over the line
+        // below it: of two letters clicked at once, the smaller counts.
         let mut best: Option<(R, usize, f64, NearGlyph)> = None;
         for_each_glyph(frame, Transform::identity(), &mut |g| {
             let dx = axis_distance(x, g.left, g.right);
             let dy = axis_distance(y, g.top, g.bottom);
-            let rank = (dy, dx);
+            let rank = (dy, dx, g.bottom - g.top);
             if best.as_ref().is_some_and(|b| b.3.rank <= rank) {
                 return;
             }
@@ -926,8 +927,8 @@ impl LiveLayout {
 
 /// The glyph a click is nearest to, and which side of it the caret goes.
 struct NearGlyph {
-    /// How far the click is from it: down, then across.
-    rank: (f64, f64),
+    /// How far the click is from it: down, then across; then its height.
+    rank: (f64, f64, f64),
     at: usize,
     /// The caret goes after the letter (its far side was clicked).
     after: bool,

@@ -18,12 +18,13 @@ use docugrid_ast::{
     TabLeader,
 };
 
+use super::characters::DropLetter;
 use super::{Ctx, lit, num, rgb};
 use crate::theme::{LineRestart, MasterPage, Typography};
 
 /// The height of capitals in Noto Sans, by its size: what a line takes in
 /// Typst besides the space between the lines.
-const CAP_HEIGHT_EM: f64 = 0.714;
+pub(super) const CAP_HEIGHT_EM: f64 = 0.714;
 
 impl Typography {
     /// The distance between baselines in the body text, by its size.
@@ -100,6 +101,19 @@ impl Ctx<'_> {
         format!("#v({}pt, weak: true)\n", num(before.max(after) + lines))
     }
 
+    /// The large first letter of a paragraph that has one.
+    pub(super) fn drop_letter(&self, block: &Block) -> Option<DropLetter> {
+        let drop = block.drop_cap()?;
+        let typo = &self.input.theme.typography;
+        let lines = block.format.line_percent.unwrap_or(100);
+        let pitch = typo.leading_at(lines) + CAP_HEIGHT_EM;
+        Some(DropLetter {
+            len: drop.len,
+            height_em: f64::from(drop.lines - 1) * pitch + CAP_HEIGHT_EM,
+            rtl: block.is_rtl(),
+        })
+    }
+
     /// A paragraph's text with its line spacing, first line and justifying.
     /// These go on the paragraph itself: a `#set` would go on into the
     /// blocks after it.
@@ -114,7 +128,12 @@ impl Ctx<'_> {
                 num(self.input.theme.typography.leading_at(p))
             ));
         }
-        let first = self.indents(block).first_line;
+        // A large first letter stands at the edge, the lines beside it.
+        let drop = block.drop_cap();
+        let first = match drop {
+            Some(_) => 0.0,
+            None => self.indents(block).first_line,
+        };
         if first > 0.0 {
             args.push(format!(
                 "first-line-indent: (amount: {}mm, all: true)",
@@ -128,10 +147,11 @@ impl Ctx<'_> {
         } else {
             inner
         };
-        let inner = if args.is_empty() {
-            inner
-        } else {
-            format!("#par({})[{inner}]", args.join(", "))
+        let inner = match drop {
+            // The label is for our Typst (`vendor/typst-layout`).
+            Some(d) => format!("#par({})[{inner}]<dg-drop-{}>", args.join(", "), d.lines),
+            None if args.is_empty() => inner,
+            None => format!("#par({})[{inner}]", args.join(", ")),
         };
         match align {
             Align::Start | Align::Justify => inner,

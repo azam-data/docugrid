@@ -16,6 +16,8 @@ import { initProofing, nextIssue } from './proofing.js';
 import { initQuickEdit, toCase } from './quickedit.js';
 import { initParagraph } from './paragraph.js';
 import { initRuler } from './ruler.js';
+import { initCharacters } from './characters.js';
+import { initSymbols } from './symbols.js';
 import { initHidden, toggleHidden } from './hidden.js';
 import { initAutoCorrect } from './autocorrect.js';
 import { askWriting } from './writing.js';
@@ -635,6 +637,8 @@ async function start() {
   initQuickEdit();
   initParagraph();
   initRuler();
+  initCharacters();
+  initSymbols();
   initHidden();
   askWriting('writing_settings');
   initRecent();

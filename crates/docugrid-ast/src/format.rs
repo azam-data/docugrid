@@ -1,6 +1,7 @@
 //! The spacing of a block of text (Phase WP): the space around it, between
 //! its lines, its indents and tab stops, how it flows from page to page, its
-//! border and shading, and whether it is hyphenated and its lines numbered.
+//! border and shading, whether it is hyphenated and its lines numbered, and
+//! its large first letter.
 
 use serde::{Deserialize, Serialize};
 
@@ -68,6 +69,10 @@ pub struct ParagraphFormat {
     /// Never breaks its words with a hyphen, when the report hyphenates.
     #[serde(default, skip_serializing_if = "is_false")]
     pub no_hyphenation: bool,
+    /// Makes the first letter this many lines tall, 2 to 6, with the lines
+    /// beside it set in (session 7). Paragraphs only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_cap_lines: Option<u8>,
 }
 
 /// Lines round a paragraph, heading or list, inside its indents.
@@ -234,6 +239,8 @@ impl ParagraphFormat {
     pub const MAX_LINE_PERCENT: u16 = 400;
     pub const MAX_INDENT_TENTHS_MM: u16 = 1000;
     pub const MAX_FIRST_LINE_TENTHS_MM: u16 = 500;
+    pub const MIN_DROP_CAP_LINES: u8 = 2;
+    pub const MAX_DROP_CAP_LINES: u8 = 6;
     pub const MAX_TABS: usize = 20;
     pub const MAX_TAB_TENTHS_MM: u16 = 5000;
     /// Word's stops when no stop of its own is further on, in mm.

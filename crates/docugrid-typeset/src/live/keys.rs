@@ -39,8 +39,12 @@ use typst::layout::Transform;
 use super::{CaretBox, LiveLayout, PlacedGlyph, for_each_glyph};
 use crate::textmap::TextPos;
 
-/// Lines whose tops differ by less than this (points) are one line.
+/// Tops that differ by less than this (points) are the same.
 const SAME_LINE: f64 = 0.01;
+
+/// Letters more than this many times as tall as the others of their line are
+/// not on it: a large first letter stands beside several lines.
+const TALL: f64 = 2.3;
 
 /// The most letters one word step passes (a long text with no spaces).
 const MAX_WORD: usize = 400;
@@ -89,6 +93,9 @@ struct Letter {
     right: f64,
     top: f64,
     bottom: f64,
+    /// The top of its line's first letter: the same for smaller or raised
+    /// letters on the line.
+    line: f64,
     rtl: bool,
 }
 
@@ -110,7 +117,7 @@ impl Letter {
     }
 
     fn on_line(&self, page: usize, top: f64) -> bool {
-        self.page == page && (self.top - top).abs() < SAME_LINE
+        self.page == page && (self.line - top).abs() < SAME_LINE
     }
 }
 
@@ -144,7 +151,7 @@ impl LiveLayout {
                 if !self.inside_letter(pos)
                     && let Some(shown) = at.or_else(|| self.caret_box(pos))
                 {
-                    return self.step_on_line(pos, shown, right);
+                    return self.step_on_line(pos, self.on_its_line(shown), right);
                 }
                 let forward = right != self.rtl_at(pos);
                 return self.step_letter(pos, forward).map(|pos| Moved {
@@ -173,7 +180,7 @@ impl LiveLayout {
             | CaretMove::PageUp
             | CaretMove::PageDown => pos,
         };
-        let shown = at.or_else(|| self.caret_box(pos))?;
+        let shown = self.on_its_line(at.or_else(|| self.caret_box(pos))?);
         match step {
             CaretMove::LineStart => self.line_end(pos, shown, false),
             CaretMove::LineEnd => self.line_end(pos, shown, true),
@@ -438,24 +445,24 @@ impl LiveLayout {
                     in_flow(l)
                         && (page != shown.page
                             || if down {
-                                l.top > shown.top + SAME_LINE
+                                l.line > shown.top + SAME_LINE
                             } else {
-                                l.top < shown.top - SAME_LINE
+                                l.line < shown.top - SAME_LINE
                             })
                 })
                 .collect();
             let in_column = |l: &&Letter| l.right >= left && l.left <= right;
-            let mut top = nearest_top(letters.iter().filter(in_column).map(|l| l.top), down);
+            let mut top = nearest_top(letters.iter().filter(in_column).map(|l| l.line), down);
             if top.is_none() && page == shown.page {
                 // Past the column's last line, the text may run on below
                 // it on this page (a heading across the columns); other
                 // lines below (another column) don't follow on.
                 match self.continuation(pos, shown, down) {
-                    Some((_, at)) if at.page == page => top = Some(at.top),
+                    Some((_, at)) if at.page == page => top = Some(self.on_its_line(at).top),
                     _ => continue,
                 }
             }
-            let top = top.or_else(|| nearest_top(letters.iter().map(|l| l.top), down));
+            let top = top.or_else(|| nearest_top(letters.iter().map(|l| l.line), down));
             let Some(top) = top else { continue };
             let line: Vec<Letter> = letters
                 .iter()
@@ -595,9 +602,9 @@ impl LiveLayout {
         let (pos, at) = self.continuation(pos, shown, down)?;
         let jumped = at.page == shown.page
             && if down {
-                at.top < shown.top - SAME_LINE
+                self.on_its_line(at).top < shown.top - SAME_LINE
             } else {
-                at.top > shown.top + SAME_LINE
+                self.on_its_line(at).top > shown.top + SAME_LINE
             };
         jumped.then_some(Moved { pos, at: Some(at) })
     }
@@ -619,7 +626,7 @@ impl LiveLayout {
                 .collect();
             let Some(top) = letters
                 .iter()
-                .map(|l| l.top)
+                .map(|l| l.line)
                 .min_by(|a, b| (a - shown.top).abs().total_cmp(&(b - shown.top).abs()))
             else {
                 continue;
@@ -632,10 +639,29 @@ impl LiveLayout {
         }
     }
 
+    /// The caret's box with its line's top (see [`Letter::line`]) for its own.
+    fn on_its_line(&self, shown: CaretBox) -> CaretBox {
+        let same = |a: f64, b: f64| (a - b).abs() < SAME_LINE;
+        let letters = self.letters(shown.page);
+        let beside = letters
+            .iter()
+            .filter(|l| same(l.top, shown.top) && same(l.bottom, shown.bottom))
+            .min_by(|a, b| {
+                let far = |l: &Letter| super::axis_distance(shown.x, l.left, l.right);
+                far(a).total_cmp(&far(b))
+            });
+        CaretBox {
+            top: beside.map_or(shown.top, |l| l.line),
+            ..shown
+        }
+    }
+
     /// The letters of the document's own text on `page`.
     fn letters(&self, page: usize) -> Vec<Letter> {
         let runs = self.runs();
-        let mut out = Vec::new();
+        let mut out: Vec<Letter> = Vec::new();
+        // The line the last letter is on, from its top to its bottom.
+        let mut line = (0.0, 0.0);
         let Some(p) = self.document.as_ref().and_then(|d| d.pages().get(page)) else {
             return out;
         };
@@ -644,6 +670,15 @@ impl LiveLayout {
                 // An empty line's letter is no text: it has no length.
                 let size = self.text.run_len(run).unwrap_or(0);
                 let at = g.at.min(size);
+                let last = out.last().copied();
+                let goes_on = last.filter(|l| {
+                    share_a_line(line, (g.top, g.bottom))
+                        && (l.run == run || self.same_text_line(l.run, run))
+                });
+                line = match goes_on {
+                    Some(_) => (line.0.min(g.top), line.1.max(g.bottom)),
+                    None => (g.top, g.bottom),
+                };
                 out.push(Letter {
                     page,
                     run,
@@ -653,6 +688,7 @@ impl LiveLayout {
                     right: g.right,
                     top: g.top,
                     bottom: g.bottom,
+                    line: goes_on.map_or(g.top, |l| l.line),
                     rtl: g.rtl,
                 });
             }
@@ -726,6 +762,17 @@ impl LiveLayout {
             _ => false,
         }
     }
+}
+
+/// Whether a letter from `b.0` down to `b.1` is on the line that so far
+/// reaches from `a.0` to `a.1`: raised, lowered and smaller ones are.
+fn share_a_line(a: (f64, f64), b: (f64, f64)) -> bool {
+    let (tall, short) = {
+        let (a, b) = (a.1 - a.0, b.1 - b.0);
+        (a.max(b), a.min(b))
+    };
+    let shared = a.1.min(b.1) - a.0.max(b.0);
+    shared > short / 2.0 && tall < short * TALL
 }
 
 /// Whether a line of text runs right to left: its text starts on the

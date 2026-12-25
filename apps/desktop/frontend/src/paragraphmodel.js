@@ -74,6 +74,9 @@ export function cleanBorder(b) {
 /** A divider line: an empty paragraph's bottom edge. */
 export const DIVIDER = { border: { bottom: true, width_tenths_pt: 10 } };
 
+/** How tall a large first letter is, as `[lines, words]`; 0 for none. */
+export const DROP_CAPS = [[0, 'None'], ...[2, 3, 4, 5, 6].map((n) => [n, `${n} lines`])];
+
 /** One press of "More indent", in tenths of a mm. */
 const INDENT_STEP = 100;
 
@@ -104,6 +107,7 @@ export function cleanFormat(format) {
   const tabs = cleanTabs(format.tabs);
   if (tabs.length) out.tabs = tabs;
   for (const id of ['keep_with_next', 'keep_together', 'page_break_before', 'allow_lone_lines', 'no_line_numbers', 'no_hyphenation']) if (format[id] === true) out[id] = true;
+  if (whole(format.drop_cap_lines, 2, 6)) out.drop_cap_lines = format.drop_cap_lines;
   const border = cleanBorder(format.border);
   if (border) out.border = border;
   if (isColor(format.shading)) out.shading = format.shading.toUpperCase();
@@ -239,6 +243,7 @@ export function formFromFormat(format) {
     border_width: String((f.border?.width_tenths_pt ?? 5) / 10),
     border_color: f.border?.color ?? '#1F2328',
     border_padding: mm(f.border ? (f.border.padding_tenths_mm ?? 0) : 15),
+    drop_cap: String(f.drop_cap_lines ?? 0),
     shaded: f.shading !== undefined,
     shading: f.shading ?? '#EEF3F8',
   };
@@ -287,6 +292,7 @@ export function formatFromForm(values) {
       ...box,
       no_line_numbers: values.no_line_numbers,
       no_hyphenation: values.no_hyphenation,
+      drop_cap_lines: Number(values.drop_cap ?? 0),
       tabs: tabs.tabs,
       keep_with_next: values.keep_with_next,
       keep_together: values.keep_together,
@@ -327,6 +333,8 @@ export function formatCss(format, inset = 0) {
       if (b[edge]) css.push(`border-${side}: ${line}`, `padding-${side}: ${pad}`);
     }
   }
+  // Used by app.css on the first letter.
+  if (f.drop_cap_lines) css.push(`--dg-drop-cap: ${f.drop_cap_lines}`);
   if (f.shading) css.push(`background: ${f.shading}`);
   return css.join('; ');
 }

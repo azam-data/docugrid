@@ -740,3 +740,44 @@ fn borders_shading_line_numbers_and_hyphens_are_words_own() {
     let settings = String::from_utf8(files["word/settings.xml"].clone()).unwrap();
     assert!(settings.contains("<w:defaultTabStop w:val=\"720\"/><w:autoHyphenation/>"));
 }
+
+#[test]
+fn characters_and_a_large_first_letter_are_words_own() {
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "p1", "content": {"type": "paragraph", "inlines": [
+                {"type": "text", "text": "a", "marks": {"script": "super", "underline": true, "highlight": "#FFFF00"}},
+                {"type": "text", "text": "b", "marks": {"script": "sub"}},
+                {"type": "text", "text": "c", "marks": {"small_caps": true, "letter_spacing_tenths_pt": -5, "size_half_pt": 24}}]}},
+            {"id": "p2", "format": {"drop_cap_lines": 3, "space_after_pt": 6},
+             "content": {"type": "paragraph", "inlines": [
+                {"type": "text", "text": "The rate rose.", "marks": {"bold": true}}]}}
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &NoData,
+        charts: &charts(),
+        assets: &assets().0,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/characters.docx"), &out.bytes).unwrap();
+    }
+    let xml = String::from_utf8(unzip(&out.bytes)["word/document.xml"].clone()).unwrap();
+    for part in [
+        // In the order the schema asks for.
+        "<w:rPr><w:u w:val=\"single\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"FFFF00\"/><w:vertAlign w:val=\"superscript\"/></w:rPr>",
+        "<w:rPr><w:vertAlign w:val=\"subscript\"/></w:rPr>",
+        "<w:rPr><w:smallCaps/><w:spacing w:val=\"-10\"/><w:sz w:val=\"24\"/>",
+        "<w:framePr w:dropCap=\"drop\" w:lines=\"3\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/>",
+        ">T</w:t></w:r></w:p>",
+        ">he rate rose.</w:t>",
+    ] {
+        assert!(xml.contains(part), "{part} in {xml}");
+    }
+}

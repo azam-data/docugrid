@@ -8,6 +8,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::{AstError, ParagraphFormat};
 
@@ -418,6 +419,15 @@ pub struct Block {
     pub content: BlockContent,
 }
 
+/// See [`Block::drop_cap`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DropCap {
+    /// How many lines tall it is.
+    pub lines: u8,
+    /// Bytes of the first text that it takes.
+    pub len: usize,
+}
+
 impl Block {
     /// Whether its text runs right to left.
     #[must_use]
@@ -427,6 +437,27 @@ impl Block {
             Direction::Ltr => false,
             Direction::Auto => self.lang == Some(Lang::Ar),
         }
+    }
+
+    /// Its large first letter: when its format asks for one and its text
+    /// starts with a letter (an opening quote or bracket goes with it).
+    #[must_use]
+    pub fn drop_cap(&self) -> Option<DropCap> {
+        let lines = self.format.drop_cap_lines?;
+        let BlockContent::Paragraph { inlines, .. } = &self.content else {
+            return None;
+        };
+        let Some(Inline::Text { text, .. }) = inlines.first() else {
+            return None;
+        };
+        let opening = |c: char| matches!(c, '"' | '\'' | '“' | '‘' | '„' | '«' | '‹' | '(' | '[');
+        let start = text.len() - text.trim_start_matches(opening).len();
+        let letter = text[start..].graphemes(true).next()?;
+        letter.chars().next().filter(|c| c.is_alphanumeric())?;
+        Some(DropCap {
+            lines,
+            len: start + letter.len(),
+        })
     }
 
     /// Whether this block must span the columns whatever `span` says: a
@@ -668,6 +699,18 @@ pub struct Marks {
     /// Size in half-points (22 = 11 pt), 2..=1638.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_half_pt: Option<u16>,
+    /// Raised or lowered and small (Phase WP).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<Script>,
+    /// Shows small letters as small capitals (Phase WP); the text stays as
+    /// it was typed.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub small_caps: bool,
+    /// More room between the letters (or less, below 0), in tenths of a
+    /// point, -50 to 200 (Phase WP). No effect on Arabic, whose letters
+    /// join.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub letter_spacing_tenths_pt: Option<i16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Link>,
     /// Lists these words in the report's index (Phase 11); they look the
@@ -693,7 +736,19 @@ impl IndexTerm {
     pub const MAX_CHARS: usize = 100;
 }
 
+/// Text above or below the line, as in 10² and H₂O.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum Script {
+    Super,
+    Sub,
+}
+
 impl Marks {
+    pub const MIN_LETTER_SPACING_TENTHS_PT: i16 = -50;
+    pub const MAX_LETTER_SPACING_TENTHS_PT: i16 = 200;
+
     /// No formatting.
     #[must_use]
     pub fn is_plain(&self) -> bool {

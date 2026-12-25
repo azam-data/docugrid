@@ -14,7 +14,7 @@ pub use self::shaping::{SharedShapingContext, create_shape_plan, get_font_and_co
 use comemo::{Track, Tracked, TrackedMut};
 use typst_library::diag::SourceResult;
 use typst_library::engine::{Engine, Route, Sink, Traced};
-use typst_library::foundations::{Packed, Smart, StyleChain};
+use typst_library::foundations::{Label, Packed, Smart, StyleChain};
 use typst_library::introspection::{Introspector, Locator, LocatorLink, SplitLocator};
 use typst_library::layout::{Abs, AlignElem, Dir, FixedAlignment, Fragment, Size};
 use typst_library::model::{
@@ -113,6 +113,8 @@ fn layout_par_impl(
         region,
         expand,
         Some(situation),
+        // DocuGrid patch: see `drop_cap_lines`.
+        elem.label().and_then(drop_cap_lines),
         &ConfigBase {
             justify: elem.justify.get(styles),
             linebreaks: elem.linebreaks.get(styles),
@@ -139,6 +141,7 @@ pub fn layout_inline<'a>(
         region,
         expand,
         None,
+        None,
         &ConfigBase {
             justify: shared.get(ParElem::justify),
             linebreaks: shared.get(ParElem::linebreaks),
@@ -158,6 +161,7 @@ fn layout_inline_impl<'a>(
     region: Size,
     expand: bool,
     par: Option<ParSituation>,
+    drop_lines: Option<usize>,
     base: &ConfigBase,
 ) -> SourceResult<Fragment> {
     // Prepare configuration that is shared across the whole inline layout.
@@ -168,13 +172,21 @@ fn layout_inline_impl<'a>(
 
     // Perform BiDi analysis and performs some preparation steps before we
     // proceed to line breaking.
-    let p = prepare(engine, &config, &text, segments, spans)?;
+    let mut p = prepare(engine, &config, &text, segments, spans)?;
+    p.drop = drop_lines.and_then(|lines| p.drop_cap(lines));
 
     // Break the text into lines.
     let lines = linebreak(engine, &p, region.x - config.hanging_indent);
 
     // Turn the selected lines into frames.
     finalize(engine, &p, &lines, region, expand, locator)
+}
+
+/// DocuGrid patch: how many lines a paragraph's large first letter takes: the
+/// number in the paragraph's label `dg-drop-N`. The letter is the first box in
+/// the paragraph.
+pub fn drop_cap_lines(label: Label) -> Option<usize> {
+    label.resolve().as_str().strip_prefix("dg-drop-")?.parse().ok()
 }
 
 /// Determine the inline layout's configuration.

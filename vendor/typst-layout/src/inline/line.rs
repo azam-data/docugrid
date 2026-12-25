@@ -488,18 +488,20 @@ pub fn commit(
     engine: &mut Engine,
     p: &Preparation,
     line: &Line,
+    index: usize,
     width: Abs,
     full: Abs,
     locator: &mut SplitLocator<'_>,
 ) -> SourceResult<Frame> {
-    let mut remaining = width - line.width - p.config.hanging_indent;
+    let indent = p.config.hanging_indent + p.drop_indent(index);
+    let mut remaining = width - line.width - indent;
     let mut offset = Abs::zero();
 
     // We always build the line from left to right. In an LTR paragraph, we must
     // thus add the hanging indent to the offset. In an RTL paragraph, the
     // hanging indent arises naturally due to the line width.
     if p.config.dir == Dir::LTR {
-        offset += p.config.hanging_indent;
+        offset += indent;
     }
 
     // Handle hanging punctuation to the left.

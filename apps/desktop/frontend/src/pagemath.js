@@ -140,10 +140,16 @@ export function undoKey(e) {
   return null;
 }
 
+/** The = key of the letters' part of the keyboard, + with Shift on most. */
+const isEqualsKey = (e) => e.code === 'Equal' || e.key === '=';
+
 /** The formatting a key applies on the pages (Phase 9 part 3): 'bold'
- * for Ctrl+B, 'italic' for Ctrl+I, 'underline' for Ctrl+U, else null. */
+ * for Ctrl+B, 'italic' for Ctrl+I, 'underline' for Ctrl+U, 'subscript' for
+ * Ctrl+= and 'superscript' for Ctrl+Shift+= (Phase WP), else null. */
 export function formatKey(e) {
-  if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
+  if (!e.ctrlKey || e.altKey || e.metaKey) return null;
+  if (isEqualsKey(e)) return e.shiftKey ? 'superscript' : 'subscript';
+  if (e.shiftKey) return null;
   return { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()] || null;
 }
 
@@ -428,10 +434,11 @@ export function zoomStep(zoom, dir) {
   return [...ZOOMS].reverse().find((z) => z < zoom - 1e-6) ?? ZOOMS[0];
 }
 
-/** What a key means for the zoom: Ctrl with +/=, - or 0 (100%). */
+/** What a key means for the zoom: Ctrl with a + key of its own (as on the
+ * number pad), - or 0 (100%). The = key is for superscript and subscript. */
 export function zoomKey(e) {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
-  if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') return 'in';
+  if (e.code === 'NumpadAdd' || (e.key === '+' && !isEqualsKey(e))) return 'in';
   if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') return 'out';
   if (e.key === '0' || e.code === 'Numpad0') return 'reset';
   return null;

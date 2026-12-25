@@ -1,5 +1,6 @@
 // The editor schema mirrors the document AST (crates/docugrid-ast) one to one,
 // so every edit can be expressed as AST commands for Rust to check and apply.
+import { isSpacing } from './charactermodel.js';
 import { isTerm, termLabel } from './indexmodel.js';
 import { formatCss, readFormat } from './paragraphmodel.js';
 import { Schema } from 'prosemirror-model';
@@ -44,6 +45,7 @@ function domAttrs(node, extra) {
   if (node.attrs.lang) a.lang = node.attrs.lang;
   if (node.attrs.span !== null) a['data-span'] = String(node.attrs.span);
   if (node.attrs.format) {
+    if (node.attrs.format.drop_cap_lines) a['data-drop-cap'] = '';
     a['data-format'] = JSON.stringify(node.attrs.format);
     // ProseMirror sets it as a property, which the CSP allows.
     a.style = formatCss(node.attrs.format, ['callout', 'quote'].includes(node.attrs.style) ? STYLE_INSET : 0);
@@ -340,6 +342,27 @@ export const schema = new Schema({
         if (isHalfPoints(v)) el.style.fontSize = `${Number(v) / 2}pt`;
       }),
       parseDOM: pastedValue('size', isHalfPoints, Number),
+    },
+    // Phase WP: raised or lowered text ('super' or 'sub').
+    script: {
+      attrs: { value: {} },
+      toDOM: (mark) => [mark.attrs.value === 'sub' ? 'sub' : 'sup', 0],
+      parseDOM: [
+        { tag: 'sup:not(.footnote-mark)', attrs: { value: 'super' } },
+        { tag: 'sub', attrs: { value: 'sub' } },
+      ],
+    },
+    small_caps: {
+      toDOM: () => ['span', { class: 'small-caps' }, 0],
+      parseDOM: [{ tag: 'span.small-caps' }],
+    },
+    // In tenths of a point.
+    letter_spacing: {
+      attrs: { value: {} },
+      toDOM: styledSpan((el, v) => {
+        if (isSpacing(v)) el.style.letterSpacing = `${Number(v) / 10}pt`;
+      }),
+      parseDOM: pastedValue('spacing', isSpacing, Number),
     },
     link: {
       attrs: { href: {} },

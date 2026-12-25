@@ -2331,8 +2331,8 @@
     Return true when this node type is part of the given
     [group](https://prosemirror.net/docs/ref/#model.NodeSpec.group).
     */
-    isInGroup(group) {
-      return this.groups.indexOf(group) > -1;
+    isInGroup(group2) {
+      return this.groups.indexOf(group2) > -1;
     }
     /**
     The node type's [whitespace](https://prosemirror.net/docs/ref/#model.NodeSpec.whitespace) option.
@@ -12732,6 +12732,27 @@
   var openSingleQuote = new InputRule(/(?:^|[\s\{\[\(\<'"\u2018\u201C])(')$/, "‘", { inCodeMark: false });
   var closeSingleQuote = new InputRule(/'$/, "’", { inCodeMark: false });
 
+  // src/charactermodel.js
+  var MIN_SPACING = -50;
+  var MAX_SPACING = 200;
+  var LETTER_SPACINGS = [
+    [0, "Normal letter spacing"],
+    [-5, "Closer: 0.5 pt"],
+    [5, "Wider: 0.5 pt"],
+    [10, "Wider: 1 pt"],
+    [20, "Wider: 2 pt"]
+  ];
+  var isSpacing = (v) => Number.isInteger(Number(v)) && Number(v) !== 0 && Number(v) >= MIN_SPACING && Number(v) <= MAX_SPACING;
+  function spacingFrom(points) {
+    const tenths = Math.round(Number(points) * 10);
+    if (tenths === 0) return null;
+    return isSpacing(tenths) ? tenths : void 0;
+  }
+  function cssSpacing(value2) {
+    const m = /^(-?[\d.]+)(pt|px)$/.exec(String(value2).trim().toLowerCase());
+    return m && spacingFrom(Number(m[1]) * (m[2] === "px" ? 0.75 : 1)) || null;
+  }
+
   // src/indexmodel.js
   var MAX_TERM = 100;
   var isTerm = (t) => typeof t === "string" && t.trim() !== "" && [...t].length <= MAX_TERM && !new RegExp("\\p{Cc}", "u").test(t);
@@ -12804,6 +12825,7 @@
     return out;
   }
   var DIVIDER = { border: { bottom: true, width_tenths_pt: 10 } };
+  var DROP_CAPS = [[0, "None"], ...[2, 3, 4, 5, 6].map((n) => [n, `${n} lines`])];
   var INDENT_STEP = 100;
   var LINE_SPACINGS = [100, 115, 150, 200, 250, 300];
   var ADDED_SPACE_PT = 12;
@@ -12824,6 +12846,7 @@
     const tabs = cleanTabs(format3.tabs);
     if (tabs.length) out.tabs = tabs;
     for (const id of ["keep_with_next", "keep_together", "page_break_before", "allow_lone_lines", "no_line_numbers", "no_hyphenation"]) if (format3[id] === true) out[id] = true;
+    if (whole(format3.drop_cap_lines, 2, 6)) out.drop_cap_lines = format3.drop_cap_lines;
     const border = cleanBorder(format3.border);
     if (border) out.border = border;
     if (isColor(format3.shading)) out.shading = format3.shading.toUpperCase();
@@ -12921,6 +12944,7 @@
       border_width: String((f.border?.width_tenths_pt ?? 5) / 10),
       border_color: f.border?.color ?? "#1F2328",
       border_padding: mm(f.border ? f.border.padding_tenths_mm ?? 0 : 15),
+      drop_cap: String(f.drop_cap_lines ?? 0),
       shaded: f.shading !== void 0,
       shading: f.shading ?? "#EEF3F8"
     };
@@ -12962,6 +12986,7 @@
         ...box,
         no_line_numbers: values.no_line_numbers,
         no_hyphenation: values.no_hyphenation,
+        drop_cap_lines: Number(values.drop_cap ?? 0),
         tabs: tabs.tabs,
         keep_with_next: values.keep_with_next,
         keep_together: values.keep_together,
@@ -12998,6 +13023,7 @@
         if (b[edge]) css.push(`border-${side}: ${line}`, `padding-${side}: ${pad}`);
       }
     }
+    if (f.drop_cap_lines) css.push(`--dg-drop-cap: ${f.drop_cap_lines}`);
     if (f.shading) css.push(`background: ${f.shading}`);
     return css.join("; ");
   }
@@ -13030,6 +13056,7 @@
     if (node.attrs.lang) a.lang = node.attrs.lang;
     if (node.attrs.span !== null) a["data-span"] = String(node.attrs.span);
     if (node.attrs.format) {
+      if (node.attrs.format.drop_cap_lines) a["data-drop-cap"] = "";
       a["data-format"] = JSON.stringify(node.attrs.format);
       a.style = formatCss(node.attrs.format, ["callout", "quote"].includes(node.attrs.style) ? STYLE_INSET : 0);
     }
@@ -13312,6 +13339,27 @@
         }),
         parseDOM: pastedValue("size", isHalfPoints, Number)
       },
+      // Phase WP: raised or lowered text ('super' or 'sub').
+      script: {
+        attrs: { value: {} },
+        toDOM: (mark4) => [mark4.attrs.value === "sub" ? "sub" : "sup", 0],
+        parseDOM: [
+          { tag: "sup:not(.footnote-mark)", attrs: { value: "super" } },
+          { tag: "sub", attrs: { value: "sub" } }
+        ]
+      },
+      small_caps: {
+        toDOM: () => ["span", { class: "small-caps" }, 0],
+        parseDOM: [{ tag: "span.small-caps" }]
+      },
+      // In tenths of a point.
+      letter_spacing: {
+        attrs: { value: {} },
+        toDOM: styledSpan((el, v) => {
+          if (isSpacing(v)) el.style.letterSpacing = `${Number(v) / 10}pt`;
+        }),
+        parseDOM: pastedValue("spacing", isSpacing, Number)
+      },
       link: {
         attrs: { href: {} },
         inclusive: false,
@@ -13376,6 +13424,9 @@
     if (m.highlight) out.push(schema.marks.highlight.create({ value: m.highlight }));
     if (m.font) out.push(schema.marks.font.create({ value: m.font }));
     if (m.size_half_pt) out.push(schema.marks.size.create({ value: m.size_half_pt }));
+    if (m.script) out.push(schema.marks.script.create({ value: m.script }));
+    if (m.small_caps) out.push(schema.marks.small_caps.create());
+    if (m.letter_spacing_tenths_pt) out.push(schema.marks.letter_spacing.create({ value: m.letter_spacing_tenths_pt }));
     if (m.link) out.push(schema.marks.link.create({ href: m.link }));
     if (m.index) out.push(schema.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
     return out;
@@ -13468,6 +13519,7 @@
         case "italic":
         case "underline":
         case "strike":
+        case "small_caps":
           m[mk.type.name] = true;
           break;
         case "color":
@@ -13481,6 +13533,12 @@
           break;
         case "size":
           m.size_half_pt = Number(mk.attrs.value);
+          break;
+        case "script":
+          m.script = mk.attrs.value;
+          break;
+        case "letter_spacing":
+          m.letter_spacing_tenths_pt = Number(mk.attrs.value);
           break;
         case "link":
           if (isSafeLink(mk.attrs.href)) m.link = mk.attrs.href;
@@ -13826,6 +13884,17 @@
         case "font-size":
           look.size = halfPoints(v);
           break;
+        case "vertical-align":
+          if (v === "super" || v === "sub") look.script = v;
+          else if (v === "baseline") look.script = null;
+          break;
+        case "font-variant":
+        case "font-variant-caps":
+          look.smallCaps = /\bsmall-caps\b/.test(v);
+          break;
+        case "letter-spacing":
+          look.spacing = cssSpacing(v);
+          break;
         case "text-align":
           look.align = ["start", "center", "end", "justify", "left", "right"].includes(v) ? v : null;
           break;
@@ -13945,7 +14014,9 @@
     ins: { underline: true },
     s: { strike: true },
     strike: { strike: true },
-    del: { strike: true }
+    del: { strike: true },
+    sup: { script: "super" },
+    sub: { script: "sub" }
   };
   var OWN = [
     ["div", "data-kind", ["data-kind", "data-json"]],
@@ -14086,7 +14157,10 @@
         if (look.highlight && look.highlight !== "#ffffff") wrap2("span", "data-highlight", look.highlight);
         if (look.font && (!fonts || fonts.has(look.font))) wrap2("span", "data-font", look.font);
         if (look.size) wrap2("span", "data-size", look.size);
+        if (look.spacing) wrap2("span", "data-spacing", look.spacing);
+        if (look.smallCaps) wrap2("span", "class", "small-caps");
       }
+      if (look.script) wrap2(look.script === "sub" ? "sub" : "sup");
       if (look.strike) wrap2("s");
       if (look.underline && !at.link) wrap2("u");
       if (look.italic) wrap2("em");
@@ -14494,8 +14568,8 @@
   // src/columnlist.js
   function columnList(tables, pick) {
     if (!tables.length) return h("div", { class: "muted" }, "No tables yet. Make one in Tables & Calc or send data from the Data Panel.");
-    const button = (reference, column) => h("button", { class: "picker-item", type: "button", onclick: () => pick(reference) }, column);
-    return tables.map((t) => h("div", { class: "picker-group" }, h("div", { class: "picker-title" }, t.name), t.columns.map((c) => button(`${t.name}[${c}]`, c))));
+    const button2 = (reference, column) => h("button", { class: "picker-item", type: "button", onclick: () => pick(reference) }, column);
+    return tables.map((t) => h("div", { class: "picker-group" }, h("div", { class: "picker-title" }, t.name), t.columns.map((c) => button2(`${t.name}[${c}]`, c))));
   }
 
   // src/functions.js
@@ -14516,17 +14590,17 @@
   var MORE_GROUPS = ["Statistical", "Engineering", "Information", "Database", "Compatibility"];
   var FUNCTIONS = /* @__PURE__ */ new Map();
   var BY_GROUP = /* @__PURE__ */ new Map();
-  for (const [group, list2] of GROUPS) {
+  for (const [group2, list2] of GROUPS) {
     const fns = [];
     for (const sig of list2.split(";")) {
       const open3 = sig.indexOf("(");
       const name = sig.slice(0, open3);
       const inner = sig.slice(open3 + 1, -1);
-      const fn = { name, group, args: inner ? inner.split(",") : [] };
+      const fn = { name, group: group2, args: inner ? inner.split(",") : [] };
       FUNCTIONS.set(name, fn);
       fns.push(fn);
     }
-    BY_GROUP.set(group, fns);
+    BY_GROUP.set(group2, fns);
   }
   function syntaxText(fn) {
     return `${fn.name}(${fn.args.join(", ")})`;
@@ -14799,7 +14873,7 @@
   function renderNavigator() {
     const ov = store.overview;
     const sheetRow = (s) => {
-      const toggle3 = h(
+      const toggle2 = h(
         "button",
         {
           class: "btn-subtle btn-xs",
@@ -14813,7 +14887,7 @@
         s.hidden ? "Show" : "Hide"
       );
       const tables = ov.tables.filter((t) => t.sheet === s.name).map((t) => `${t.name} (${t.rows})`);
-      const item2 = navItem(s.name, tables.join(" · ") || "No tables", s.name === calc.sheet, () => selectSheet(s.name), toggle3, s.color);
+      const item2 = navItem(s.name, tables.join(" · ") || "No tables", s.name === calc.sheet, () => selectSheet(s.name), toggle2, s.color);
       item2.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         sheetMenu(s.name, e.clientX, e.clientY);
@@ -15846,10 +15920,10 @@
   function closeFunctionMenu() {
     if (fxMenuClose) fxMenuClose();
   }
-  function functionMenu(group, button) {
+  function functionMenu(group2, button2) {
     closeFunctionMenu();
     const target = formulaInput();
-    const menu = h("div", { id: "fx-menu", class: "fx-menu", role: "menu", "aria-label": `${group} functions` });
+    const menu = h("div", { id: "fx-menu", class: "fx-menu", role: "menu", "aria-label": `${group2} functions` });
     const keep = (e) => e.preventDefault();
     const onKey4 = (e) => {
       if (e.key === "Escape") {
@@ -15868,11 +15942,11 @@
       items2[next].focus();
     };
     const outside = (e) => {
-      if (!menu.contains(e.target) && e.target !== button && !button.contains(e.target)) closeFunctionMenu();
+      if (!menu.contains(e.target) && e.target !== button2 && !button2.contains(e.target)) closeFunctionMenu();
     };
     const item2 = (label2, title, run2, cls = "fx-item") => h("button", { type: "button", class: cls, role: "menuitem", title, onmousedown: keep, onclick: run2 }, label2);
     const fillMenu = (name) => {
-      const back2 = MORE_GROUPS.includes(name) && group === "More functions";
+      const back2 = MORE_GROUPS.includes(name) && group2 === "More functions";
       menu.replaceChildren(
         back2 ? item2(`← ${name}`, "Back to all groups", () => fillMenu("More functions"), "fx-item fx-back") : null,
         ...name === "More functions" ? MORE_GROUPS.map((g) => item2(`${g} ›`, `${BY_GROUP.get(g).length} functions`, () => fillMenu(g), "fx-item fx-sub")) : BY_GROUP.get(name).map(
@@ -15886,16 +15960,16 @@
       if (!target) menu.querySelector('[role="menuitem"]')?.focus();
     };
     document.body.appendChild(menu);
-    fillMenu(group);
-    placeNear(menu, button.getBoundingClientRect());
-    button.setAttribute("aria-expanded", "true");
+    fillMenu(group2);
+    placeNear(menu, button2.getBoundingClientRect());
+    button2.setAttribute("aria-expanded", "true");
     document.addEventListener("mousedown", outside, true);
     document.addEventListener("keydown", onKey4, true);
     fxMenuClose = () => {
       fxMenuClose = null;
       document.removeEventListener("mousedown", outside, true);
       document.removeEventListener("keydown", onKey4, true);
-      button.setAttribute("aria-expanded", "false");
+      button2.setAttribute("aria-expanded", "false");
       menu.remove();
     };
   }
@@ -15981,7 +16055,7 @@
     insertColumns: () => rowsOrColumns("columns", true),
     insertFunction: () => insertFunctionDialog(),
     autoSum,
-    functionMenu: (group) => (e) => functionMenu(group, e.currentTarget),
+    functionMenu: (group2) => (e) => functionMenu(group2, e.currentTarget),
     deleteColumns: () => rowsOrColumns("columns", false),
     columnWidth: () => setSize(true),
     rowHeight: () => setSize(false),
@@ -16217,7 +16291,7 @@
     refreshSoon();
     return { dom, ignoreMutation: () => true, destroy: () => views2.delete(body) };
   }
-  function openIndexTerm(words2, now, put) {
+  function openIndexTerm(words2, now, put2) {
     const fields = [
       { id: "term", label: "Listed as", value: now?.term ?? [...words2].slice(0, 100).join("") },
       { id: "sub", label: "And under that, as (optional)", value: now?.sub ?? "" },
@@ -16244,7 +16318,7 @@
           }
           places = r.matches.map((m) => m.at);
         }
-        const n = put(made.attrs, places);
+        const n = put2(made.attrs, places);
         const where = n > 1 ? ` in ${n} places` : "";
         toast(made.attrs ? `Marked for the index${where}: ${termLabel(made.attrs)}` : `Taken out of the index${where}.`);
         return true;
@@ -16397,16 +16471,16 @@
       return true;
     });
   }
-  async function openCitation(attrs, put, change2 = Boolean(attrs)) {
+  async function openCitation(attrs, put2, change2 = Boolean(attrs)) {
     await refresh();
     if (!known.sources.length) {
-      editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put, change2));
+      editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put2, change2));
       return;
     }
     const options = known.sources.map((v) => [v.source.id, sourceLine(v)]);
     const first = attrs?.source && known.sources.some((v) => v.source.id === attrs.source) ? attrs.source : known.sources[0].source.id;
     const add = h("button", { class: "btn-subtle", type: "button" }, "New source…");
-    add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put, change2));
+    add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put2, change2));
     dialog(
       change2 ? "Change citation" : "Citation",
       h("div", null, h("p", null, "Cites a work. The reference list (Insert > Reference list) lists the works cited."), add),
@@ -16421,7 +16495,7 @@
           toast("The pages are 40 characters at most.", "error");
           return false;
         }
-        put({ source: values.source, pages: pages || null });
+        put2({ source: values.source, pages: pages || null });
         return true;
       }
     );
@@ -17122,8 +17196,11 @@
     if (k === "y" && !e.shiftKey) return "redo";
     return null;
   }
+  var isEqualsKey = (e) => e.code === "Equal" || e.key === "=";
   function formatKey(e) {
-    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
+    if (!e.ctrlKey || e.altKey || e.metaKey) return null;
+    if (isEqualsKey(e)) return e.shiftKey ? "superscript" : "subscript";
+    if (e.shiftKey) return null;
     return { b: "bold", i: "italic", u: "underline" }[e.key.toLowerCase()] || null;
   }
   function editPlainText(text2, anchor, head, kind, key = "") {
@@ -17298,7 +17375,7 @@
   }
   function zoomKey(e) {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
-    if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") return "in";
+    if (e.code === "NumpadAdd" || e.key === "+" && !isEqualsKey(e)) return "in";
     if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") return "out";
     if (e.key === "0" || e.code === "Numpad0") return "reset";
     return null;
@@ -17866,15 +17943,31 @@
     const { state } = view;
     const { from, to } = state.selection;
     let tr = state.tr;
-    for (const name of ["bold", "italic", "underline", "strike", "color", "highlight", "font", "size"]) tr = tr.removeMark(from, to, schema.marks[name]);
+    for (const name of ["bold", "italic", "underline", "strike", "color", "highlight", "font", "size", "script", "small_caps", "letter_spacing"]) tr = tr.removeMark(from, to, schema.marks[name]);
     view.dispatch(tr);
     view.focus();
   }
+  function hasScript({ doc: doc3, selection, storedMarks }, value2) {
+    const { from, to, empty: empty2, $from } = selection;
+    const has = (marks) => marks.some((m) => m.type === schema.marks.script && m.attrs.value === value2);
+    if (empty2) return has(storedMarks || $from.marks());
+    let all = true;
+    doc3.nodesBetween(from, to, (node) => {
+      if (node.isText && !has(node.marks)) all = false;
+    });
+    return all;
+  }
+  var toggleScript = (value2) => applyMark("script", hasScript(view.state, value2) ? null : { value: value2 });
   var editorCommands = {
     bold: () => toggleMark(schema.marks.bold)(view.state, view.dispatch),
     italic: () => toggleMark(schema.marks.italic)(view.state, view.dispatch),
     underline: () => toggleMark(schema.marks.underline)(view.state, view.dispatch),
     strike: () => toggleMark(schema.marks.strike)(view.state, view.dispatch),
+    superscript: () => toggleScript("super"),
+    subscript: () => toggleScript("sub"),
+    smallCaps: () => toggleMark(schema.marks.small_caps)(view.state, view.dispatch),
+    /** In tenths of a point; null for none. */
+    letterSpacing: (tenths) => applyMark("letter_spacing", tenths ? { value: tenths } : null),
     clear: clearFormatting,
     style: applyStyle2,
     font: (v) => applyMark("font", v ? { value: v } : null),
@@ -17925,6 +18018,11 @@
       setBlockAttrs({ span: next === kind.byDefault ? null : next });
       toast(next ? "This block now spans the columns" : "This block now flows in the columns");
     },
+    /** A symbol, with the look of the text round it. */
+    symbol: (text2) => insertRunner(() => {
+      view.dispatch(view.state.tr.insertText(text2).scrollIntoView());
+      view.focus();
+    }, "inline"),
     equation: () => openMath(cursorRect(), { inline: false, latex: "" }),
     inlineMath: () => openMath(cursorRect(), { inline: true, latex: "" }),
     value: () => openValuePicker(),
@@ -18242,7 +18340,7 @@
     correct(changes, label2) {
       const caret = view.state.selection.head;
       const { tr } = view.state;
-      for (const { back: back2, length, put } of [...changes].reverse()) tr.insertText(put, caret - back2, caret - back2 + length);
+      for (const { back: back2, length, put: put2 } of [...changes].reverse()) tr.insertText(put2, caret - back2, caret - back2 + length);
       view.dispatch(tr.setMeta("label", label2));
       typedAt = view.state.selection.head;
       lastCorrection = { after: view.state.doc, caret };
@@ -18481,6 +18579,8 @@
         "Mod-b": toggleMark(schema.marks.bold),
         "Mod-i": toggleMark(schema.marks.italic),
         "Mod-u": toggleMark(schema.marks.underline),
+        "Mod-=": () => (editorCommands.subscript(), true),
+        "Shift-Mod-=": () => (editorCommands.superscript(), true),
         "Mod-z": () => {
           undo();
           return true;
@@ -18628,6 +18728,9 @@
     for (const name of ["bold", "italic", "underline", "strike"]) {
       $(`fmt-${name}`).classList.toggle("btn-active", marks.some((m) => m.type.name === name));
     }
+    const script = marks.find((m) => m.type === schema.marks.script)?.attrs.value;
+    $("fmt-superscript").classList.toggle("btn-active", script === "super");
+    $("fmt-subscript").classList.toggle("btn-active", script === "sub");
   }
   function updateBubble(v) {
     const bubble = $("bubble-menu");
@@ -19333,6 +19436,8 @@
       ["fmt-italic", "italic"],
       ["fmt-underline", "underline"],
       ["fmt-strike", "strike"],
+      ["fmt-superscript", "superscript"],
+      ["fmt-subscript", "subscript"],
       ["fmt-clear", "clear"],
       ["fmt-dir", "dir"],
       ["fmt-link", "link"],
@@ -19342,7 +19447,7 @@
       ["ins-break", "pageBreak"],
       ["ins-section", "section"]
     ];
-    const formatting = /* @__PURE__ */ new Set(["bold", "italic", "underline", "strike", "clear", "dir"]);
+    const formatting = /* @__PURE__ */ new Set(["bold", "italic", "underline", "strike", "superscript", "subscript", "clear", "dir"]);
     for (const [id, cmd] of strip) {
       $(id).addEventListener("mousedown", (e) => e.preventDefault());
       $(id).addEventListener("click", () => formatting.has(cmd) ? format2(() => editorCommands[cmd]()) : editorCommands[cmd]());
@@ -19904,7 +20009,7 @@
     let list2 = { start: 0, items: [] };
     let chosen = 0;
     let moved = false;
-    const draw5 = () => {
+    const draw6 = () => {
       const c = ctx();
       const names = new Set(c.tables.map((t) => t.name.toLowerCase()));
       const fns = new Set(c.functions.map((f) => f.toLowerCase()));
@@ -19944,7 +20049,7 @@
       const tail = item2.kind === "function" ? "(" : "";
       box.setRangeText(word + tail, list2.start, pos, "end");
       close3();
-      draw5();
+      draw6();
       box.focus();
       wantColumns(box.value);
     };
@@ -19998,7 +20103,7 @@
     let timer4 = null;
     box.addEventListener("input", (e) => {
       errorAt = null;
-      draw5();
+      draw6();
       if (e.inputType === "insertText" || e.inputType === "insertCompositionText") show2();
       else close3();
       clearTimeout(timer4);
@@ -20036,25 +20141,25 @@
       }
     });
     close3();
-    draw5();
+    draw6();
     return {
       el,
       strip,
-      refresh: draw5,
+      refresh: draw6,
       close: close3,
       /** Marks where an error message points, if it says, and puts the caret there. */
       showError(message, base2 = 0) {
         const at = errorPosition(message);
         if (!at) return false;
         errorAt = base2 + offsetOf(box.value.slice(base2), at);
-        draw5();
+        draw6();
         box.focus();
         box.setSelectionRange(errorAt, errorAt);
         return true;
       },
       clearError() {
         errorAt = null;
-        draw5();
+        draw6();
       }
     };
   }
@@ -21085,7 +21190,7 @@
       } else if (key === "filters") {
         const f = { column, values: null, ticked: /* @__PURE__ */ new Set(), more: false };
         pb.filters.push(f);
-        draw5();
+        draw6();
         const r = await call("data_distinct", { pipeline: pb.source, column, steps: linkSteps([column]) });
         if (r.kind !== "values") {
           toast(r.message || "Could not list the values.", "error");
@@ -21097,18 +21202,18 @@
       } else {
         pb[key].push({ column });
       }
-      draw5();
+      draw6();
     };
     const move2 = (key, i2, d) => {
       const list2 = pb[key];
       const k = i2 + d;
       if (k < 0 || k >= list2.length) return;
       [list2[i2], list2[k]] = [list2[k], list2[i2]];
-      draw5();
+      draw6();
     };
     const remove2 = (key, i2) => {
       pb[key].splice(i2, 1);
-      draw5();
+      draw6();
     };
     function chip(key, title, item2, i2) {
       const n = pb[key].length;
@@ -21122,7 +21227,7 @@
               "aria-label": `Summary for ${item2.column}`,
               onchange: (e) => {
                 item2.fn = e.target.value;
-                draw5();
+                draw6();
               }
             },
             Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item2.fn))
@@ -21168,7 +21273,7 @@
       }
       return row2;
     }
-    function draw5() {
+    function draw6() {
       fill(
         fieldList,
         pb.fields.length ? null : h("div", { class: "muted" }, "This source has no columns."),
@@ -21196,7 +21301,7 @@
       const p = p0();
       if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : "data"}`;
       Object.assign(pb, { fields: [], types: [], related: /* @__PURE__ */ new Map(), filters: [], rows: [], cols: [], values: [] });
-      draw5();
+      draw6();
       const r = await call("data_preview", { pipeline: pb.source, offset: 0, limit: 1 });
       if (r.kind !== "rows") {
         fill(fieldList, h("div", { class: "preview-warning" }, r.message || "This source could not be read."));
@@ -21222,7 +21327,7 @@
         layout = null;
         await applyLayout(saved);
       }
-      draw5();
+      draw6();
     }
     async function applyLayout(saved) {
       const has = (c) => pb.fields.includes(c);
@@ -22958,8 +23063,8 @@
     }
     return text2.length;
   }
-  function readPicture(group) {
-    let body = group;
+  function readPicture(group2) {
+    let body = group2;
     for (let before = null; before !== body; ) {
       before = body;
       body = body.replace(/\{[^{}]*\}/g, " ");
@@ -23216,11 +23321,11 @@
   function open2(file) {
     emit("open-recent", file.id);
   }
-  async function recentMenu(button) {
+  async function recentMenu(button2) {
     const files = await recentFiles();
     const now = Date.now();
     const items2 = files.map((f) => [f.file_name, () => open2(f), `Last opened or saved: ${whenLabel(f.at, now)}`]);
-    const box = button.getBoundingClientRect();
+    const box = button2.getBoundingClientRect();
     popMenu(
       items2.length ? [...items2, null, ["Clear this list", () => recentFiles("forget_recent")]] : [["No recent reports yet", null]],
       box.left,
@@ -25455,14 +25560,14 @@
   };
   function ownReplacement(text2, replacements) {
     let best = null;
-    for (const { typed, put } of replacements) {
+    for (const { typed, put: put2 } of replacements) {
       const start2 = text2.length - typed.length;
       if (start2 < 0 || best && start2 >= best[0]) continue;
       const prev = text2[start2 - 1];
       if (prev !== void 0 && !OPENS.test(prev) && !/[“”‘’"'\ufffc]/.test(prev)) continue;
       const found2 = text2.slice(start2);
-      if (found2 === typed) best = [start2, put];
-      else if (typed === typed.toLowerCase() && found2 === capital(typed)) best = [start2, capital(put)];
+      if (found2 === typed) best = [start2, put2];
+      else if (typed === typed.toLowerCase() && found2 === capital(typed)) best = [start2, capital(put2)];
     }
     return best;
   }
@@ -25490,13 +25595,13 @@
     if (quotes && QUOTES[last]) changes.push({ start: end, end: text2.length, put: curly(before, last, arabic) });
     return changes;
   }
-  var replacementLines = (replacements) => replacements.map(({ typed, put }) => `${typed} = ${put}`).join("\n");
+  var replacementLines = (replacements) => replacements.map(({ typed, put: put2 }) => `${typed} = ${put2}`).join("\n");
   function replacementsFrom(text2) {
     const replacements = [];
     for (const line of text2.split("\n").filter((l) => l.trim())) {
-      const [, typed, put] = line.match(/^\s*([^=]*?)\s*=\s*(.*?)\s*$/) || [];
-      if (!typed || !put) return { bad: line.trim() };
-      replacements.push({ typed, put });
+      const [, typed, put2] = line.match(/^\s*([^=]*?)\s*=\s*(.*?)\s*$/) || [];
+      if (!typed || !put2) return { bad: line.trim() };
+      replacements.push({ typed, put: put2 });
     }
     return { replacements };
   }
@@ -25510,7 +25615,7 @@
     const changes = corrections(seen, settings, arabic);
     if (!changes.length) return;
     reportTyping.correct(
-      changes.map(({ start: start2, end, put }) => ({ back: text2.length - start2, length: end - start2, put })),
+      changes.map(({ start: start2, end, put: put2 }) => ({ back: text2.length - start2, length: end - start2, put: put2 })),
       "AutoCorrect"
     );
   }
@@ -25891,18 +25996,18 @@
     let start2 = true;
     let stopped = false;
     letters.forEach((c, i2) => {
-      let put = c;
-      if (how === "upper") put = c.toUpperCase();
+      let put2 = c;
+      if (how === "upper") put2 = c.toUpperCase();
       else {
-        put = c.toLowerCase();
+        put2 = c.toLowerCase();
         const alone = c === "I" && !IN_WORD.test(letters[i2 - 1] ?? " ") && !/[\p{L}\p{M}\p{N}]/u.test(letters[i2 + 1] ?? " ");
-        if (LETTER.test(c) && how !== "lower" && (start2 || how === "sentence" && alone)) put = capital2(c);
+        if (LETTER.test(c) && how !== "lower" && (start2 || how === "sentence" && alone)) put2 = capital2(c);
       }
       if (how === "title") start2 = !IN_WORD.test(c);
       else if (/\s/.test(c)) start2 = start2 || stopped;
       else if (STOP.test(c)) stopped = true;
       else if (IN_WORD.test(c)) start2 = stopped = false;
-      out.push(put, ...Array(c.length - 1).fill(""));
+      out.push(put2, ...Array(c.length - 1).fill(""));
     });
     return out;
   }
@@ -25998,16 +26103,16 @@
       const text2 = words($from.parent);
       const $at = doc3.resolve(at);
       const there = $at.parent.isTextblock ? words($at.parent) : "";
-      const put = moveSpaces(
+      const put2 = moveSpaces(
         text2.slice($from.parentOffset, $to.parentOffset),
         { before: text2[$from.parentOffset - 1] ?? "", after: text2[$to.parentOffset] ?? "" },
         { left: there[$at.parentOffset - 1] ?? "", right: there[$at.parentOffset] ?? "" }
       );
-      if (put.takeBefore) cutFrom -= 1;
-      if (put.takeAfter) cutTo += 1;
+      if (put2.takeBefore) cutFrom -= 1;
+      if (put2.takeAfter) cutTo += 1;
       const inline2 = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
       const space = (s, beside) => s ? [schema.text(s, beside.isText ? beside.marks : [])] : [];
-      const all = [...space(put.lead, inline2.firstChild), ...inline2.content, ...space(put.trail, inline2.lastChild)];
+      const all = [...space(put2.lead, inline2.firstChild), ...inline2.content, ...space(put2.trail, inline2.lastChild)];
       slice = new Slice(Fragment.from(all), 0, 0);
     }
     if (!copy2) tr.delete(cutFrom, cutTo);
@@ -26038,10 +26143,10 @@
         const start2 = Math.max(a, offset);
         const end = Math.min(b, offset + child.nodeSize);
         if (!child.isText || start2 >= end) return;
-        const put = units.slice(start2 - a, end - a).join("");
-        if (put === child.text.slice(start2 - offset, end - offset)) return;
+        const put2 = units.slice(start2 - a, end - a).join("");
+        if (put2 === child.text.slice(start2 - offset, end - offset)) return;
         const [f2, t2] = [start2, end].map((o) => tr.mapping.map(pos + 1 + o));
-        tr.replaceWith(f2, t2, schema.text(put, child.marks));
+        tr.replaceWith(f2, t2, schema.text(put2, child.marks));
       });
     }
     if (!tr.docChanged) return true;
@@ -26287,6 +26392,7 @@
       row(tick("shaded", "Shade it"), color2("shading", "Shading")),
       heading("Lines and words"),
       ticks(tick("no_line_numbers", "No line numbers"), tick("no_hyphenation", "Don’t hyphenate")),
+      isParagraph && row(pick("drop_cap", "Large first letter", DROP_CAPS.map(([n, words2]) => [String(n), words2]))),
       isParagraph && heading("Tab stops"),
       isParagraph && h("p", { class: "muted" }, "From the column’s start, in mm. Past the last stop, a tab goes to the next 12.7 mm. Click the ruler over the page to add a stop; drag one off it to take it away."),
       isParagraph && tabs.node
@@ -26358,19 +26464,20 @@
   var PT_PER_MM2 = 72 / 25.4;
   var OFF_PX = 24;
   var KINDS4 = ["start", "center", "end", "decimal"];
-  var KEY = "docugrid-ruler";
   var mark2 = (align, rtl) => ({ start: rtl ? "┘" : "└", center: "┴", end: rtl ? "└" : "┘", decimal: "┴·" })[align];
   var ruler = {
+    /** View > Ruler, kept with the user's writing settings. */
+    on: true,
     el: null,
     kind: "start",
     timer: 0,
     /** The block the ruler shows, as `{ format, rtl, para }`. */
     block: null
   };
-  var rulerOn = () => localStorage.getItem(KEY) !== "off";
-  function toggle() {
-    localStorage.setItem(KEY, rulerOn() ? "off" : "on");
-    $("btn-view-ruler").setAttribute("aria-pressed", String(rulerOn()));
+  function takeSettings2(settings2) {
+    if (settings2.ruler === ruler.on) return;
+    ruler.on = settings2.ruler;
+    $("btn-view-ruler").setAttribute("aria-pressed", String(ruler.on));
     later();
   }
   function textArea(page3) {
@@ -26386,7 +26493,7 @@
     ruler.timer = setTimeout(draw2, 150);
   }
   async function draw2() {
-    const at = rulerOn() ? pagesRuler.caretPage() : null;
+    const at = ruler.on ? pagesRuler.caretPage() : null;
     const node = at ? await spacedBlock() : null;
     if (!at || !node) {
       if (ruler.el) show(ruler.el, false);
@@ -26490,10 +26597,201 @@
     window.addEventListener("mouseup", up);
   }
   function initRuler() {
-    const button = $("btn-view-ruler");
-    button.setAttribute("aria-pressed", String(rulerOn()));
-    button.addEventListener("click", toggle);
+    const button2 = $("btn-view-ruler");
+    button2.setAttribute("aria-pressed", String(ruler.on));
+    button2.addEventListener("click", () => askWriting("set_writing_settings", { ruler: !ruler.on }));
+    on("writing-settings", takeSettings2);
     for (const event of ["caret-drawn", "theme-changed", "editor-mode"]) on(event, later);
+  }
+
+  // src/characters.js
+  function onText(command) {
+    if (pagesText.inCell()) toast("A table cell’s text and look are changed in Tables & Calc.");
+    else formatSelection(command);
+  }
+  var setSpacing = (tenths) => onText(() => editorCommands.letterSpacing(tenths));
+  function otherSpacing(now) {
+    dialog(
+      "Letter spacing",
+      `More room between the letters of the selected text, or less with a number below 0. ${MIN_SPACING / 10} to ${MAX_SPACING / 10} points. Arabic letters join, so they stay as they are.`,
+      [{ id: "spacing", label: "Points", value: String(now / 10) }],
+      "Apply",
+      ({ spacing }) => {
+        const tenths = spacingFrom(spacing);
+        if (tenths === void 0) {
+          toast(`Letter spacing must be ${MIN_SPACING / 10} to ${MAX_SPACING / 10} points.`, "error");
+          return false;
+        }
+        setSpacing(tenths);
+        return true;
+      }
+    );
+  }
+  async function charactersMenu(e) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const look = await pagesText.read(() => lookHere(editorView()));
+    const block3 = await spacedBlock();
+    const mark4 = (name) => look?.marks.find((m) => m.type.name === name);
+    const spacing = Number(mark4("letter_spacing")?.attrs.value ?? 0);
+    const ticked = (on2, words2) => on2 ? `✓ ${words2}` : words2;
+    const drop = block3?.type.name === "paragraph" ? block3.attrs.format?.drop_cap_lines ?? 0 : null;
+    popMenu(
+      [
+        [ticked(mark4("small_caps"), "Small capitals"), () => onText(() => editorCommands.smallCaps())],
+        null,
+        ...LETTER_SPACINGS.map(([tenths, words2]) => [ticked(tenths === spacing, words2), () => setSpacing(tenths || null)]),
+        ["Other letter spacing…", () => otherSpacing(spacing)],
+        null,
+        ...DROP_CAPS.map(([lines, words2]) => [
+          ticked(lines === drop, lines ? `Large first letter: ${words2}` : "No large first letter"),
+          drop === null ? null : () => changeFormat((f) => withFormat(f, { drop_cap_lines: lines || void 0 }))
+        ])
+      ],
+      box.left,
+      box.bottom + 4,
+      "Characters",
+      focusDocument
+    );
+  }
+  function initCharacters() {
+    $("fmt-characters").addEventListener("mousedown", (e) => e.preventDefault());
+    $("fmt-characters").addEventListener("click", charactersMenu);
+  }
+
+  // src/symbolmodel.js
+  var SYMBOLS = [
+    [
+      "Currency",
+      [
+        ["৳", "Taka"],
+        ["$", "Dollar"],
+        ["€", "Euro"],
+        ["£", "Pound"],
+        ["¥", "Yen or yuan"],
+        ["₹", "Indian rupee"],
+        ["₨", "Rupee"],
+        ["₺", "Turkish lira"],
+        ["¢", "Cent"]
+      ]
+    ],
+    [
+      "Marks",
+      [
+        ["©", "Copyright"],
+        ["®", "Registered"],
+        ["™", "Trade mark"],
+        ["§", "Section"],
+        ["¶", "Paragraph"],
+        ["†", "Dagger"],
+        ["‡", "Double dagger"],
+        ["•", "Bullet"],
+        ["№", "Number"],
+        ["°", "Degree"],
+        ["‰", "Per thousand"],
+        ["…", "Ellipsis"]
+      ]
+    ],
+    [
+      "Dashes and quotes",
+      [
+        ["–", "En dash"],
+        ["—", "Em dash"],
+        ["‘", "Opening single quote"],
+        ["’", "Closing single quote"],
+        ["“", "Opening double quote"],
+        ["”", "Closing double quote"],
+        ["«", "Opening angle quote"],
+        ["»", "Closing angle quote"]
+      ]
+    ],
+    [
+      "Maths",
+      [
+        ["±", "Plus or minus"],
+        ["×", "Times"],
+        ["÷", "Divided by"],
+        ["−", "Minus"],
+        ["≈", "About"],
+        ["≠", "Not equal"],
+        ["≤", "At most"],
+        ["≥", "At least"],
+        ["∞", "Infinity"],
+        ["∑", "Sum"],
+        ["√", "Root"],
+        ["Δ", "Delta"],
+        ["µ", "Micro"],
+        ["π", "Pi"],
+        ["σ", "Sigma"],
+        ["½", "Half"],
+        ["¼", "Quarter"],
+        ["¾", "Three quarters"]
+      ]
+    ],
+    [
+      "Arrows",
+      [
+        ["←", "Left"],
+        ["→", "Right"],
+        ["↑", "Up"],
+        ["↓", "Down"],
+        ["↔", "Both ways"],
+        ["⇒", "Leads to"]
+      ]
+    ],
+    ["Bangla digits", [..."০১২৩৪৫৬৭৮৯"].map((d, n) => [d, `Bangla ${n}`])],
+    ["Arabic digits", [..."٠١٢٣٤٥٦٧٨٩"].map((d, n) => [d, `Arabic ${n}`])]
+  ];
+  var UNSEEN = [
+    [" ", "No-break space", "Keeps the words on both sides on one line, as in Tk 500"],
+    ["‑", "No-break hyphen", "A hyphen where the line never breaks"],
+    ["­", "Soft hyphen", "Where a long word may break; shown only when it does"],
+    [" ", "Narrow no-break space", "Half as wide, as before a unit"],
+    [" ", "Em space", "As wide as the letters are tall"],
+    ["‌", "Non-joiner", "Keeps two Bangla or Arabic letters from joining"],
+    ["‍", "Joiner", "Joins two Bangla or Arabic letters"]
+  ];
+  var NAMES2 = new Map([...SYMBOLS.flatMap(([, list2]) => list2), ...UNSEEN]);
+  var MAX_RECENT2 = 16;
+  var symbolName = (symbol) => NAMES2.get(symbol);
+  var symbolFace = (symbol) => UNSEEN.some(([c]) => c === symbol) ? NAMES2.get(symbol) : symbol;
+  function withRecent2(recent3, symbol) {
+    return [symbol, ...recent3.filter((s) => s !== symbol && NAMES2.has(s))].slice(0, MAX_RECENT2);
+  }
+
+  // src/symbols.js
+  var recent2 = [];
+  function put(symbol) {
+    editorCommands.symbol(symbol);
+    recent2 = withRecent2(recent2, symbol);
+    askWriting("set_writing_settings", { symbols: recent2 });
+  }
+  function button(symbol, title = symbolName(symbol)) {
+    const face = symbolFace(symbol);
+    return h("button", { class: face === symbol ? "symbol" : "symbol wide", type: "button", title, "aria-label": symbolName(symbol), onclick: () => put(symbol) }, face);
+  }
+  var group = (name, buttons) => [h("div", { class: "panel-label" }, name), h("div", { class: "symbol-grid" }, buttons)];
+  function draw3() {
+    fill($("popover-symbols"), [
+      ...recent2.length ? group("Used last", recent2.map((s) => button(s))) : [],
+      ...SYMBOLS.flatMap(([name, list2]) => group(name, list2.map(([s]) => button(s)))),
+      ...group("Spaces and joiners", UNSEEN.map(([s, , does]) => button(s, does)))
+    ]);
+  }
+  function openSymbols(e) {
+    const panel = $("popover-symbols");
+    draw3();
+    placeNear(panel, e.currentTarget.getBoundingClientRect());
+    hideOnOutsideClick(panel);
+  }
+  function initSymbols() {
+    const panel = $("popover-symbols");
+    panel.addEventListener("mousedown", (e) => e.preventDefault());
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") show(panel, false);
+    });
+    on("writing-settings", ({ symbols }) => {
+      recent2 = symbols;
+    });
   }
 
   // src/hidden.js
@@ -26652,7 +26950,7 @@
           "aria-label": folded ? "Show what is under this heading" : "Fold what is under this heading",
           onclick: (e) => {
             e.stopPropagation();
-            toggle2(b.id);
+            toggle(b.id);
           }
         },
         folded ? "▸" : "▾"
@@ -26695,7 +26993,7 @@
           "aria-label": folded ? "Show this section" : "Fold this section",
           onclick: (e) => {
             e.stopPropagation();
-            toggle2(s.id);
+            toggle(s.id);
           }
         },
         folded ? "▸" : "▾"
@@ -26734,7 +27032,7 @@
     fill($("section-list"), rows);
     $("outline-count").textContent = `${data2.reduce((n, s) => n + s.blocks.length, 0)} blocks`;
   }
-  function toggle2(id) {
+  function toggle(id) {
     if (ol.folded.has(id)) ol.folded.delete(id);
     else ol.folded.add(id);
     schedule2(0);
@@ -26799,7 +27097,7 @@
       const folded = ol.folded.has(key);
       if (e.key === "ArrowLeft" !== folded) {
         e.preventDefault();
-        toggle2(key);
+        toggle(key);
       }
     } else if (e.key === "Delete" && id) {
       e.preventDefault();
@@ -27352,8 +27650,8 @@
     absorb(r);
     return true;
   }
-  async function savedTextMenu(button) {
-    const box = button.getBoundingClientRect();
+  async function savedTextMenu(button2) {
+    const box = button2.getBoundingClientRect();
     const texts = await savedTexts();
     const items2 = texts.map((t) => [t.name, () => insertBlocks(t.blocks, "Insert saved text"), previewOf(t.blocks, 200)]);
     popMenu(
@@ -27766,7 +28064,7 @@
     const shown = h("img", { class: "pd-picture", alt: "" });
     const choose2 = h("button", { type: "button", class: "btn-subtle btn-xs" });
     const remove2 = h("button", { type: "button", class: "btn-subtle btn-xs" }, "Remove");
-    const draw5 = async () => {
+    const draw6 = async () => {
       choose2.textContent = input.value ? "Change…" : "Choose…";
       show(remove2, Boolean(input.value));
       show(shown, Boolean(input.value));
@@ -27774,18 +28072,18 @@
       const url = asset && await assetUrl(asset);
       if (url && input.value === asset) shown.src = url;
     };
-    const put = (asset) => {
+    const put2 = (asset) => {
       input.value = asset;
-      draw5();
+      draw6();
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };
     choose2.addEventListener("click", async () => {
       const r = await call("insert_image");
       if (r.kind === "error") toast(r.message, "error");
-      else if (r.kind === "image") put(r.asset);
+      else if (r.kind === "image") put2(r.asset);
     });
-    remove2.addEventListener("click", () => put(""));
-    draw5();
+    remove2.addEventListener("click", () => put2(""));
+    draw6();
     return h("div", { class: "field" }, h("span", { class: "panel-label" }, label2), h("div", { class: "pd-pick" }, input, shown, choose2, remove2));
   }
   function designForm(values, mirrored) {
@@ -32266,7 +32564,7 @@
               },
               {
                 "t": "text",
-                "v": " and "
+                "v": " and the number pad’s "
               },
               {
                 "t": "code",
@@ -32282,7 +32580,15 @@
               },
               {
                 "t": "text",
-                "v": ", to zoom the pages in or out. "
+                "v": ", to zoom the pages in or out (the other "
+              },
+              {
+                "t": "code",
+                "v": "+"
+              },
+              {
+                "t": "text",
+                "v": " key makes superscript). "
               },
               {
                 "t": "code",
@@ -38194,7 +38500,7 @@
       GUIDE.chapters.map((c) => [h("h2", null, c.title), h("ul", { class: "help-contents" }, c.pages.map(pageLink))])
     );
   }
-  function draw3() {
+  function draw4() {
     if (current2) drawPage(current2);
     else drawContents();
     $("help-back").disabled = back.length === 0;
@@ -38204,13 +38510,13 @@
     if (id !== current2) back.push(current2);
     current2 = id;
     if (id) $("help-search").value = "";
-    draw3();
+    draw4();
   }
   function openHelp(id = null) {
     show($("help-drawer"), true);
     $("rail-help").setAttribute("aria-pressed", "true");
     if (id !== void 0 && id !== current2) go(id);
-    else draw3();
+    else draw4();
     $("help-drawer").focus();
   }
   function closeHelp() {
@@ -38233,14 +38539,14 @@
     $("help-back").addEventListener("click", () => {
       if (!back.length) return;
       current2 = back.pop();
-      draw3();
+      draw4();
     });
     $("help-search").addEventListener("input", () => {
       if (current2) {
         back.push(current2);
         current2 = null;
       }
-      draw3();
+      draw4();
     });
     $("help-zoom").addEventListener("click", () => show($("help-zoom"), false));
     document.addEventListener(
@@ -38335,7 +38641,7 @@
             pri: 3,
             rows: [
               ["fmt-style", "fmt-font", "fmt-size"],
-              ["fmt-bold", "fmt-italic", "fmt-underline", "fmt-strike", "fmt-color", "fmt-highlight", "fmt-case", "fmt-clear"]
+              ["fmt-bold", "fmt-italic", "fmt-underline", "fmt-strike", "fmt-superscript", "fmt-subscript", "fmt-color", "fmt-highlight", "fmt-case", "fmt-characters", "fmt-clear"]
             ]
           },
           {
@@ -38387,6 +38693,7 @@
             name: "Text",
             pri: 2,
             items: [
+              { label: "Symbol", icon: "Ω", popup: true, tip: "Put in a symbol: ৳ and other currencies, ©, arrows, Bangla and Arabic digits, spaces that never break", run: (e) => openSymbols(e) },
               {
                 label: "Saved text",
                 icon: "❡",
@@ -38965,10 +39272,10 @@
     sync2();
     new MutationObserver(sync2).observe(source, { attributes: true, attributeFilter: ["disabled"] });
   }
-  function makeGroup(group) {
-    const body = h("div", { class: group.rows ? "rg-body rg-rows" : "rg-body" });
-    if (group.rows) {
-      for (const row2 of group.rows) {
+  function makeGroup(group2) {
+    const body = h("div", { class: group2.rows ? "rg-body rg-rows" : "rg-body" });
+    if (group2.rows) {
+      for (const row2 of group2.rows) {
         const line = h("div", { class: "rg-row" });
         for (const target of row2) {
           const el2 = find(target);
@@ -38977,24 +39284,24 @@
         body.appendChild(line);
       }
     } else {
-      for (const item2 of group.items) {
+      for (const item2 of group2.items) {
         const el2 = makeItem(item2);
         if (el2) body.appendChild(el2);
       }
     }
     const fold = h(
       "button",
-      { class: "rg-fold", type: "button", title: group.name, "aria-haspopup": "true", dataset: { label: group.name } },
+      { class: "rg-fold", type: "button", title: group2.name, "aria-haspopup": "true", dataset: { label: group2.name } },
       h("span", { class: "rb-icon", "aria-hidden": "true" }, "▾"),
-      h("span", { class: "rb-label" }, group.name)
+      h("span", { class: "rb-label" }, group2.name)
     );
     fold.addEventListener("mousedown", (e) => e.preventDefault());
     const el = h(
       "div",
-      { class: "rg", role: "group", "aria-label": group.name, dataset: { pri: group.pri || 1, rows: group.rows ? "1" : "0" } },
+      { class: "rg", role: "group", "aria-label": group2.name, dataset: { pri: group2.pri || 1, rows: group2.rows ? "1" : "0" } },
       body,
       fold,
-      h("div", { class: "rg-name" }, group.name)
+      h("div", { class: "rg-name" }, group2.name)
     );
     fold.addEventListener("click", () => openFolded(el));
     body.addEventListener("click", (e) => {
@@ -39025,7 +39332,7 @@
       tabBtn.addEventListener("dblclick", () => toggleFolded());
       tabRow.appendChild(tabBtn);
       const pane = h("div", { id: `rpane-${name}-${tab.id}`, class: "rpane hidden", role: "tabpanel" });
-      for (const group of tab.groups) pane.appendChild(makeGroup(group));
+      for (const group2 of tab.groups) pane.appendChild(makeGroup(group2));
       panes.appendChild(pane);
     }
     const panel = h("div", { id: `rpanel-${name}`, class: "rpanel hidden", dataset: { panel: name } }, tabRow, panes);
@@ -39052,11 +39359,11 @@
     for (const [n, p] of Object.entries(ribbon.panels)) show(p, n === name);
     if (ribbon.panels[name]) selectTab(name, ribbon.active[name]);
   }
-  function setLevel(group, level) {
-    group.classList.remove("lv1", "lv2", "folded");
-    if (level === 1) group.classList.add("lv1");
-    else if (level === 2) group.classList.add("lv2");
-    else if (level === 3) group.classList.add("folded");
+  function setLevel(group2, level) {
+    group2.classList.remove("lv1", "lv2", "folded");
+    if (level === 1) group2.classList.add("lv1");
+    else if (level === 2) group2.classList.add("lv2");
+    else if (level === 3) group2.classList.add("folded");
   }
   function fit() {
     if (ribbon.folded) return;
@@ -39077,15 +39384,15 @@
   }
   var openGroup = null;
   var outsideHandler = null;
-  function openFolded(group) {
-    if (openGroup === group) {
+  function openFolded(group2) {
+    if (openGroup === group2) {
       closeFolded();
       return;
     }
     closeFolded();
-    const body = group.querySelector(".rg-body");
-    const fold = group.querySelector(".rg-fold");
-    openGroup = group;
+    const body = group2.querySelector(".rg-body");
+    const fold = group2.querySelector(".rg-fold");
+    openGroup = group2;
     body.classList.add("rg-pop");
     placeNear(body, fold.getBoundingClientRect());
     outsideHandler = (e) => {
@@ -39262,7 +39569,7 @@
     );
     return { el, sheet, img, url: null };
   }
-  function draw4() {
+  function draw5() {
     window.clearTimeout(thumbs.timer);
     thumbs.timer = 0;
     if (!active()) return;
@@ -39305,7 +39612,7 @@
   function drawLater() {
     if (!thumbs.open) return;
     window.clearTimeout(thumbs.timer);
-    thumbs.timer = window.setTimeout(draw4, DRAW_AFTER_MS);
+    thumbs.timer = window.setTimeout(draw5, DRAW_AFTER_MS);
   }
   function mark3(i2) {
     const now = thumbs.items[i2];
@@ -39355,7 +39662,7 @@
     show($("page-thumbs"), on2);
     $("btn-thumbs").classList.toggle("btn-active", on2);
     $("btn-thumbs").setAttribute("aria-pressed", String(on2));
-    if (on2) draw4();
+    if (on2) draw5();
     else window.clearTimeout(thumbs.timer);
   }
   function initThumbs() {
@@ -39497,10 +39804,10 @@
     if (store.state && store.state.dirty && !await confirmDiscard("Start a new report? Unsaved changes in this one will be lost.")) return;
     handleDocumentAnswer(await callInOrder("new_document"));
   }
-  async function openDocument(recent2 = null) {
+  async function openDocument(recent3 = null) {
     await settled();
     if (store.state && store.state.dirty && !await confirmDiscard("Open another report? Unsaved changes in this one will be lost.")) return;
-    handleDocumentAnswer(await (recent2 ? callInOrder("open_recent", { id: recent2 }) : callInOrder("open_document")));
+    handleDocumentAnswer(await (recent3 ? callInOrder("open_recent", { id: recent3 }) : callInOrder("open_document")));
   }
   on("open-recent", openDocument);
   function templateProblems(r) {
@@ -39907,6 +40214,8 @@
     initQuickEdit();
     initParagraph();
     initRuler();
+    initCharacters();
+    initSymbols();
     initHidden();
     askWriting("writing_settings");
     initRecent();

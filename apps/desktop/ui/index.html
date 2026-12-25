@@ -109,10 +109,13 @@
               <button id="fmt-italic" class="fmt-btn" type="button" title="Italic (Ctrl+I)" aria-label="Italic"><em>I</em></button>
               <button id="fmt-underline" class="fmt-btn" type="button" title="Underline (Ctrl+U)" aria-label="Underline"><u>U</u></button>
               <button id="fmt-strike" class="fmt-btn" type="button" title="Strikethrough" aria-label="Strikethrough"><s>S</s></button>
+              <button id="fmt-superscript" class="fmt-btn" type="button" title="Superscript, as in 10² (Ctrl+Shift+=)" aria-label="Superscript">x²</button>
+              <button id="fmt-subscript" class="fmt-btn" type="button" title="Subscript, as in H₂O (Ctrl+=)" aria-label="Subscript">x₂</button>
               <button id="fmt-color" class="fmt-btn" type="button" title="Text colour (theme palette)" aria-label="Text colour">A▾</button>
               <button id="fmt-highlight" class="fmt-btn" type="button" title="Highlight (theme palette)" aria-label="Highlight">▮▾</button>
               <button id="fmt-link" class="fmt-btn" type="button" title="Link (Ctrl+K)" aria-label="Link">🔗</button>
               <button id="fmt-case" class="fmt-btn" type="button" title="Change case (Shift+F3 goes round small letters, first letters and capitals)" aria-label="Change case" aria-haspopup="menu">Aa▾</button>
+              <button id="fmt-characters" class="fmt-btn" type="button" title="Small capitals, letter spacing and a large first letter" aria-label="Characters" aria-haspopup="menu">Aᴀ▾</button>
               <button id="fmt-painter" class="fmt-btn" type="button" aria-pressed="false">Format painter</button>
               <button id="fmt-clear" class="fmt-btn" type="button" title="Clear formatting" aria-label="Clear formatting">✕</button>
               <div class="divider-v" aria-hidden="true"></div>
@@ -150,7 +153,7 @@
               <button id="btn-two-pages" class="btn-subtle" type="button" aria-pressed="false">Two pages</button>
               <button id="btn-thumbs" class="btn-subtle" type="button" aria-pressed="false">Thumbnails</button>
               <button id="btn-spelling" class="btn-subtle" type="button" aria-pressed="false">Check typing</button>
-              <select id="page-zoom" class="mini-select page-zoom" aria-label="Zoom" title="Zoom of the pages (Ctrl+wheel, Ctrl+plus, Ctrl+minus, Ctrl+0)"></select>
+              <select id="page-zoom" class="mini-select page-zoom" aria-label="Zoom" title="Zoom of the pages (Ctrl+wheel, Ctrl+plus on the number pad, Ctrl+minus, Ctrl+0)"></select>
             </div>
           </div>
           <div class="panes-row">
@@ -549,6 +552,7 @@
   </div>
 
   <div id="popover-color" class="floating-popover hidden" role="dialog" aria-label="Colour"></div>
+  <div id="popover-symbols" class="floating-popover symbol-panel hidden" role="dialog" aria-label="Symbols"></div>
   <div id="popover-columns" class="floating-popover hidden" role="dialog" aria-label="Page columns"></div>
 
   <div id="popover-value" class="floating-popover popover-wide hidden" role="dialog" aria-label="Insert a live value">

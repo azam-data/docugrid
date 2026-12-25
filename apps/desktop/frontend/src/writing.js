@@ -1,5 +1,5 @@
 // The user's writing settings (Phase 11 part 5): spelling, their own words,
-// AutoCorrect. The app core keeps them; each part of the screen that uses
+// AutoCorrect, and (Phase WP) the ruler and the symbols used last. The app core keeps them; each part of the screen that uses
 // them listens for the store event 'writing-settings'.
 import { toast } from './dom.js';
 import { emit } from './store.js';

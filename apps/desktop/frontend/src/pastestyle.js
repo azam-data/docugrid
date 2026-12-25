@@ -2,6 +2,7 @@
 // style attributes and in a <style> sheet with one rule per class. Both are
 // read here as plain text; only the few properties below are taken, their
 // values are checked, and the browser never applies any of it.
+import { cssSpacing } from './charactermodel.js';
 
 const MAX_SHEET = 2_000_000; // characters of <style> text read
 const MAX_RULES = 5000;
@@ -51,7 +52,7 @@ function declarations(text) {
 }
 
 /** Puts what `text` (declarations) sets into `look`, in order. A look's
- * keys: bold, italic, underline, strike, color, highlight, font, size
+ * keys: bold, italic, underline, strike, script, smallCaps, spacing, color, highlight, font, size
  * (half points), align (start, center, end, justify, left, right), hidden,
  * list (Word's `mso-list`). A null value takes back an inherited one. */
 export function applyStyle(look, text) {
@@ -89,6 +90,17 @@ export function applyStyle(look, text) {
       }
       case 'font-size':
         look.size = halfPoints(v);
+        break;
+      case 'vertical-align':
+        if (v === 'super' || v === 'sub') look.script = v;
+        else if (v === 'baseline') look.script = null;
+        break;
+      case 'font-variant':
+      case 'font-variant-caps':
+        look.smallCaps = /\bsmall-caps\b/.test(v);
+        break;
+      case 'letter-spacing':
+        look.spacing = cssSpacing(v);
         break;
       case 'text-align':
         look.align = ['start', 'center', 'end', 'justify', 'left', 'right'].includes(v) ? v : null;

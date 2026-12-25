@@ -31,7 +31,7 @@ use std::io::{Cursor, Write as _};
 use docugrid_ast::{
     Align, Block, BlockContent, BlockId, BorderStyle, ChartWidth, Citations, Indents, IndexTerm,
     Inline, Lang, ListItem, Marks, ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement,
-    Section, Sparkline, TabAlign, TabLeader, TabStop, TableLayout, index_mark_at,
+    Script, Section, Sparkline, TabAlign, TabLeader, TabStop, TableLayout, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
@@ -112,6 +112,10 @@ const EMU_PER_MM: f64 = 36_000.0;
 /// How far in the paragraph styles stand on both sides, in twips.
 const QUOTE_INSET: i64 = 567;
 const CALLOUT_INSET: i64 = 170;
+/// The height of Noto Sans's capitals and the depth below its lines, by its
+/// size.
+const CAP_HEIGHT_EM: f64 = 0.714;
+const LETTER_DESCENT_EM: f64 = 0.293;
 /// The room for a list item's bullet or number, in twips.
 const LIST_HANGING: i64 = 360;
 
@@ -494,14 +498,23 @@ impl<'a> Writer<'a> {
         if marks.italic {
             p.push_str("<w:i/><w:iCs/>");
         }
+        if marks.small_caps {
+            p.push_str("<w:smallCaps/>");
+        }
         if marks.strike {
             p.push_str("<w:strike/>");
         }
         if let Some(c) = &marks.color {
             let _ = write!(p, "<w:color w:val=\"{}\"/>", hex(c.as_str()));
         }
+        if let Some(tenths) = marks.letter_spacing_tenths_pt {
+            let _ = write!(p, "<w:spacing w:val=\"{}\"/>", tenths * 2);
+        }
         if let Some(size) = marks.size_half_pt {
             let _ = write!(p, "<w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/>");
+        }
+        if marks.underline {
+            p.push_str("<w:u w:val=\"single\"/>");
         }
         if let Some(h) = &marks.highlight {
             let _ = write!(
@@ -510,8 +523,10 @@ impl<'a> Writer<'a> {
                 hex(h.as_str())
             );
         }
-        if marks.underline {
-            p.push_str("<w:u w:val=\"single\"/>");
+        match marks.script {
+            Some(Script::Super) => p.push_str("<w:vertAlign w:val=\"superscript\"/>"),
+            Some(Script::Sub) => p.push_str("<w:vertAlign w:val=\"subscript\"/>"),
+            None => {}
         }
         if text.chars().any(is_arabic) || lang == Some(Lang::Ar) {
             p.push_str("<w:rtl/><w:lang w:bidi=\"ar-SA\"/>");
@@ -679,6 +694,60 @@ impl<'a> Writer<'a> {
         } else {
             format!("<w:pPr>{p}</w:pPr>")
         }
+    }
+
+    /// Writes a paragraph's large first letter to `out`, as Word keeps it: in
+    /// a frame of its own before the paragraph. Returns the rest of the text.
+    fn drop_cap(
+        &mut self,
+        block: &Block,
+        inlines: &[Inline],
+        style: Option<&str>,
+        out: &mut String,
+    ) -> Option<Vec<Inline>> {
+        let drop = block.drop_cap()?;
+        let mut rest = inlines.to_vec();
+        let Some(Inline::Text { text, marks }) = rest.first_mut() else {
+            return None;
+        };
+        let letter = text[..drop.len].to_owned();
+        text.replace_range(..drop.len, "");
+        let mut look = marks.clone();
+        if text.is_empty() {
+            rest.remove(0);
+        }
+        let typo = &self.input.theme.typography;
+        let percent = f64::from(block.format.line_percent.unwrap_or(100)) / 100.0;
+        let pitch = typo.line_pitch_em() * typo.body_size_pt * percent;
+        let lines = f64::from(drop.lines);
+        let size = ((lines - 1.0) * pitch / CAP_HEIGHT_EM) + typo.body_size_pt;
+        // Word stands the letter's descent on the foot of the frame; it goes
+        // down to where the text's own last line stands.
+        let lower = LETTER_DESCENT_EM * (size - typo.body_size_pt);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        {
+            look.size_half_pt = Some((size * 2.0).round() as u16);
+        }
+        (look.script, look.small_caps, look.letter_spacing_tenths_pt) = (None, false, None);
+        (look.underline, look.strike, look.highlight, look.index) = (false, false, None, None);
+        #[allow(clippy::cast_possible_truncation)]
+        let (exact, position) = (
+            (lines * pitch * 20.0).round() as i64,
+            (-lower * 2.0).round() as i64,
+        );
+        let run = self.text_run(&letter, &look, block.lang).replacen(
+            "<w:sz ",
+            &format!("<w:position w:val=\"{position}\"/><w:sz "),
+            1,
+        );
+        let style = style.map_or_else(String::new, |s| format!("<w:pStyle w:val=\"{s}\"/>"));
+        let bidi = if block.is_rtl() { "<w:bidi/>" } else { "" };
+        let _ = write!(
+            out,
+            "<w:p><w:pPr>{style}<w:keepNext/><w:framePr w:dropCap=\"drop\" w:lines=\"{}\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/>{bidi}<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{exact}\" w:lineRule=\"exact\"/></w:pPr>{run}</w:p>",
+            drop.lines
+        );
+        Some(rest)
     }
 
     /// The block's spacing and indents (Phase WP), added to `own`, what
@@ -1126,6 +1195,8 @@ impl<'a> Writer<'a> {
                 let own = Own::inset(inset);
                 let layout = self.layout_props(block, own);
                 let props = Self::para_props(st, block, Some(own), "", &format!("{layout}{jc}"));
+                let rest = self.drop_cap(block, inlines, st, out);
+                let inlines = rest.as_deref().unwrap_or(inlines);
                 let (bs, be) = self.bookmark(&block.id);
                 let body = self.inlines(inlines, block.lang);
                 let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");

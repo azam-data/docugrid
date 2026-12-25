@@ -7,17 +7,19 @@ import { pagesRuler, pagesText } from './pageedit.js';
 import { changeFormat, isRtl, openParagraph, spacedBlock } from './paragraph.js';
 import { addTab, moveTab, removeTab, rulerPlace, tabAligns } from './paragraphmodel.js';
 import { on, store } from './store.js';
+import { askWriting } from './writing.js';
 
 const PT_PER_MM = 72 / 25.4;
 /** How far off the ruler a dragged stop is taken away, in px. */
 const OFF_PX = 24;
 const KINDS = ['start', 'center', 'end', 'decimal'];
-const KEY = 'docugrid-ruler';
 
 /** What a stop of each kind looks like, by the text's direction. */
 const mark = (align, rtl) => ({ start: rtl ? '┘' : '└', center: '┴', end: rtl ? '└' : '┘', decimal: '┴·' })[align];
 
 const ruler = {
+  /** View > Ruler, kept with the user's writing settings. */
+  on: true,
   el: null,
   kind: 'start',
   timer: 0,
@@ -25,11 +27,10 @@ const ruler = {
   block: null,
 };
 
-export const rulerOn = () => localStorage.getItem(KEY) !== 'off';
-
-function toggle() {
-  localStorage.setItem(KEY, rulerOn() ? 'off' : 'on');
-  $('btn-view-ruler').setAttribute('aria-pressed', String(rulerOn()));
+function takeSettings(settings) {
+  if (settings.ruler === ruler.on) return;
+  ruler.on = settings.ruler;
+  $('btn-view-ruler').setAttribute('aria-pressed', String(ruler.on));
   later();
 }
 
@@ -51,7 +52,7 @@ function later() {
 }
 
 async function draw() {
-  const at = rulerOn() ? pagesRuler.caretPage() : null;
+  const at = ruler.on ? pagesRuler.caretPage() : null;
   const node = at ? await spacedBlock() : null;
   if (!at || !node) {
     if (ruler.el) show(ruler.el, false);
@@ -162,7 +163,8 @@ function onDown(e) {
 
 export function initRuler() {
   const button = $('btn-view-ruler');
-  button.setAttribute('aria-pressed', String(rulerOn()));
-  button.addEventListener('click', toggle);
+  button.setAttribute('aria-pressed', String(ruler.on));
+  button.addEventListener('click', () => askWriting('set_writing_settings', { ruler: !ruler.on }));
+  on('writing-settings', takeSettings);
   for (const event of ['caret-drawn', 'theme-changed', 'editor-mode']) on(event, later);
 }

@@ -722,6 +722,8 @@ impl<H: Host> Session<H> {
                 quotes,
                 dashes,
                 replacements,
+                ruler,
+                symbols,
             } => reply(self.set_writing_settings(WritingChange {
                 spelling,
                 grammar,
@@ -731,6 +733,8 @@ impl<H: Host> Session<H> {
                 quotes,
                 dashes,
                 replacements,
+                ruler,
+                symbols,
             })?),
             Request::Undo => {
                 if self.undo_theme()? {
