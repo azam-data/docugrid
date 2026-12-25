@@ -67,6 +67,10 @@ const RECENT: &str =
 /// that people had open.
 const RECOVERY: &str = "recovery copies are for people working in DocuGrid; agents save with save";
 
+/// Why agents leave the version history alone: it is what people go back to
+/// when a change, an agent's too, was wrong.
+const VERSIONS: &str = "the versions kept in a report are for people working in DocuGrid";
+
 /// Why agents don't see the writing settings: they are one person's, for
 /// all their reports.
 const WRITING: &str = "the writing settings and the user's own dictionary are for people";
@@ -90,6 +94,11 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::RecoveryCopies { .. } => ("recovery_copies", Policy::PeopleOnly(RECOVERY)),
         Request::Recover { .. } => ("recover", Policy::PeopleOnly(RECOVERY)),
         Request::DropRecovery { .. } => ("drop_recovery", Policy::PeopleOnly(RECOVERY)),
+        Request::Versions { .. } => ("versions", Policy::PeopleOnly(VERSIONS)),
+        Request::KeepVersion { .. } => ("keep_version", Policy::PeopleOnly(VERSIONS)),
+        Request::RestoreVersion { .. } => ("restore_version", Policy::PeopleOnly(VERSIONS)),
+        Request::DropVersions { .. } => ("drop_versions", Policy::PeopleOnly(VERSIONS)),
+        Request::CompareVersions { .. } => ("compare_versions", Policy::PeopleOnly(VERSIONS)),
         Request::TemplateOpen { .. } => (
             "template_open",
             Policy::PeopleOnly("agents make documents from templates with dgd template new"),
@@ -291,6 +300,11 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("recovery_copies", Policy::PeopleOnly(RECOVERY)),
     ("recover", Policy::PeopleOnly(RECOVERY)),
     ("drop_recovery", Policy::PeopleOnly(RECOVERY)),
+    ("versions", Policy::PeopleOnly(VERSIONS)),
+    ("keep_version", Policy::PeopleOnly(VERSIONS)),
+    ("restore_version", Policy::PeopleOnly(VERSIONS)),
+    ("drop_versions", Policy::PeopleOnly(VERSIONS)),
+    ("compare_versions", Policy::PeopleOnly(VERSIONS)),
     (
         "template_open",
         Policy::PeopleOnly("agents make documents from templates with dgd template new"),

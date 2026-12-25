@@ -435,6 +435,7 @@ impl<H: Host> Session<H> {
             ruler: settings.ruler,
             symbols: settings.symbols.clone(),
             autosave: settings.autosave,
+            keep_versions: settings.keep_versions,
         }
     }
 

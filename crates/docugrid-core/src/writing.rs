@@ -1,6 +1,6 @@
 //! What the user set for writing (Phase 11 part 5): their own dictionary,
 //! what is checked while typing, which English is right, AutoCorrect, the
-//! ruler, the symbols used last and autosave.
+//! ruler, the symbols used last, autosave and versions kept by saving.
 //!
 //! Kept in one small JSON file in the app's local data folder, never in a
 //! document. It is read again before each use, so two windows share it.
@@ -79,6 +79,8 @@ pub(crate) struct WritingSettings {
     pub(crate) symbols: Vec<String>,
     /// Save a report that has a file by itself, every few minutes.
     pub(crate) autosave: bool,
+    /// Keep a version of the report in its file when it is saved.
+    pub(crate) keep_versions: bool,
 }
 
 impl Default for WritingSettings {
@@ -96,6 +98,7 @@ impl Default for WritingSettings {
             ruler: true,
             symbols: Vec::new(),
             autosave: false,
+            keep_versions: false,
         }
     }
 }
@@ -114,6 +117,7 @@ pub(crate) struct WritingChange {
     pub(crate) ruler: Option<bool>,
     pub(crate) symbols: Option<Vec<String>>,
     pub(crate) autosave: Option<bool>,
+    pub(crate) keep_versions: Option<bool>,
 }
 
 impl WritingSettings {
@@ -137,6 +141,7 @@ impl WritingSettings {
             self.symbols = symbols;
         }
         self.autosave = new.autosave.unwrap_or(self.autosave);
+        self.keep_versions = new.keep_versions.unwrap_or(self.keep_versions);
     }
 }
 

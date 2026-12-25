@@ -5,7 +5,7 @@
 //! refused. No answer ever carries a file-system path: files are shown by
 //! file name only, and the user picks files in native dialogs.
 
-use docugrid_ast::{Command, Document, SavedText, Sparkline};
+use docugrid_ast::{Command, Document, Fate, SavedText, Sparkline};
 use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
@@ -276,6 +276,27 @@ pub enum Request {
     Recover { id: String },
     /// Delete one of `recovery_copies`; answers like it.
     DropRecovery { id: String },
+    /// The versions kept in the report's file (Phase WP), newest first.
+    Versions,
+    /// Keep the report as it is now as a version; it is in the file from the
+    /// next save. Answers like `versions`.
+    KeepVersion { name: String },
+    /// Make one of `versions` the open report. The report as it was is kept
+    /// as a version first; undo steps go. Answers like `document`.
+    RestoreVersion { id: String },
+    /// Delete one of `versions`, or all of them without an `id`. Answers
+    /// like `versions`.
+    DropVersions {
+        #[serde(default)]
+        id: Option<String>,
+    },
+    /// What changed from the version `from` to the version `to`, or to the
+    /// report as it is now. Answers `compared`.
+    CompareVersions {
+        from: String,
+        #[serde(default)]
+        to: Option<String>,
+    },
     /// Pick a template and check it (part 6-6): its fields when it is
     /// fine, or every problem when not. The checked template waits for
     /// `template_create`.
@@ -401,7 +422,7 @@ pub enum Request {
     /// The user's writing settings: whether the text is checked while
     /// typing, for grammar too, which English is right, their own
     /// dictionary, AutoCorrect (Phase 11 part 5), the ruler, the symbols
-    /// used last and autosave (Phase WP).
+    /// used last, autosave and versions kept by saving (Phase WP).
     /// They belong to the user, not to the report. AutoCorrect works on
     /// typed letters only: text that a command puts in stays as given.
     WritingSettings,
@@ -431,6 +452,8 @@ pub enum Request {
         symbols: Option<Vec<String>>,
         #[serde(default)]
         autosave: Option<bool>,
+        #[serde(default)]
+        keep_versions: Option<bool>,
     },
     /// Undo one step.
     Undo,
@@ -1254,6 +1277,78 @@ pub struct RecoveryView {
     pub protected: bool,
 }
 
+/// Why a version was kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionKind {
+    /// By hand, with a name.
+    Named,
+    /// By a save.
+    Timed,
+    /// Before going back to an earlier one.
+    Before,
+}
+
+/// A version kept in the report's file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VersionView {
+    pub id: String,
+    /// Milliseconds since 1970, UTC.
+    pub at: u64,
+    pub kind: VersionKind,
+    /// Empty unless it is `named`.
+    pub name: String,
+}
+
+/// What happened to a block between two versions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeKind {
+    Added,
+    Removed,
+    /// Its text changed.
+    Changed,
+    /// It stands elsewhere; its text may have changed too.
+    Moved,
+    /// Only its look changed.
+    Look,
+}
+
+/// A stretch of a compared text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TextPiece {
+    #[serde(serialize_with = "fate_word")]
+    pub fate: Fate,
+    pub text: String,
+}
+
+fn fate_word<S: serde::Serializer>(fate: &Fate, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(match fate {
+        Fate::Same => "same",
+        Fate::Removed => "removed",
+        Fate::Added => "added",
+    })
+}
+
+/// A block that differs between two versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BlockChange {
+    pub kind: ChangeKind,
+    /// The kind of block, in words.
+    pub what: &'static str,
+    /// The heading it stands under; may be empty.
+    pub under: String,
+    pub text: Vec<TextPiece>,
+}
+
+/// A cell of Tables & Calc that differs between two versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CellChange {
+    pub cell: String,
+    pub before: String,
+    pub after: String,
+}
+
 /// What `keep_safe` did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -1314,6 +1409,20 @@ pub enum Response {
     /// The recovery copies left behind, newest first.
     RecoveryCopies {
         copies: Vec<RecoveryView>,
+    },
+    /// The versions in the report's file, newest first.
+    Versions {
+        versions: Vec<VersionView>,
+        state: DocState,
+    },
+    /// What differs between two versions.
+    Compared {
+        changes: Vec<BlockChange>,
+        /// The design (page setup, headers, fonts) differs.
+        theme: bool,
+        cells: Vec<CellChange>,
+        /// Changed cells beyond those in `cells`.
+        more_cells: usize,
     },
     /// A protected file needs its passphrase (and maybe a keyfile).
     NeedsUnlock {
@@ -1448,6 +1557,8 @@ pub enum Response {
         symbols: Vec<String>,
         /// Save a report that has a file by itself, every few minutes.
         autosave: bool,
+        /// Keep a version of the report in its file when it is saved.
+        keep_versions: bool,
     },
     /// Where a place on the pages is in the old editor: the block, which
     /// text of it (`slot`) and, when that is text the pages can edit, the

@@ -63,6 +63,8 @@ mod signback_ops;
 mod sql_ops;
 #[path = "theme_ops.rs"]
 mod theme_ops;
+#[path = "versions_ops.rs"]
+mod versions_ops;
 
 use docugrid_typeset::pcfonts::{self, DocFonts, Embedding, Font, InstalledFamily};
 
@@ -220,6 +222,8 @@ struct OpenDoc {
     /// What agents did to the file through `dgd` (part 6-3); saved as
     /// `agent_log.json`.
     agent_log: AgentLog,
+    /// The earlier versions kept in the file (Phase WP).
+    versions: versions_ops::Versions,
 }
 
 impl OpenDoc {
@@ -265,6 +269,7 @@ impl OpenDoc {
             calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log: AgentLog::default(),
+            versions: versions_ops::Versions::default(),
         })
     }
 
@@ -293,6 +298,7 @@ impl OpenDoc {
             Some(b) => AgentLog::from_json(b).map_err(|e| format!("agent_log.json: {e}"))?,
             None => AgentLog::default(),
         };
+        let versions = versions_ops::Versions::read(&package)?;
         let mut assets = AssetStore::new();
         let names: Vec<String> = package
             .part_names()
@@ -337,6 +343,7 @@ impl OpenDoc {
             calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log,
+            versions,
             package,
         })
     }
@@ -685,6 +692,13 @@ impl<H: Host> Session<H> {
             Request::RecoveryCopies => reply(self.recovery_copies()),
             Request::Recover { id } => reply(self.recover(&id)?),
             Request::DropRecovery { id } => reply(self.drop_recovery(&id)?),
+            Request::Versions => reply(self.versions_answer()),
+            Request::KeepVersion { name } => reply(self.keep_version(&name)?),
+            Request::RestoreVersion { id } => reply(self.restore_version(&id)?),
+            Request::DropVersions { id } => reply(self.drop_versions(id.as_deref())?),
+            Request::CompareVersions { from, to } => {
+                reply(self.compare_versions(&from, to.as_deref())?)
+            }
             Request::TemplateOpen => reply(self.template_open()),
             Request::TemplateCreate { values } => reply(self.template_create(&values)?),
             Request::Unlock {
@@ -776,6 +790,7 @@ impl<H: Host> Session<H> {
                 ruler,
                 symbols,
                 autosave,
+                keep_versions,
             } => reply(self.set_writing_settings(WritingChange {
                 spelling,
                 grammar,
@@ -788,6 +803,7 @@ impl<H: Host> Session<H> {
                 ruler,
                 symbols,
                 autosave,
+                keep_versions,
             })?),
             Request::Undo => {
                 if self.undo_theme()? {
@@ -1636,7 +1652,8 @@ impl<H: Host> Session<H> {
 
     /// Writes the report to `path`, which is its file from then on.
     fn write_file(&mut self, path: PathBuf) -> Result<()> {
-        self.write_parts()?;
+        let shared = self.write_parts()?;
+        self.keep_timed(shared)?;
         let protection = match &self.doc.master {
             Some(m) => Protection::Encrypted(m),
             None => Protection::None,
@@ -1674,7 +1691,9 @@ impl<H: Host> Session<H> {
     }
 
     /// Puts theme, charts, queries, workbook and assets into the package.
-    fn write_parts(&mut self) -> Result<()> {
+    /// Answers with the names of the pictures and fonts that the report
+    /// itself uses; those that only its versions use stay too.
+    fn write_parts(&mut self) -> Result<std::collections::BTreeSet<String>> {
         // The file is marked as saved here only when every view in it is
         // approved; otherwise it carries no mark.
         let mark = if self.doc.trust.views_all_approved() {
@@ -1690,12 +1709,15 @@ impl<H: Host> Session<H> {
             .package
             .part_names()
             .filter(|n| n.starts_with("fonts/") && !kept_fonts.contains_key(*n))
+            .filter(|n| !d.versions.needs(n))
             .map(str::to_owned)
             .collect();
         for n in stale {
             d.package.remove_part(&n);
         }
+        let mut shared = std::collections::BTreeSet::new();
         for (name, bytes) in kept_fonts {
+            shared.insert(name.clone());
             if d.package.part(&name).is_none() {
                 d.package
                     .set_part(&name, bytes)
@@ -1758,14 +1780,14 @@ impl<H: Host> Session<H> {
         d.package
             .set_part("model.xlsx", xlsx)
             .map_err(|e| e.to_string())?;
-        // Keep only pictures the report still shows.
+        // Keep only pictures the report, or a version of it, still shows.
         let mut used = used_assets(d.package.document());
         used.extend(theme_ops::theme_pictures(&d.theme).map(str::to_owned));
         let stale: Vec<String> = d
             .package
             .part_names()
             .filter(|n| n.starts_with("assets/"))
-            .filter(|n| !used.contains(n.trim_start_matches("assets/")))
+            .filter(|n| !used.contains(n.trim_start_matches("assets/")) && !d.versions.needs(n))
             .map(str::to_owned)
             .collect();
         for n in stale {
@@ -1780,7 +1802,8 @@ impl<H: Host> Session<H> {
                     .map_err(|e| e.to_string())?;
             }
         }
-        Ok(())
+        shared.extend(used.iter().map(|name| format!("assets/{name}")));
+        Ok(shared)
     }
 
     fn protect(&mut self, passphrase: &str, keyfile: bool) -> Result<Response> {

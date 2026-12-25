@@ -33,6 +33,11 @@ pub enum PartKind {
     /// `fonts/<blake3>.<ttf|otf|ttc>`: content-addressed font files the
     /// document uses, kept only where the font's licence allows it.
     Font,
+    /// `versions.json`: the list of the report's earlier versions.
+    VersionList,
+    /// `versions/<time>.zip`: one of them, a small package of its own
+    /// ([`crate::Package::to_version`]).
+    Version,
 }
 
 impl PartKind {
@@ -41,7 +46,7 @@ impl PartKind {
     #[must_use]
     pub fn deflate(self, name: &str) -> bool {
         match self {
-            Self::Model | Self::Snapshot => false,
+            Self::Model | Self::Snapshot | Self::Version => false,
             Self::Asset => name.ends_with(".svg"),
             _ => true,
         }
@@ -58,6 +63,7 @@ impl PartKind {
                 | Self::DataQueries
                 | Self::Charts
                 | Self::AgentLog
+                | Self::VersionList
         )
     }
 }
@@ -75,6 +81,7 @@ pub fn classify(name: &str) -> Option<PartKind> {
         "data_queries.json" => return Some(PartKind::DataQueries),
         "charts.json" => return Some(PartKind::Charts),
         "agent_log.json" => return Some(PartKind::AgentLog),
+        "versions.json" => return Some(PartKind::VersionList),
         "bibliography.bib" => return Some(PartKind::Bibliography),
         "model.xlsx" => return Some(PartKind::Model),
         _ => {}
@@ -106,6 +113,11 @@ pub fn classify(name: &str) -> Option<PartKind> {
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
         return ok.then_some(PartKind::Snapshot);
     }
+    if let Some(rest) = name.strip_prefix("versions/") {
+        let stem = rest.strip_suffix(".zip")?;
+        let ok = (1..=16).contains(&stem.len()) && stem.bytes().all(|b| b.is_ascii_digit());
+        return ok.then_some(PartKind::Version);
+    }
     None
 }
 
@@ -127,6 +139,8 @@ mod tests {
             format!("fonts/{hash}.ttf"),
             format!("fonts/{hash}.ttc"),
             "snapshots/q1_2026-alm.parquet".to_owned(),
+            "versions.json".to_owned(),
+            "versions/1766640000000.zip".to_owned(),
         ] {
             assert!(classify(&good).is_some(), "{good}");
         }
@@ -161,6 +175,10 @@ mod tests {
             "\\\\server\\share\\x".to_owned(),
             "CON".to_owned(),
             "evil.exe".to_owned(),
+            "versions/.zip".to_owned(),
+            "versions/../1.zip".to_owned(),
+            "versions/1a.zip".to_owned(),
+            format!("versions/{}.zip", "1".repeat(17)),
             "charts.JSON".to_owned(),
             "charts/x.json".to_owned(),
             "mаnifest.json".to_owned(), // Cyrillic а

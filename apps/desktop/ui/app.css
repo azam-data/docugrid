@@ -496,6 +496,18 @@ select:focus, input:focus { border-color: var(--accent); }
 .recovery-list { max-height: 300px; overflow: auto; }
 .recovery-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
 .recovery-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Phase WP: version history and comparing versions. */
+#modal-calc-card:has(.version-compare), #modal-calc-card:has(.version-keep) { width: min(680px, 92vw); max-width: none; }
+.version-keep { display: flex; gap: 8px; margin: 8px 0; }
+.version-keep input { flex: 1; min-width: 0; }
+.version-to { display: block; margin-bottom: 8px; }
+.version-compare { max-height: 55vh; overflow: auto; }
+.version-change { padding: 8px 0; border-top: 1px solid var(--border); }
+.version-text { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.version-compare ins { background: rgba(22, 163, 74, 0.2); text-decoration: underline; }
+.version-compare del { background: rgba(220, 38, 38, 0.18); text-decoration: line-through; }
+.version-cells { width: 100%; margin-top: 8px; border-collapse: collapse; }
+.version-cells th, .version-cells td { padding: 4px 6px; border-top: 1px solid var(--border); text-align: start; overflow-wrap: anywhere; }
 .start-row button:hover:not(:disabled) { background: #EFF6FF; }
 /* Phase 11: the page thumbnails panel. */
 .thumbs-panel { width: 176px; min-width: 176px; overflow: hidden; }

@@ -18,6 +18,7 @@
 
 mod cite;
 mod command;
+mod compare;
 mod error;
 mod find;
 mod format;
@@ -28,6 +29,7 @@ mod validate;
 
 pub use cite::{Citations, RefEntry, RefRun, cite_label, for_each_citation};
 pub use command::Command;
+pub use compare::{Fate, compare_lists, compare_texts};
 pub use error::AstError;
 pub use find::{FindOptions, Finder, TextMatch, TextRef, TextSlot, WordCount};
 pub use format::{

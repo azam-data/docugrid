@@ -4944,15 +4944,15 @@
       }
     }
     close($to) {
-      let close4 = this.findCloseLevel($to);
-      if (!close4)
+      let close5 = this.findCloseLevel($to);
+      if (!close5)
         return null;
-      while (this.depth > close4.depth)
+      while (this.depth > close5.depth)
         this.closeFrontierNode();
-      if (close4.fit.childCount)
-        this.placed = addToFragment(this.placed, close4.depth, close4.fit);
-      $to = close4.move;
-      for (let d = close4.depth + 1; d <= $to.depth; d++) {
+      if (close5.fit.childCount)
+        this.placed = addToFragment(this.placed, close5.depth, close5.fit);
+      $to = close5.move;
+      for (let d = close5.depth + 1; d <= $to.depth; d++) {
         let node = $to.node(d), add = node.type.contentMatch.fillBefore(node.content, true, $to.index(d));
         this.openFrontierNode(node.type, node.attrs, add);
       }
@@ -4971,10 +4971,10 @@
         this.placed = addToFragment(this.placed, this.frontier.length, add);
     }
   };
-  function dropFromFragment(fragment, depth, count2) {
+  function dropFromFragment(fragment, depth, count3) {
     if (depth == 0)
-      return fragment.cutByIndex(count2, fragment.childCount);
-    return fragment.replaceChild(0, fragment.firstChild.copy(dropFromFragment(fragment.firstChild.content, depth - 1, count2)));
+      return fragment.cutByIndex(count3, fragment.childCount);
+    return fragment.replaceChild(0, fragment.firstChild.copy(dropFromFragment(fragment.firstChild.content, depth - 1, count3)));
   }
   function addToFragment(fragment, depth, content) {
     if (depth == 0)
@@ -5016,10 +5016,10 @@
     return type.spec.defining || type.spec.definingForContent;
   }
   function maxOpen(frag, side) {
-    for (let count2 = 0; ; count2++) {
+    for (let count3 = 0; ; count3++) {
       let ch = side < 0 ? frag.firstChild : frag.lastChild;
       if (!ch || ch.isAtom)
-        return count2;
+        return count3;
       frag = ch.content;
     }
   }
@@ -12915,10 +12915,10 @@
     const set = id === "space_after_pt" ? format3?.[id] !== 0 : format3?.[id] > 0;
     return { set, change: { [id]: set ? 0 : ADDED_SPACE_PT } };
   }
-  function listPart(format3, i2, count2) {
+  function listPart(format3, i2, count3) {
     return withFormat(format3, {
       ...i2 > 0 && { space_before_pt: void 0 },
-      ...i2 < count2 - 1 && { space_after_pt: void 0 }
+      ...i2 < count3 - 1 && { space_after_pt: void 0 }
     });
   }
   var mm = (tenths) => String((tenths ?? 0) / 10);
@@ -13794,7 +13794,7 @@
   }
   function edgesAt(cells, row2, col2, { rows = 1, cols = 1 } = {}) {
     const line = (r, c, side) => cells[r]?.[c]?.look?.borders?.[side];
-    const first = (count2, pick) => Array.from({ length: count2 }, (_, i2) => pick(i2)).find(Boolean) || null;
+    const first = (count3, pick) => Array.from({ length: count3 }, (_, i2) => pick(i2)).find(Boolean) || null;
     const bottom = row2 + rows - 1;
     const right = col2 + cols - 1;
     return {
@@ -14689,8 +14689,8 @@
   // src/columnlist.js
   function columnList(tables, pick) {
     if (!tables.length) return h("div", { class: "muted" }, "No tables yet. Make one in Tables & Calc or send data from the Data Panel.");
-    const button2 = (reference, column) => h("button", { class: "picker-item", type: "button", onclick: () => pick(reference) }, column);
-    return tables.map((t) => h("div", { class: "picker-group" }, h("div", { class: "picker-title" }, t.name), t.columns.map((c) => button2(`${t.name}[${c}]`, c))));
+    const button3 = (reference, column) => h("button", { class: "picker-item", type: "button", onclick: () => pick(reference) }, column);
+    return tables.map((t) => h("div", { class: "picker-group" }, h("div", { class: "picker-title" }, t.name), t.columns.map((c) => button3(`${t.name}[${c}]`, c))));
   }
 
   // src/functions.js
@@ -15444,9 +15444,9 @@
   async function pasteText(text2) {
     if (!calc.sel || !text2) return;
     const rows = text2.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").map((l) => l.split("	"));
-    const count2 = rows.reduce((n, r2) => n + r2.length, 0);
-    if (count2 > MAX_PASTE) {
-      toast(`That is ${count2.toLocaleString()} cells; one paste takes up to 10,000.`, "error");
+    const count3 = rows.reduce((n, r2) => n + r2.length, 0);
+    if (count3 > MAX_PASTE) {
+      toast(`That is ${count3.toLocaleString()} cells; one paste takes up to 10,000.`, "error");
       return;
     }
     const r = selRange();
@@ -15648,7 +15648,7 @@
     });
     const ok = h("button", { class: danger ? "btn-danger" : "btn-primary", type: "button" }, okLabel);
     const cancel = h("button", { class: "btn-subtle", type: "button" }, "Cancel");
-    const close4 = () => {
+    const close5 = () => {
       show(modal, false);
       modal.onkeydown = null;
       if (store.workspace === "calc") $("calc-grid-container").focus({ preventScroll: true });
@@ -15661,10 +15661,10 @@
         else if (el.type === "number") values[id] = Number(el.value);
         else values[id] = el.value.trim();
       }
-      if (await done(values)) close4();
+      if (await done(values)) close5();
     };
     ok.onclick = submit2;
-    cancel.onclick = close4;
+    cancel.onclick = close5;
     fill(
       $("modal-calc-card"),
       h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
@@ -15672,7 +15672,7 @@
       h("div", { class: "modal-footer" }, fields.length || okLabel !== "Close" ? cancel : null, ok)
     );
     modal.onkeydown = (e) => {
-      if (e.key === "Escape") close4();
+      if (e.key === "Escape") close5();
       else if (e.key === "Enter" && e.target.tagName === "INPUT") submit2();
     };
     show(modal, true);
@@ -15787,7 +15787,7 @@
   }
   function colorDialog(title, current3, noneLabel, apply2) {
     const modal = $("modal-calc");
-    const close4 = () => {
+    const close5 = () => {
       show(modal, false);
       modal.onkeydown = null;
       $("calc-grid-container").focus({ preventScroll: true });
@@ -15798,7 +15798,7 @@
       used,
       noneLabel,
       pick: (c) => {
-        close4();
+        close5();
         apply2(c && HEX2.test(c) ? c.toUpperCase() : null);
       }
     });
@@ -15806,10 +15806,10 @@
       $("modal-calc-card"),
       h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
       h("div", { class: "modal-body" }, panel),
-      h("div", { class: "modal-footer" }, h("button", { class: "btn-subtle", type: "button", onclick: close4 }, "Cancel"))
+      h("div", { class: "modal-footer" }, h("button", { class: "btn-subtle", type: "button", onclick: close5 }, "Cancel"))
     );
     modal.onkeydown = (e) => {
-      if (e.key === "Escape") close4();
+      if (e.key === "Escape") close5();
     };
     show(modal, true);
     (panel.querySelector(".swatch.active") || panel.querySelector(".swatch")).focus();
@@ -15827,12 +15827,12 @@
     const r = selRange();
     const columns = kind === "columns";
     const at = columns ? r.left : r.top;
-    const count2 = columns ? r.right - r.left + 1 : r.bottom - r.top + 1;
-    if (count2 > 1e4) {
+    const count3 = columns ? r.right - r.left + 1 : r.bottom - r.top + 1;
+    if (count3 > 1e4) {
       toast("Select fewer rows or columns.", "error");
       return;
     }
-    change(`calc_${insert2 ? "insert" : "delete"}_${kind}`, { sheet: calc.sheet, at, count: count2 });
+    change(`calc_${insert2 ? "insert" : "delete"}_${kind}`, { sheet: calc.sheet, at, count: count3 });
   }
   function setSize(columns) {
     if (!needSel()) return;
@@ -15923,7 +15923,7 @@
   function bordersDialog() {
     if (!needSel()) return;
     const modal = $("modal-calc");
-    const close4 = () => {
+    const close5 = () => {
       show(modal, false);
       modal.onkeydown = null;
       $("calc-grid-container").focus({ preventScroll: true });
@@ -15971,10 +15971,10 @@
         ),
         h("p", { class: "columns-note" }, "A table’s own light lines are set in the report: right-click the table on the pages.")
       ),
-      h("div", { class: "modal-footer" }, h("button", { class: "btn-primary", type: "button", onclick: close4 }, "Done"))
+      h("div", { class: "modal-footer" }, h("button", { class: "btn-primary", type: "button", onclick: close5 }, "Done"))
     );
     modal.onkeydown = (e) => {
-      if (e.key === "Escape") close4();
+      if (e.key === "Escape") close5();
     };
     show(modal, true);
     style.focus();
@@ -16024,7 +16024,7 @@
   }
   function nameManager() {
     const names = store.overview?.names || [];
-    const close4 = () => show($("modal-calc"), false);
+    const close5 = () => show($("modal-calc"), false);
     const list2 = names.length ? names.map(
       (n) => h(
         "div",
@@ -16039,7 +16039,7 @@
             class: "btn-subtle btn-xs",
             type: "button",
             onclick: () => {
-              close4();
+              close5();
               goTo(n.name);
             }
           },
@@ -16165,7 +16165,7 @@
   function closeFunctionMenu() {
     if (fxMenuClose) fxMenuClose();
   }
-  function functionMenu(group2, button2) {
+  function functionMenu(group2, button3) {
     closeFunctionMenu();
     const target = formulaInput();
     const menu = h("div", { id: "fx-menu", class: "fx-menu", role: "menu", "aria-label": `${group2} functions` });
@@ -16187,7 +16187,7 @@
       items2[next].focus();
     };
     const outside = (e) => {
-      if (!menu.contains(e.target) && e.target !== button2 && !button2.contains(e.target)) closeFunctionMenu();
+      if (!menu.contains(e.target) && e.target !== button3 && !button3.contains(e.target)) closeFunctionMenu();
     };
     const item2 = (label2, title, run2, cls = "fx-item") => h("button", { type: "button", class: cls, role: "menuitem", title, onmousedown: keep, onclick: run2 }, label2);
     const fillMenu = (name) => {
@@ -16206,15 +16206,15 @@
     };
     document.body.appendChild(menu);
     fillMenu(group2);
-    placeNear(menu, button2.getBoundingClientRect());
-    button2.setAttribute("aria-expanded", "true");
+    placeNear(menu, button3.getBoundingClientRect());
+    button3.setAttribute("aria-expanded", "true");
     document.addEventListener("mousedown", outside, true);
     document.addEventListener("keydown", onKey4, true);
     fxMenuClose = () => {
       fxMenuClose = null;
       document.removeEventListener("mousedown", outside, true);
       document.removeEventListener("keydown", onKey4, true);
-      button2.setAttribute("aria-expanded", "false");
+      button3.setAttribute("aria-expanded", "false");
       menu.remove();
     };
   }
@@ -16246,7 +16246,7 @@
     groups.addEventListener("change", refill);
     list2.addEventListener("change", showSyntax);
     calc.holdEdit = Boolean(calc.editing);
-    const close4 = (name) => {
+    const close5 = (name) => {
       show(modal, false);
       modal.onkeydown = null;
       calc.holdEdit = false;
@@ -16254,9 +16254,9 @@
       else if (target && target.isConnected) target.focus();
       else $("calc-grid-container").focus({ preventScroll: true });
     };
-    const ok = h("button", { id: "fx-insert", class: "btn-primary", type: "button", onclick: () => list2.value && close4(list2.value) }, "Insert");
-    const cancel = h("button", { class: "btn-subtle", type: "button", onclick: () => close4(null) }, "Cancel");
-    list2.addEventListener("dblclick", () => list2.value && close4(list2.value));
+    const ok = h("button", { id: "fx-insert", class: "btn-primary", type: "button", onclick: () => list2.value && close5(list2.value) }, "Insert");
+    const cancel = h("button", { class: "btn-subtle", type: "button", onclick: () => close5(null) }, "Cancel");
+    list2.addEventListener("dblclick", () => list2.value && close5(list2.value));
     fill(
       $("modal-calc-card"),
       h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, "Insert function")),
@@ -16264,10 +16264,10 @@
       h("div", { class: "modal-footer" }, cancel, ok)
     );
     modal.onkeydown = (e) => {
-      if (e.key === "Escape") close4(null);
+      if (e.key === "Escape") close5(null);
       else if (e.key === "Enter" && list2.value) {
         e.preventDefault();
-        close4(list2.value);
+        close5(list2.value);
       } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.target === search2) {
         e.preventDefault();
         list2.focus();
@@ -17821,13 +17821,13 @@
       if (words2) out.push({ type: "text", text: words2 });
       words2 = "";
     };
-    for (const piece of String(text2 || "").split(/(\{[^{}]*\})/)) {
-      const part = fieldPart(piece, pictures3);
+    for (const piece2 of String(text2 || "").split(/(\{[^{}]*\})/)) {
+      const part = fieldPart(piece2, pictures3);
       if (part) {
         flush();
         out.push(part);
       } else {
-        words2 += piece;
+        words2 += piece2;
       }
     }
     flush();
@@ -17917,9 +17917,9 @@
     const k = Math.min(most.width / w, most.height / h2);
     return { width: Math.round(w * k), height: Math.round(h2 * k) };
   }
-  function thumbStep(key, at, count2) {
-    const to = { ArrowUp: at - 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowRight: at + 1, PageUp: at - 5, PageDown: at + 5, Home: 0, End: count2 - 1, Enter: at, " ": at }[key];
-    return to === void 0 || !count2 ? null : clamp(to, 0, count2 - 1);
+  function thumbStep(key, at, count3) {
+    const to = { ArrowUp: at - 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowRight: at + 1, PageUp: at - 5, PageDown: at + 5, Home: 0, End: count3 - 1, Enter: at, " ": at }[key];
+    return to === void 0 || !count3 ? null : clamp(to, 0, count3 - 1);
   }
 
   // src/editor.js
@@ -18514,7 +18514,7 @@
     /** Opens the page columns menu for the section the cursor is in. */
     columnsMenu: (e) => openColumnsMenu(e && e.currentTarget),
     /** 1 = no columns; 2 to 4 = that many columns with the gap in mm. */
-    setColumns: (count2, gapMm) => setSectionColumns(count2, gapMm),
+    setColumns: (count3, gapMm) => setSectionColumns(count3, gapMm),
     /** Turns "Span columns" on or off for the block at the cursor. */
     toggleSpan: () => {
       const b = currentBlock(view.state);
@@ -19898,8 +19898,8 @@
     renderOutline();
   }
   var COL_GAP_DEFAULT = 6;
-  function setSectionColumns(count2, gapMm, line = false) {
-    const n = Number(count2);
+  function setSectionColumns(count3, gapMm, line = false) {
+    const n = Number(count3);
     if (n === 1) {
       updateSection({ columns: null });
       return;
@@ -20577,7 +20577,7 @@
       paint7.scrollLeft = box.scrollLeft;
       gutter.scrollTop = box.scrollTop;
     };
-    const close4 = () => {
+    const close5 = () => {
       list2 = { start: 0, items: [] };
       moved = false;
       box.removeAttribute("aria-activedescendant");
@@ -20590,21 +20590,21 @@
       const word = /^[A-Za-z_][A-Za-z0-9_]*$/.test(item2.label) ? item2.label : `"${item2.label.replaceAll('"', '""')}"`;
       const tail = item2.kind === "function" ? "(" : "";
       box.setRangeText(word + tail, list2.start, pos, "end");
-      close4();
+      close5();
       draw6();
       box.focus();
       wantColumns(box.value);
     };
     const show2 = (force = false) => {
       if (box.selectionStart !== box.selectionEnd) {
-        close4();
+        close5();
         return;
       }
       list2 = suggest(box.value, box.selectionStart, ctx(), 12, force);
       chosen = 0;
       moved = false;
       if (!list2.items.length) {
-        close4();
+        close5();
         if (force) fill(strip, h("span", { class: "muted" }, "No suggestions here."));
         return;
       }
@@ -20647,7 +20647,7 @@
       errorAt = null;
       draw6();
       if (e.inputType === "insertText" || e.inputType === "insertCompositionText") show2();
-      else close4();
+      else close5();
       clearTimeout(timer6);
       timer6 = setTimeout(() => wantColumns(box.value), 400);
     });
@@ -20656,7 +20656,7 @@
     box.addEventListener("blur", () => {
       clearTimeout(blurTimer);
       blurTimer = setTimeout(() => {
-        if (document.activeElement !== box) close4();
+        if (document.activeElement !== box) close5();
       }, 150);
     });
     box.addEventListener("focus", () => clearTimeout(blurTimer));
@@ -20677,18 +20677,18 @@
       } else if (open3 && e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        close4();
+        close5();
       } else if (open3 && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End")) {
-        close4();
+        close5();
       }
     });
-    close4();
+    close5();
     draw6();
     return {
       el,
       strip,
       refresh: draw6,
-      close: close4,
+      close: close5,
       /** Marks where an error message points, if it says, and puts the caret there. */
       showError(message, base2 = 0) {
         const at = errorPosition(message);
@@ -21529,7 +21529,7 @@
   }
   function dataDialog(title, body, actions = [], onCancel = null) {
     const modal = $("modal-data");
-    const close4 = page2 ? void 0 : () => {
+    const close5 = page2 ? void 0 : () => {
       show(modal, false);
       modal.onkeydown = null;
     };
@@ -21542,18 +21542,18 @@
         "div",
         { class: "modal-footer" },
         page2 ? null : h("button", { class: "btn-subtle", type: "button", onclick: () => cancel() }, actions.length ? "Cancel" : "Close"),
-        actions.map(([label2, run2]) => h("button", { class: "btn-primary", type: "button", onclick: () => run2(close4) }, label2))
+        actions.map(([label2, run2]) => h("button", { class: "btn-primary", type: "button", onclick: () => run2(close5) }, label2))
       )
     );
     const cancel = () => {
-      close4();
+      close5();
       if (onCancel) onCancel();
     };
     modal.onkeydown = page2 ? null : (e) => {
       if (e.key === "Escape") cancel();
     };
     show(modal, true);
-    return close4;
+    return close5;
   }
   function popOutButton(editor, args, ready = () => true) {
     const btn = h(
@@ -21561,7 +21561,7 @@
       { id: `dd-${editor}-popout`, class: "btn-subtle btn-xs", type: "button", title: "Open this editor in a window of its own, maximised on your other monitor if you have one" },
       "⧉ Pop out"
     );
-    let close4 = null;
+    let close5 = null;
     btn.onclick = async () => {
       if (!ready()) return;
       const r = await call("open_editor_window", { editor, ...args });
@@ -21569,9 +21569,9 @@
         toast(r.message || "The editor could not open in its own window.", "error");
         return;
       }
-      if (close4) close4();
+      if (close5) close5();
     };
-    return { btn: page2 ? null : btn, closeWith: (fn) => close4 = fn };
+    return { btn: page2 ? null : btn, closeWith: (fn) => close5 = fn };
   }
   async function useCalcTable() {
     const ov = await call("calc_overview");
@@ -21587,13 +21587,13 @@
       [
         [
           "Use table",
-          async (close4) => {
+          async (close5) => {
             const r = await callInOrder("data_add_calc_source", { table: pick.value });
             if (r.kind === "error") {
               toast(r.message, "error");
               return;
             }
-            close4();
+            close5();
             data.view = r;
             data.pipeline = r.pipelines.length ? r.pipelines[r.pipelines.length - 1].id : null;
             data.offset = 0;
@@ -21912,7 +21912,7 @@
       ),
       h("label", { class: "pb-totals" }, caption("Totals"), totals)
     );
-    async function create(close4, thenChart = false) {
+    async function create(close5, thenChart = false) {
       const name = nameBox.value.trim();
       if (!name) {
         toast("Give the pivot table a name.", "error");
@@ -21994,13 +21994,13 @@
       if (r.kind === "error") {
         toast(r.message, "error");
         if (editing && r.message.startsWith("The pivot was saved")) {
-          close4();
+          close5();
           loadData();
           emit("charts-changed");
         }
         return;
       }
-      close4();
+      close5();
       const id = editing ? editing.id : r.pipelines[r.pipelines.length - 1].id;
       data.view = r;
       data.pipeline = id;
@@ -22026,7 +22026,7 @@
     dataDialog(
       editing ? "Edit pivot" : "Pivot table",
       body,
-      editing ? [["Save pivot", create]] : [["Create pivot chart", (close4) => create(close4, true)], ["Create pivot table", create]]
+      editing ? [["Save pivot", create]] : [["Create pivot chart", (close5) => create(close5, true)], ["Create pivot table", create]]
     );
     $("modal-data-card").classList.add("wide");
     await loadFields();
@@ -22583,7 +22583,7 @@
     };
     let saving = false;
     let saved = box.value;
-    const save3 = async (close4) => {
+    const save3 = async (close5) => {
       if (saving) return;
       saving = true;
       editor.close();
@@ -22603,7 +22603,7 @@
         loadPreview();
       }
       saved = box.value;
-      if (close4) close4();
+      if (close5) close5();
       const n = (currentPipeline()?.steps || []).length;
       toast(`Applied Steps saved: ${n} step${n === 1 ? "" : "s"}.`);
     };
@@ -22645,7 +22645,7 @@
         views3,
         help
       ),
-      [["Save", (close4) => save3(close4)]]
+      [["Save", (close5) => save3(close5)]]
     );
     popOut.closeWith(closeDialog);
     $("modal-data-card").classList.add("wide");
@@ -22755,7 +22755,7 @@
       samples: sampleValues(rows.rows, i2)
     }));
     const status = h("p", { id: "dd-pick-status", class: "muted", role: "status" });
-    const count2 = () => {
+    const count3 = () => {
       const n = cols.filter((c) => c.keep).length;
       status.className = "muted";
       status.textContent = `${n} of ${cols.length} column${cols.length === 1 ? "" : "s"} kept.`;
@@ -22770,7 +22770,7 @@
         keep.onchange = () => {
           c.keep = keep.checked;
           row2.classList.toggle("left-out", !c.keep);
-          count2();
+          count3();
         };
         boxes.push(keep);
         const rename2 = h("input", { type: "text", class: "pick-rename", hidden: true, maxlength: 128, "aria-label": `New name for ${c.name}`, placeholder: c.name });
@@ -22810,7 +22810,7 @@
         cols[i2].keep = on2;
         b.closest(".pick-row").classList.toggle("left-out", !on2);
       }
-      count2();
+      count3();
     };
     const bar3 = h(
       "div",
@@ -22819,7 +22819,7 @@
       h("button", { id: "dd-pick-none", class: "btn-subtle btn-xs", type: "button", onclick: () => all(false) }, "Exclude All"),
       status
     );
-    count2();
+    count3();
     const name = inputName({ pipeline: added.id });
     return new Promise((resolve) => {
       let busy = false;
@@ -22835,7 +22835,7 @@
         [
           [
             "Add file",
-            async (close4) => {
+            async (close5) => {
               if (busy) return;
               if (!cols.some((c) => c.keep)) {
                 status.className = "sql-error";
@@ -22855,7 +22855,7 @@
                 data.view = out;
                 absorb(await call("state"));
               }
-              close4();
+              close5();
               resolve(true);
             }
           ]
@@ -22975,10 +22975,10 @@
     const what = files.length + views3.length === 1 ? "it" : "them";
     return `This report ${parts.join(" and ")}. Nothing is read or run until you allow ${what}.`;
   }
-  function agentLine(count2, last) {
-    if (!count2) return "– No agent has changed this file";
+  function agentLine(count3, last) {
+    if (!count3) return "– No agent has changed this file";
     const when = typeof last === "string" ? ` (last ${last.slice(0, 16).replace("T", " ")} UTC)` : "";
-    return `! An agent used dgd on this file: ${count2} ${count2 === 1 ? "command" : "commands"}${when}`;
+    return `! An agent used dgd on this file: ${count3} ${count3 === 1 ? "command" : "commands"}${when}`;
   }
 
   // src/charts.js
@@ -23691,14 +23691,14 @@
     const f = store.fonts || {};
     return /* @__PURE__ */ new Set([...f.families || [], ...(f.installed || []).filter((i2) => i2.embedding !== "never").map((i2) => i2.family)]);
   }
-  async function freeTableNames(count2) {
+  async function freeTableNames(count3) {
     const ov = await call("calc_overview");
-    if (ov.kind !== "calc_overview") return Array.from({ length: count2 }, (_, i2) => `Table${i2 + 1}`);
+    if (ov.kind !== "calc_overview") return Array.from({ length: count3 }, (_, i2) => `Table${i2 + 1}`);
     store.overview = ov;
     const taken = new Set([...ov.tables, ...ov.names].map((t) => t.name.toLowerCase()));
     const names = [ov.next_table_name];
     const [, stem, first] = /^(.*?)(\d*)$/.exec(ov.next_table_name);
-    for (let n = Number(first) + 1; names.length < count2; n += 1) {
+    for (let n = Number(first) + 1; names.length < count3; n += 1) {
       if (!taken.has(`${stem}${n}`.toLowerCase())) names.push(`${stem}${n}`);
     }
     return names;
@@ -23863,11 +23863,11 @@
   function open2(file) {
     emit("open-recent", file.id);
   }
-  async function recentMenu(button2) {
+  async function recentMenu(button3) {
     const files = await recentFiles();
     const now = Date.now();
     const items2 = files.map((f) => [f.file_name, () => open2(f), `Last opened or saved: ${whenLabel(f.at, now)}`]);
-    const box = button2.getBoundingClientRect();
+    const box = button3.getBoundingClientRect();
     popMenu(
       items2.length ? [...items2, null, ["Clear this list", () => recentFiles("forget_recent")]] : [["No recent reports yet", null]],
       box.left,
@@ -24984,14 +24984,14 @@
       menu = h("div", { id: "page-cell-menu", class: "context-menu hidden", role: "menu", "aria-label": "Table cell" });
       document.body.append(menu);
     }
-    const close4 = () => {
+    const close5 = () => {
       show(menu, false);
       document.removeEventListener("mousedown", outside, true);
       document.removeEventListener("keydown", outside, true);
     };
     const outside = (ev) => {
       if (ev.type === "keydown" ? ev.key === "Escape" : !menu.contains(ev.target)) {
-        close4();
+        close5();
         if (ev.type === "keydown") focusPages();
       }
     };
@@ -25005,7 +25005,7 @@
         disabled: extra.disabled || null,
         title: extra.title || null,
         onclick: () => {
-          close4();
+          close5();
           focusPages();
           run2();
         }
@@ -25825,10 +25825,10 @@
     const i2 = spots.findIndex((s) => s && s.from >= from);
     return i2 >= 0 ? i2 : spots.length ? 0 : -1;
   }
-  function stepFrom(i2, count2, back2) {
-    if (!count2) return -1;
-    if (i2 < 0) return back2 ? count2 - 1 : 0;
-    return (i2 + (back2 ? count2 - 1 : 1)) % count2;
+  function stepFrom(i2, count3, back2) {
+    if (!count3) return -1;
+    if (i2 < 0) return back2 ? count3 - 1 : 0;
+    return (i2 + (back2 ? count3 - 1 : 1)) % count3;
   }
   var sameText2 = (a, b) => a.block === b.block && a.footnote === b.footnote && JSON.stringify(a.slot) === JSON.stringify(b.slot);
   function afterReplace(places, i2, old, withText) {
@@ -27154,9 +27154,9 @@
     window.addEventListener("mouseup", up);
   }
   function initRuler() {
-    const button2 = $("btn-view-ruler");
-    button2.setAttribute("aria-pressed", String(ruler.on));
-    button2.addEventListener("click", () => askWriting("set_writing_settings", { ruler: !ruler.on }));
+    const button3 = $("btn-view-ruler");
+    button3.setAttribute("aria-pressed", String(ruler.on));
+    button3.addEventListener("click", () => askWriting("set_writing_settings", { ruler: !ruler.on }));
     on("writing-settings", takeSettings2);
     for (const event of ["caret-drawn", "theme-changed", "editor-mode"]) on(event, later);
   }
@@ -28207,8 +28207,8 @@
     absorb(r);
     return true;
   }
-  async function savedTextMenu(button2) {
-    const box = button2.getBoundingClientRect();
+  async function savedTextMenu(button3) {
+    const box = button3.getBoundingClientRect();
     const texts = await savedTexts();
     const items2 = texts.map((t) => [t.name, () => insertBlocks(t.blocks, "Insert saved text"), previewOf(t.blocks, 200)]);
     popMenu(
@@ -40114,6 +40114,165 @@
     showPanel(store.workspace || "document");
   }
 
+  // src/versionsmodel.js
+  var versionTitle = (v, now) => v.name || whenLabel(v.at, now);
+  function versionDetail(v, now) {
+    if (v.kind === "named") return whenLabel(v.at, now);
+    return v.kind === "before" ? "Kept before going back to an earlier version" : "Kept when the report was saved";
+  }
+  var HOW = { added: "added", removed: "removed", changed: "changed", moved: "moved", look: "looks different" };
+  function changeTitle(change2) {
+    const under = change2.under && change2.what !== "Heading" ? `under “${change2.under.split("\n")[0]}”` : "";
+    return { title: `${change2.what} ${HOW[change2.kind]}`, under };
+  }
+  var count2 = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  function compareSummary(r) {
+    const cells = r.cells.length + r.more_cells;
+    const parts = [r.changes.length && `${count2(r.changes.length, "place")} in the report`, cells && `${count2(cells, "cell")} in Tables & Calc`, r.theme && "the design (page setup, headers or fonts)"].filter(Boolean);
+    if (!parts.length) return "Nothing changed.";
+    const last = parts.pop();
+    return `Changed: ${parts.length ? `${parts.join(", ")} and ${last}` : last}.`;
+  }
+
+  // src/versions.js
+  var bySaving = false;
+  var close3 = () => show($("modal-calc"), false);
+  var button2 = (label2, cls, onclick) => h("button", { class: `${cls} btn-xs`, type: "button", onclick }, label2);
+  function sureButton(label2, sure, act) {
+    return button2(label2, "btn-subtle", (e) => {
+      const b = e.currentTarget;
+      if (b.dataset.sure) {
+        act();
+        return;
+      }
+      b.dataset.sure = "1";
+      b.textContent = sure;
+    });
+  }
+  async function goBack(version) {
+    await settled();
+    const r = await callInOrder("restore_version", { id: version.id });
+    if (r.kind === "error") {
+      toast(r.message, "error");
+      return;
+    }
+    close3();
+    emit("open-answer", r);
+    toast(`This is “${versionTitle(version, Date.now())}”. Save to keep it. The report as it was is in the version history.`);
+  }
+  var piece = (p) => h({ removed: "del", added: "ins" }[p.fate] || "span", null, p.text);
+  function changeRow(change2) {
+    const { title, under } = changeTitle(change2);
+    return h(
+      "div",
+      { class: "version-change" },
+      h("div", { class: "muted" }, h("strong", null, title), under ? h("span", { dir: "auto" }, ` ${under}`) : null),
+      change2.text.length ? h("div", { class: "version-text", dir: "auto" }, change2.text.map(piece)) : null
+    );
+  }
+  function cellTable(r) {
+    if (!r.cells.length) return null;
+    const more = r.more_cells ? h("p", { class: "muted" }, `And ${r.more_cells} more cells.`) : null;
+    return [
+      h(
+        "table",
+        { class: "version-cells" },
+        h("tr", null, h("th", null, "Tables & Calc"), h("th", null, "Before"), h("th", null, "After")),
+        r.cells.map((c) => h("tr", null, h("td", null, c.cell), h("td", { dir: "auto" }, piece({ fate: "removed", text: c.before })), h("td", { dir: "auto" }, piece({ fate: "added", text: c.after }))))
+      ),
+      more
+    ];
+  }
+  async function openCompare(from, versions) {
+    await settled();
+    const now = Date.now();
+    const results = h("div", { class: "version-compare" });
+    const draw6 = async (to) => {
+      const r = await callInOrder("compare_versions", to ? { from: from.id, to } : { from: from.id });
+      if (r.kind === "error") {
+        fill(results, h("p", null, r.message));
+        return;
+      }
+      fill(results, h("p", null, compareSummary(r)), r.changes.map(changeRow), cellTable(r));
+    };
+    const later2 = versions.filter((v) => v.at > from.at);
+    const pick = h(
+      "select",
+      { id: "version-to", onchange: (e) => draw6(e.target.value) },
+      h("option", { value: "" }, "the report as it is now"),
+      later2.map((v) => h("option", { value: v.id }, versionTitle(v, now)))
+    );
+    const intro = h("div", null, h("label", { class: "version-to" }, "Compared with ", pick), results);
+    await draw6("");
+    dialog(`Changes since ${versionTitle(from, now)}`, intro, [], "Back", () => {
+      window.setTimeout(openVersions);
+      return true;
+    });
+  }
+  function versionRow(version, versions, redraw) {
+    const now = Date.now();
+    return h(
+      "div",
+      { class: "recovery-row" },
+      h("div", { class: "recovery-name" }, h("strong", { dir: "auto" }, versionTitle(version, now)), h("div", { class: "muted" }, versionDetail(version, now))),
+      button2("Compare", "btn-primary", () => openCompare(version, versions)),
+      button2("Go back to it", "btn-subtle", () => goBack(version)),
+      sureButton("Delete", "Delete for good?", () => redraw("drop_versions", { id: version.id }))
+    );
+  }
+  async function openVersions() {
+    if (!store.state) return;
+    await settled();
+    const body = h("div", { class: "recovery-list" });
+    const name = h("input", { id: "version-name", type: "text", maxlength: "100", placeholder: "Name, such as “Sent to the board”", "aria-label": "Name of the version" });
+    const all = h("div");
+    const redraw = async (cmd, args = {}) => {
+      const r = await callInOrder(cmd, args);
+      if (r.kind === "error") {
+        toast(r.message, "error");
+        return false;
+      }
+      absorb(r);
+      fill(body, r.versions.length ? r.versions.map((v) => versionRow(v, r.versions, redraw)) : h("p", { class: "muted" }, "No versions yet."));
+      fill(all, r.versions.length > 1 ? sureButton("Delete all versions", "Delete all for good?", () => redraw("drop_versions")) : null);
+      return true;
+    };
+    const keep = async () => {
+      if (!await redraw("keep_version", { name: name.value })) return;
+      name.value = "";
+      toast("Version kept. It is in the file once you save the report.");
+    };
+    name.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.stopPropagation();
+      keep();
+    });
+    const saving = h("input", {
+      id: "version-saving",
+      type: "checkbox",
+      checked: bySaving,
+      onchange: async (e) => {
+        await askWriting("set_writing_settings", { keep_versions: e.target.checked });
+        e.target.checked = bySaving;
+      }
+    });
+    const intro = h(
+      "div",
+      null,
+      h("p", null, "Versions are kept in the report’s own file. Anyone you give the .dgd file to can open them, so delete them first if they shouldn’t. PDF and Word copies never have them."),
+      h("div", { class: "version-keep" }, name, h("button", { class: "btn-primary", type: "button", onclick: keep }, "Keep this version")),
+      h("label", { class: "check-row" }, saving, " Also keep one when I save, up to one an hour"),
+      body,
+      all
+    );
+    if (await redraw("versions")) dialog("Version history", intro, [], "Close", () => true);
+  }
+  function initVersions() {
+    on("writing-settings", (s) => {
+      bySaving = s.keep_versions;
+    });
+  }
+
   // src/safety.js
   var EVERY_MS = 2 * 60 * 1e3;
   var REST_MS = 3e3;
@@ -40140,7 +40299,7 @@
     if (r.kind === "error") plan(store.state);
     else absorb(r);
   }
-  var close3 = () => show($("modal-calc"), false);
+  var close4 = () => show($("modal-calc"), false);
   function copyRow(copy2, redraw) {
     const what = [whenLabel(copy2.at, Date.now()), copy2.protected ? "asks for its passphrase" : ""].filter(Boolean).join(", ");
     return h(
@@ -40153,7 +40312,7 @@
           class: "btn-primary btn-xs",
           type: "button",
           onclick: () => {
-            close3();
+            close4();
             emit("open-recovered", copy2.id);
           }
         },
@@ -40165,16 +40324,16 @@
           class: "btn-subtle btn-xs",
           type: "button",
           onclick: async (e) => {
-            const button2 = e.currentTarget;
-            if (!button2.dataset.sure) {
-              button2.dataset.sure = "1";
-              button2.textContent = "Delete for good?";
+            const button3 = e.currentTarget;
+            if (!button3.dataset.sure) {
+              button3.dataset.sure = "1";
+              button3.textContent = "Delete for good?";
               return;
             }
             const r = await call("drop_recovery", { id: copy2.id });
             if (r.kind === "error") toast(r.message, "error");
             else if (r.copies.length) redraw(r.copies);
-            else close3();
+            else close4();
           }
         },
         "Delete"
@@ -40530,12 +40689,14 @@
   }
   on("open-recent", (id) => openDocument("open_recent", id));
   on("open-recovered", (id) => openDocument("recover", id));
-  function fileMenu(button2) {
-    const box = button2.getBoundingClientRect();
+  on("open-answer", handleDocumentAnswer);
+  function fileMenu(button3) {
+    const box = button3.getBoundingClientRect();
     popMenu(
       [
         ["Document details…", openDetails, "Title, author, subject and keywords, for the PDF and the Word copy"],
         [`${autosaveOn() ? "✓ " : ""}Autosave`, toggleAutosave, "Save reports that have a file by themselves, every few minutes"],
+        ["Version history…", openVersions, "Earlier versions kept in the file: compare them, or go back to one"],
         ["Recovered reports…", () => openRecovery(), "Unsaved changes kept from when DocuGrid closed unexpectedly"]
       ],
       box.left,
@@ -40953,6 +41114,7 @@
     initHidden();
     initRecent();
     initSafety();
+    initVersions();
     askWriting("writing_settings");
     const info = await appInfo();
     if (info) $("app-version").textContent = `v${info.version}`;

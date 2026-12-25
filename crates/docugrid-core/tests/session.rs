@@ -3100,7 +3100,7 @@ fn autocorrect_settings_are_the_users() {
         &json!({"cmd":"set_writing_settings","dashes":false,"replacements":bank,"symbols":["৳"]}),
     );
     let now = json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":[],
-                     "quotes":true,"dashes":false,"replacements":bank,"ruler":true,"symbols":["৳"],"autosave":false});
+                     "quotes":true,"dashes":false,"replacements":bank,"ruler":true,"symbols":["৳"],"autosave":false,"keep_versions":false});
     assert_eq!(r, now);
     // One that can't be kept changes nothing.
     let bad = json!({"cmd":"set_writing_settings","quotes":false,
@@ -3132,7 +3132,7 @@ fn words_are_learned_ignored_and_taken_back() {
     assert_eq!(
         r,
         json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":["liqudity"],
-               "quotes":true,"dashes":true,"replacements":[],"ruler":true,"symbols":[],"autosave":false})
+               "quotes":true,"dashes":true,"replacements":[],"ruler":true,"symbols":[],"autosave":false,"keep_versions":false})
     );
     assert_eq!(left(&mut s), 4);
     // Ignored: not in the dictionary, but no longer an issue.
@@ -3652,4 +3652,171 @@ fn line_numbers_and_hyphenation_are_undo_steps() {
         looks(&mut s)["page_looks"]["report-body"]["setup"]["line_numbers"]["every"],
         5
     );
+}
+
+fn versions(answer: &Value) -> Vec<(String, String)> {
+    let word = |v: &Value| v.as_str().unwrap().to_owned();
+    let list = answer["versions"].as_array().unwrap();
+    list.iter()
+        .map(|v| (word(&v["kind"]), word(&v["name"])))
+        .collect()
+}
+
+fn set_text(s: &mut Session<FakeHost>, id: &str, text: &str) {
+    let block = paragraph(id, json!([{"type":"text","text":text}]));
+    let r = call(
+        s,
+        &json!({"cmd":"edit","label":"Typing","commands":[{"op":"replace_block","block":block}]}),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+}
+
+#[test]
+fn versions_are_kept_compared_and_gone_back_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let list = json!({"cmd":"versions"});
+    let mut s = session_in(dir.path());
+    type_text(&mut s, "b1", "The LCR was 112% in June.");
+    type_text(&mut s, "b2", "Leaves soon.");
+    let svg = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCA1Ij48cmVjdCB3aWR0aD0iMTAiIGhlaWdodD0iNSIvPjwvc3ZnPg==";
+    let image = call(&mut s, &json!({"cmd":"add_image","data_base64":svg}));
+    let asset = image["asset"].clone();
+    let section = first_section(&mut s);
+    let picture = json!({"id":"pic","content":{"type":"image","asset":asset,"alt":"Logo"}});
+    let r = insert(&mut s, &section, 0, picture);
+    assert_eq!(kind(&r), "edited", "{r}");
+
+    let empty = call(&mut s, &json!({"cmd":"keep_version","name":"  "}));
+    assert_eq!(kind(&empty), "error");
+    let r = call(&mut s, &json!({"cmd":"keep_version","name":"To the board"}));
+    assert_eq!(
+        versions(&r),
+        [("named".into(), "To the board".into())],
+        "{r}"
+    );
+    assert_eq!(r["state"]["dirty"], true);
+    let first = r["versions"][0]["id"].clone();
+
+    set_text(&mut s, "b1", "The LCR was 118% in June.");
+    for id in ["b2", "pic"] {
+        let gone =
+            json!({"cmd":"edit","label":"Delete","commands":[{"op":"remove_block","block":id}]});
+        assert_eq!(kind(&call(&mut s, &gone)), "edited");
+    }
+    type_text(&mut s, "b3", "New here.");
+    let cell = json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":2,"col":3,"input":"=1+1"});
+    let r = call(&mut s, &cell);
+    assert_ne!(kind(&r), "error", "{r}");
+    // In the file, with the picture that only the version shows.
+    let file = dir.path().join("Plan.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let mut s = session_in(dir.path());
+    s.host_mut().open.push_back(file);
+    call(&mut s, &json!({"cmd":"open_document"}));
+    assert_eq!(versions(&call(&mut s, &list)).len(), 1);
+
+    let r = call(&mut s, &json!({"cmd":"compare_versions","from":first}));
+    assert_eq!(kind(&r), "compared", "{r}");
+    let kinds: Vec<_> = r["changes"].as_array().unwrap().iter();
+    let mut kinds: Vec<_> = kinds
+        .map(|c| {
+            format!(
+                "{} {}",
+                c["kind"].as_str().unwrap(),
+                c["what"].as_str().unwrap()
+            )
+        })
+        .collect();
+    kinds.sort();
+    assert_eq!(
+        kinds,
+        [
+            "added Paragraph",
+            "changed Paragraph",
+            "removed Paragraph",
+            "removed Picture"
+        ]
+    );
+    let changed = &r["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["kind"] == "changed");
+    assert_eq!(
+        changed.unwrap()["text"],
+        json!([{"fate":"same","text":"The LCR was "},{"fate":"removed","text":"112"},
+               {"fate":"added","text":"118"},{"fate":"same","text":"% in June."}])
+    );
+    assert_eq!(
+        (&r["cells"], &r["more_cells"], &r["theme"]),
+        (
+            &json!([{"cell":"Sheet1!C2","before":"","after":"2 (=1+1)"}]),
+            &json!(0),
+            &json!(false)
+        )
+    );
+
+    let back = call(&mut s, &json!({"cmd":"restore_version","id":first}));
+    assert_eq!(kind(&back), "document", "{back}");
+    let text = back["document"].to_string();
+    assert!(text.contains("112%") && text.contains("Leaves soon") && !text.contains("New here"));
+    let state = &back["state"];
+    assert_eq!(
+        (&state["file_name"], &state["dirty"]),
+        (&json!("Plan.dgd"), &json!(true))
+    );
+    // What was open before is a version now, and it can be gone back to.
+    let r = call(&mut s, &list);
+    assert_eq!(versions(&r)[0], ("before".into(), String::new()));
+    let same = json!({"cmd":"compare_versions","from":first});
+    let same = call(&mut s, &same);
+    assert_eq!((&same["changes"], &same["cells"]), (&json!([]), &json!([])));
+    let back = call(
+        &mut s,
+        &json!({"cmd":"restore_version","id":r["versions"][0]["id"]}),
+    );
+    assert!(back["document"].to_string().contains("New here"));
+
+    // Deleted: out of the file, its picture too.
+    let r = call(&mut s, &json!({"cmd":"drop_versions","id":first}));
+    assert!(!versions(&r).iter().any(|v| v.0 == "named"));
+    assert_eq!(
+        kind(&call(&mut s, &json!({"cmd":"restore_version","id":first}))),
+        "error"
+    );
+    assert_eq!(versions(&call(&mut s, &json!({"cmd":"drop_versions"}))), []);
+    call(&mut s, &json!({"cmd":"save"}));
+    let bytes = std::fs::read(dir.path().join("Plan.dgd")).unwrap();
+    for part in [&b"versions"[..], &b"assets/"[..]] {
+        assert!(!bytes.windows(part.len()).any(|w| w == part));
+    }
+}
+
+#[test]
+fn saves_keep_a_version_by_the_hour_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_in(dir.path());
+    s.host_mut().save.push_back(dir.path().join("Plan.dgd"));
+    type_text(&mut s, "b1", "One");
+    call(&mut s, &json!({"cmd":"save"}));
+    let list = json!({"cmd":"versions"});
+    assert!(
+        versions(&call(&mut s, &list)).is_empty(),
+        "off until turned on"
+    );
+    let on = json!({"cmd":"set_writing_settings","keep_versions":true});
+    assert_eq!(call(&mut s, &on)["keep_versions"], true);
+    // Nothing changed: nothing kept.
+    call(&mut s, &json!({"cmd":"save"}));
+    assert!(versions(&call(&mut s, &list)).is_empty());
+    for n in 0..5 {
+        set_text(&mut s, "b1", &format!("Text {n}"));
+        call(&mut s, &json!({"cmd":"save"}));
+    }
+    let r = call(&mut s, &list);
+    // Two if the clock struck in between.
+    assert!((1..=2).contains(&versions(&r).len()), "{r}");
+    let newest = json!({"cmd":"compare_versions","from":r["versions"][0]["id"]});
+    assert_eq!(call(&mut s, &newest)["changes"], json!([]));
 }

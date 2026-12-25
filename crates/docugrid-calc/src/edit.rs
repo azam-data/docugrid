@@ -613,6 +613,28 @@ impl CalcWorkbook {
         }
     }
 
+    /// What each filled cell of the workbook holds, by sheet (in the
+    /// workbook's order), row and column: its formula, if it has one, and
+    /// its value as shown. For comparing two workbooks.
+    #[must_use]
+    pub fn contents(&self) -> BTreeMap<(usize, i32, i32), (Option<String>, String)> {
+        let mut out = BTreeMap::new();
+        for (at, sheet) in self.sheet_names().iter().enumerate() {
+            let cells = self
+                .sheet_index(sheet)
+                .ok()
+                .and_then(|i| self.model.workbook.worksheet(i).ok());
+            for (row, col, _) in cells.iter().flat_map(|w| w.sheet_data.cells()) {
+                let shown = self.formatted(sheet, row, col).unwrap_or_default();
+                let formula = self.formula(sheet, row, col).map(str::to_owned);
+                if formula.is_some() || !shown.is_empty() {
+                    out.insert((at, row, col), (formula, shown));
+                }
+            }
+        }
+        out
+    }
+
     /// The lowest row on a sheet that holds a value or belongs to a table
     /// (0 when the sheet is empty).
     ///

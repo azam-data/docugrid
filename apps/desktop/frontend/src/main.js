@@ -27,6 +27,7 @@ import { initRibbon, fit as fitRibbon } from './ribbon.js';
 import { fontGroups } from './fontlist.js';
 import { initHelp } from './help.js';
 import { initRecent } from './recent.js';
+import { initVersions, openVersions } from './versions.js';
 import { initSafety, openRecovery, tellRecovered, autosaveOn, toggleAutosave } from './safety.js';
 import { openDetails } from './details.js';
 import { initThumbs } from './thumbs.js';
@@ -189,6 +190,7 @@ async function openDocument(cmd = 'open_document', id = null) {
 
 on('open-recent', (id) => openDocument('open_recent', id));
 on('open-recovered', (id) => openDocument('recover', id));
+on('open-answer', handleDocumentAnswer);
 
 /** The File menu, under its button. */
 function fileMenu(button) {
@@ -197,6 +199,7 @@ function fileMenu(button) {
     [
       ['Document details…', openDetails, 'Title, author, subject and keywords, for the PDF and the Word copy'],
       [`${autosaveOn() ? '✓ ' : ''}Autosave`, toggleAutosave, 'Save reports that have a file by themselves, every few minutes'],
+      ['Version history…', openVersions, 'Earlier versions kept in the file: compare them, or go back to one'],
       ['Recovered reports…', () => openRecovery(), 'Unsaved changes kept from when DocuGrid closed unexpectedly'],
     ],
     box.left,
@@ -662,6 +665,7 @@ async function start() {
   initHidden();
   initRecent();
   initSafety();
+  initVersions();
   askWriting('writing_settings');
 
   const info = await appInfo();
