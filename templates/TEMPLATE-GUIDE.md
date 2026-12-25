@@ -141,6 +141,7 @@ Every key is optional; the default is shown.
 | `leading_em` | `0.65` | 0.3 to 2.0: space between lines |
 | `number_headings` | `true` | `true` numbers headings 1, 1.1, 1.1.1 |
 | `number_equations` | `true` | `true` numbers display equations (1), (2) |
+| `hyphenate` | `false` | `true` breaks long English words at the end of a line with a hyphen |
 | `table_supplement` | `"Table"` | word before table numbers |
 | `figure_supplement` | `"Figure"` | word before figure numbers |
 | `contents_title` | `"Contents"` | title of the table of contents |
@@ -170,6 +171,7 @@ such as `"letter"` or `"report-body"`; up to 64 Master Pages.
 | `watermark` | no | none | `{"text": "DRAFT", "color": "#9AA4AE", "opacity_percent": 18, "size_pt": 64}`; opacity 0 to 100, size 12 to 300. Or a picture in place of `text`: `{"picture": {"asset": "logo", "width_percent": 50}}`, 5 to 100 percent of the page's width. `"straight": true` leaves it unslanted |
 | `background` | no | none | any of a `color`, a `picture` and a `band`, see below |
 | `border` | no | none | a line round the page, see below |
+| `line_numbers` | no | none | numbers in the margin beside the lines: `{"restart": "page", "every": 1}`. `restart`: `"page"`, `"section"` or `"report"` (counts on); `every` 1 to 100: `5` shows only 5, 10, 15 … |
 | `numbering` | no | `"arabic"` | `"none"`, `"arabic"` (1, 2), `"lower_roman"` (i, ii), `"upper_roman"` (I, II), `"bangla"` (১, ২), `"arabic_indic"` (١, ٢) |
 | `restart_numbering` | no | `false` | `true` starts page numbers at 1 in this section |
 | `show_document_title` | no | `false` | `true` prints the document title at the top of the section (for covers) |
@@ -282,6 +284,9 @@ Besides `content`, a block may have:
 | `keep_with_next`, `keep_together`, `page_break_before` | `true` | Keep it on the page of the next block; keep all its lines on one page; start it on a new page (not in page columns). |
 | `allow_lone_lines` | `true` | Lets a page start or end with a single line of it. Left out, a page keeps at least two lines of a paragraph together. |
 | `drop_cap_lines` | 2 to 6 | A paragraph's first letter, this many lines tall, with the lines beside it set in. |
+| `border` | an object | Lines round it: `top`, `bottom`, `start`, `end` (`true` for each edge with a line), `style` (`"solid"`, `"dashed"`, `"dotted"`, `"double"`), `width_tenths_pt` 2 to 60, `color`, `padding_tenths_mm` 0 to 100. An empty paragraph with only `bottom` is a divider line. |
+| `shading` | `#RRGGBB` | The colour behind it. |
+| `no_line_numbers`, `no_hyphenation` | `true` | Leaves its lines out of the line numbers; never breaks its words. |
 
 The kinds of `content`:
 

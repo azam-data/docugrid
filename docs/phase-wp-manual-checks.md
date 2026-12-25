@@ -259,3 +259,41 @@ Use a report of four pages or more.
     numbering, **Hyphenation** should be **Automatic**, and the two
     paragraphs' **Suppress line numbers** and **Don't hyphenate** ticks should
     be on.
+
+## Characters, large first letters and symbols (session 7)
+
+84. **Subscript and superscript:** type `H2O and 102`. Select the `2` in H2O and
+    press `Ctrl+=`: it goes down and gets smaller. Select the last `2` and press
+    `Ctrl+Shift+=`: it goes up. The same key again puts it back. The **x²** and
+    **x₂** buttons on **Home** do the same and light up in such text.
+85. **Zoom keys:** `Ctrl` and the number pad's `+` zooms in, `Ctrl` and `-` zooms
+    out, `Ctrl+0` goes back. The other `+` key no longer zooms.
+86. **The caret in such text:** walk through `H₂O` with the arrow keys: every
+    letter should be a stop. `Home`, `End`, up and down should go by the whole
+    line.
+87. **Small capitals:** select a few words, press **Aᴀ** on **Home** and pick
+    **Small capitals**. Small letters become small capitals. Copy the words and
+    paste them as text only: they come out as you typed them.
+88. **Letter spacing:** from the same menu try **Wider: 2 pt**, **Closer: 0.5 pt**
+    and **Other letter spacing** with 3. 25 should be refused with a reason.
+    Arabic words should not change.
+89. **A large first letter:** click in a paragraph of five lines or more, press
+    **Aᴀ** and pick **Large first letter: 3 lines**. The letter's top should
+    line up with the first line and its foot with the third, with those lines
+    set in beside it. Type in the paragraph, also right at its start.
+90. **Other large letters:** try a paragraph that starts with a quote mark, one in
+    Bangla that starts with a joined letter (ক্ষ), one of a single line, and a
+    justified one. Clicking and the arrow keys should work beside the letter.
+91. **In the Paragraph window:** **Large first letter** should show the same number
+    of lines; **None** takes it away, and `Ctrl+Z` brings it back.
+92. **Symbols:** press **Insert > Symbol**. Click **৳**, then **©**: both go in at the
+    cursor and the panel stays open. Close it with `Escape`. Open it again: they
+    are under **Used last**, also after DocuGrid is started again.
+93. **No-break space:** put one between `Tk` and `500` near a line's end: the two
+    should move to the next line together.
+94. **Paste:** paste text with superscript from Word: it stays raised.
+95. **The ruler:** turn **View > Ruler** off and start DocuGrid again: it should
+    still be off.
+96. **PDF and Word:** export both. In Word, **Font** should show the same
+    superscript, small caps and spacing, and **Insert > Drop Cap** should be on
+    for the paragraph with the large letter, its foot on the third line.

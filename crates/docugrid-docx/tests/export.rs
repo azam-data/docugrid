@@ -751,7 +751,7 @@ fn characters_and_a_large_first_letter_are_words_own() {
                 {"type": "text", "text": "c", "marks": {"small_caps": true, "letter_spacing_tenths_pt": -5, "size_half_pt": 24}}]}},
             {"id": "p2", "format": {"drop_cap_lines": 3, "space_after_pt": 6},
              "content": {"type": "paragraph", "inlines": [
-                {"type": "text", "text": "The rate rose.", "marks": {"bold": true}}]}}
+                {"type": "text", "text": "The rate rose. ".repeat(30), "marks": {"bold": true}}]}}
         ]}
     ]});
     let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
@@ -776,7 +776,7 @@ fn characters_and_a_large_first_letter_are_words_own() {
         "<w:rPr><w:smallCaps/><w:spacing w:val=\"-10\"/><w:sz w:val=\"24\"/>",
         "<w:framePr w:dropCap=\"drop\" w:lines=\"3\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/>",
         ">T</w:t></w:r></w:p>",
-        ">he rate rose.</w:t>",
+        ">he rate rose. The rate",
     ] {
         assert!(xml.contains(part), "{part} in {xml}");
     }

@@ -39,7 +39,7 @@ to install the tools on a new cloud machine.
 6. **WP-2c:** paragraph borders and shading, a divider line, line numbers,
    hyphenation. (Done.)
 7. **WP-3a, characters:** superscript, subscript, letter spacing, small
-   caps, a large first letter, the symbol picker.
+   caps, a large first letter, the symbol picker. (Done.)
 8. **WP-3b, notes:** endnotes, and Insert buttons for footnotes, endnotes,
    cross-references and contents lists anywhere.
 9. **WP-4a, table looks:** border styles, text colour, vertical alignment.
@@ -358,10 +358,6 @@ to install the tools on a new cloud machine.
   row are drawn one by one in the PDF (Word joins them); a hanging indent and
   a start border both set the classic editor's start padding (the border
   wins); hyphenation is Typst's patterns, so Bangla words don't break.
-- **Found on the way, not mended:** `npm run check` fails on `ruler.js`
-  (session 5): it keeps View > Ruler in `localStorage`, which
-  `check-sources.mjs` refuses. Session 12 (or the next session) should keep
-  it another way before the full checks.
 - **Checked on the cloud machine:** ast, typeset (`tests/spacing.rs`: a
   double border's room, shading, a divider, line numbers by page and by
   section with every 5 and a paragraph left out, hyphenation on, off and
@@ -375,3 +371,59 @@ to install the tools on a new cloud machine.
   looked at as pictures, the typing speed (a block with none of these adds
   nothing to the markup; line numbers and hyphenation add layout work only
   when on).
+
+## Characters, large first letters and symbols (session 7)
+
+- **In the file** (all left out when not used): `Marks` has `script` (`super`,
+  `sub`), `small_caps` and `letter_spacing_tenths_pt` (-50 to 200);
+  `ParagraphFormat` has `drop_cap_lines` (2 to 6, paragraphs only). An older
+  DocuGrid refuses a report that has any of them. `Block::drop_cap()` is the
+  one place that says which letter is large: the first grapheme cluster (a
+  Bangla conjunct is whole) with an opening quote before it; none when the
+  paragraph starts with something other than text.
+- **PDF:** `compile/characters.rs`: `marked_text` writes a text with its
+  marks. Small capitals are drawn as Word draws them, `upper` at 0.8 em in runs
+  of their own, as few PC fonts have real ones; the text map and copying keep
+  the text as typed (ß and ı stay small letters: their capitals have another
+  length). Letter spacing is left out where a text has Arabic.
+- **Large first letter:** Typst has none, so **`vendor/typst-layout` has a
+  third patch** (`DOCUGRID-PATCH.md`): a paragraph labelled `<dg-drop-N>` sets
+  lines 2 to N in by the width of its first box, stays with them on one page,
+  and is at least N lines tall. The box (`marked_text`) is one capital high, so
+  the first line keeps its height, and the letter's `top-edge` puts its foot
+  on line N whatever the font. A first-line indent is ignored there.
+- **Caret keys** (`live/keys.rs`): letters now have a `line`, so arrows, Home
+  and End see raised, lowered and smaller letters as on their line (before,
+  Right jumped over a word in another size). Of two letters under a click, the
+  smaller wins (`nearest` in live.rs): a large letter reaches over the line
+  below it.
+- **Word:** `w:vertAlign`, `w:smallCaps`, `w:spacing`; the large letter is
+  Word's own drop cap, a `w:framePr` paragraph before the text (`drop_cap` in
+  docx). `run_props` now writes `w:u` before `w:shd`, as the schema asks.
+- **UI:** buttons `fmt-superscript`, `fmt-subscript`; `characters.js` (Home >
+  Font, the `Aᴀ` menu), `charactermodel.js`; the Paragraph window has **Large
+  first letter** (`DROP_CAPS`); `symbols.js` (Insert > Symbol, a panel that
+  stays open) and `symbolmodel.js` (a typeset test checks that the bundled
+  fonts have every symbol in it). Paste keeps raised and lowered text, and
+  with **Keep formatting** the rest.
+- **Keys:** `Ctrl+=` and `Ctrl+Shift+=` are subscript and superscript, so
+  zooming in is now `Ctrl` with the number pad's + (or a + key of its own).
+- **Settings:** the user's writing settings (`writing.rs`) also hold `ruler`
+  (View > Ruler, before in `localStorage`, which `npm run check` refuses) and
+  `symbols` (used last, 16 at most). `npm run check` passes again.
+- **Known limits:** such a paragraph is broken first-fit, so justified text
+  beside a large letter can be a little looser; the letter copied out of a PDF
+  may come with a space after it; letter spacing pulls Bangla letters' top line
+  apart; in Word a paragraph shorter than its large letter lets the next one
+  stand beside it; small capitals can't be told from capitals in a copy from
+  the PDF.
+- **For session 12's guide pages:** all of the above; `inserting.md` has the
+  new zoom key already.
+- **Checked on the cloud machine:** ast, typeset (`tests/characters.rs`), media,
+  docx, core and cli tests but the three that need the data engine, unit
+  tests, `npm run check`, clippy; both editors in jsdom (`characters.mjs` in
+  the project folder's `.task-notes`; sessions 5's and 6's still pass); pages
+  and a Word copy (in LibreOffice) looked at as pictures. Not run: e2e, the
+  Windows app, real Word, the typing speed (text with none of these adds
+  nothing to the markup; an arrow key reads one page's letters once more).
+  The template guide also lacked session 6's keys, which its test found.
