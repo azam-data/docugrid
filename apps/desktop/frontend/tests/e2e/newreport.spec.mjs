@@ -74,8 +74,9 @@ test('a click anywhere on the empty page, then a paste', async ({ page, app }) =
 
 test('the note of a hand-over to the classic editor is a bar above the report', async ({ page, app }) => {
   // Nothing on the pages takes text here, so a key opens the classic editor.
+  const [empty] = (await coreDocument(app)).sections[0].blocks;
+  await app.ipc({ cmd: 'edit', label: 'Clear', commands: [{ op: 'remove_block', block: empty.id }] });
   await fillReport(app, page, [{ id: 'eq', content: { type: 'equation', latex: 'x' } }]);
-  await expect(page.locator('#live-pages .live-page-img')).toHaveAttribute('src', /^blob:/, { timeout: 30_000 });
   await page.locator('#page-input').focus();
   await page.keyboard.press('Enter');
   const note = page.locator('#back-to-pages');

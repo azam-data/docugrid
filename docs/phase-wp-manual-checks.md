@@ -462,3 +462,21 @@ Use a report of four pages or more.
     The yellow note should be a thin bar above the report.
 156. **Ruler:** put the cursor in text with **View > Ruler** on. The bar over the page
     should show centimetres along the text, the indent marks and the tab stops.
+
+## The rulers and units
+
+157. **Left ruler:** with the cursor in text, a ruler should run down the left edge of
+    the page, with 0 where the text starts and the top and bottom margins shaded. It
+    should stay right at other zooms, on a landscape page, and with the cursor in a table.
+158. **Drag margins:** drag the edge of a shaded part, on the top ruler for left and right
+    and on the left one for top and bottom. A dashed line shows the size. The pages
+    should follow when you let go, and one `Ctrl+Z` should take it back. `Esc` while
+    dragging should change nothing.
+159. **Indents and tabs:** the indent marks and tab stops should still work, right beside
+    the margin's edge too.
+160. **Facing pages:** tick **Mirror the margins** in Page setup, go to page 2 and drag its
+    left margin. The right margin of page 1 should change with it.
+161. **Units:** on the **View** tab pick Millimetres, Centimetres and Inches in turn. Both
+    rulers, **Page setup** and the **Paragraph window** should use them. Press **Apply** in
+    Page setup without a change: the margins should stay as they were. The choice should
+    still be there after a restart.

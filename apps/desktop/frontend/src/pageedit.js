@@ -154,9 +154,11 @@ const live = {
   /** The distance across (points) that Up and Down aim for while pressed
    * in a row. */
   goal: null,
-  /** Keys wait for the one before them; `pendingKeys` counts them, so a
-   * held key can't pile up work. */
-  keys: Promise.resolve(),
+  /** Keys wait for the one before them, and the first ones for the first
+   * report; `pendingKeys` counts them, so a held key can't pile up work. */
+  keys: new Promise((ready) => {
+    on('document-loaded', ready);
+  }),
   pendingKeys: 0,
   dragging: false,
   /** The latest point dragged to, and whether a lookup is under way. */
@@ -269,6 +271,8 @@ export function focusDocument() {
 async function relayout() {
   if (live.mode !== 'pages') return;
   if (!live.pages.length) showPaper();
+  // The first report is still on its way.
+  if (!editorView()) return;
   if (live.busy) {
     live.again = true;
     return;
@@ -326,7 +330,7 @@ function showPaper() {
 /** The recent reports, on the first page while nothing is written. */
 function showStart() {
   const list = $('live-pages').querySelector('.start-recent');
-  if (!documentIsBlank()) {
+  if (!documentIsBlank() || store.state.file_name) {
     if (list) list.remove();
   } else if (!list && live.pages.length) {
     const start = startList();
@@ -2453,6 +2457,8 @@ export function initPageEditor() {
   on('calc-changed', later);
   on('document-loaded', () => {
     startCaret();
+    // The list of recent reports is made again: it may have changed.
+    $('live-pages').querySelector('.start-recent')?.remove();
     later();
   });
   // A page, header or font changed: a step of the report's own undo.

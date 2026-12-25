@@ -1,7 +1,7 @@
 // The spacing, indents, tab stops, page flow, border and shading of a
 // paragraph, heading or list (Phase WP), without the window: `ParagraphFormat` of the app core (crates/docugrid-ast), kept
 // the same way: only what is set, and null when all is automatic.
-import { lengthText, limitsText } from './unitsmodel.js';
+import { lengthText, limitsText, snapped } from './unitsmodel.js';
 
 /** The limits of the app core. Indents are kept in tenths of a mm. */
 const MAX_SPACE_PT = 200;
@@ -151,9 +151,9 @@ export function moveTab(format, from, to) {
 }
 
 /** A place on the ruler, `mm` from the column's start, as a stop's place:
- * to the nearest half mm, within the limits. */
-export function rulerPlace(mm) {
-  const tenths = Math.round(mm * 2) * 5;
+ * to the nearest step of `unit`, within the limits. */
+export function rulerPlace(mm, unit = 'mm') {
+  const tenths = Math.round(snapped(mm, unit) * 10);
   return Math.min(MAX_TAB_MM * 10, Math.max(5, tenths));
 }
 

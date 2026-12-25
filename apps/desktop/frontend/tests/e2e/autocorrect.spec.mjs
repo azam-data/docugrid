@@ -10,8 +10,6 @@ for (const editor of ['classic', 'pages']) {
 
     test(`typing is corrected and one undo takes it back (${editor})`, async ({ page, app }) => {
       const bank = { typed: 'bb', put: 'Bangladesh Bank' };
-      // An empty report hands the first key to the classic editor, so the
-      // pages start with a word.
       if (editor === 'pages') {
         const block = { id: 'a1', content: { type: 'paragraph', inlines: [{ type: 'text', text: 'Note ' }] } };
         await fillReport(app, page, [block]);

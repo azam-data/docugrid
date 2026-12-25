@@ -82,7 +82,6 @@ test.describe('typing', () => {
   test.use({ startEditor: 'pages' });
 
   test('a word is underlined once it is typed to its end', async ({ page, app }) => {
-    // An empty report hands the first key to the classic editor.
     await fill(app, page, [paragraph('p1', [text('Fine.')])]);
     await expect(page.locator('.live-page-img').first()).toBeVisible();
     await page.locator('#page-editor').focus();

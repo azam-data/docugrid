@@ -48,7 +48,7 @@ test('the ruler has its marks along the text, where the tab stops are', async ({
   await page.keyboard.press('Control+Home');
   await expect(page.locator('.ruler-tab')).toBeVisible({ timeout: 30_000 });
   // Each mark's place in mm from the ruler's left edge.
-  const places = await page.locator('.ruler-scale').evaluate((scale) => {
+  const places = await page.locator('.dg-ruler.across .ruler-scale').evaluate((scale) => {
     const mm = (el) => (el.getBoundingClientRect().left - scale.getBoundingClientRect().left) / Number(scale.parentNode.dataset.pxPerMm);
     const middle = (el) => mm(el) + el.getBoundingClientRect().width / 2 / Number(scale.parentNode.dataset.pxPerMm);
     const all = (q) => [...scale.querySelectorAll(q)];
@@ -57,4 +57,61 @@ test('the ruler has its marks along the text, where the tab stops are', async ({
   places.ticks.forEach((at, i) => expect(at).toBeCloseTo(i * 5, 0));
   expect(places.indent).toBeCloseTo(10, 0);
   expect(places.tab).toBeCloseTo(50, 0);
+});
+
+test('margins are dragged on both rulers, in the units picked', async ({ page, app }) => {
+  await fillReport(app, page, [paragraph('p1', 'One')]);
+  await page.locator('#page-input').focus();
+  await page.keyboard.press('Control+Home');
+  const [across, down] = [page.locator('.dg-ruler.across'), page.locator('.dg-ruler.down')];
+  await expect(across).toBeVisible({ timeout: 30_000 });
+  await expect(down).toBeVisible();
+  const setup = async () => {
+    const { state } = await app.ipc({ cmd: 'document' });
+    return state.page_looks['report-body'].setup.margins;
+  };
+  const before = await setup();
+
+  // The left ruler's zero is where the text starts, down the page's edge.
+  const sheet = await page.locator('.live-page').first().boundingBox();
+  const scale = await down.locator('.ruler-scale').boundingBox();
+  const px = 96 / 25.4;
+  expect((scale.y - sheet.y) / px).toBeCloseTo(before.top, 0);
+  expect(scale.x - sheet.x).toBeLessThan(5);
+  await expect(down.locator('.ruler-tick.big').nth(3)).toHaveText('3');
+  expect(((await down.locator('.ruler-tick.big').nth(3).boundingBox()).y - scale.y) / px).toBeCloseTo(30, 0);
+
+  const drag = async (edge, dx, dy) => {
+    const box = await edge.boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx * px, y + dy * px, { steps: 4 });
+    await expect(page.locator('.ruler-guide')).toBeVisible();
+    await page.mouse.up();
+    await expect(page.locator('.ruler-guide')).toHaveCount(0);
+  };
+  await drag(across.locator('[data-side="left"]'), 10, 0);
+  await expect.poll(async () => (await setup()).left).toBeCloseTo(before.left + 10, 0);
+  await expect.poll(async () => ((await across.boundingBox()).x - sheet.x) / px).toBeCloseTo(before.left + 10, 0);
+  await drag(down.locator('[data-side="top"]'), 0, 8);
+  await expect.poll(async () => (await setup()).top).toBeCloseTo(before.top + 8, 0);
+
+  // One undo step each.
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await setup()).top).toBe(before.top);
+  await page.keyboard.press('Control+z');
+  await expect.poll(setup).toEqual(before);
+
+  // Inches on the rulers and in the window; what is not touched stays.
+  await page.click('#rtab-document-view');
+  await page.selectOption('#view-units', 'inch');
+  await expect.poll(async () => ((await down.locator('.ruler-tick.big').nth(1).boundingBox()).y - (await down.boundingBox()).y) / px).toBeCloseTo(25.4, 0);
+  await page.click('#rtab-document-layout');
+  await page.click('#ribbon .rb[data-label="Page setup"]');
+  await expect(page.locator('#ps-left')).toHaveValue(String(Number((before.left / 25.4).toFixed(3))));
+  await page.fill('#ps-right', '1');
+  await page.click('#modal-calc .btn-primary');
+  await expect.poll(setup).toEqual({ ...before, right: 25.4 });
+  await app.ipc({ cmd: 'set_writing_settings', units: 'auto' });
 });

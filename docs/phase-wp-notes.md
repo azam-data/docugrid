@@ -672,3 +672,15 @@ to install the tools on a new cloud machine.
   not timed side by side).
 - `deny.toml` has an exception for `chrono` (unmaintained, needed by IronCalc);
   the owner said yes on 2026-12-25.
+
+## Fixes from testing (branch fix-wp)
+
+- **Empty report:** laid out like any other. Before a click or key, `live.follow` is on
+  (`startCaret`), so the caret on the pages is the classic editor's cursor. Keys wait for
+  the first report (`live.keys`), and nothing is laid out before it.
+- **`h()` and `style`:** give an object. The content policy drops style attributes.
+- **Rulers (`ruler.js`):** `ACROSS` and `DOWN` share `layOut` and `dragMargin`; a drag sends
+  `set_page_setup` with the margins only. `marginKey` finds the margin on a side when
+  facing pages mirror.
+- **Units:** the setting `units` (`auto`: cm on rulers, mm in windows). `unitsmodel.js`
+  converts; a length box that was not touched gives back its exact mm (`typedMm`).
