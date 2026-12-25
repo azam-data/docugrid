@@ -57,6 +57,16 @@ test('the ruler has its marks along the text, where the tab stops are', async ({
   places.ticks.forEach((at, i) => expect(at).toBeCloseTo(i * 5, 0));
   expect(places.indent).toBeCloseTo(10, 0);
   expect(places.tab).toBeCloseTo(50, 0);
+
+  // A stop dragged along the ruler and let go on it.
+  const stop = await page.locator('.ruler-tab').boundingBox();
+  const [x, y] = [stop.x + stop.width / 2, stop.y + stop.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + (20 * 96) / 25.4, y, { steps: 4 });
+  await page.mouse.up();
+  const at = async () => (await formats(app))[0].tabs.map((t) => t.at_tenths_mm);
+  await expect.poll(async () => Math.abs((await at())[0] - 700)).toBeLessThanOrEqual(10);
 });
 
 test('margins are dragged on both rulers, in the units picked', async ({ page, app }) => {

@@ -211,7 +211,7 @@ function dragMargin(e, axis, side) {
     if (ev.type === 'keydown' && ev.key !== 'Escape') return;
     ev.stopPropagation();
     window.removeEventListener('mousemove', move);
-    window.removeEventListener('mouseup', stop);
+    window.removeEventListener('mouseup', stop, true);
     window.removeEventListener('keydown', stop, true);
     guide.remove();
     ruler.dragging = false;
@@ -222,7 +222,8 @@ function dragMargin(e, axis, side) {
   page.el.append(guide);
   draw();
   window.addEventListener('mousemove', move);
-  window.addEventListener('mouseup', stop);
+  // Caught on its way down: the ruler keeps a release over it to itself.
+  window.addEventListener('mouseup', stop, true);
   window.addEventListener('keydown', stop, true);
 }
 
@@ -252,13 +253,13 @@ function onDown(e) {
   };
   const up = (ev) => {
     window.removeEventListener('mousemove', move);
-    window.removeEventListener('mouseup', up);
+    window.removeEventListener('mouseup', up, true);
     if (e.detail > 1) return;
     if (Math.abs(ev.clientY - y) > OFF_PX) changeFormat((f) => removeTab(f, from));
     else if (Math.abs(ev.clientX - e.clientX) > 2) changeFormat((f) => moveTab(f, from, rulerPlace(mmAt(ev.clientX), rulerUnit())));
   };
   window.addEventListener('mousemove', move);
-  window.addEventListener('mouseup', up);
+  window.addEventListener('mouseup', up, true);
 }
 
 export function initRuler() {

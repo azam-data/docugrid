@@ -27514,7 +27514,7 @@
       if (ev.type === "keydown" && ev.key !== "Escape") return;
       ev.stopPropagation();
       window.removeEventListener("mousemove", move2);
-      window.removeEventListener("mouseup", stop);
+      window.removeEventListener("mouseup", stop, true);
       window.removeEventListener("keydown", stop, true);
       guide.remove();
       ruler.dragging = false;
@@ -27525,7 +27525,7 @@
     page3.el.append(guide);
     draw6();
     window.addEventListener("mousemove", move2);
-    window.addEventListener("mouseup", stop);
+    window.addEventListener("mouseup", stop, true);
     window.addEventListener("keydown", stop, true);
   }
   function mmAt(clientX) {
@@ -27552,13 +27552,13 @@
     };
     const up = (ev) => {
       window.removeEventListener("mousemove", move2);
-      window.removeEventListener("mouseup", up);
+      window.removeEventListener("mouseup", up, true);
       if (e.detail > 1) return;
       if (Math.abs(ev.clientY - y) > OFF_PX) changeFormat((f) => removeTab(f, from));
       else if (Math.abs(ev.clientX - e.clientX) > 2) changeFormat((f) => moveTab(f, from, rulerPlace(mmAt(ev.clientX), rulerUnit())));
     };
     window.addEventListener("mousemove", move2);
-    window.addEventListener("mouseup", up);
+    window.addEventListener("mouseup", up, true);
   }
   function initRuler() {
     const button3 = $("btn-view-ruler");
