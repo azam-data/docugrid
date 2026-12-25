@@ -16,13 +16,13 @@ use std::ops::Range;
 use docugrid_ast::{
     AssetRef, Block, BlockContent, BlockId, ChartWidth, Citations, ContentsList, Direction,
     Document, EndnotePlace, IndexItem, IndexPlace, Inline, Lang, ListItem, ParagraphStyle,
-    Placement, Section, Sparkline, TableLayout, index_items, index_mark_at,
+    Placement, Section, Sparkline, index_items, index_mark_at,
 };
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
 use typst::utils::hash128;
 
-use crate::data::{CellAlign, CellStyle, ColumnAlign, DocumentData, TableData};
+use crate::data::DocumentData;
 use crate::figcache::{CachedFile, FigureCache};
 use crate::fonts::{FAMILIES, MATH_FAMILY};
 use crate::layers::Layer;

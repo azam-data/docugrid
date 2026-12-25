@@ -42,9 +42,7 @@ use docugrid_typeset::theme::{
     BindingSide, LineRestart, MasterPage, Numbering, Orientation, Running, RunningPair,
     RunningPart, Typography,
 };
-use docugrid_typeset::{
-    ColumnAlign, SPARKLINE_WIDTH_EM, TableData, draw_sparkline, theme::Generated,
-};
+use docugrid_typeset::{SPARKLINE_WIDTH_EM, draw_sparkline, theme::Generated};
 
 pub use omml::{Converted, to_omml};
 use page_look::Behind;
