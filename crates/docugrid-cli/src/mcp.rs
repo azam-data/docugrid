@@ -65,6 +65,10 @@ fn instructions(grants: &Grants) -> String {
          A cross_ref inline {\"type\":\"cross_ref\",\"target\":block id} says that block's number or title. A contents \
          block {\"type\":\"contents\",\"list\":\"headings\"|\"tables\"|\"figures\",\"title\",\"levels\"} lists them with \
          their pages. \
+         Comments: the edit command add_comment {comment: {id, block, author, text, created}} puts one on a \
+         block, or on the text runs of that block whose marks have {\"comments\":[id]}; replace_comment answers it \
+         (replies: [{author, text, created}]) or resolves it (resolved: true), remove_comment deletes it, and \
+         comments lists them. They print nowhere, but the Word copy has them. \
          Characters: marks also take script (super or sub), small_caps and \
          letter_spacing_tenths_pt (-50 to 200). \
          Spacing: a paragraph, heading or list has a format (space_before_pt, space_after_pt, \

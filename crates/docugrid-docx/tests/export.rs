@@ -930,7 +930,6 @@ fn table_looks_are_words_own() {
 
 #[test]
 fn comments_are_words_own() {
-    let store = std::collections::BTreeMap::new();
     let text = |t: &str, on: &[&str]| serde_json::json!({"type": "text", "text": t, "marks": {"comments": on}});
     let v = serde_json::json!({"schema_version": 1, "title": "Reviewed", "sections": [{
     "id": "s", "master_page": "report-body", "blocks": [
@@ -954,8 +953,8 @@ fn comments_are_words_own() {
         document: &document,
         theme: &Theme::default(),
         data: &NoData,
-        charts: &std::collections::BTreeMap::new(),
-        assets: &store,
+        charts: &docugrid_charts::ChartSet::default(),
+        assets: &docugrid_media::AssetStore::new(),
         preset: ExportPreset::Digital,
         fonts: docugrid_typeset::pcfonts::DocFonts::none(),
     })

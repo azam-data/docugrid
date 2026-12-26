@@ -33,6 +33,8 @@ const margin = {
   name: '',
   /** What is coloured on the pages, `{ id, mark, at }`, for clicks. */
   marks: [],
+  /** Whether any words may be coloured now, in either editor. */
+  coloured: false,
   /** Each card's height in the text, as last known. */
   tops: new Map(),
   /** Where each is in the text, by its id. */
@@ -65,7 +67,8 @@ async function refresh() {
   $('btn-comments').classList.toggle('btn-active', open);
   $('btn-comments').setAttribute('aria-pressed', String(open));
   if (open) await place(seq);
-  else if (margin.marks.length) {
+  else if (margin.coloured) {
+    margin.coloured = false;
     margin.marks = [];
     pagesComments.draw([], () => '');
     reportComments.mark([]);
@@ -119,6 +122,7 @@ async function boxesOnPages(list) {
 
 /** Colours the words and puts the cards beside them. */
 async function place(seq) {
+  margin.coloured = true;
   const list = targets();
   const tops = new Map();
   const keep = (id, top) => {

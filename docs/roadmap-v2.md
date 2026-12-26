@@ -345,7 +345,7 @@ branch `phase-tc`.
 
 - **TC-1 (1):** comments on the pages: add a comment to a selection, see
   it in the margin, reply, resolve and delete, carried to the Word copy as
-  Word comments.
+  Word comments. (Done.)
 - **TC-2 (3):** track changes: insertions, deletions and formatting
   changes recorded with their author and time while tracking is on, shown
   in colour on the pages, and kept apart from data refreshes (a live value

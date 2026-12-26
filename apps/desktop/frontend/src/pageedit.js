@@ -649,6 +649,9 @@ async function track() {
   if (live.carry) showDrop(hit);
   else if (hit && live.anchor && live.dragging) {
     live.focus = hit;
+    // What asked for the caret since the press has the classic editor's
+    // selection where the drag began.
+    live.follow = false;
     drawCaret(hit.at);
     await select();
   }

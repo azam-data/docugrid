@@ -513,6 +513,9 @@ fn check_comment(ctx: &mut Ctx<'_>, at: &str, c: &Comment) -> Result<(), AstErro
     Ok(())
 }
 
+/// Longest comment or reply.
+const MAX_COMMENT_BYTES: usize = 64 * 1024;
+
 /// Checks who said what, and when, of a comment or a reply.
 fn check_said(
     ctx: &mut Ctx<'_>,
@@ -522,7 +525,13 @@ fn check_said(
     created: &str,
 ) -> Result<(), AstError> {
     check_short(ctx, &format!("{at}.author"), author, false)?;
-    check_text(ctx, &format!("{at}.text"), text, 64 * 1024)?;
+    if text.len() > MAX_COMMENT_BYTES {
+        return Err(AstError::Limit("text too long"));
+    }
+    // It can have several lines.
+    for line in text.split('\n') {
+        check_text(ctx, &format!("{at}.text"), line, MAX_COMMENT_BYTES)?;
+    }
     if created.len() > 64 || !created.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(invalid(
             format!("{at}.created"),

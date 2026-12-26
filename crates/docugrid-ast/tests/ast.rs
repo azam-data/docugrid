@@ -591,6 +591,7 @@ fn to_command(doc: &Document, op: &Op, n: usize) -> Command {
                     text: op.text.clone(),
                     created: "2026-12-12T00:00:00Z".into(),
                     resolved: op.a.is_multiple_of(2),
+                    replies: vec![],
                 },
                 index: None,
             },

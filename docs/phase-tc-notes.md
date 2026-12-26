@@ -1,0 +1,72 @@
+# Phase TC notes (for the next session)
+
+Read this first instead of exploring the code. Keep it short; update it at
+the end of each session. Plan: `roadmap-v2.md`, Phase TC (comments and track
+changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
+
+## How this phase is built
+
+- One branch, `phase-tc`, made from `main` on 2026-12-26 (c53ebd3). Each
+  session is a new thread: start from the branch's newest commit, read this
+  file, do your part, run quick local tests for what you touched, commit, push,
+  and add to this file and `phase-tc-manual-checks.md`.
+- No pull request until session 6: it opens the one PR, runs the full checks,
+  fixes, merges, and brings the guide pages (`docs/guide`) up to date.
+- Packages: the owner said yes on 2026-12-24 to the project's listed npm and
+  Rust packages, jsdom and the Rust compiler, on the cloud machine, for this
+  phase too. A package the project doesn't list yet needs a yes of its own.
+- `CARGO_INCREMENTAL=0`, and start the first build in the background at once.
+
+## The six sessions
+
+1. **TC-1, comments.** (Done.)
+2. **TC-2a, track changes in the file and while typing:** insertions and
+   deletions with their author and time.
+3. **TC-2b:** formatting changes, paragraphs split and joined, whole blocks.
+4. **TC-2c:** how they look on the pages; kept apart from data refreshes.
+5. **TC-3a:** the review pane; accept and reject, one or all.
+6. **TC-3b:** Word's own tracked changes, a PDF with the marks; the phase's
+   end.
+
+## Comments (session 1)
+
+- **In the file** (left out when not used; an older DocuGrid refuses a report
+  that has them): a text's `marks.comments` lists the ids of the comments on
+  it, and a `Comment` has `replies` (`CommentReply`). `Comment::block` was
+  there before. **A comment that no text names is on its whole block** (a
+  table, a chart, or a paragraph whose words were deleted).
+  `docugrid-ast/src/comments.rs`: `commented_runs`, `forget_comments` (a copy
+  has none: saved texts, comparing versions), `Document::comment_block`.
+- **Blocks that go** take their comments with them, but when the words stand in
+  another block by then (two paragraphs joined: the editor sends the removal
+  first), `History::apply` brings the comment back there (`follow_words`).
+- **Commands** were there: `add_comment`, `replace_comment` (reply, resolve,
+  edit), `remove_comment`. New requests: `comments` (the list) and
+  `live_blocks { blocks }` (a box for each block on the pages). The state has
+  how many `comments` there are. The user's name is the writing setting `name`;
+  **TC-2 can use it, and `stamp()` in `commentsmodel.js` for the time.**
+- **Word** (`docugrid-docx/src/comments.rs`): `comments.xml` and
+  `commentsExtended.xml` (what answers what, resolved). A warning says that the
+  copy has comments in it. None in notes (Word can't).
+- **UI:** `comments.js` (the margin), `commentsmodel.js` (order, times, where
+  the cards go; unit tested), `reportComments` in `editor.js`, `pagesComments`
+  in `pageedit.js`. **Review > New comment** (`Ctrl+Alt+M`), **Show comments**.
+  A transaction's meta `commands` sends commands on what the editor doesn't
+  hold in the same undo step as its text (`sendChanges`): use it in TC-2 too.
+- **PDF:** nothing changes; a text cut in two by a comment lays out the same.
+- **Known limits:** text cut and pasted loses its comment (it stays on the
+  block, and goes if the whole paragraph was cut); no comment on part of a
+  table, a caption or a note (it goes on the whole table or picture); values and
+  equations in the words commented on are not coloured; many comments at the end
+  of a report can reach below the last page.
+- **For session 2:** decide how a tracked deletion is kept. A mark like
+  `comments` (say `marks.change { kind, author, at }`) keeps the text in its
+  place and needs little of the editor, but everything that reads text (find,
+  word count, spelling, contents lists, export) must leave deleted text out:
+  start with one function that gives a block as it is with all changes accepted.
+  Deleted paragraph ends and whole blocks need a field on the block. Typing goes
+  through `typeIn`, `pageText` and `dispatchTransaction` in `editor.js`.
+- **Mended on the way:** after a press held still for a moment, a drag on the
+  pages selected text that commands then did not see (the ruler had read the
+  caret in between): `track()` in `pageedit.js` now clears `live.follow`.
+CHECKED

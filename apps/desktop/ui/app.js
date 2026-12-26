@@ -24508,6 +24508,7 @@
     if (live.carry) showDrop(hit);
     else if (hit && live.anchor && live.dragging) {
       live.focus = hit;
+      live.follow = false;
       drawCaret(hit.at);
       await select();
     }
@@ -28815,6 +28816,8 @@
     name: "",
     /** What is coloured on the pages, `{ id, mark, at }`, for clicks. */
     marks: [],
+    /** Whether any words may be coloured now, in either editor. */
+    coloured: false,
     /** Each card's height in the text, as last known. */
     tops: /* @__PURE__ */ new Map(),
     /** Where each is in the text, by its id. */
@@ -28843,7 +28846,8 @@
     $("btn-comments").classList.toggle("btn-active", open3);
     $("btn-comments").setAttribute("aria-pressed", String(open3));
     if (open3) await place2(seq);
-    else if (margin.marks.length) {
+    else if (margin.coloured) {
+      margin.coloured = false;
       margin.marks = [];
       pagesComments.draw([], () => "");
       reportComments.mark([]);
@@ -28887,6 +28891,7 @@
     ];
   }
   async function place2(seq) {
+    margin.coloured = true;
     const list2 = targets();
     const tops = /* @__PURE__ */ new Map();
     const keep = (id, top) => {
