@@ -140,9 +140,9 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
 - **For session 4:** draw them on the pages (`live_blocks` gives a box for each
   block). There, deleted notes, citations, headings, tables and charts still
   count in numbering and contents lists.
-- **Not tracked:** blocks moved, a paragraph made a list or back, whole sections
-  taken out, language and column span, captions, notes' texts and the settings
-  of tables, charts and pictures.
+- **Not tracked:** blocks moved, a paragraph made a list or back, language and
+  column span, captions, notes' texts and the settings of tables, charts and
+  pictures. A section taken out stays, with all in it taken out.
 - **Mended on the way:** the format painter took tracked changes along with the
   look.
 - **Checked on the cloud machine:** ast, core (but the four tests that need the

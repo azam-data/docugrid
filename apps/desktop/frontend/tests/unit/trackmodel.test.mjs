@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { joinBackward, joinForward, setBlockType, splitBlock } from 'prosemirror-commands';
 import { Slice, Fragment } from 'prosemirror-model';
-import { EditorState, NodeSelection, TextSelection } from 'prosemirror-state';
+import { AllSelection, EditorState, NodeSelection, TextSelection } from 'prosemirror-state';
 import { listOf, schema } from '../../src/schema.js';
 import { docToNode, nodeToBlock, nodesToInlines } from '../../src/ast.js';
 import { isGone, liveText, passGone, tracked, untracked, withoutDeleted } from '../../src/trackmodel.js';
@@ -221,6 +221,14 @@ test('whole paragraphs and the only one of a section', () => {
   assert.equal(shown(s).replace('|', ''), '[-One-]¶-');
   s = edit(withBlocks([P('a', '', { inserted: RANA })]), (tr) => tr.replaceWith(1, 3, schema.nodes.paragraph.create()));
   assert.equal(shown(s), '|');
+});
+
+test('everything selected and deleted, over sections', () => {
+  const section = (id, ...blocks) => ({ id, master_page: 'm', blocks });
+  const doc = docToNode({ sections: [section('s', P('a', 'One'), TABLE()), section('z', P('b', 'two'))] });
+  const s = edit(EditorState.create({ doc }), (tr, state) => tr.setSelection(new AllSelection(state.doc)).deleteSelection());
+  assert.equal(shown(s).replace('|', ''), '[-One-]¶- / <Capital>- / [-two-]¶-');
+  assert.equal(s.doc.childCount, 2);
 });
 
 test('list items: Enter, leaving the list, and taken out', () => {

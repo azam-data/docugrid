@@ -180,8 +180,13 @@ function movesBlocks(tr) {
   return any;
 }
 
-/** Whether `slice` is only the empty line a section can't be without. */
-const isFiller = ({ content }) => content.childCount === 1 && content.firstChild.isTextblock && !content.firstChild.content.size;
+/** Whether `content` is only the empty line that a section, or a report,
+ * can't be without. */
+function isFiller(content) {
+  const only = content.childCount === 1 && content.firstChild;
+  if (only?.type === schema.nodes.section) return isFiller(only.content);
+  return Boolean(only?.isTextblock) && !only.content.size;
+}
 
 /** `tr` as a new transaction from `state` with its steps run through
  * `each(out, step, kept)`, which makes one in `out`. */
@@ -225,12 +230,14 @@ function takeAway(tr, from, to, who) {
 }
 
 /** The edit's `here` as a tracked change in `out`: what it takes out, then
- * what it puts in after that. Answers how much stays although taken out. */
+ * what it puts in after that. Answers how much more is there than the edit
+ * would have left. */
 function replaceTracked(out, here, who) {
   const text = inText(out.doc, here);
   const stays = here.from === here.to ? 0 : takeAway(out, here.from, here.to, who);
   const { slice } = here;
-  if (!slice.size || (stays && !text && isFiller(slice))) return stays;
+  if (!slice.size) return stays;
+  if (stays && !text && isFiller(slice.content)) return stays - slice.size;
   const at = here.from + stays;
   const ends = text && endsOf(out.doc.resolve(at).parent);
   // Blocks put in keep what was deleted in them already.
@@ -242,15 +249,15 @@ function replaceTracked(out, here, who) {
 }
 
 /** `tr`, an edit of `state`, as tracked changes made by `who`,
- * `{ author, at }`. Not tracked: blocks moved, a paragraph made a list or a
- * list a paragraph, whole sections taken out, and the settings of tables,
- * charts and pictures. */
+ * `{ author, at }`. A section taken out stays, with all that is in it taken
+ * out. Not tracked: blocks moved, a paragraph made a list or a list a
+ * paragraph, and the settings of tables, charts and pictures. */
 export function tracked(tr, state, who) {
   const moves = movesBlocks(tr);
   return remake(tr, state, (out, here, kept, step) => {
     const before = out.doc;
     const whole = here instanceof ReplaceStep && !inText(before, here);
-    if (here instanceof ReplaceStep && !(whole && (moves || before.resolve(here.from).depth === 0))) {
+    if (here instanceof ReplaceStep && !(whole && moves)) {
       kept.follow(step, step.from, replaceTracked(out, here, who));
       return;
     }

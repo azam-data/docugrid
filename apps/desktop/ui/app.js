@@ -14188,7 +14188,11 @@
     });
     return any;
   }
-  var isFiller = ({ content }) => content.childCount === 1 && content.firstChild.isTextblock && !content.firstChild.content.size;
+  function isFiller(content) {
+    const only = content.childCount === 1 && content.firstChild;
+    if (only?.type === schema.nodes.section) return isFiller(only.content);
+    return Boolean(only?.isTextblock) && !only.content.size;
+  }
   function remake(tr, state, each) {
     const out = state.tr;
     const kept = new Kept();
@@ -14224,7 +14228,8 @@
     const text2 = inText(out.doc, here);
     const stays = here.from === here.to ? 0 : takeAway(out, here.from, here.to, who);
     const { slice } = here;
-    if (!slice.size || stays && !text2 && isFiller(slice)) return stays;
+    if (!slice.size) return stays;
+    if (stays && !text2 && isFiller(slice.content)) return stays - slice.size;
     const at = here.from + stays;
     const ends = text2 && endsOf(out.doc.resolve(at).parent);
     const mark4 = text2 ? changeAt(inserted2, out.doc, who, at) : inserted2.create(who);
@@ -14238,7 +14243,7 @@
     return remake(tr, state, (out, here, kept, step) => {
       const before = out.doc;
       const whole3 = here instanceof ReplaceStep && !inText(before, here);
-      if (here instanceof ReplaceStep && !(whole3 && (moves || before.resolve(here.from).depth === 0))) {
+      if (here instanceof ReplaceStep && !(whole3 && moves)) {
         kept.follow(step, step.from, replaceTracked(out, here, who));
         return;
       }
