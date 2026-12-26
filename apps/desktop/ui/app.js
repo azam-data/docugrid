@@ -4359,10 +4359,10 @@
       let gap = doc3.slice(this.gapFrom, this.gapTo);
       if (gap.openStart || gap.openEnd)
         return StepResult.fail("Gap is not a flat range");
-      let inserted2 = this.slice.insertAt(this.insert, gap.content);
-      if (!inserted2)
+      let inserted3 = this.slice.insertAt(this.insert, gap.content);
+      if (!inserted3)
         return StepResult.fail("Content does not fit in gap");
-      return StepResult.fromReplace(doc3, this.from, this.to, inserted2);
+      return StepResult.fromReplace(doc3, this.from, this.to, inserted3);
     }
     getMap() {
       return new StepMap([
@@ -12942,8 +12942,8 @@
   }
   function formatChange(before, after) {
     const keys2 = Object.keys({ ...before, ...after });
-    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-    return Object.fromEntries(keys2.filter((k) => !same(before?.[k], after?.[k])).map((k) => [k, after?.[k]]));
+    const same2 = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    return Object.fromEntries(keys2.filter((k) => !same2(before?.[k], after?.[k])).map((k) => [k, after?.[k]]));
   }
   function spaceToggle(format3, id) {
     const set2 = id === "space_after_pt" ? format3?.[id] !== 0 : format3?.[id] > 0;
@@ -13080,12 +13080,25 @@
     }
     return false;
   }
-  var blockAttrs = { id: { default: null }, dir: { default: "auto" }, lang: { default: null }, span: { default: null } };
+  var blockAttrs = { id: { default: null }, dir: { default: "auto" }, lang: { default: null }, span: { default: null }, track: { default: null } };
   var textAttrs = { ...blockAttrs, format: { default: null } };
-  var keptAttrs = ({ attrs: { id, dir, lang, span, format: format3 } }) => ({ id, dir, lang, span, format: format3 });
+  var keptAttrs = ({ attrs: { id, dir, lang, span, format: format3, track: track2 } }) => ({ id, dir, lang, span, format: format3, track: track2 });
+  function listOf(node, ordered, content = node.content) {
+    const { nodes } = schema;
+    const { track: track2, ...kept } = keptAttrs(node);
+    const ends = track2 && { ...track2 };
+    if (ends) delete ends.formatted;
+    const text2 = nodes.item_text.create({ track: ends && Object.keys(ends).length ? ends : null }, content);
+    return nodes.list.create({ ...kept, ordered }, [nodes.list_item.create(null, [text2])]);
+  }
   var STYLE_INSET = 12;
+  function trackSign(node) {
+    const { inserted: inserted3, deleted: deleted2 } = node.attrs.track || {};
+    if (deleted2) return "out";
+    return inserted3 ? "in" : null;
+  }
   function domAttrs(node, extra) {
-    const a = { "data-id": node.attrs.id || "" };
+    const a = { "data-id": node.attrs.id || "", "data-track": trackSign(node) };
     if (node.attrs.dir !== "auto") a.dir = node.attrs.dir;
     if (node.attrs.lang) a.lang = node.attrs.lang;
     if (node.attrs.span !== null) a["data-span"] = String(node.attrs.span);
@@ -13234,7 +13247,8 @@
       },
       item_text: {
         content: "inline*",
-        toDOM: () => ["div", { class: "li-text" }, 0],
+        attrs: { track: blockAttrs.track },
+        toDOM: (node) => ["div", { class: "li-text", "data-track": trackSign(node) }, 0],
         parseDOM: [{ tag: "div.li-text" }]
       },
       sublist: {
@@ -13445,9 +13459,12 @@
         excludes: "",
         toDOM: ({ attrs }) => ["span", { class: "comment-mark", "data-comment": attrs.id }, 0]
       },
-      // Lists the words in the report's index (Phase 11).
       inserted: tracked("change-in", "Put in"),
       deleted: tracked("change-out", "Taken out"),
+      // How words looked before that was changed (Phase TC), as AST marks;
+      // it does not show.
+      formatted: { attrs: { author: {}, at: {}, was: {} }, inclusive: false, toDOM: () => ["span", 0] },
+      // Lists the words in the report's index (Phase 11).
       index_term: {
         attrs: { term: {}, sub: { default: null } },
         inclusive: false,
@@ -13496,6 +13513,7 @@
     if (m.index) out.push(schema.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
     for (const id of m.comments || []) out.push(schema.marks.comment.create({ id }));
     out.push(...trackFrom(m.track));
+    if (m.formatted) out.push(schema.marks.formatted.create({ author: m.formatted.author, at: m.formatted.at, was: m.formatted.was || {} }));
     return out;
   }
   var trackFrom = (track2) => ["inserted", "deleted"].filter((k) => track2?.[k]).map((k) => schema.marks[k].create(track2[k]));
@@ -13536,13 +13554,13 @@
   }
   function itemsToNodes(items2) {
     return items2.map((it) => {
-      const parts = [schema.nodes.item_text.create(null, inlinesToNodes(it.inlines))];
+      const parts = [schema.nodes.item_text.create({ track: it.track ?? null }, inlinesToNodes(it.inlines))];
       if (it.children && it.children.length) parts.push(schema.nodes.sublist.create(null, itemsToNodes(it.children)));
       return schema.nodes.list_item.create(null, parts);
     });
   }
   function blockToNode(b) {
-    const base2 = { id: b.id, dir: b.dir || "auto", lang: b.lang || null, span: typeof b.span === "boolean" ? b.span : null };
+    const base2 = { id: b.id, dir: b.dir || "auto", lang: b.lang || null, span: typeof b.span === "boolean" ? b.span : null, track: b.track ?? null };
     const text2 = { ...base2, format: cleanFormat(b.format) };
     const c = b.content;
     switch (c.type) {
@@ -13624,11 +13642,18 @@
         case "deleted":
           m.track = { ...m.track, [mk.type.name]: { author: mk.attrs.author, at: mk.attrs.at } };
           break;
+        case "formatted":
+          m.formatted = { author: mk.attrs.author, at: mk.attrs.at, was: mk.attrs.was };
+          break;
         default:
           break;
       }
     }
     return m;
+  }
+  function lookOfMarks(marks) {
+    const { comments, index, track: track2, formatted: formatted3, ...look2 } = marksTo(marks);
+    return look2;
   }
   function nodesToInlines(node) {
     const out = [];
@@ -13678,10 +13703,22 @@
     const items2 = [];
     listNode.forEach((li) => {
       const item2 = { inlines: nodesToInlines(li.firstChild) };
+      if (li.firstChild.attrs.track) item2.track = li.firstChild.attrs.track;
       if (li.childCount > 1) item2.children = itemsTo(li.child(1));
       items2.push(item2);
     });
     return items2;
+  }
+  var STYLED = {
+    paragraph: ({ style, align }) => ({ type: "paragraph", style, align }),
+    heading: ({ level }) => ({ type: "heading", level }),
+    list: ({ ordered }) => ({ type: "list", ordered })
+  };
+  function blockLook({ type, attrs }) {
+    const as = STYLED[type.name]?.(attrs);
+    if (!as) return null;
+    const format3 = cleanFormat(attrs.format);
+    return { ...attrs.dir !== "auto" && { dir: attrs.dir }, ...format3 && { format: format3 }, as };
   }
   function nodeToBlock(node) {
     const a = node.attrs;
@@ -13690,6 +13727,7 @@
     if (a.lang) block3.lang = a.lang;
     if (typeof a.span === "boolean") block3.span = a.span;
     if (a.format) block3.format = a.format;
+    if (a.track) block3.track = a.track;
     switch (node.type.name) {
       case "paragraph":
         block3.content = { type: "paragraph", style: a.style, align: a.align, inlines: nodesToInlines(node) };
@@ -13887,11 +13925,165 @@
     return el;
   }
 
+  // src/trackblocks.js
+  var { inserted, formatted } = schema.marks;
+  function same(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+    const keys2 = Object.keys(a);
+    return keys2.length === Object.keys(b).length && keys2.every((k) => k in b && same(a[k], b[k]));
+  }
+  var trackOf = (node) => node.attrs.track || {};
+  var endsOf = (node) => {
+    const { inserted: put2, deleted: out } = trackOf(node);
+    return { ...put2 && { inserted: put2 }, ...out && { deleted: out } };
+  };
+  var lookOf = (node) => trackOf(node).formatted ? { formatted: trackOf(node).formatted } : {};
+  var isOwn = (node, who) => trackOf(node).inserted?.author === who.author && !trackOf(node).deleted;
+  function setTrack(tr, pos, track2) {
+    const next = Object.keys(track2).length ? track2 : null;
+    if (!same(tr.doc.nodeAt(pos).attrs.track, next)) tr.setNodeAttribute(pos, "track", next);
+  }
+  function endsIn(doc3, from, to) {
+    const out = [];
+    if (from === to) return out;
+    doc3.nodesBetween(from, to, (node, pos) => {
+      if (!node.isTextblock && !node.isAtom) return true;
+      const end = pos + node.nodeSize - 1;
+      if (node.isBlock && end >= from && end < to && (node.isTextblock || pos >= from)) out.push({ node, pos, whole: pos >= from });
+      return false;
+    });
+    return out;
+  }
+  function besides(doc3, pos, dir) {
+    let at = dir > 0 ? pos + doc3.nodeAt(pos).nodeSize : pos;
+    for (; ; ) {
+      const $at = doc3.resolve(at);
+      const next = dir > 0 ? $at.nodeAfter : $at.nodeBefore;
+      if (next?.isTextblock) return dir > 0 ? at : at - next.nodeSize;
+      if (next ? next.isAtom : $at.parent.type.spec.isolating) return null;
+      at += dir;
+    }
+  }
+  function joinNext(tr, pos) {
+    const next = besides(tr.doc, pos, 1);
+    if (next === null) return false;
+    const [a, b] = [tr.doc.nodeAt(pos), tr.doc.nodeAt(next)];
+    const step = replaceStep(tr.doc, pos + a.nodeSize - 1, next + 1);
+    const joined = step?.apply(tr.doc).doc?.nodeAt(pos);
+    if (joined?.content.size !== a.content.size + b.content.size) return false;
+    tr.step(step);
+    setTrack(tr, pos, { ...lookOf(a), ...endsOf(b) });
+    return true;
+  }
+  function dropLine(tr, pos, from, size) {
+    const $pos = tr.doc.resolve(pos);
+    let [a, b] = [pos, pos + tr.doc.nodeAt(pos).nodeSize];
+    for (let d = $pos.depth; $pos.node(d).childCount === 1 && !$pos.node(d).type.spec.isolating; d -= 1) [a, b] = [$pos.before(d), $pos.after(d)];
+    if (a < from || b > from + size || tr.doc.resolve(a).parent.type === schema.nodes.list_item) return false;
+    tr.delete(a, b);
+    return true;
+  }
+  function takeEnds(tr, ends, mark4, who, from, size) {
+    for (const { pos: before, whole: whole3 } of [...ends].reverse()) {
+      const pos = tr.mapping.slice(mark4).map(before);
+      const node = tr.doc.nodeAt(pos);
+      if (trackOf(node).deleted) continue;
+      const own = isOwn(node, who);
+      const gone = whole3 && !node.content.size;
+      const last = size - (tr.docs[mark4] ?? tr.doc).content.size + tr.doc.content.size;
+      if (node.isAtom && own) {
+        tr.delete(pos, pos + node.nodeSize);
+        continue;
+      }
+      if (node.isTextblock) {
+        if (own && (gone && dropLine(tr, pos, from, last) || joinNext(tr, pos))) continue;
+        const previous = gone ? besides(tr.doc, pos, -1) : null;
+        if (previous !== null && isOwn(tr.doc.nodeAt(previous), who) && joinNext(tr, previous)) continue;
+      }
+      setTrack(tr, pos, { ...trackOf(node), deleted: who });
+    }
+  }
+  function settleEnds(tr, at, size, ends, who) {
+    const mine = who ? { inserted: who } : {};
+    for (const { node, pos, whole: whole3 } of endsIn(tr.doc, at, at + size)) setTrack(tr, pos, { ...whole3 ? {} : lookOf(node), ...mine });
+    const $end = tr.doc.resolve(at + size);
+    if ($end.parent.isTextblock) setTrack(tr, $end.before(), { ...lookOf($end.parent), ...ends });
+  }
+  function putBlocks(tr, from, to, who) {
+    for (const { node, pos } of endsIn(tr.doc, from, to)) if (!trackOf(node).deleted) setTrack(tr, pos, { inserted: who });
+  }
+  function trackWordLooks(tr, before, from, to, who) {
+    const changes = [];
+    before.nodesBetween(from, to, (old, pos) => {
+      if (!old.isText) return;
+      const oldLook = lookOfMarks(old.marks);
+      tr.doc.nodesBetween(Math.max(from, pos), Math.min(to, pos + old.nodeSize), (node, at) => {
+        if (!node.isText || inserted.isInSet(node.marks)?.attrs.author === who.author) return;
+        const look2 = lookOfMarks(node.marks);
+        if (same(look2, oldLook)) return;
+        const mark4 = formatted.isInSet(node.marks);
+        const was = mark4 ? mark4.attrs.was : oldLook;
+        const range = [Math.max(from, pos, at), Math.min(to, pos + old.nodeSize, at + node.nodeSize)];
+        if (same(was, look2)) changes.push(() => mark4 && tr.removeMark(...range, formatted));
+        else if (mark4?.attrs.author !== who.author) changes.push(() => tr.addMark(...range, formatted.create({ ...who, was })));
+      });
+    });
+    changes.forEach((change2) => change2());
+  }
+  function restyled(step) {
+    if (step instanceof AttrStep) return step.pos;
+    const around = step instanceof ReplaceAroundStep && step.gapFrom === step.from + 1 && step.gapTo === step.to - 1;
+    return around && step.insert === 1 && step.slice.size === 2 ? step.from : null;
+  }
+  function isNew(node, who) {
+    let own = isOwn(node, who);
+    node.forEach((child) => {
+      own = own && inserted.isInSet(child.marks)?.attrs.author === who.author;
+    });
+    return own;
+  }
+  function trackBlockLook(tr, before, step, who) {
+    const pos = restyled(step);
+    const old = pos === null ? null : before.nodeAt(pos);
+    const node = old && tr.doc.nodeAt(pos);
+    const was = old && blockLook(old);
+    const look2 = node && blockLook(node);
+    if (!was || !look2 || was.as.type === "list" !== (look2.as.type === "list")) return;
+    let track2 = trackOf(old).formatted;
+    if (!same(was, look2) && !isNew(old, who)) {
+      if (same(track2?.was, look2)) track2 = null;
+      else if (track2?.author !== who.author) track2 = { ...who, was: track2?.was ?? was };
+    }
+    setTrack(tr, pos, { ...endsOf(old), ...track2 && { formatted: track2 } });
+  }
+
   // src/trackmodel.js
   var NO_NAME = "Author";
   var ONE_CHANGE_MS = 10 * 60 * 1e3;
-  var { inserted, deleted } = schema.marks;
+  var { inserted: inserted2, deleted, formatted: formatted2 } = schema.marks;
+  var CHANGES = [inserted2, deleted, formatted2];
   var isDeleted = (node) => Boolean(deleted.isInSet(node.marks));
+  function isGone(node) {
+    if (node.isTextblock || node.isAtom) return Boolean(trackOf(node).deleted) && node.children.every(isDeleted);
+    return node.childCount > 0 && node.children.every(isGone);
+  }
+  var passGone = (dir) => (state, dispatch) => {
+    const { $head, empty: empty2 } = state.selection;
+    if (!empty2 || !$head.parent.isTextblock || $head.parentOffset !== (dir < 0 ? 0 : $head.parent.content.size)) return false;
+    let depth = $head.depth;
+    let $edge;
+    let node;
+    do {
+      $edge = state.doc.resolve(dir < 0 ? $head.before(depth) : $head.after(depth));
+      node = dir < 0 ? $edge.nodeBefore : $edge.nodeAfter;
+      depth -= 1;
+    } while (!node && depth > 1);
+    if (!node?.isAtom || !isGone(node)) return false;
+    const past = Selection.findFrom(state.doc.resolve($edge.pos + dir * node.nodeSize), dir, true);
+    if (past && dispatch) dispatch(state.tr.setSelection(past).scrollIntoView());
+    return true;
+  };
   function liveText(node) {
     if (node.isText) return isDeleted(node) ? "" : node.text;
     let text2 = "";
@@ -13906,7 +14098,7 @@
       if (!node.isInline) out.push(node.copy(marked(node.content, change2, keep)));
       else if (keep(node)) out.push(node);
       else {
-        const plain = deleted.removeFromSet(inserted.removeFromSet(node.marks));
+        const plain = node.marks.filter((mark4) => !CHANGES.includes(mark4.type));
         out.push(node.mark(change2 ? change2.addToSet(plain) : plain));
       }
     });
@@ -13914,15 +14106,21 @@
   }
   var markedSlice = (slice, ...how) => new Slice(marked(slice.content, ...how), slice.openStart, slice.openEnd);
   function withoutDeleted(slice) {
-    const live2 = (content) => {
+    const live2 = (content, openStart, openEnd) => {
       const out = [];
-      content.forEach((node) => {
-        if (!node.isInline) out.push(node.copy(live2(node.content)));
-        else if (!isDeleted(node)) out.push(node);
+      content.forEach((node, _at, i2) => {
+        if (node.isInline) {
+          if (!isDeleted(node)) out.push(node);
+          return;
+        }
+        const [start2, end] = [i2 === 0 ? openStart : 0, i2 === content.childCount - 1 ? openEnd : 0];
+        if (!start2 && !end && isGone(node)) return;
+        const inner = live2(node.content, Math.max(0, start2 - 1), Math.max(0, end - 1));
+        out.push(node.type.create(node.attrs.track ? { ...node.attrs, track: null } : node.attrs, inner, node.marks));
       });
       return Fragment.from(out);
     };
-    return new Slice(live2(slice.content), slice.openStart, slice.openEnd);
+    return new Slice(live2(slice.content, slice.openStart, slice.openEnd), slice.openStart, slice.openEnd);
   }
   function inlinesIn(doc3, from, to) {
     const out = [];
@@ -13960,29 +14158,37 @@
     return type.create(who);
   }
   function takeOut(tr, inlines, who) {
-    let gone = 0;
     for (const { node, from, to } of [...inlines].reverse()) {
       if (isDeleted(node)) continue;
-      const mark4 = inserted.isInSet(node.marks);
+      const mark4 = inserted2.isInSet(node.marks);
       if (mark4 && mark4.attrs.author === who.author) {
         tr.delete(from, to);
-        gone += to - from;
       } else {
         tr.addMark(from, to, changeAt(deleted, tr.doc, who, from, to));
       }
     }
-    return gone;
   }
-  var hasText = (content) => {
+  var inText = (doc3, { from, to }) => doc3.resolve(from).parent.inlineContent && doc3.resolve(to).parent.inlineContent;
+  var holdsBlocks = (slice) => slice.size > 0 && Boolean(slice.content.firstChild?.isBlock);
+  function movesBlocks(tr) {
+    const taken = /* @__PURE__ */ new Set();
+    tr.steps.forEach((step, i2) => {
+      const doc3 = tr.docs[i2];
+      if (!(step instanceof ReplaceStep) || step.from === step.to || inText(doc3, step)) return;
+      doc3.nodesBetween(step.from, step.to, (node, pos) => {
+        if (node.attrs.id && pos >= step.from && pos + node.nodeSize <= step.to) taken.add(node.attrs.id);
+        return node.type === schema.nodes.section;
+      });
+    });
+    if (!taken.size) return false;
     let any = false;
-    content.descendants((node) => {
-      any = any || node.isInline;
-      return !any;
+    tr.doc.descendants((node) => {
+      any = any || taken.has(node.attrs.id);
+      return !any && node.type === schema.nodes.section;
     });
     return any;
-  };
-  var inText = (doc3, { from, to }) => doc3.resolve(from).parent.inlineContent && doc3.resolve(to).parent.inlineContent;
-  var takesBlocks = (doc3, step) => step instanceof ReplaceStep && step.to > step.from && !inText(doc3, step) && inlinesIn(doc3, step.from, step.to).length > 0;
+  }
+  var isFiller = ({ content }) => content.childCount === 1 && content.firstChild.isTextblock && !content.firstChild.content.size;
   function remake(tr, state, each) {
     const out = state.tr;
     const kept = new Kept();
@@ -14006,42 +14212,66 @@
     if (sel instanceof NodeSelection && doc3.nodeAt(at)?.type === sel.node.type) return NodeSelection.create(doc3, at);
     return Selection.near(doc3.resolve(Math.min(at, doc3.content.size)));
   }
+  function takeAway(tr, from, to, who) {
+    const size = tr.doc.content.size;
+    const mark4 = tr.steps.length;
+    const ends = endsIn(tr.doc, from, to);
+    takeOut(tr, inlinesIn(tr.doc, from, to), who);
+    takeEnds(tr, ends, mark4, who, from, to - from);
+    return to - from - size + tr.doc.content.size;
+  }
+  function replaceTracked(out, here, who) {
+    const text2 = inText(out.doc, here);
+    const stays = here.from === here.to ? 0 : takeAway(out, here.from, here.to, who);
+    const { slice } = here;
+    if (!slice.size || stays && !text2 && isFiller(slice)) return stays;
+    const at = here.from + stays;
+    const ends = text2 && endsOf(out.doc.resolve(at).parent);
+    const mark4 = text2 ? changeAt(inserted2, out.doc, who, at) : inserted2.create(who);
+    out.step(new ReplaceStep(at, at, markedSlice(slice, mark4, text2 ? void 0 : isDeleted)));
+    if (!text2) putBlocks(out, at, at + slice.size, who);
+    else if (holdsBlocks(slice)) settleEnds(out, at, slice.size, ends, who);
+    return stays;
+  }
   function tracked2(tr, state, who) {
-    const moves = tr.steps.some((step, i2) => takesBlocks(tr.docs[i2], step));
+    const moves = movesBlocks(tr);
     return remake(tr, state, (out, here, kept, step) => {
-      const text2 = here instanceof ReplaceStep && inText(out.doc, here);
-      const puts = here instanceof ReplaceStep && hasText(here.slice.content);
-      const inlines = text2 ? inlinesIn(out.doc, here.from, here.to) : [];
-      if (!inlines.length) {
-        if (!puts || !text2 && moves) out.step(here);
-        else {
-          const mark4 = text2 ? changeAt(inserted, out.doc, who, here.from) : inserted.create(who);
-          const keep = text2 ? void 0 : (node) => isDeleted(node);
-          out.step(new ReplaceStep(here.from, here.to, markedSlice(here.slice, mark4, keep)));
-        }
-        kept.follow(step);
+      const before = out.doc;
+      const whole3 = here instanceof ReplaceStep && !inText(before, here);
+      if (here instanceof ReplaceStep && !(whole3 && (moves || before.resolve(here.from).depth === 0))) {
+        kept.follow(step, step.from, replaceTracked(out, here, who));
         return;
       }
-      const stays = here.to - here.from - takeOut(out, inlines, who);
-      const at = here.from + stays;
-      if (puts) out.step(new ReplaceStep(at, at, markedSlice(here.slice, changeAt(inserted, out.doc, who, at))));
-      kept.follow(step, step.from, stays);
+      out.step(here);
+      kept.follow(step);
+      if (here instanceof AddMarkStep || here instanceof RemoveMarkStep) trackWordLooks(out, before, here.from, here.to, who);
+      else trackBlockLook(out, before, here, who);
     });
   }
+  function hasChanges(content) {
+    let any = false;
+    content.descendants((node) => {
+      any = any || node.marks.some((mark4) => CHANGES.includes(mark4.type));
+      return !any;
+    });
+    return any;
+  }
+  function touchesEnds(doc3, step) {
+    const [first, last] = [step.from, step.to].map((pos) => doc3.resolve(pos).parent);
+    return (first !== last || holdsBlocks(step.slice)) && [first, last].some((node) => node.attrs.track);
+  }
   function untracked(tr, state) {
-    const dirty = (content) => {
-      let any = false;
-      content.descendants((node) => {
-        any = any || Boolean(isDeleted(node) || inserted.isInSet(node.marks));
-        return !any;
-      });
-      return any;
-    };
-    const typed = (step, i2) => step instanceof ReplaceStep && dirty(step.slice.content) && inText(tr.docs[i2], step);
-    if (!tr.steps.some(typed)) return tr;
+    const mends = (doc3, step) => step instanceof ReplaceStep && inText(doc3, step) && (hasChanges(step.slice.content) || touchesEnds(doc3, step));
+    if (!tr.steps.some((step, i2) => mends(tr.docs[i2], step))) return tr;
     return remake(tr, state, (out, here) => {
-      const put2 = here instanceof ReplaceStep && dirty(here.slice.content) && inText(out.doc, here);
-      out.step(put2 ? new ReplaceStep(here.from, here.to, markedSlice(here.slice, null)) : here);
+      if (!mends(out.doc, here)) {
+        out.step(here);
+        return;
+      }
+      const { slice } = here;
+      const ends = touchesEnds(out.doc, here) && endsOf(out.doc.resolve(here.to).parent);
+      out.step(new ReplaceStep(here.from, here.to, markedSlice(slice, null)));
+      if (ends) settleEnds(out, here.from, slice.size, ends, null);
     });
   }
 
@@ -16397,7 +16627,7 @@
       (own.localName === "div" && at.after ? at.after : out).append(own);
       return;
     }
-    const look2 = lookOf(node, outer, paste);
+    const look2 = lookOf2(node, outer, paste);
     if (look2.hidden) return;
     if (tag === "img") {
       picture(node, out, at);
@@ -16492,7 +16722,7 @@
     }
     out.appendChild(node);
   }
-  function lookOf(node, outer, { sheet }) {
+  function lookOf2(node, outer, { sheet }) {
     const tag = node.localName;
     const look2 = { ...outer, ...TAG_LOOK[tag] };
     const aligned = (node.getAttribute("align") || "").toLowerCase();
@@ -16533,7 +16763,7 @@
     const { doc: doc3 } = at.paste;
     for (const child of Array.from(node.children)) {
       if (DROP.has(child.localName)) continue;
-      const own = lookOf(child, look2, at.paste);
+      const own = lookOf2(child, look2, at.paste);
       if (own.hidden) continue;
       const inList = child.localName === "ul" || child.localName === "ol";
       if (inList && el.lastChild) {
@@ -16587,7 +16817,7 @@
   function table(node, out, look2, at) {
     const { paste } = at;
     const { doc: doc3 } = paste;
-    const rows = Array.from(node.rows).filter((r) => !lookOf(r, look2, paste).hidden);
+    const rows = Array.from(node.rows).filter((r) => !lookOf2(r, look2, paste).hidden);
     if (node.querySelector("table") || node.getAttribute("role") === "presentation" || rows.reduce((n, r) => n + r.cells.length, 0) <= 1) {
       for (const row2 of rows) for (const cell of Array.from(row2.cells)) walk(cell, out, cellLook(cell, look2, paste), at);
       return;
@@ -16615,7 +16845,7 @@
       if (!at.inline) out.appendChild(line);
     }
   }
-  var cellLook = (cell, look2, paste) => lookOf(cell, lookOf(cell.parentNode, look2, paste), paste);
+  var cellLook = (cell, look2, paste) => lookOf2(cell, lookOf2(cell.parentNode, look2, paste), paste);
   function tableGrid(rows, look2, paste) {
     const grid = [];
     const taken = [];
@@ -16662,7 +16892,7 @@
       for (const node of Array.from(el.childNodes)) {
         if (node.nodeType === 3) runs.push([node.nodeValue, outer]);
         if (node.nodeType !== 1 || DROP.has(node.localName)) continue;
-        const own = lookOf(node, outer, paste);
+        const own = lookOf2(node, outer, paste);
         if (own.hidden) continue;
         const line = node.localName === "br" || PARAGRAPHS.has(node.localName);
         if (line) runs.push([" ", own]);
@@ -18672,15 +18902,12 @@
       const paras = [];
       const kept = keptAttrs(b.node);
       b.node.forEach((li, _o, i2) => {
-        const own = { ...kept, format: listPart(kept.format, i2, b.node.childCount) };
+        const own = { ...kept, track: li.firstChild.attrs.track, format: listPart(kept.format, i2, b.node.childCount) };
         paras.push(schema.nodes.paragraph.create(i2 === 0 ? own : { ...own, id: null, span: null }, li.firstChild.content));
       });
       view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));
     } else if (b.node.isTextblock) {
-      const list2 = schema.nodes.list.create({ ...keptAttrs(b.node), ordered }, [
-        schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, b.node.content)])
-      ]);
-      const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, list2);
+      const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, listOf(b.node, ordered));
       tr.setSelection(TextSelection.near(tr.doc.resolve(b.pos + 3)));
       view.dispatch(tr);
     }
@@ -19039,7 +19266,8 @@
           return true;
         }
       }
-      return runInText(baseKeymap[back2 ? "Backspace" : "Delete"]) || removeMadeBeside(back2);
+      const key = back2 ? "Backspace" : "Delete";
+      return runInText(chainCommands(passGone(back2 ? -1 : 1), baseKeymap[key])) || removeMadeBeside(back2);
     },
     /** Enter (Phase 9 part 2): splits the paragraph or heading at the caret
      * (over the selection); the caret goes to the start of the new one. In
@@ -19538,10 +19766,7 @@
     const para = $s.parent;
     const pos = $s.before();
     const rest = para.content.cut(end - $s.start());
-    const list2 = schema.nodes.list.create({ ...keptAttrs(para), ordered }, [
-      schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, rest)])
-    ]);
-    const tr = state.tr.replaceWith(pos, pos + para.nodeSize, list2);
+    const tr = state.tr.replaceWith(pos, pos + para.nodeSize, listOf(para, ordered, rest));
     return tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 3)));
   }
   function plugins() {
@@ -19596,6 +19821,8 @@
           })
         ),
         Enter: afterWord(enter),
+        Backspace: passGone(-1),
+        Delete: passGone(1),
         // Phase WP: a tab in a paragraph goes to its next tab stop.
         Tab: (state, dispatch) => {
           if (state.selection.$from.parent.type !== schema.nodes.paragraph) return false;
@@ -19632,13 +19859,28 @@
   function withTracking(tr) {
     if (!tr.docChanged || tr.getMeta("remote")) return tr;
     const who = trackingBy();
-    return who ? tracked2(tr, view.state, who) : untracked(tr, view.state);
+    try {
+      return who ? tracked2(tr, view.state, who) : untracked(tr, view.state);
+    } catch (e) {
+      console.error(e);
+      if (who) toast("That change could not be tracked. It was made as usual.", "error");
+      return tr;
+    }
+  }
+  function trackedViews(views3) {
+    const signed2 = (make) => (node, ...rest) => {
+      const made = make(node, ...rest);
+      const sign = node.isBlock && trackSign(node);
+      if (sign) made.dom.setAttribute("data-track", sign);
+      return made;
+    };
+    return Object.fromEntries(Object.entries(views3).map(([name, make]) => [name, signed2(make)]));
   }
   function mount(state) {
     const target = $("editor");
     return new EditorView(target, {
       state,
-      nodeViews,
+      nodeViews: trackedViews(nodeViews),
       attributes: { class: "pm-editor", spellcheck: "false", "aria-label": "Document" },
       // A paste comes in clean (pasting.js); this is for a drop.
       transformPastedHTML: (html) => pasteUnderWay ? html : sanitizeHtml(html),
@@ -19791,7 +20033,7 @@
   }
   function reportBlocks() {
     const out = [];
-    view.state.doc.forEach((section) => section.forEach((b) => out.push({ type: b.type.name, id: b.attrs.id, text: liveText(b), attrs: b.attrs })));
+    view.state.doc.forEach((section) => section.children.filter((b) => !isGone(b)).forEach((b) => out.push({ type: b.type.name, id: b.attrs.id, text: liveText(b), attrs: b.attrs })));
     return out;
   }
   function linkRange($pos, type = schema.marks.link) {
@@ -20293,7 +20535,7 @@
     view.state.doc.forEach((sec, _o, index) => {
       const master = masters.find(([k]) => k === sec.attrs.master_page);
       const blocks = [];
-      sec.forEach((b) => blocks.push({ id: b.attrs.id, ...describeBlock(b) }));
+      sec.children.filter((b) => !isGone(b)).forEach((b) => blocks.push({ id: b.attrs.id, ...describeBlock(b) }));
       out.push({ id: sec.attrs.id, title: sec.attrs.title || `Section ${index + 1}`, master: master ? master[1] : sec.attrs.master_page, blocks });
     });
     return out;
@@ -21216,9 +21458,9 @@
   }
   function suggestPair(left, right) {
     const lower = new Map(right.map((c) => [c.toLowerCase(), c]));
-    const same = left.filter((c) => lower.has(c.toLowerCase()));
+    const same2 = left.filter((c) => lower.has(c.toLowerCase()));
     const idLike = (c) => /(id|code|key|no)$/i.test(c);
-    const pick = same.find(idLike) || same[0];
+    const pick = same2.find(idLike) || same2[0];
     return pick ? [pick, lower.get(pick.toLowerCase())] : [left[0] || "", right[0] || ""];
   }
   function checkText(r, many, one, oneColumn) {
@@ -21930,8 +22172,8 @@
         const step = { op: "pivot", rows: chosenCols("sf-cols"), pivot_column: $("sf-pcol").value, values, function: fn };
         if (fn !== "count") step.column = $("sf-col").value;
         if (old && old.measures && old.measures.length) {
-          const same = old.values.length === values.length && old.values.every((v, i2) => JSON.stringify(v.value) === JSON.stringify(values[i2].value));
-          if (same) {
+          const same2 = old.values.length === values.length && old.values.every((v, i2) => JSON.stringify(v.value) === JSON.stringify(values[i2].value));
+          if (same2) {
             step.values = old.values;
             step.measures = old.measures;
           } else toast("The other summaries were dropped because the values changed. Build it again with Pivot table to keep several.");
@@ -24658,18 +24900,18 @@
   }
   async function placeAgain() {
     const { anchor, focus } = live;
-    const same = anchor === focus;
+    const same2 = anchor === focus;
     clearCaret();
     if (!focus || !focus.at) return;
     live.focus = focus;
     const spot = (at) => at && { page: at.page, x: at.x, y: (at.top + at.bottom) / 2 };
     const [newFocus, newAnchor] = await Promise.all([
       caretAt(spot(focus.at)),
-      same || !anchor || !anchor.at ? null : caretAt(spot(anchor.at))
+      same2 || !anchor || !anchor.at ? null : caretAt(spot(anchor.at))
     ]);
     if (live.focus !== focus) return;
     live.focus = newFocus;
-    live.anchor = same ? newFocus : newAnchor || newFocus;
+    live.anchor = same2 ? newFocus : newAnchor || newFocus;
     if (!newFocus) {
       live.anchor = null;
       return;
@@ -25235,14 +25477,14 @@
     }
     const token = ++live.placeToken;
     live.placing = true;
-    const same = sel.anchor.block === sel.head.block && JSON.stringify(sel.anchor.slot) === JSON.stringify(sel.head.slot) && sel.anchor.offset === sel.head.offset;
-    const [h2, a] = await Promise.all([call("live_place", sel.head), same ? null : call("live_place", sel.anchor)]);
+    const same2 = sel.anchor.block === sel.head.block && JSON.stringify(sel.anchor.slot) === JSON.stringify(sel.head.slot) && sel.anchor.offset === sel.head.offset;
+    const [h2, a] = await Promise.all([call("live_place", sel.head), same2 ? null : call("live_place", sel.anchor)]);
     if (token === live.placeToken) live.placing = false;
     if (token !== live.placeToken || !live.follow) return;
     const head = h2.kind === "live_caret" ? h2.caret : null;
     if (!head) return;
     live.focus = head;
-    live.anchor = same ? head : a && a.kind === "live_caret" && a.caret || head;
+    live.anchor = same2 ? head : a && a.kind === "live_caret" && a.caret || head;
     drawCaret(head.at);
     revealCaret();
     if (live.anchor !== head) await select();
@@ -27113,7 +27355,7 @@
     const text2 = words2.join(" ").replace(/\s+/g, " ").trim();
     return text2.length > most ? `${text2.slice(0, most).trimEnd()}…` : text2;
   }
-  var hasText2 = (texts, name) => texts.some((t) => sameName(t.name, name));
+  var hasText = (texts, name) => texts.some((t) => sameName(t.name, name));
   function renameCommands(texts, names) {
     const kept = names.filter(Boolean);
     const twice = kept.find((n, i2) => kept.slice(0, i2).some((m) => sameName(n, m)));
@@ -27215,7 +27457,7 @@
     view2.dispatch(tr.setMeta("label", "Change case"));
     return true;
   }
-  var PAINTED = Object.values(schema.marks).filter((m) => ![schema.marks.link, schema.marks.index_term, schema.marks.comment].includes(m));
+  var PAINTED = Object.values(schema.marks).filter((m) => !["link", "index_term", "comment", "inserted", "deleted", "formatted"].includes(m.name));
   function lookHere(view2) {
     const { selection, doc: doc3, storedMarks } = view2.state;
     let marks = storedMarks || selection.$from.marks();
@@ -29399,7 +29641,7 @@
       ],
       "Save",
       async ({ name, replace: replace3 }) => {
-        const problem = nameProblem([name]) || !replace3 && hasText2(texts, name) && `There is a saved text called ${name} already.`;
+        const problem = nameProblem([name]) || !replace3 && hasText(texts, name) && `There is a saved text called ${name} already.`;
         if (problem) {
           toast(problem, "error");
           return false;
@@ -29625,9 +29867,9 @@
     const target = setupTarget();
     if (!target) return;
     const { section, look: look2, looks, used } = target;
-    const same = sameEverywhere(Object.values(looks).map((l) => l.setup));
+    const same2 = sameEverywhere(Object.values(looks).map((l) => l.setup));
     const values = formFromDesign(look2.setup);
-    for (const part of PARTS) values[`all-${part}`] = same[part];
+    for (const part of PARTS) values[`all-${part}`] = same2[part];
     const form = designForm(values, look2.setup.mirror_margins);
     const intro = h("p", { class: "muted" }, `Drawn behind the text of ${used} on ${look2.label}.`);
     dialog("Page design", h("div", null, intro, form.node), [], "Apply", () => {
@@ -43015,8 +43257,8 @@
     const commands = [];
     const named = values.title.trim() || "Untitled report";
     if (named !== title) commands.push({ op: "set_title", title: named });
-    const same = next.author === details.author && next.subject === details.subject && next.keywords.join() === details.keywords.join();
-    if (!same) commands.push({ op: "set_details", details: next });
+    const same2 = next.author === details.author && next.subject === details.subject && next.keywords.join() === details.keywords.join();
+    if (!same2) commands.push({ op: "set_details", details: next });
     return commands;
   }
   var fullDetails = (d) => ({ author: "", subject: "", keywords: [], ...d });

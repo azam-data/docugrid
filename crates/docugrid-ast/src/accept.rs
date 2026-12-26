@@ -39,9 +39,7 @@ impl Block {
     /// Whether the changes are on more than its text and look.
     fn has_changed_ends(&self) -> bool {
         fn any(items: &[ListItem]) -> bool {
-            items
-                .iter()
-                .any(|i| !i.track.is_none() || any(&i.children))
+            items.iter().any(|i| !i.track.is_none() || any(&i.children))
         }
         self.track.inserted.is_some()
             || self.track.deleted.is_some()
@@ -156,7 +154,9 @@ fn put_together(shells: &[Block], parts: Vec<Part>) -> Vec<Block> {
         }
         last = Some(line.block);
         match out.last_mut().map(|b| &mut b.content) {
-            Some(BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. }) => {
+            Some(
+                BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. },
+            ) => {
                 *inlines = line.inlines;
             }
             Some(BlockContent::List { items, .. }) => add_item(items, line.depth, line.inlines),

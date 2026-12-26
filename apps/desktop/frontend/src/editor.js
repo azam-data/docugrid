@@ -2,7 +2,7 @@
 // Rust document through AST commands, plus the three formatting layers:
 // A) the format strip, B) the selection bubble menu, C) the empty-line "+".
 import { Fragment } from 'prosemirror-model';
-import { EditorState, Plugin, PluginKey, Selection, TextSelection, NodeSelection } from 'prosemirror-state';
+import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlockAs, deleteSelection } from 'prosemirror-commands';
@@ -10,7 +10,7 @@ import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { schema, isSafeLink, keptAttrs, listOf, trackSign, COLOR_RE } from './schema.js';
 import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
 import { applyLook, spansIn } from './celllook.js';
-import { isDeleted, isGone, liveText, tracked, untracked, withoutDeleted } from './trackmodel.js';
+import { isDeleted, isGone, liveText, passGone, tracked, untracked, withoutDeleted } from './trackmodel.js';
 import { trackingBy } from './tracking.js';
 import { DIVIDER, listPart } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
@@ -946,7 +946,8 @@ export const pageText = {
         return true;
       }
     }
-    return runInText(baseKeymap[back ? 'Backspace' : 'Delete']) || removeMadeBeside(back);
+    const key = back ? 'Backspace' : 'Delete';
+    return runInText(chainCommands(passGone(back ? -1 : 1), baseKeymap[key])) || removeMadeBeside(back);
   },
   /** Enter (Phase 9 part 2): splits the paragraph or heading at the caret
    * (over the selection); the caret goes to the start of the new one. In
@@ -1609,6 +1610,8 @@ function plugins() {
         }),
       ),
       Enter: afterWord(enter),
+      Backspace: passGone(-1),
+      Delete: passGone(1),
       // Phase WP: a tab in a paragraph goes to its next tab stop.
       Tab: (state, dispatch) => {
         if (state.selection.$from.parent.type !== schema.nodes.paragraph) return false;
@@ -1649,7 +1652,14 @@ function afterWord(command) {
 function withTracking(tr) {
   if (!tr.docChanged || tr.getMeta('remote')) return tr;
   const who = trackingBy();
-  return who ? tracked(tr, view.state, who) : untracked(tr, view.state);
+  try {
+    return who ? tracked(tr, view.state, who) : untracked(tr, view.state);
+  } catch (e) {
+    // Better an edit that is not tracked than none.
+    console.error(e);
+    if (who) toast('That change could not be tracked. It was made as usual.', 'error');
+    return tr;
+  }
 }
 
 /** `views` with a sign on each block that was put in or taken out. */
@@ -1840,12 +1850,6 @@ function removeMadeBeside(back) {
   const edge = doc.resolve(back ? $head.before(2) : $head.after(2));
   const node = back ? edge.nodeBefore : edge.nodeAfter;
   if (!node || !MADE.includes(node.type.name)) return false;
-  if (isGone(node)) {
-    // Taken out already, as a tracked change: the cursor goes past it.
-    const past = Selection.findFrom(doc.resolve(back ? edge.pos - node.nodeSize : edge.pos + node.nodeSize), back ? -1 : 1, true);
-    if (past) view.dispatch(tr.setSelection(past));
-    return true;
-  }
   view.dispatch(back ? tr.delete(edge.pos - node.nodeSize, edge.pos) : tr.delete(edge.pos, edge.pos + node.nodeSize));
   return true;
 }

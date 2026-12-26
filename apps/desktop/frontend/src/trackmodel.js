@@ -27,6 +27,25 @@ export function isGone(node) {
   return node.childCount > 0 && node.children.every(isGone);
 }
 
+/** A command for Backspace (`dir` -1) or Delete (1) beside a table or the
+ * like that was taken out already: the cursor goes past it. */
+export const passGone = (dir) => (state, dispatch) => {
+  const { $head, empty } = state.selection;
+  if (!empty || !$head.parent.isTextblock || $head.parentOffset !== (dir < 0 ? 0 : $head.parent.content.size)) return false;
+  let depth = $head.depth;
+  let $edge;
+  let node;
+  do {
+    $edge = state.doc.resolve(dir < 0 ? $head.before(depth) : $head.after(depth));
+    node = dir < 0 ? $edge.nodeBefore : $edge.nodeAfter;
+    depth -= 1;
+  } while (!node && depth > 1);
+  if (!node?.isAtom || !isGone(node)) return false;
+  const past = Selection.findFrom(state.doc.resolve($edge.pos + dir * node.nodeSize), dir, true);
+  if (past && dispatch) dispatch(state.tr.setSelection(past).scrollIntoView());
+  return true;
+};
+
 /** The text of `node` without what is deleted. */
 export function liveText(node) {
   if (node.isText) return isDeleted(node) ? '' : node.text;

@@ -23,6 +23,7 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
 2. **TC-2a, track changes in the file and while typing:** insertions and
    deletions with their author and time. (Done.)
 3. **TC-2b:** formatting changes, paragraphs split and joined, whole blocks.
+   (Done.)
 4. **TC-2c:** how they look on the pages; kept apart from data refreshes.
 5. **TC-3a:** the review pane; accept and reject, one or all.
 6. **TC-3b:** Word's own tracked changes, a PDF with the marks; the phase's
@@ -80,7 +81,7 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   themselves: who edits marks it.
 - **What reads the text** must leave deleted words out: `docugrid-ast/src/track.rs`
   has `Inline::is_deleted`, `JoinedText` (a text as one string without them, and
-  where the editor counts each place), `Block::accept_changes` and
+  where the editor counts each place), and
   `Document::accepted`. Find, spelling, the word count, versions and the outline
   do. **Only the live pages get the report with its changes**
   (`Session::snapshot`'s `shows_changes`); the PDF, Word and preview get
@@ -95,16 +96,6 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
 - **Drawn so far** in one blue (put in) and one red (taken out):
   `characters::tracked` in the typeset crate, `.change-in` and `.change-out` in
   `app.css`. Session 4 decides how they look, by author.
-- **For session 3** (`tracked()` passes these through as they are): formatting
-  (`AddMarkStep`, `RemoveMarkStep`), `Enter` and joins (a `ReplaceStep` with no
-  text in it), and steps between blocks (`takesBlocks`, tables, moves). A
-  selection over paragraphs strikes out the words in each and leaves the
-  paragraphs and what is between them. Captions, a note's text and a block's own
-  settings are attributes, so not tracked either. A paragraph end and a block
-  need a `Track` of their own, which `accept_changes` must then act on (join or
-  drop); `docugrid-ast/tests/track.rs` and `trackmodel.test.mjs` have the tests.
-- **For session 4:** on the live pages, deleted notes, citations and headings
-  still count in numbering and contents lists.
 - **Known limits:** a copy in the classic editor or on the pages leaves deleted
   words behind, but a copy with some on the pages also leaves equations and
   references out; two people who gave no name are both "Author".
@@ -114,5 +105,50 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   project folder's `.task-notes`, and `comments.mjs` again). Not run: e2e
   (`tracking.spec.mjs`), the Windows app, a Bangla keyboard in the classic
   editor, spelling over deleted letters (no dictionaries here), typing speed.
+
+## Ends, whole blocks and looks (session 3)
+
+- **As in Word, the end of a paragraph is what is put in or taken out.**
+  `Enter` puts one in (on the first of the two); a joined paragraph has its end
+  taken out and stays apart until that is accepted. A paragraph taken out is all
+  of its text and its end.
+- **In the file:** `Block::track` (`BlockTrack { inserted, deleted, formatted }`):
+  the end of a paragraph or heading, the whole of a block without a text of its
+  own (a table, a break). A list has them on its items (`ListItem::track`), and
+  only `formatted` itself. How it looked before: `Marks::formatted`
+  (`FormatChange`, `was` is the earlier marks) and `BlockTrack::formatted`
+  (`LookChange`, `was` is a `BlockLook`; `BlockLook::block` makes an empty block
+  that looks so). An older look stays the first one until all is as it was.
+- **Accepting** (`docugrid-ast/src/accept.rs`): `accept_blocks` for the blocks of
+  a section, `Document::accepted`, `has_changes`. Rejecting (session 5) is the
+  same with put in and taken out swapped, and `was` put back: give
+  `join_lines` which of the two goes. `Block::is_deleted` is for blocks without
+  a text; `Document::texts` leaves those out.
+- **While typing:** `trackmodel.js` remakes the steps, `trackblocks.js` has what
+  is about ends, blocks and looks. A new end of one's own really goes when it is
+  taken out again (`joinNext`, `dropLine`), so `Enter` and Backspace leave
+  nothing. `settleEnds` gives each end of a split or joined paragraph its own
+  changes, with tracking off too. Node attribute `track` (on `item_text` for an
+  item), mark `formatted`. If a step can't be remade, the edit is made
+  untracked and a message says so (`withTracking` in `editor.js`).
+- **`isGone`** (a block, or a text with nothing left): not in the outline or the
+  list for cross-references. `passGone`: Backspace beside a table that is out
+  already goes past it.
+- **Drawn so far:** only in the classic editor (`data-track` in `app.css`: a
+  coloured pilcrow, an outline round a block). **The pages show nothing yet** of
+  ends, blocks or looks.
+- **For session 4:** draw them on the pages (`live_blocks` gives a box for each
+  block). There, deleted notes, citations, headings, tables and charts still
+  count in numbering and contents lists.
+- **Not tracked:** blocks moved, a paragraph made a list or back, whole sections
+  taken out, language and column span, captions, notes' texts and the settings
+  of tables, charts and pictures.
+- **Mended on the way:** the format painter took tracked changes along with the
+  look.
+- **Checked on the cloud machine:** ast, core (but the four tests that need the
+  data engine or a font), typeset, docx and cli tests, unit tests, `npm run
+  check`, clippy; `ends.mjs`, `track.mjs` and `comments.mjs` in jsdom, both
+  editors. SPEED Not run: e2e (`tracking.spec.mjs` has a new test), the Windows
+  app, how the signs look.
 - To build only once, run every cargo test with the same four packages:
   `-p docugrid-typeset -p docugrid-docx -p docugrid-core -p docugrid-cli`.

@@ -56,8 +56,7 @@ the numbers of the items that fail.
     parts of two paragraphs (both paragraphs stay).
 21. **Bangla and Arabic:** type and delete in both, with your usual keyboard, on
     the pages and in the classic editor.
-22. **Lists, headings, Enter:** type and delete in a list and a heading. Enter
-    and joining paragraphs work as before (they are not tracked yet).
+22. **Lists and headings:** type and delete in a list and a heading.
 23. **Undo:** `Ctrl+Z` should take back each step, typed or deleted.
 24. **AutoCorrect and spelling:** type a word AutoCorrect changes, and fix a
     red-underlined word with a right-click. A word with a struck-out letter in
@@ -75,3 +74,36 @@ the numbers of the items that fail.
     words. The new letters should be plain; the older changes stay.
 30. **Save and open:** the changes, and whether tracking is on, should still be
     there. A report from an older version should open as before.
+
+## Paragraphs, whole blocks and formatting (session 3)
+
+The pages don't show these changes yet (that is session 4), so look at them in
+**View > Classic editor**, with **Track changes** on.
+
+31. **Enter:** press Enter in the middle of a paragraph. The first part should
+    end with a blue ¶. Press Backspace: the paragraph should be whole again, with
+    no sign left.
+32. **Join older paragraphs:** put the cursor at the start of an older paragraph
+    and press Backspace. The one before should end with a red, struck-out ¶, both
+    should stay apart, and the cursor should go to the end of the first. Do the
+    same with Delete at the end of a paragraph.
+33. **Lists:** press Enter in a list item, then on the empty item to leave the
+    list. No empty item should stay behind. Join two older items with Backspace.
+34. **Tables, charts, pictures, page breaks:** delete one. It should stay, faded,
+    with a red dashed line round it. Put a new one in: a blue line round it.
+    Delete the new one: it should really go.
+35. **Several at once:** select from the middle of one paragraph over a table into
+    another, and press Delete. All of it should be struck out, and stay.
+36. **Formatting:** make some older words bold and change their size, make a
+    paragraph a heading and centre another. They should look as you made them,
+    with no message. (Session 5 adds how to take that back.)
+37. **PDF and Word:** export both. Joined paragraphs should be one, deleted tables
+    and breaks should be gone, and nothing red or blue should show.
+38. **Outline:** a heading or table that was taken out should no longer be listed.
+39. **Undo:** `Ctrl+Z` should take back each of these in one step.
+40. **On the pages:** do 31, 32 and 34 there. The cursor should move as described,
+    although no sign shows yet.
+41. **Tracking off:** turn it off, then split and join paragraphs that have a ¶
+    sign. The sign should stay with its own end.
+42. **Save and open:** everything should still be there after saving, closing and
+    opening the report.

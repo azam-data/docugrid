@@ -208,7 +208,12 @@ fn accepted(blocks: Value) -> Vec<String> {
             _ => format!("{}: whole", b.id.as_str()),
         })
         .collect();
-    out.extend(clean.comments.iter().map(|c| format!("{} on {}", c.id.as_str(), c.block.as_str())));
+    out.extend(
+        clean
+            .comments
+            .iter()
+            .map(|c| format!("{} on {}", c.id.as_str(), c.block.as_str())),
+    );
     out
 }
 

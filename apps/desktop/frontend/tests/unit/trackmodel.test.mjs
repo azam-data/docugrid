@@ -6,7 +6,7 @@ import { Slice, Fragment } from 'prosemirror-model';
 import { EditorState, NodeSelection, TextSelection } from 'prosemirror-state';
 import { listOf, schema } from '../../src/schema.js';
 import { docToNode, nodeToBlock, nodesToInlines } from '../../src/ast.js';
-import { isGone, liveText, tracked, untracked, withoutDeleted } from '../../src/trackmodel.js';
+import { isGone, liveText, passGone, tracked, untracked, withoutDeleted } from '../../src/trackmodel.js';
 
 const RANA = { author: 'Rana', at: '2026-12-26T21:30:00+06:00' };
 const LATER = { author: 'Rana', at: '2026-12-26T21:35:00+06:00' };
@@ -195,6 +195,12 @@ test('a table is taken out whole, one’s own just goes', () => {
   assert.equal(shown(s), 'O|[-ne-]¶- / <Capital>- / [-t-]wo');
   assert.equal(withoutDeleted(s.doc.slice(2, s.doc.content.size - 2)).content.childCount, 2);
   assert.ok(isGone(s.doc.firstChild.child(1)));
+  // Beside one that is out already, the cursor goes past it.
+  s = withBlocks([P('a', 'One'), TABLE({ deleted: MINA }), P('b', 'two')]);
+  assert.equal(shown(command(select(s, 8), passGone(-1))), 'One| / <Capital>- / two');
+  assert.equal(shown(command(select(s, 5), passGone(1))), 'One / <Capital>- / |two');
+  assert.equal(passGone(-1)(select(s, 9)), false);
+  assert.equal(passGone(-1)(select(withBlocks([P('a', 'One'), TABLE(), P('b', 'two')]), 8)), false);
 });
 
 test('blocks put in, and in place of an empty line of one’s own', () => {

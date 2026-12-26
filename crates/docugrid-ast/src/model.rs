@@ -10,7 +10,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{AstError, ParagraphFormat, BlockTrack, FormatChange, Track};
+use crate::{AstError, BlockTrack, FormatChange, ParagraphFormat, Track};
 
 /// Schema version written by this build.
 pub const SCHEMA_VERSION: u32 = 1;
