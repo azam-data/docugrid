@@ -15,6 +15,7 @@ fn para(id: &str, text: &str) -> Block {
         lang: None,
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -32,6 +33,7 @@ fn sample() -> Document {
         lang: Some(Lang::En),
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Heading {
             level: 1,
             inlines: vec![Inline::text("Liquidity")],
@@ -43,6 +45,7 @@ fn sample() -> Document {
         lang: Some(Lang::Bn),
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -79,6 +82,7 @@ fn sample() -> Document {
         lang: Some(Lang::Ar),
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -97,6 +101,7 @@ fn sample() -> Document {
         lang: None,
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::List {
             ordered: true,
             items: vec![ListItem {
@@ -107,7 +112,9 @@ fn sample() -> Document {
                         latex: r"\frac{a}{b}".into(),
                     }],
                     children: vec![],
+                    track: Track::NONE,
                 }],
+                track: Track::NONE,
             }],
         },
     });
@@ -117,6 +124,7 @@ fn sample() -> Document {
         lang: None,
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Equation {
             latex: r"\text{CAR} = \frac{T1 + T2}{RWA}".into(),
         },
@@ -127,6 +135,7 @@ fn sample() -> Document {
         lang: None,
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::PageBreak,
     });
     doc.comments.push(Comment {
@@ -1024,6 +1033,7 @@ fn a_comment_stays_with_its_words_when_paragraphs_are_joined() {
         lang: None,
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),

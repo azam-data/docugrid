@@ -468,6 +468,7 @@ mod tests {
         let item = |t: &str, children| ListItem {
             inlines: vec![Inline::text(t)],
             children,
+            track: docugrid_ast::Track::NONE,
         };
         let list = BlockContent::List {
             ordered: false,

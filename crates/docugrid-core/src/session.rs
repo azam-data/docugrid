@@ -237,6 +237,7 @@ impl OpenDoc {
                 lang: None,
                 span: None,
                 format: Default::default(),
+                track: Default::default(),
                 content: BlockContent::Paragraph {
                     style: docugrid_ast::ParagraphStyle::Normal,
                     align: docugrid_ast::Align::Start,
@@ -1476,7 +1477,8 @@ impl<H: Host> Session<H> {
                 .into_iter()
                 .map(|r| format!("sparkline {r}")),
         );
-        let doc = self.doc.document();
+        // As it is exported: with its tracked changes made.
+        let doc = self.doc.document().accepted();
         for id in doc.broken_references() {
             out.push(format!("cross-reference to {}", id.as_str()));
         }

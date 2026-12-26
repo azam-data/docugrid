@@ -7,7 +7,7 @@ use crate::model::{
     SavedText, Section, SectionColumns, SectionId, Source, SourceId,
 };
 use crate::validate::{self, Limits, is_object_name};
-use crate::{AstError, ParagraphFormat};
+use crate::{AstError, ParagraphFormat, accept_blocks};
 
 /// One edit. Serialisable so the UI (Phase 4) can send commands over typed
 /// IPC; every field is validated again here, so a compromised renderer cannot
@@ -354,10 +354,8 @@ impl Command {
                 Ok(vec![Command::ReplaceComment { comment: old }])
             }
             Command::SaveText { mut text, index } => {
-                for block in &mut text.blocks {
-                    block.accept_changes();
-                    block.forget_comments();
-                }
+                accept_blocks(&mut text.blocks);
+                text.blocks.iter_mut().for_each(Block::forget_comments);
                 validate::validate_saved_text(&text, "text")?;
                 let name = text.name.clone();
                 let texts = &mut doc.saved_texts;

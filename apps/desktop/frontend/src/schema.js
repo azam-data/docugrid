@@ -27,20 +27,39 @@ export function isSafeLink(href) {
 
 // span: null = the default for the block's kind, true/false = set by the
 // writer. Only used when the section has page columns.
-const blockAttrs = { id: { default: null }, dir: { default: 'auto' }, lang: { default: null }, span: { default: null } };
+// track: null or who put its end (or a block without a text: all of it) in,
+// took it out, or changed how it looks (Phase TC), as the AST has it.
+const blockAttrs = { id: { default: null }, dir: { default: 'auto' }, lang: { default: null }, span: { default: null }, track: { default: null } };
 
 // Running text also has its spacing and indents (`paragraphmodel.js`); null:
 // all automatic.
 const textAttrs = { ...blockAttrs, format: { default: null } };
 
 /** What a paragraph, heading or list keeps when it becomes another of them. */
-export const keptAttrs = ({ attrs: { id, dir, lang, span, format } }) => ({ id, dir, lang, span, format });
+export const keptAttrs = ({ attrs: { id, dir, lang, span, format, track } }) => ({ id, dir, lang, span, format, track });
+
+/** The list that paragraph `node` becomes, with `content` in its one item. */
+export function listOf(node, ordered, content = node.content) {
+  const { nodes } = schema;
+  const { track, ...kept } = keptAttrs(node);
+  const ends = track && { ...track };
+  if (ends) delete ends.formatted;
+  const text = nodes.item_text.create({ track: ends && Object.keys(ends).length ? ends : null }, content);
+  return nodes.list.create({ ...kept, ordered }, [nodes.list_item.create(null, [text])]);
+}
 
 /** The room at the start of a callout or a quote, as in app.css, in px. */
 const STYLE_INSET = 12;
 
+/** What the classic editor shows of a block's tracked changes. */
+export function trackSign(node) {
+  const { inserted, deleted } = node.attrs.track || {};
+  if (deleted) return 'out';
+  return inserted ? 'in' : null;
+}
+
 function domAttrs(node, extra) {
-  const a = { 'data-id': node.attrs.id || '' };
+  const a = { 'data-id': node.attrs.id || '', 'data-track': trackSign(node) };
   if (node.attrs.dir !== 'auto') a.dir = node.attrs.dir;
   if (node.attrs.lang) a.lang = node.attrs.lang;
   if (node.attrs.span !== null) a['data-span'] = String(node.attrs.span);
@@ -208,7 +227,8 @@ export const schema = new Schema({
     },
     item_text: {
       content: 'inline*',
-      toDOM: () => ['div', { class: 'li-text' }, 0],
+      attrs: { track: blockAttrs.track },
+      toDOM: (node) => ['div', { class: 'li-text', 'data-track': trackSign(node) }, 0],
       parseDOM: [{ tag: 'div.li-text' }],
     },
     sublist: {
@@ -419,9 +439,12 @@ export const schema = new Schema({
       excludes: '',
       toDOM: ({ attrs }) => ['span', { class: 'comment-mark', 'data-comment': attrs.id }, 0],
     },
-    // Lists the words in the report's index (Phase 11).
     inserted: tracked('change-in', 'Put in'),
     deleted: tracked('change-out', 'Taken out'),
+    // How words looked before that was changed (Phase TC), as AST marks;
+    // it does not show.
+    formatted: { attrs: { author: {}, at: {}, was: {} }, inclusive: false, toDOM: () => ['span', 0] },
+    // Lists the words in the report's index (Phase 11).
     index_term: {
       attrs: { term: {}, sub: { default: null } },
       inclusive: false,

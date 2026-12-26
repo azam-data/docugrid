@@ -436,6 +436,7 @@ mod tests {
                     lang: None,
                     span: None,
                     format: Default::default(),
+                    track: Default::default(),
                     content: BlockContent::Paragraph {
                         style: ParagraphStyle::Normal,
                         align: crate::Align::Start,

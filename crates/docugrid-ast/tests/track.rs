@@ -3,7 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use docugrid_ast::{
-    AstError, Block, BlockContent, Change, Document, FindOptions, Finder, Inline, JoinedText,
+    AstError, BlockContent, Change, Document, FindOptions, Finder, Inline, JoinedText, ListItem,
+    accept_blocks,
 };
 use serde_json::{Value, json};
 
@@ -101,9 +102,9 @@ fn accepting_all_leaves_the_text_as_it_reads() {
         panic!("the note")
     };
     assert_eq!(note, &[Inline::text("note")]);
-    let mut plain: Block = clean.sections[0].blocks[0].clone();
-    plain.accept_changes();
-    assert_eq!(plain, clean.sections[0].blocks[0]);
+    let mut plain = clean.sections[0].blocks.clone();
+    accept_blocks(&mut plain);
+    assert_eq!(plain, clean.sections[0].blocks);
 }
 
 #[test]
@@ -171,4 +172,135 @@ fn replacing_is_tracked() {
         c.apply(&mut doc).unwrap();
     }
     assert_eq!(pieces(inlines(&doc)), "Net |-lo-|-x-|-ss-|, |+ +|-loss-");
+}
+
+/// A report of `blocks`, and its id and texts for each block when all is
+/// accepted.
+fn accepted(blocks: Value) -> Vec<String> {
+    let doc = json!({
+        "schema_version": 1, "title": "T",
+        "sections": [{ "id": "s", "master_page": "report-body", "blocks": blocks }],
+        "comments": [
+            { "id": "c", "block": "b", "author": "Mina", "text": "?", "created": "2026-12-26" },
+            { "id": "d", "block": "b", "author": "Mina", "text": "?", "created": "2026-12-26" },
+        ],
+    });
+    let doc = Document::from_json(doc.to_string().as_bytes()).unwrap();
+    assert_eq!(
+        doc,
+        Document::from_json(&doc.to_json().unwrap()).unwrap(),
+        "it is the same from the file"
+    );
+    assert!(doc.has_changes());
+    let clean = doc.accepted();
+    assert!(!clean.has_changes());
+    clean.validate().unwrap();
+    let mut out: Vec<String> = clean.sections[0]
+        .blocks
+        .iter()
+        .map(|b| match &b.content {
+            BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
+                format!("{}: {}", b.id.as_str(), pieces(inlines))
+            }
+            BlockContent::List { items, .. } => {
+                format!("{}: {}", b.id.as_str(), list(items))
+            }
+            _ => format!("{}: whole", b.id.as_str()),
+        })
+        .collect();
+    out.extend(clean.comments.iter().map(|c| format!("{} on {}", c.id.as_str(), c.block.as_str())));
+    out
+}
+
+fn list(items: &[ListItem]) -> String {
+    let item = |i: &ListItem| match i.children.as_slice() {
+        [] => pieces(&i.inlines),
+        children => format!("{}({})", pieces(&i.inlines), list(children)),
+    };
+    items.iter().map(item).collect::<Vec<_>>().join(" ")
+}
+
+fn paragraph(id: &str, inlines: Value, track: Value) -> Value {
+    json!({ "id": id, "track": track, "content": { "type": "paragraph", "inlines": inlines } })
+}
+
+fn text(text: &str) -> Value {
+    json!({ "type": "text", "text": text })
+}
+
+#[test]
+fn a_paragraph_whose_end_is_taken_out_goes_on_into_the_next() {
+    let gone = json!({ "deleted": change("Rana") });
+    let commented = json!({ "type": "text", "text": "two", "marks": { "comments": ["c"] } });
+    let blocks = json!([
+        paragraph("a", json!([text("one ")]), gone.clone()),
+        { "id": "t", "track": gone, "content": { "type": "table", "table": "Capital" } },
+        paragraph("b", json!([commented]), json!({ "inserted": change("Rana") })),
+        paragraph("e", json!([deleted("all")]), gone.clone()),
+        paragraph("f", json!([text("last")]), gone.clone()),
+        { "id": "u", "track": { "inserted": change("Rana") }, "content": { "type": "page_break" } },
+        paragraph("g", json!([]), gone),
+    ]);
+    // "last" can't go on into a page break; the comment follows its words,
+    // the one on the whole block goes with it.
+    assert_eq!(
+        accepted(blocks),
+        ["a: one |two", "f: last", "u: whole", "c on a"]
+    );
+}
+
+#[test]
+fn items_are_joined_and_taken_out() {
+    let gone = json!({ "deleted": change("Rana") });
+    let item = |t: Value, track: &Value, children: Value| json!({ "inlines": [t], "track": track, "children": children });
+    let none = json!({});
+    let blocks = json!([{ "id": "b", "content": { "type": "list", "ordered": false, "items": [
+        item(text("one "), &gone, json!([item(text("under"), &none, json!([]))])),
+        item(deleted("two"), &gone, json!([
+            item(text("three"), &none, json!([])),
+            item(text("four "), &gone, json!([])),
+        ])),
+    ] } }, paragraph("p", json!([text("after")]), none.clone())]);
+    assert_eq!(
+        accepted(blocks),
+        ["b: one under(three four after)", "c on b", "d on b"]
+    );
+}
+
+#[test]
+fn a_changed_look_is_kept_and_checked() {
+    let words = |was: Value| {
+        json!([{ "type": "text", "text": "a", "marks": { "bold": true,
+            "formatted": { "author": "Rana", "at": "x", "was": was } } }])
+    };
+    let doc = document(words(json!({ "italic": true }))).unwrap();
+    assert!(doc.has_changes());
+    let file = serde_json::to_value(&inlines(&doc.accepted())[0]).unwrap();
+    assert_eq!(
+        file,
+        json!({ "type": "text", "text": "a", "marks": { "bold": true } })
+    );
+    for wrong in [
+        json!({ "comments": ["c"] }),
+        json!({ "size_half_pt": 1 }),
+        json!({ "formatted": { "author": "Rana", "at": "x" } }),
+    ] {
+        assert!(document(words(wrong)).is_err());
+    }
+
+    let looks = |was: Value| {
+        json!([{ "id": "b", "track": { "formatted": { "author": "Rana", "at": "x", "was": was } },
+            "content": { "type": "heading", "level": 1, "inlines": [text("H")] } }])
+    };
+    let was = json!({ "as": { "type": "paragraph", "align": "center" }, "format": { "space_after_pt": 6 } });
+    assert_eq!(accepted(looks(was)), ["b: H", "c on b", "d on b"]);
+    for wrong in [
+        json!({ "as": { "type": "heading", "level": 9 } }),
+        json!({ "as": { "type": "list", "ordered": true } }),
+        json!({ "as": { "type": "paragraph" }, "format": { "space_after_pt": 999 } }),
+    ] {
+        let doc = json!({ "schema_version": 1, "title": "T",
+            "sections": [{ "id": "s", "master_page": "report-body", "blocks": looks(wrong) }] });
+        assert!(Document::from_json(doc.to_string().as_bytes()).is_err());
+    }
 }

@@ -4,8 +4,9 @@
 // go. No page and no state of its own, so it is unit tested.
 import { Fragment, Slice } from 'prosemirror-model';
 import { NodeSelection, Selection, TextSelection } from 'prosemirror-state';
-import { ReplaceStep } from 'prosemirror-transform';
+import { AddMarkStep, RemoveMarkStep, ReplaceStep } from 'prosemirror-transform';
 import { schema } from './schema.js';
+import { endsIn, endsOf, putBlocks, settleEnds, takeEnds, trackBlockLook, trackOf, trackWordLooks } from './trackblocks.js';
 
 /** The author when the user has given no name (as `NO_NAME` in the app
  * core's `find_ops.rs`). */
@@ -15,9 +16,16 @@ export const NO_NAME = 'Author';
  * its first. */
 const ONE_CHANGE_MS = 10 * 60 * 1000;
 
-const { inserted, deleted } = schema.marks;
+const { inserted, deleted, formatted } = schema.marks;
+const CHANGES = [inserted, deleted, formatted];
 
 export const isDeleted = (node) => Boolean(deleted.isInSet(node.marks));
+
+/** Whether all of a block was taken out: its end, and the words left in it. */
+export function isGone(node) {
+  if (node.isTextblock || node.isAtom) return Boolean(trackOf(node).deleted) && node.children.every(isDeleted);
+  return node.childCount > 0 && node.children.every(isGone);
+}
 
 /** The text of `node` without what is deleted. */
 export function liveText(node) {
@@ -37,7 +45,7 @@ function marked(content, change, keep = () => false) {
     if (!node.isInline) out.push(node.copy(marked(node.content, change, keep)));
     else if (keep(node)) out.push(node);
     else {
-      const plain = deleted.removeFromSet(inserted.removeFromSet(node.marks));
+      const plain = node.marks.filter((mark) => !CHANGES.includes(mark.type));
       out.push(node.mark(change ? change.addToSet(plain) : plain));
     }
   });
@@ -46,17 +54,24 @@ function marked(content, change, keep = () => false) {
 
 const markedSlice = (slice, ...how) => new Slice(marked(slice.content, ...how), slice.openStart, slice.openEnd);
 
-/** A slice to copy: what is deleted stays behind. */
+/** A slice to copy: what is deleted stays behind, but a paragraph that the
+ * slice cuts is there, and so are the lines around its text. */
 export function withoutDeleted(slice) {
-  const live = (content) => {
+  const live = (content, openStart, openEnd) => {
     const out = [];
-    content.forEach((node) => {
-      if (!node.isInline) out.push(node.copy(live(node.content)));
-      else if (!isDeleted(node)) out.push(node);
+    content.forEach((node, _at, i) => {
+      if (node.isInline) {
+        if (!isDeleted(node)) out.push(node);
+        return;
+      }
+      const [start, end] = [i === 0 ? openStart : 0, i === content.childCount - 1 ? openEnd : 0];
+      if (!start && !end && isGone(node)) return;
+      const inner = live(node.content, Math.max(0, start - 1), Math.max(0, end - 1));
+      out.push(node.type.create(node.attrs.track ? { ...node.attrs, track: null } : node.attrs, inner, node.marks));
     });
     return Fragment.from(out);
   };
-  return new Slice(live(slice.content), slice.openStart, slice.openEnd);
+  return new Slice(live(slice.content, slice.openStart, slice.openEnd), slice.openStart, slice.openEnd);
 }
 
 /** The inlines from `from` to `to`, each `{ node, from, to }`. */
@@ -108,37 +123,46 @@ function changeAt(type, doc, who, ...places) {
   return type.create(who);
 }
 
-/** Takes out `inlines` of `tr` as a tracked change; answers how much of
- * them is gone. */
+/** Takes out `inlines` of `tr` as a tracked change. */
 function takeOut(tr, inlines, who) {
-  let gone = 0;
   for (const { node, from, to } of [...inlines].reverse()) {
     if (isDeleted(node)) continue;
     const mark = inserted.isInSet(node.marks);
     if (mark && mark.attrs.author === who.author) {
       tr.delete(from, to);
-      gone += to - from;
     } else {
       tr.addMark(from, to, changeAt(deleted, tr.doc, who, from, to));
     }
   }
-  return gone;
 }
-
-const hasText = (content) => {
-  let any = false;
-  content.descendants((node) => {
-    any = any || node.isInline;
-    return !any;
-  });
-  return any;
-};
 
 const inText = (doc, { from, to }) => doc.resolve(from).parent.inlineContent && doc.resolve(to).parent.inlineContent;
 
-/** Whether `step` takes blocks with text out between other blocks, as
- * moving or remaking them does. */
-const takesBlocks = (doc, step) => step instanceof ReplaceStep && step.to > step.from && !inText(doc, step) && inlinesIn(doc, step.from, step.to).length > 0;
+const holdsBlocks = (slice) => slice.size > 0 && Boolean(slice.content.firstChild?.isBlock);
+
+/** Whether `tr` moves or remakes blocks (a paragraph into a list): one that
+ * a step takes out is there at the end as well. */
+function movesBlocks(tr) {
+  const taken = new Set();
+  tr.steps.forEach((step, i) => {
+    const doc = tr.docs[i];
+    if (!(step instanceof ReplaceStep) || step.from === step.to || inText(doc, step)) return;
+    doc.nodesBetween(step.from, step.to, (node, pos) => {
+      if (node.attrs.id && pos >= step.from && pos + node.nodeSize <= step.to) taken.add(node.attrs.id);
+      return node.type === schema.nodes.section;
+    });
+  });
+  if (!taken.size) return false;
+  let any = false;
+  tr.doc.descendants((node) => {
+    any = any || taken.has(node.attrs.id);
+    return !any && node.type === schema.nodes.section;
+  });
+  return any;
+}
+
+/** Whether `slice` is only the empty line a section can't be without. */
+const isFiller = ({ content }) => content.childCount === 1 && content.firstChild.isTextblock && !content.firstChild.content.size;
 
 /** `tr` as a new transaction from `state` with its steps run through
  * `each(out, step, kept)`, which makes one in `out`. */
@@ -170,48 +194,84 @@ function placed(tr, doc, kept, before) {
   return Selection.near(doc.resolve(Math.min(at, doc.content.size)));
 }
 
-/** `tr`, an edit of `state`, with its changes to the text tracked as made
- * by `who`, `{ author, at }`. Formatting, paragraphs split and joined, and
- * whole blocks are changed as they are (Phase TC, session 3). */
+/** Takes out what is from `from` to `to` in `tr` as a tracked change;
+ * answers how much of it stays. */
+function takeAway(tr, from, to, who) {
+  const size = tr.doc.content.size;
+  const mark = tr.steps.length;
+  const ends = endsIn(tr.doc, from, to);
+  takeOut(tr, inlinesIn(tr.doc, from, to), who);
+  takeEnds(tr, ends, mark, who, from, to - from);
+  return to - from - size + tr.doc.content.size;
+}
+
+/** The edit's `here` as a tracked change in `out`: what it takes out, then
+ * what it puts in after that. Answers how much stays although taken out. */
+function replaceTracked(out, here, who) {
+  const text = inText(out.doc, here);
+  const stays = here.from === here.to ? 0 : takeAway(out, here.from, here.to, who);
+  const { slice } = here;
+  if (!slice.size || (stays && !text && isFiller(slice))) return stays;
+  const at = here.from + stays;
+  const ends = text && endsOf(out.doc.resolve(at).parent);
+  // Blocks put in keep what was deleted in them already.
+  const mark = text ? changeAt(inserted, out.doc, who, at) : inserted.create(who);
+  out.step(new ReplaceStep(at, at, markedSlice(slice, mark, text ? undefined : isDeleted)));
+  if (!text) putBlocks(out, at, at + slice.size, who);
+  else if (holdsBlocks(slice)) settleEnds(out, at, slice.size, ends, who);
+  return stays;
+}
+
+/** `tr`, an edit of `state`, as tracked changes made by `who`,
+ * `{ author, at }`. Not tracked: blocks moved, a paragraph made a list or a
+ * list a paragraph, whole sections taken out, and the settings of tables,
+ * charts and pictures. */
 export function tracked(tr, state, who) {
-  const moves = tr.steps.some((step, i) => takesBlocks(tr.docs[i], step));
+  const moves = movesBlocks(tr);
   return remake(tr, state, (out, here, kept, step) => {
-    const text = here instanceof ReplaceStep && inText(out.doc, here);
-    const puts = here instanceof ReplaceStep && hasText(here.slice.content);
-    const inlines = text ? inlinesIn(out.doc, here.from, here.to) : [];
-    if (!inlines.length) {
-      if (!puts || (!text && moves)) out.step(here);
-      else {
-        // Blocks put in keep the changes that they came with.
-        const mark = text ? changeAt(inserted, out.doc, who, here.from) : inserted.create(who);
-        const keep = text ? undefined : (node) => isDeleted(node);
-        out.step(new ReplaceStep(here.from, here.to, markedSlice(here.slice, mark, keep)));
-      }
-      kept.follow(step);
+    const before = out.doc;
+    const whole = here instanceof ReplaceStep && !inText(before, here);
+    if (here instanceof ReplaceStep && !(whole && (moves || before.resolve(here.from).depth === 0))) {
+      kept.follow(step, step.from, replaceTracked(out, here, who));
       return;
     }
-    const stays = here.to - here.from - takeOut(out, inlines, who);
-    const at = here.from + stays;
-    if (puts) out.step(new ReplaceStep(at, at, markedSlice(here.slice, changeAt(inserted, out.doc, who, at))));
-    kept.follow(step, step.from, stays);
+    out.step(here);
+    kept.follow(step);
+    if (here instanceof AddMarkStep || here instanceof RemoveMarkStep) trackWordLooks(out, before, here.from, here.to, who);
+    else trackBlockLook(out, before, here, who);
   });
 }
 
-/** `tr` with the text it puts in free of the tracked changes around it:
- * words typed inside a deleted sentence are not deleted. */
+/** Whether `content` has words with changes of their own. */
+function hasChanges(content) {
+  let any = false;
+  content.descendants((node) => {
+    any = any || node.marks.some((mark) => CHANGES.includes(mark.type));
+    return !any;
+  });
+  return any;
+}
+
+/** Whether `step` puts in or joins ends of texts of which one has changes. */
+function touchesEnds(doc, step) {
+  const [first, last] = [step.from, step.to].map((pos) => doc.resolve(pos).parent);
+  return (first !== last || holdsBlocks(step.slice)) && [first, last].some((node) => node.attrs.track);
+}
+
+/** `tr`, not tracked, with what it puts in free of the tracked changes
+ * around it: words typed inside a deleted sentence are not deleted, and of
+ * a paragraph split or joined each end keeps its own. */
 export function untracked(tr, state) {
-  const dirty = (content) => {
-    let any = false;
-    content.descendants((node) => {
-      any = any || Boolean(isDeleted(node) || inserted.isInSet(node.marks));
-      return !any;
-    });
-    return any;
-  };
-  const typed = (step, i) => step instanceof ReplaceStep && dirty(step.slice.content) && inText(tr.docs[i], step);
-  if (!tr.steps.some(typed)) return tr;
+  const mends = (doc, step) => step instanceof ReplaceStep && inText(doc, step) && (hasChanges(step.slice.content) || touchesEnds(doc, step));
+  if (!tr.steps.some((step, i) => mends(tr.docs[i], step))) return tr;
   return remake(tr, state, (out, here) => {
-    const put = here instanceof ReplaceStep && dirty(here.slice.content) && inText(out.doc, here);
-    out.step(put ? new ReplaceStep(here.from, here.to, markedSlice(here.slice, null)) : here);
+    if (!mends(out.doc, here)) {
+      out.step(here);
+      return;
+    }
+    const { slice } = here;
+    const ends = touchesEnds(out.doc, here) && endsOf(out.doc.resolve(here.to).parent);
+    out.step(new ReplaceStep(here.from, here.to, markedSlice(slice, null)));
+    if (ends) settleEnds(out, here.from, slice.size, ends, null);
   });
 }

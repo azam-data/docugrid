@@ -477,6 +477,15 @@ select:focus, input:focus { border-color: var(--accent); }
 .show-hidden .pm-editor :is(p.doc-p, .doc-heading, .li-text)::after,
 .show-hidden .pm-editor :is(p.doc-p, .doc-heading, .li-text):has(> br.ProseMirror-trailingBreak:only-child)::before { content: "¶"; color: #2563EB; opacity: 0.75; font-weight: 400; }
 .show-hidden .pm-editor :is(p.doc-p, .doc-heading, .li-text):has(> br.ProseMirror-trailingBreak)::after { content: none; }
+/* Phase TC: the end of a paragraph, or a whole block, put in or taken out. */
+.pm-editor :is(p.doc-p, .doc-heading, .li-text)[data-track]:not(:has(> br.ProseMirror-trailingBreak))::after,
+.pm-editor :is(p.doc-p, .doc-heading, .li-text)[data-track]:has(> br.ProseMirror-trailingBreak:only-child)::before { content: "¶"; opacity: 1; font-weight: 400; }
+.pm-editor [data-track="in"]:is(p.doc-p, .doc-heading, .li-text)::after,
+.pm-editor [data-track="in"]:is(p.doc-p, .doc-heading, .li-text)::before { color: #1D4ED8; text-decoration: underline; }
+.pm-editor [data-track="out"]:is(p.doc-p, .doc-heading, .li-text)::after,
+.pm-editor [data-track="out"]:is(p.doc-p, .doc-heading, .li-text)::before { color: #DC2626; text-decoration: line-through; }
+.pm-editor [data-track="in"]:not(p, .doc-heading, .li-text) { outline: 2px solid #1D4ED8; }
+.pm-editor [data-track="out"]:not(p, .doc-heading, .li-text) { outline: 2px dashed #DC2626; opacity: 0.6; }
 /* Text being dragged on the pages, and the format painter. */
 .live-drop { position: absolute; width: 2px; margin-left: -1px; background: #DC2626; pointer-events: none; }
 .page-editor.over-shade { cursor: default; }

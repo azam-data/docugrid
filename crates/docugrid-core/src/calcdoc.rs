@@ -121,6 +121,7 @@ fn map_items(list: &[ListItem], f: &mut dyn FnMut(&str) -> String) -> Vec<ListIt
         .map(|it| ListItem {
             inlines: map_inlines(&it.inlines, f),
             children: map_items(&it.children, f),
+            track: it.track.clone(),
         })
         .collect()
 }

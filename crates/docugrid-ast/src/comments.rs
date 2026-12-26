@@ -73,7 +73,7 @@ impl Document {
         self.block_naming(&comment.id).unwrap_or(&comment.block)
     }
 
-    fn block_naming(&self, id: &CommentId) -> Option<&BlockId> {
+    pub(crate) fn block_naming(&self, id: &CommentId) -> Option<&BlockId> {
         let names = |b: &&Block| b.commented_runs().iter().any(|ids| ids.contains(id));
         let mut blocks = self.sections.iter().flat_map(|s| &s.blocks);
         blocks.find(names).map(|b| &b.id)

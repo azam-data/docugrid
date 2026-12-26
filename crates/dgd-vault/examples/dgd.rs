@@ -63,6 +63,7 @@ fn para(
         lang: Some(lang),
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),

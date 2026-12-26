@@ -124,8 +124,9 @@ export function changeCase(view, how = null) {
 
 // ---------------------------------------------------------------- format painter
 
-/** What the painter carries of the letters' formatting: not links or index terms. */
-const PAINTED = Object.values(schema.marks).filter((m) => ![schema.marks.link, schema.marks.index_term, schema.marks.comment].includes(m));
+/** What the painter carries of the letters' formatting: not links, index
+ * terms, comments or tracked changes. */
+const PAINTED = Object.values(schema.marks).filter((m) => !['link', 'index_term', 'comment', 'inserted', 'deleted', 'formatted'].includes(m.name));
 
 /** The look of the selected text (of its first letter, and its paragraph)
  * or at the cursor: `{ marks, block }`, `block` null in a list. */

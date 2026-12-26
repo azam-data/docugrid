@@ -348,6 +348,7 @@ fn replaced_tracked(
                     inserted: Some(change.clone()),
                     deleted: None,
                 };
+                new.formatted = None;
                 push(&mut out, with, new);
             }
             at = to;
@@ -358,8 +359,12 @@ fn replaced_tracked(
 }
 
 /// Calls `visit` with each text of a block, in reading order: a text, then
-/// its footnotes, then (a list) the items under it.
+/// its footnotes, then (a list) the items under it. A block that was taken
+/// out has none.
 fn block_texts<'a>(block: &'a Block, visit: &mut dyn FnMut(TextRef, &'a [Inline])) {
+    if block.is_deleted() {
+        return;
+    }
     let mut with_footnotes = |slot: TextSlot, inlines: &'a [Inline]| {
         let place = |footnote| TextRef {
             block: block.id.clone(),
@@ -627,6 +632,7 @@ mod tests {
                         lang: None,
                         span: None,
                         format: Default::default(),
+                        track: Default::default(),
                         content,
                     })
                     .collect(),
@@ -774,7 +780,9 @@ mod tests {
                     children: vec![ListItem {
                         inlines: vec![Inline::text("total")],
                         children: vec![],
+                        track: Track::NONE,
                     }],
+                    track: Track::NONE,
                 }],
             },
             BlockContent::Chart {

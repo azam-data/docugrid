@@ -10,7 +10,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{AstError, ParagraphFormat, Track};
+use crate::{AstError, ParagraphFormat, BlockTrack, FormatChange, Track};
 
 /// Schema version written by this build.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -495,6 +495,10 @@ pub struct Block {
     /// heading or a list.
     #[serde(default, skip_serializing_if = "ParagraphFormat::is_auto")]
     pub format: ParagraphFormat,
+    /// Who put it in, took it out or changed how it looks, when changes
+    /// were tracked (Phase TC).
+    #[serde(default, skip_serializing_if = "BlockTrack::is_none")]
+    pub track: BlockTrack,
     pub content: BlockContent,
 }
 
@@ -800,6 +804,10 @@ pub struct ListItem {
     pub inlines: Vec<Inline>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<ListItem>,
+    /// Who put the item's end in or took it out, as for a paragraph
+    /// ([`BlockTrack`]).
+    #[serde(default, skip_serializing_if = "Track::is_none")]
+    pub track: Track,
 }
 
 /// Character formatting (blueprint §5.2 Layer A/B). A closed set: no raw
@@ -853,6 +861,10 @@ pub struct Marks {
     /// (Phase TC).
     #[serde(default, skip_serializing_if = "Track::is_none")]
     pub track: Track,
+    /// Who changed how these words look, and how they looked before (Phase
+    /// TC).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formatted: Option<Box<FormatChange>>,
 }
 
 /// What the index lists a marked place under: "Liquidity", or under that,

@@ -331,7 +331,7 @@ fn block_texts(document: &Document, data: &ResolvedData) -> BTreeMap<String, Str
         if !text.is_empty() {
             text.push('\n');
         }
-        for inline in inlines.iter().filter(|i| !i.is_deleted()) {
+        for inline in inlines {
             match inline {
                 Inline::Text { text: t, .. } => text.push_str(t),
                 Inline::DataPill { reference, .. } => {
@@ -351,7 +351,8 @@ fn block_texts(document: &Document, data: &ResolvedData) -> BTreeMap<String, Str
 
 fn passages(doc: &mut OpenDoc) -> Vec<Passage> {
     let data = doc.resolved();
-    let document = doc.document();
+    // Tracked changes count as made.
+    let document = &doc.document().accepted();
     let mut texts = block_texts(document, &data);
     let mut under = String::new();
     let mut out = vec![Passage {
@@ -364,10 +365,8 @@ fn passages(doc: &mut OpenDoc) -> Vec<Passage> {
     for block in document.sections.iter().flat_map(|s| &s.blocks) {
         let id = block.id.as_str().to_owned();
         let mut text = texts.remove(&id).unwrap_or_default();
-        // Comments on its words don't change how it looks, and tracked
-        // changes count as made.
+        // Comments on its words don't change how it looks.
         let mut plain = block.clone();
-        plain.accept_changes();
         plain.forget_comments();
         let mut look = serde_json::to_string(&plain).unwrap_or_default();
         match &block.content {

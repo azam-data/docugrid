@@ -8,7 +8,7 @@ use crate::model::{
     Block, BlockContent, Comment, ContentsList, Document, DocumentDetails, IndexTerm, Inline,
     ListItem, Marks, SCHEMA_VERSION, SavedText, Section, SectionColumns, Source, Sparkline,
 };
-use crate::{AstError, ParagraphBorder, ParagraphFormat, Track};
+use crate::{AstError, BlockTrack, ParagraphBorder, ParagraphFormat, Track};
 
 /// Most keywords of a report.
 const MAX_KEYWORDS: usize = 50;
@@ -134,48 +134,26 @@ fn check_inlines(
             return Err(AstError::Limit("too many inline elements in one block"));
         }
         let at = format!("{at}[{i}]");
-        let Track { inserted, deleted } = inline.track();
-        for change in [inserted, deleted].into_iter().flatten() {
-            let at = format!("{at}.track");
-            check_short(ctx, &format!("{at}.author"), &change.author, false)?;
-            check_time(&format!("{at}.at"), &change.at)?;
-        }
+        check_track(ctx, &at, inline.track())?;
         match inline {
             Inline::Text { text, marks } => {
                 if text.is_empty() {
                     return Err(invalid(at, "empty text run"));
                 }
                 check_text(ctx, &at, text, ctx.limits.max_text_bytes)?;
-                if let Some(font) = &marks.font
-                    && !is_font_name(font)
-                {
-                    return Err(invalid(
-                        format!("{at}.marks.font"),
-                        "font name has disallowed characters",
-                    ));
-                }
-                if let Some(size) = marks.size_half_pt
-                    && !(2..=1638).contains(&size)
-                {
-                    return Err(invalid(
-                        format!("{at}.marks.size_half_pt"),
-                        "font size out of range",
-                    ));
-                }
-                if let Some(spacing) = marks.letter_spacing_tenths_pt
-                    && !(Marks::MIN_LETTER_SPACING_TENTHS_PT..=Marks::MAX_LETTER_SPACING_TENTHS_PT)
-                        .contains(&spacing)
-                {
-                    return Err(invalid(
-                        format!("{at}.marks.letter_spacing_tenths_pt"),
-                        "letter spacing must be -5 to 20 pt",
-                    ));
-                }
-                if let Some(index) = &marks.index {
-                    check_index_term(ctx, &format!("{at}.marks.index"), index)?;
-                }
-                if marks.comments.len() > Marks::MAX_COMMENTS {
-                    return Err(AstError::Limit("too many comments on the same words"));
+                check_marks(ctx, &at, marks)?;
+                if let Some(change) = &marks.formatted {
+                    let at = format!("{at}.marks.formatted");
+                    check_change(ctx, &at, &change.author, &change.at)?;
+                    let was = &change.was;
+                    if was.formatted.is_some()
+                        || was.index.is_some()
+                        || !was.comments.is_empty()
+                        || !was.track.is_none()
+                    {
+                        return Err(invalid(at, "how words looked before is only their look"));
+                    }
+                    check_marks(ctx, &format!("{at}.was"), was)?;
                 }
             }
             Inline::DataPill { reference, .. } | Inline::Sparkline(Sparkline { reference, .. }) => {
@@ -204,6 +182,81 @@ fn check_inlines(
     Ok(())
 }
 
+/// Checks a text's marks, but for its changes.
+fn check_marks(ctx: &mut Ctx<'_>, at: &str, marks: &Marks) -> Result<(), AstError> {
+    if let Some(font) = &marks.font
+        && !is_font_name(font)
+    {
+        return Err(invalid(
+            format!("{at}.marks.font"),
+            "font name has disallowed characters",
+        ));
+    }
+    if let Some(size) = marks.size_half_pt
+        && !(2..=1638).contains(&size)
+    {
+        return Err(invalid(
+            format!("{at}.marks.size_half_pt"),
+            "font size out of range",
+        ));
+    }
+    if let Some(spacing) = marks.letter_spacing_tenths_pt
+        && !(Marks::MIN_LETTER_SPACING_TENTHS_PT..=Marks::MAX_LETTER_SPACING_TENTHS_PT)
+            .contains(&spacing)
+    {
+        return Err(invalid(
+            format!("{at}.marks.letter_spacing_tenths_pt"),
+            "letter spacing must be -5 to 20 pt",
+        ));
+    }
+    if let Some(index) = &marks.index {
+        check_index_term(ctx, &format!("{at}.marks.index"), index)?;
+    }
+    if marks.comments.len() > Marks::MAX_COMMENTS {
+        return Err(AstError::Limit("too many comments on the same words"));
+    }
+    Ok(())
+}
+
+fn check_change(ctx: &mut Ctx<'_>, at: &str, author: &str, time: &str) -> Result<(), AstError> {
+    check_short(ctx, &format!("{at}.author"), author, false)?;
+    check_time(&format!("{at}.at"), time)
+}
+
+fn check_track(ctx: &mut Ctx<'_>, at: &str, track: &Track) -> Result<(), AstError> {
+    for change in [&track.inserted, &track.deleted].into_iter().flatten() {
+        check_change(ctx, &format!("{at}.track"), &change.author, &change.at)?;
+    }
+    Ok(())
+}
+
+/// Checks the changes tracked on a block itself.
+fn check_block_track(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstError> {
+    let BlockTrack {
+        inserted,
+        deleted,
+        formatted,
+    } = &block.track;
+    let at = format!("{at}.track");
+    for change in [inserted, deleted].into_iter().flatten() {
+        if matches!(block.content, BlockContent::List { .. }) {
+            return Err(invalid(at, "a list is put in and taken out by its items"));
+        }
+        check_change(ctx, &at, &change.author, &change.at)?;
+    }
+    if let Some(change) = formatted {
+        check_change(ctx, &at, &change.author, &change.at)?;
+        let was = change.was.block(&block.id);
+        let same_kind = matches!(block.content, BlockContent::List { .. })
+            == matches!(was.content, BlockContent::List { .. });
+        if !block.content.is_text() || !same_kind {
+            return Err(invalid(at, "only text can have looked different before"));
+        }
+        check_block(ctx, &format!("{at}.formatted.was"), &was)?;
+    }
+    Ok(())
+}
+
 fn check_index_term(ctx: &mut Ctx<'_>, at: &str, index: &IndexTerm) -> Result<(), AstError> {
     for (name, t) in [("term", Some(&index.term)), ("sub", index.sub.as_ref())] {
         let Some(t) = t else { continue };
@@ -228,6 +281,7 @@ fn check_items(
     }
     for (i, item) in items.iter().enumerate() {
         let at = format!("{at}[{i}]");
+        check_track(ctx, &at, &item.track)?;
         check_inlines(ctx, &format!("{at}.inlines"), &item.inlines, false, count)?;
         check_items(
             ctx,
@@ -243,6 +297,7 @@ fn check_items(
 fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstError> {
     let mut count = 0usize;
     check_format(&format!("{at}.format"), block)?;
+    check_block_track(ctx, at, block)?;
     match &block.content {
         BlockContent::Paragraph { inlines, .. } => {
             check_inlines(ctx, &format!("{at}.inlines"), inlines, false, &mut count)?;

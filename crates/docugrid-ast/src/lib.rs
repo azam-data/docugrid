@@ -16,6 +16,7 @@
 //! * [`History`] applies [`Transaction`]s atomically (all commands or none),
 //!   with undo, redo, a depth limit and typing coalescing.
 
+mod accept;
 mod cite;
 mod command;
 mod comments;
@@ -29,6 +30,7 @@ mod model;
 mod track;
 mod validate;
 
+pub use accept::accept_blocks;
 pub use cite::{Citations, RefEntry, RefRun, cite_label, for_each_citation};
 pub use command::Command;
 pub use compare::{Fate, compare_lists, compare_texts};
@@ -47,5 +49,7 @@ pub use model::{
     SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines, endnote_number,
     image_width_mm,
 };
-pub use track::{Change, JoinedText, Track};
+pub use track::{
+    BlockLook, BlockTrack, Change, FormatChange, JoinedText, LookChange, StyledAs, Track,
+};
 pub use validate::Limits;

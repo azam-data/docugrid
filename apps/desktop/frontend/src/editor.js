@@ -2,15 +2,15 @@
 // Rust document through AST commands, plus the three formatting layers:
 // A) the format strip, B) the selection bubble menu, C) the empty-line "+".
 import { Fragment } from 'prosemirror-model';
-import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-state';
+import { EditorState, Plugin, PluginKey, Selection, TextSelection, NodeSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlockAs, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
-import { schema, isSafeLink, keptAttrs, COLOR_RE } from './schema.js';
+import { schema, isSafeLink, keptAttrs, listOf, trackSign, COLOR_RE } from './schema.js';
 import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
 import { applyLook, spansIn } from './celllook.js';
-import { isDeleted, liveText, tracked, untracked, withoutDeleted } from './trackmodel.js';
+import { isDeleted, isGone, liveText, tracked, untracked, withoutDeleted } from './trackmodel.js';
 import { trackingBy } from './tracking.js';
 import { DIVIDER, listPart } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
@@ -517,15 +517,12 @@ function toggleList(ordered) {
     const paras = [];
     const kept = keptAttrs(b.node);
     b.node.forEach((li, _o, i) => {
-      const own = { ...kept, format: listPart(kept.format, i, b.node.childCount) };
+      const own = { ...kept, track: li.firstChild.attrs.track, format: listPart(kept.format, i, b.node.childCount) };
       paras.push(schema.nodes.paragraph.create(i === 0 ? own : { ...own, id: null, span: null }, li.firstChild.content));
     });
     view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));
   } else if (b.node.isTextblock) {
-    const list = schema.nodes.list.create({ ...keptAttrs(b.node), ordered }, [
-      schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, b.node.content)]),
-    ]);
-    const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, list);
+    const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, listOf(b.node, ordered));
     tr.setSelection(TextSelection.near(tr.doc.resolve(b.pos + 3)));
     view.dispatch(tr);
   }
@@ -1556,10 +1553,7 @@ function listRule(state, start, end, ordered) {
   const para = $s.parent;
   const pos = $s.before();
   const rest = para.content.cut(end - $s.start());
-  const list = schema.nodes.list.create({ ...keptAttrs(para), ordered }, [
-    schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, rest)]),
-  ]);
-  const tr = state.tr.replaceWith(pos, pos + para.nodeSize, list);
+  const tr = state.tr.replaceWith(pos, pos + para.nodeSize, listOf(para, ordered, rest));
   return tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 3)));
 }
 
@@ -1658,11 +1652,22 @@ function withTracking(tr) {
   return who ? tracked(tr, view.state, who) : untracked(tr, view.state);
 }
 
+/** `views` with a sign on each block that was put in or taken out. */
+function trackedViews(views) {
+  const signed = (make) => (node, ...rest) => {
+    const made = make(node, ...rest);
+    const sign = node.isBlock && trackSign(node);
+    if (sign) made.dom.setAttribute('data-track', sign);
+    return made;
+  };
+  return Object.fromEntries(Object.entries(views).map(([name, make]) => [name, signed(make)]));
+}
+
 function mount(state) {
   const target = $('editor');
   return new EditorView(target, {
     state,
-    nodeViews,
+    nodeViews: trackedViews(nodeViews),
     attributes: { class: 'pm-editor', spellcheck: 'false', 'aria-label': 'Document' },
     // A paste comes in clean (pasting.js); this is for a drop.
     transformPastedHTML: (html) => (pasteUnderWay ? html : sanitizeHtml(html)),
@@ -1835,6 +1840,12 @@ function removeMadeBeside(back) {
   const edge = doc.resolve(back ? $head.before(2) : $head.after(2));
   const node = back ? edge.nodeBefore : edge.nodeAfter;
   if (!node || !MADE.includes(node.type.name)) return false;
+  if (isGone(node)) {
+    // Taken out already, as a tracked change: the cursor goes past it.
+    const past = Selection.findFrom(doc.resolve(back ? edge.pos - node.nodeSize : edge.pos + node.nodeSize), back ? -1 : 1, true);
+    if (past) view.dispatch(tr.setSelection(past));
+    return true;
+  }
   view.dispatch(back ? tr.delete(edge.pos - node.nodeSize, edge.pos) : tr.delete(edge.pos, edge.pos + node.nodeSize));
   return true;
 }
@@ -1842,7 +1853,7 @@ function removeMadeBeside(back) {
 /** Every block of the report, for the choice of a cross-reference. */
 function reportBlocks() {
   const out = [];
-  view.state.doc.forEach((section) => section.forEach((b) => out.push({ type: b.type.name, id: b.attrs.id, text: liveText(b), attrs: b.attrs })));
+  view.state.doc.forEach((section) => section.children.filter((b) => !isGone(b)).forEach((b) => out.push({ type: b.type.name, id: b.attrs.id, text: liveText(b), attrs: b.attrs })));
   return out;
 }
 
@@ -2413,7 +2424,8 @@ export function outlineData() {
   view.state.doc.forEach((sec, _o, index) => {
     const master = masters.find(([k]) => k === sec.attrs.master_page);
     const blocks = [];
-    sec.forEach((b) => blocks.push({ id: b.attrs.id, ...describeBlock(b) }));
+    // A block that was taken out is no longer part of the report.
+    sec.children.filter((b) => !isGone(b)).forEach((b) => blocks.push({ id: b.attrs.id, ...describeBlock(b) }));
     out.push({ id: sec.attrs.id, title: sec.attrs.title || `Section ${index + 1}`, master: master ? master[1] : sec.attrs.master_page, blocks });
   });
   return out;

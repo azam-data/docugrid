@@ -155,7 +155,8 @@ impl<H: Host> Session<H> {
                 }
             }
         });
-        for block in doc.sections.iter().flat_map(|s| &s.blocks) {
+        let blocks = doc.sections.iter().flat_map(|s| &s.blocks);
+        for block in blocks.filter(|b| !b.is_deleted()) {
             match &block.content {
                 BlockContent::Equation { latex } => {
                     left.equations += usize::from(finder.is_in(latex));

@@ -6,10 +6,19 @@
 //! accepts that. So whatever reads a report's text has to leave out what is
 //! deleted ([`Inline::is_deleted`]). A copy of the report that must not show
 //! its changes (a PDF, Word) is made from [`Document::accepted`].
+//!
+//! As in Word, the end of a paragraph, heading or list item is put in or
+//! taken out too: `Enter` puts one in, and where one is taken out, the text
+//! goes on into the next one. A paragraph is taken out by all of its text
+//! and its end. A block without a text of its own is put in or taken out
+//! whole.
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Block, BlockContent, Document, Inline, ListItem};
+use crate::{
+    Align, Block, BlockContent, BlockId, Direction, Inline, ListItem, Marks, ParagraphFormat,
+    ParagraphStyle,
+};
 
 /// Who made a change, and when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +54,127 @@ impl Track {
     }
 }
 
+/// Words made to look different, and their marks before; `was` has no
+/// comments, index term or changes, which are not how they look.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FormatChange {
+    pub author: String,
+    pub at: String,
+    #[serde(default, skip_serializing_if = "Marks::is_plain")]
+    pub was: Marks,
+}
+
+/// The tracked changes on a block: on the end of a paragraph or heading, on
+/// the whole of a block without a text of its own. A list has them on its
+/// items ([`ListItem::track`]), and only `formatted` itself.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct BlockTrack {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inserted: Option<Change>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<Change>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formatted: Option<Box<LookChange>>,
+}
+
+impl BlockTrack {
+    pub const NONE: Self = Self {
+        inserted: None,
+        deleted: None,
+        formatted: None,
+    };
+
+    #[must_use]
+    pub fn is_none(&self) -> bool {
+        *self == Self::NONE
+    }
+}
+
+/// A paragraph, heading or list made to look different.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct LookChange {
+    pub author: String,
+    pub at: String,
+    pub was: BlockLook,
+}
+
+/// How a paragraph, heading or list looks, without its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct BlockLook {
+    #[serde(default, skip_serializing_if = "is_auto")]
+    pub dir: Direction,
+    #[serde(default, skip_serializing_if = "ParagraphFormat::is_auto")]
+    pub format: ParagraphFormat,
+    #[serde(rename = "as")]
+    pub styled: StyledAs,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+fn is_auto(d: &Direction) -> bool {
+    *d == Direction::Auto
+}
+
+impl BlockLook {
+    /// An empty block that looks so.
+    #[must_use]
+    pub fn block(&self, id: &BlockId) -> Block {
+        let content = match &self.styled {
+            StyledAs::Paragraph { style, align } => BlockContent::Paragraph {
+                style: *style,
+                align: *align,
+                inlines: Vec::new(),
+            },
+            StyledAs::Heading { level } => BlockContent::Heading {
+                level: *level,
+                inlines: Vec::new(),
+            },
+            StyledAs::List { ordered } => BlockContent::List {
+                ordered: *ordered,
+                items: vec![ListItem {
+                    inlines: Vec::new(),
+                    children: Vec::new(),
+                    track: Track::NONE,
+                }],
+            },
+        };
+        Block {
+            id: id.clone(),
+            dir: self.dir,
+            lang: None,
+            span: None,
+            format: self.format.clone(),
+            track: BlockTrack::NONE,
+            content,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum StyledAs {
+    Paragraph {
+        #[serde(default)]
+        style: ParagraphStyle,
+        #[serde(default)]
+        align: Align,
+    },
+    Heading {
+        level: u8,
+    },
+    List {
+        ordered: bool,
+    },
+}
+
 impl Inline {
     #[must_use]
     pub fn track(&self) -> &Track {
@@ -78,6 +208,42 @@ impl Inline {
     #[must_use]
     pub fn is_deleted(&self) -> bool {
         self.track().deleted.is_some()
+    }
+
+    /// Whether anything about it waits to be accepted or rejected.
+    #[must_use]
+    pub fn is_changed(&self) -> bool {
+        !self.track().is_none()
+            || matches!(self, Self::Text { marks, .. } if marks.formatted.is_some())
+    }
+
+    /// Its changes are made: none waits any more.
+    pub(crate) fn settle(&mut self) {
+        *self.track_mut() = Track::NONE;
+        if let Self::Text { marks, .. } = self {
+            marks.formatted = None;
+        }
+    }
+}
+
+impl Block {
+    /// Whether it was taken out whole while changes were tracked. (A
+    /// paragraph goes by its text and its end, so see also
+    /// [`crate::accept_blocks`].)
+    #[must_use]
+    pub fn is_deleted(&self) -> bool {
+        !self.content.is_text() && self.track.deleted.is_some()
+    }
+}
+
+impl BlockContent {
+    /// A paragraph, heading or list.
+    #[must_use]
+    pub fn is_text(&self) -> bool {
+        matches!(
+            self,
+            Self::Paragraph { .. } | Self::Heading { .. } | Self::List { .. }
+        )
     }
 }
 
@@ -128,42 +294,6 @@ pub(crate) fn each_text_mut(block: &mut Block, f: &mut impl FnMut(&mut Vec<Inlin
         | BlockContent::Bibliography { .. }
         | BlockContent::Index
         | BlockContent::Contents { .. } => {}
-    }
-}
-
-impl Block {
-    /// Makes it the block it is with all of its changes accepted.
-    pub fn accept_changes(&mut self) {
-        each_text_mut(self, &mut |inlines| {
-            if inlines.iter().all(|i| i.track().is_none()) {
-                return;
-            }
-            let mut kept = std::mem::take(inlines);
-            kept.retain(|i| !i.is_deleted());
-            for inline in &mut kept {
-                *inline.track_mut() = Track::NONE;
-            }
-            *inlines = join_texts(kept);
-        });
-    }
-}
-
-impl Document {
-    /// Whether any change waits to be accepted or rejected.
-    #[must_use]
-    pub fn has_changes(&self) -> bool {
-        let mut any = false;
-        self.texts(|_, inlines| any |= inlines.iter().any(|i| !i.track().is_none()));
-        any
-    }
-
-    /// The report as it is with all of its changes accepted.
-    #[must_use]
-    pub fn accepted(&self) -> Self {
-        let mut out = self.clone();
-        let blocks = out.sections.iter_mut().flat_map(|s| &mut s.blocks);
-        blocks.for_each(Block::accept_changes);
-        out
     }
 }
 
