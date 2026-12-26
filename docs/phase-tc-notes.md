@@ -262,3 +262,5 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   drops the tracked changes that come after a large first letter, tracked or not.
 - **Checked on the cloud machine:** the Word copy opened in LibreOffice, all
   accepted and all rejected; the PDF as pictures. Not opened in real Word yet.
+- **Typing speed** (`typingcheck --in-process`, on the cloud machine): 95 keys in
+  100 within 24 ms at 33 pages, 45 ms at 108.
