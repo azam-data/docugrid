@@ -3233,7 +3233,7 @@ fn words_are_learned_ignored_and_taken_back() {
     assert_eq!(
         r,
         json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":["liqudity"],
-               "quotes":true,"dashes":true,"replacements":[],"ruler":true,"units":"auto","symbols":[],"autosave":false,"keep_versions":false})
+               "quotes":true,"dashes":true,"replacements":[],"ruler":true,"units":"auto","symbols":[],"autosave":false,"keep_versions":false,"name":""})
     );
     assert_eq!(left(&mut s), 4);
     // Ignored: not in the dictionary, but no longer an issue.
