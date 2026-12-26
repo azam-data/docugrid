@@ -1075,6 +1075,38 @@ fn a_block_is_found_with_its_box() {
     assert!(p1.right > p1.left && p1.bottom <= boxes[1].top, "{p1:?}");
 }
 
+/// A comment cuts a text in runs of its own; the page stays as it was.
+#[test]
+fn a_comment_does_not_move_the_words() {
+    let end = |parts: &'static [(&'static str, bool)]| {
+        let make = move || {
+            let runs: Vec<_> = parts
+                .iter()
+                .map(|(text, on)| {
+                    let on: &[&str] = if *on { &["c1"] } else { &[] };
+                    json!({"type": "text", "text": text, "marks": {"comments": on}})
+                })
+                .collect();
+            let v = json!({"schema_version": 1, "title": "Test", "sections": [
+                {"id": "s1", "master_page": "report-body", "title": "Body", "blocks": [para("p1", json!(runs))]},
+            ]});
+            Document::from_json(&serde_json::to_vec(&v).unwrap()).expect("valid document")
+        };
+        with_layout_and_assets(make, NoData, Default::default(), |layout| {
+            layout.block_boxes(&[docugrid_ast::BlockId::new("p1").unwrap()])
+        })
+    };
+    let whole = end(&[("AVAVA To Wolfe, ঋণ শ্রেণীকরণ", false)]);
+    assert_eq!(whole.len(), 1);
+    let cut = end(&[
+        ("AV", false),
+        ("AVA T", true),
+        ("o Wolfe, ঋণ ", false),
+        ("শ্রেণীকরণ", true),
+    ]);
+    assert_eq!(whole, cut);
+}
+
 /// Phase 10 part 5: a display equation's box on the pages (its top from
 /// its label, its bottom from the mark after it), so a double-click there
 /// opens its editor. It sits between the paragraphs around it and is not

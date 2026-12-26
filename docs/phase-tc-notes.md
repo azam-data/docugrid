@@ -69,4 +69,10 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
 - **Mended on the way:** after a press held still for a moment, a drag on the
   pages selected text that commands then did not see (the ruler had read the
   caret in between): `track()` in `pageedit.js` now clears `live.follow`.
-CHECKED
+- **Checked on the cloud machine:** ast, typeset (caret, live, notes, spacing,
+  characters, chunks, tables, document), docx, cli and core tests but the three
+  that need the data engine, unit tests, `npm run check`, clippy; both editors
+  in jsdom (`comments.mjs` in the project folder's `.task-notes`); a Word copy
+  opened in LibreOffice. Not run: e2e (`comments.spec.mjs`), the Windows app,
+  real Word, how the margin looks, the typing speed (a report with no comments
+  does nothing new on a key; with some, the margin follows 150 ms after).
