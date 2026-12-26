@@ -445,6 +445,13 @@
                 <div class="layer-check-row"><label><input type="checkbox" data-layer="images" checked> Images</label></div>
                 <div class="layer-check-row"><label><input type="checkbox" data-layer="master_chrome" checked> Headers, footers, watermark, background and border</label></div>
               </div>
+              <div class="panel-section hidden" id="publish-changes">
+                <span class="panel-label">Tracked changes</span>
+                <label class="check-row"><input id="chk-pdf-changes" type="checkbox"> Show them in the PDF</label>
+                <div class="muted">Unticked, the PDF is the final text, as if you had accepted every change. The changes stay in the report.</div>
+                <label class="check-row"><input id="chk-docx-changes" type="checkbox" checked> Keep them in the Word copy</label>
+                <div class="muted">They become Word's own tracked changes, to accept or reject there. Unticked, the copy is the final text.</div>
+              </div>
               <div class="panel-section">
                 <button id="btn-export" class="btn-primary" type="button">Export PDF…</button>
                 <button id="btn-export-docx" class="btn-subtle" type="button">Export Word copy (.docx)…</button>

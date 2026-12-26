@@ -145,7 +145,7 @@ impl Comments {
 
 /// Word reads `w:date` as the writer's own time, with no zone: the date and
 /// time as written, if it is one.
-fn date(created: &str) -> Option<&str> {
+pub(crate) fn date(created: &str) -> Option<&str> {
     let at = created.get(..19)?;
     let fits = at.bytes().zip(b"0000-00-00T00:00:00").all(|(b, p)| {
         if *p == b'0' {

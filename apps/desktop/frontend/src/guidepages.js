@@ -17,6 +17,7 @@ export const GUIDE = {
     "typing",
     "paragraphs",
     "checking",
+    "reviewing",
     "fonts-languages",
     "outline-sections",
     "page-setup",
@@ -3837,6 +3838,401 @@ export const GUIDE = {
       {
        "t": "text",
        "v": "The bar at the bottom of the window shows the pages, words and characters. Select some text to count only that part."
+      }
+     ]
+    }
+   ]
+  },
+  "reviewing": {
+   "title": "Comments and track changes",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Others can comment on your report and suggest changes, and you decide what stays. Everything here is on the "
+      },
+      {
+       "t": "bold",
+       "v": "Review"
+      },
+      {
+       "t": "text",
+       "v": " tab of the ribbon in the Document panel."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Comments"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Select the words you want to say something about."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "New comment"
+       },
+       {
+        "t": "text",
+        "v": ", or press "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+Alt+M"
+       },
+       {
+        "t": "text",
+        "v": ". A card opens in the margin. Type the comment."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "On a card you can reply, resolve the comment when it is settled, or delete it. "
+      },
+      {
+       "t": "bold",
+       "v": "Show comments"
+      },
+      {
+       "t": "text",
+       "v": " hides the cards and brings them back. The PDF never has comments in it. The Word copy does, as Word's own."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Track changes"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click "
+      },
+      {
+       "t": "bold",
+       "v": "Track changes"
+      },
+      {
+       "t": "text",
+       "v": ", or press "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Shift+E"
+      },
+      {
+       "t": "text",
+       "v": ". From then on DocuGrid marks what you change instead of just changing it:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "New words"
+       },
+       {
+        "t": "text",
+        "v": " are underlined."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Deleted words"
+       },
+       {
+        "t": "text",
+        "v": " stay where they were, struck through."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Words that look different"
+       },
+       {
+        "t": "text",
+        "v": ", such as new bold text, have dots under them."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "New and joined paragraphs"
+       },
+       {
+        "t": "text",
+        "v": " have a ¶ sign at their end."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Tables, charts, pictures and equations"
+       },
+       {
+        "t": "text",
+        "v": " that were put in or deleted have a frame."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Each person has a colour, and a bar in the margin shows every paragraph with a change. Point at the bar to see who changed what, and when. "
+      },
+      {
+       "t": "bold",
+       "v": "Your name"
+      },
+      {
+       "t": "text",
+       "v": ", above the comments in the margin, sets the name that others see."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "New numbers from your data are not marked, because nobody typed them."
+      }
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "text",
+       "v": "Some things are not tracked: moving a block, turning a paragraph into a list, captions, the text of notes, and the settings of tables, charts and pictures. They change at once."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Go through the changes"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click "
+      },
+      {
+       "t": "bold",
+       "v": "Review pane"
+      },
+      {
+       "t": "text",
+       "v": ". It lists every change and open comment in the order of the report."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click a card, or use "
+       },
+       {
+        "t": "bold",
+        "v": "Next"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Previous"
+       },
+       {
+        "t": "text",
+        "v": ", to see a change on the page."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Accept"
+       },
+       {
+        "t": "text",
+        "v": " to make the change, or "
+       },
+       {
+        "t": "bold",
+        "v": "Reject"
+       },
+       {
+        "t": "text",
+        "v": " to have it as it was before."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Accept all"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Reject all"
+       },
+       {
+        "t": "text",
+        "v": " do it for the whole report. "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+Z"
+       },
+       {
+        "t": "text",
+        "v": " brings everything back."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Final text"
+      },
+      {
+       "t": "text",
+       "v": " shows the pages without any marks, to read only. Click "
+      },
+      {
+       "t": "bold",
+       "v": "Show the changes"
+      },
+      {
+       "t": "text",
+       "v": " to go back."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Send it to others"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "While changes wait, the "
+      },
+      {
+       "t": "bold",
+       "v": "Publish"
+      },
+      {
+       "t": "text",
+       "v": " panel has a "
+      },
+      {
+       "t": "bold",
+       "v": "Tracked changes"
+      },
+      {
+       "t": "text",
+       "v": " box:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Show them in the PDF:"
+       },
+       {
+        "t": "text",
+        "v": " the PDF has the colours, bars and signs, and says at the foot of each page whose colour is whose. Leave it unticked for the final text, as if you had accepted every change."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Keep them in the Word copy:"
+       },
+       {
+        "t": "text",
+        "v": " the changes are Word's own tracked changes, so others can accept or reject them in Word. Untick it for the final text."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "text",
+       "v": "Tracked changes show what you deleted. Before you send a report outside, untick both boxes, or accept or reject the changes first."
       }
      ]
     }
@@ -10369,7 +10765,42 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "5. Export"
+       "v": "5. Tracked changes"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "This box is there only while the report has changes to accept or reject. Unless you tick "
+      },
+      {
+       "t": "bold",
+       "v": "Show them in the PDF"
+      },
+      {
+       "t": "text",
+       "v": ", the PDF has the final text. See "
+      },
+      {
+       "t": "link",
+       "v": "Comments and track changes",
+       "to": "reviewing"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h3",
+     "c": [
+      {
+       "t": "text",
+       "v": "6. Export"
       }
      ]
     },

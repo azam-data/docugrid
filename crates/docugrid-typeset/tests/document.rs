@@ -986,3 +986,75 @@ fn citations_and_the_reference_list_are_typeset() {
         other => panic!("{:?}", other.map(|_| ())),
     }
 }
+
+/// A report with changes of every kind, by two people.
+fn changed_report() -> Document {
+    let by = |who: &str| json!({"author": who, "at": "2026-12-26T21:30:00+06:00"});
+    let (azam, mina) = (by("Azam"), by("Mina & co"));
+    let text = |t: &str| json!({"type": "text", "text": t});
+    let put_in =
+        |t: &str| json!({"type": "text", "text": t, "marks": {"track": {"inserted": azam}}});
+    let out = |t: &str| json!({"type": "text", "text": t, "marks": {"track": {"deleted": mina}}});
+    let long = "Deposits grew in every quarter of the year. ".repeat(60);
+    let v = json!({"schema_version": 1, "title": "Changed", "sections": [
+    {"id": "s", "master_page": "report-body", "blocks": [
+        {"id": "c", "content": {"type": "contents"}},
+        {"id": "h1", "track": {"inserted": azam}, "content": {"type": "heading", "level": 1, "inlines": [put_in("Results")]}},
+        {"id": "p1", "content": {"type": "paragraph", "inlines": [
+            text("Net income "), out("fell"), put_in("rose"), text(" in 2026. "), text(&long)]}},
+        {"id": "p2", "track": {"deleted": mina}, "content": {"type": "paragraph", "inlines": [out("All of this goes.")]}},
+        {"id": "p3", "content": {"type": "paragraph", "inlines": [text("Untouched.")]}},
+        {"id": "t1", "track": {"deleted": mina}, "content": {"type": "table", "table": "Looks", "caption": [text("Old ratios")]}},
+        {"id": "l1", "content": {"type": "list", "ordered": true, "items": [
+            {"inlines": [text("One")]}, {"inlines": [put_in("Two")], "track": {"inserted": azam}}]}},
+        {"id": "p4", "track": {"formatted": {"author": "Azam", "at": "soon", "was": {"as": {"type": "paragraph"}}}},
+         "content": {"type": "paragraph", "align": "center", "inlines": [text("Centred now.")]}},
+        {"id": "p5", "content": {"type": "paragraph", "style": "callout", "inlines": [text("A callout "), put_in("with more"), text(&long)]}},
+        {"id": "b1", "track": {"inserted": azam}, "content": {"type": "page_break"}},
+        {"id": "e1", "track": {"inserted": azam}, "content": {"type": "equation", "latex": "a = b"}},
+        {"id": "p6", "content": {"type": "paragraph", "inlines": [text("The end.")]}}
+    ]},
+    {"id": "s2", "master_page": "report-body", "columns": {"count": 2, "gap_mm": 8}, "blocks": [
+        {"id": "q1", "content": {"type": "paragraph", "inlines": [put_in("Column one. "), text(&long)]}},
+        {"id": "q2", "content": {"type": "paragraph", "inlines": [text(&long), out("Column two.")]}}
+    ]}]});
+    Document::from_json(v.to_string().as_bytes()).unwrap()
+}
+
+#[test]
+fn a_pdf_can_show_the_tracked_changes() {
+    let changed = changed_report();
+    let accepted = changed.accepted();
+    let theme = Theme::default();
+    let (store, _) = assets();
+    let (data, charts) = (fixture(), charts());
+    let input = |document| Input {
+        document,
+        theme: &theme,
+        data: &data,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    };
+    let options = options(Duration::from_secs(300));
+    let shown = render_document(input(&changed), &options).expect("a PDF with the changes");
+    let last = render_document(input(&accepted), &options).expect("the final PDF");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/changes.pdf"), &shown.pdf).unwrap();
+        std::fs::write(format!("{dir}/final.pdf"), &last.pdf).unwrap();
+    }
+    let markup = compile(input(&changed)).unwrap().markup;
+    // Every block with a change but the break has its two marks.
+    assert_eq!(markup.matches("<dg-cb>\n").count(), 10, "{markup}");
+    assert!(markup.contains("Page break put in"));
+    assert!(markup.contains(r#"("Mina & co", "#));
+    assert_eq!(markup.matches("[¶]").count(), 3);
+    let text = |pdf: &[u8]| format!("{:?}", extract_tagged_text(pdf).unwrap());
+    assert!(text(&shown.pdf).contains("All of this goes."));
+    for gone in ["All of this goes.", "¶", "Old ratios"] {
+        assert!(!text(&last.pdf).contains(gone), "{gone}");
+    }
+    let markup = compile(input(&accepted)).unwrap().markup;
+    assert!(!markup.contains("dg-changes") && !markup.contains("dg-cb"));
+}

@@ -3078,6 +3078,26 @@ fn tracked_changes_are_read_over_and_made_by_replace() {
     s.host_mut().save.push_back(dir.path().join("Copy.docx"));
     let r = call(&mut s, &json!({"cmd":"export_docx"}));
     assert!(r["warnings"].to_string().contains("tracked changes"), "{r}");
+    // Or it has the changes.
+    let plain = std::fs::read(dir.path().join("Copy.docx")).unwrap();
+    for (cmd, file) in [
+        ("export_docx", "Changes.docx"),
+        ("export_pdf", "Changes.pdf"),
+    ] {
+        s.host_mut().save.push_back(dir.path().join(file));
+        let r = call(
+            &mut s,
+            &json!({"cmd":cmd,"preset":"digital","changes":true}),
+        );
+        assert!(r["warnings"].to_string().contains("tracked changes"), "{r}");
+        assert!(!r["warnings"].to_string().contains("changes made"), "{r}");
+    }
+    assert!(
+        std::fs::read(dir.path().join("Changes.docx"))
+            .unwrap()
+            .len()
+            > plain.len()
+    );
     call(&mut s, &json!({"cmd":"undo"}));
     let r = call(&mut s, &json!({"cmd":"undo"}));
     assert_eq!(r["state"]["track_changes"], false);

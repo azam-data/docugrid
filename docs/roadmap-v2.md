@@ -353,7 +353,10 @@ branch `phase-tc`.
 - **TC-3 (2):** a review pane to go through the changes and comments,
   accept or reject one or all, show the report with or without the marks,
   the Word copy with Word's own tracked changes, and a PDF of the final
-  text or with the marks. The last session of the phase.
+  text or with the marks. The last session of the phase. (Done.)
+
+All six sessions are done (December 2026); `phase-tc-notes.md` has the key
+files, decisions and known limits of each.
 
 ### Phase 12: Templates, own styles, list formats and the report's look (5 sessions)
 

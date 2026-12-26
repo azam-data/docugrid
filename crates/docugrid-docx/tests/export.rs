@@ -1014,3 +1014,127 @@ fn comments_are_words_own() {
         4
     );
 }
+
+#[test]
+fn tracked_changes_are_words_own() {
+    let by = |who: &str| serde_json::json!({"author": who, "at": "2026-12-26T21:05:09+06:00"});
+    let text = |t: &str, marks: serde_json::Value| serde_json::json!({"type": "text", "text": t, "marks": marks});
+    let put_in = || serde_json::json!({"track": {"inserted": by("Azam")}});
+    let v = serde_json::json!({"schema_version": 1, "title": "Changed", "track_changes": true, "sections": [{
+    "id": "s", "master_page": "report-body", "blocks": [
+        {"id": "p1", "track": {"inserted": by("Azam")}, "content": {"type": "paragraph", "inlines": [
+            text("Stays ", serde_json::json!({})),
+            text("new", put_in()),
+            text("old", serde_json::json!({"track": {"deleted": by("Boss & co")}})),
+            text("both", serde_json::json!({"track": {"inserted": by("Azam"), "deleted": by("Mina")}})),
+            text("bold", serde_json::json!({"bold": true, "formatted": {
+                "author": "Azam", "at": "soon", "was": {"italic": true}}})),
+            text("site", serde_json::json!({"link": "https://example.com", "track": {"inserted": by("Azam")}})),
+            {"type": "math", "latex": "x", "track": {"inserted": by("Azam")}},
+            {"type": "footnote", "inlines": [text("note", serde_json::json!({}))], "track": {"deleted": by("Azam")}}
+        ]}},
+        {"id": "p2", "track": {"formatted": {"author": "Azam", "at": "2026-12-26T21:06:00+06:00",
+            "was": {"as": {"type": "heading", "level": 2}}}},
+         "content": {"type": "paragraph", "align": "center", "inlines": [text("Was a heading", serde_json::json!({}))]}},
+        {"id": "l1", "track": {"formatted": {"author": "Azam", "at": "2026-12-26T21:06:00+06:00",
+            "was": {"as": {"type": "list", "ordered": true}}}},
+         "content": {"type": "list", "ordered": false, "items": [
+            {"inlines": [text("gone", serde_json::json!({"track": {"deleted": by("Azam")}}))],
+             "track": {"deleted": by("Azam")}}, {"inlines": [text("item", serde_json::json!({}))]}]}},
+        {"id": "p3", "format": {"drop_cap_lines": 3}, "track": {"formatted": {"author": "Azam",
+            "at": "2026-12-26T21:06:00+06:00", "was": {"as": {"type": "paragraph"}}}},
+         "content": {"type": "paragraph", "inlines": [text("The end", serde_json::json!({}))]}},
+        {"id": "b1", "track": {"inserted": by("Azam")}, "content": {"type": "page_break"}},
+        {"id": "e1", "track": {"deleted": by("Azam")}, "content": {"type": "equation", "latex": "y"}},
+        {"id": "i1", "track": {"deleted": by("Azam")}, "content": {"type": "contents", "list": "headings"}}
+    ]}]});
+    let document = docugrid_ast::Document::from_json(v.to_string().as_bytes()).unwrap();
+    let word = |document: &docugrid_ast::Document| {
+        export(Input {
+            document,
+            theme: &Theme::default(),
+            data: &NoData,
+            charts: &docugrid_charts::ChartSet::default(),
+            assets: &docugrid_media::AssetStore::new(),
+            preset: ExportPreset::Digital,
+            fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+        })
+        .expect("exports")
+    };
+    let out = word(&document);
+    if let Ok(dir) = std::env::var("DOCUGRID_DOCX_OUT") {
+        std::fs::write(std::path::Path::new(&dir).join("changes.docx"), &out.bytes).unwrap();
+    }
+    assert!(
+        out.warnings
+            .iter()
+            .any(|w| w.contains("tracked changes in it"))
+    );
+    let files = unzip(&out.bytes);
+    let doc = std::str::from_utf8(&files["word/document.xml"]).unwrap();
+    // The numbers differ; the rest is as written here.
+    let mut plain = String::new();
+    for (n, piece) in doc.split(" w:id=\"1000").enumerate() {
+        plain.push_str(if n == 0 {
+            piece
+        } else {
+            &piece[piece.find('"').unwrap() + 1..]
+        });
+    }
+    let azam = "w:author=\"Azam\" w:date=\"2026-12-26T21:05:09Z\"";
+    let boss = "w:author=\"Boss &amp; co\" w:date=\"2026-12-26T21:05:09Z\"";
+    let later = "w:author=\"Azam\" w:date=\"2026-12-26T21:06:00Z\"";
+    let run = "<w:r><w:t xml:space=\"preserve\">";
+    let gone = "<w:r><w:delText xml:space=\"preserve\">";
+    for needle in [
+        // The end of the paragraph, and the text.
+        format!("<w:p><w:pPr><w:rPr><w:ins {azam}/></w:rPr></w:pPr>"),
+        format!("<w:ins {azam}>{run}new</w:t></w:r></w:ins>"),
+        format!("<w:del {boss}>{gone}old</w:delText></w:r></w:del>"),
+        format!("<w:ins {azam}><w:del w:author=\"Mina\" w:date=\"2026-12-26T21:05:09Z\">{gone}both</w:delText></w:r></w:del></w:ins>"),
+        "<w:r><w:rPr><w:b/><w:bCs/><w:rPrChange w:author=\"Azam\"><w:rPr><w:i/><w:iCs/></w:rPr></w:rPrChange></w:rPr>".into(),
+        format!("w:history=\"1\"><w:ins {azam}><w:r>"),
+        format!("<w:ins {azam}><m:oMath>"),
+        // Looks: a heading before, a numbered list before.
+        format!("<w:jc w:val=\"center\"/><w:pPrChange {later}><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr></w:pPrChange></w:pPr>"),
+        format!("<w:numId w:val=\"1\"/></w:numPr><w:rPr><w:del {azam}/></w:rPr><w:pPrChange {later}><w:pPr><w:pStyle w:val=\"ListParagraph\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"2\"/>"),
+        // A large first letter goes back into its paragraph.
+        format!("w:lineRule=\"exact\"/><w:rPr><w:ins {later}/></w:rPr></w:pPr>"),
+        // Whole blocks.
+        format!("<w:p><w:pPr><w:rPr><w:ins {azam}/></w:rPr></w:pPr><w:ins {azam}><w:r><w:br w:type=\"page\"/></w:r></w:ins></w:p>"),
+        format!("<w:del {azam}><m:oMath>"),
+        "<w:delInstrText xml:space=\"preserve\"> TOC".into(),
+    ] {
+        assert!(plain.contains(&needle), "{needle}\n{plain}");
+    }
+    let xml = roxmltree::Document::parse(doc).unwrap();
+    let mut ids: Vec<_> = xml
+        .descendants()
+        .filter(|d| ["ins", "del", "rPrChange", "pPrChange"].contains(&d.tag_name().name()))
+        .map(|d| d.attribute((W, "id")).unwrap())
+        .collect();
+    let count = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), count);
+    // Nothing is a change in a change of the same kind, and no text taken
+    // out is left as plain text.
+    for d in xml.descendants().filter(|d| d.has_tag_name((W, "del"))) {
+        assert!(!d.descendants().skip(1).any(|c| c.has_tag_name((W, "del"))));
+        assert!(!d.descendants().any(|c| c.has_tag_name((W, "t"))));
+    }
+    let settings = |files: &BTreeMap<String, Vec<u8>>| {
+        String::from_utf8(files["word/settings.xml"].clone()).unwrap()
+    };
+    assert!(settings(&files).contains("<w:trackRevisions/>"));
+
+    // The final text has none of it.
+    let out = word(&document.accepted());
+    assert!(out.warnings.iter().all(|w| !w.contains("tracked")));
+    let files = unzip(&out.bytes);
+    let doc = std::str::from_utf8(&files["word/document.xml"]).unwrap();
+    for tag in ["<w:ins", "<w:del", "Change ", ">old<", ">gone<"] {
+        assert!(!doc.contains(tag), "{tag}");
+    }
+    assert!(!settings(&files).contains("trackRevisions"));
+}

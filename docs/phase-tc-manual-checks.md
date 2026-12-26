@@ -165,3 +165,38 @@ Use a report with changes by two people and a comment (session 4's will do).
     should any edit from the ribbon or an undo.
 63. **Names:** a paragraph changed by two people should give a card for each,
     in the colours of the pages.
+
+## The Word copy and the PDF with the changes (session 6)
+
+Use the report of the items before, with changes by two people waiting. Real
+Word has not opened these files yet, so items 65 to 70 matter most.
+
+64. **The box:** open **Publish**. A **Tracked changes** box should be there,
+    with **Show them in the PDF** unticked and **Keep them in the Word copy**
+    ticked. Accept all in the report: the box should go. Undo brings it back.
+65. **Word copy:** press **Export Word copy** and open the file in Word. It
+    should open without a repair message, with the changes under **Review**:
+    new and deleted words, who made them, and the date and time DocuGrid has.
+66. **Reject all in Word:** the text should be as it was before the changes,
+    with paragraphs split by an Enter joined again and new page breaks gone.
+67. **Accept all in Word** (in a fresh copy): the text should be what **Final
+    text** shows in DocuGrid. A deleted table, its caption and its lines should
+    be gone, and a deleted chart too.
+68. **Looks in Word:** a word made bold and a paragraph that was a heading
+    should show as formatting changes, and reject back to how they looked.
+69. **Equations and notes in Word:** a new equation and a deleted footnote
+    should be tracked, and accept and reject as text does.
+70. **Tracking goes on:** if Track changes is on in the report, it should be on
+    in the Word copy.
+71. **Final text in Word:** untick **Keep them in the Word copy** and export.
+    Word should show no changes at all.
+72. **PDF with the changes:** tick **Show them in the PDF**. The pages on the
+    right should show them, and so should the exported PDF: colours, bars in the
+    margin, ¶ signs, frames round whole blocks, a label at a page break, and at
+    the foot of each page with a change the names in their colours. The names
+    should not stand on the footer's text.
+73. **PDF of the final text:** untick it and export. No marks, no names and no
+    deleted words should be there, also when you search the PDF for one.
+74. **Page columns and a landscape table:** in the PDF with the changes, look at
+    a change in a section with two columns and at a new wide table. The bar
+    should stand beside its own column, and the frame on the table's own page.

@@ -37,6 +37,7 @@ use crate::theme::{
     RunningPart, Theme,
 };
 
+mod changes;
 mod characters;
 mod notes;
 mod page_look;
@@ -556,6 +557,11 @@ struct Ctx<'a> {
     endnotes: notes::Endnotes,
     /// Whose tracked changes it has, which gives their colours.
     change_authors: Vec<&'a str>,
+    /// Whether the markup shows them all by itself (a PDF with the changes);
+    /// on the live pages the app draws what is not text.
+    shows_changes: bool,
+    /// What goes at the end of the last item of the list being written.
+    list_end: String,
     /// The block being written was taken out (a tracked change): it is
     /// shown, but not numbered or listed.
     gone: bool,
@@ -641,6 +647,8 @@ fn compile_with<'a>(
         drop: None,
         small_caps: false,
         endnotes: notes::Endnotes::default(),
+        shows_changes: !cache_live && input.document.has_changes(),
+        list_end: String::new(),
         change_authors: input.document.change_authors(),
         gone: false,
     };
@@ -1038,6 +1046,7 @@ impl Ctx<'_> {
         {
             p.push_str(PICK_FN);
         }
+        p.push_str(&self.changes_prologue());
         p.push_str(PREVIEW_LAYERS_MARKER);
         p.push('\n');
         self.out = p;
@@ -1407,10 +1416,13 @@ impl Ctx<'_> {
         range: Range<usize>,
         mp: &MasterPage,
     ) -> Result<Vec<(String, bool, usize)>, CompileError> {
-        let mut items = Vec::new();
+        let mut items: Vec<(String, bool, usize)> = Vec::new();
         let mut i = range.start;
         while i < range.end {
             if matches!(blocks[i].content, BlockContent::ColumnBreak) {
+                if let Some((above, ..)) = items.last_mut() {
+                    above.push_str(&self.break_sign(&blocks[i]));
+                }
                 items.push((String::new(), true, i));
                 i += 1;
                 continue;
@@ -1435,6 +1447,7 @@ impl Ctx<'_> {
             } else {
                 self.block(&blocks[i], mp, &mut out)?;
             }
+            out = self.with_marks(&blocks[i..j], mp, out);
             if self.marks {
                 let mut start = String::new();
                 let mut end = String::new();
@@ -1539,6 +1552,10 @@ impl Ctx<'_> {
                     }
                 };
                 inner.push_str(&self.empty_line(inlines, &block.id));
+                inner.push_str(
+                    &self.end_sign(block.track.inserted.as_ref(), block.track.deleted.as_ref()),
+                );
+                inner.push_str(&self.text_end(block));
                 let inner = self.paragraph(block, *align, inner);
                 self.tabbed = false;
                 match style {
@@ -1557,6 +1574,9 @@ impl Ctx<'_> {
                 self.in_heading = false;
                 let mut inner = inner?;
                 inner.push_str(&self.empty_line(inlines, &block.id));
+                inner.push_str(
+                    &self.end_sign(block.track.inserted.as_ref(), block.track.deleted.as_ref()),
+                );
                 let heading = format!(
                     "#heading(level: {}, {})[{inner}] <{id}>",
                     (*level).clamp(1, 3),
@@ -1565,10 +1585,11 @@ impl Ctx<'_> {
                 self.line_spacing(block, heading)
             }
             BlockContent::List { ordered, items } => {
+                self.list_end = self.text_end(block);
                 let list = self.list(*ordered, items, &block.id, &[])?;
                 self.line_spacing(block, list)
             }
-            BlockContent::PageBreak => "#pagebreak()".to_string(),
+            BlockContent::PageBreak => format!("{}#pagebreak()", self.break_sign(block)),
             BlockContent::ColumnBreak => String::new(),
             BlockContent::Bibliography { all } => self.bibliography(*all),
             BlockContent::Index => self.index(),
@@ -1652,9 +1673,13 @@ impl Ctx<'_> {
             self.slot = Slot::Item(item.clone());
             let mut s = self.inlines(&it.inlines, id)?;
             s.push_str(&self.empty_line(&it.inlines, id));
+            s.push_str(&self.end_sign(it.track.inserted.as_ref(), it.track.deleted.as_ref()));
             if !it.children.is_empty() {
                 s.push(' ');
                 s.push_str(&self.list(ordered, &it.children, id, &item)?);
+            }
+            if path.is_empty() && n + 1 == items.len() {
+                s.push_str(&std::mem::take(&mut self.list_end));
             }
             parts.push(format!("[{s}]"));
         }

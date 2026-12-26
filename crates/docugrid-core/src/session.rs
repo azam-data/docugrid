@@ -867,7 +867,8 @@ impl<H: Host> Session<H> {
             Request::Preview {
                 max_pages,
                 hidden_layers,
-            } => Ok(self.preview(max_pages, &hidden_layers)),
+                changes,
+            } => Ok(self.preview(max_pages, &hidden_layers, changes)),
             Request::PageMap => Ok(self.page_map()),
             Request::LiveLayout { accepted } => Ok(self.live_layout(accepted)),
             Request::LiveRecheck => self.live_ask(LiveCall::Recheck),
@@ -919,8 +920,9 @@ impl<H: Host> Session<H> {
                 layers,
                 hidden_layers,
                 signback_marks,
-            } => self.export(preset, layers, &hidden_layers, signback_marks),
-            Request::ExportDocx => self.export_docx(),
+                changes,
+            } => self.export(preset, layers, &hidden_layers, signback_marks, changes),
+            Request::ExportDocx { changes } => self.export_docx(changes),
             Request::SignbackOpenPdf => reply(self.signback_open_pdf()?),
             Request::SignbackAddScan { page } => self.signback_add_scan(page),
             Request::SignbackErase { scan, strokes } => reply(self.signback_erase(scan, strokes)?),
@@ -2010,9 +2012,8 @@ impl<H: Host> Session<H> {
     }
 
     /// `lenient`: a value that can't be shown says so in its place, instead
-    /// of stopping the render. The changes tracked in the text are drawn on
-    /// the live pages only; everything else shows the text as it is with
-    /// them accepted.
+    /// of stopping the render. The tracked changes are there with
+    /// `shows_changes` only; else the text is as it is with them accepted.
     fn snapshot(&mut self, lenient: bool, shows_changes: bool) -> RenderInput {
         let fonts = self.doc_fonts();
         let data = self.doc.resolved();
@@ -2031,8 +2032,8 @@ impl<H: Host> Session<H> {
         }
     }
 
-    fn preview(&mut self, max_pages: u32, hidden: &[PdfLayer]) -> Step {
-        let input = self.snapshot(true, false);
+    fn preview(&mut self, max_pages: u32, hidden: &[PdfLayer], changes: bool) -> Step {
+        let input = self.snapshot(true, changes);
         let timeout = self.config.preview_timeout;
         let max = usize::try_from(max_pages.clamp(1, 20)).unwrap_or(3);
         let hidden = typeset_layers(hidden);
@@ -2072,11 +2073,14 @@ impl<H: Host> Session<H> {
     }
 
     /// What an export says about the report's tracked changes, if it has any.
-    fn changes_note(&self) -> Option<String> {
-        self.doc.document().has_changes().then(|| {
+    fn changes_note(&self, shown: bool) -> Option<String> {
+        let note = if shown {
+            "it shows the report's tracked changes and who made them"
+        } else {
             "it shows the text with all tracked changes made; they are still marked in the report"
-                .to_owned()
-        })
+        };
+        let any = self.doc.document().has_changes();
+        any.then(|| note.to_owned())
     }
 
     fn export(
@@ -2085,9 +2089,10 @@ impl<H: Host> Session<H> {
         layers: bool,
         hidden: &[PdfLayer],
         signback_marks: bool,
+        changes: bool,
     ) -> Result<Step> {
-        let input = self.snapshot(false, false);
-        let note = self.changes_note();
+        let mut input = self.snapshot(false, false);
+        let note = self.changes_note(changes);
         // Headings out of order would stop the PDF/UA check with Typst's
         // own words; say it in plain words first.
         let headings = input.document.heading_order_problems();
@@ -2102,6 +2107,20 @@ impl<H: Host> Session<H> {
                     problems: vec![other.to_string()],
                 },
             }));
+        }
+        if changes && self.doc.document().has_changes() {
+            // All is there that the final text needs; what was taken out may
+            // show something that is gone.
+            input = self.snapshot(true, true);
+            let headings = input.document.heading_order_problems();
+            if !headings.is_empty() {
+                let problems = headings.into_iter();
+                return Ok(Step::Reply(Response::ExportBlocked {
+                    problems: problems
+                        .map(|p| format!("with the tracked changes shown: {p}"))
+                        .collect(),
+                }));
+            }
         }
         let suggested = format!("{}.pdf", safe_file_stem(&input.document.title));
         let Some(path) = self.host.pick_save(FileKind::Pdf, &suggested) else {
@@ -2149,9 +2168,9 @@ impl<H: Host> Session<H> {
         )))
     }
 
-    fn export_docx(&mut self) -> Result<Step> {
-        let input = self.snapshot(false, false);
-        let note = self.changes_note();
+    fn export_docx(&mut self, changes: bool) -> Result<Step> {
+        let mut input = self.snapshot(false, false);
+        let note = self.changes_note(false).filter(|_| !changes);
         if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
             return Ok(Step::Reply(match e {
                 CompileError::BrokenReferences(list) => Response::ExportBlocked { problems: list },
@@ -2159,6 +2178,9 @@ impl<H: Host> Session<H> {
                     problems: vec![other.to_string()],
                 },
             }));
+        }
+        if changes && self.doc.document().has_changes() {
+            input = self.snapshot(true, true);
         }
         let suggested = format!("{}.docx", safe_file_stem(&input.document.title));
         let Some(path) = self.host.pick_save(FileKind::Docx, &suggested) else {

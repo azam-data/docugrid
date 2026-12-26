@@ -34,6 +34,10 @@ function syncLayerBoxes() {
   for (const c of document.querySelectorAll('#publish-layers input[data-layer]')) c.disabled = !on;
 }
 
+/** The report has changes that wait to be accepted or rejected. */
+const hasChanges = () => Boolean(store.state?.change_authors?.length);
+const shownChanges = (box) => hasChanges() && $(box).checked;
+
 /** The print shop's copy goes without sign-back marks. */
 function syncPreset() {
   const shop = $('select-pdf-preset').value === 'print_shop';
@@ -45,7 +49,7 @@ async function renderPages() {
   const canvas = $('pdf-preview-canvas');
   fill(canvas, h('div', { class: 'muted' }, 'Drawing pages…'));
   await settled();
-  const r = await call('preview', { max_pages: 6, hidden_layers: hiddenLayers() });
+  const r = await call('preview', { max_pages: 6, hidden_layers: hiddenLayers(), changes: shownChanges('chk-pdf-changes') });
   for (const u of urls) URL.revokeObjectURL(u);
   urls = [];
   if (r.kind !== 'preview') {
@@ -69,7 +73,7 @@ async function exportPdf() {
   const preset = $('select-pdf-preset').value;
   const layers = $('chk-layers').checked;
   const signback_marks = $('chk-signback-marks').checked;
-  const r = await callInOrder('export_pdf', { preset, layers, hidden_layers: hiddenLayers(), signback_marks });
+  const r = await callInOrder('export_pdf', { preset, layers, hidden_layers: hiddenLayers(), signback_marks, changes: shownChanges('chk-pdf-changes') });
   btn.disabled = false;
   if (r.kind === 'exported') {
     status.textContent = `Saved ${r.file_name} (${r.pages} pages, PDF/A-2a and PDF/UA-1).`;
@@ -92,7 +96,7 @@ async function exportDocx() {
   status.textContent = 'Checking the report…';
   fill($('publish-warnings'));
   await settled();
-  const r = await callInOrder('export_docx', {});
+  const r = await callInOrder('export_docx', { changes: shownChanges('chk-docx-changes') });
   btn.disabled = false;
   if (r.kind === 'exported_docx') {
     status.textContent = `Saved ${r.file_name} (Word copy for editing).`;
@@ -118,16 +122,19 @@ function subtab(name) {
 export function initPublish() {
   on('workspace', (name) => {
     if (name !== 'publish') return;
+    show($('publish-changes'), hasChanges());
     renderProblems();
     renderPages();
   });
   on('state', () => {
+    show($('publish-changes'), hasChanges());
     if (store.workspace === 'publish') renderProblems();
   });
   on('quick-export', exportPdf);
   $('btn-export').addEventListener('click', exportPdf);
   $('btn-export-docx').addEventListener('click', exportDocx);
   $('select-pdf-preset').addEventListener('change', syncPreset);
+  $('chk-pdf-changes').addEventListener('change', renderPages);
   $('chk-layers').addEventListener('change', () => {
     syncLayerBoxes();
     renderPages();

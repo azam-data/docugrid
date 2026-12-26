@@ -1,4 +1,6 @@
-// Phase TC sessions 2 and 3: edits while changes are tracked.
+// Phase TC sessions 2 to 6: edits while changes are tracked.
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { test, expect, coreDocument } from './fixtures.mjs';
 
 test('typing and deleting are tracked under the user’s name', async ({ page, app }) => {
@@ -96,4 +98,36 @@ test('the review pane accepts and rejects, and the final text is only read', asy
   await page.click('#review-reject-all');
   await expect(cards).toHaveCount(0);
   await expect.poll(text).toBe('Income ');
+});
+
+test('the PDF and the Word copy can have the changes', async ({ page, app }) => {
+  await page.locator('#editor .ProseMirror').click();
+  await page.keyboard.type('Income ');
+  await app.workspace('publish');
+  await expect(page.locator('#publish-changes')).toBeHidden();
+  await app.workspace('document');
+  await page.locator('#editor .ProseMirror').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Control+Shift+E');
+  await page.fill('#cd-name', 'Rana');
+  await page.click('#modal-calc button:has-text("Save")');
+  await expect(page.locator('#btn-track')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#editor .ProseMirror').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('rose');
+  await expect.poll(async () => JSON.stringify(await coreDocument(app))).toContain('"inserted"');
+
+  await app.workspace('publish');
+  await expect(page.locator('#publish-changes')).toBeVisible();
+  await expect(page.locator('#chk-pdf-changes')).not.toBeChecked();
+  await expect(page.locator('#chk-docx-changes')).toBeChecked();
+  for (const [button, file] of [['#btn-export', 'changes.pdf'], ['#btn-export-docx', 'changes.docx']]) {
+    if (file.endsWith('pdf')) await page.check('#chk-pdf-changes');
+    const at = path.join(app.scratch, file);
+    await app.pick('save', at);
+    await page.click(button);
+    await expect(page.locator('#export-status')).toContainText(`Saved ${file}`, { timeout: 60_000 });
+    await expect(page.locator('#publish-warnings')).toContainText('tracked changes');
+    expect(existsSync(at)).toBe(true);
+  }
 });

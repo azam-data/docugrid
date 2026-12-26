@@ -498,6 +498,9 @@ pub enum Request {
         /// Layers to leave out of the preview (as a PDF viewer would).
         #[serde(default)]
         hidden_layers: Vec<PdfLayer>,
+        /// Show the tracked changes, as `export_pdf` does with `changes`.
+        #[serde(default)]
+        changes: bool,
     },
     /// Page view part 2: where each section and block lands in the PDF,
     /// and the page numbers it prints. Laid out like the PDF (no file).
@@ -608,9 +611,18 @@ pub enum Request {
         /// Draw the 1 mm sign-back corner marks (default on).
         #[serde(default = "default_true")]
         signback_marks: bool,
+        /// Show the tracked changes, each in its author's colour (default:
+        /// the final text, with all of them made).
+        #[serde(default)]
+        changes: bool,
     },
     /// Export an editable Word copy (asks where).
-    ExportDocx,
+    ExportDocx {
+        /// Keep the tracked changes, as Word's own (default: the final
+        /// text, with all of them made).
+        #[serde(default)]
+        changes: bool,
+    },
     /// Sign-back Review Studio, step 1: pick the exported PDF that was
     /// printed and signed. Clears any scans from an earlier PDF.
     SignbackOpenPdf,

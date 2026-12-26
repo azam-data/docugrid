@@ -21,6 +21,7 @@
 //! equation converter does not know).
 //! Nothing here reads or writes files: the caller gets bytes.
 
+mod changes;
 mod comments;
 mod omml;
 mod page_look;
@@ -31,10 +32,10 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
-    Align, Block, BlockContent, BlockId, BorderStyle, ChartWidth, Citations, ContentsList,
-    DocumentDetails, EndnotePlace, Indents, IndexTerm, Inline, Lang, ListItem, Marks,
-    ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement, Script, Section, Sparkline,
-    TabAlign, TabLeader, TabStop, TableLayout, TableLines, index_mark_at,
+    Align, Block, BlockContent, BlockId, BlockTrack, BorderStyle, Change, ChartWidth, Citations,
+    ContentsList, DocumentDetails, EndnotePlace, FormatChange, Indents, IndexTerm, Inline, Lang,
+    ListItem, Marks, ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement, Script, Section,
+    Sparkline, TabAlign, TabLeader, TabStop, TableLayout, TableLines, Track, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
@@ -45,6 +46,7 @@ use docugrid_typeset::theme::{
 };
 use docugrid_typeset::{SPARKLINE_WIDTH_EM, draw_sparkline, theme::Generated};
 
+use changes::Changes;
 use comments::Comments;
 pub use omml::{Converted, to_omml};
 use page_look::Behind;
@@ -308,6 +310,7 @@ struct Writer<'a> {
     sparklines: BTreeMap<String, Picture>,
     images: BTreeMap<String, Picture>,
     comments: Comments,
+    changes: Changes,
     footnotes: Vec<String>,
     endnotes: Vec<String>,
     /// Ordered flag of each list instance (`w:num`), in order.
@@ -362,6 +365,7 @@ impl<'a> Writer<'a> {
             sparklines: BTreeMap::new(),
             images: BTreeMap::new(),
             comments: Comments::new(input.document),
+            changes: Changes::default(),
             footnotes: Vec::new(),
             endnotes: Vec::new(),
             lists: Vec::new(),
@@ -428,6 +432,9 @@ impl<'a> Writer<'a> {
             .flat_map(|s| s.blocks.iter())
             .enumerate()
         {
+            // What was taken out has the number it would have, and leaves it
+            // to the next one.
+            let before = (tables, figures, equations);
             let text = match &block.content {
                 BlockContent::Table { .. } => {
                     tables += 1;
@@ -452,6 +459,9 @@ impl<'a> Writer<'a> {
                 BlockContent::Index => "index".into(),
                 BlockContent::Contents { .. } => "contents".into(),
             };
+            if block.is_gone() {
+                (tables, figures, equations) = before;
+            }
             self.targets.insert(
                 block.id.as_str().to_string(),
                 Target {
@@ -476,6 +486,7 @@ impl<'a> Writer<'a> {
 
     // ---- runs ---------------------------------------------------------
 
+    /// What goes in a run's `w:rPr`.
     fn run_props(&self, text: &str, marks: &Marks, lang: Option<Lang>) -> String {
         let mut p = String::new();
         if marks.link.is_some() {
@@ -541,15 +552,18 @@ impl<'a> Writer<'a> {
         } else if text.chars().any(is_bangla) || lang == Some(Lang::Bn) {
             p.push_str("<w:lang w:bidi=\"bn-BD\"/>");
         }
-        if p.is_empty() {
-            p
-        } else {
-            format!("<w:rPr>{p}</w:rPr>")
-        }
+        p
     }
 
     fn text_run(&self, text: &str, marks: &Marks, lang: Option<Lang>) -> String {
-        let props = self.run_props(text, marks, lang);
+        let mut props = self.run_props(text, marks, lang);
+        if let Some(change) = marks.formatted.as_deref() {
+            let was = self.run_props(text, &change.was, lang);
+            props.push_str(&self.changes.look("w:rPr", &change.author, &change.at, &was));
+        }
+        if !props.is_empty() {
+            props = format!("<w:rPr>{props}</w:rPr>");
+        }
         // A tab is Word's own element; in `w:t` it would be a space.
         let body = text
             .split('\t')
@@ -581,10 +595,11 @@ impl<'a> Writer<'a> {
         let mut s = String::new();
         let data = self.input.data;
         for (n, i) in inlines.iter().enumerate() {
+            let track = i.track();
             match i {
                 Inline::Text { text, marks } => {
                     if let Some(index) = index_mark_at(inlines, n) {
-                        s.push_str(&index_mark(index));
+                        s.push_str(&self.changes.runs(track, index_mark(index)));
                     }
                     let mut runs = String::new();
                     for (n, line) in text.split('\n').enumerate() {
@@ -595,9 +610,19 @@ impl<'a> Writer<'a> {
                             runs.push_str(&self.text_run(line, marks, lang));
                         }
                     }
+                    let runs = self.changes.runs(track, runs);
                     let (before, after) = self.comments.around(marks);
                     s.push_str(&before);
                     match &marks.link {
+                        // It was taken out along with what it leads to.
+                        Some(l)
+                            if i.is_deleted()
+                                && l.as_str()
+                                    .strip_prefix('#')
+                                    .is_some_and(|id| !self.targets.contains_key(id)) =>
+                        {
+                            s.push_str(&runs);
+                        }
                         Some(l) => {
                             let l = l.as_str().to_string();
                             s.push_str(&self.link(&l, &runs));
@@ -607,14 +632,23 @@ impl<'a> Writer<'a> {
                     s.push_str(&after);
                 }
                 Inline::DataPill { reference, .. } => match data.pill(reference) {
-                    Some(v) => s.push_str(&self.text_run(&v, &Marks::default(), lang)),
+                    Some(v) => {
+                        let run = self.text_run(&v, &Marks::default(), lang);
+                        s.push_str(&self.changes.runs(track, run));
+                    }
                     None => {
                         self.broken.insert(format!("data pill {reference}"));
                     }
                 },
-                Inline::Sparkline(sparkline) => s.push_str(&self.sparkline(sparkline)),
+                Inline::Sparkline(sparkline) => {
+                    let run = self.sparkline(sparkline);
+                    s.push_str(&self.changes.runs(track, run));
+                }
                 Inline::Citation(c) => match self.cites.cite(c) {
-                    Some(label) => s.push_str(&self.text_run(&label, &Marks::default(), lang)),
+                    Some(label) => {
+                        let run = self.text_run(&label, &Marks::default(), lang);
+                        s.push_str(&self.changes.runs(track, run));
+                    }
                     None => {
                         self.broken
                             .insert(format!("citation of source {}", c.source));
@@ -628,7 +662,8 @@ impl<'a> Writer<'a> {
                                 latex.chars().take(40).collect::<String>()
                             ));
                         }
-                        let _ = write!(s, "<m:oMath>{}</m:oMath>", c.xml);
+                        let math = format!("<m:oMath>{}</m:oMath>", c.xml);
+                        s.push_str(&self.changes.runs(track, math));
                     }
                     Err(r) => {
                         self.broken.insert(format!("data pill {r}"));
@@ -638,12 +673,15 @@ impl<'a> Writer<'a> {
                 {
                     Some(t) => {
                         let run = self.text_run(&t.text, &Marks::default(), lang);
+                        let run = self.changes.runs(track, run);
                         let _ = write!(
                             s,
                             "<w:hyperlink w:anchor=\"{}\" w:history=\"1\">{run}</w:hyperlink>",
                             t.bookmark
                         );
                     }
+                    // It was taken out along with what it refers to.
+                    None if i.is_deleted() => {}
                     None => {
                         self.broken.insert(format!("#{target}"));
                     }
@@ -664,12 +702,14 @@ impl<'a> Writer<'a> {
                     notes.push(format!(
                         "<w:{kind} w:id=\"{id}\"><w:p><w:pPr><w:pStyle w:val=\"{style}Text\"/></w:pPr><w:r><w:rPr><w:rStyle w:val=\"{style}Reference\"/></w:rPr><w:{kind}Ref/></w:r><w:r><w:t xml:space=\"preserve\"> </w:t></w:r>{inner}</w:p></w:{kind}>"
                     ));
-                    let _ = write!(
-                        s,
+                    let run = format!(
                         "<w:r><w:rPr><w:rStyle w:val=\"{style}Reference\"/></w:rPr><w:{kind}Reference w:id=\"{id}\"/></w:r>"
                     );
+                    s.push_str(&self.changes.runs(track, run));
                 }
-                Inline::LineBreak { .. } => s.push_str("<w:r><w:br/></w:r>"),
+                Inline::LineBreak { .. } => {
+                    s.push_str(&self.changes.runs(track, "<w:r><w:br/></w:r>".into()));
+                }
             }
         }
         s
@@ -680,7 +720,8 @@ impl<'a> Writer<'a> {
     /// A paragraph's properties, in the order the schema asks for: how it
     /// flows from page to page (for the paragraph `own` describes), `list`
     /// (`w:numPr`), its tab stops, the text's direction, then `layout`
-    /// (`w:spacing`, `w:ind`, `w:jc`).
+    /// (`w:spacing`, `w:ind`, `w:jc`). They go in `w:pPr`, see
+    /// [`Self::p_pr`].
     fn para_props(
         style: Option<&str>,
         block: &Block,
@@ -711,11 +752,63 @@ impl<'a> Writer<'a> {
             p.push_str("<w:bidi/>");
         }
         p.push_str(layout);
-        if p.is_empty() {
-            p
-        } else {
-            format!("<w:pPr>{p}</w:pPr>")
+        p
+    }
+
+    /// `w:pPr` with these properties, how the block looked `before` if that
+    /// was changed, and whether the paragraph's end was put in or taken out.
+    fn p_pr(&self, props: &str, block: &Block, before: Option<&str>, end: &Track) -> String {
+        let end = self
+            .changes
+            .end(end.inserted.as_ref(), end.deleted.as_ref());
+        let look = match (block.track.formatted.as_deref(), before) {
+            (Some(by), Some(was)) => self.changes.look("w:pPr", &by.author, &by.at, was),
+            _ => String::new(),
+        };
+        if props.is_empty() && end.is_empty() && look.is_empty() {
+            return String::new();
         }
+        format!("<w:pPr>{props}{end}{look}</w:pPr>")
+    }
+
+    /// The properties of a paragraph or heading, and the name of its style.
+    fn text_props(&self, block: &Block) -> (String, Option<String>) {
+        let (style, inset, jc) = match &block.content {
+            BlockContent::Heading { level, .. } => {
+                (Some(format!("Heading{}", (*level).clamp(1, 3))), 0, "")
+            }
+            BlockContent::Paragraph { style, align, .. } => {
+                let (style, inset) = match style {
+                    ParagraphStyle::Normal => (None, 0),
+                    ParagraphStyle::Callout => (Some("Callout".into()), CALLOUT_INSET),
+                    ParagraphStyle::Quote => (Some("Quote".into()), QUOTE_INSET),
+                };
+                let jc = match align {
+                    Align::Start => "",
+                    Align::Center => "<w:jc w:val=\"center\"/>",
+                    Align::End => "<w:jc w:val=\"end\"/>",
+                    Align::Justify => "<w:jc w:val=\"both\"/>",
+                };
+                (style, inset, jc)
+            }
+            _ => (None, 0, ""),
+        };
+        let own = Own::inset(inset);
+        let layout = format!("{}{jc}", self.layout_props(block, own));
+        let props = Self::para_props(style.as_deref(), block, Some(own), "", &layout);
+        (props, style)
+    }
+
+    /// `w:pPr` of a paragraph or heading, and the name of its style.
+    fn text_p_pr(&self, block: &Block) -> (String, Option<String>) {
+        let (props, style) = self.text_props(block);
+        let by = block.track.formatted.as_deref();
+        let was = by.map(|c| self.text_props(&changes::before(block, c)).0);
+        let end = Track {
+            inserted: block.track.inserted.clone(),
+            deleted: block.track.deleted.clone(),
+        };
+        (self.p_pr(&props, block, was.as_deref(), &end), style)
     }
 
     /// Writes a paragraph's large first letter to `out`, as Word keeps it: in
@@ -735,6 +828,7 @@ impl<'a> Writer<'a> {
         let letter = text[..drop.len].to_owned();
         text.replace_range(..drop.len, "");
         let mut look = marks.clone();
+        let taken_out = block.is_gone();
         if text.is_empty() {
             rest.remove(0);
             self.comments.skip(&look.comments, rest.first_mut());
@@ -748,11 +842,48 @@ impl<'a> Writer<'a> {
         // down to where the text's own last line stands.
         let lower = LETTER_DESCENT_EM * (size - typo.body_size_pt);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        {
-            look.size_half_pt = Some((size * 2.0).round() as u16);
+        let half_pt = (size * 2.0).round() as u16;
+        let large = |m: &mut Marks| {
+            m.size_half_pt = Some(half_pt);
+            (m.script, m.small_caps, m.letter_spacing_tenths_pt) = (None, false, None);
+            (m.underline, m.strike, m.highlight, m.index) = (false, false, None, None);
+        };
+        // Without its frame's end, the letter goes on into its paragraph.
+        // That is how a new large letter is rejected, and the first letter of
+        // a new paragraph goes with the rest of it.
+        let mut end = Track {
+            inserted: look
+                .track
+                .inserted
+                .clone()
+                .and(block.track.inserted.clone()),
+            deleted: block.track.deleted.clone().filter(|_| taken_out),
+        };
+        match block.track.formatted.as_deref() {
+            Some(by) if by.was.format.drop_cap_lines.is_none() => {
+                let was = match look.formatted.take() {
+                    Some(was) => was.was,
+                    None => Marks {
+                        track: Track::NONE,
+                        comments: Vec::new(),
+                        index: None,
+                        ..look.clone()
+                    },
+                };
+                let (author, at) = (by.author.clone(), by.at.clone());
+                end.inserted.get_or_insert_with(|| Change {
+                    author: author.clone(),
+                    at: at.clone(),
+                });
+                look.formatted = Some(Box::new(FormatChange { author, at, was }));
+            }
+            _ => {
+                if let Some(was) = look.formatted.as_deref_mut() {
+                    large(&mut was.was);
+                }
+            }
         }
-        (look.script, look.small_caps, look.letter_spacing_tenths_pt) = (None, false, None);
-        (look.underline, look.strike, look.highlight, look.index) = (false, false, None, None);
+        large(&mut look);
         #[allow(clippy::cast_possible_truncation)]
         let (exact, position) = (
             (lines * pitch * 20.0).round() as i64,
@@ -763,11 +894,15 @@ impl<'a> Writer<'a> {
             &format!("<w:position w:val=\"{position}\"/><w:sz "),
             1,
         );
+        let run = self.changes.runs(&look.track, run);
+        let end = self
+            .changes
+            .end(end.inserted.as_ref(), end.deleted.as_ref());
         let style = style.map_or_else(String::new, |s| format!("<w:pStyle w:val=\"{s}\"/>"));
         let bidi = if block.is_rtl() { "<w:bidi/>" } else { "" };
         let _ = write!(
             out,
-            "<w:p><w:pPr>{style}<w:keepNext/><w:framePr w:dropCap=\"drop\" w:lines=\"{}\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/>{bidi}<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{exact}\" w:lineRule=\"exact\"/></w:pPr>{run}</w:p>",
+            "<w:p><w:pPr>{style}<w:keepNext/><w:framePr w:dropCap=\"drop\" w:lines=\"{}\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/>{bidi}<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{exact}\" w:lineRule=\"exact\"/>{end}</w:pPr>{run}</w:p>",
             drop.lines
         );
         Some(rest)
@@ -844,14 +979,15 @@ impl<'a> Writer<'a> {
     }
 
     /// The items of a list; `last` says that nothing of the list comes
-    /// after them.
+    /// after them. `was` is the list and its number before its look was
+    /// changed.
     fn list(
         &mut self,
         items: &[ListItem],
         num: usize,
         level: usize,
         last: bool,
-        block: &Block,
+        (block, was): (&Block, Option<&(Block, usize)>),
         out: &mut String,
     ) {
         for (i, item) in items.iter().enumerate() {
@@ -871,17 +1007,17 @@ impl<'a> Writer<'a> {
                 right: 0,
                 hanging: LIST_HANGING,
             };
-            let props = Self::para_props(
-                Some("ListParagraph"),
-                block,
-                Some(own),
-                &format!(
+            let props = |block: &Block, num: usize| {
+                let number = format!(
                     "<w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"{num}\"/></w:numPr>"
-                ),
-                &self.layout_props(block, own),
-            );
+                );
+                let layout = self.layout_props(block, own);
+                Self::para_props(Some("ListParagraph"), block, Some(own), &number, &layout)
+            };
+            let before = was.map(|(b, num)| props(b, *num));
+            let props = self.p_pr(&props(block, num), block, before.as_deref(), &item.track);
             let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
-            self.list(&item.children, num, level + 1, last, block, out);
+            self.list(&item.children, num, level + 1, last, (block, was), out);
         }
     }
 
@@ -1077,8 +1213,10 @@ impl<'a> Writer<'a> {
             self.broken.insert(format!("table {name}"));
             return String::new();
         };
-        // A wide table gets a landscape page of its own, as in the PDF.
+        // A wide table gets a landscape page of its own, as in the PDF; not
+        // one that was taken out, or the page would stay when it goes.
         if layout == TableLayout::AutoLandscape
+            && !block.is_deleted()
             && let Some((section, mp)) = self.current.clone()
             && mp.orientation == Orientation::Portrait
             && needs_landscape(
@@ -1147,45 +1285,10 @@ impl<'a> Writer<'a> {
 
     fn block(&mut self, block: &Block, out: &mut String) -> Result<(), DocxError> {
         match &block.content {
-            BlockContent::Paragraph {
-                style,
-                align,
-                inlines,
-            } => {
-                let st = match style {
-                    ParagraphStyle::Normal => None,
-                    ParagraphStyle::Callout => Some("Callout"),
-                    ParagraphStyle::Quote => Some("Quote"),
-                };
-                let jc = match align {
-                    Align::Start => "",
-                    Align::Center => "<w:jc w:val=\"center\"/>",
-                    Align::End => "<w:jc w:val=\"end\"/>",
-                    Align::Justify => "<w:jc w:val=\"both\"/>",
-                };
-                let inset = match style {
-                    ParagraphStyle::Normal => 0,
-                    ParagraphStyle::Callout => CALLOUT_INSET,
-                    ParagraphStyle::Quote => QUOTE_INSET,
-                };
-                let own = Own::inset(inset);
-                let layout = self.layout_props(block, own);
-                let props = Self::para_props(st, block, Some(own), "", &format!("{layout}{jc}"));
-                let rest = self.drop_cap(block, inlines, st, out);
+            BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
+                let (props, style) = self.text_p_pr(block);
+                let rest = self.drop_cap(block, inlines, style.as_deref(), out);
                 let inlines = rest.as_deref().unwrap_or(inlines);
-                let (bs, be) = self.bookmark(&block.id);
-                let body = self.inlines(inlines, block.lang);
-                let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
-            }
-            BlockContent::Heading { level, inlines } => {
-                let style = format!("Heading{}", (*level).clamp(1, 3));
-                let props = Self::para_props(
-                    Some(&style),
-                    block,
-                    Some(Own::inset(0)),
-                    "",
-                    &self.layout_props(block, Own::inset(0)),
-                );
                 let (bs, be) = self.bookmark(&block.id);
                 let body = self.inlines(inlines, block.lang);
                 let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
@@ -1193,8 +1296,17 @@ impl<'a> Writer<'a> {
             BlockContent::List { ordered, items } => {
                 self.lists.push(*ordered);
                 let num = self.lists.len();
+                let was = block.track.formatted.as_deref().map(|c| {
+                    let was = changes::before(block, c);
+                    let other = match &was.content {
+                        BlockContent::List { ordered: o, .. } if o != ordered => Some(*o),
+                        _ => None,
+                    };
+                    self.lists.extend(other);
+                    (was, self.lists.len())
+                });
                 let mut s = String::new();
-                self.list(items, num, 0, true, block, &mut s);
+                self.list(items, num, 0, true, (block, was.as_ref()), &mut s);
                 out.push_str(&s);
             }
             BlockContent::Table {
@@ -1238,6 +1350,7 @@ impl<'a> Writer<'a> {
             BlockContent::Index => {
                 self.needs_update = true;
                 let props = Self::para_props(None, block, None, "", "");
+                let props = self.p_pr(&props, block, None, &Track::NONE);
                 let _ = write!(
                     out,
                     "<w:p>{props}{}</w:p>",
@@ -1300,6 +1413,7 @@ impl<'a> Writer<'a> {
             "",
             "<w:ind w:left=\"567\" w:hanging=\"567\"/>",
         );
+        let props = self.p_pr(&props, block, None, &Track::NONE);
         let entries = self.cites.entries(all);
         let run = |w: &Self, text: &str, italic: bool| {
             let marks = Marks {
@@ -1757,8 +1871,24 @@ impl<'a> Writer<'a> {
                 }
                 self.part_empty = false;
                 let start = body.len();
-                self.block(block, &mut body)?;
-                self.comments.on_block(block, &mut body, start);
+                if block.content.is_text() || block.track.is_none() {
+                    self.block(block, &mut body)?;
+                    self.comments.on_block(block, &mut body, start);
+                } else {
+                    // A caption's own changes go with the whole block's.
+                    let mut plain = vec![Block {
+                        track: BlockTrack::NONE,
+                        ..block.clone()
+                    }];
+                    docugrid_ast::accept_blocks(&mut plain);
+                    for b in &mut plain {
+                        b.track = block.track.clone();
+                        self.block(b, &mut body)?;
+                    }
+                    self.comments.on_block(block, &mut body, start);
+                    let whole = self.changes.whole(&block.track, &body[start..]);
+                    body.replace_range(start.., &whole);
+                }
             }
             let restart = std::mem::take(&mut self.restart_pending);
             let sect = self.sect_pr(section, &mp, false, restart, true);
@@ -1841,7 +1971,7 @@ fn field(instr: &str, cached: &str) -> String {
 
 fn plain(inlines: &[Inline], data: &dyn docugrid_typeset::DocumentData) -> String {
     let mut s = String::new();
-    for i in inlines {
+    for i in inlines.iter().filter(|i| !i.is_deleted()) {
         match i {
             Inline::Text { text, .. } => s.push_str(text),
             Inline::DataPill { reference, .. } => {
@@ -2047,6 +2177,10 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
     if !said.is_empty() {
         w.warn("the Word copy has the report's comments in it: delete them before you send it to someone who should not see them");
     }
+    let changed = w.input.document.has_changes();
+    if changed {
+        w.warn("the Word copy has the report's tracked changes in it, as Word's own: accept or reject them there before you send it to someone who should not see them");
+    }
     for (name, content_type, relation, xml) in said {
         w.rel(relation, name.to_owned(), false);
         w.content_overrides
@@ -2095,13 +2229,19 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
     } else {
         ""
     };
+    // Word goes on tracking when the report does.
+    let tracking = if changed && w.input.document.track_changes {
+        "<w:trackRevisions/>"
+    } else {
+        ""
+    };
     let notes_at = match w.input.document.endnotes_at {
         EndnotePlace::Report => "<w:pos w:val=\"docEnd\"/>",
         EndnotePlace::Section => "<w:pos w:val=\"sectEnd\"/>",
     };
     let settings = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{mirror}{borders}<w:defaultTabStop w:val="720"/>{hyphens}{even}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:endnotePr>{notes_at}<w:numFmt w:val="lowerRoman"/><w:endnote w:id="-1"/><w:endnote w:id="0"/></w:endnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{mirror}{borders}{tracking}<w:defaultTabStop w:val="720"/>{hyphens}{even}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:endnotePr>{notes_at}<w:numFmt w:val="lowerRoman"/><w:endnote w:id="-1"/><w:endnote w:id="0"/></w:endnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
     );
     let core = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

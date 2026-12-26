@@ -16,6 +16,7 @@ This contents page is made from contents.json by apps/desktop/frontend/scripts/b
 - [Type and format text](typing.md)
 - [Spacing, tabs and borders of a paragraph](paragraphs.md)
 - [Find, check and correct your text](checking.md)
+- [Comments and track changes](reviewing.md)
 - [Fonts, Bangla and Arabic](fonts-languages.md)
 - [Organise with the outline and sections](outline-sections.md)
 - [Set up and design the page](page-setup.md)
