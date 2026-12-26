@@ -187,3 +187,6 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   project folder's `.task-notes`), `ends.mjs`, `track.mjs`, `comments.mjs` in
   jsdom, both editors; the drawn pages as pictures. Not run: e2e, the Windows app,
   the bars and frames on a real screen.
+- **Typing speed:** the same as at the end of session 3, both measured on one
+  machine (slower than that session's): 95 keys in 100 within 21 to 28 ms at 33
+  pages, 47 to 53 ms at 108. A report with many changes is still not measured.
