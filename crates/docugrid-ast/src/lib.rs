@@ -16,8 +16,10 @@
 //! * [`History`] applies [`Transaction`]s atomically (all commands or none),
 //!   with undo, redo, a depth limit and typing coalescing.
 
+mod accept;
 mod cite;
 mod command;
+mod comments;
 mod compare;
 mod error;
 mod find;
@@ -25,8 +27,11 @@ mod format;
 mod history;
 mod index;
 mod model;
+mod review;
+mod track;
 mod validate;
 
+pub use accept::accept_blocks;
 pub use cite::{Citations, RefEntry, RefRun, cite_label, for_each_citation};
 pub use command::Command;
 pub use compare::{Fate, compare_lists, compare_texts};
@@ -39,9 +44,15 @@ pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
 pub use index::{IndexItem, IndexPlace, index_items, index_mark_at};
 pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citation, CitationStyle, Color,
-    Comment, CommentId, ContentsList, Crop, Direction, Document, DocumentDetails, DropCap,
-    EndnotePlace, IndexTerm, Inline, Lang, Link, ListItem, Marks, ParagraphStyle, Placement,
-    SCHEMA_VERSION, SavedText, Script, Section, SectionColumns, SectionId, Source, SourceId,
-    SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines, endnote_number, image_width_mm,
+    Comment, CommentId, CommentReply, ContentsList, Crop, Direction, Document, DocumentDetails,
+    DropCap, EndnotePlace, IndexTerm, Inline, Lang, Link, ListItem, Marks, ParagraphStyle,
+    Placement, SCHEMA_VERSION, SavedText, Script, Section, SectionColumns, SectionId, Source,
+    SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines, endnote_number,
+    image_width_mm,
+};
+pub use review::{ReviewChange, ReviewPlace};
+pub use track::{
+    BlockLook, BlockTrack, Change, ChangeKind, FormatChange, JoinedText, LookChange, PendingChange,
+    StyledAs, Track,
 };
 pub use validate::Limits;

@@ -352,6 +352,10 @@ pub enum Request {
     /// disclaimer), to put in again. `edit` keeps one (`save_text`) and
     /// drops one (`remove_saved_text`).
     SavedTexts,
+    /// The report's comments, resolved ones too (Phase TC). They are made and
+    /// changed by edits (`add_comment`, `replace_comment`, `remove_comment`),
+    /// and words name theirs in `marks.comments`.
+    Comments,
     /// The works the report cites, how each is cited and the reference
     /// list (Phase 11). `edit` adds or changes one (`save_source`), drops
     /// one (`remove_source`) and sets `set_citation_style`; a citation is
@@ -398,6 +402,17 @@ pub enum Request {
         /// A match's `at` from `find`; none when it is no longer there.
         #[serde(default)]
         at: Option<FindPlace>,
+    },
+    /// The tracked changes that wait to be accepted or rejected, in reading
+    /// order. What stands together and was done by one person is one.
+    Changes,
+    /// Accept the tracked changes (or, with `accept` false, reject them):
+    /// all of them, or only those whose `id` in `changes` is in `ids`. One
+    /// undo step.
+    SettleChanges {
+        accept: bool,
+        #[serde(default)]
+        ids: Option<Vec<String>>,
     },
     /// Count the words and characters of the report (with its live values,
     /// captions and footnotes; not table cells, equations or titles), or of
@@ -469,6 +484,8 @@ pub enum Request {
         autosave: Option<bool>,
         #[serde(default)]
         keep_versions: Option<bool>,
+        #[serde(default)]
+        name: Option<String>,
     },
     /// Undo one step.
     Undo,
@@ -481,6 +498,9 @@ pub enum Request {
         /// Layers to leave out of the preview (as a PDF viewer would).
         #[serde(default)]
         hidden_layers: Vec<PdfLayer>,
+        /// Show the tracked changes, as `export_pdf` does with `changes`.
+        #[serde(default)]
+        changes: bool,
     },
     /// Page view part 2: where each section and block lands in the PDF,
     /// and the page numbers it prints. Laid out like the PDF (no file).
@@ -488,7 +508,13 @@ pub enum Request {
     /// The page editor (Phase 7): lay the document out on its pages again.
     /// Answers the pages' sizes and which pages changed since the last
     /// layout; their pictures come from `live_svgs`.
-    LiveLayout,
+    LiveLayout {
+        /// Lay out the text as it is with all tracked changes accepted,
+        /// only to be looked at: places on these pages are not those in
+        /// the report.
+        #[serde(default)]
+        accepted: bool,
+    },
     /// The page editor, when typing pauses: start laying the document out
     /// again from nothing in the background. Answers `live_checking` while
     /// that runs (ask again); then like `live_layout` (with no warnings),
@@ -524,9 +550,19 @@ pub enum Request {
     /// The page editor (Phase 11): the boxes of these matches of `find`
     /// on the pages, to mark them. At most 2,000.
     LiveMarks { places: Vec<FindPlace> },
+    /// The page editor (Phase TC): where these blocks are on the pages, for
+    /// the comments on a whole block. Answers `live_figures`, a box for each
+    /// that is laid out: its picture, chart or equation, else its text on
+    /// the first page it is on.
+    LiveBlocks { blocks: Vec<docugrid_ast::BlockId> },
     /// The page editor (Phase 11): what does not print on these pages
     /// (0-based): spaces, the ends of paragraphs and lines, breaks.
     LiveHidden { pages: Vec<usize> },
+    /// The page editor (Phase TC): the tracked changes on these pages
+    /// (0-based) that the text itself can't show: beside what something
+    /// changed, blocks put in or taken out whole, ends of paragraphs and
+    /// breaks.
+    LiveChanges { pages: Vec<usize> },
     /// The page editor (Phase 11): check the text on these pages
     /// (0-based), as `proofread` does, and where to underline it.
     LiveProof {
@@ -575,9 +611,18 @@ pub enum Request {
         /// Draw the 1 mm sign-back corner marks (default on).
         #[serde(default = "default_true")]
         signback_marks: bool,
+        /// Show the tracked changes, each in its author's colour (default:
+        /// the final text, with all of them made).
+        #[serde(default)]
+        changes: bool,
     },
     /// Export an editable Word copy (asks where).
-    ExportDocx,
+    ExportDocx {
+        /// Keep the tracked changes, as Word's own (default: the final
+        /// text, with all of them made).
+        #[serde(default)]
+        changes: bool,
+    },
     /// Sign-back Review Studio, step 1: pick the exported PDF that was
     /// printed and signed. Clears any scans from an earlier PDF.
     SignbackOpenPdf,
@@ -1498,6 +1543,16 @@ pub enum Response {
     LiveHidden {
         marks: Vec<docugrid_typeset::HiddenMark>,
     },
+    /// The tracked changes on the pages (Phase TC), in points from the
+    /// page's top left. `blocks` has one for each page a block is on.
+    LiveChanges {
+        blocks: Vec<ChangedBlock>,
+        signs: Vec<ChangeSign>,
+    },
+    /// The report's comments, in the order they were made (Phase TC).
+    Comments {
+        comments: Vec<docugrid_ast::Comment>,
+    },
     /// The report's saved texts, in the order they were kept.
     SavedTexts {
         texts: Vec<SavedText>,
@@ -1522,6 +1577,17 @@ pub enum Response {
     },
     /// How many matches were replaced (`document` gives the new text).
     Replaced {
+        count: usize,
+        state: DocState,
+    },
+    /// The tracked changes: how many there are, and the first 2,000.
+    Changes {
+        total: usize,
+        changes: Vec<ReviewChangeView>,
+    },
+    /// How many changes were accepted or rejected (`document` gives the new
+    /// text).
+    ChangesSettled {
         count: usize,
         state: DocState,
     },
@@ -1576,6 +1642,8 @@ pub enum Response {
         autosave: bool,
         /// Keep a version of the report in its file when it is saved.
         keep_versions: bool,
+        /// The name on the user's comments; empty until they give one.
+        name: String,
     },
     /// Where a place on the pages is in the old editor: the block, which
     /// text of it (`slot`) and, when that is text the pages can edit, the
@@ -1877,8 +1945,84 @@ pub struct DocState {
     pub endnotes_at: docugrid_ast::EndnotePlace,
     /// Author, subject and keywords (Phase WP).
     pub details: docugrid_ast::DocumentDetails,
+    /// How many comments it has, resolved ones too (Phase TC).
+    pub comments: usize,
+    /// Changes to its text are tracked (Phase TC).
+    pub track_changes: bool,
+    /// Whose changes wait to be accepted or rejected, and the colour of
+    /// each (Phase TC).
+    pub change_authors: Vec<ChangeAuthor>,
     /// A protected file is waiting for its passphrase.
     pub locked_file: Option<String>,
+}
+
+/// Someone whose tracked changes a report has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChangeAuthor {
+    pub name: String,
+    /// `#RRGGBB`.
+    pub color: String,
+}
+
+/// A block with tracked changes, on one page.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChangedBlock {
+    pub block: String,
+    pub page: usize,
+    pub left: f64,
+    pub top: f64,
+    /// `left` when the layout doesn't know how wide it is.
+    pub right: f64,
+    pub bottom: f64,
+    /// The left edge of its column.
+    pub edge: f64,
+    /// It has no text of its own, and was put in or taken out whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub whole: Option<ChangeNote>,
+    /// Who did what in it, the last time each did.
+    pub changes: Vec<ChangeNote>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChangeNote {
+    pub kind: docugrid_ast::ChangeKind,
+    pub author: String,
+    pub at: String,
+}
+
+/// A tracked change to accept or reject.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ReviewChangeView {
+    /// Names it for `settle_changes`, until the text before it in its
+    /// paragraph changes.
+    pub id: String,
+    pub kind: docugrid_ast::ChangeKind,
+    pub author: String,
+    pub at: String,
+    /// The words put in, taken out or made to look different, at most 200
+    /// letters: `¶` is the end of a paragraph, a name in brackets something
+    /// that is not text (`[table]`).
+    pub text: String,
+    /// What is different in its look (`bold`, `heading 2`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<String>,
+    pub block: String,
+    /// Where its words are; none for a whole block.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<FindPlace>,
+}
+
+/// The end of a paragraph or a break that was put in or taken out.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChangeSign {
+    /// Where, and what (its own `kind`).
+    pub at: docugrid_typeset::HiddenMark,
+    pub change: ChangeNote,
 }
 
 /// One Master Page as the editor draws it: paper size after turning for

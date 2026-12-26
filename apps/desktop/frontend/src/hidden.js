@@ -6,25 +6,17 @@
 // On the pages the app core says where they are (`live_hidden`); in the
 // classic editor the paragraph ends come from app.css (`show-hidden`) and
 // its breaks always show, so only spaces and line breaks are looked up.
-import { $ } from './dom.js';
+import { $, pageDrawing, svg } from './dom.js';
 import { on } from './store.js';
 import { call } from './ipc.js';
 import { blocksOnScreen, reportHidden } from './editor.js';
+import { signLabel } from './changesmodel.js';
 import { editorMode, focusDocument, pagesHidden } from './pageedit.js';
 
 const AFTER_MS = 150;
 
 const hidden = { on: false, timer: 0, seq: 0 };
 
-const SVG = 'http://www.w3.org/2000/svg';
-const svg = (tag, attrs, text = '') => {
-  const el = document.createElementNS(SVG, tag);
-  for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
-  el.textContent = text;
-  return el;
-};
-
-const LABELS = { page_break: 'Page break', column_break: 'Column break' };
 const SIGNS = { paragraph: '¶', line: '↵' };
 
 /** How long the line of a column break is drawn (points). */
@@ -32,7 +24,7 @@ const COLUMN_BREAK = 90;
 
 /** The drawing of one page's `marks`, in points on a page `w` by `h`. */
 function drawing(marks, w, h) {
-  const root = svg('svg', { viewBox: `0 0 ${w} ${h}` });
+  const root = pageDrawing(w, h);
   // One path for all the spaces: a page can have hundreds.
   const dots = { space: '', fixed_space: '' };
   for (const { kind, x, top, bottom, rtl } of marks) {
@@ -47,7 +39,7 @@ function drawing(marks, w, h) {
       const long = kind === 'page_break' ? w - 2 * x : COLUMN_BREAK;
       root.append(
         svg('path', { class: 'hidden-break', d: `M${x} ${y}h${long}` }),
-        svg('text', { class: 'hidden-label', x: x + long / 2, y: y + 2.5, 'font-size': 8, 'text-anchor': 'middle' }, LABELS[kind]),
+        svg('text', { class: 'hidden-label', x: x + long / 2, y: y + 2.5, 'font-size': 8, 'text-anchor': 'middle' }, signLabel(kind)),
       );
     }
   }

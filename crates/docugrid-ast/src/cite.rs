@@ -253,7 +253,7 @@ pub fn cite_label(style: CitationStyle, short: &str, pages: Option<&str>) -> Str
 /// footnotes.
 pub fn for_each_citation(doc: &Document, mut f: impl FnMut(&Citation)) {
     fn inlines(list: &[Inline], f: &mut dyn FnMut(&Citation)) {
-        for i in list {
+        for i in list.iter().filter(|i| !i.is_deleted()) {
             match i {
                 Inline::Citation(c) => f(c),
                 Inline::Footnote { inlines: inner, .. } => inlines(inner, f),
@@ -268,7 +268,7 @@ pub fn for_each_citation(doc: &Document, mut f: impl FnMut(&Citation)) {
         }
     }
     for s in &doc.sections {
-        for b in &s.blocks {
+        for b in s.blocks.iter().filter(|b| !b.is_gone()) {
             match &b.content {
                 BlockContent::Paragraph { inlines: l, .. }
                 | BlockContent::Heading { inlines: l, .. } => inlines(l, &mut f),
@@ -415,6 +415,7 @@ mod tests {
 
     fn cite(id: &str, pages: Option<&str>) -> Inline {
         Inline::Citation(Citation {
+            track: crate::Track::NONE,
             source: SourceId::new(id).unwrap(),
             pages: pages.map(Into::into),
         })
@@ -435,6 +436,7 @@ mod tests {
                     lang: None,
                     span: None,
                     format: Default::default(),
+                    track: Default::default(),
                     content: BlockContent::Paragraph {
                         style: ParagraphStyle::Normal,
                         align: crate::Align::Start,
@@ -447,6 +449,7 @@ mod tests {
             sources,
             citation_style: style,
             endnotes_at: crate::EndnotePlace::Report,
+            track_changes: false,
             details: crate::DocumentDetails::default(),
         }
     }

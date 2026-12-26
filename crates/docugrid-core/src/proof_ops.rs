@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use docugrid_ast::{BlockId, Inline, TextSlot};
+use docugrid_ast::{BlockId, Inline, JoinedText, TextSlot};
 use docugrid_grammar::is_english;
 use docugrid_renderworker::client::RenderPool;
 use docugrid_spell::{Language, SpellChecker};
@@ -79,9 +79,7 @@ struct ProofText {
     /// character: a line break; `0` for a live value or an equation, so
     /// letters touching it are part of an amount ("5bn"), not a word; or
     /// U+FFFC.
-    text: String,
-    /// Where each inline starts in `text`.
-    starts: Vec<usize>,
+    joined: JoinedText,
     /// Where the inlines that are not text are, line breaks aside.
     holes: Vec<usize>,
 }
@@ -93,59 +91,56 @@ impl ProofText {
         footnote: Option<(usize, usize)>,
         inlines: &[Inline],
     ) -> Self {
-        let mut text = String::new();
-        let mut starts = Vec::with_capacity(inlines.len());
-        let mut holes = Vec::new();
-        for i in inlines {
-            starts.push(text.len());
-            if !matches!(i, Inline::Text { .. } | Inline::LineBreak) {
-                holes.push(text.len());
-            }
-            match i {
-                Inline::Text { text: t, .. } => text.push_str(t),
-                Inline::LineBreak => text.push('\n'),
-                Inline::DataPill { .. } | Inline::Math { .. } => text.push('0'),
-                Inline::CrossRef { .. }
-                | Inline::Footnote { .. }
-                | Inline::Sparkline(_)
-                | Inline::Citation(_) => {
-                    text.push('\u{fffc}');
-                }
-            }
-        }
+        let joined = JoinedText::new(inlines, |i| match i {
+            Inline::LineBreak { .. } => '\n',
+            Inline::DataPill { .. } | Inline::Math { .. } => '0',
+            _ => '\u{fffc}',
+        });
+        let hole = |i: &Inline| {
+            !i.is_deleted() && !matches!(i, Inline::Text { .. } | Inline::LineBreak { .. })
+        };
+        let holes = inlines.iter().zip(&joined.starts);
+        let holes = holes.filter(|(i, _)| hole(i)).map(|(_, at)| *at).collect();
         Self {
             block,
             slot,
             footnote,
-            text,
-            starts,
+            joined,
             holes,
         }
+    }
+
+    fn text(&self) -> &str {
+        &self.joined.text
     }
 
     /// Whether something that is not text is in bytes `start..end`, or next
     /// to them. The check doesn't know what that says ("a 8%" or "a 5%"),
     /// and a fix would take it out.
     fn touches_a_hole(&self, start: usize, end: usize) -> bool {
-        let before = self.text[..start].trim_end();
-        let after = self.text[end..].trim_start();
+        let before = self.joined.text[..start].trim_end();
+        let after = self.joined.text[end..].trim_start();
         self.holes.iter().any(|h| {
             // The hole is a character of `text`: `0` or U+FFFC.
-            let just_before = self.text[*h..].chars().next().map_or(0, char::len_utf8);
-            *h + just_before >= before.len() && *h <= self.text.len() - after.len()
+            let just_before = self.joined.text[*h..]
+                .chars()
+                .next()
+                .map_or(0, char::len_utf8);
+            *h + just_before >= before.len() && *h <= self.joined.text.len() - after.len()
         })
     }
 
     /// Bytes `start..end` as the UI names a place.
     fn place(&self, start: usize, end: usize) -> FindPlace {
         let units = |s: &str| s.chars().map(char::len_utf16).sum::<usize>();
-        let from = units(&self.text[..start]);
+        let from = units(&self.joined.text[..start]) + self.joined.left_out_before(start);
+        let to = units(&self.joined.text[..end]) + self.joined.left_out_until(end);
         FindPlace {
             block: self.block.as_str().to_owned(),
             slot: live_slot(&self.slot),
             footnote: self.footnote.map(|(_, at)| at),
             start: from,
-            end: from + units(&self.text[start..end]),
+            end: to,
         }
     }
 
@@ -153,7 +148,11 @@ impl ProofText {
     fn stretch(&self, start: usize, end: usize) -> (Caret, Caret) {
         // The inline that holds the letter at `at`.
         let caret = |at: usize, offset: usize| {
-            let index = self.starts.partition_point(|s| *s <= at).saturating_sub(1);
+            let index = self
+                .joined
+                .starts
+                .partition_point(|s| *s <= at)
+                .saturating_sub(1);
             Caret {
                 place: TextPlace {
                     block: self.block.clone(),
@@ -165,7 +164,7 @@ impl ProofText {
                         .chain([index])
                         .collect(),
                 },
-                offset: offset - self.starts[index],
+                offset: offset - self.joined.starts[index],
             }
         };
         (caret(start, start), caret(end.saturating_sub(1), end))
@@ -194,7 +193,7 @@ impl GrammarCheck {
     fn check(&self, texts: &[&ProofText]) -> Option<Vec<Vec<docugrid_grammar::Issue>>> {
         let mut found = vec![Vec::new(); texts.len()];
         let mut left: Vec<usize> = (0..texts.len())
-            .filter(|i| is_english(&texts[*i].text))
+            .filter(|i| is_english(texts[*i].text()))
             .collect();
         let mut checked = Vec::with_capacity(left.len());
         while !left.is_empty() {
@@ -203,12 +202,12 @@ impl GrammarCheck {
                 .iter()
                 .take_while(|i| {
                     let fits = bytes < GRAMMAR_BYTES;
-                    bytes += texts[**i].text.len();
+                    bytes += texts[**i].text().len();
                     fits
                 })
                 .count();
             let some: Vec<usize> = left.drain(..many).collect();
-            let asked: Vec<&str> = some.iter().map(|i| texts[*i].text.as_str()).collect();
+            let asked: Vec<&str> = some.iter().map(|i| texts[*i].text()).collect();
             let pool = self.pool.as_ref()?;
             let answer = pool.check_grammar(&asked, &self.options, self.timeout);
             checked.extend(some.into_iter().zip(answer.ok()?));
@@ -216,7 +215,7 @@ impl GrammarCheck {
         for (i, mut issues) in checked {
             let t = texts[i];
             issues.retain(|g| {
-                t.text.get(g.start..g.end).is_some_and(|piece| {
+                t.text().get(g.start..g.end).is_some_and(|piece| {
                     !t.touches_a_hole(g.start, g.end)
                         && !self.ignored.contains(&(g.rule.clone(), piece.to_owned()))
                 })
@@ -270,7 +269,7 @@ impl Checker {
                     let issue = IssueView {
                         at: t.place(start, end),
                         kind,
-                        text: t.text[start..end].to_owned(),
+                        text: t.text()[start..end].to_owned(),
                         grammar,
                     };
                     (issue, t.stretch(start, end))
@@ -289,7 +288,7 @@ impl Checker {
             missing.extend(Language::ALL.map(Language::code));
             return Vec::new();
         };
-        let (words, errors) = spelling.check_text(&t.text);
+        let (words, errors) = spelling.check_text(t.text());
         missing.extend(errors.into_keys().map(Language::code));
         words.into_iter().map(|w| (w.start, w.end)).collect()
     }
@@ -437,6 +436,7 @@ impl<H: Host> Session<H> {
             symbols: settings.symbols.clone(),
             autosave: settings.autosave,
             keep_versions: settings.keep_versions,
+            name: settings.name.clone(),
         }
     }
 

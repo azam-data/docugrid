@@ -64,6 +64,7 @@ import {
   pageText,
   reportPaste,
   selectedText,
+  deletedBetween,
   undo,
   redo,
   reportFind,
@@ -139,6 +140,8 @@ const RECHECK_POLL_MS = 250;
 
 const live = {
   mode: 'pages',
+  /** The pages show the final text, only to be read (`pagesFinal`). */
+  final: false,
   /** One entry per page: { w, h, url, stale, loading, el }. */
   pages: [],
   busy: false,
@@ -214,6 +217,8 @@ const live = {
   found: { places: [], current: -1, marks: [], go: false },
   /** Phase 11 part 5: the underlines as last drawn, `{ marks, look }`. */
   proof: { marks: [], look: null },
+  /** Phase TC: the words with comments, the same way. */
+  comments: { marks: [], look: null },
   /** Phase 11 part 4: two pages side by side, and then the zoom before it
    * and the one it set (`{ before, set }`), to go back to. */
   two: null,
@@ -282,7 +287,7 @@ async function relayout() {
   // only once the last of them is in, or the pages miss what was typed
   // just before switching to them.
   await settled();
-  const r = await call('live_layout');
+  const r = await call('live_layout', { accepted: live.final });
   live.busy = false;
   if (live.mode === 'pages') {
     if (r.kind === 'live_pages') {
@@ -365,7 +370,7 @@ function setPages(sizes, changed) {
     let p = live.pages[i];
     if (!p) {
       const img = h('img', { class: 'live-page-img', alt: `Page ${i + 1}`, draggable: 'false' });
-      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-marks' }), h('div', { class: 'live-proofs' }), h('div', { class: 'live-hidden' }), h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
+      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-comments' }), h('div', { class: 'live-marks' }), h('div', { class: 'live-proofs' }), h('div', { class: 'live-changes' }), h('div', { class: 'live-hidden' }), h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
       p = { w, h: ht, url: null, stale: true, loading: false, el, img };
       live.pages.push(p);
       host.append(el);
@@ -647,6 +652,9 @@ async function track() {
   if (live.carry) showDrop(hit);
   else if (hit && live.anchor && live.dragging) {
     live.focus = hit;
+    // What asked for the caret since the press has the classic editor's
+    // selection where the drag began.
+    live.follow = false;
     drawCaret(hit.at);
     await select();
   }
@@ -970,10 +978,16 @@ async function copySelection() {
   const { anchor, focus } = live;
   if (!anchor || !focus) return false;
   if (anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return false;
-  const r = await call('live_text', { from: anchor.pos, to: focus.pos });
-  if (r.kind !== 'live_text') return false;
+  // The pages' own text has the words that are deleted as a tracked change.
+  const [a, b] = await Promise.all([editPlace(anchor), editPlace(focus)]);
+  let text = a && b && deletedBetween(a, b) ? selectedText(a, b) : null;
+  if (text === null) {
+    const r = await call('live_text', { from: anchor.pos, to: focus.pos });
+    if (r.kind !== 'live_text') return false;
+    text = r.text;
+  }
   try {
-    await navigator.clipboard.writeText(r.text);
+    await navigator.clipboard.writeText(text);
     return true;
   } catch {
     toast('The text could not be copied. Try again, or copy it in the classic editor (View › Classic editor).');
@@ -2204,6 +2218,36 @@ export const pagesProof = {
   },
 };
 
+/** Phase TC: what `comments.js` asks of the pages. */
+export const pagesComments = {
+  /** Colours `marks` (`{ at }`, a box on a page), in place of those before;
+   * `look(mark)` gives the class. */
+  draw(marks, look) {
+    live.comments = { marks, look };
+    drawMarks('.live-comments', marks, look);
+  },
+  /** How far down the scrolled pages `y` (points) on a page is, in CSS
+   * pixels; null for a page that is not there. */
+  top(page, y) {
+    const p = live.pages[page];
+    if (!p) return null;
+    const host = $('page-editor');
+    return p.el.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop + y * scale();
+  },
+  /** The picture, chart, caption or table that is selected or has the caret,
+   * as its block's id: all of it is commented on. Null in other text. */
+  block: () => (live.mode === 'pages' ? (live.figure?.block ?? live.caption?.block ?? cellOf(live.focus)?.block ?? null) : null),
+  /** The point `{ page, x, y }` (points) at a place on screen, or null. */
+  point: (clientX, clientY) => pointAt(clientX, clientY),
+  /** Brings a box on a page on screen. */
+  show({ page, left, right, top, bottom }) {
+    const sheet = live.pages[page]?.el.getBoundingClientRect();
+    if (!sheet) return;
+    const s = scale();
+    bringIntoView({ left: sheet.left + left * s, right: sheet.left + right * s, top: sheet.top + top * s, bottom: sheet.top + bottom * s }, $('page-editor').clientHeight / 4);
+  },
+};
+
 /** Phase 11 part 6: what `quickedit.js` and `savedtext.js` ask of the
  * pages. */
 export const pagesText = {
@@ -2239,19 +2283,76 @@ export const pagesRuler = {
   },
 };
 
+/** Puts `drawing` of each page's own `marks` in its layer `name`. */
+function drawOver(name, marks, drawing) {
+  live.pages.forEach((p, page) => {
+    const layer = p.el.querySelector(name);
+    const own = marks.filter((m) => m.page === page);
+    if (own.length || layer.firstChild) fill(layer, own.length ? drawing(own, p.w, p.h) : null);
+  });
+}
+
 /** Phase 11 part 6: what `hidden.js` asks of the pages. */
 export const pagesHidden = {
   pages: pagesProof.pages,
   /** Shows `marks` (`live_hidden`'s) in place of those before;
    * `drawing(marks, w, h)` makes one page's picture, in points. */
-  draw(marks, drawing) {
-    live.pages.forEach((p, page) => {
-      const layer = p.el.querySelector('.live-hidden');
-      const own = marks.filter((m) => m.page === page);
-      if (own.length || layer.firstChild) fill(layer, own.length ? drawing(own, p.w, p.h) : null);
-    });
+  draw: (marks, drawing) => drawOver('.live-hidden', marks, drawing),
+};
+
+/** Phase TC: the same for `changes.js`. */
+export const pagesChanges = {
+  draw: (marks, drawing) => drawOver('.live-changes', marks, drawing),
+};
+
+/** Phase TC: what `review.js` asks of the pages. */
+export const pagesReview = {
+  /** Selects the words at `place` and brings them on screen; without one
+   * (or in a note), brings the block `id`, or the note, there. */
+  async go(place, id) {
+    if (place && place.footnote === undefined) {
+      selectFound(place);
+      return;
+    }
+    await caughtUp();
+    const r = place ? await call('live_marks', { places: [place] }) : await call('live_blocks', { blocks: [id] });
+    const box = r.marks?.[0]?.at || r.figures?.[0];
+    if (box) pagesComments.show(box);
   },
 };
+
+/** Phase TC: the pages with all tracked changes accepted. Places on them
+ * are not those in the report, so nothing there can be selected or edited,
+ * and what is drawn over the pages is hidden (`.final` in app.css). */
+export const pagesFinal = {
+  on: () => live.final,
+  set(on_) {
+    live.final = on_;
+    $('page-editor').classList.toggle('final', on_);
+    if (live.mode === 'pages') {
+      window.clearTimeout(live.timer);
+      relayout();
+    }
+    emit('final-text', on_);
+  },
+};
+
+/** How far a key scrolls pages that are only read, in screens. */
+const READ_KEYS = { ArrowDown: 0.1, ArrowUp: -0.1, PageDown: 0.9, PageUp: -0.9, ' ': 0.9, Home: -Infinity, End: Infinity };
+
+/** Keeps what the user does on pages that are only read from the editor;
+ * shortcuts still go through. */
+function onlyRead(e) {
+  if (!live.final) return;
+  const editor = $('page-editor');
+  if (e.type === 'keydown') {
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(F\d+|Tab)$/.test(e.key) || e.target.closest('#final-note')) return;
+    const far = READ_KEYS[e.key];
+    if (far) editor.scrollTop = Math.max(0, Math.min(editor.scrollHeight, editor.scrollTop + far * editor.clientHeight));
+  } else if (e.type === 'mousedown' && !e.target.closest('.live-page')) return; // the scroll bar
+  e.preventDefault();
+  e.stopPropagation();
+}
 
 /** A right-click on the pages asks this first; true when it opened a menu
  * for the text there. */
@@ -2343,8 +2444,10 @@ function setZoom(zoom, clientX = null, clientY = null) {
   drawShade(live.shade);
   drawFound();
   drawMarks('.live-proofs', live.proof.marks, live.proof.look);
+  drawMarks('.live-comments', live.comments.marks, live.comments.look);
   drawFigure();
   showZoom();
+  emit('pages-zoomed');
 }
 
 /** The zoom that fits the widest page (or two, side by side) across the
@@ -2408,6 +2511,7 @@ export function initPageEditor() {
     },
     { root: editor, rootMargin: '800px 0px' },
   );
+  for (const type of ['mousedown', 'dblclick', 'contextmenu', 'keydown', 'copy', 'cut', 'paste', 'beforeinput', 'compositionstart', 'compositionend']) editor.addEventListener(type, onlyRead, true);
   editor.addEventListener('mousedown', (e) => {
     live.press = onMouseDown(e);
   });

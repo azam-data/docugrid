@@ -83,7 +83,7 @@ fn map_latex(s: &str, f: &mut dyn FnMut(&str) -> String) -> String {
 fn map_inlines(list: &[Inline], f: &mut dyn FnMut(&str) -> String) -> Vec<Inline> {
     list.iter()
         .map(|i| match i {
-            Inline::DataPill { reference } => {
+            Inline::DataPill { reference, track } => {
                 let next = f(reference.trim());
                 Inline::DataPill {
                     reference: if next == reference.trim() {
@@ -91,18 +91,25 @@ fn map_inlines(list: &[Inline], f: &mut dyn FnMut(&str) -> String) -> Vec<Inline
                     } else {
                         next
                     },
+                    track: track.clone(),
                 }
             }
             Inline::Sparkline(s) => Inline::Sparkline(Sparkline {
                 reference: f(s.reference.trim()),
                 ..s.clone()
             }),
-            Inline::Math { latex } => Inline::Math {
+            Inline::Math { latex, track } => Inline::Math {
                 latex: map_latex(latex, f),
+                track: track.clone(),
             },
-            Inline::Footnote { inlines, endnote } => Inline::Footnote {
+            Inline::Footnote {
+                inlines,
+                endnote,
+                track,
+            } => Inline::Footnote {
                 inlines: map_inlines(inlines, f),
                 endnote: *endnote,
+                track: track.clone(),
             },
             other => other.clone(),
         })
@@ -114,6 +121,7 @@ fn map_items(list: &[ListItem], f: &mut dyn FnMut(&str) -> String) -> Vec<ListIt
         .map(|it| ListItem {
             inlines: map_inlines(&it.inlines, f),
             children: map_items(&it.children, f),
+            track: it.track.clone(),
         })
         .collect()
 }

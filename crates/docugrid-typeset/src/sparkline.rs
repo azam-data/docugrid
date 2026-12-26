@@ -69,6 +69,7 @@ mod tests {
     #[test]
     fn a_sparkline_is_drawn_and_put_in_words() {
         let s = Sparkline {
+            track: docugrid_ast::Track::NONE,
             reference: "Loans[Balance]".into(),
             style: SparklineStyle::Bars,
             color: None,

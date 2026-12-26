@@ -7,9 +7,11 @@ import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlockAs, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
-import { schema, isSafeLink, keptAttrs, COLOR_RE } from './schema.js';
+import { schema, isSafeLink, keptAttrs, listOf, trackAttrs, COLOR_RE } from './schema.js';
 import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
 import { applyLook, spansIn } from './celllook.js';
+import { isDeleted, isGone, liveText, passGone, tracked, untracked, withoutDeleted } from './trackmodel.js';
+import { trackingBy } from './tracking.js';
 import { DIVIDER, listPart } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
@@ -74,14 +76,16 @@ const idPlugin = new Plugin({
 });
 
 /** Sends what changed since `synced` to Rust as one edit; `tables` are new
- * Calc tables that it shows (a paste), made in the same undo step. */
-function sendChanges(state, label, tables = []) {
+ * Calc tables that it shows (a paste), and `more` commands on what this
+ * editor doesn't hold (comments), all in the same undo step. */
+function sendChanges(state, label, tables = [], more = []) {
   const after = snapshot(state.doc);
   // Placeholders (an empty section's first line) exist only in the editor
   // until something is typed into them.
   const live = after.map((s) => ({ ...s, blocks: s.blocks.filter((b) => !isUntouchedPlaceholder(b)) }));
   const cmds = diff(synced, live);
   synced = live;
+  cmds.push(...more);
   if (!cmds.length) return;
   const typing = cmds.length === 1 && cmds[0].op === 'replace_block';
   const gen = generation;
@@ -513,15 +517,12 @@ function toggleList(ordered) {
     const paras = [];
     const kept = keptAttrs(b.node);
     b.node.forEach((li, _o, i) => {
-      const own = { ...kept, format: listPart(kept.format, i, b.node.childCount) };
+      const own = { ...kept, track: li.firstChild.attrs.track, format: listPart(kept.format, i, b.node.childCount) };
       paras.push(schema.nodes.paragraph.create(i === 0 ? own : { ...own, id: null, span: null }, li.firstChild.content));
     });
     view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));
   } else if (b.node.isTextblock) {
-    const list = schema.nodes.list.create({ ...keptAttrs(b.node), ordered }, [
-      schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, b.node.content)]),
-    ]);
-    const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, list);
+    const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, listOf(b.node, ordered));
     tr.setSelection(TextSelection.near(tr.doc.resolve(b.pos + 3)));
     view.dispatch(tr);
   }
@@ -945,7 +946,8 @@ export const pageText = {
         return true;
       }
     }
-    return runInText(baseKeymap[back ? 'Backspace' : 'Delete']) || removeMadeBeside(back);
+    const key = back ? 'Backspace' : 'Delete';
+    return runInText(chainCommands(passGone(back ? -1 : 1), baseKeymap[key])) || removeMadeBeside(back);
   },
   /** Enter (Phase 9 part 2): splits the paragraph or heading at the caret
    * (over the selection); the caret goes to the start of the new one. In
@@ -998,6 +1000,7 @@ function rangeText(from, to) {
     node.forEach((child, offset) => {
       const start = pos + 1 + offset;
       if (start >= to || start + child.nodeSize <= from) return;
+      if (isDeleted(child)) return;
       if (child.isText) line += child.text.slice(Math.max(0, from - start), to - start);
       else if (child.type === schema.nodes.data_pill) line += store.pills.get(child.attrs.reference) || '';
       else if (child.type === schema.nodes.line_break) line += '\n';
@@ -1020,6 +1023,20 @@ export function selectedText(anchor = null, head = null) {
   const a = textPos(anchor);
   const b = textPos(head);
   return a === null || b === null ? null : rangeText(Math.min(a, b), Math.max(a, b));
+}
+
+/** Whether text that is deleted, as a tracked change, is between two text
+ * places. */
+export function deletedBetween(anchor, head) {
+  const a = textPos(anchor);
+  const b = textPos(head);
+  let any = false;
+  if (a === null || b === null) return any;
+  view.state.doc.nodesBetween(Math.min(a, b), Math.max(a, b), (node) => {
+    any = any || isDeleted(node);
+    return !any;
+  });
+  return any;
 }
 
 // ---------------------------------------------------------------- find and replace
@@ -1084,6 +1101,17 @@ export const reportFind = {
     const el = now && view.dom.querySelector('.found-now');
     if (el) el.scrollIntoView({ block: 'center' });
   },
+  /** Selects the words at `place` and brings them on screen; without one,
+   * the block `id`. */
+  go(place, id) {
+    const [spot] = place ? reportFind.spots([place]) : [];
+    if (!spot || spot.whole) return editorCommands.goToBlock(id);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, spot.from, spot.to)));
+    const { node } = view.domAtPos(spot.from);
+    (node.nodeType === Node.TEXT_NODE ? node.parentElement : node).scrollIntoView({ block: 'center' });
+    view.focus();
+    return true;
+  },
 };
 
 // ---------------------------------------------------------------- typing and what checks it
@@ -1115,14 +1143,19 @@ let lastCorrection = null;
 /** Phase 11 part 5: what `autocorrect.js` does to the text being typed. */
 export const reportTyping = {
   /** The text before the cursor in its paragraph, at most `most` letters
-   * (anything that is not text is U+FFFC, a line break a line end), and
-   * whether the paragraph is set to Arabic. */
+   * (anything that is not text, and each deleted letter, is U+FFFC, a line
+   * break a line end), and whether the paragraph is set to Arabic. */
   before(most) {
     const { $head } = view.state.selection;
     const { lang, dir } = $head.node(2).attrs;
     const at = $head.parentOffset;
+    let text = '';
+    $head.parent.nodesBetween(0, at, (node) => {
+      if (node.isText && !isDeleted(node)) text += node.text;
+      else text += node.type === schema.nodes.line_break ? '\n' : '\ufffc'.repeat(node.nodeSize);
+    });
     return {
-      text: $head.parent.textBetween(Math.max(0, at - most), at, null, (leaf) => (leaf.type === schema.nodes.line_break ? '\n' : '\ufffc')),
+      text: text.slice(Math.max(0, at - most), at),
       arabic: lang ? lang === 'ar' : dir === 'rtl',
     };
   },
@@ -1225,6 +1258,123 @@ export const reportProof = {
   },
   /** Where letters were just typed, as a text place, or null. */
   typedAt: () => (typedAt === null ? null : textPlace(view.state.doc.resolve(typedAt))),
+};
+
+// ---------------------------------------------------------------- comments
+
+/** The comments' words, and those of the one being written. */
+const commentsKey = new PluginKey('comments');
+const commentsPlugin = marksPlugin(commentsKey);
+const draftKey = new PluginKey('comment-draft');
+const draftPlugin = marksPlugin(draftKey);
+
+/** The text from `from` to `to` in one paragraph or item, as the pages find
+ * it. */
+function wordsPlace(from, to) {
+  const at = textPlace(view.state.doc.resolve(from));
+  return at && { block: at.block, slot: at.slot, start: at.offset, end: at.offset + to - from };
+}
+
+/** Phase TC: what `comments.js` does to the report, whichever editor is on
+ * show. */
+export const reportComments = {
+  /** Where the words with comments are: `{ ids, from, to, place }`, a
+   * stretch for each piece of text, in reading order. */
+  words() {
+    const out = [];
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return;
+      const ids = node.marks.filter((m) => m.type === schema.marks.comment).map((m) => m.attrs.id);
+      if (ids.length) out.push({ ids, from: pos, to: pos + node.nodeSize, place: wordsPlace(pos, pos + node.nodeSize) });
+    });
+    return out;
+  },
+  /** Where each block starts, by its id. */
+  blocks() {
+    const out = new Map();
+    view.state.doc.forEach((sec, off) => sec.forEach((b, o) => out.set(b.attrs.id, off + 1 + o)));
+    return out;
+  },
+  /** Starts a comment on the selected words, on the word at the cursor, or
+   * on the whole of `block`; false when there is nothing to put it on. */
+  start(block = null) {
+    const { doc, selection } = view.state;
+    let from = null;
+    let to = null;
+    if (!block && selection instanceof TextSelection) {
+      ({ from, to } = selection);
+      if (selection.empty) {
+        const text = selection.$head.parent.textBetween(0, selection.$head.parent.content.size, '', '\ufffc');
+        const start = selection.$head.start();
+        const back = /[\p{L}\p{M}\p{N}\u200c\u200d]*$/u.exec(text.slice(0, from - start))[0].length;
+        const on = /^[\p{L}\p{M}\p{N}\u200c\u200d]*/u.exec(text.slice(from - start))[0].length;
+        from -= back;
+        to += on;
+      }
+    }
+    const spec = { id: block || currentBlock(view.state)?.node.attrs.id };
+    if (!spec.id || placeholderIds.has(spec.id)) return false;
+    let mark;
+    if (from !== null && doc.textBetween(from, to).trim()) mark = Decoration.inline(from, to, { class: 'comment-on comment-now' }, { ...spec, words: true });
+    else {
+      const at = blockPosById(spec.id);
+      mark = Decoration.node(at, at + doc.nodeAt(at).nodeSize, { class: 'comment-on comment-now' }, spec);
+    }
+    view.dispatch(view.state.tr.setMeta(draftKey, DecorationSet.create(doc, [mark])));
+    return true;
+  },
+  /** What the comment being written is on now: `{ from, spots }` (as
+   * `words` gives them) or `{ from, block }`; null when that is gone. */
+  draft() {
+    const [mark] = draftKey.getState(view.state).find();
+    if (!mark) return null;
+    const { id, words } = mark.spec;
+    if (!words) return { from: mark.from, block: id };
+    const spots = [];
+    view.state.doc.nodesBetween(mark.from, mark.to, (node, pos) => {
+      if (!node.isTextblock) return;
+      const from = Math.max(mark.from, pos + 1);
+      const to = Math.min(mark.to, pos + 1 + node.content.size);
+      if (from < to) spots.push({ from, to, place: wordsPlace(from, to) });
+    });
+    return { from: mark.from, spots };
+  },
+  dropDraft: () => view.dispatch(view.state.tr.setMeta(draftKey, DecorationSet.empty)),
+  /** Puts the comment being written in the report, as one undo step; false
+   * when its words are gone. */
+  add(comment) {
+    const [mark] = draftKey.getState(view.state).find();
+    if (!mark) return false;
+    const { doc, tr } = view.state;
+    const { words } = mark.spec;
+    if (words) tr.addMark(mark.from, mark.to, schema.marks.comment.create({ id: comment.id }));
+    const block = words ? doc.resolve(mark.from).node(2).attrs.id : mark.spec.id;
+    tr.setMeta(draftKey, DecorationSet.empty).setMeta('label', 'Comment');
+    view.dispatch(tr.setMeta('commands', [{ op: 'add_comment', comment: { ...comment, block } }]));
+    return true;
+  },
+  change(comment, label) {
+    view.dispatch(view.state.tr.setMeta('label', label).setMeta('commands', [{ op: 'replace_comment', comment }]));
+  },
+  remove(id) {
+    const { tr } = view.state;
+    for (const w of reportComments.words()) if (w.ids.includes(id)) tr.removeMark(w.from, w.to, schema.marks.comment.create({ id }));
+    view.dispatch(tr.setMeta('label', 'Delete comment').setMeta('commands', [{ op: 'remove_comment', comment: id }]));
+  },
+  /** Colours `spots` (`{ from, to, now }`; `to` null: the whole block) in
+   * this editor, in place of those before. */
+  mark(spots) {
+    const { doc, tr } = view.state;
+    const marks = spots.map(({ from, to, now }) => {
+      const look = { class: now ? 'comment-on comment-now' : 'comment-on' };
+      return to === null ? Decoration.node(from, from + doc.nodeAt(from).nodeSize, look) : Decoration.inline(from, to, look);
+    });
+    view.dispatch(tr.setMeta(commentsKey, DecorationSet.create(doc, marks)));
+  },
+  /** The screen box of what is at editor position `pos`. */
+  box(pos, whole) {
+    return whole ? view.nodeDOM(pos)?.getBoundingClientRect() : view.coordsAtPos(pos);
+  },
 };
 
 // ---------------------------------------------------------------- hidden marks
@@ -1415,10 +1565,7 @@ function listRule(state, start, end, ordered) {
   const para = $s.parent;
   const pos = $s.before();
   const rest = para.content.cut(end - $s.start());
-  const list = schema.nodes.list.create({ ...keptAttrs(para), ordered }, [
-    schema.nodes.list_item.create(null, [schema.nodes.item_text.create(null, rest)]),
-  ]);
-  const tr = state.tr.replaceWith(pos, pos + para.nodeSize, list);
+  const tr = state.tr.replaceWith(pos, pos + para.nodeSize, listOf(para, ordered, rest));
   return tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 3)));
 }
 
@@ -1474,6 +1621,8 @@ function plugins() {
         }),
       ),
       Enter: afterWord(enter),
+      Backspace: passGone(-1),
+      Delete: passGone(1),
       // Phase WP: a tab in a paragraph goes to its next tab stop.
       Tab: (state, dispatch) => {
         if (state.selection.$from.parent.type !== schema.nodes.paragraph) return false;
@@ -1487,6 +1636,8 @@ function plugins() {
     pagesPlugin,
     findPlugin,
     proofPlugin,
+    commentsPlugin,
+    draftPlugin,
     hiddenPlugin,
     new Plugin({
       view: () => ({
@@ -1508,11 +1659,35 @@ function afterWord(command) {
   };
 }
 
+/** The edit `tr` as a tracked change while changes are tracked. */
+function withTracking(tr) {
+  if (!tr.docChanged || tr.getMeta('remote')) return tr;
+  const who = trackingBy();
+  try {
+    return who ? tracked(tr, view.state, who) : untracked(tr, view.state);
+  } catch (e) {
+    // Better an edit that is not tracked than none.
+    console.error(e);
+    if (who) toast('That change could not be tracked. It was made as usual.', 'error');
+    return tr;
+  }
+}
+
+/** `views` with a sign on each block that was put in or taken out. */
+function trackedViews(views) {
+  const signed = (make) => (node, ...rest) => {
+    const made = make(node, ...rest);
+    for (const [name, value] of Object.entries(node.isBlock ? trackAttrs(node) : {})) if (value !== null) made.dom.setAttribute(name, value);
+    return made;
+  };
+  return Object.fromEntries(Object.entries(views).map(([name, make]) => [name, signed(make)]));
+}
+
 function mount(state) {
   const target = $('editor');
   return new EditorView(target, {
     state,
-    nodeViews,
+    nodeViews: trackedViews(nodeViews),
     attributes: { class: 'pm-editor', spellcheck: 'false', 'aria-label': 'Document' },
     // A paste comes in clean (pasting.js); this is for a drop.
     transformPastedHTML: (html) => (pasteUnderWay ? html : sanitizeHtml(html)),
@@ -1552,13 +1727,16 @@ function mount(state) {
       }
       return false;
     },
-    dispatchTransaction(tr) {
+    // What is deleted is not copied along.
+    transformCopied: withoutDeleted,
+    dispatchTransaction(given) {
+      const tr = withTracking(given);
       if (tr.docChanged || tr.selectionSet) typedAt = null;
       const state = view.state.apply(tr);
       view.updateState(state);
-      if (tr.docChanged && !tr.getMeta('remote')) {
+      if ((tr.docChanged || tr.getMeta('commands')) && !tr.getMeta('remote')) {
         if (pasteUnderWay) sendChanges(state, 'Paste', pasteUnderWay.tables);
-        else sendChanges(state, tr.getMeta('label'));
+        else sendChanges(state, tr.getMeta('label'), [], tr.getMeta('commands'));
       }
       const id = blockIdAt(state);
       if (id !== lastBlockId) {
@@ -1689,7 +1867,7 @@ function removeMadeBeside(back) {
 /** Every block of the report, for the choice of a cross-reference. */
 function reportBlocks() {
   const out = [];
-  view.state.doc.forEach((section) => section.forEach((b) => out.push({ type: b.type.name, id: b.attrs.id, text: b.textContent, attrs: b.attrs })));
+  view.state.doc.forEach((section) => section.children.filter((b) => !isGone(b)).forEach((b) => out.push({ type: b.type.name, id: b.attrs.id, text: liveText(b), attrs: b.attrs })));
   return out;
 }
 
@@ -2260,7 +2438,8 @@ export function outlineData() {
   view.state.doc.forEach((sec, _o, index) => {
     const master = masters.find(([k]) => k === sec.attrs.master_page);
     const blocks = [];
-    sec.forEach((b) => blocks.push({ id: b.attrs.id, ...describeBlock(b) }));
+    // A block that was taken out is no longer part of the report.
+    sec.children.filter((b) => !isGone(b)).forEach((b) => blocks.push({ id: b.attrs.id, ...describeBlock(b) }));
     out.push({ id: sec.attrs.id, title: sec.attrs.title || `Section ${index + 1}`, master: master ? master[1] : sec.attrs.master_page, blocks });
   });
   return out;
@@ -2272,11 +2451,11 @@ function describeBlock(b) {
   const a = b.attrs;
   switch (b.type.name) {
     case 'heading':
-      return { kind: 'heading', level: a.level, label: shortText(b.textContent) || '(empty heading)' };
+      return { kind: 'heading', level: a.level, label: shortText(liveText(b)) || '(empty heading)' };
     case 'paragraph':
-      return { kind: 'paragraph', level: 0, label: shortText(b.textContent) || '(empty line)' };
+      return { kind: 'paragraph', level: 0, label: shortText(liveText(b)) || '(empty line)' };
     case 'list':
-      return { kind: 'list', level: 0, label: `List: ${shortText(b.textContent, 34) || 'empty'}` };
+      return { kind: 'list', level: 0, label: `List: ${shortText(liveText(b), 34) || 'empty'}` };
     case 'table_ref':
       return { kind: 'table', level: 0, label: `Table: ${a.table}` };
     case 'chart_ref':

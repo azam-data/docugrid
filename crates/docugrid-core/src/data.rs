@@ -220,13 +220,13 @@ fn references(document: &Document) -> (Vec<String>, Vec<String>) {
     fn inlines(list: &[Inline], out: &mut Found) {
         for i in list {
             match i {
-                Inline::DataPill { reference } => {
+                Inline::DataPill { reference, .. } => {
                     out.pills.insert(reference.trim().to_owned());
                 }
                 Inline::Sparkline(s) => {
                     out.series.insert(s.reference.trim().to_owned());
                 }
-                Inline::Math { latex: l } => latex(l, out),
+                Inline::Math { latex: l, .. } => latex(l, out),
                 Inline::Footnote { inlines: inner, .. } => inlines(inner, out),
                 _ => {}
             }

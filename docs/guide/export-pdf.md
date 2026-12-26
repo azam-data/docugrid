@@ -35,7 +35,11 @@ The top bar also shows **to fix before export** with a count, in every panel, wh
 
 **Put content on PDF layers** lets readers switch the text, tables, charts, pictures, and headers and footers on or off in Acrobat or Foxit. Untick a layer below it to have it start switched off. The pages on the right show what readers will see. Click **Redraw** if you want to draw them again.
 
-### 5. Export
+### 5. Tracked changes
+
+This box is there only while the report has changes to accept or reject. Unless you tick **Show them in the PDF**, the PDF has the final text. See [Comments and track changes](reviewing.md).
+
+### 6. Export
 
 1. Click **Export PDF…**.
 2. Pick a folder and a name, and click **Save**.

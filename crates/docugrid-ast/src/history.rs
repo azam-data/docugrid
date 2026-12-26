@@ -1,6 +1,6 @@
 //! Undo/redo over atomic transactions.
 
-use crate::{AstError, Command, Document};
+use crate::{AstError, Command, Document, comments};
 
 /// Default number of undo steps kept.
 pub const DEFAULT_HISTORY_LIMIT: usize = 500;
@@ -97,7 +97,11 @@ impl History {
     /// # Errors
     /// The first failing command's error; the document is then unchanged.
     pub fn apply(&mut self, doc: &mut Document, tx: Transaction) -> Result<(), AstError> {
+        let comments = comments::before_removal(doc, &tx.commands);
         let mut inverse = apply_atomic(doc, tx.commands)?;
+        let mut taken_back = apply_atomic(doc, comments::follow_words(doc, comments))?;
+        taken_back.append(&mut inverse);
+        let mut inverse = taken_back;
         self.redo.clear();
         self.applied += 1;
         if let (Some(key), Some(top)) = (&tx.coalesce, self.undo.last_mut())

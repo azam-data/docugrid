@@ -334,11 +334,11 @@ fn block_texts(document: &Document, data: &ResolvedData) -> BTreeMap<String, Str
         for inline in inlines {
             match inline {
                 Inline::Text { text: t, .. } => text.push_str(t),
-                Inline::DataPill { reference } => {
+                Inline::DataPill { reference, .. } => {
                     text.push_str(&data.pill(reference).unwrap_or_else(|| "#REF!".into()));
                 }
-                Inline::Math { latex } => text.push_str(latex),
-                Inline::LineBreak => text.push('\n'),
+                Inline::Math { latex, .. } => text.push_str(latex),
+                Inline::LineBreak { .. } => text.push('\n'),
                 Inline::CrossRef { .. } => text.push_str("[reference]"),
                 Inline::Citation(_) => text.push_str("[citation]"),
                 Inline::Sparkline(_) => text.push_str("[small chart]"),
@@ -351,7 +351,8 @@ fn block_texts(document: &Document, data: &ResolvedData) -> BTreeMap<String, Str
 
 fn passages(doc: &mut OpenDoc) -> Vec<Passage> {
     let data = doc.resolved();
-    let document = doc.document();
+    // Tracked changes count as made.
+    let document = &doc.document().accepted();
     let mut texts = block_texts(document, &data);
     let mut under = String::new();
     let mut out = vec![Passage {
@@ -364,7 +365,10 @@ fn passages(doc: &mut OpenDoc) -> Vec<Passage> {
     for block in document.sections.iter().flat_map(|s| &s.blocks) {
         let id = block.id.as_str().to_owned();
         let mut text = texts.remove(&id).unwrap_or_default();
-        let mut look = serde_json::to_string(block).unwrap_or_default();
+        // Comments on its words don't change how it looks.
+        let mut plain = block.clone();
+        plain.forget_comments();
+        let mut look = serde_json::to_string(&plain).unwrap_or_default();
         match &block.content {
             BlockContent::Heading { .. } => under.clone_from(&text),
             BlockContent::Equation { latex } => text.clone_from(latex),

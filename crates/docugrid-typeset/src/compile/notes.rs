@@ -18,6 +18,9 @@ use crate::textmap::Slot;
 pub(super) const MISSING_REFERENCE: &str =
     "#text(fill: rgb(\"#B3261E\"))[\\[missing reference\\]];";
 
+/// The sign of a footnote or endnote that was taken out (a tracked change).
+pub(super) const NOTE_TAKEN_OUT: &str = "#super(typographic: false, size: 0.72em)[†];";
+
 /// A contents list shows a heading or a caption without the numbers of its
 /// endnotes.
 pub(super) const HIDE_IN_LISTS: &str = "#show outline: it => { show <dg-en-mark>: none; it }\n";

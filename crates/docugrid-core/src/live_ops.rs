@@ -23,9 +23,10 @@ use crate::ipc::{LiveCaretAt, LivePos, LiveSlot, Response, SpanView};
 pub(super) const MAX_LIVE_SVGS: usize = 20;
 
 impl<H: Host> Session<H> {
-    /// Lays the document out again on the live layout.
-    pub(super) fn live_layout(&mut self) -> Step {
-        let input = self.snapshot(true);
+    /// Lays the document out again on the live layout, with its tracked
+    /// changes shown or all `accepted`.
+    pub(super) fn live_layout(&mut self, accepted: bool) -> Step {
+        let input = self.snapshot(true, !accepted);
         let timeout = self.config.preview_timeout;
         let live = Arc::clone(&self.live);
         let figures = Arc::clone(&self.figures);
@@ -373,10 +374,7 @@ pub(super) fn edit_offset(inlines: &[Inline], index: usize, offset: usize) -> Op
 /// How long an inline is as the old editor counts it: text in UTF-16
 /// units, every other inline as one.
 pub(super) fn edit_size(inline: &Inline) -> usize {
-    match inline {
-        Inline::Text { text, .. } => text.encode_utf16().count(),
-        _ => 1,
-    }
+    inline.editor_len()
 }
 
 /// Whether the text's last line is empty (no inlines, or a line break
@@ -384,7 +382,7 @@ pub(super) fn edit_size(inline: &Inline) -> usize {
 fn ends_on_empty_line(inlines: &[Inline]) -> bool {
     inlines
         .last()
-        .is_none_or(|i| matches!(i, Inline::LineBreak))
+        .is_none_or(|i| matches!(i, Inline::LineBreak { .. }))
 }
 
 #[cfg(test)]
@@ -396,6 +394,7 @@ mod tests {
         let inlines = vec![
             Inline::text("Hi "),
             Inline::DataPill {
+                track: docugrid_ast::Track::NONE,
                 reference: "T!A1".into(),
             },
             Inline::text("আমি x"),
@@ -410,14 +409,14 @@ mod tests {
 
     #[test]
     fn a_last_line_break_leaves_an_empty_line() {
-        let inlines = vec![Inline::text("Hi"), Inline::LineBreak];
+        let inlines = vec![Inline::text("Hi"), Inline::line_break()];
         // Before the break: the end of "Hi"; after it: the empty line.
         assert_eq!(inline_place(&inlines, 2), Some((0, 2)));
         assert_eq!(inline_place(&inlines, 3), Some((2, 0)));
         assert_eq!(edit_offset(&inlines, 2, 0), Some(3));
         assert_eq!(edit_offset(&inlines, 1, 0), None, "the break is no text");
         // A break with text after it leaves no empty line.
-        let inlines = vec![Inline::text("a"), Inline::LineBreak, Inline::text("b")];
+        let inlines = vec![Inline::text("a"), Inline::line_break(), Inline::text("b")];
         assert_eq!(inline_place(&inlines, 2), Some((2, 0)));
         assert_eq!(edit_offset(&inlines, 3, 0), None);
     }
@@ -427,6 +426,7 @@ mod tests {
         let inlines = vec![
             Inline::text("Hi "),
             Inline::DataPill {
+                track: docugrid_ast::Track::NONE,
                 reference: "T!A1".into(),
             },
             Inline::text("আমি x"),
@@ -448,6 +448,7 @@ mod tests {
         }
         let pill_first = vec![
             Inline::DataPill {
+                track: docugrid_ast::Track::NONE,
                 reference: "T!A1".into(),
             },
             Inline::text("x"),
@@ -468,6 +469,7 @@ mod tests {
         let item = |t: &str, children| ListItem {
             inlines: vec![Inline::text(t)],
             children,
+            track: docugrid_ast::Track::NONE,
         };
         let list = BlockContent::List {
             ordered: false,

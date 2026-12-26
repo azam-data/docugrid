@@ -99,7 +99,8 @@ impl Ctx<'_> {
             ""
         };
         let fig = format!(
-            "#[{small}#figure(kind: table, ..dg-fx, caption: {cap}, {t}) <{}>]",
+            "#[{small}#figure(kind: table, {}, caption: {cap}, {t}) <{}>]",
+            self.figure_args(),
             block.id
         );
         Ok(if landscape {

@@ -13,6 +13,8 @@ use docugrid_docx::{DocxError, export};
 use docugrid_typeset::{ExportPreset, Input, NoData, Theme};
 use report::{assets, charts, fixture, report};
 
+const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
 fn unzip(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).expect("a ZIP");
     let mut out = BTreeMap::new();
@@ -924,4 +926,215 @@ fn table_looks_are_words_own() {
         .map(|row| row.matches("<w:tc>").count())
         .collect();
     assert_eq!(cells, [2, 1, 3, 3, 2]);
+}
+
+#[test]
+fn comments_are_words_own() {
+    let text = |t: &str, on: &[&str]| serde_json::json!({"type": "text", "text": t, "marks": {"comments": on}});
+    let v = serde_json::json!({"schema_version": 1, "title": "Reviewed", "sections": [{
+    "id": "s", "master_page": "report-body", "blocks": [
+        {"id": "p1", "content": {"type": "paragraph", "inlines": [
+            text("Net ", &[]), text("income", &["a"]), text(" fell", &["a", "b"])]}},
+        {"id": "p2", "content": {"type": "list", "ordered": false, "items": [
+            {"inlines": [text("in March", &["b"])]}, {"inlines": [text("not here", &["gone"])]}]}},
+        {"id": "p3", "format": {"drop_cap_lines": 3}, "content": {"type": "paragraph", "inlines": [
+            text("T", &["c"]), text("he end", &[])]}},
+        {"id": "e1", "content": {"type": "equation", "latex": "x"}}
+    ]}],
+    "comments": [
+        {"id": "a", "block": "p1", "author": "Human Azam", "text": "Which year?\nSay so.", "created": "2026-12-26T21:05:09+06:00",
+         "replies": [{"author": "Boss & co", "text": "2026", "created": "soon"}]},
+        {"id": "b", "block": "p1", "author": "Human", "text": "Check", "created": "2026-12-26T21:06:00+06:00", "resolved": true},
+        {"id": "c", "block": "p3", "author": "Human", "text": "Large", "created": "2026-12-26T21:06:00+06:00"},
+        {"id": "d", "block": "e1", "author": "Human", "text": "Explain x", "created": "2026-12-26T21:06:00+06:00"}
+    ]});
+    let document = docugrid_ast::Document::from_json(v.to_string().as_bytes()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &NoData,
+        charts: &docugrid_charts::ChartSet::default(),
+        assets: &docugrid_media::AssetStore::new(),
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("exports");
+    if let Ok(dir) = std::env::var("DOCUGRID_DOCX_OUT") {
+        std::fs::write(std::path::Path::new(&dir).join("comments.docx"), &out.bytes).unwrap();
+    }
+    assert!(out.warnings.iter().any(|w| w.contains("comments in it")));
+    let files = unzip(&out.bytes);
+    let part = |name: &str| {
+        let text = std::str::from_utf8(&files[name]).unwrap().to_owned();
+        roxmltree::Document::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        text
+    };
+    let doc = part("word/document.xml");
+    // The comment and its answer are 0 and 1, then 2, 3 and 4, each started,
+    // ended and shown once.
+    for n in 0..5 {
+        let at = |what: &str| {
+            let tag = format!("<w:{what} w:id=\"{n}\"/>");
+            assert_eq!(doc.matches(&tag).count(), 1, "{tag}");
+            doc.find(&tag).unwrap()
+        };
+        let (from, to) = (at("commentRangeStart"), at("commentRangeEnd"));
+        assert!(from < to && to < at("commentReference"));
+        let words: String = roxmltree::Document::parse(&doc)
+            .unwrap()
+            .descendants()
+            .filter(|d| d.has_tag_name((W, "t")) && (from..to).contains(&d.range().start))
+            .filter_map(|d| d.text())
+            .collect();
+        let want = ["income fell", "income fell", " fellin March", "he end", ""][n];
+        assert!(
+            words.starts_with(want) && (n == 4 || words == want),
+            "{n}: {words}"
+        );
+    }
+    assert!(!doc.contains("w:id=\"5\"/>"));
+    let said = part("word/comments.xml");
+    for needle in [
+        "w:author=\"Human Azam\" w:initials=\"HA\" w:date=\"2026-12-26T21:05:09Z\"",
+        "w:author=\"Boss &amp; co\" w:initials=\"B&amp;c\">",
+        ">Which year?</w:t></w:r></w:p><w:p w14:paraId=\"0D0C0000\">",
+    ] {
+        assert!(said.contains(needle), "{needle}: {said}");
+    }
+    let extended = part("word/commentsExtended.xml");
+    assert!(
+        extended.contains("w15:paraId=\"0D0C0001\" w15:paraIdParent=\"0D0C0000\" w15:done=\"0\"")
+    );
+    assert!(extended.contains("w15:paraId=\"0D0C0002\" w15:done=\"1\""));
+    assert!(part("[Content_Types].xml").contains("/word/commentsExtended.xml"));
+    assert_eq!(
+        part("word/_rels/document.xml.rels")
+            .matches("omments")
+            .count(),
+        4
+    );
+}
+
+#[test]
+fn tracked_changes_are_words_own() {
+    let by = |who: &str| serde_json::json!({"author": who, "at": "2026-12-26T21:05:09+06:00"});
+    let text = |t: &str, marks: serde_json::Value| serde_json::json!({"type": "text", "text": t, "marks": marks});
+    let put_in = || serde_json::json!({"track": {"inserted": by("Azam")}});
+    let v = serde_json::json!({"schema_version": 1, "title": "Changed", "track_changes": true, "sections": [{
+    "id": "s", "master_page": "report-body", "blocks": [
+        {"id": "p1", "track": {"inserted": by("Azam")}, "content": {"type": "paragraph", "inlines": [
+            text("Stays ", serde_json::json!({})),
+            text("new", put_in()),
+            text("old", serde_json::json!({"track": {"deleted": by("Boss & co")}})),
+            text("both", serde_json::json!({"track": {"inserted": by("Azam"), "deleted": by("Mina")}})),
+            text("bold", serde_json::json!({"bold": true, "formatted": {
+                "author": "Azam", "at": "soon", "was": {"italic": true}}})),
+            text("site", serde_json::json!({"link": "https://example.com", "track": {"inserted": by("Azam")}})),
+            {"type": "math", "latex": "x", "track": {"inserted": by("Azam")}},
+            {"type": "footnote", "inlines": [text("note", serde_json::json!({}))], "track": {"deleted": by("Azam")}}
+        ]}},
+        {"id": "p2", "track": {"formatted": {"author": "Azam", "at": "2026-12-26T21:06:00+06:00",
+            "was": {"as": {"type": "heading", "level": 2}}}},
+         "content": {"type": "paragraph", "align": "center", "inlines": [text("Was a heading", serde_json::json!({}))]}},
+        {"id": "l1", "track": {"formatted": {"author": "Azam", "at": "2026-12-26T21:06:00+06:00",
+            "was": {"as": {"type": "list", "ordered": true}}}},
+         "content": {"type": "list", "ordered": false, "items": [
+            {"inlines": [text("gone", serde_json::json!({"track": {"deleted": by("Azam")}}))],
+             "track": {"deleted": by("Azam")}}, {"inlines": [text("item", serde_json::json!({}))]}]}},
+        {"id": "p3", "format": {"drop_cap_lines": 3}, "track": {"formatted": {"author": "Azam",
+            "at": "2026-12-26T21:06:00+06:00", "was": {"as": {"type": "paragraph"}}}},
+         "content": {"type": "paragraph", "inlines": [text("The end", serde_json::json!({}))]}},
+        {"id": "b1", "track": {"inserted": by("Azam")}, "content": {"type": "page_break"}},
+        {"id": "e1", "track": {"deleted": by("Azam")}, "content": {"type": "equation", "latex": "y"}},
+        {"id": "i1", "track": {"deleted": by("Azam")}, "content": {"type": "contents", "list": "headings"}}
+    ]}]});
+    let document = docugrid_ast::Document::from_json(v.to_string().as_bytes()).unwrap();
+    let word = |document: &docugrid_ast::Document| {
+        export(Input {
+            document,
+            theme: &Theme::default(),
+            data: &NoData,
+            charts: &docugrid_charts::ChartSet::default(),
+            assets: &docugrid_media::AssetStore::new(),
+            preset: ExportPreset::Digital,
+            fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+        })
+        .expect("exports")
+    };
+    let out = word(&document);
+    if let Ok(dir) = std::env::var("DOCUGRID_DOCX_OUT") {
+        std::fs::write(std::path::Path::new(&dir).join("changes.docx"), &out.bytes).unwrap();
+    }
+    assert!(
+        out.warnings
+            .iter()
+            .any(|w| w.contains("tracked changes in it"))
+    );
+    let files = unzip(&out.bytes);
+    let doc = std::str::from_utf8(&files["word/document.xml"]).unwrap();
+    // The numbers differ; the rest is as written here.
+    let mut plain = String::new();
+    for (n, piece) in doc.split(" w:id=\"1000").enumerate() {
+        plain.push_str(if n == 0 {
+            piece
+        } else {
+            &piece[piece.find('"').unwrap() + 1..]
+        });
+    }
+    let azam = "w:author=\"Azam\" w:date=\"2026-12-26T21:05:09Z\"";
+    let boss = "w:author=\"Boss &amp; co\" w:date=\"2026-12-26T21:05:09Z\"";
+    let later = "w:author=\"Azam\" w:date=\"2026-12-26T21:06:00Z\"";
+    let run = "<w:r><w:t xml:space=\"preserve\">";
+    let gone = "<w:r><w:delText xml:space=\"preserve\">";
+    for needle in [
+        // The end of the paragraph, and the text.
+        format!("<w:p><w:pPr><w:rPr><w:ins {azam}/></w:rPr></w:pPr>"),
+        format!("<w:ins {azam}>{run}new</w:t></w:r></w:ins>"),
+        format!("<w:del {boss}>{gone}old</w:delText></w:r></w:del>"),
+        format!("<w:ins {azam}><w:del w:author=\"Mina\" w:date=\"2026-12-26T21:05:09Z\">{gone}both</w:delText></w:r></w:del></w:ins>"),
+        "<w:r><w:rPr><w:b/><w:bCs/><w:rPrChange w:author=\"Azam\"><w:rPr><w:i/><w:iCs/></w:rPr></w:rPrChange></w:rPr>".into(),
+        format!("w:history=\"1\"><w:ins {azam}><w:r>"),
+        format!("<w:ins {azam}><m:oMath>"),
+        // Looks: a heading before, a numbered list before.
+        format!("<w:jc w:val=\"center\"/><w:pPrChange {later}><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr></w:pPrChange></w:pPr>"),
+        format!("<w:numId w:val=\"1\"/></w:numPr><w:rPr><w:del {azam}/></w:rPr><w:pPrChange {later}><w:pPr><w:pStyle w:val=\"ListParagraph\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"2\"/>"),
+        // A large first letter goes back into its paragraph.
+        format!("w:lineRule=\"exact\"/><w:rPr><w:ins {later}/></w:rPr></w:pPr>"),
+        // Whole blocks.
+        format!("<w:p><w:pPr><w:rPr><w:ins {azam}/></w:rPr></w:pPr><w:ins {azam}><w:r><w:br w:type=\"page\"/></w:r></w:ins></w:p>"),
+        format!("<w:del {azam}><m:oMath>"),
+        "<w:delInstrText xml:space=\"preserve\"> TOC".into(),
+    ] {
+        assert!(plain.contains(&needle), "{needle}\n{plain}");
+    }
+    let xml = roxmltree::Document::parse(doc).unwrap();
+    let mut ids: Vec<_> = xml
+        .descendants()
+        .filter(|d| ["ins", "del", "rPrChange", "pPrChange"].contains(&d.tag_name().name()))
+        .map(|d| d.attribute((W, "id")).unwrap())
+        .collect();
+    let count = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), count);
+    // Nothing is a change in a change of the same kind, and no text taken
+    // out is left as plain text.
+    for d in xml.descendants().filter(|d| d.has_tag_name((W, "del"))) {
+        assert!(!d.descendants().skip(1).any(|c| c.has_tag_name((W, "del"))));
+        assert!(!d.descendants().any(|c| c.has_tag_name((W, "t"))));
+    }
+    let settings = |files: &BTreeMap<String, Vec<u8>>| {
+        String::from_utf8(files["word/settings.xml"].clone()).unwrap()
+    };
+    assert!(settings(&files).contains("<w:trackRevisions/>"));
+
+    // The final text has none of it.
+    let out = word(&document.accepted());
+    assert!(out.warnings.iter().all(|w| !w.contains("tracked")));
+    let files = unzip(&out.bytes);
+    let doc = std::str::from_utf8(&files["word/document.xml"]).unwrap();
+    for tag in ["<w:ins", "<w:del", "Change ", ">old<", ">gone<"] {
+        assert!(!doc.contains(tag), "{tag}");
+    }
+    assert!(!settings(&files).contains("trackRevisions"));
 }

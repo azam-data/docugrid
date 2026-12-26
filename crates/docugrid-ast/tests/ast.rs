@@ -3,7 +3,7 @@
 use docugrid_ast::{
     AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
     Document, History, Inline, Lang, Link, ListItem, Marks, ParagraphBorder, ParagraphFormat,
-    SavedText, Section, SectionId, TabStop, Transaction,
+    SavedText, Section, SectionId, TabStop, Track, Transaction,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -15,6 +15,7 @@ fn para(id: &str, text: &str) -> Block {
         lang: None,
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -32,6 +33,7 @@ fn sample() -> Document {
         lang: Some(Lang::En),
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Heading {
             level: 1,
             inlines: vec![Inline::text("Liquidity")],
@@ -43,6 +45,7 @@ fn sample() -> Document {
         lang: Some(Lang::Bn),
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -58,12 +61,15 @@ fn sample() -> Document {
                     },
                 },
                 Inline::DataPill {
+                    track: Track::NONE,
                     reference: "Liquidity[LCR]".into(),
                 },
                 Inline::CrossRef {
+                    track: Track::NONE,
                     target: BlockId::new("h1").unwrap(),
                 },
                 Inline::Footnote {
+                    track: Track::NONE,
                     inlines: vec![Inline::text("Source: ALCO pack")],
                     endnote: false,
                 },
@@ -76,6 +82,7 @@ fn sample() -> Document {
         lang: Some(Lang::Ar),
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -94,16 +101,20 @@ fn sample() -> Document {
         lang: None,
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::List {
             ordered: true,
             items: vec![ListItem {
                 inlines: vec![Inline::text("one")],
                 children: vec![ListItem {
                     inlines: vec![Inline::Math {
+                        track: Track::NONE,
                         latex: r"\frac{a}{b}".into(),
                     }],
                     children: vec![],
+                    track: Track::NONE,
                 }],
+                track: Track::NONE,
             }],
         },
     });
@@ -113,6 +124,7 @@ fn sample() -> Document {
         lang: None,
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Equation {
             latex: r"\text{CAR} = \frac{T1 + T2}{RWA}".into(),
         },
@@ -123,6 +135,7 @@ fn sample() -> Document {
         lang: None,
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::PageBreak,
     });
     doc.comments.push(Comment {
@@ -132,6 +145,7 @@ fn sample() -> Document {
         text: "Check LCR figure".into(),
         created: "2026-12-12T10:00:00+06:00".into(),
         resolved: false,
+        replies: vec![],
     });
     doc
 }
@@ -334,6 +348,7 @@ fn removing_a_block_takes_its_comments_and_undo_restores_them_in_order() {
             text: "t".into(),
             created: "2026-12-12T00:00:00Z".into(),
             resolved: false,
+            replies: vec![],
         });
     }
     let before = doc.clone();
@@ -589,6 +604,7 @@ fn to_command(doc: &Document, op: &Op, n: usize) -> Command {
                     text: op.text.clone(),
                     created: "2026-12-12T00:00:00Z".into(),
                     resolved: op.a.is_multiple_of(2),
+                    replies: vec![],
                 },
                 index: None,
             },
@@ -997,4 +1013,109 @@ fn document_details_are_checked_and_undo() {
         c.apply(&mut d).unwrap();
     }
     assert!(!written(&d).contains("details"));
+}
+
+#[test]
+fn a_comment_stays_with_its_words_when_paragraphs_are_joined() {
+    let run = |text: &str, on: &[&str]| {
+        let comments = on.iter().map(|c| CommentId::new(*c).unwrap()).collect();
+        Inline::Text {
+            text: text.into(),
+            marks: Marks {
+                comments,
+                ..Marks::default()
+            },
+        }
+    };
+    let paragraph = |id: &str, inlines| Block {
+        id: BlockId::new(id).unwrap(),
+        dir: Direction::Auto,
+        lang: None,
+        span: None,
+        format: Default::default(),
+        track: Default::default(),
+        content: BlockContent::Paragraph {
+            style: Default::default(),
+            align: Default::default(),
+            inlines,
+        },
+    };
+    let comment = |id: &str| Comment {
+        id: CommentId::new(id).unwrap(),
+        block: BlockId::new("two").unwrap(),
+        author: "Human".into(),
+        text: "Is this right?".into(),
+        created: "2026-12-26T21:00:00+06:00".into(),
+        resolved: false,
+        replies: vec![],
+    };
+    let mut doc = Document::new("Joined").unwrap();
+    doc.sections[0].blocks = vec![
+        paragraph("one", vec![Inline::text("Net ")]),
+        paragraph("two", vec![run("income", &["c1"]), Inline::text(" fell")]),
+    ];
+    doc.comments = vec![comment("c1"), comment("whole")];
+    doc.validate().unwrap();
+    let before = doc.clone();
+    let mut h = History::default();
+    // As the editor sends it: the second paragraph goes, then the first
+    // has the text of both.
+    let joined = paragraph(
+        "one",
+        vec![
+            Inline::text("Net "),
+            run("income", &["c1"]),
+            Inline::text(" fell"),
+        ],
+    );
+    h.apply(
+        &mut doc,
+        Transaction {
+            label: "Join".into(),
+            commands: vec![
+                Command::RemoveBlock {
+                    block: BlockId::new("two").unwrap(),
+                },
+                Command::ReplaceBlock { block: joined },
+            ],
+            coalesce: None,
+        },
+    )
+    .unwrap();
+    doc.validate().unwrap();
+    let on: Vec<_> = doc
+        .comments
+        .iter()
+        .map(|c| (c.id.as_str(), c.block.as_str()))
+        .collect();
+    assert_eq!(
+        on,
+        [("c1", "one")],
+        "the one on the whole block goes with it"
+    );
+    let after = doc.clone();
+    h.undo(&mut doc).unwrap();
+    assert_eq!(doc, before);
+    h.redo(&mut doc).unwrap();
+    assert_eq!(doc, after);
+    // Deleted for good, it is not brought back.
+    h.apply(
+        &mut doc,
+        Transaction::single(
+            "Delete comment",
+            Command::RemoveComment {
+                comment: CommentId::new("c1").unwrap(),
+            },
+        ),
+    )
+    .unwrap();
+    assert!(doc.comments.is_empty());
+    // A copy of the words has no comment, and is one text again.
+    let mut copy = doc.sections[0].blocks[0].clone();
+    assert_eq!(copy.commented_runs().len(), 1);
+    copy.forget_comments();
+    assert_eq!(
+        copy,
+        paragraph("one", vec![Inline::text("Net income fell")])
+    );
 }

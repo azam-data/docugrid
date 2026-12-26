@@ -37,12 +37,14 @@ use crate::theme::{
     RunningPart, Theme,
 };
 
+mod changes;
 mod characters;
 mod notes;
 mod page_look;
 mod spacing;
 mod tables;
 
+pub use characters::change_color;
 pub use page_look::{cover_width_mm, faded_picture};
 
 /// Largest generated markup accepted.
@@ -476,11 +478,11 @@ fn plain(inlines: &[Inline], data: &dyn DocumentData) -> String {
     for i in inlines {
         match i {
             Inline::Text { text, .. } => s.push_str(text),
-            Inline::DataPill { reference } => {
+            Inline::DataPill { reference, .. } => {
                 s.push_str(&data.pill(reference).unwrap_or_default());
             }
-            Inline::Math { latex } => s.push_str(latex),
-            Inline::LineBreak => s.push(' '),
+            Inline::Math { latex, .. } => s.push_str(latex),
+            Inline::LineBreak { .. } => s.push(' '),
             Inline::CrossRef { .. }
             | Inline::Footnote { .. }
             | Inline::Sparkline(_)
@@ -553,6 +555,16 @@ struct Ctx<'a> {
     small_caps: bool,
     /// The report's endnotes, as far as they are written.
     endnotes: notes::Endnotes,
+    /// Whose tracked changes it has, which gives their colours.
+    change_authors: Vec<&'a str>,
+    /// Whether the markup shows them all by itself (a PDF with the changes);
+    /// on the live pages the app draws what is not text.
+    shows_changes: bool,
+    /// What goes at the end of the last item of the list being written.
+    list_end: String,
+    /// The block being written was taken out (a tracked change): it is
+    /// shown, but not numbered or listed.
+    gone: bool,
 }
 
 /// Compiles a document to Typst markup and files.
@@ -635,6 +647,10 @@ fn compile_with<'a>(
         drop: None,
         small_caps: false,
         endnotes: notes::Endnotes::default(),
+        shows_changes: !cache_live && input.document.has_changes(),
+        list_end: String::new(),
+        change_authors: input.document.change_authors(),
+        gone: false,
     };
     // The pages show a missing reference where it is (see `inlines`), so
     // that a deleted block does not stop them; an export stops.
@@ -720,6 +736,9 @@ fn compile_with<'a>(
     })
 }
 
+/// The arguments of a heading or figure that was taken out.
+const UNLISTED: &str = "numbering: none, outlined: false";
+
 impl Ctx<'_> {
     fn data(&self) -> &dyn DocumentData {
         self.input.data
@@ -776,6 +795,7 @@ impl Ctx<'_> {
                     });
                 }
                 let kind = match &b.content {
+                    _ if b.is_gone() => continue,
                     BlockContent::Heading { level, inlines } => ElemKind::Heading {
                         level: (*level).clamp(1, 3),
                         text: plain(inlines, self.data()),
@@ -816,7 +836,7 @@ impl Ctx<'_> {
         fn walk(inlines: &[Inline], linked: &mut BTreeSet<String>, math: &mut bool) {
             for i in inlines {
                 match i {
-                    Inline::CrossRef { target } => {
+                    Inline::CrossRef { target, .. } => {
                         linked.insert(target.as_str().to_string());
                     }
                     Inline::Text { marks, .. } => {
@@ -881,7 +901,10 @@ impl Ctx<'_> {
                     BlockContent::Index => Target::Text("index".into()),
                     BlockContent::Contents { .. } => Target::Text("contents".into()),
                 };
-                self.targets.insert(id, target);
+                // What was taken out is no longer there to refer to.
+                if !b.is_gone() {
+                    self.targets.insert(id, target);
+                }
             }
         }
         self.uses_math = math;
@@ -1023,6 +1046,7 @@ impl Ctx<'_> {
         {
             p.push_str(PICK_FN);
         }
+        p.push_str(&self.changes_prologue());
         p.push_str(PREVIEW_LAYERS_MARKER);
         p.push('\n');
         self.out = p;
@@ -1392,10 +1416,13 @@ impl Ctx<'_> {
         range: Range<usize>,
         mp: &MasterPage,
     ) -> Result<Vec<(String, bool, usize)>, CompileError> {
-        let mut items = Vec::new();
+        let mut items: Vec<(String, bool, usize)> = Vec::new();
         let mut i = range.start;
         while i < range.end {
             if matches!(blocks[i].content, BlockContent::ColumnBreak) {
+                if let Some((above, ..)) = items.last_mut() {
+                    above.push_str(&self.break_sign(&blocks[i]));
+                }
                 items.push((String::new(), true, i));
                 i += 1;
                 continue;
@@ -1409,6 +1436,7 @@ impl Ctx<'_> {
                 }
                 let mut cells = Vec::new();
                 for b in &blocks[i..j] {
+                    self.gone = b.is_gone();
                     cells.push(format!("[{}]", self.chart_figure(b, mp, "100%")?));
                 }
                 let _ = writeln!(
@@ -1419,6 +1447,7 @@ impl Ctx<'_> {
             } else {
                 self.block(&blocks[i], mp, &mut out)?;
             }
+            out = self.with_marks(&blocks[i..j], mp, out);
             if self.marks {
                 let mut start = String::new();
                 let mut end = String::new();
@@ -1497,6 +1526,7 @@ impl Ctx<'_> {
             return Ok(());
         }
         let id = &block.id;
+        self.gone = block.is_gone();
         let typo = self.input.theme.typography.clone();
         let body = match &block.content {
             BlockContent::Paragraph {
@@ -1522,6 +1552,10 @@ impl Ctx<'_> {
                     }
                 };
                 inner.push_str(&self.empty_line(inlines, &block.id));
+                inner.push_str(
+                    &self.end_sign(block.track.inserted.as_ref(), block.track.deleted.as_ref()),
+                );
+                inner.push_str(&self.text_end(block));
                 let inner = self.paragraph(block, *align, inner);
                 self.tabbed = false;
                 match style {
@@ -1540,17 +1574,22 @@ impl Ctx<'_> {
                 self.in_heading = false;
                 let mut inner = inner?;
                 inner.push_str(&self.empty_line(inlines, &block.id));
+                inner.push_str(
+                    &self.end_sign(block.track.inserted.as_ref(), block.track.deleted.as_ref()),
+                );
                 let heading = format!(
-                    "#heading(level: {}, ..dg-hx)[{inner}] <{id}>",
-                    (*level).clamp(1, 3)
+                    "#heading(level: {}, {})[{inner}] <{id}>",
+                    (*level).clamp(1, 3),
+                    if self.gone { UNLISTED } else { "..dg-hx" }
                 );
                 self.line_spacing(block, heading)
             }
             BlockContent::List { ordered, items } => {
+                self.list_end = self.text_end(block);
                 let list = self.list(*ordered, items, &block.id, &[])?;
                 self.line_spacing(block, list)
             }
-            BlockContent::PageBreak => "#pagebreak()".to_string(),
+            BlockContent::PageBreak => format!("{}#pagebreak()", self.break_sign(block)),
             BlockContent::ColumnBreak => String::new(),
             BlockContent::Bibliography { all } => self.bibliography(*all),
             BlockContent::Index => self.index(),
@@ -1565,7 +1604,8 @@ impl Ctx<'_> {
                 // pages (Phase 10 part 5: a double-click there opens its
                 // editor); it takes no room.
                 format!(
-                    "#math.equation(block: true, alt: {}, {math}) <{id}>\n#metadata({}) <dg-eq-end>",
+                    "#math.equation(block: true, {}alt: {}, {math}) <{id}>\n#metadata({}) <dg-eq-end>",
+                    if self.gone { "numbering: none, " } else { "" },
                     lit(&truncate(latex, 500)),
                     lit(id.as_str())
                 )
@@ -1633,9 +1673,13 @@ impl Ctx<'_> {
             self.slot = Slot::Item(item.clone());
             let mut s = self.inlines(&it.inlines, id)?;
             s.push_str(&self.empty_line(&it.inlines, id));
+            s.push_str(&self.end_sign(it.track.inserted.as_ref(), it.track.deleted.as_ref()));
             if !it.children.is_empty() {
                 s.push(' ');
                 s.push_str(&self.list(ordered, &it.children, id, &item)?);
+            }
+            if path.is_empty() && n + 1 == items.len() {
+                s.push_str(&std::mem::take(&mut self.list_end));
             }
             parts.push(format!("[{s}]"));
         }
@@ -1660,12 +1704,13 @@ impl Ctx<'_> {
         let mut s = String::new();
         for (n, i) in inlines.iter().enumerate() {
             self.inline_path.push(n);
+            let from = s.len();
             match i {
                 Inline::Text { text: t, marks } => {
                     s.push_str(&self.index_mark(inlines, n, id));
                     s.push_str(&self.marked_text(t, marks, id));
                 }
-                Inline::DataPill { reference } => match self.data().pill(reference) {
+                Inline::DataPill { reference, .. } => match self.data().pill(reference) {
                     Some(v) => {
                         let _ = write!(s, "#text(number-width: \"tabular\")[{}];", text(&v));
                     }
@@ -1680,7 +1725,7 @@ impl Ctx<'_> {
                         s.push_str(&text(&label));
                     }
                 }
-                Inline::Math { latex } => {
+                Inline::Math { latex, .. } => {
                     let m = self.math(latex, id)?;
                     let _ = write!(
                         s,
@@ -1688,7 +1733,7 @@ impl Ctx<'_> {
                         lit(&truncate(latex, 500))
                     );
                 }
-                Inline::CrossRef { target } => match self.targets.get(target.as_str()) {
+                Inline::CrossRef { target, .. } => match self.targets.get(target.as_str()) {
                     Some(Target::Numbered) => {
                         let _ = write!(s, "#dg-ref({});", lit(target.as_str()));
                     }
@@ -1696,24 +1741,35 @@ impl Ctx<'_> {
                         let label = if t.is_empty() { "↗" } else { t.as_str() };
                         let _ = write!(s, "#dg-link({})[{}];", lit(target.as_str()), text(label));
                     }
+                    // It was taken out along with what it refers to.
+                    None if i.is_deleted() => s.push('↗'),
                     None if self.runs.is_some() => s.push_str(notes::MISSING_REFERENCE),
                     None => {
                         self.broken.insert(format!("#{target}"));
                     }
                 },
+                // Its text would take a number and room at the foot.
+                Inline::Footnote { .. } if self.gone || i.is_deleted() => {
+                    s.push_str(notes::NOTE_TAKEN_OUT);
+                }
                 Inline::Footnote {
                     inlines,
                     endnote: true,
+                    ..
                 } => s.push_str(&self.endnote(inlines, id)),
                 Inline::Footnote { inlines, .. } => {
                     let inner = self.inlines(inlines, id)?;
                     let _ = write!(s, "#footnote[{inner}];");
                 }
-                Inline::LineBreak if self.tabbed => {
+                Inline::LineBreak { .. } if self.tabbed => {
                     s.push_str(spacing::LINE_END_MARK);
                     s.push_str("#linebreak();");
                 }
-                Inline::LineBreak => s.push_str("#linebreak();"),
+                Inline::LineBreak { .. } => s.push_str("#linebreak();"),
+            }
+            if i.is_changed() && !matches!(i, Inline::LineBreak { .. }) {
+                let piece = s.split_off(from);
+                s.push_str(&self.tracked(piece, i));
             }
             self.inline_path.pop();
         }
@@ -1919,7 +1975,7 @@ impl Ctx<'_> {
     fn empty_line(&mut self, inlines: &[Inline], id: &BlockId) -> String {
         if !inlines
             .last()
-            .is_none_or(|i| matches!(i, Inline::LineBreak))
+            .is_none_or(|i| matches!(i, Inline::LineBreak { .. }))
         {
             return String::new();
         }
@@ -1957,6 +2013,12 @@ impl Ctx<'_> {
             self.warnings.push(note);
         }
         None
+    }
+
+    /// What a figure takes besides its own: its number and place in the
+    /// lists.
+    fn figure_args(&self) -> &'static str {
+        if self.gone { UNLISTED } else { "..dg-fx" }
     }
 
     fn caption(&mut self, caption: &[Inline], id: &BlockId) -> Result<String, CompileError> {
@@ -2022,7 +2084,8 @@ impl Ctx<'_> {
         let cap = self.caption(caption, &block.id)?;
         self.figures.push((Layer::Charts, block.id.to_string()));
         Ok(format!(
-            "#figure(kind: image, ..dg-fx, caption: {cap}, image({}, width: {width}, alt: {})) <{}>",
+            "#figure(kind: image, {}, caption: {cap}, image({}, width: {width}, alt: {})) <{}>",
+            self.figure_args(),
             lit(&path),
             lit(&alt),
             block.id
@@ -2099,7 +2162,8 @@ impl Ctx<'_> {
         let cap = self.caption(caption, &block.id)?;
         self.figures.push((Layer::Images, block.id.to_string()));
         Ok(format!(
-            "#figure(kind: image, ..dg-fx, caption: {cap}, image({}, width: {}mm, alt: {})) <{}>",
+            "#figure(kind: image, {}, caption: {cap}, image({}, width: {}mm, alt: {})) <{}>",
+            self.figure_args(),
             lit(&path),
             num(shown),
             lit(&alt),

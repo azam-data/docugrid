@@ -10,7 +10,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{AstError, ParagraphFormat};
+use crate::{AstError, BlockTrack, FormatChange, ParagraphFormat, Track};
 
 /// Schema version written by this build.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -219,6 +219,10 @@ pub struct Document {
     /// Where the report's endnotes are printed (Phase WP).
     #[serde(default, skip_serializing_if = "EndnotePlace::is_report")]
     pub endnotes_at: EndnotePlace,
+    /// Changes to the text are kept as tracked changes (Phase TC). The app
+    /// that makes a change marks it; a command changes just what it says.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub track_changes: bool,
     /// Who wrote the report and what it is about (Phase WP).
     #[serde(default, skip_serializing_if = "DocumentDetails::is_empty")]
     pub details: DocumentDetails,
@@ -491,6 +495,10 @@ pub struct Block {
     /// heading or a list.
     #[serde(default, skip_serializing_if = "ParagraphFormat::is_auto")]
     pub format: ParagraphFormat,
+    /// Who put it in, took it out or changed how it looks, when changes
+    /// were tracked (Phase TC).
+    #[serde(default, skip_serializing_if = "BlockTrack::is_none")]
+    pub track: BlockTrack,
     pub content: BlockContent,
 }
 
@@ -796,6 +804,10 @@ pub struct ListItem {
     pub inlines: Vec<Inline>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<ListItem>,
+    /// Who put the item's end in or took it out, as for a paragraph
+    /// ([`BlockTrack`]).
+    #[serde(default, skip_serializing_if = "Track::is_none")]
+    pub track: Track,
 }
 
 /// Character formatting (blueprint §5.2 Layer A/B). A closed set: no raw
@@ -841,6 +853,18 @@ pub struct Marks {
     /// same as without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<IndexTerm>,
+    /// The comments on these words (Phase TC); they print the same as
+    /// without. One that the report has no [`Comment`] for says nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<CommentId>,
+    /// Who put these words in or took them out, when changes were tracked
+    /// (Phase TC).
+    #[serde(default, skip_serializing_if = "Track::is_none")]
+    pub track: Track,
+    /// Who changed how these words look, and how they looked before (Phase
+    /// TC).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formatted: Option<Box<FormatChange>>,
 }
 
 /// What the index lists a marked place under: "Liquidity", or under that,
@@ -872,6 +896,8 @@ pub enum Script {
 impl Marks {
     pub const MIN_LETTER_SPACING_TENTHS_PT: i16 = -50;
     pub const MAX_LETTER_SPACING_TENTHS_PT: i16 = 200;
+    /// Most comments on the same words.
+    pub const MAX_COMMENTS: usize = 50;
 
     /// No formatting.
     #[must_use]
@@ -894,18 +920,24 @@ pub enum Inline {
     /// (resolved in Phase 2; a reference that does not resolve is flagged).
     DataPill {
         reference: String,
+        #[serde(default, skip_serializing_if = "Track::is_none")]
+        track: Track,
     },
     /// A small chart in the line of text (Phase 11).
     Sparkline(Sparkline),
     /// Inline LaTeX math.
     Math {
         latex: String,
+        #[serde(default, skip_serializing_if = "Track::is_none")]
+        track: Track,
     },
     /// A citation of one of the report's [`Source`]s (Phase 11).
     Citation(Citation),
     /// Cross-reference to another block ("see Table 3").
     CrossRef {
         target: BlockId,
+        #[serde(default, skip_serializing_if = "Track::is_none")]
+        track: Track,
     },
     /// Footnote; may not contain another footnote.
     Footnote {
@@ -914,8 +946,13 @@ pub enum Inline {
         /// says, not at the foot of the page.
         #[serde(default, skip_serializing_if = "is_false")]
         endnote: bool,
+        #[serde(default, skip_serializing_if = "Track::is_none")]
+        track: Track,
     },
-    LineBreak,
+    LineBreak {
+        #[serde(default, skip_serializing_if = "Track::is_none")]
+        track: Track,
+    },
 }
 
 impl Inline {
@@ -926,6 +963,11 @@ impl Inline {
             text: s.into(),
             marks: Marks::default(),
         }
+    }
+
+    #[must_use]
+    pub fn line_break() -> Self {
+        Self::LineBreak { track: Track::NONE }
     }
 }
 
@@ -938,6 +980,8 @@ pub struct Citation {
     /// The pages cited, as written: `12`, `12-14`; shown "p. 12", "pp. 12-14".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pages: Option<String>,
+    #[serde(default, skip_serializing_if = "Track::is_none")]
+    pub track: Track,
 }
 
 /// A small chart, as high as a capital letter, of the numbers in one row or
@@ -955,6 +999,8 @@ pub struct Sparkline {
     /// `None` is DocuGrid's blue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,
+    #[serde(default, skip_serializing_if = "Track::is_none")]
+    pub track: Track,
 }
 
 /// How a [`Sparkline`] is drawn.
@@ -974,12 +1020,15 @@ impl SparklineStyle {
     }
 }
 
-/// A review comment anchored to a block.
+/// A review comment, on the words whose `marks.comments` name it or, when
+/// none do, on the whole of `block`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Comment {
     pub id: CommentId,
+    /// The block it was put on. Its words can move to another block (a
+    /// paragraph cut in two): [`Document::comment_block`] says where it is.
     pub block: BlockId,
     pub author: String,
     pub text: String,
@@ -987,6 +1036,24 @@ pub struct Comment {
     pub created: String,
     #[serde(default, skip_serializing_if = "is_false")]
     pub resolved: bool,
+    /// The answers to it, oldest first (Phase TC).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replies: Vec<CommentReply>,
+}
+
+impl Comment {
+    pub const MAX_REPLIES: usize = 200;
+}
+
+/// An answer to a [`Comment`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CommentReply {
+    pub author: String,
+    pub text: String,
+    /// RFC 3339 timestamp, as written by the app.
+    pub created: String,
 }
 
 impl Document {
@@ -1010,6 +1077,7 @@ impl Document {
             sources: Vec::new(),
             citation_style: CitationStyle::AuthorDate,
             endnotes_at: EndnotePlace::Report,
+            track_changes: false,
             details: DocumentDetails::default(),
         })
     }
@@ -1076,11 +1144,11 @@ impl Document {
     pub fn heading_order_problems(&self) -> Vec<String> {
         fn words(inlines: &[Inline]) -> String {
             let mut out = String::new();
-            for i in inlines {
+            for i in inlines.iter().filter(|i| !i.is_deleted()) {
                 match i {
                     Inline::Text { text, .. } => out.push_str(text),
                     Inline::Footnote { .. } => {}
-                    Inline::LineBreak => out.push(' '),
+                    Inline::LineBreak { .. } => out.push(' '),
                     _ => out.push('…'),
                 }
             }
@@ -1133,9 +1201,9 @@ impl Document {
             }
         };
         fn walk(inlines: &[Inline], f: &mut dyn FnMut(&str)) {
-            for i in inlines {
+            for i in inlines.iter().filter(|i| !i.is_deleted()) {
                 match i {
-                    Inline::CrossRef { target } => f(target.as_str()),
+                    Inline::CrossRef { target, .. } => f(target.as_str()),
                     Inline::Text { marks, .. } => {
                         if let Some(link) = &marks.link
                             && let Some(id) = link.as_str().strip_prefix('#')

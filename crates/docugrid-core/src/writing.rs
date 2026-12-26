@@ -1,6 +1,7 @@
 //! What the user set for writing (Phase 11 part 5): their own dictionary,
 //! what is checked while typing, which English is right, AutoCorrect, the
-//! ruler and its units, the symbols used last, autosave and versions kept by saving.
+//! ruler and its units, the symbols used last, autosave, versions kept by
+//! saving, and the name on their comments.
 //!
 //! Kept in one small JSON file in the app's local data folder, never in a
 //! document. It is read again before each use, so two windows share it.
@@ -30,6 +31,8 @@ const MAX_SYMBOLS: usize = 16;
 const MAX_SYMBOL_BYTES: usize = 8;
 /// Longest settings file read.
 const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
+/// Longest name of the user (characters).
+const MAX_NAME_CHARS: usize = 80;
 const VERSION: u32 = 1;
 
 /// A replacement as kept: no spaces around either text, both on one line.
@@ -83,6 +86,8 @@ pub(crate) struct WritingSettings {
     pub(crate) autosave: bool,
     /// Keep a version of the report in its file when it is saved.
     pub(crate) keep_versions: bool,
+    /// Whose comments the user's are; empty until they say.
+    pub(crate) name: String,
 }
 
 impl Default for WritingSettings {
@@ -102,6 +107,7 @@ impl Default for WritingSettings {
             symbols: Vec::new(),
             autosave: false,
             keep_versions: false,
+            name: String::new(),
         }
     }
 }
@@ -122,6 +128,7 @@ pub(crate) struct WritingChange {
     pub(crate) symbols: Option<Vec<String>>,
     pub(crate) autosave: Option<bool>,
     pub(crate) keep_versions: Option<bool>,
+    pub(crate) name: Option<String>,
 }
 
 impl WritingSettings {
@@ -147,6 +154,9 @@ impl WritingSettings {
         }
         self.autosave = new.autosave.unwrap_or(self.autosave);
         self.keep_versions = new.keep_versions.unwrap_or(self.keep_versions);
+        if let Some(name) = new.name {
+            self.name = name;
+        }
     }
 }
 
@@ -211,6 +221,12 @@ impl Writing {
         new.symbols.truncate(MAX_SYMBOLS);
         if new.symbols.iter().any(|s| s.len() > MAX_SYMBOL_BYTES) {
             return Err("Those are not symbols DocuGrid has.".into());
+        }
+        new.name = new.name.trim().to_owned();
+        if new.name.chars().count() > MAX_NAME_CHARS || new.name.chars().any(char::is_control) {
+            return Err(format!(
+                "Your name can be {MAX_NAME_CHARS} characters long, on one line."
+            ));
         }
         // Of two for the same `typed`, the later one counts.
         let mut replacements = BTreeMap::new();

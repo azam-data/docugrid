@@ -43,7 +43,8 @@ use typst_layout::PagedDocument;
 use typst_pdf::{PdfOptions, PdfStandard, PdfStandards, Timestamp};
 
 pub use compile::{
-    CompileError, Compiled, Input, NO_SOURCES, NO_TERMS, compile, cover_width_mm, faded_picture,
+    CompileError, Compiled, Input, NO_SOURCES, NO_TERMS, change_color, compile, cover_width_mm,
+    faded_picture,
 };
 pub use data::{
     CellAlign, CellEdge, CellEdges, CellLine, CellSpan, CellStyle, CellVAlign, ColumnAlign,
@@ -54,8 +55,9 @@ pub use figcache::FigureCache;
 pub use job::{Job, JobOutput, LocalRunner, Prepared, Runner, run_job};
 pub use layers::{Layer, LayerOptions, LayerSummary, read_layers};
 pub use live::{
-    CaretBox, CaretHit, CaretMove, FigureBox, HiddenAt, HiddenCall, HiddenEnd, HiddenKind,
-    HiddenMark, Hit, LiveLayout, MarkBox, Moved, SelectionBox, Update, trim_cache,
+    CaretBox, CaretHit, CaretMove, ChangesAt, ChangesCall, FigureBox, HiddenAt, HiddenCall,
+    HiddenEnd, HiddenKind, HiddenMark, Hit, LiveLayout, MarkBox, Moved, SelectionBox, Update,
+    trim_cache,
 };
 pub use livehost::{LiveCall, LiveCaret, LiveHost, LiveReply, LiveRunner, LocalLive};
 pub use outline::{outline_text, rasterize_svg};

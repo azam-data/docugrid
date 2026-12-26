@@ -3,6 +3,7 @@
 // (the format painter) and the blocks for a saved text. Each works on an
 // editor `view` and its selection, whichever editor is on show, and each
 // change is one undo step with a label.
+import { withoutDeleted } from './trackmodel.js';
 import { Fragment, Slice } from 'prosemirror-model';
 import { TextSelection } from 'prosemirror-state';
 import { keptAttrs, schema } from './schema.js';
@@ -71,6 +72,8 @@ export function dropSelection(view, at, copy) {
     const all = [...space(put.lead, inline.firstChild), ...inline.content, ...space(put.trail, inline.lastChild)];
     slice = new Slice(Fragment.from(all), 0, 0);
   }
+  slice = withoutDeleted(slice);
+  if (!slice.size) return false;
   if (!copy) tr.delete(cutFrom, cutTo);
   const pos = tr.mapping.map(at);
   const steps = tr.mapping.maps.length;
@@ -121,8 +124,9 @@ export function changeCase(view, how = null) {
 
 // ---------------------------------------------------------------- format painter
 
-/** What the painter carries of the letters' formatting: not links or index terms. */
-const PAINTED = Object.values(schema.marks).filter((m) => m !== schema.marks.link && m !== schema.marks.index_term);
+/** What the painter carries of the letters' formatting: not links, index
+ * terms, comments or tracked changes. */
+const PAINTED = Object.values(schema.marks).filter((m) => !['link', 'index_term', 'comment', 'inserted', 'deleted', 'formatted'].includes(m.name));
 
 /** The look of the selected text (of its first letter, and its paragraph)
  * or at the cursor: `{ marks, block }`, `block` null in a list. */

@@ -153,6 +153,10 @@
               <button id="btn-view-ruler" class="btn-subtle" type="button" aria-pressed="true" title="Show or hide the rulers: the page’s margins, and the paragraph’s indents and tab stops">Ruler</button>
               <button id="btn-two-pages" class="btn-subtle" type="button" aria-pressed="false">Two pages</button>
               <button id="btn-thumbs" class="btn-subtle" type="button" aria-pressed="false">Thumbnails</button>
+              <button id="btn-track" class="btn-subtle" type="button" aria-pressed="false">Track changes</button>
+              <button id="btn-comments" class="btn-subtle" type="button" aria-pressed="false">Show comments</button>
+              <button id="btn-review" class="btn-subtle" type="button" aria-pressed="false">Review pane</button>
+              <button id="btn-final" class="btn-subtle" type="button" aria-pressed="false">Final text</button>
               <button id="btn-spelling" class="btn-subtle" type="button" aria-pressed="false">Check typing</button>
               <select id="page-zoom" class="mini-select page-zoom" aria-label="Zoom" title="Zoom of the pages (Ctrl+wheel, Ctrl+plus on the number pad, Ctrl+minus, Ctrl+0)"></select>
               <select id="view-units" class="mini-select" aria-label="Units" title="What the rulers and the Page setup and Paragraph windows measure in. Automatic: cm on the rulers, mm in the windows."></select>
@@ -196,9 +200,39 @@
               </article>
             </div>
             <div id="page-editor" class="page-editor" tabindex="-1" role="document" aria-label="Pages">
+              <div id="final-note" class="back-to-pages hidden" role="status">
+                <span>This is the final text, as if every tracked change were accepted. It can only be read here.</span>
+                <button id="btn-final-off" class="btn-primary btn-xs" type="button">Show the changes</button>
+              </div>
               <div id="live-warning" class="preview-warning live-warning hidden"></div>
               <div id="live-pages" class="live-pages"></div>
             </div>
+            <!-- Phase TC: the comments, each beside what it is on. -->
+            <aside id="comments-panel" class="side-panel right comments-panel hidden" aria-label="Comments">
+              <div class="panel-header">
+                <span>Comments</span>
+                <span id="comments-count" class="muted outline-count"></span>
+                <button id="comments-name" class="btn-subtle btn-xs" type="button" title="Change the name shown on your comments">Your name</button>
+                <button id="comments-close" class="btn-subtle btn-xs" type="button" aria-label="Hide comments">✕</button>
+              </div>
+              <label class="comments-done hidden"><input id="comments-done" type="checkbox"> <span id="comments-done-count"></span></label>
+              <div id="comment-cards" class="comment-cards"><div id="comment-track" class="comment-track"></div></div>
+            </aside>
+            <!-- Phase TC: the tracked changes and comments, to go through them. -->
+            <aside id="review-panel" class="side-panel right review-panel hidden" aria-label="Review">
+              <div class="panel-header">
+                <span>Review</span>
+                <span id="review-count" class="muted outline-count" role="status"></span>
+                <button id="review-close" class="btn-subtle btn-xs" type="button" aria-label="Close the review pane">✕</button>
+              </div>
+              <div class="review-tools">
+                <button id="review-prev" class="btn-subtle btn-xs" type="button">Previous</button>
+                <button id="review-next" class="btn-subtle btn-xs" type="button">Next</button>
+                <button id="review-accept-all" class="btn-subtle btn-xs" type="button">Accept all</button>
+                <button id="review-reject-all" class="btn-subtle btn-xs" type="button">Reject all</button>
+              </div>
+              <div id="review-list" class="review-list"></div>
+            </aside>
             <aside id="typst-pane" class="typst-pane hidden" aria-label="Page preview">
               <div class="panel-header">
                 <span>Live Typst Preview (PDF/UA-1)</span>
@@ -410,6 +444,13 @@
                 <div class="layer-check-row"><label><input type="checkbox" data-layer="charts" checked> Charts</label></div>
                 <div class="layer-check-row"><label><input type="checkbox" data-layer="images" checked> Images</label></div>
                 <div class="layer-check-row"><label><input type="checkbox" data-layer="master_chrome" checked> Headers, footers, watermark, background and border</label></div>
+              </div>
+              <div class="panel-section hidden" id="publish-changes">
+                <span class="panel-label">Tracked changes</span>
+                <label class="check-row"><input id="chk-pdf-changes" type="checkbox"> Show them in the PDF</label>
+                <div class="muted">Unticked, the PDF is the final text, as if you had accepted every change. The changes stay in the report.</div>
+                <label class="check-row"><input id="chk-docx-changes" type="checkbox" checked> Keep them in the Word copy</label>
+                <div class="muted">They become Word's own tracked changes, to accept or reject there. Unticked, the copy is the final text.</div>
               </div>
               <div class="panel-section">
                 <button id="btn-export" class="btn-primary" type="button">Export PDF…</button>

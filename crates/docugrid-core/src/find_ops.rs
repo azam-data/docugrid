@@ -4,8 +4,8 @@
 //! the titles.
 
 use docugrid_ast::{
-    BlockContent, BlockId, FindOptions, Finder, Inline, TextMatch, TextRef, TextSlot, Transaction,
-    WordCount,
+    BlockContent, BlockId, Change, FindOptions, Finder, Inline, TextMatch, TextRef, TextSlot,
+    Transaction, WordCount,
 };
 use docugrid_typeset::theme::RunningPart;
 use docugrid_typeset::{Caret, DocumentData as _, LiveCall, Slot, TextPlace};
@@ -15,6 +15,9 @@ use super::{Result, Session, Step};
 use crate::host::Host;
 use crate::ipc::{FindPlace, FoundLeft, FoundView, LiveSlot, Response};
 
+/// The author of tracked changes when the user has given no name (as
+/// `NO_NAME` in the UI's `trackmodel.js`).
+const NO_NAME: &str = "Author";
 /// Most matches one answer lists, and one `live_marks` marks.
 const MAX_MATCHES: usize = 2_000;
 /// Letters shown on either side of a match.
@@ -88,10 +91,11 @@ impl<H: Host> Session<H> {
             Some(Some(m)) => Some(m),
             Some(None) => return Ok(self.replaced(0)),
         };
+        let track = self.tracked_now();
         let (commands, count) = self
             .doc
             .document()
-            .replace(&finder, with, only.as_ref())
+            .replace(&finder, with, only.as_ref(), track.as_ref())
             .map_err(|e| e.to_string())?;
         if count > 0 {
             let label = if only.is_some() {
@@ -114,6 +118,16 @@ impl<H: Host> Session<H> {
         Ok(self.replaced(count))
     }
 
+    /// Who changes the text now, and when, while changes are tracked.
+    fn tracked_now(&mut self) -> Option<Change> {
+        let name = &self.writing.settings().name;
+        let author = if name.is_empty() { NO_NAME } else { name };
+        self.doc.document().track_changes.then(|| Change {
+            author: author.to_owned(),
+            at: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+        })
+    }
+
     fn replaced(&mut self, count: usize) -> Response {
         Response::Replaced {
             count,
@@ -128,18 +142,21 @@ impl<H: Host> Session<H> {
         let data = self.doc.resolved();
         let doc = self.doc.document();
         doc.texts(|_, inlines| {
-            for i in inlines {
+            for i in inlines.iter().filter(|i| !i.is_deleted()) {
                 match i {
-                    Inline::DataPill { reference } => {
+                    Inline::DataPill { reference, .. } => {
                         let shown = data.value(reference).is_some_and(|v| finder.is_in(v));
                         left.live_values += usize::from(shown);
                     }
-                    Inline::Math { latex } => left.equations += usize::from(finder.is_in(latex)),
+                    Inline::Math { latex, .. } => {
+                        left.equations += usize::from(finder.is_in(latex))
+                    }
                     _ => {}
                 }
             }
         });
-        for block in doc.sections.iter().flat_map(|s| &s.blocks) {
+        let blocks = doc.sections.iter().flat_map(|s| &s.blocks);
+        for block in blocks.filter(|b| !b.is_deleted()) {
             match &block.content {
                 BlockContent::Equation { latex } => {
                     left.equations += usize::from(finder.is_in(latex));
@@ -182,8 +199,8 @@ impl<H: Host> Session<H> {
         } else {
             let mut refs = Vec::new();
             self.doc.document().texts(|_, inlines| {
-                for i in inlines {
-                    if let Inline::DataPill { reference } = i {
+                for i in inlines.iter().filter(|i| !i.is_deleted()) {
+                    if let Inline::DataPill { reference, .. } = i {
                         refs.push(reference.clone());
                     }
                 }
@@ -193,13 +210,13 @@ impl<H: Host> Session<H> {
             let mut line = String::new();
             self.doc.document().texts(|_, inlines| {
                 line.clear();
-                for i in inlines {
+                for i in inlines.iter().filter(|i| !i.is_deleted()) {
                     match i {
                         Inline::Text { text, .. } => line.push_str(text),
                         Inline::DataPill { .. } => {
                             line.push_str(&values.next().flatten().unwrap_or_default());
                         }
-                        Inline::LineBreak => line.push('\n'),
+                        Inline::LineBreak { .. } => line.push('\n'),
                         Inline::Math { .. }
                         | Inline::CrossRef { .. }
                         | Inline::Footnote { .. }

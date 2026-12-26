@@ -25,36 +25,43 @@ function marksFrom(m) {
   if (m.letter_spacing_tenths_pt) out.push(schema.marks.letter_spacing.create({ value: m.letter_spacing_tenths_pt }));
   if (m.link) out.push(schema.marks.link.create({ href: m.link }));
   if (m.index) out.push(schema.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
+  for (const id of m.comments || []) out.push(schema.marks.comment.create({ id }));
+  out.push(...trackFrom(m.track));
+  if (m.formatted) out.push(schema.marks.formatted.create({ author: m.formatted.author, at: m.formatted.at, was: m.formatted.was || {} }));
   return out;
 }
+
+/** Tracked changes, on a text or on any other inline. */
+const trackFrom = (track) => ['inserted', 'deleted'].filter((k) => track?.[k]).map((k) => schema.marks[k].create(track[k]));
 
 export function inlinesToNodes(inlines) {
   const out = [];
   for (const i of inlines || []) {
+    const add = (node) => out.push(i.track ? node.mark(trackFrom(i.track)) : node);
     switch (i.type) {
       case 'text':
         if (i.text) out.push(schema.text(i.text, marksFrom(i.marks)));
         break;
       case 'data_pill':
-        out.push(schema.nodes.data_pill.create({ reference: i.reference }));
+        add(schema.nodes.data_pill.create({ reference: i.reference }));
         break;
       case 'citation':
-        out.push(schema.nodes.citation.create({ source: i.source, pages: i.pages ?? null }));
+        add(schema.nodes.citation.create({ source: i.source, pages: i.pages ?? null }));
         break;
       case 'sparkline':
-        out.push(schema.nodes.sparkline.create({ reference: i.reference, style: i.style || 'line', color: i.color || null }));
+        add(schema.nodes.sparkline.create({ reference: i.reference, style: i.style || 'line', color: i.color || null }));
         break;
       case 'math':
-        out.push(schema.nodes.math_inline.create({ latex: i.latex }));
+        add(schema.nodes.math_inline.create({ latex: i.latex }));
         break;
       case 'cross_ref':
-        out.push(schema.nodes.cross_ref.create({ target: i.target }));
+        add(schema.nodes.cross_ref.create({ target: i.target }));
         break;
       case 'footnote':
-        out.push(schema.nodes.footnote.create({ inlines: i.inlines, endnote: Boolean(i.endnote) }));
+        add(schema.nodes.footnote.create({ inlines: i.inlines, endnote: Boolean(i.endnote) }));
         break;
       case 'line_break':
-        out.push(schema.nodes.line_break.create());
+        add(schema.nodes.line_break.create());
         break;
       default:
         break;
@@ -65,14 +72,14 @@ export function inlinesToNodes(inlines) {
 
 function itemsToNodes(items) {
   return items.map((it) => {
-    const parts = [schema.nodes.item_text.create(null, inlinesToNodes(it.inlines))];
+    const parts = [schema.nodes.item_text.create({ track: it.track ?? null }, inlinesToNodes(it.inlines))];
     if (it.children && it.children.length) parts.push(schema.nodes.sublist.create(null, itemsToNodes(it.children)));
     return schema.nodes.list_item.create(null, parts);
   });
 }
 
 export function blockToNode(b) {
-  const base = { id: b.id, dir: b.dir || 'auto', lang: b.lang || null, span: typeof b.span === 'boolean' ? b.span : null };
+  const base = { id: b.id, dir: b.dir || 'auto', lang: b.lang || null, span: typeof b.span === 'boolean' ? b.span : null, track: b.track ?? null };
   const text = { ...base, format: cleanFormat(b.format) };
   const c = b.content;
   switch (c.type) {
@@ -151,11 +158,28 @@ function marksTo(marks) {
       case 'index_term':
         m.index = mk.attrs.sub ? { term: mk.attrs.term, sub: mk.attrs.sub } : { term: mk.attrs.term };
         break;
+      case 'comment':
+        m.comments = [...(m.comments || []), mk.attrs.id].sort();
+        break;
+      case 'inserted':
+      case 'deleted':
+        m.track = { ...m.track, [mk.type.name]: { author: mk.attrs.author, at: mk.attrs.at } };
+        break;
+      case 'formatted':
+        m.formatted = { author: mk.attrs.author, at: mk.attrs.at, was: mk.attrs.was };
+        break;
       default:
         break;
     }
   }
   return m;
+}
+
+/** How words with `marks` look, as AST marks: without what is about them
+ * and does not show. */
+export function lookOfMarks(marks) {
+  const { comments, index, track, formatted, ...look } = marksTo(marks);
+  return look;
 }
 
 export function nodesToInlines(node) {
@@ -172,27 +196,29 @@ export function nodesToInlines(node) {
       }
       return;
     }
+    const { track } = marksTo(child.marks);
+    const put = (inline) => out.push(track ? { ...inline, track } : inline);
     switch (child.type.name) {
       case 'data_pill':
-        out.push({ type: 'data_pill', reference: child.attrs.reference });
+        put({ type: 'data_pill', reference: child.attrs.reference });
         break;
       case 'sparkline':
-        out.push({ type: 'sparkline', ...toAst(child.attrs) });
+        put({ type: 'sparkline', ...toAst(child.attrs) });
         break;
       case 'citation':
-        out.push(child.attrs.pages ? { type: 'citation', source: child.attrs.source, pages: child.attrs.pages } : { type: 'citation', source: child.attrs.source });
+        put(child.attrs.pages ? { type: 'citation', source: child.attrs.source, pages: child.attrs.pages } : { type: 'citation', source: child.attrs.source });
         break;
       case 'math_inline':
-        out.push({ type: 'math', latex: child.attrs.latex });
+        put({ type: 'math', latex: child.attrs.latex });
         break;
       case 'cross_ref':
-        out.push({ type: 'cross_ref', target: child.attrs.target });
+        put({ type: 'cross_ref', target: child.attrs.target });
         break;
       case 'footnote':
-        out.push({ type: 'footnote', inlines: child.attrs.inlines, ...(child.attrs.endnote && { endnote: true }) });
+        put({ type: 'footnote', inlines: child.attrs.inlines, ...(child.attrs.endnote && { endnote: true }) });
         break;
       case 'line_break':
-        out.push({ type: 'line_break' });
+        put({ type: 'line_break' });
         break;
       default:
         break;
@@ -205,10 +231,26 @@ function itemsTo(listNode) {
   const items = [];
   listNode.forEach((li) => {
     const item = { inlines: nodesToInlines(li.firstChild) };
+    if (li.firstChild.attrs.track) item.track = li.firstChild.attrs.track;
     if (li.childCount > 1) item.children = itemsTo(li.child(1));
     items.push(item);
   });
   return items;
+}
+
+const STYLED = {
+  paragraph: ({ style, align }) => ({ type: 'paragraph', style, align }),
+  heading: ({ level }) => ({ type: 'heading', level }),
+  list: ({ ordered }) => ({ type: 'list', ordered }),
+};
+
+/** How a paragraph, heading or list looks, as the AST keeps it with a
+ * tracked change; null for any other block. */
+export function blockLook({ type, attrs }) {
+  const as = STYLED[type.name]?.(attrs);
+  if (!as) return null;
+  const format = cleanFormat(attrs.format);
+  return { ...(attrs.dir !== 'auto' && { dir: attrs.dir }), ...(format && { format }), as };
 }
 
 export function nodeToBlock(node) {
@@ -218,6 +260,7 @@ export function nodeToBlock(node) {
   if (a.lang) block.lang = a.lang;
   if (typeof a.span === 'boolean') block.span = a.span;
   if (a.format) block.format = a.format;
+  if (a.track) block.track = a.track;
   switch (node.type.name) {
     case 'paragraph':
       block.content = { type: 'paragraph', style: a.style, align: a.align, inlines: nodesToInlines(node) };

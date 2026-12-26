@@ -22,7 +22,8 @@ use typst::utils::hash128;
 use crate::TypesetError;
 use crate::job::{Prepared, STACK_SIZE};
 use crate::live::{
-    CaretBox, CaretMove, FigureBox, HiddenCall, HiddenMark, LiveLayout, MarkBox, SelectionBox,
+    CaretBox, CaretMove, ChangesAt, ChangesCall, FigureBox, HiddenCall, HiddenMark, LiveLayout,
+    MarkBox, SelectionBox,
 };
 use crate::textmap::{Caret, TextMap, TextPos};
 
@@ -63,6 +64,8 @@ pub enum LiveCall {
     /// The pictures and charts on these pages (0-based) (Phase 10 part 4:
     /// selecting them on the pages).
     Figures(Vec<usize>),
+    /// Where these blocks are (Phase TC: a comment on a whole block).
+    BlockBoxes(Vec<docugrid_ast::BlockId>),
     /// The boxes of these numbered stretches of the document's text, from
     /// one place to another (Phase 11: what a search found).
     Marks(Vec<(usize, Caret, Caret)>),
@@ -72,6 +75,8 @@ pub enum LiveCall {
     /// What does not print on these pages: spaces, and the ends and breaks
     /// named in the call (Phase 11: "hidden marks").
     Hidden(HiddenCall),
+    /// Where the tracked changes named in the call are (Phase TC).
+    Changes(ChangesCall),
 }
 
 /// The answer to a [`LiveCall`].
@@ -99,6 +104,7 @@ pub enum LiveReply {
     /// After [`LiveCall::Text`].
     Text(String),
     /// After [`LiveCall::Figures`]: every page's figures, in page order.
+    /// After [`LiveCall::BlockBoxes`]: a box for each block laid out.
     Figures(Vec<FigureBox>),
     /// After [`LiveCall::Marks`]: the boxes, in page order.
     Marks(Vec<MarkBox>),
@@ -106,6 +112,8 @@ pub enum LiveReply {
     Blocks(Vec<String>),
     /// After [`LiveCall::Hidden`]: the marks to draw, page by page.
     Hidden(Vec<HiddenMark>),
+    /// After [`LiveCall::Changes`].
+    Changes(ChangesAt),
 }
 
 /// Where a click put the caret.
@@ -213,12 +221,14 @@ impl LiveHost {
                 })
             })),
             LiveCall::Text { from, to } => LiveReply::Text(layout.text_between(from, to)),
+            LiveCall::BlockBoxes(blocks) => LiveReply::Figures(layout.block_boxes(&blocks)),
             LiveCall::Figures(pages) => {
                 LiveReply::Figures(pages.into_iter().flat_map(|p| layout.figures(p)).collect())
             }
             LiveCall::Marks(places) => LiveReply::Marks(layout.marks(&places)),
             LiveCall::Blocks(pages) => LiveReply::Blocks(layout.blocks_on(&pages)),
             LiveCall::Hidden(call) => LiveReply::Hidden(layout.hidden(&call)),
+            LiveCall::Changes(call) => LiveReply::Changes(layout.changes(&call)),
             LiveCall::Place { caret } => {
                 LiveReply::Caret(layout.text_map().pos(&caret).map(|pos| LiveCaret {
                     pos,

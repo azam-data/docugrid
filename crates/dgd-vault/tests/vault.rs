@@ -58,6 +58,7 @@ fn package() -> Package {
         lang: Some(Lang::Bn),
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Paragraph {
             style: Default::default(),
             align: Default::default(),
@@ -72,6 +73,7 @@ fn package() -> Package {
         lang: None,
         span: None,
         format: Default::default(),
+        track: Default::default(),
         content: BlockContent::Image {
             asset,
             alt: "logo".into(),

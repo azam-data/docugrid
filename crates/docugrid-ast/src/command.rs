@@ -7,7 +7,7 @@ use crate::model::{
     SavedText, Section, SectionColumns, SectionId, Source, SourceId,
 };
 use crate::validate::{self, Limits, is_object_name};
-use crate::{AstError, ParagraphFormat};
+use crate::{AstError, ParagraphFormat, accept_blocks};
 
 /// One edit. Serialisable so the UI (Phase 4) can send commands over typed
 /// IPC; every field is validated again here, so a compromised renderer cannot
@@ -108,6 +108,10 @@ pub enum Command {
     /// Where the endnotes are printed (Phase WP).
     SetEndnotePlace {
         at: EndnotePlace,
+    },
+    /// Whether changes to the text are tracked from now on (Phase TC).
+    SetTrackChanges {
+        on: bool,
     },
     /// Author, subject and keywords, all three at once (Phase WP).
     SetDetails {
@@ -349,7 +353,9 @@ impl Command {
                 let old = std::mem::replace(&mut doc.comments[ci], comment);
                 Ok(vec![Command::ReplaceComment { comment: old }])
             }
-            Command::SaveText { text, index } => {
+            Command::SaveText { mut text, index } => {
+                accept_blocks(&mut text.blocks);
+                text.blocks.iter_mut().for_each(Block::forget_comments);
                 validate::validate_saved_text(&text, "text")?;
                 let name = text.name.clone();
                 let texts = &mut doc.saved_texts;
@@ -411,6 +417,10 @@ impl Command {
             Command::SetCitationStyle { style } => {
                 let old = std::mem::replace(&mut doc.citation_style, style);
                 Ok(vec![Command::SetCitationStyle { style: old }])
+            }
+            Command::SetTrackChanges { on } => {
+                let old = std::mem::replace(&mut doc.track_changes, on);
+                Ok(vec![Command::SetTrackChanges { on: old }])
             }
             Command::SetEndnotePlace { at } => {
                 let old = std::mem::replace(&mut doc.endnotes_at, at);

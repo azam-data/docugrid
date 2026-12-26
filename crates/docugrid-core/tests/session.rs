@@ -3021,6 +3021,101 @@ fn words_are_counted_with_live_values_captions_and_footnotes() {
     assert_eq!(r["words"], 2);
 }
 
+/// A paragraph "Net {-incom-}{+result+} reveneu fell" after the others, with
+/// tracking on.
+fn track_a_change(s: &mut Session<FakeHost>) {
+    let section = call(s, &json!({"cmd":"document"}))["document"]["sections"][0]["id"].clone();
+    let by = json!({"author":"Mina","at":"2026-12-26T21:30:00+06:00"});
+    let block = json!({"id":"t1","content":{"type":"paragraph","inlines":[
+        {"type":"text","text":"Net "},
+        {"type":"text","text":"incom","marks":{"track":{"deleted":by}}},
+        {"type":"text","text":"result","marks":{"track":{"inserted":by}}},
+        {"type":"text","text":" reveneu fell"},
+    ]}});
+    let r = call(
+        s,
+        &json!({"cmd":"edit","label":"Track","commands":[
+            {"op":"insert_block","section":section,"index":3,"block":block},
+            {"op":"set_track_changes","on":true},
+        ]}),
+    );
+    assert_eq!(r["kind"], "edited", "{r}");
+}
+
+#[test]
+fn tracked_changes_are_read_over_and_made_by_replace() {
+    let mut s = report_about_deposits();
+    let count = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"count_words"}))["words"].clone();
+    let before = count(&mut s).as_u64().unwrap();
+    track_a_change(&mut s);
+    assert_eq!(count(&mut s), before + 4);
+    let found = |s: &mut Session<FakeHost>, t: &str| call(s, &json!({"cmd":"find","text":t}));
+    assert_eq!(found(&mut s, "incom")["total"], 0);
+    let r = found(&mut s, "net result");
+    let at = json!({"block":"t1","slot":"body","start":0,"end":15});
+    assert_eq!(r["matches"][0]["at"], at);
+
+    call(&mut s, &json!({"cmd":"set_writing_settings","name":"Rana"}));
+    let r = call(
+        &mut s,
+        &json!({"cmd":"replace","text":"fell","with":"rose"}),
+    );
+    assert_eq!(
+        (&r["count"], &r["state"]["track_changes"]),
+        (&json!(1), &json!(true))
+    );
+    let doc = call(&mut s, &json!({"cmd":"document"}))["document"].clone();
+    let inlines = &doc["sections"][0]["blocks"][3]["content"]["inlines"];
+    let change = |i: usize, what: &str| {
+        let by = &inlines[i]["marks"]["track"][what]["author"];
+        (inlines[i]["text"].clone(), by.clone())
+    };
+    assert_eq!(change(4, "deleted"), (json!("fell"), json!("Rana")));
+    assert_eq!(change(5, "inserted"), (json!("rose"), json!("Rana")));
+
+    // An export has the text with the changes made, and says so.
+    let dir = tempfile::tempdir().unwrap();
+    s.host_mut().save.push_back(dir.path().join("Copy.docx"));
+    let r = call(&mut s, &json!({"cmd":"export_docx"}));
+    assert!(r["warnings"].to_string().contains("tracked changes"), "{r}");
+    // Or it has the changes.
+    let plain = std::fs::read(dir.path().join("Copy.docx")).unwrap();
+    for (request, file) in [
+        (json!({"cmd":"export_docx","changes":true}), "Changes.docx"),
+        (
+            json!({"cmd":"export_pdf","preset":"digital","changes":true}),
+            "Changes.pdf",
+        ),
+    ] {
+        s.host_mut().save.push_back(dir.path().join(file));
+        let r = call(&mut s, &request);
+        assert!(r["warnings"].to_string().contains("tracked changes"), "{r}");
+        assert!(!r["warnings"].to_string().contains("changes made"), "{r}");
+    }
+    assert!(
+        std::fs::read(dir.path().join("Changes.docx"))
+            .unwrap()
+            .len()
+            > plain.len()
+    );
+    call(&mut s, &json!({"cmd":"undo"}));
+    let r = call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(r["state"]["track_changes"], false);
+}
+
+#[test]
+fn deleted_words_are_not_checked() {
+    if dictionaries().is_none() {
+        return;
+    }
+    let mut s = report_about_deposits();
+    track_a_change(&mut s);
+    let r = call(&mut s, &json!({"cmd":"proofread","blocks":["t1"]}));
+    assert_eq!(issue_words(&r), ["reveneu"], "{r}");
+    let at = json!({"block":"t1","slot":"body","start":16,"end":23});
+    assert_eq!(r["issues"][0]["at"], at);
+}
+
 /// Three languages, a word split by formatting, a list, a caption and a
 /// footnote, with one misspelling in each, and things to leave alone.
 fn report_with_misspellings() -> Session<FakeHost> {
@@ -3103,10 +3198,10 @@ fn autocorrect_settings_are_the_users() {
     let bank = json!([{"typed":"bb","put":"Bangladesh Bank"}]);
     let r = call(
         &mut s,
-        &json!({"cmd":"set_writing_settings","dashes":false,"replacements":bank,"symbols":["৳"],"units":"inch"}),
+        &json!({"cmd":"set_writing_settings","dashes":false,"replacements":bank,"symbols":["৳"],"units":"inch","name":" Human "}),
     );
     let now = json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":[],
-                     "quotes":true,"dashes":false,"replacements":bank,"ruler":true,"units":"inch","symbols":["৳"],"autosave":false,"keep_versions":false});
+                     "quotes":true,"dashes":false,"replacements":bank,"ruler":true,"units":"inch","symbols":["৳"],"autosave":false,"keep_versions":false,"name":"Human"});
     assert_eq!(r, now);
     // One that can't be kept changes nothing.
     let bad = json!({"cmd":"set_writing_settings","quotes":false,
@@ -3138,7 +3233,7 @@ fn words_are_learned_ignored_and_taken_back() {
     assert_eq!(
         r,
         json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":["liqudity"],
-               "quotes":true,"dashes":true,"replacements":[],"ruler":true,"units":"auto","symbols":[],"autosave":false,"keep_versions":false})
+               "quotes":true,"dashes":true,"replacements":[],"ruler":true,"units":"auto","symbols":[],"autosave":false,"keep_versions":false,"name":""})
     );
     assert_eq!(left(&mut s), 4);
     // Ignored: not in the dictionary, but no longer an issue.
@@ -3450,6 +3545,191 @@ fn hidden_marks_of_the_pages_are_found() {
         kinds(&mut s, 1),
         ["paragraph"],
         "the empty line it starts with"
+    );
+}
+
+/// Phase TC: what the pages show of tracked changes besides the text.
+#[test]
+fn tracked_changes_are_found_on_the_pages() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let by = |author: &str, day| json!({"author": author, "at": format!("2026-12-{day}T21:30:00+06:00")});
+    let mut first = paragraph("b1", json!([{"type":"text","text":"One two"}]));
+    first["track"] = json!({"inserted": by("Rana", 25)});
+    let mut second = paragraph(
+        "b2",
+        json!([
+            {"type":"text","text":"three","marks":{"track":{"deleted":by("Asha", 26)}}},
+        ]),
+    );
+    second["track"] = json!({"inserted": by("Rana", 25), "deleted": by("Asha", 26)});
+    let blocks = [
+        first,
+        second,
+        json!({"id":"b3","content":{"type":"list","ordered":false,"items":[
+            {"inlines":[{"type":"text","text":"item"}]},
+            {"inlines":[{"type":"text","text":"new item"}],"track":{"inserted":by("Rana", 26)}},
+        ]}}),
+        json!({"id":"b4","content":{"type":"contents"},"track":{"deleted":by("Rana", 26)}}),
+        json!({"id":"b5","content":{"type":"page_break"},"track":{"inserted":by("Rana", 26)}}),
+        paragraph("b6", json!([{"type":"text","text":"as it was"}])),
+    ];
+    for (i, block) in blocks.into_iter().enumerate() {
+        insert(&mut s, &sec, i, block);
+    }
+    let r = call(&mut s, &json!({"cmd":"live_layout"}));
+    assert_eq!(kind(&r), "live_pages", "{r}");
+    let r = call(&mut s, &json!({"cmd":"live_changes","pages":[0,1]}));
+    assert_eq!(kind(&r), "live_changes", "{r}");
+    let list = |v: &Value| v.as_array().unwrap().clone();
+    let boxes: Vec<_> = list(&r["blocks"])
+        .iter()
+        .map(|b| {
+            (
+                b["block"].as_str().unwrap().to_owned(),
+                b["whole"]["kind"].clone(),
+                list(&b["changes"]).len(),
+            )
+        })
+        .collect();
+    let expected = [
+        ("b1", Value::Null, 1),
+        ("b2", Value::Null, 2),
+        ("b3", Value::Null, 1),
+        ("b4", json!("deleted"), 1),
+    ];
+    assert_eq!(
+        boxes,
+        expected.map(|(id, whole, n)| (id.to_owned(), whole, n)),
+        "{r}"
+    );
+    let signs: Vec<_> = list(&r["signs"])
+        .iter()
+        .map(|m| {
+            format!(
+                "{} {} {}",
+                m["at"]["kind"], m["change"]["kind"], m["change"]["author"]
+            )
+            .replace('"', "")
+        })
+        .collect();
+    assert_eq!(
+        signs,
+        [
+            "paragraph inserted Rana",
+            "paragraph deleted Asha",
+            "paragraph inserted Rana",
+            "page_break inserted Rana",
+        ]
+    );
+    for b in list(&r["blocks"]) {
+        assert!(
+            b["bottom"].as_f64() > b["top"].as_f64() && b["edge"].as_f64() <= b["left"].as_f64(),
+            "{b}"
+        );
+    }
+}
+
+/// Phase TC: a live value that changes is not an edit of the report.
+#[test]
+fn new_data_is_not_a_tracked_change() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let set = |s: &mut Session<FakeHost>, v: &str| {
+        let r = call(
+            s,
+            &json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":2,"col":1,"input":v}),
+        );
+        assert_ne!(kind(&r), "error", "{r}");
+        r
+    };
+    set(&mut s, "41");
+    let pill = json!({"type":"data_pill","reference":"Sheet1!A2"});
+    let put_in = json!({"type":"data_pill","reference":"Sheet1!A2",
+        "track":{"inserted":{"author":"Rana","at":"2026-12-26T21:30:00+06:00"}}});
+    insert(&mut s, &sec, 0, paragraph("b1", json!([pill])));
+    call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Track","commands":[{"op":"set_track_changes","on":true}]}),
+    );
+    let document =
+        |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"document"}))["document"].clone();
+    let before = document(&mut s);
+    let r = set(&mut s, "42");
+    assert_eq!(r["change_authors"], json!([]), "{r}");
+    assert_eq!(document(&mut s), before);
+
+    // One put in as a change stays one, whatever its value is.
+    insert(&mut s, &sec, 1, paragraph("b2", json!([put_in])));
+    let before = document(&mut s);
+    let r = set(&mut s, "43");
+    assert_eq!(
+        r["change_authors"],
+        json!([{"name":"Rana","color":"#1D4ED8"}]),
+        "{r}"
+    );
+    assert_eq!(document(&mut s), before);
+}
+
+/// Phase TC session 5: the changes are listed, and accepted or rejected as
+/// one undo step.
+#[test]
+fn tracked_changes_are_settled_and_undone() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let by = |who: &str| json!({"author":who,"at":"2026-12-26T21:30:00+06:00"});
+    let text = |t: &str, track: Value| json!({"type":"text","text":t,"marks":{"track":track}});
+    let one = json!([{"type":"text","text":"Net "}, text("loss", json!({"deleted":by("Rana")})),
+        text("profit", json!({"inserted":by("Rana")}))]);
+    insert(&mut s, &sec, 0, paragraph("b1", one));
+    let table = json!({"id":"b2","track":{"inserted":by("Mina")},"content":{"type":"page_break"}});
+    insert(&mut s, &sec, 1, table);
+    let listed = |s: &mut Session<FakeHost>| {
+        let r = call(s, &json!({"cmd":"changes"}));
+        assert_eq!(kind(&r), "changes");
+        r["changes"].clone()
+    };
+    let changes = listed(&mut s);
+    assert_eq!(
+        changes[1],
+        json!({"id":"in:b1:body:8","kind":"inserted","author":"Rana","at":"2026-12-26T21:30:00+06:00",
+            "text":"profit","block":"b1","place":{"block":"b1","slot":"body","start":8,"end":14}})
+    );
+    assert_eq!(changes[2]["text"], "[page break]");
+    assert_eq!(changes[2]["place"], Value::Null);
+    let document =
+        |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"document"}))["document"].clone();
+    let before = document(&mut s);
+
+    let r = call(
+        &mut s,
+        &json!({"cmd":"settle_changes","accept":false,"ids":["in:b1:body:8"]}),
+    );
+    assert_eq!(
+        (kind(&r), &r["count"]),
+        ("changes_settled", &json!(1)),
+        "{r}"
+    );
+    assert_eq!(r["state"]["undo_label"], "Reject change");
+    assert_eq!(listed(&mut s).as_array().unwrap().len(), 2);
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(document(&mut s), before);
+
+    let r = call(&mut s, &json!({"cmd":"settle_changes","accept":true}));
+    assert_eq!(
+        (&r["count"], &r["state"]["change_authors"]),
+        (&json!(3), &json!([]))
+    );
+    let blocks = &document(&mut s)["sections"][0]["blocks"];
+    assert_eq!(
+        blocks[0]["content"]["inlines"],
+        json!([{"type":"text","text":"Net profit"}])
+    );
+    // Nothing left: no undo step.
+    let r = call(&mut s, &json!({"cmd":"settle_changes","accept":true}));
+    assert_eq!(
+        (&r["count"], &r["state"]["undo_label"]),
+        (&json!(0), &json!("Accept all changes"))
     );
 }
 

@@ -37,6 +37,8 @@ use docugrid_typeset::{FigureCache, LiveCall, LiveRunner, Runner};
 
 #[path = "calc_ops.rs"]
 mod calc_ops;
+#[path = "change_ops.rs"]
+mod change_ops;
 #[path = "chart_ops.rs"]
 mod chart_ops;
 #[path = "cite_ops.rs"]
@@ -237,6 +239,7 @@ impl OpenDoc {
                 lang: None,
                 span: None,
                 format: Default::default(),
+                track: Default::default(),
                 content: BlockContent::Paragraph {
                     style: docugrid_ast::ParagraphStyle::Normal,
                     align: docugrid_ast::Align::Start,
@@ -740,10 +743,17 @@ impl<H: Host> Session<H> {
                 reply(Response::Ok)
             }
             Request::SavedTexts => reply(self.saved_texts()),
+            Request::Comments => reply(Response::Comments {
+                comments: self.doc.document().comments.clone(),
+            }),
             Request::Citations => reply(self.citations()),
             Request::IndexTerms => reply(self.index_terms()),
             Request::InsertSavedText { name, after } => {
                 reply(self.insert_saved_text(&name, after.as_deref())?)
+            }
+            Request::Changes => reply(self.review_changes()),
+            Request::SettleChanges { accept, ids } => {
+                reply(self.settle_changes(accept, ids.as_deref())?)
             }
             Request::Find {
                 text,
@@ -792,6 +802,7 @@ impl<H: Host> Session<H> {
                 symbols,
                 autosave,
                 keep_versions,
+                name,
             } => reply(self.set_writing_settings(WritingChange {
                 spelling,
                 grammar,
@@ -806,6 +817,7 @@ impl<H: Host> Session<H> {
                 symbols,
                 autosave,
                 keep_versions,
+                name,
             })?),
             Request::Undo => {
                 if self.undo_theme()? {
@@ -855,9 +867,10 @@ impl<H: Host> Session<H> {
             Request::Preview {
                 max_pages,
                 hidden_layers,
-            } => Ok(self.preview(max_pages, &hidden_layers)),
+                changes,
+            } => Ok(self.preview(max_pages, &hidden_layers, changes)),
             Request::PageMap => Ok(self.page_map()),
-            Request::LiveLayout => Ok(self.live_layout()),
+            Request::LiveLayout { accepted } => Ok(self.live_layout(accepted)),
             Request::LiveRecheck => self.live_ask(LiveCall::Recheck),
             Request::LiveSvgs { pages } => self.live_ask(LiveCall::Svgs(pages)),
             Request::LiveCaret { page, x, y } => self.live_ask(LiveCall::Caret { page, x, y }),
@@ -881,8 +894,10 @@ impl<H: Host> Session<H> {
                 to: live_ops::text_pos(to),
             }),
             Request::LiveFigures { pages } => self.live_ask(LiveCall::Figures(pages)),
+            Request::LiveBlocks { blocks } => self.live_ask(LiveCall::BlockBoxes(blocks)),
             Request::LiveMarks { places } => self.live_marks(&places),
             Request::LiveHidden { pages } => Ok(self.live_hidden(pages)),
+            Request::LiveChanges { pages } => Ok(self.live_changes(pages)),
             Request::LiveProof {
                 pages,
                 spelling_only,
@@ -905,8 +920,9 @@ impl<H: Host> Session<H> {
                 layers,
                 hidden_layers,
                 signback_marks,
-            } => self.export(preset, layers, &hidden_layers, signback_marks),
-            Request::ExportDocx => self.export_docx(),
+                changes,
+            } => self.export(preset, layers, &hidden_layers, signback_marks, changes),
+            Request::ExportDocx { changes } => self.export_docx(changes),
             Request::SignbackOpenPdf => reply(self.signback_open_pdf()?),
             Request::SignbackAddScan { page } => self.signback_add_scan(page),
             Request::SignbackErase { scan, strokes } => reply(self.signback_erase(scan, strokes)?),
@@ -1444,6 +1460,9 @@ impl<H: Host> Session<H> {
             type_look: TypeLook::from(&doc.theme.typography),
             endnotes_at: doc.document().endnotes_at,
             details: doc.document().details.clone(),
+            comments: doc.document().comments.len(),
+            track_changes: doc.document().track_changes,
+            change_authors: change_ops::authors(doc.document()),
             locked_file: self.locked.as_ref().map(|l| l.from.name()),
         }
     }
@@ -1468,7 +1487,8 @@ impl<H: Host> Session<H> {
                 .into_iter()
                 .map(|r| format!("sparkline {r}")),
         );
-        let doc = self.doc.document();
+        // As it is exported: with its tracked changes made.
+        let doc = self.doc.document().accepted();
         for id in doc.broken_references() {
             out.push(format!("cross-reference to {}", id.as_str()));
         }
@@ -1916,7 +1936,7 @@ impl<H: Host> Session<H> {
         if wanted.is_empty() {
             return out;
         }
-        let input = self.snapshot(true);
+        let input = self.snapshot(true, true);
         let used: Option<std::collections::BTreeSet<[u8; 32]>> = docugrid_typeset::used_fonts_with(
             &*self.runner,
             input.input(ExportPreset::Digital),
@@ -1991,12 +2011,20 @@ impl<H: Host> Session<H> {
         out
     }
 
-    fn snapshot(&mut self, lenient: bool) -> RenderInput {
+    /// `lenient`: a value that can't be shown says so in its place, instead
+    /// of stopping the render. The tracked changes are there with
+    /// `shows_changes` only; else the text is as it is with them accepted.
+    fn snapshot(&mut self, lenient: bool, shows_changes: bool) -> RenderInput {
         let fonts = self.doc_fonts();
         let data = self.doc.resolved();
+        let document = self.doc.document();
         RenderInput {
             fonts,
-            document: self.doc.document().clone(),
+            document: if shows_changes {
+                document.clone()
+            } else {
+                document.accepted()
+            },
             theme: self.doc.theme.clone(),
             charts: self.doc.charts.clone(),
             assets: self.doc.assets.clone(),
@@ -2004,8 +2032,8 @@ impl<H: Host> Session<H> {
         }
     }
 
-    fn preview(&mut self, max_pages: u32, hidden: &[PdfLayer]) -> Step {
-        let input = self.snapshot(true);
+    fn preview(&mut self, max_pages: u32, hidden: &[PdfLayer], changes: bool) -> Step {
+        let input = self.snapshot(true, changes);
         let timeout = self.config.preview_timeout;
         let max = usize::try_from(max_pages.clamp(1, 20)).unwrap_or(3);
         let hidden = typeset_layers(hidden);
@@ -2029,7 +2057,7 @@ impl<H: Host> Session<H> {
     }
 
     fn page_map(&mut self) -> Step {
-        let input = self.snapshot(true);
+        let input = self.snapshot(true, false);
         let timeout = self.config.preview_timeout;
         let runner = Arc::clone(&self.runner);
         Step::Later(Box::new(move || {
@@ -2044,14 +2072,27 @@ impl<H: Host> Session<H> {
         }))
     }
 
+    /// What an export says about the report's tracked changes, if it has any.
+    fn changes_note(&self, shown: bool) -> Option<String> {
+        let note = if shown {
+            "it shows the report's tracked changes and who made them"
+        } else {
+            "it shows the text with all tracked changes made; they are still marked in the report"
+        };
+        let any = self.doc.document().has_changes();
+        any.then(|| note.to_owned())
+    }
+
     fn export(
         &mut self,
         preset: Preset,
         layers: bool,
         hidden: &[PdfLayer],
         signback_marks: bool,
+        changes: bool,
     ) -> Result<Step> {
-        let input = self.snapshot(false);
+        let mut input = self.snapshot(false, false);
+        let note = self.changes_note(changes);
         // Headings out of order would stop the PDF/UA check with Typst's
         // own words; say it in plain words first.
         let headings = input.document.heading_order_problems();
@@ -2066,6 +2107,20 @@ impl<H: Host> Session<H> {
                     problems: vec![other.to_string()],
                 },
             }));
+        }
+        if changes && self.doc.document().has_changes() {
+            // All is there that the final text needs; what was taken out may
+            // show something that is gone.
+            input = self.snapshot(true, true);
+            let headings = input.document.heading_order_problems();
+            if !headings.is_empty() {
+                let problems = headings.into_iter();
+                return Ok(Step::Reply(Response::ExportBlocked {
+                    problems: problems
+                        .map(|p| format!("with the tracked changes shown: {p}"))
+                        .collect(),
+                }));
+            }
         }
         let suggested = format!("{}.pdf", safe_file_stem(&input.document.title));
         let Some(path) = self.host.pick_save(FileKind::Pdf, &suggested) else {
@@ -2101,7 +2156,7 @@ impl<H: Host> Session<H> {
                     Ok(()) => Response::Exported {
                         file_name: file_name(&path),
                         pages: out.pages,
-                        warnings: out.warnings,
+                        warnings: out.warnings.into_iter().chain(note).collect(),
                     },
                     Err(e) => Response::error(scrub_paths(
                         &format!("could not write the PDF: {e}"),
@@ -2113,8 +2168,9 @@ impl<H: Host> Session<H> {
         )))
     }
 
-    fn export_docx(&mut self) -> Result<Step> {
-        let input = self.snapshot(false);
+    fn export_docx(&mut self, changes: bool) -> Result<Step> {
+        let mut input = self.snapshot(false, false);
+        let note = self.changes_note(false).filter(|_| !changes);
         if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
             return Ok(Step::Reply(match e {
                 CompileError::BrokenReferences(list) => Response::ExportBlocked { problems: list },
@@ -2122,6 +2178,9 @@ impl<H: Host> Session<H> {
                     problems: vec![other.to_string()],
                 },
             }));
+        }
+        if changes && self.doc.document().has_changes() {
+            input = self.snapshot(true, true);
         }
         let suggested = format!("{}.docx", safe_file_stem(&input.document.title));
         let Some(path) = self.host.pick_save(FileKind::Docx, &suggested) else {
@@ -2132,7 +2191,7 @@ impl<H: Host> Session<H> {
                 Ok(out) => match write_atomic(&path, &out.bytes) {
                     Ok(()) => Response::ExportedDocx {
                         file_name: file_name(&path),
-                        warnings: out.warnings,
+                        warnings: out.warnings.into_iter().chain(note).collect(),
                     },
                     Err(e) => Response::error(scrub_paths(
                         &format!("could not write the Word file: {e}"),
@@ -3353,7 +3412,7 @@ fn block_references(b: &Block) -> Vec<(&'static str, String)> {
     fn walk(list: &[Inline], out: &mut Found) {
         for i in list {
             match i {
-                Inline::DataPill { reference } => out.push(("Data Pill", reference.clone())),
+                Inline::DataPill { reference, .. } => out.push(("Data Pill", reference.clone())),
                 Inline::Sparkline(s) => out.push(("Sparkline", s.reference.clone())),
                 Inline::Footnote { inlines, .. } => walk(inlines, out),
                 _ => {}
