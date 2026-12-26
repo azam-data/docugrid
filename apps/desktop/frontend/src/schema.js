@@ -51,15 +51,16 @@ export function listOf(node, ordered, content = node.content) {
 /** The room at the start of a callout or a quote, as in app.css, in px. */
 const STYLE_INSET = 12;
 
-/** What the classic editor shows of a block's tracked changes. */
-export function trackSign(node) {
-  const { inserted, deleted } = node.attrs.track || {};
-  if (deleted) return 'out';
-  return inserted ? 'in' : null;
+/** What the classic editor shows of a block's tracked changes: which, and
+ * whose. */
+export function trackAttrs(node) {
+  const { inserted, deleted, formatted } = node.attrs.track || {};
+  const sign = (deleted && 'out') || (inserted && 'in') || (formatted && 'look') || null;
+  return { 'data-track': sign, 'data-by': (deleted || inserted || formatted)?.author ?? null };
 }
 
 function domAttrs(node, extra) {
-  const a = { 'data-id': node.attrs.id || '', 'data-track': trackSign(node) };
+  const a = { 'data-id': node.attrs.id || '', ...trackAttrs(node) };
   if (node.attrs.dir !== 'auto') a.dir = node.attrs.dir;
   if (node.attrs.lang) a.lang = node.attrs.lang;
   if (node.attrs.span !== null) a['data-span'] = String(node.attrs.span);
@@ -159,7 +160,7 @@ function tracked(cls, what) {
   return {
     attrs: { author: {}, at: {} },
     inclusive: false,
-    toDOM: ({ attrs }) => ['span', { class: cls, title: `${what} by ${attrs.author}` }, 0],
+    toDOM: ({ attrs }) => ['span', { class: cls, title: `${what} by ${attrs.author}`, 'data-by': attrs.author }, 0],
   };
 }
 
@@ -228,7 +229,7 @@ export const schema = new Schema({
     item_text: {
       content: 'inline*',
       attrs: { track: blockAttrs.track },
-      toDOM: (node) => ['div', { class: 'li-text', 'data-track': trackSign(node) }, 0],
+      toDOM: (node) => ['div', { class: 'li-text', ...trackAttrs(node) }, 0],
       parseDOM: [{ tag: 'div.li-text' }],
     },
     sublist: {
@@ -439,11 +440,14 @@ export const schema = new Schema({
       excludes: '',
       toDOM: ({ attrs }) => ['span', { class: 'comment-mark', 'data-comment': attrs.id }, 0],
     },
-    inserted: tracked('change-in', 'Put in'),
+    inserted: tracked('change-in', 'Added'),
     deleted: tracked('change-out', 'Taken out'),
-    // How words looked before that was changed (Phase TC), as AST marks;
-    // it does not show.
-    formatted: { attrs: { author: {}, at: {}, was: {} }, inclusive: false, toDOM: () => ['span', 0] },
+    // How words looked before that was changed (Phase TC), as AST marks.
+    formatted: {
+      attrs: { author: {}, at: {}, was: {} },
+      inclusive: false,
+      toDOM: ({ attrs }) => ['span', { class: 'change-look', title: `Formatted by ${attrs.author}`, 'data-by': attrs.author }, 0],
+    },
     // Lists the words in the report's index (Phase 11).
     index_term: {
       attrs: { term: {}, sub: { default: null } },

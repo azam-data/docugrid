@@ -253,7 +253,7 @@ pub fn cite_label(style: CitationStyle, short: &str, pages: Option<&str>) -> Str
 /// footnotes.
 pub fn for_each_citation(doc: &Document, mut f: impl FnMut(&Citation)) {
     fn inlines(list: &[Inline], f: &mut dyn FnMut(&Citation)) {
-        for i in list {
+        for i in list.iter().filter(|i| !i.is_deleted()) {
             match i {
                 Inline::Citation(c) => f(c),
                 Inline::Footnote { inlines: inner, .. } => inlines(inner, f),
@@ -268,7 +268,7 @@ pub fn for_each_citation(doc: &Document, mut f: impl FnMut(&Citation)) {
         }
     }
     for s in &doc.sections {
-        for b in &s.blocks {
+        for b in s.blocks.iter().filter(|b| !b.is_gone()) {
             match &b.content {
                 BlockContent::Paragraph { inlines: l, .. }
                 | BlockContent::Heading { inlines: l, .. } => inlines(l, &mut f),

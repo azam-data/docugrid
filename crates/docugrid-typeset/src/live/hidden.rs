@@ -85,25 +85,41 @@ impl LiveLayout {
     /// is Calc's.
     #[must_use]
     pub fn hidden(&self, call: &HiddenCall) -> Vec<HiddenMark> {
+        let marks = self.text_marks(&call.pages, &call.ends, true);
+        let mut out: Vec<_> = marks.into_iter().map(|(_, mark)| mark).collect();
+        for (kind, at) in &call.breaks {
+            let mark = self.break_mark(*kind, at);
+            out.extend(mark.filter(|m| call.pages.contains(&m.page)));
+        }
+        out
+    }
+
+    /// The marks of `ends` on `pages`, each with its number in `ends`, and
+    /// with `spaces` those of the spaces.
+    pub(super) fn text_marks(
+        &self,
+        pages: &[usize],
+        ends: &[HiddenEnd],
+        spaces: bool,
+    ) -> Vec<(Option<usize>, HiddenMark)> {
         let Some(document) = self.document.as_ref() else {
             return Vec::new();
         };
         let runs = self.runs();
-        let ends: Vec<_> = call
-            .ends
+        let places: Vec<_> = ends
             .iter()
             .enumerate()
             .map(|(i, e)| (i, e.text.clone(), e.text.clone()))
             .collect();
         // The run each named end is the end of.
-        let ends: BTreeMap<usize, &HiddenEnd> = self
+        let run_ends: BTreeMap<usize, usize> = self
             .text
-            .stretches(&ends)
+            .stretches(&places)
             .into_iter()
-            .map(|(at, _, i)| (at.run, &call.ends[i]))
+            .map(|(at, _, i)| (at.run, i))
             .collect();
         let mut out = Vec::new();
-        for &page in &call.pages {
+        for &page in pages {
             let Some(p) = document.pages().get(page) else {
                 continue;
             };
@@ -126,17 +142,18 @@ impl LiveLayout {
                     let place = self.text.place(run);
                     place.is_some_and(|p| matches!(p.slot, Slot::Cell { .. }))
                 };
-                if let Some(kind) = kind.filter(|_| !in_cell()) {
-                    out.push(HiddenMark {
+                if let Some(kind) = kind.filter(|_| spaces && !in_cell()) {
+                    let mark = HiddenMark {
                         kind,
                         page,
                         x: f64::midpoint(g.left, g.right),
                         top: g.top,
                         bottom: g.bottom,
                         rtl: false,
-                    });
+                    };
+                    out.push((None, mark));
                 }
-                if ends.contains_key(&run) {
+                if run_ends.contains_key(&run) {
                     keep_last(&mut last, run, g);
                 }
             });
@@ -151,33 +168,31 @@ impl LiveLayout {
                 {
                     continue;
                 }
-                let end = ends[&run];
+                let number = run_ends[&run];
+                let end = &ends[number];
                 // An empty line holds a space of its own: at its start.
                 let after = g.rtl == text.is_empty();
                 let mut x = if after { g.right } else { g.left };
                 if end.followed {
                     x = past(&others, &g, x);
                 }
-                out.push(HiddenMark {
+                let mark = HiddenMark {
                     kind: end.kind,
                     page,
                     x,
                     top: g.top,
                     bottom: g.bottom,
                     rtl: g.rtl,
-                });
+                };
+                out.push((Some(number), mark));
             }
-        }
-        for (kind, at) in &call.breaks {
-            let mark = self.break_mark(*kind, at);
-            out.extend(mark.filter(|m| call.pages.contains(&m.page)));
         }
         out
     }
 
     /// Where a break is: at the marks the live compile puts round each
     /// block (see `Ctx::block_items`).
-    fn break_mark(&self, kind: HiddenKind, at: &HiddenAt) -> Option<HiddenMark> {
+    pub(super) fn break_mark(&self, kind: HiddenKind, at: &HiddenAt) -> Option<HiddenMark> {
         let (label, block) = match at {
             HiddenAt::Start(b) => ("dg-b", b),
             HiddenAt::End(b) => ("dg-be", b),

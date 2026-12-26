@@ -43,6 +43,7 @@ mod page_look;
 mod spacing;
 mod tables;
 
+pub use characters::change_color;
 pub use page_look::{cover_width_mm, faded_picture};
 
 /// Largest generated markup accepted.
@@ -553,6 +554,11 @@ struct Ctx<'a> {
     small_caps: bool,
     /// The report's endnotes, as far as they are written.
     endnotes: notes::Endnotes,
+    /// Whose tracked changes it has, which gives their colours.
+    change_authors: Vec<&'a str>,
+    /// The block being written was taken out (a tracked change): it is
+    /// shown, but not numbered or listed.
+    gone: bool,
 }
 
 /// Compiles a document to Typst markup and files.
@@ -635,6 +641,8 @@ fn compile_with<'a>(
         drop: None,
         small_caps: false,
         endnotes: notes::Endnotes::default(),
+        change_authors: input.document.change_authors(),
+        gone: false,
     };
     // The pages show a missing reference where it is (see `inlines`), so
     // that a deleted block does not stop them; an export stops.
@@ -720,6 +728,9 @@ fn compile_with<'a>(
     })
 }
 
+/// The arguments of a heading or figure that was taken out.
+const UNLISTED: &str = "numbering: none, outlined: false";
+
 impl Ctx<'_> {
     fn data(&self) -> &dyn DocumentData {
         self.input.data
@@ -776,6 +787,7 @@ impl Ctx<'_> {
                     });
                 }
                 let kind = match &b.content {
+                    _ if b.is_gone() => continue,
                     BlockContent::Heading { level, inlines } => ElemKind::Heading {
                         level: (*level).clamp(1, 3),
                         text: plain(inlines, self.data()),
@@ -842,7 +854,8 @@ impl Ctx<'_> {
         }
         let mut math = false;
         for s in &self.input.document.sections {
-            for b in &s.blocks {
+            // What was taken out is no longer there to refer to.
+            for b in s.blocks.iter().filter(|b| !b.is_gone()) {
                 let id = b.id.as_str().to_string();
                 let target = match &b.content {
                     BlockContent::Paragraph { inlines, .. } => {
@@ -1409,6 +1422,7 @@ impl Ctx<'_> {
                 }
                 let mut cells = Vec::new();
                 for b in &blocks[i..j] {
+                    self.gone = b.is_gone();
                     cells.push(format!("[{}]", self.chart_figure(b, mp, "100%")?));
                 }
                 let _ = writeln!(
@@ -1497,6 +1511,7 @@ impl Ctx<'_> {
             return Ok(());
         }
         let id = &block.id;
+        self.gone = block.is_gone();
         let typo = self.input.theme.typography.clone();
         let body = match &block.content {
             BlockContent::Paragraph {
@@ -1541,8 +1556,9 @@ impl Ctx<'_> {
                 let mut inner = inner?;
                 inner.push_str(&self.empty_line(inlines, &block.id));
                 let heading = format!(
-                    "#heading(level: {}, ..dg-hx)[{inner}] <{id}>",
-                    (*level).clamp(1, 3)
+                    "#heading(level: {}, {})[{inner}] <{id}>",
+                    (*level).clamp(1, 3),
+                    if self.gone { UNLISTED } else { "..dg-hx" }
                 );
                 self.line_spacing(block, heading)
             }
@@ -1565,7 +1581,8 @@ impl Ctx<'_> {
                 // pages (Phase 10 part 5: a double-click there opens its
                 // editor); it takes no room.
                 format!(
-                    "#math.equation(block: true, alt: {}, {math}) <{id}>\n#metadata({}) <dg-eq-end>",
+                    "#math.equation(block: true, {}alt: {}, {math}) <{id}>\n#metadata({}) <dg-eq-end>",
+                    if self.gone { "numbering: none, " } else { "" },
                     lit(&truncate(latex, 500)),
                     lit(id.as_str())
                 )
@@ -1697,11 +1714,17 @@ impl Ctx<'_> {
                         let label = if t.is_empty() { "↗" } else { t.as_str() };
                         let _ = write!(s, "#dg-link({})[{}];", lit(target.as_str()), text(label));
                     }
+                    // It was taken out along with what it refers to.
+                    None if i.is_deleted() => s.push('↗'),
                     None if self.runs.is_some() => s.push_str(notes::MISSING_REFERENCE),
                     None => {
                         self.broken.insert(format!("#{target}"));
                     }
                 },
+                // Its text would take a number and room at the foot.
+                Inline::Footnote { .. } if self.gone || i.is_deleted() => {
+                    s.push_str(notes::NOTE_TAKEN_OUT);
+                }
                 Inline::Footnote {
                     inlines,
                     endnote: true,
@@ -1717,9 +1740,9 @@ impl Ctx<'_> {
                 }
                 Inline::LineBreak { .. } => s.push_str("#linebreak();"),
             }
-            if !i.track().is_none() && !matches!(i, Inline::LineBreak { .. }) {
+            if i.is_changed() && !matches!(i, Inline::LineBreak { .. }) {
                 let piece = s.split_off(from);
-                s.push_str(&characters::tracked(piece, i.track()));
+                s.push_str(&self.tracked(piece, i));
             }
             self.inline_path.pop();
         }
@@ -1965,6 +1988,12 @@ impl Ctx<'_> {
         None
     }
 
+    /// What a figure takes besides its own: its number and place in the
+    /// lists.
+    fn figure_args(&self) -> &'static str {
+        if self.gone { UNLISTED } else { "..dg-fx" }
+    }
+
     fn caption(&mut self, caption: &[Inline], id: &BlockId) -> Result<String, CompileError> {
         if caption.is_empty() {
             Ok("none".into())
@@ -2028,7 +2057,8 @@ impl Ctx<'_> {
         let cap = self.caption(caption, &block.id)?;
         self.figures.push((Layer::Charts, block.id.to_string()));
         Ok(format!(
-            "#figure(kind: image, ..dg-fx, caption: {cap}, image({}, width: {width}, alt: {})) <{}>",
+            "#figure(kind: image, {}, caption: {cap}, image({}, width: {width}, alt: {})) <{}>",
+            self.figure_args(),
             lit(&path),
             lit(&alt),
             block.id
@@ -2105,7 +2135,8 @@ impl Ctx<'_> {
         let cap = self.caption(caption, &block.id)?;
         self.figures.push((Layer::Images, block.id.to_string()));
         Ok(format!(
-            "#figure(kind: image, ..dg-fx, caption: {cap}, image({}, width: {}mm, alt: {})) <{}>",
+            "#figure(kind: image, {}, caption: {cap}, image({}, width: {}mm, alt: {})) <{}>",
+            self.figure_args(),
             lit(&path),
             num(shown),
             lit(&alt),

@@ -19,6 +19,7 @@ import { initRuler } from './ruler.js';
 import { initUnits } from './units.js';
 import { initCharacters } from './characters.js';
 import { initSymbols } from './symbols.js';
+import { initChanges } from './changes.js';
 import { initHidden, toggleHidden } from './hidden.js';
 import { initAutoCorrect } from './autocorrect.js';
 import { askWriting } from './writing.js';
@@ -681,6 +682,7 @@ async function start() {
   initUserName();
   initComments();
   initTracking();
+  initChanges();
   askWriting('writing_settings');
 
   const info = await appInfo();

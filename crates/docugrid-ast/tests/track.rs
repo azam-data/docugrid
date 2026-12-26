@@ -309,3 +309,33 @@ fn a_changed_look_is_kept_and_checked() {
         assert!(Document::from_json(doc.to_string().as_bytes()).is_err());
     }
 }
+
+#[test]
+fn authors_come_in_the_order_they_joined_in() {
+    let mut late = inserted("a", "Asha");
+    late["marks"]["track"]["inserted"]["at"] = json!("2026-12-27T08:00:00+06:00");
+    let mut look = json!({ "type": "text", "text": "c", "marks": { "formatted": change("Zia") } });
+    look["marks"]["formatted"]["at"] = json!("2026-12-28T08:00:00+06:00");
+    look["marks"]["bold"] = json!(true);
+    let doc = document(json!([late, deleted("b"), look, inserted("d", "Asha")])).unwrap();
+    // Asha's "d" is as old as Rana's change: then by name.
+    assert_eq!(doc.change_authors(), ["Asha", "Rana", "Zia"]);
+    assert!(document(json!([])).unwrap().change_authors().is_empty());
+}
+
+#[test]
+fn a_paragraph_is_gone_with_all_of_its_text_and_its_end() {
+    let mut doc = document(json!([deleted("b")])).unwrap();
+    let block = &mut doc.sections[0].blocks[0];
+    assert!(!block.is_gone(), "its end stays");
+    block.track.deleted = Some(Change {
+        author: "Rana".into(),
+        at: "2026-12-26T21:30:00+06:00".into(),
+    });
+    assert!(block.is_gone());
+    let BlockContent::Paragraph { inlines, .. } = &mut block.content else {
+        panic!("a paragraph")
+    };
+    inlines.push(Inline::text("kept"));
+    assert!(!block.is_gone());
+}

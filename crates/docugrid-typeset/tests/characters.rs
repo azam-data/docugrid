@@ -338,10 +338,77 @@ fn tracked_changes_stay_in_the_text() {
         piece(&pieces, "loss");
         piece(&pieces, "gain");
         let svg = live.page_svg(0).unwrap().to_lowercase();
-        for color in ["#1d4ed8", "#dc2626"] {
-            assert!(svg.contains(color), "{color}");
-        }
+        // One author, one colour; more lines than the text has.
+        assert!(svg.contains("#1d4ed8"));
+        assert!(!svg.contains("#c2410c"));
         // The caret goes through both.
         check_steps(live, "Net lossgainrose");
+    });
+}
+
+#[test]
+fn each_author_has_a_colour_and_a_new_look_has_dots() {
+    let by = |author: &str, day| json!({"author": author, "at": format!("2026-12-{day}T21:30:00+06:00")});
+    let mut look = by("Rana", 27);
+    look["was"] = json!({});
+    let blocks = json!([{"id": "p", "content": {"type": "paragraph", "inlines": [
+        {"type": "text", "text": "later ", "marks": {"track": {"inserted": by("Asha", 26)}}},
+        {"type": "text", "text": "first ", "marks": {"track": {"inserted": by("Rana", 25)}}},
+        {"type": "text", "text": "strong", "marks": {"bold": true, "formatted": look}},
+    ]}}]);
+    with_layout(&blocks, |live, _| {
+        let svg = live.page_svg(0).unwrap().to_lowercase();
+        // Rana's are older, so Asha has the second colour.
+        for sign in ["#1d4ed8", "#c2410c", "stroke-dasharray"] {
+            assert!(svg.contains(sign), "{sign}");
+        }
+        check_steps(live, "later first strong");
+    });
+}
+
+#[test]
+fn what_was_taken_out_is_not_numbered() {
+    let by = json!({"author": "Rana", "at": "2026-12-26T21:30:00+06:00"});
+    let out = json!({"deleted": by});
+    let text = |t: &str| json!({"type": "text", "text": t});
+    let gone = |t: &str| json!({"type": "text", "text": t, "marks": {"track": out}});
+    let heading = |id: &str, inline: Value, track: Option<&Value>| {
+        let mut b =
+            json!({"id": id, "content": {"type": "heading", "level": 1, "inlines": [inline]}});
+        if let Some(t) = track {
+            b["track"] = t.clone();
+        }
+        b
+    };
+    let note = |t: &str| json!({"type": "footnote", "inlines": [text(t)]});
+    let mut old_note = note("oldnote");
+    old_note["track"] = out.clone();
+    let equation = |id: &str| json!({"id": id, "content": {"type": "equation", "latex": "a=b"}});
+    let mut old_equation = equation("e1");
+    old_equation["track"] = out.clone();
+    let blocks = json!([
+        {"id": "c", "content": {"type": "contents"}},
+        heading("h1", text("Alpha"), None),
+        heading("h2", gone("Beta"), Some(&out)),
+        heading("h3", text("Gamma"), None),
+        old_equation,
+        equation("e2"),
+        {"id": "p", "content": {"type": "paragraph", "inlines": [
+            text("See "), {"type": "cross_ref", "target": "h3"},
+            text(" and "), {"type": "cross_ref", "target": "h2"}, old_note, note("newnote"),
+        ]}},
+    ]);
+    with_layout(&blocks, |_, pieces| {
+        let all: String = pieces
+            .iter()
+            .map(|p| p.text.as_str())
+            .collect::<Vec<_>>()
+            .join("|");
+        let count = |t: &str| pieces.iter().filter(|p| p.text.contains(t)).count();
+        assert_eq!((count("Gamma"), count("Beta")), (2, 1), "{all}");
+        assert_eq!((count("oldnote"), count("newnote")), (0, 1), "{all}");
+        assert!(all.contains("missing reference"), "{all}");
+        assert!(all.contains('†'), "{all}");
+        assert!(!all.contains("(2)"), "{all}");
     });
 }

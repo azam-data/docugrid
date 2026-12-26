@@ -3528,6 +3528,129 @@ fn hidden_marks_of_the_pages_are_found() {
     );
 }
 
+/// Phase TC: what the pages show of tracked changes besides the text.
+#[test]
+fn tracked_changes_are_found_on_the_pages() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let by = |author: &str, day| json!({"author": author, "at": format!("2026-12-{day}T21:30:00+06:00")});
+    let mut first = paragraph("b1", json!([{"type":"text","text":"One two"}]));
+    first["track"] = json!({"inserted": by("Rana", 25)});
+    let mut second = paragraph(
+        "b2",
+        json!([
+            {"type":"text","text":"three","marks":{"track":{"deleted":by("Asha", 26)}}},
+        ]),
+    );
+    second["track"] = json!({"inserted": by("Rana", 25), "deleted": by("Asha", 26)});
+    let blocks = [
+        first,
+        second,
+        json!({"id":"b3","content":{"type":"list","ordered":false,"items":[
+            {"inlines":[{"type":"text","text":"item"}]},
+            {"inlines":[{"type":"text","text":"new item"}],"track":{"inserted":by("Rana", 26)}},
+        ]}}),
+        json!({"id":"b4","content":{"type":"contents"},"track":{"deleted":by("Rana", 26)}}),
+        json!({"id":"b5","content":{"type":"page_break"},"track":{"inserted":by("Rana", 26)}}),
+        paragraph("b6", json!([{"type":"text","text":"as it was"}])),
+    ];
+    for (i, block) in blocks.into_iter().enumerate() {
+        insert(&mut s, &sec, i, block);
+    }
+    let r = call(&mut s, &json!({"cmd":"live_layout"}));
+    assert_eq!(kind(&r), "live_pages", "{r}");
+    let r = call(&mut s, &json!({"cmd":"live_changes","pages":[0,1]}));
+    assert_eq!(kind(&r), "live_changes", "{r}");
+    let list = |v: &Value| v.as_array().unwrap().clone();
+    let boxes: Vec<_> = list(&r["blocks"])
+        .iter()
+        .map(|b| {
+            (
+                b["block"].as_str().unwrap().to_owned(),
+                b["whole"]["kind"].clone(),
+                list(&b["changes"]).len(),
+            )
+        })
+        .collect();
+    let expected = [
+        ("b1", Value::Null, 1),
+        ("b2", Value::Null, 2),
+        ("b3", Value::Null, 1),
+        ("b4", json!("deleted"), 1),
+    ];
+    assert_eq!(
+        boxes,
+        expected.map(|(id, whole, n)| (id.to_owned(), whole, n)),
+        "{r}"
+    );
+    let signs: Vec<_> = list(&r["signs"])
+        .iter()
+        .map(|m| {
+            format!(
+                "{} {} {}",
+                m["at"]["kind"], m["change"]["kind"], m["change"]["author"]
+            )
+            .replace('"', "")
+        })
+        .collect();
+    assert_eq!(
+        signs,
+        [
+            "paragraph inserted Rana",
+            "paragraph deleted Asha",
+            "paragraph inserted Rana",
+            "page_break inserted Rana",
+        ]
+    );
+    for b in list(&r["blocks"]) {
+        assert!(
+            b["bottom"].as_f64() > b["top"].as_f64() && b["edge"].as_f64() <= b["left"].as_f64(),
+            "{b}"
+        );
+    }
+}
+
+/// Phase TC: a live value that changes is not an edit of the report.
+#[test]
+fn new_data_is_not_a_tracked_change() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let set = |s: &mut Session<FakeHost>, v: &str| {
+        let r = call(
+            s,
+            &json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":2,"col":1,"input":v}),
+        );
+        assert_ne!(kind(&r), "error", "{r}");
+        r
+    };
+    set(&mut s, "41");
+    let pill = json!({"type":"data_pill","reference":"Sheet1!A2"});
+    let put_in = json!({"type":"data_pill","reference":"Sheet1!A2",
+        "track":{"inserted":{"author":"Rana","at":"2026-12-26T21:30:00+06:00"}}});
+    insert(&mut s, &sec, 0, paragraph("b1", json!([pill])));
+    call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Track","commands":[{"op":"set_track_changes","on":true}]}),
+    );
+    let document =
+        |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"document"}))["document"].clone();
+    let before = document(&mut s);
+    let r = set(&mut s, "42");
+    assert_eq!(r["state"]["change_authors"], json!([]), "{r}");
+    assert_eq!(document(&mut s), before);
+
+    // One put in as a change stays one, whatever its value is.
+    insert(&mut s, &sec, 1, paragraph("b2", json!([put_in])));
+    let before = document(&mut s);
+    let r = set(&mut s, "43");
+    assert_eq!(
+        r["state"]["change_authors"],
+        json!([{"name":"Rana","color":"#1D4ED8"}]),
+        "{r}"
+    );
+    assert_eq!(document(&mut s), before);
+}
+
 /// Phase 11 part 8: sources are kept by edits (undo works), citations are
 /// written from them, and a cited source that is gone is listed as broken.
 #[test]

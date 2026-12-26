@@ -349,8 +349,7 @@ branch `phase-tc`.
 - **TC-2 (3):** track changes: insertions, deletions and formatting
   changes recorded with their author and time while tracking is on, shown
   in colour on the pages, and kept apart from data refreshes (a live value
-  that changes is not an edit). (Sessions 1 and 2 of 3 done: insertions and
-  deletions; paragraphs, whole blocks and formatting.)
+  that changes is not an edit). (Done.)
 - **TC-3 (2):** a review pane to go through the changes and comments,
   accept or reject one or all, show the report with or without the marks,
   the Word copy with Word's own tracked changes, and a PDF of the final

@@ -13,11 +13,13 @@
 //! and its end. A block without a text of its own is put in or taken out
 //! whole.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Align, Block, BlockContent, BlockId, Direction, Inline, ListItem, Marks, ParagraphFormat,
-    ParagraphStyle,
+    Align, Block, BlockContent, BlockId, Direction, Document, Inline, ListItem, Marks,
+    ParagraphFormat, ParagraphStyle,
 };
 
 /// Who made a change, and when.
@@ -233,6 +235,113 @@ impl Block {
     #[must_use]
     pub fn is_deleted(&self) -> bool {
         !self.content.is_text() && self.track.deleted.is_some()
+    }
+
+    /// Whether nothing of it is left once the changes are accepted: taken
+    /// out whole, or a paragraph or heading with all of its text and its
+    /// end taken out. It is still shown, but no longer counts.
+    #[must_use]
+    pub fn is_gone(&self) -> bool {
+        self.track.deleted.is_some()
+            && match &self.content {
+                BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
+                    inlines.iter().all(Inline::is_deleted)
+                }
+                _ => true,
+            }
+    }
+
+    /// Calls `f` with each change that waits in the block: in its texts,
+    /// on its ends and on its look.
+    pub fn each_change<'a>(&'a self, f: &mut impl FnMut(PendingChange<'a>)) {
+        fn track<'a>(
+            inserted: Option<&'a Change>,
+            deleted: Option<&'a Change>,
+            f: &mut impl FnMut(PendingChange<'a>),
+        ) {
+            for (kind, change) in [
+                (ChangeKind::Inserted, inserted),
+                (ChangeKind::Deleted, deleted),
+            ] {
+                if let Some(Change { author, at }) = change {
+                    f(PendingChange { kind, author, at });
+                }
+            }
+        }
+        fn text<'a>(inlines: &'a [Inline], f: &mut impl FnMut(PendingChange<'a>)) {
+            for i in inlines {
+                let t = i.track();
+                track(t.inserted.as_ref(), t.deleted.as_ref(), f);
+                match i {
+                    Inline::Text { marks, .. } => {
+                        if let Some(FormatChange { author, at, .. }) = marks.formatted.as_deref() {
+                            let kind = ChangeKind::Formatted;
+                            f(PendingChange { kind, author, at });
+                        }
+                    }
+                    Inline::Footnote { inlines, .. } => text(inlines, f),
+                    _ => {}
+                }
+            }
+        }
+        fn items<'a>(list: &'a [ListItem], f: &mut impl FnMut(PendingChange<'a>)) {
+            for item in list {
+                text(&item.inlines, f);
+                track(item.track.inserted.as_ref(), item.track.deleted.as_ref(), f);
+                items(&item.children, f);
+            }
+        }
+        match &self.content {
+            BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
+                text(inlines, f);
+            }
+            BlockContent::List { items: list, .. } => items(list, f),
+            BlockContent::Table { caption, .. }
+            | BlockContent::Chart { caption, .. }
+            | BlockContent::Image { caption, .. } => text(caption, f),
+            _ => {}
+        }
+        track(self.track.inserted.as_ref(), self.track.deleted.as_ref(), f);
+        if let Some(LookChange { author, at, .. }) = self.track.formatted.as_deref() {
+            let kind = ChangeKind::Formatted;
+            f(PendingChange { kind, author, at });
+        }
+    }
+}
+
+/// What was done, in a tracked change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum ChangeKind {
+    Inserted,
+    Deleted,
+    Formatted,
+}
+
+/// A change that waits to be accepted or rejected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PendingChange<'a> {
+    pub kind: ChangeKind,
+    pub author: &'a str,
+    pub at: &'a str,
+}
+
+impl Document {
+    /// Whose changes wait, by the first change of each: so when someone new
+    /// joins in, the others keep their places (and their colours).
+    #[must_use]
+    pub fn change_authors(&self) -> Vec<&str> {
+        let mut first: BTreeMap<&str, &str> = BTreeMap::new();
+        for block in self.sections.iter().flat_map(|s| &s.blocks) {
+            block.each_change(&mut |c| {
+                let at = first.entry(c.author).or_insert(c.at);
+                *at = c.at.min(at);
+            });
+        }
+        let mut authors: Vec<_> = first.into_iter().collect();
+        authors.sort_by_key(|&(_, at)| at);
+        authors.into_iter().map(|(author, _)| author).collect()
     }
 }
 

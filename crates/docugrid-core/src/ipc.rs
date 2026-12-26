@@ -538,6 +538,11 @@ pub enum Request {
     /// The page editor (Phase 11): what does not print on these pages
     /// (0-based): spaces, the ends of paragraphs and lines, breaks.
     LiveHidden { pages: Vec<usize> },
+    /// The page editor (Phase TC): the tracked changes on these pages
+    /// (0-based) that the text itself can't show: beside what something
+    /// changed, blocks put in or taken out whole, ends of paragraphs and
+    /// breaks.
+    LiveChanges { pages: Vec<usize> },
     /// The page editor (Phase 11): check the text on these pages
     /// (0-based), as `proofread` does, and where to underline it.
     LiveProof {
@@ -1509,6 +1514,12 @@ pub enum Response {
     LiveHidden {
         marks: Vec<docugrid_typeset::HiddenMark>,
     },
+    /// The tracked changes on the pages (Phase TC), in points from the
+    /// page's top left. `blocks` has one for each page a block is on.
+    LiveChanges {
+        blocks: Vec<ChangedBlock>,
+        signs: Vec<ChangeSign>,
+    },
     /// The report's comments, in the order they were made (Phase TC).
     Comments {
         comments: Vec<docugrid_ast::Comment>,
@@ -1898,8 +1909,57 @@ pub struct DocState {
     pub comments: usize,
     /// Changes to its text are tracked (Phase TC).
     pub track_changes: bool,
+    /// Whose changes wait to be accepted or rejected, and the colour of
+    /// each (Phase TC).
+    pub change_authors: Vec<ChangeAuthor>,
     /// A protected file is waiting for its passphrase.
     pub locked_file: Option<String>,
+}
+
+/// Someone whose tracked changes a report has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChangeAuthor {
+    pub name: String,
+    /// `#RRGGBB`.
+    pub color: String,
+}
+
+/// A block with tracked changes, on one page.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChangedBlock {
+    pub block: String,
+    pub page: usize,
+    pub left: f64,
+    pub top: f64,
+    /// `left` when the layout doesn't know how wide it is.
+    pub right: f64,
+    pub bottom: f64,
+    /// The left edge of its column.
+    pub edge: f64,
+    /// It has no text of its own, and was put in or taken out whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub whole: Option<ChangeNote>,
+    /// Who did what in it, the last time each did.
+    pub changes: Vec<ChangeNote>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChangeNote {
+    pub kind: docugrid_ast::ChangeKind,
+    pub author: String,
+    pub at: String,
+}
+
+/// The end of a paragraph or a break that was put in or taken out.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChangeSign {
+    /// Where, and what (its own `kind`).
+    pub at: docugrid_typeset::HiddenMark,
+    pub change: ChangeNote,
 }
 
 /// One Master Page as the editor draws it: paper size after turning for

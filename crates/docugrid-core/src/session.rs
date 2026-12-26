@@ -37,6 +37,8 @@ use docugrid_typeset::{FigureCache, LiveCall, LiveRunner, Runner};
 
 #[path = "calc_ops.rs"]
 mod calc_ops;
+#[path = "change_ops.rs"]
+mod change_ops;
 #[path = "chart_ops.rs"]
 mod chart_ops;
 #[path = "cite_ops.rs"]
@@ -890,6 +892,7 @@ impl<H: Host> Session<H> {
             Request::LiveBlocks { blocks } => self.live_ask(LiveCall::BlockBoxes(blocks)),
             Request::LiveMarks { places } => self.live_marks(&places),
             Request::LiveHidden { pages } => Ok(self.live_hidden(pages)),
+            Request::LiveChanges { pages } => Ok(self.live_changes(pages)),
             Request::LiveProof {
                 pages,
                 spelling_only,
@@ -1453,6 +1456,7 @@ impl<H: Host> Session<H> {
             details: doc.document().details.clone(),
             comments: doc.document().comments.len(),
             track_changes: doc.document().track_changes,
+            change_authors: change_ops::authors(doc.document()),
             locked_file: self.locked.as_ref().map(|l| l.from.name()),
         }
     }

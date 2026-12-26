@@ -166,3 +166,16 @@ export function columnLetter(n) {
   }
   return s;
 }
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** An SVG element with `attrs` and `text`. */
+export function svg(tag, attrs, text = '') {
+  const el = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
+  el.textContent = text;
+  return el;
+}
+
+/** An empty drawing over a page `w` by `h`, in points. */
+export const pageDrawing = (w, h) => svg('svg', { viewBox: `0 0 ${w} ${h}` });

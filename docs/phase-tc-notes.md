@@ -25,6 +25,7 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
 3. **TC-2b:** formatting changes, paragraphs split and joined, whole blocks.
    (Done.)
 4. **TC-2c:** how they look on the pages; kept apart from data refreshes.
+   (Done.)
 5. **TC-3a:** the review pane; accept and reject, one or all.
 6. **TC-3b:** Word's own tracked changes, a PDF with the marks; the phase's
    end.
@@ -93,9 +94,6 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   letters out of the change around them. Replace makes its own in Rust
   (`replaced_tracked` in `find.rs`). `tracking.js` has the button
   (**Review > Track changes**, `Ctrl+Shift+E`).
-- **Drawn so far** in one blue (put in) and one red (taken out):
-  `characters::tracked` in the typeset crate, `.change-in` and `.change-out` in
-  `app.css`. Session 4 decides how they look, by author.
 - **Known limits:** a copy in the classic editor or on the pages leaves deleted
   words behind, but a copy with some on the pages also leaves equations and
   references out; two people who gave no name are both "Author".
@@ -134,12 +132,6 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
 - **`isGone`** (a block, or a text with nothing left): not in the outline or the
   list for cross-references. `passGone`: Backspace beside a table that is out
   already goes past it.
-- **Drawn so far:** only in the classic editor (`data-track` in `app.css`: a
-  coloured pilcrow, an outline round a block). **The pages show nothing yet** of
-  ends, blocks or looks.
-- **For session 4:** draw them on the pages (`live_blocks` gives a box for each
-  block). There, deleted notes, citations, headings, tables and charts still
-  count in numbering and contents lists.
 - **Not tracked:** blocks moved, a paragraph made a list or back, language and
   column span, captions, notes' texts and the settings of tables, charts and
   pictures. A section taken out stays, with all in it taken out.
@@ -159,3 +151,29 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   signs look.
 - To build only once, run every cargo test with the same four packages:
   `-p docugrid-typeset -p docugrid-docx -p docugrid-core -p docugrid-cli`.
+
+## How changes look (session 4)
+
+- **A colour for each author**, not for each kind of change: text put in is
+  underlined, text taken out struck through, text that looks different has dots
+  under it. `Document::change_authors` gives the authors by their first change
+  (so nobody's colour changes when someone new joins in), `change_color` in the
+  typeset crate the colour. The state has both as `change_authors`; the classic
+  editor sets them as `--by` where `data-by` names an author (`changes.js`).
+- **In the text of the pages:** `Ctx::tracked` (`compile/characters.rs`).
+- **Over the pages:** `changes.js` draws on `.live-changes`, 150 ms after typing
+  stops and only for the pages on screen: a bar beside each block with a change
+  (who did what, and when, as its tip; grey for several people), a pilcrow at an
+  end put in or taken out, a labelled line at a break, a frame round a table,
+  chart, picture or equation. The request is `live_changes { pages }`
+  (`change_ops.rs` in core says what to look for, `live/changes.rs` in typeset
+  where it is). It moves nothing in the layout.
+- **What was taken out no longer counts** on the pages: `Block::is_gone` headings,
+  tables, charts and equations have no number and are in no contents list, a note
+  taken out is a † without its text, its citation no longer takes a number. A
+  reference to something taken out says "missing reference", as after accepting.
+- **`Block::each_change`** lists what waits in a block (kind, author, time): the
+  review pane can start from it.
+- **Data refreshes** are not changes: commands and the calc engine track nothing,
+  and a value put in as a change stays that one change
+  (`new_data_is_not_a_tracked_change` in core's session tests).

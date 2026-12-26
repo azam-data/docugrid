@@ -50,6 +50,7 @@ pub use model::{
     image_width_mm,
 };
 pub use track::{
-    BlockLook, BlockTrack, Change, FormatChange, JoinedText, LookChange, StyledAs, Track,
+    BlockLook, BlockTrack, Change, ChangeKind, FormatChange, JoinedText, LookChange, PendingChange,
+    StyledAs, Track,
 };
 pub use validate::Limits;

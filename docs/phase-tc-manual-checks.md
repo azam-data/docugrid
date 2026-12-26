@@ -45,14 +45,14 @@ the numbers of the items that fail.
     DocuGrid doesn't know your name yet, it asks for it. The button should stay
     pressed.
 17. **Type:** type a few words in the middle of a sentence, on the pages. They
-    should be blue and underlined.
+    should be underlined, in your colour.
 18. **Delete:** press Backspace, then Delete, a few times in older text. The
-    letters should stay, red and struck out, and the cursor should move past
+    letters should stay, struck out, and the cursor should move past
     them.
 19. **Your own new words:** press Backspace after words you typed just now
-    (blue). They should really go.
+. They should really go.
 20. **Type over a selection:** select some words and type. The old words should
-    be red with the new ones after them. Do the same over a live value, and over
+    be struck out with the new ones after them. Do the same over a live value, and over
     parts of two paragraphs (both paragraphs stay).
 21. **Bangla and Arabic:** type and delete in both, with your usual keyboard, on
     the pages and in the classic editor.
@@ -64,7 +64,7 @@ the numbers of the items that fail.
 25. **Find, replace, word count:** **Find** should not find struck-out words.
     **Replace all** should strike out the old words and put in the new. The word
     count should leave struck-out words out.
-26. **Paste, copy, drag:** paste text (blue), copy a sentence with struck-out
+26. **Paste, copy, drag:** paste text (underlined), copy a sentence with struck-out
     words in it (they stay behind), and drag selected words to another place.
 27. **PDF and Word:** export both. They should show the text with all the
     changes made, no colours, and DocuGrid should say so.
@@ -81,16 +81,16 @@ The pages don't show these changes yet (that is session 4), so look at them in
 **View > Classic editor**, with **Track changes** on.
 
 31. **Enter:** press Enter in the middle of a paragraph. The first part should
-    end with a blue ¶. Press Backspace: the paragraph should be whole again, with
+    end with an underlined ¶. Press Backspace: the paragraph should be whole again, with
     no sign left.
 32. **Join older paragraphs:** put the cursor at the start of an older paragraph
-    and press Backspace. The one before should end with a red, struck-out ¶, both
+    and press Backspace. The one before should end with a struck-out ¶ in your colour, both
     should stay apart, and the cursor should go to the end of the first. Do the
     same with Delete at the end of a paragraph.
 33. **Lists:** press Enter in a list item, then on the empty item to leave the
     list. No empty item should stay behind. Join two older items with Backspace.
 34. **Tables, charts, pictures, page breaks:** delete one. It should stay, faded,
-    with a red dashed line round it. Put a new one in: a blue line round it.
+    with a dashed line round it in your colour. Put a new one in: a solid line.
     Delete the new one: it should really go.
 35. **Several at once:** select from the middle of one paragraph over a table into
     another, and press Delete. All of it should be struck out, and stay.
@@ -98,12 +98,38 @@ The pages don't show these changes yet (that is session 4), so look at them in
     paragraph a heading and centre another. They should look as you made them,
     with no message. (Session 5 adds how to take that back.)
 37. **PDF and Word:** export both. Joined paragraphs should be one, deleted tables
-    and breaks should be gone, and nothing red or blue should show.
+    and breaks should be gone, and no change should show.
 38. **Outline:** a heading or table that was taken out should no longer be listed.
 39. **Undo:** `Ctrl+Z` should take back each of these in one step.
-40. **On the pages:** do 31, 32 and 34 there. The cursor should move as described,
-    although no sign shows yet.
+40. **On the pages:** do 31, 32 and 34 there. The cursor should move as described.
 41. **Tracking off:** turn it off, then split and join paragraphs that have a ¶
     sign. The sign should stay with its own end.
 42. **Save and open:** everything should still be there after saving, closing and
     opening the report.
+
+## Session 4: how the changes look
+
+43. **On the pages:** with tracking on, type some words, delete some older ones
+    and make others bold. New words should be underlined, deleted ones struck
+    out, bold ones dotted underneath, all in your colour.
+44. **The bar:** each paragraph with a change should have a thin bar to its left.
+    Hold the mouse on it: it should say who did what, and when.
+45. **Ends:** press Enter in a paragraph, and join two older ones with Backspace.
+    A ¶ should show at the new end, and a struck-out ¶ at the one taken out.
+46. **Whole blocks:** delete an older table, chart and page break, and put new
+    ones in. Deleted ones should be faded with a dashed frame, new ones have a
+    solid frame, page breaks a labelled line.
+47. **Two people:** change your name (the writing settings), then type more. The
+    new words should have another colour, in both editors, and the older ones
+    keep theirs. A paragraph with changes by both should have a grey bar.
+48. **Numbers:** delete a heading, a table with a caption and a footnote from the
+    middle of a report. The later ones should be renumbered at once, and the
+    contents list should leave out the deleted ones. A deleted footnote shows
+    as a †.
+49. **Data:** with tracking on, change a value in Calc or refresh a table that the
+    report shows. The report should show the new value, with no new bar or colour.
+50. **Zoom, scrolling and two pages side by side:** the bars, signs and frames
+    should stay in place.
+51. **Classic editor:** the same colours should show there.
+52. **Typing:** in a report with many changes, typing on the pages should feel as
+    quick as before. The bars may follow a moment later.

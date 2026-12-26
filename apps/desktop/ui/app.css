@@ -414,15 +414,16 @@ select:focus, input:focus { border-color: var(--accent); }
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18), 0 6px 18px rgba(15, 23, 42, 0.08);
 }
 .live-page-img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.live-comments, .live-shade, .live-marks, .live-proofs, .live-hidden { position: absolute; inset: 0; pointer-events: none; }
+.live-comments, .live-shade, .live-marks, .live-proofs, .live-changes, .live-hidden { position: absolute; inset: 0; pointer-events: none; }
 /* Phase 11: what a search found, on the pages and in the classic editor. */
 .live-mark { position: absolute; background: rgba(250, 204, 21, 0.4); }
 .live-mark.found-now { background: rgba(249, 115, 22, 0.45); }
 .pm-editor .found { background: #FEF08A; }
 .pm-editor .found-now { background: #FDBA74; }
 /* Phase TC: tracked changes, as on the pages (`characters.rs`). */
-.pm-editor .change-in { color: #1D4ED8; text-decoration: underline; }
-.pm-editor .change-out { color: #DC2626; text-decoration: line-through; }
+.pm-editor .change-in { color: var(--by); text-decoration: underline; }
+.pm-editor .change-out { color: var(--by); text-decoration: line-through; }
+.pm-editor .change-look { text-decoration: underline dotted var(--by); }
 /* Phase TC: words with a comment, and the cards beside them. */
 .live-comment { position: absolute; background: rgba(20, 184, 166, 0.16); border-bottom: 1.5px solid rgba(13, 148, 136, 0.7); }
 .live-comment.whole { background: none; border: 1.5px solid rgba(13, 148, 136, 0.55); margin: -4px; padding: 4px; box-sizing: content-box; border-radius: 3px; }
@@ -464,7 +465,16 @@ select:focus, input:focus { border-color: var(--accent); }
    pages a picture in points; in the classic editor the paragraph ends are
    drawn here, after the text (an empty line and one that ends with a line
    break end with a br that would push the sign down a line). */
-.live-hidden svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.live-hidden svg, .live-changes svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Phase TC: tracked changes that the text itself can't show (changes.js). */
+.live-changes .change-sign { font-family: "Noto Sans", sans-serif; text-decoration: underline; }
+.live-changes .change-sign.deleted { text-decoration: line-through; }
+.live-changes .change-sign.label { paint-order: stroke; stroke: #FFFFFF; stroke-width: 4; text-decoration: none; }
+.live-changes .change-sign.label.deleted { text-decoration: line-through; }
+.live-changes .change-break { fill: none; stroke-dasharray: 3 2; }
+.live-changes .change-frame { fill: none; stroke-width: 1.25; }
+.live-changes .change-frame.deleted { fill: #FFFFFF; fill-opacity: 0.5; stroke-dasharray: 4 3; }
+.live-changes .change-bar { pointer-events: all; }
 .live-hidden text { fill: #2563EB; opacity: 0.75; font-family: "Noto Sans", sans-serif; }
 .live-hidden path { fill: none; stroke: #2563EB; opacity: 0.75; }
 .live-hidden .hidden-space { stroke-width: 1.4; stroke-linecap: round; }
@@ -478,14 +488,15 @@ select:focus, input:focus { border-color: var(--accent); }
 .show-hidden .pm-editor :is(p.doc-p, .doc-heading, .li-text):has(> br.ProseMirror-trailingBreak:only-child)::before { content: "¶"; color: #2563EB; opacity: 0.75; font-weight: 400; }
 .show-hidden .pm-editor :is(p.doc-p, .doc-heading, .li-text):has(> br.ProseMirror-trailingBreak)::after { content: none; }
 /* Phase TC: the end of a paragraph, or a whole block, put in or taken out. */
-.pm-editor :is(p.doc-p, .doc-heading, .li-text)[data-track]:not(:has(> br.ProseMirror-trailingBreak))::after,
-.pm-editor :is(p.doc-p, .doc-heading, .li-text)[data-track]:has(> br.ProseMirror-trailingBreak:only-child)::before { content: "¶"; opacity: 1; font-weight: 400; }
+.pm-editor :is(p.doc-p, .doc-heading, .li-text)[data-track]:not([data-track="look"]):not(:has(> br.ProseMirror-trailingBreak))::after,
+.pm-editor :is(p.doc-p, .doc-heading, .li-text)[data-track]:not([data-track="look"]):has(> br.ProseMirror-trailingBreak:only-child)::before { content: "¶"; opacity: 1; font-weight: 400; }
 .pm-editor [data-track="in"]:is(p.doc-p, .doc-heading, .li-text)::after,
-.pm-editor [data-track="in"]:is(p.doc-p, .doc-heading, .li-text)::before { color: #1D4ED8; text-decoration: underline; }
+.pm-editor [data-track="in"]:is(p.doc-p, .doc-heading, .li-text)::before { color: var(--by); text-decoration: underline; }
 .pm-editor [data-track="out"]:is(p.doc-p, .doc-heading, .li-text)::after,
-.pm-editor [data-track="out"]:is(p.doc-p, .doc-heading, .li-text)::before { color: #DC2626; text-decoration: line-through; }
-.pm-editor [data-track="in"]:not(p, .doc-heading, .li-text) { outline: 2px solid #1D4ED8; }
-.pm-editor [data-track="out"]:not(p, .doc-heading, .li-text) { outline: 2px dashed #DC2626; opacity: 0.6; }
+.pm-editor [data-track="out"]:is(p.doc-p, .doc-heading, .li-text)::before { color: var(--by); text-decoration: line-through; }
+.pm-editor [data-track="in"]:not(p, .doc-heading, .li-text) { outline: 2px solid var(--by); }
+.pm-editor [data-track="out"]:not(p, .doc-heading, .li-text) { outline: 2px dashed var(--by); opacity: 0.6; }
+.pm-editor [data-track="look"] { box-shadow: -6px 0 0 -4px var(--by); }
 /* Text being dragged on the pages, and the format painter. */
 .live-drop { position: absolute; width: 2px; margin-left: -1px; background: #DC2626; pointer-events: none; }
 .page-editor.over-shade { cursor: default; }

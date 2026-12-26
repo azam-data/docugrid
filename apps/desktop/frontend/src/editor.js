@@ -7,7 +7,7 @@ import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlockAs, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
-import { schema, isSafeLink, keptAttrs, listOf, trackSign, COLOR_RE } from './schema.js';
+import { schema, isSafeLink, keptAttrs, listOf, trackAttrs, COLOR_RE } from './schema.js';
 import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
 import { applyLook, spansIn } from './celllook.js';
 import { isDeleted, isGone, liveText, passGone, tracked, untracked, withoutDeleted } from './trackmodel.js';
@@ -1666,8 +1666,7 @@ function withTracking(tr) {
 function trackedViews(views) {
   const signed = (make) => (node, ...rest) => {
     const made = make(node, ...rest);
-    const sign = node.isBlock && trackSign(node);
-    if (sign) made.dom.setAttribute('data-track', sign);
+    for (const [name, value] of Object.entries(node.isBlock ? trackAttrs(node) : {})) if (value !== null) made.dom.setAttribute(name, value);
     return made;
   };
   return Object.fromEntries(Object.entries(views).map(([name, make]) => [name, signed(make)]));

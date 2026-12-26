@@ -368,7 +368,7 @@ function setPages(sizes, changed) {
     let p = live.pages[i];
     if (!p) {
       const img = h('img', { class: 'live-page-img', alt: `Page ${i + 1}`, draggable: 'false' });
-      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-comments' }), h('div', { class: 'live-marks' }), h('div', { class: 'live-proofs' }), h('div', { class: 'live-hidden' }), h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
+      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-comments' }), h('div', { class: 'live-marks' }), h('div', { class: 'live-proofs' }), h('div', { class: 'live-changes' }), h('div', { class: 'live-hidden' }), h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
       p = { w, h: ht, url: null, stale: true, loading: false, el, img };
       live.pages.push(p);
       host.append(el);
@@ -2281,18 +2281,26 @@ export const pagesRuler = {
   },
 };
 
+/** Puts `drawing` of each page's own `marks` in its layer `name`. */
+function drawOver(name, marks, drawing) {
+  live.pages.forEach((p, page) => {
+    const layer = p.el.querySelector(name);
+    const own = marks.filter((m) => m.page === page);
+    if (own.length || layer.firstChild) fill(layer, own.length ? drawing(own, p.w, p.h) : null);
+  });
+}
+
 /** Phase 11 part 6: what `hidden.js` asks of the pages. */
 export const pagesHidden = {
   pages: pagesProof.pages,
   /** Shows `marks` (`live_hidden`'s) in place of those before;
    * `drawing(marks, w, h)` makes one page's picture, in points. */
-  draw(marks, drawing) {
-    live.pages.forEach((p, page) => {
-      const layer = p.el.querySelector('.live-hidden');
-      const own = marks.filter((m) => m.page === page);
-      if (own.length || layer.firstChild) fill(layer, own.length ? drawing(own, p.w, p.h) : null);
-    });
-  },
+  draw: (marks, drawing) => drawOver('.live-hidden', marks, drawing),
+};
+
+/** Phase TC: the same for `changes.js`. */
+export const pagesChanges = {
+  draw: (marks, drawing) => drawOver('.live-changes', marks, drawing),
 };
 
 /** A right-click on the pages asks this first; true when it opened a menu

@@ -7,7 +7,7 @@
 
 use std::fmt::Write as _;
 
-use docugrid_ast::{BlockId, Marks, Script, Track};
+use docugrid_ast::{BlockId, Inline, Marks, Script, Track};
 
 use super::spacing::CAP_HEIGHT_EM;
 use super::{Ctx, lit, num, rgb};
@@ -171,25 +171,51 @@ impl Ctx<'_> {
     }
 }
 
-/// What a tracked change is drawn in: words put in underlined, words taken
-/// out struck through.
-const INSERTED_COLOR: &str = "#1D4ED8";
-const DELETED_COLOR: &str = "#DC2626";
+/// The colours of the authors of tracked changes, in the order of
+/// [`docugrid_ast::Document::change_authors`]; dark enough to read on white.
+const CHANGE_COLORS: [&str; 8] = [
+    "#1D4ED8", "#C2410C", "#15803D", "#7E22CE", "#BE185D", "#0E7490", "#854D0E", "#475569",
+];
 
-/// `s` (an inline's markup) as the tracked change it is.
-pub(super) fn tracked(s: String, track: &Track) -> String {
-    let drawn = |s: String, line: &str, color| {
-        let color = rgb(color);
-        format!("#{line}(stroke: {color})[#text(fill: {color})[{s}];];")
-    };
-    match track {
-        Track {
-            deleted: Some(_), ..
-        } => drawn(s, "strike", DELETED_COLOR),
-        Track {
-            inserted: Some(_), ..
-        } => drawn(s, "underline", INSERTED_COLOR),
-        _ => s,
+/// The colour of the changes of author `n` (from 0), as `#RRGGBB`.
+#[must_use]
+pub fn change_color(n: usize) -> &'static str {
+    CHANGE_COLORS[n % CHANGE_COLORS.len()]
+}
+
+impl Ctx<'_> {
+    /// `s` (an inline's markup) as the tracked change it is, in its author's
+    /// colour: words put in are underlined, words taken out struck through,
+    /// words that look different have dots under them. A change on what is
+    /// already a change shows as the last one: taken out, then put in.
+    pub(super) fn tracked(&self, s: String, inline: &Inline) -> String {
+        let drawn = |s: String, line: &str, author: &str| {
+            let color = self.change_color(author);
+            format!("#{line}(stroke: {color})[#text(fill: {color})[{s}];];")
+        };
+        match inline.track() {
+            Track {
+                deleted: Some(by), ..
+            } => drawn(s, "strike", &by.author),
+            Track {
+                inserted: Some(by), ..
+            } => drawn(s, "underline", &by.author),
+            _ => match inline {
+                Inline::Text { marks, .. } => match marks.formatted.as_deref() {
+                    Some(by) => format!(
+                        "#underline(offset: 0.22em, stroke: (paint: {}, thickness: 0.9pt, dash: \"dotted\"))[{s}];",
+                        self.change_color(&by.author)
+                    ),
+                    None => s,
+                },
+                _ => s,
+            },
+        }
+    }
+
+    fn change_color(&self, author: &str) -> String {
+        let n = self.change_authors.iter().position(|a| *a == author);
+        rgb(change_color(n.unwrap_or(0)))
     }
 }
 

@@ -22,7 +22,8 @@ use typst::utils::hash128;
 use crate::TypesetError;
 use crate::job::{Prepared, STACK_SIZE};
 use crate::live::{
-    CaretBox, CaretMove, FigureBox, HiddenCall, HiddenMark, LiveLayout, MarkBox, SelectionBox,
+    CaretBox, CaretMove, ChangesAt, ChangesCall, FigureBox, HiddenCall, HiddenMark, LiveLayout,
+    MarkBox, SelectionBox,
 };
 use crate::textmap::{Caret, TextMap, TextPos};
 
@@ -74,6 +75,8 @@ pub enum LiveCall {
     /// What does not print on these pages: spaces, and the ends and breaks
     /// named in the call (Phase 11: "hidden marks").
     Hidden(HiddenCall),
+    /// Where the tracked changes named in the call are (Phase TC).
+    Changes(ChangesCall),
 }
 
 /// The answer to a [`LiveCall`].
@@ -109,6 +112,8 @@ pub enum LiveReply {
     Blocks(Vec<String>),
     /// After [`LiveCall::Hidden`]: the marks to draw, page by page.
     Hidden(Vec<HiddenMark>),
+    /// After [`LiveCall::Changes`].
+    Changes(ChangesAt),
 }
 
 /// Where a click put the caret.
@@ -223,6 +228,7 @@ impl LiveHost {
             LiveCall::Marks(places) => LiveReply::Marks(layout.marks(&places)),
             LiveCall::Blocks(pages) => LiveReply::Blocks(layout.blocks_on(&pages)),
             LiveCall::Hidden(call) => LiveReply::Hidden(layout.hidden(&call)),
+            LiveCall::Changes(call) => LiveReply::Changes(layout.changes(&call)),
             LiveCall::Place { caret } => {
                 LiveReply::Caret(layout.text_map().pos(&caret).map(|pos| LiveCaret {
                     pos,

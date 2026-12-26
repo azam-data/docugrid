@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use docugrid_ast::{BlockContent, Document, Inline, TextSlot};
+use docugrid_ast::{BlockContent, BlockId, Document, Inline, TextSlot};
 use docugrid_typeset::{
     Caret, HiddenAt, HiddenCall, HiddenEnd, HiddenKind, LiveCall, LiveReply, TextPlace,
 };
@@ -21,6 +21,7 @@ impl<H: Host> Session<H> {
         pages.truncate(MAX_LIVE_SVGS);
         let mut ends = ends(self.doc.document());
         let breaks = breaks(self.doc.document());
+        let breaks = breaks.into_iter().map(|(_, kind, at)| (kind, at)).collect();
         let timeout = self.config.preview_timeout;
         let live = Arc::clone(&self.live);
         Step::Later(Box::new(move || {
@@ -46,7 +47,7 @@ impl<H: Host> Session<H> {
 /// The ends of the paragraphs, headings and list items and of the lines
 /// broken inside them, each after the text before it. One with no text
 /// before it (a paragraph that is only a live value) has no place.
-fn ends(doc: &Document) -> Vec<HiddenEnd> {
+pub(super) fn ends(doc: &Document) -> Vec<HiddenEnd> {
     let mut out = Vec::new();
     doc.texts(|text, inlines| {
         if text.footnote.is_some() || text.slot == TextSlot::Caption {
@@ -89,20 +90,22 @@ fn ends(doc: &Document) -> Vec<HiddenEnd> {
     out
 }
 
-/// The page and column breaks. The layout knows a column break only by the
+/// The page and column breaks: each one's own block, its kind and where it
+/// is. The layout knows a column break only by the
 /// block before it.
-fn breaks(doc: &Document) -> Vec<(HiddenKind, HiddenAt)> {
+pub(super) fn breaks(doc: &Document) -> Vec<(BlockId, HiddenKind, HiddenAt)> {
     let mut out = Vec::new();
     for section in &doc.sections {
         let mut before = None;
         for block in &section.blocks {
             match block.content {
                 BlockContent::PageBreak => {
-                    out.push((HiddenKind::PageBreak, HiddenAt::Start(block.id.clone())));
+                    let at = HiddenAt::Start(block.id.clone());
+                    out.push((block.id.clone(), HiddenKind::PageBreak, at));
                 }
                 BlockContent::ColumnBreak => {
                     let at = before.take().map(HiddenAt::End);
-                    out.extend(at.map(|at| (HiddenKind::ColumnBreak, at)));
+                    out.extend(at.map(|at| (block.id.clone(), HiddenKind::ColumnBreak, at)));
                     continue;
                 }
                 _ => {}
@@ -117,7 +120,7 @@ fn breaks(doc: &Document) -> Vec<(HiddenKind, HiddenAt)> {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-    use docugrid_ast::{Block, BlockId};
+    use docugrid_ast::Block;
 
     fn block(id: &str, content: BlockContent) -> Block {
         Block {
@@ -196,12 +199,16 @@ mod tests {
             block("c1", BlockContent::ColumnBreak),
             block("c2", BlockContent::ColumnBreak),
         ];
-        let p1 = BlockId::new("p1").unwrap();
+        let [p1, c1] = ["p1", "c1"].map(|id| BlockId::new(id).unwrap());
         assert_eq!(
             breaks(&doc),
             [
-                (HiddenKind::PageBreak, HiddenAt::Start(p1.clone())),
-                (HiddenKind::ColumnBreak, HiddenAt::End(p1)),
+                (
+                    p1.clone(),
+                    HiddenKind::PageBreak,
+                    HiddenAt::Start(p1.clone())
+                ),
+                (c1, HiddenKind::ColumnBreak, HiddenAt::End(p1)),
             ]
         );
     }

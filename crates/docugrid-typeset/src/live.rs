@@ -49,10 +49,12 @@ use crate::job::Prepared;
 use crate::textmap::{Caret, TextMap, TextPos};
 use crate::world::{Cancel, SandboxWorld};
 
+mod changes;
 mod hidden;
 mod keys;
 mod split;
 mod warm;
+pub use changes::{ChangesAt, ChangesCall};
 pub use hidden::{HiddenAt, HiddenCall, HiddenEnd, HiddenKind, HiddenMark};
 pub use keys::{CaretMove, Moved};
 
@@ -256,6 +258,13 @@ pub struct FigureBox {
     /// the column's width) and from its top to the mark after it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub equation: bool,
+}
+
+/// Where a block is on one page.
+struct BlockBox {
+    at: FigureBox,
+    /// The box of its picture, chart or equation, not of its text.
+    picture: bool,
 }
 
 impl LiveLayout {
@@ -503,28 +512,42 @@ impl LiveLayout {
     /// that is not laid out has no box.
     #[must_use]
     pub fn block_boxes(&self, blocks: &[docugrid_ast::BlockId]) -> Vec<FigureBox> {
-        let Some(document) = self.document.as_ref() else {
-            return Vec::new();
+        let pages = 0..self.document.as_ref().map_or(0, |d| d.pages().len());
+        let wanted = blocks.iter().map(docugrid_ast::BlockId::as_str).collect();
+        let boxes: Vec<_> = pages.map(|page| self.boxes_on(page, &wanted)).collect();
+        let found = |id: &docugrid_ast::BlockId| {
+            let mut on_pages = boxes.iter().filter_map(|on| on.get(id.as_str()));
+            let first = on_pages.next()?;
+            // A picture's caption can be on the page before it.
+            let picture = on_pages.find(|b| b.picture).filter(|_| !first.picture);
+            Some(picture.unwrap_or(first).at.clone())
         };
-        let wanted: BTreeSet<&str> = blocks.iter().map(|b| b.as_str()).collect();
+        blocks.iter().filter_map(found).collect()
+    }
+
+    /// The boxes on page `page` (0-based) of those of `wanted` that are on
+    /// it: of a block's picture, chart or equation, else of its text there.
+    fn boxes_on<'a>(&self, page: usize, wanted: &BTreeSet<&'a str>) -> BTreeMap<&'a str, BlockBox> {
+        let mut boxes: BTreeMap<&str, BlockBox> = BTreeMap::new();
+        let Some(p) = self.document.as_ref().and_then(|d| d.pages().get(page)) else {
+            return boxes;
+        };
         if wanted.is_empty() {
-            return Vec::new();
+            return boxes;
         }
-        let mut pictures: BTreeMap<&str, FigureBox> = BTreeMap::new();
-        let mut texts: BTreeMap<&str, FigureBox> = BTreeMap::new();
-        let runs = self.runs();
-        for (page, p) in document.pages().iter().enumerate() {
-            for figure in self.figures(page) {
-                if let Some(id) = wanted.get(figure.block.as_str()) {
-                    pictures.entry(*id).or_insert(figure);
-                }
+        for at in self.figures(page) {
+            if let Some(id) = wanted.get(at.block.as_str()) {
+                boxes.entry(id).or_insert(BlockBox { at, picture: true });
             }
-            for_each_glyph(&p.frame, Transform::identity(), &mut |g| {
-                let block = runs.run(g.span, page).and_then(|run| self.text.block(run));
-                let Some(id) = block.and_then(|b| wanted.get(b.as_str())) else {
-                    return;
-                };
-                let b = texts.entry(*id).or_insert_with(|| FigureBox {
+        }
+        let runs = self.runs();
+        for_each_glyph(&p.frame, Transform::identity(), &mut |g| {
+            let block = runs.run(g.span, page).and_then(|run| self.text.block(run));
+            let Some(id) = block.and_then(|b| wanted.get(b.as_str())) else {
+                return;
+            };
+            let b = boxes.entry(id).or_insert_with(|| BlockBox {
+                at: FigureBox {
                     block: (*id).to_owned(),
                     page,
                     left: g.left,
@@ -532,20 +555,17 @@ impl LiveLayout {
                     right: g.right,
                     bottom: g.bottom,
                     equation: false,
-                });
-                if b.page == page {
-                    b.left = b.left.min(g.left);
-                    b.top = b.top.min(g.top);
-                    b.right = b.right.max(g.right);
-                    b.bottom = b.bottom.max(g.bottom);
-                }
+                },
+                picture: false,
             });
-        }
-        let found = |b: &docugrid_ast::BlockId| {
-            let id = b.as_str();
-            pictures.get(id).or_else(|| texts.get(id)).cloned()
-        };
-        blocks.iter().filter_map(found).collect()
+            if !b.picture {
+                b.at.left = b.at.left.min(g.left);
+                b.at.top = b.at.top.min(g.top);
+                b.at.right = b.at.right.max(g.right);
+                b.at.bottom = b.at.bottom.max(g.bottom);
+            }
+        });
+        boxes
     }
 
     /// The display equations on page `page` (0-based): each one's top from
