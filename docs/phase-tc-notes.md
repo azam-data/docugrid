@@ -177,3 +177,13 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
 - **Data refreshes** are not changes: commands and the calc engine track nothing,
   and a value put in as a change stays that one change
   (`new_data_is_not_a_tracked_change` in core's session tests).
+- **Known limits:** the frame round an equation or a contents list goes from
+  margin to margin, also in columns; a paragraph with only a live value in it has
+  a bar but no ¶; a new list item's look and what a "look" change was before show
+  only as the bar; what was in a deleted note is seen only in the classic editor.
+- **Checked on the cloud machine:** ast, typeset, docx, cli and core tests (but
+  the three that need the data engine and the two font tests that get in each
+  other's way), 209 unit tests, `npm run check`, clippy; `looks.mjs` (new, in the
+  project folder's `.task-notes`), `ends.mjs`, `track.mjs`, `comments.mjs` in
+  jsdom, both editors; the drawn pages as pictures. Not run: e2e, the Windows app,
+  the bars and frames on a real screen.

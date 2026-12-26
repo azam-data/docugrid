@@ -55,4 +55,6 @@ test('Enter, a joined paragraph and bold are tracked', async ({ page, app }) => 
     return [track?.deleted?.author, marks?.bold, marks?.formatted?.author, marks?.formatted?.was ?? {}];
   };
   await expect.poll(first).toEqual(['Rana', true, 'Rana', {}]);
+  // In the author's colour, set by a style sheet that the CSP allows.
+  await expect(page.locator('.pm-editor .change-look')).toHaveCSS('text-decoration-color', 'rgb(29, 78, 216)');
 });
