@@ -220,3 +220,16 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   for a PDF with the marks, `snapshot(false, true)` has the colours in the text,
   while bars, signs and frames are drawn by the UI only. The guide pages have
   nothing about tracking or the review pane yet.
+- **Known limits:** a paragraph joined to one with a table between them that is
+  still waiting to be taken out stays apart when only its end is accepted; the
+  Classic editor has no final text of its own (the button goes to the pages);
+  changes can't be settled for a selection only, or for one person at a time.
+- **Checked on the cloud machine:** ast, typeset, docx, cli and core tests (but
+  the three that need the data engine), 214 unit tests, `npm run check`, clippy;
+  `review.mjs` (new, in the project folder's `.task-notes`) with `looks.mjs`,
+  `ends.mjs`, `track.mjs` and `comments.mjs` in jsdom, both editors. Not run: e2e
+  (`tracking.spec.mjs` has a new test), the Windows app, how the pane looks, and
+  the typing speed (nothing new happens on a key; the pane, when open, asks once
+  typing pauses).
+- A new request also goes in `COMMANDS` in `docugrid-cli/src/policy.rs` (the
+  parity test says so).

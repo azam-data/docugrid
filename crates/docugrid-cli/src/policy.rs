@@ -332,6 +332,8 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("citations", Policy::Read),
     ("index_terms", Policy::Read),
     ("insert_saved_text", Policy::Change),
+    ("changes", Policy::Read),
+    ("settle_changes", Policy::Change),
     ("find", Policy::Read),
     ("replace", Policy::Change),
     ("count_words", Policy::Read),
