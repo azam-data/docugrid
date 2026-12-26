@@ -403,6 +403,17 @@ pub enum Request {
         #[serde(default)]
         at: Option<FindPlace>,
     },
+    /// The tracked changes that wait to be accepted or rejected, in reading
+    /// order. What stands together and was done by one person is one.
+    Changes,
+    /// Accept the tracked changes (or, with `accept` false, reject them):
+    /// all of them, or only those whose `id` in `changes` is in `ids`. One
+    /// undo step.
+    SettleChanges {
+        accept: bool,
+        #[serde(default)]
+        ids: Option<Vec<String>>,
+    },
     /// Count the words and characters of the report (with its live values,
     /// captions and footnotes; not table cells, equations or titles), or of
     /// `text`.
@@ -494,7 +505,13 @@ pub enum Request {
     /// The page editor (Phase 7): lay the document out on its pages again.
     /// Answers the pages' sizes and which pages changed since the last
     /// layout; their pictures come from `live_svgs`.
-    LiveLayout,
+    LiveLayout {
+        /// Lay out the text as it is with all tracked changes accepted,
+        /// only to be looked at: places on these pages are not those in
+        /// the report.
+        #[serde(default)]
+        accepted: bool,
+    },
     /// The page editor, when typing pauses: start laying the document out
     /// again from nothing in the background. Answers `live_checking` while
     /// that runs (ask again); then like `live_layout` (with no warnings),
@@ -1551,6 +1568,17 @@ pub enum Response {
         count: usize,
         state: DocState,
     },
+    /// The tracked changes: how many there are, and the first 2,000.
+    Changes {
+        total: usize,
+        changes: Vec<ReviewChangeView>,
+    },
+    /// How many changes were accepted or rejected (`document` gives the new
+    /// text).
+    ChangesSettled {
+        count: usize,
+        state: DocState,
+    },
     /// Words and characters, with and without spaces.
     Words {
         words: usize,
@@ -1951,6 +1979,29 @@ pub struct ChangeNote {
     pub kind: docugrid_ast::ChangeKind,
     pub author: String,
     pub at: String,
+}
+
+/// A tracked change to accept or reject.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ReviewChangeView {
+    /// Names it for `settle_changes`, until the text before it in its
+    /// paragraph changes.
+    pub id: String,
+    pub kind: docugrid_ast::ChangeKind,
+    pub author: String,
+    pub at: String,
+    /// The words put in, taken out or made to look different, at most 200
+    /// letters: `¶` is the end of a paragraph, a name in brackets something
+    /// that is not text (`[table]`).
+    pub text: String,
+    /// What is different in its look (`bold`, `heading 2`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<String>,
+    pub block: String,
+    /// Where its words are; none for a whole block.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<FindPlace>,
 }
 
 /// The end of a paragraph or a break that was put in or taken out.

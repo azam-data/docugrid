@@ -1101,6 +1101,17 @@ export const reportFind = {
     const el = now && view.dom.querySelector('.found-now');
     if (el) el.scrollIntoView({ block: 'center' });
   },
+  /** Selects the words at `place` and brings them on screen; without one,
+   * the block `id`. */
+  go(place, id) {
+    const [spot] = place ? reportFind.spots([place]) : [];
+    if (!spot || spot.whole) return editorCommands.goToBlock(id);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, spot.from, spot.to)));
+    const { node } = view.domAtPos(spot.from);
+    (node.nodeType === Node.TEXT_NODE ? node.parentElement : node).scrollIntoView({ block: 'center' });
+    view.focus();
+    return true;
+  },
 };
 
 // ---------------------------------------------------------------- typing and what checks it

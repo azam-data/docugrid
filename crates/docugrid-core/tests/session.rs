@@ -3651,6 +3651,68 @@ fn new_data_is_not_a_tracked_change() {
     assert_eq!(document(&mut s), before);
 }
 
+/// Phase TC session 5: the changes are listed, and accepted or rejected as
+/// one undo step.
+#[test]
+fn tracked_changes_are_settled_and_undone() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    let by = |who: &str| json!({"author":who,"at":"2026-12-26T21:30:00+06:00"});
+    let text = |t: &str, track: Value| json!({"type":"text","text":t,"marks":{"track":track}});
+    let one = json!([{"type":"text","text":"Net "}, text("loss", json!({"deleted":by("Rana")})),
+        text("profit", json!({"inserted":by("Rana")}))]);
+    insert(&mut s, &sec, 0, paragraph("b1", one));
+    let table = json!({"id":"b2","track":{"inserted":by("Mina")},"content":{"type":"page_break"}});
+    insert(&mut s, &sec, 1, table);
+    let listed = |s: &mut Session<FakeHost>| {
+        let r = call(s, &json!({"cmd":"changes"}));
+        assert_eq!(kind(&r), "changes");
+        r["changes"].clone()
+    };
+    let changes = listed(&mut s);
+    assert_eq!(
+        changes[1],
+        json!({"id":"in:b1:body:8","kind":"inserted","author":"Rana","at":"2026-12-26T21:30:00+06:00",
+            "text":"profit","block":"b1","place":{"block":"b1","slot":"body","start":8,"end":14}})
+    );
+    assert_eq!(changes[2]["text"], "[page break]");
+    assert_eq!(changes[2]["place"], Value::Null);
+    let document =
+        |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"document"}))["document"].clone();
+    let before = document(&mut s);
+
+    let r = call(
+        &mut s,
+        &json!({"cmd":"settle_changes","accept":false,"ids":["in:b1:body:8"]}),
+    );
+    assert_eq!(
+        (kind(&r), &r["count"]),
+        ("changes_settled", &json!(1)),
+        "{r}"
+    );
+    assert_eq!(r["state"]["undo_label"], "Reject change");
+    assert_eq!(listed(&mut s).as_array().unwrap().len(), 2);
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(document(&mut s), before);
+
+    let r = call(&mut s, &json!({"cmd":"settle_changes","accept":true}));
+    assert_eq!(
+        (&r["count"], &r["state"]["change_authors"]),
+        (&json!(3), &json!([]))
+    );
+    let blocks = &document(&mut s)["sections"][0]["blocks"];
+    assert_eq!(
+        blocks[0]["content"]["inlines"],
+        json!([{"type":"text","text":"Net profit"}])
+    );
+    // Nothing left: no undo step.
+    let r = call(&mut s, &json!({"cmd":"settle_changes","accept":true}));
+    assert_eq!(
+        (&r["count"], &r["state"]["undo_label"]),
+        (&json!(0), &json!("Accept all changes"))
+    );
+}
+
 /// Phase 11 part 8: sources are kept by edits (undo works), citations are
 /// written from them, and a cited source that is gone is listed as broken.
 #[test]

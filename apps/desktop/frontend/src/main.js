@@ -34,6 +34,7 @@ import { initSafety, openRecovery, tellRecovered, autosaveOn, toggleAutosave } f
 import { openDetails } from './details.js';
 import { initThumbs } from './thumbs.js';
 import { initComments, newComment } from './comments.js';
+import { initReview } from './review.js';
 import { initTracking, toggleTracking } from './tracking.js';
 import { initUserName } from './username.js';
 import { initPageEditor, editorMode, setEditorMode, focusDocument } from './pageedit.js';
@@ -683,6 +684,7 @@ async function start() {
   initComments();
   initTracking();
   initChanges();
+  initReview();
   askWriting('writing_settings');
 
   const info = await appInfo();

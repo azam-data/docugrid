@@ -140,6 +140,8 @@ const RECHECK_POLL_MS = 250;
 
 const live = {
   mode: 'pages',
+  /** The pages show the final text, only to be read (`pagesFinal`). */
+  final: false,
   /** One entry per page: { w, h, url, stale, loading, el }. */
   pages: [],
   busy: false,
@@ -285,7 +287,7 @@ async function relayout() {
   // only once the last of them is in, or the pages miss what was typed
   // just before switching to them.
   await settled();
-  const r = await call('live_layout');
+  const r = await call('live_layout', { accepted: live.final });
   live.busy = false;
   if (live.mode === 'pages') {
     if (r.kind === 'live_pages') {
@@ -2303,6 +2305,55 @@ export const pagesChanges = {
   draw: (marks, drawing) => drawOver('.live-changes', marks, drawing),
 };
 
+/** Phase TC: what `review.js` asks of the pages. */
+export const pagesReview = {
+  /** Selects the words at `place` and brings them on screen; without one
+   * (or in a note), brings the block `id`, or the note, there. */
+  async go(place, id) {
+    if (place && place.footnote === undefined) {
+      selectFound(place);
+      return;
+    }
+    await caughtUp();
+    const r = place ? await call('live_marks', { places: [place] }) : await call('live_blocks', { blocks: [id] });
+    const box = r.marks?.[0]?.at || r.figures?.[0];
+    if (box) pagesComments.show(box);
+  },
+};
+
+/** Phase TC: the pages with all tracked changes accepted. Places on them
+ * are not those in the report, so nothing there can be selected or edited,
+ * and what is drawn over the pages is hidden (`.final` in app.css). */
+export const pagesFinal = {
+  on: () => live.final,
+  set(on_) {
+    live.final = on_;
+    $('page-editor').classList.toggle('final', on_);
+    if (live.mode === 'pages') {
+      window.clearTimeout(live.timer);
+      relayout();
+    }
+    emit('final-text', on_);
+  },
+};
+
+/** How far a key scrolls pages that are only read, in screens. */
+const READ_KEYS = { ArrowDown: 0.1, ArrowUp: -0.1, PageDown: 0.9, PageUp: -0.9, ' ': 0.9, Home: -Infinity, End: Infinity };
+
+/** Keeps what the user does on pages that are only read from the editor;
+ * shortcuts still go through. */
+function onlyRead(e) {
+  if (!live.final) return;
+  const editor = $('page-editor');
+  if (e.type === 'keydown') {
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(F\d+|Tab)$/.test(e.key) || e.target.closest('#final-note')) return;
+    const far = READ_KEYS[e.key];
+    if (far) editor.scrollTop = Math.max(0, Math.min(editor.scrollHeight, editor.scrollTop + far * editor.clientHeight));
+  } else if (e.type === 'mousedown' && !e.target.closest('.live-page')) return; // the scroll bar
+  e.preventDefault();
+  e.stopPropagation();
+}
+
 /** A right-click on the pages asks this first; true when it opened a menu
  * for the text there. */
 let textMenu = () => false;
@@ -2460,6 +2511,7 @@ export function initPageEditor() {
     },
     { root: editor, rootMargin: '800px 0px' },
   );
+  for (const type of ['mousedown', 'dblclick', 'contextmenu', 'keydown', 'copy', 'cut', 'paste', 'beforeinput', 'compositionstart', 'compositionend']) editor.addEventListener(type, onlyRead, true);
   editor.addEventListener('mousedown', (e) => {
     live.press = onMouseDown(e);
   });

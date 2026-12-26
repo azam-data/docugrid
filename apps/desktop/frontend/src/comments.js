@@ -9,7 +9,7 @@ import { on, store } from './store.js';
 import { call } from './ipc.js';
 import { askName, setName, userName } from './username.js';
 import { reportComments } from './editor.js';
-import { editorMode, focusDocument, pagesComments, pagesText } from './pageedit.js';
+import { editorMode, focusDocument, pagesComments, pagesFinal, pagesText } from './pageedit.js';
 import { inTextOrder, markAt, placeCards, said, stamp } from './commentsmodel.js';
 
 /** How long after a change the margin follows. */
@@ -42,7 +42,7 @@ const margin = {
 
 const pages = () => editorMode() === 'pages';
 const editor = () => $(pages() ? 'page-editor' : 'classic-editor');
-const isOpen = () => margin.wanted ?? margin.list.some((c) => !c.resolved);
+const isOpen = () => !pagesFinal.on() && (margin.wanted ?? margin.list.some((c) => !c.resolved));
 const shownList = () => margin.list.filter((c) => margin.resolved || !c.resolved);
 
 function refreshSoon(delay = AFTER_MS) {
@@ -321,6 +321,13 @@ export async function newComment() {
   });
 }
 
+/** Shows comment `id` beside its words. */
+export function openComment(id) {
+  margin.wanted = true;
+  useComment(id, true);
+  refreshSoon(0);
+}
+
 function toggle() {
   margin.wanted = !isOpen();
   refreshSoon(0);
@@ -338,7 +345,7 @@ export function initComments() {
     Object.assign(margin, { list: [], wanted: null, now: null, form: null, marks: [], tops: new Map() });
     refreshSoon(0);
   });
-  for (const event of ['document-changed', 'page-count', 'editor-mode', 'pages-zoomed', 'show-workspace']) on(event, () => refreshSoon());
+  for (const event of ['document-changed', 'page-count', 'editor-mode', 'final-text', 'pages-zoomed', 'show-workspace']) on(event, () => refreshSoon());
   window.addEventListener('resize', () => refreshSoon());
   for (const id of ['page-editor', 'classic-editor']) $(id).addEventListener('scroll', follow, { passive: true });
   $('comment-cards').addEventListener('scroll', follow);

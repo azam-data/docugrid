@@ -448,6 +448,20 @@ select:focus, input:focus { border-color: var(--accent); }
 .comment-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .comment-reply { margin-top: 7px; padding: 6px 0 0 8px; border-top: 1px solid var(--border); }
 .comment-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.review-panel { width: 280px; min-width: 280px; overflow: hidden; }
+.review-panel .panel-header, .review-tools { flex: none; }
+.review-tools { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.review-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; }
+.review-card {
+  padding: 8px 10px; margin-bottom: 8px; font-size: 12.5px; cursor: pointer;
+  background: var(--bg-surface); border: 1px solid var(--border); border-radius: 6px;
+}
+.review-card.now { border-color: #0D9488; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16); }
+.review-what { margin-top: 3px; font-size: 11.5px; color: var(--text-muted); }
+.review-text { margin-top: 3px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.review-text.deleted { text-decoration: line-through; }
+.review-more { margin: 4px 0 8px; font-size: 12px; text-align: center; }
+.page-editor.final .live-page > div { display: none; }
 .comment-form { margin-top: 6px; }
 .comment-form textarea, .comment-form input { width: 100%; box-sizing: border-box; font: inherit; margin-bottom: 4px; resize: vertical; }
 /* Phase 11 part 5: what the checks found, a class for each kind. */

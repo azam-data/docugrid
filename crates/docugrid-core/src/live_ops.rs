@@ -23,9 +23,10 @@ use crate::ipc::{LiveCaretAt, LivePos, LiveSlot, Response, SpanView};
 pub(super) const MAX_LIVE_SVGS: usize = 20;
 
 impl<H: Host> Session<H> {
-    /// Lays the document out again on the live layout.
-    pub(super) fn live_layout(&mut self) -> Step {
-        let input = self.snapshot(true, true);
+    /// Lays the document out again on the live layout, with its tracked
+    /// changes shown or all `accepted`.
+    pub(super) fn live_layout(&mut self, accepted: bool) -> Step {
+        let input = self.snapshot(true, !accepted);
         let timeout = self.config.preview_timeout;
         let live = Arc::clone(&self.live);
         let figures = Arc::clone(&self.figures);

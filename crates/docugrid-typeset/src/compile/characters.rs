@@ -194,7 +194,11 @@ impl Ctx<'_> {
         let drawn = |s: String, line: &str, author: &str| {
             let color = self.change_color(author);
             if picture {
-                let at = if line == "strike" { "horizon" } else { "bottom" };
+                let at = if line == "strike" {
+                    "horizon"
+                } else {
+                    "bottom"
+                };
                 return format!(
                     "#context {{ let b = text(fill: {color})[{s}]; box({{ b; place({at} + left, line(length: measure(b).width, stroke: 0.7pt + {color})) }}) }};"
                 );

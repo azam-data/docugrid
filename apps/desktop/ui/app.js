@@ -518,11 +518,11 @@
     replaced by the given node.
     */
     replaceChild(index, node) {
-      let current4 = this.content[index];
-      if (current4 == node)
+      let current5 = this.content[index];
+      if (current5 == node)
         return this;
       let copy2 = this.content.slice();
-      let size = this.size + node.nodeSize - current4.nodeSize;
+      let size = this.size + node.nodeSize - current5.nodeSize;
       copy2[index] = node;
       return new _Fragment(copy2, size);
     }
@@ -1976,17 +1976,17 @@
     computeWrapping(target) {
       let seen = /* @__PURE__ */ Object.create(null), active2 = [{ match: this, type: null, via: null }];
       while (active2.length) {
-        let current4 = active2.shift(), match = current4.match;
+        let current5 = active2.shift(), match = current5.match;
         if (match.matchType(target)) {
           let result = [];
-          for (let obj = current4; obj.type; obj = obj.via)
+          for (let obj = current5; obj.type; obj = obj.via)
             result.push(obj.type);
           return result.reverse();
         }
         for (let i2 = 0; i2 < match.next.length; i2++) {
           let { type, next } = match.next[i2];
-          if (!type.isLeaf && !type.hasRequiredAttrs() && !(type.name in seen) && (!current4.type || next.validEnd)) {
-            active2.push({ match: type.contentMatch, type, via: current4 });
+          if (!type.isLeaf && !type.hasRequiredAttrs() && !(type.name in seen) && (!current5.type || next.validEnd)) {
+            active2.push({ match: type.contentMatch, type, via: current5 });
             seen[type.name] = true;
           }
         }
@@ -4154,8 +4154,8 @@
       this.steps = steps;
     }
     apply(doc3) {
-      for (let step of this.steps) {
-        let result = step.apply(doc3);
+      for (let step2 of this.steps) {
+        let result = step2.apply(doc3);
         if (!result.doc)
           return result;
         doc3 = result.doc;
@@ -4164,8 +4164,8 @@
     }
     invert(doc3) {
       let steps = [];
-      for (let step of this.steps) {
-        let inv = step.invert(doc3);
+      for (let step2 of this.steps) {
+        let inv = step2.invert(doc3);
         if (inv instanceof _MarkSetStep)
           inv.steps.forEach((s) => steps.push(s));
         else
@@ -4175,8 +4175,8 @@
     }
     map(mapping) {
       let result = [];
-      for (let step of this.steps) {
-        let mapped = step.map(mapping);
+      for (let step2 of this.steps) {
+        let mapped = step2.map(mapping);
         if (mapped)
           result.push(mapped);
       }
@@ -4450,11 +4450,11 @@
     added.forEach((s) => tr.step(s));
   }
   function removeMark(tr, from, to, mark4) {
-    let matched = [], step = 0;
+    let matched = [], step2 = 0;
     tr.doc.nodesBetween(from, to, (node, pos) => {
       if (!node.isInline || !node.isAtom)
         return;
-      step++;
+      step2++;
       let toRemove = null;
       if (mark4 instanceof MarkType) {
         let set2 = node.marks, found2;
@@ -4474,14 +4474,14 @@
           let style = toRemove[i2], found2;
           for (let j = 0; j < matched.length; j++) {
             let m = matched[j];
-            if (m.step == step - 1 && style.eq(matched[j].style))
+            if (m.step == step2 - 1 && style.eq(matched[j].style))
               found2 = m;
           }
           if (found2) {
             found2.to = end;
-            found2.step = step;
+            found2.step = step2;
           } else {
-            matched.push({ style, from: Math.max(pos, from), to: end, step });
+            matched.push({ style, from: Math.max(pos, from), to: end, step: step2 });
           }
         }
       }
@@ -5268,8 +5268,8 @@
     Apply a new step in this transform, saving the result. Throws an
     error when the step fails.
     */
-    step(step) {
-      let result = this.maybeStep(step);
+    step(step2) {
+      let result = this.maybeStep(step2);
       if (result.failed)
         throw new TransformError(result.failed);
       return this;
@@ -5278,10 +5278,10 @@
     Try to apply a step in this transformation, ignoring it if it
     fails. Returns the step result.
     */
-    maybeStep(step) {
-      let result = step.apply(this.doc);
+    maybeStep(step2) {
+      let result = step2.apply(this.doc);
       if (!result.failed)
-        this.addStep(step, result.doc);
+        this.addStep(step2, result.doc);
       return result;
     }
     /**
@@ -5315,10 +5315,10 @@
     /**
     @internal
     */
-    addStep(step, doc3) {
+    addStep(step2, doc3) {
       this.docs.push(this.doc);
-      this.steps.push(step);
-      this.mapping.appendMap(step.getMap());
+      this.steps.push(step2);
+      this.mapping.appendMap(step2.getMap());
       this.doc = doc3;
     }
     /**
@@ -5326,9 +5326,9 @@
     given `slice`.
     */
     replace(from, to = from, slice = Slice.empty) {
-      let step = replaceStep(this.doc, from, to, slice);
-      if (step)
-        this.step(step);
+      let step2 = replaceStep(this.doc, from, to, slice);
+      if (step2)
+        this.step(step2);
       return this;
     }
     /**
@@ -5771,9 +5771,9 @@
     /**
     Create a text selection from non-resolved positions.
     */
-    static create(doc3, anchor, head = anchor) {
+    static create(doc3, anchor, head2 = anchor) {
       let $anchor = doc3.resolve(anchor);
-      return new this($anchor, head == anchor ? $anchor : doc3.resolve(head));
+      return new this($anchor, head2 == anchor ? $anchor : doc3.resolve(head2));
     }
     /**
     Return a text selection that spans the given positions or, if
@@ -5808,9 +5808,9 @@
   };
   Selection.jsonID("text", TextSelection);
   var TextBookmark = class _TextBookmark {
-    constructor(anchor, head) {
+    constructor(anchor, head2) {
       this.anchor = anchor;
-      this.head = head;
+      this.head = head2;
     }
     map(mapping) {
       return new _TextBookmark(mapping.map(this.anchor), mapping.map(this.head));
@@ -5953,8 +5953,8 @@
     let last = tr.steps.length - 1;
     if (last < startLen)
       return;
-    let step = tr.steps[last];
-    if (!(step instanceof ReplaceStep || step instanceof ReplaceAroundStep))
+    let step2 = tr.steps[last];
+    if (!(step2 instanceof ReplaceStep || step2 instanceof ReplaceAroundStep))
       return;
     let map = tr.mapping.maps[last], end;
     map.forEach((_from, _to, _newFrom, newTo) => {
@@ -6050,8 +6050,8 @@
     /**
     @internal
     */
-    addStep(step, doc3) {
-      super.addStep(step, doc3);
+    addStep(step2, doc3) {
+      super.addStep(step2, doc3);
       this.updated = this.updated & ~UPDATED_MARKS;
       this.storedMarks = null;
     }
@@ -9113,18 +9113,18 @@
     if (!domSel.focusNode)
       return null;
     let nearestDesc = view2.docView.nearestDesc(domSel.focusNode), inWidget = nearestDesc && nearestDesc.size == 0;
-    let head = view2.docView.posFromDOM(domSel.focusNode, domSel.focusOffset, 1);
-    if (head < 0)
+    let head2 = view2.docView.posFromDOM(domSel.focusNode, domSel.focusOffset, 1);
+    if (head2 < 0)
       return null;
-    let $head = doc3.resolve(head), anchor, selection;
+    let $head = doc3.resolve(head2), anchor, selection;
     if (selectionCollapsed(domSel)) {
-      anchor = head;
+      anchor = head2;
       while (nearestDesc && !nearestDesc.node)
         nearestDesc = nearestDesc.parent;
       if (nearestDesc && nearestDesc.node.isAtom && NodeSelection.isSelectable(nearestDesc.node) && nearestDesc.parent && !(nearestDesc.node.isInline && isOnEdge(domSel.focusNode, domSel.focusOffset, nearestDesc.dom))) {
         let pos = nearestDesc.posBefore;
-        selection = new NodeSelection(head == pos ? $head : doc3.resolve(pos));
-      } else if (gecko && origin == "key" && head > view2.state.selection.to && isElt(domSel.focusNode) && domSel.focusOffset == domSel.focusNode.childNodes.length && nearestDesc && nearestDesc.posAtStart > view2.state.selection.to) {
+        selection = new NodeSelection(head2 == pos ? $head : doc3.resolve(pos));
+      } else if (gecko && origin == "key" && head2 > view2.state.selection.to && isElt(domSel.focusNode) && domSel.focusOffset == domSel.focusNode.childNodes.length && nearestDesc && nearestDesc.posAtStart > view2.state.selection.to) {
         for (let scan = domSel.focusNode; ; scan = scan.parentNode) {
           if (getComputedStyle(scan).overflow != "visible") {
             selection = Selection.findFrom(doc3.resolve(nearestDesc.posAtStart), 1);
@@ -9136,7 +9136,7 @@
       }
     } else {
       if (domSel instanceof view2.dom.ownerDocument.defaultView.Selection && domSel.rangeCount > 1) {
-        let min = head, max = head;
+        let min = head2, max = head2;
         for (let i2 = 0; i2 < domSel.rangeCount; i2++) {
           let range = domSel.getRangeAt(i2);
           min = Math.min(min, view2.docView.posFromDOM(range.startContainer, range.startOffset, 1));
@@ -9144,8 +9144,8 @@
         }
         if (min < 0)
           return null;
-        [anchor, head] = max == view2.state.selection.anchor ? [max, min] : [min, max];
-        $head = doc3.resolve(head);
+        [anchor, head2] = max == view2.state.selection.anchor ? [max, min] : [min, max];
+        $head = doc3.resolve(head2);
       } else {
         anchor = view2.docView.posFromDOM(domSel.anchorNode, domSel.anchorOffset, 1);
       }
@@ -9164,7 +9164,7 @@
   }
   function selectionToDOM(view2, force, desc, start2) {
     let sel = view2.state.selection;
-    let { anchor, head } = sel, resetEditableFrom, resetEditableTo;
+    let { anchor, head: head2 } = sel, resetEditableFrom, resetEditableTo;
     if (brokenSelectBetweenUneditable && !(sel instanceof TextSelection)) {
       if (!sel.$from.parent.inlineContent)
         resetEditableFrom = temporarilyEditableNear(view2, sel.from);
@@ -9172,8 +9172,8 @@
         resetEditableTo = temporarilyEditableNear(view2, sel.to);
     }
     let anchorDOM = desc.domFromPos(anchor - start2, anchor > start2 ? -1 : 1);
-    let headDOM = head == anchor ? anchorDOM : desc.domFromPos(head - start2, head > start2 ? -1 : 1);
-    setSelection(anchor, head, anchorDOM, headDOM, view2, force);
+    let headDOM = head2 == anchor ? anchorDOM : desc.domFromPos(head2 - start2, head2 > start2 ? -1 : 1);
+    setSelection(anchor, head2, anchorDOM, headDOM, view2, force);
     if (brokenSelectBetweenUneditable) {
       if (resetEditableFrom)
         resetEditable(resetEditableFrom);
@@ -9190,9 +9190,9 @@
     }
     return { desc, start: start2 };
   }
-  function setSelection(anchor, head, anchorDOM, headDOM, view2, force) {
+  function setSelection(anchor, head2, anchorDOM, headDOM, view2, force) {
     let brKludge = false;
-    if ((gecko || safari) && anchor == head) {
+    if ((gecko || safari) && anchor == head2) {
       let { node, offset } = anchorDOM;
       if (isText(node)) {
         brKludge = !!(offset && node.nodeValue[offset - 1] == "\n");
@@ -9222,7 +9222,7 @@
     if (!(force || brKludge && safari) && isEquivalentPosition(anchorDOM.node, anchorDOM.offset, selRange2.anchorNode, selRange2.anchorOffset) && isEquivalentPosition(headDOM.node, headDOM.offset, selRange2.focusNode, selRange2.focusOffset))
       return;
     let domSel = view2.domSelection(), mouse = view2.input.mouseSelecting;
-    if (mouse && mouse.affinity && anchor == head && mouse.pos == anchor) {
+    if (mouse && mouse.affinity && anchor == head2 && mouse.pos == anchor) {
       let { affinity } = mouse;
       let { node, offset } = headDOM, targetNode, targetOffset = 0;
       if (isText(node) && (affinity > 0 ? offset < nodeSize(node) : offset > 0)) {
@@ -10950,10 +10950,10 @@
       context: $from
     });
     if (find2 && find2[0].pos != null) {
-      let anchor2 = find2[0].pos, head = find2[1] && find2[1].pos;
-      if (head == null)
-        head = anchor2;
-      sel = { anchor: anchor2 + from, head: head + from };
+      let anchor2 = find2[0].pos, head2 = find2[1] && find2[1].pos;
+      if (head2 == null)
+        head2 = anchor2;
+      sel = { anchor: anchor2 + from, head: head2 + from };
     }
     return { doc: doc3, sel, from, to };
   }
@@ -13980,10 +13980,10 @@
     const next = besides(tr.doc, pos, 1);
     if (next === null) return false;
     const [a, b] = [tr.doc.nodeAt(pos), tr.doc.nodeAt(next)];
-    const step = replaceStep(tr.doc, pos + a.nodeSize - 1, next + 1);
-    const joined = step?.apply(tr.doc).doc?.nodeAt(pos);
+    const step2 = replaceStep(tr.doc, pos + a.nodeSize - 1, next + 1);
+    const joined = step2?.apply(tr.doc).doc?.nodeAt(pos);
     if (joined?.content.size !== a.content.size + b.content.size) return false;
-    tr.step(step);
+    tr.step(step2);
     setTrack(tr, pos, { ...lookOf(a), ...endsOf(b) });
     return true;
   }
@@ -14042,10 +14042,10 @@
     });
     changes2.forEach((change2) => change2());
   }
-  function restyled(step) {
-    if (step instanceof AttrStep) return step.pos;
-    const around = step instanceof ReplaceAroundStep && step.gapFrom === step.from + 1 && step.gapTo === step.to - 1;
-    return around && step.insert === 1 && step.slice.size === 2 ? step.from : null;
+  function restyled(step2) {
+    if (step2 instanceof AttrStep) return step2.pos;
+    const around = step2 instanceof ReplaceAroundStep && step2.gapFrom === step2.from + 1 && step2.gapTo === step2.to - 1;
+    return around && step2.insert === 1 && step2.slice.size === 2 ? step2.from : null;
   }
   function isNew(node, who) {
     let own = isOwn(node, who);
@@ -14054,8 +14054,8 @@
     });
     return own;
   }
-  function trackBlockLook(tr, before, step, who) {
-    const pos = restyled(step);
+  function trackBlockLook(tr, before, step2, who) {
+    const pos = restyled(step2);
     const old = pos === null ? null : before.nodeAt(pos);
     const node = old && tr.doc.nodeAt(pos);
     const was = old && blockLook(old);
@@ -14151,8 +14151,8 @@
       return { pos: this.map(pos, side), deleted: false, deletedBefore: false, deletedAfter: false, deletedAcross: false };
     }
     /** The edit made `step`, which left `size` more behind at `from`. */
-    follow(step, from = 0, size = 0) {
-      const moved = step.getMap();
+    follow(step2, from = 0, size = 0) {
+      const moved = step2.getMap();
       this.at = this.at.filter(({ pos }) => !moved.mapResult(pos, -1).deletedAcross).map((k) => ({ pos: moved.map(k.pos, -1), size: k.size }));
       if (size) this.at.push({ pos: from, size });
     }
@@ -14183,11 +14183,11 @@
   var holdsBlocks = (slice) => slice.size > 0 && Boolean(slice.content.firstChild?.isBlock);
   function movesBlocks(tr) {
     const taken = /* @__PURE__ */ new Set();
-    tr.steps.forEach((step, i2) => {
+    tr.steps.forEach((step2, i2) => {
       const doc3 = tr.docs[i2];
-      if (!(step instanceof ReplaceStep) || step.from === step.to || inText(doc3, step)) return;
-      doc3.nodesBetween(step.from, step.to, (node, pos) => {
-        if (node.attrs.id && pos >= step.from && pos + node.nodeSize <= step.to) taken.add(node.attrs.id);
+      if (!(step2 instanceof ReplaceStep) || step2.from === step2.to || inText(doc3, step2)) return;
+      doc3.nodesBetween(step2.from, step2.to, (node, pos) => {
+        if (node.attrs.id && pos >= step2.from && pos + node.nodeSize <= step2.to) taken.add(node.attrs.id);
         return node.type === schema.nodes.section;
       });
     });
@@ -14207,9 +14207,9 @@
   function remake(tr, state, each) {
     const out = state.tr;
     const kept = new Kept();
-    tr.steps.forEach((step) => {
-      const here = step.map(kept);
-      if (here) each(out, here, kept, step);
+    tr.steps.forEach((step2) => {
+      const here = step2.map(kept);
+      if (here) each(out, here, kept, step2);
     });
     out.setSelection(placed(tr, out.doc, kept, state.selection));
     Object.assign(out.meta, tr.meta);
@@ -14251,15 +14251,15 @@
   }
   function tracked2(tr, state, who) {
     const moves = movesBlocks(tr);
-    return remake(tr, state, (out, here, kept, step) => {
+    return remake(tr, state, (out, here, kept, step2) => {
       const before = out.doc;
       const whole3 = here instanceof ReplaceStep && !inText(before, here);
       if (here instanceof ReplaceStep && !(whole3 && moves)) {
-        kept.follow(step, step.from, replaceTracked(out, here, who));
+        kept.follow(step2, step2.from, replaceTracked(out, here, who));
         return;
       }
       out.step(here);
-      kept.follow(step);
+      kept.follow(step2);
       if (here instanceof AddMarkStep || here instanceof RemoveMarkStep) trackWordLooks(out, before, here.from, here.to, who);
       else trackBlockLook(out, before, here, who);
     });
@@ -14272,13 +14272,13 @@
     });
     return any;
   }
-  function touchesEnds(doc3, step) {
-    const [first, last] = [step.from, step.to].map((pos) => doc3.resolve(pos).parent);
-    return (first !== last || holdsBlocks(step.slice)) && [first, last].some((node) => node.attrs.track);
+  function touchesEnds(doc3, step2) {
+    const [first, last] = [step2.from, step2.to].map((pos) => doc3.resolve(pos).parent);
+    return (first !== last || holdsBlocks(step2.slice)) && [first, last].some((node) => node.attrs.track);
   }
   function untracked(tr, state) {
-    const mends = (doc3, step) => step instanceof ReplaceStep && inText(doc3, step) && (hasChanges(step.slice.content) || touchesEnds(doc3, step));
-    if (!tr.steps.some((step, i2) => mends(tr.docs[i2], step))) return tr;
+    const mends = (doc3, step2) => step2 instanceof ReplaceStep && inText(doc3, step2) && (hasChanges(step2.slice.content) || touchesEnds(doc3, step2));
+    if (!tr.steps.some((step2, i2) => mends(tr.docs[i2], step2))) return tr;
     return remake(tr, state, (out, here) => {
       if (!mends(out.doc, here)) {
         out.step(here);
@@ -14416,9 +14416,9 @@
   function rememberColor(hex) {
     recent = withRecent(recent, hex);
   }
-  function swatch(hex, name, current4, pick) {
+  function swatch(hex, name, current5, pick) {
     const b = h("button", {
-      class: `swatch${current4 && current4 === hex ? " active" : ""}`,
+      class: `swatch${current5 && current5 === hex ? " active" : ""}`,
       type: "button",
       title: `${name} (${hex})`,
       "aria-label": `${name} ${hex}`,
@@ -14428,8 +14428,8 @@
     b.style.backgroundColor = hex;
     return b;
   }
-  function colorPanel({ current: current4 = "", used = [], noneLabel = "", pick }) {
-    const cur = normalHex(current4);
+  function colorPanel({ current: current5 = "", used = [], noneLabel = "", pick }) {
+    const cur = normalHex(current5);
     const choose2 = (hex) => {
       if (hex) rememberColor(hex);
       pick(hex);
@@ -14666,13 +14666,13 @@
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
   function attachFormulaHelp(input) {
-    const refresh3 = () => updateFormulaHelp(input);
-    input.addEventListener("input", refresh3);
-    input.addEventListener("click", refresh3);
+    const refresh4 = () => updateFormulaHelp(input);
+    input.addEventListener("input", refresh4);
+    input.addEventListener("click", refresh4);
     input.addEventListener("keyup", (e) => {
-      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) refresh3();
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) refresh4();
     });
-    input.addEventListener("focus", refresh3);
+    input.addEventListener("focus", refresh4);
     input.addEventListener("blur", () => {
       if (tip.input === input) hideFormulaHelp();
     });
@@ -14683,7 +14683,7 @@
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         const n = tip.names.length;
         tip.pick = (tip.pick + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
-        refresh3();
+        refresh4();
       } else if (e.key === "Escape") {
         tip.names = [];
         show(tipElement(), false);
@@ -14909,7 +14909,7 @@
         return col2;
       })
     );
-    const head = h(
+    const head2 = h(
       "tr",
       null,
       h("th", { class: "row-num" }, ""),
@@ -14966,7 +14966,7 @@
         })
       );
     });
-    const table2 = h("table", { class: "excel-grid", role: "grid", "aria-label": `Sheet ${calc.sheet}` }, cols, h("thead", null, head), h("tbody", null, body));
+    const table2 = h("table", { class: "excel-grid", role: "grid", "aria-label": `Sheet ${calc.sheet}` }, cols, h("thead", null, head2), h("tbody", null, body));
     const more = h(
       "div",
       { class: "grid-pager" },
@@ -15123,15 +15123,15 @@
       return;
     }
     const v = calc.view;
-    const step = (list2, at, d, max) => {
+    const step2 = (list2, at, d, max) => {
       const i2 = list2.indexOf(at);
       if (i2 >= 0 && list2[i2 + d] !== void 0) return list2[i2 + d];
       return Math.min(max, Math.max(1, at + d));
     };
     const m = mergeAt(calc.sel.row, calc.sel.col);
     const from = m ? { row: dr > 0 ? m.bottom : m.top, col: dc > 0 ? m.right : m.left } : calc.sel;
-    let row2 = dr ? step(v.row_numbers, from.row, dr, 1048576) : calc.sel.row;
-    let col2 = dc ? step(v.col_numbers, from.col, dc, 16384) : calc.sel.col;
+    let row2 = dr ? step2(v.row_numbers, from.row, dr, 1048576) : calc.sel.row;
+    let col2 = dc ? step2(v.col_numbers, from.col, dc, 16384) : calc.sel.col;
     if (!extend) ({ row: row2, col: col2 } = firstOf(row2, col2));
     if (extend) {
       if (!calc.anchor) calc.anchor = calc.sel;
@@ -15588,7 +15588,7 @@
     intro.push(h("p", null, "Tables on the sheet go with it. Undo brings it all back."));
     dialog(`Delete ${sheet}`, intro, [], "Delete sheet", async () => Boolean(await change("calc_delete_sheet", { sheet })), true);
   }
-  function colorDialog(title, current4, noneLabel, apply2) {
+  function colorDialog(title, current5, noneLabel, apply2) {
     const modal = $("modal-calc");
     const close5 = () => {
       show(modal, false);
@@ -15597,7 +15597,7 @@
     };
     const used = (store.overview?.sheets || []).map((s) => s.color).filter(Boolean);
     const panel = colorPanel({
-      current: current4,
+      current: current5,
       used,
       noneLabel,
       pick: (c) => {
@@ -15619,8 +15619,8 @@
   }
   function sheetColor(sheet = calc.sheet) {
     if (!sheet) return;
-    const current4 = store.overview.sheets.find((s) => s.name === sheet)?.color || "";
-    colorDialog("Tab colour", current4, "No colour", (c) => change("calc_set_sheet_color", { sheet, color: c }));
+    const current5 = store.overview.sheets.find((s) => s.name === sheet)?.color || "";
+    colorDialog("Tab colour", current5, "No colour", (c) => change("calc_set_sheet_color", { sheet, color: c }));
   }
   function clearCells() {
     if (needSel()) change("calc_clear", { sheet: calc.sheet, range: selRange() });
@@ -15938,10 +15938,10 @@
       end = 1;
     }
     const lead = POINT_AFTER.test(v.slice(0, start2)) ? "" : "+";
-    const head = `${lead}${name}(${args}`;
-    input.value = v.slice(0, start2) + head + ")" + v.slice(end);
+    const head2 = `${lead}${name}(${args}`;
+    input.value = v.slice(0, start2) + head2 + ")" + v.slice(end);
     input.focus();
-    const caret = start2 + head.length;
+    const caret = start2 + head2.length;
     input.setSelectionRange(args ? start2 + lead.length + name.length + 1 : caret, caret);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
@@ -15968,7 +15968,7 @@
   function closeFunctionMenu() {
     if (fxMenuClose) fxMenuClose();
   }
-  function functionMenu(group2, button4) {
+  function functionMenu(group2, button5) {
     closeFunctionMenu();
     const target = formulaInput();
     const menu = h("div", { id: "fx-menu", class: "fx-menu", role: "menu", "aria-label": `${group2} functions` });
@@ -15990,7 +15990,7 @@
       items2[next].focus();
     };
     const outside = (e) => {
-      if (!menu.contains(e.target) && e.target !== button4 && !button4.contains(e.target)) closeFunctionMenu();
+      if (!menu.contains(e.target) && e.target !== button5 && !button5.contains(e.target)) closeFunctionMenu();
     };
     const item2 = (label2, title, run2, cls = "fx-item") => h("button", { type: "button", class: cls, role: "menuitem", title, onmousedown: keep, onclick: run2 }, label2);
     const fillMenu = (name) => {
@@ -16009,15 +16009,15 @@
     };
     document.body.appendChild(menu);
     fillMenu(group2);
-    placeNear(menu, button4.getBoundingClientRect());
-    button4.setAttribute("aria-expanded", "true");
+    placeNear(menu, button5.getBoundingClientRect());
+    button5.setAttribute("aria-expanded", "true");
     document.addEventListener("mousedown", outside, true);
     document.addEventListener("keydown", onKey4, true);
     fxMenuClose = () => {
       fxMenuClose = null;
       document.removeEventListener("mousedown", outside, true);
       document.removeEventListener("keydown", onKey4, true);
-      button4.setAttribute("aria-expanded", "false");
+      button5.setAttribute("aria-expanded", "false");
       menu.remove();
     };
   }
@@ -16394,10 +16394,10 @@
   }
   function edgeOf(value2) {
     const words2 = value2.split(/\s+(?![^(]*\))/);
-    const drawn = words2.find((w) => ["solid", "dashed", "dotted", "double"].includes(w));
-    if (!drawn) return null;
-    let style = drawn;
-    if (drawn === "solid") {
+    const drawn2 = words2.find((w) => ["solid", "dashed", "dotted", "double"].includes(w));
+    if (!drawn2) return null;
+    let style = drawn2;
+    if (drawn2 === "solid") {
       const m = words2.map((w) => /^([\d.]+)(pt|px)$/.exec(w)).find(Boolean);
       const pt = m ? Number(m[1]) * (m[2] === "px" ? 0.75 : 1) : 1;
       if (pt === 0) return null;
@@ -16993,8 +16993,8 @@
   // src/columnlist.js
   function columnList(tables, pick) {
     if (!tables.length) return h("div", { class: "muted" }, "No tables yet. Make one in Tables & Calc or send data from the Data Panel.");
-    const button4 = (reference, column) => h("button", { class: "picker-item", type: "button", onclick: () => pick(reference) }, column);
-    return tables.map((t) => h("div", { class: "picker-group" }, h("div", { class: "picker-title" }, t.name), t.columns.map((c) => button4(`${t.name}[${c}]`, c))));
+    const button5 = (reference, column) => h("button", { class: "picker-item", type: "button", onclick: () => pick(reference) }, column);
+    return tables.map((t) => h("div", { class: "picker-group" }, h("div", { class: "picker-title" }, t.name), t.columns.map((c) => button5(`${t.name}[${c}]`, c))));
   }
 
   // src/sparklines.js
@@ -17621,7 +17621,7 @@
     never: "its licence does not allow PDFs",
     pdf_only: "kept out of the .dgd file by its licence"
   };
-  function fontGroups(answer, current4) {
+  function fontGroups(answer, current5) {
     const bundled = answer && answer.families || [];
     const installed = answer && answer.installed || [];
     const groups = [
@@ -17646,13 +17646,13 @@
       });
     }
     const known2 = /* @__PURE__ */ new Set([...bundled, ...installed.map((f) => f.family)]);
-    if (current4 && !known2.has(current4)) {
+    if (current5 && !known2.has(current5)) {
       groups.push({
         label: "In this document",
         options: [
           {
-            value: current4,
-            label: `${current4} (not on this PC)`,
+            value: current5,
+            label: `${current5} (not on this PC)`,
             disabled: false,
             title: "The PDF uses the copy kept in the file, or Noto Sans if there is none"
           }
@@ -17826,10 +17826,10 @@
       const style = {};
       for (const [e, side] of [["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"]]) {
         const set2 = oddEdge(look2, e);
-        const drawn = r.edges.includes(set2);
-        style[e] = drawn ? mm2(r.distance_mm + look2.margins[e] - look2.setup.margins[set2]) : "0";
+        const drawn2 = r.edges.includes(set2);
+        style[e] = drawn2 ? mm2(r.distance_mm + look2.margins[e] - look2.setup.margins[set2]) : "0";
         const thick = r.width_pt * (r.style === "double" ? 3 : 1);
-        style[`border${side}`] = drawn ? `${thick}pt ${r.style} ${color(r.color)}` : "0";
+        style[`border${side}`] = drawn2 ? `${thick}pt ${r.style} ${color(r.color)}` : "0";
       }
       out.push({ kind: "border", style });
     }
@@ -18032,13 +18032,13 @@
     }
   }
   function sectionView(node) {
-    const drawn = (cls) => h("div", { class: cls, contenteditable: "false", "aria-hidden": "true" });
-    const tag = drawn("sheet-tag");
-    const header = drawn("sheet-header");
-    const footer = drawn("sheet-footer");
-    const top = drawn("sheet-top");
-    const mark4 = drawn("sheet-watermark hidden");
-    const back2 = drawn("sheet-back");
+    const drawn2 = (cls) => h("div", { class: cls, contenteditable: "false", "aria-hidden": "true" });
+    const tag = drawn2("sheet-tag");
+    const header = drawn2("sheet-header");
+    const footer = drawn2("sheet-footer");
+    const top = drawn2("sheet-top");
+    const mark4 = drawn2("sheet-watermark hidden");
+    const back2 = drawn2("sheet-back");
     const body = h("div", { class: "sheet-body" });
     const dom = h("section", { class: "doc-section sheet" }, back2, tag, mark4, header, top, body, footer);
     const s = { node, dom, header, footer, tag, top, mark: mark4, back: back2 };
@@ -18072,7 +18072,7 @@
     const look2 = lookFor(a.master_page);
     const ctx = { title: store.state && store.state.title || "", sectionTitle: a.title, numbering: look2 ? look2.numbering : "arabic" };
     const foot = h("div", { class: "page-gap-foot" });
-    const head = h("div", { class: "page-gap-head" });
+    const head2 = h("div", { class: "page-gap-head" });
     const fillEl = h("div", { class: "page-gap-fill" });
     const prev = pageNumbers(pageMap, brk.page - 1);
     const next = pageNumbers(pageMap, brk.page);
@@ -18086,7 +18086,7 @@
         { class: "page-gap-band" },
         brk.runsOn ? "Page break in the PDF · the block above goes on over the break" : "Page break in the PDF"
       ),
-      head
+      head2
     );
     if (look2) {
       const g = sheetGeometry(look2);
@@ -18095,7 +18095,7 @@
       dom.style.marginRight = `calc(-${m.right}mm - 1px)`;
       dom.dataset.bodyMm = String(look2.height_mm - m.top - m.bottom);
       foot.style.height = `${m.bottom}mm`;
-      head.style.height = `${m.top}mm`;
+      head2.style.height = `${m.top}mm`;
       const f = h("div", { class: "sheet-footer" });
       const hd = h("div", { class: "sheet-header" });
       for (const [el, at] of [
@@ -18112,7 +18112,7 @@
       running(f, runningOf(look2, "footer", kind), { ...ctx, ...prev });
       running(hd, runningOf(look2, "header", runningPages(look2, brk.page, false)), { ...ctx, ...next });
       foot.append(f);
-      head.append(hd);
+      head2.append(hd);
     }
     return dom;
   }
@@ -18225,11 +18225,11 @@
       Home: "doc_start",
       End: "doc_end"
     };
-    const step = (e.ctrlKey ? ctrl : plain)[e.key];
-    return step ? { step, extend: e.shiftKey } : null;
+    const step2 = (e.ctrlKey ? ctrl : plain)[e.key];
+    return step2 ? { step: step2, extend: e.shiftKey } : null;
   }
-  function keepsGoal(step) {
-    return step === "up" || step === "down" || step === "page_up" || step === "page_down";
+  function keepsGoal(step2) {
+    return step2 === "up" || step2 === "down" || step2 === "page_up" || step2 === "page_down";
   }
   function isCopyKey(e) {
     if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
@@ -18254,9 +18254,9 @@
     if (e.shiftKey) return null;
     return { b: "bold", i: "italic", u: "underline" }[e.key.toLowerCase()] || null;
   }
-  function editPlainText(text2, anchor, head, kind, key = "") {
-    const from = Math.max(0, Math.min(anchor, head, text2.length));
-    const to = Math.min(Math.max(anchor, head), text2.length);
+  function editPlainText(text2, anchor, head2, kind, key = "") {
+    const from = Math.max(0, Math.min(anchor, head2, text2.length));
+    const to = Math.min(Math.max(anchor, head2), text2.length);
     const cut2 = (a, b) => ({ text: text2.slice(0, a) + text2.slice(b), caret: a });
     if (kind === "text") return { text: text2.slice(0, from) + key + text2.slice(to), caret: from + key.length };
     if (kind !== "back" && kind !== "delete") return null;
@@ -18297,12 +18297,12 @@
       return next2 && start2(next2);
     }
     if (key !== "Tab") return null;
-    const step = (c) => {
+    const step2 = (c) => {
       if (shift2) return c.col > 0 ? at(c.row, c.col - 1) : at(c.row - 1, columns - 1);
       return c.col < columns - 1 ? at(c.row, c.col + 1) : at(c.row + 1, 0);
     };
-    let next = step(cell);
-    while (next && (start2(next).row !== next.row || start2(next).col !== next.col)) next = step(next);
+    let next = step2(cell);
+    while (next && (start2(next).row !== next.row || start2(next).col !== next.col)) next = step2(next);
     return next;
   }
   function cellOf(caret) {
@@ -18463,7 +18463,7 @@
   }
   var PAGE_GAP = 18;
   function fitZoom(widths, room, two2) {
-    const widest = (from, step) => widths.reduce((most, w, i2) => i2 % step === from ? Math.max(most, w) : most, 0);
+    const widest = (from, step2) => widths.reduce((most, w, i2) => i2 % step2 === from ? Math.max(most, w) : most, 0);
     const across = two2 ? widest(0, 2) + widest(1, 2) : widest(0, 1);
     const gap = two2 && widths.length > 1 ? PAGE_GAP : 0;
     const zoom = (room - gap) / (across * PX_PER_PT || 1);
@@ -18673,16 +18673,16 @@
     const input = h("input", { class: "caption-input", type: "text", placeholder: label2, value: captionText(node.attrs.caption), "aria-label": label2 });
     input.addEventListener("change", () => {
       const pos = getPos();
-      const current4 = view.state.doc.nodeAt(pos);
+      const current5 = view.state.doc.nodeAt(pos);
       const text2 = input.value.trim();
-      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current4.attrs, caption: text2 ? [{ type: "text", text: text2 }] : [] }));
+      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current5.attrs, caption: text2 ? [{ type: "text", text: text2 }] : [] }));
     });
     return input;
   }
   function setAttr(getPos, attrs) {
     const pos = getPos();
-    const current4 = view.state.doc.nodeAt(pos);
-    view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current4.attrs, ...attrs }));
+    const current5 = view.state.doc.nodeAt(pos);
+    view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current5.attrs, ...attrs }));
   }
   function blobFor(key, make) {
     if (blobUrls.has(key)) return Promise.resolve(blobUrls.get(key));
@@ -19246,9 +19246,9 @@
   var pageText = {
     /** Selects from `anchor` to `head` (text places, see `textPlace`),
      * without focus or scrolling; false when either is not in such text. */
-    select(anchor, head) {
+    select(anchor, head2) {
       const a = textPos(anchor);
-      const b = textPos(head);
+      const b = textPos(head2);
       if (a === null || b === null) return false;
       view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, a, b)));
       return true;
@@ -19258,8 +19258,8 @@
       const sel = view.state.selection;
       if (!(sel instanceof TextSelection)) return null;
       const anchor = textPlace(sel.$anchor);
-      const head = textPlace(sel.$head);
-      return anchor && head ? { anchor, head } : null;
+      const head2 = textPlace(sel.$head);
+      return anchor && head2 ? { anchor, head: head2 } : null;
     },
     /** Types `text` over the selection. */
     insert(text2) {
@@ -19343,18 +19343,18 @@
     });
     return lines.join("\n");
   }
-  function selectedText(anchor = null, head = null) {
+  function selectedText(anchor = null, head2 = null) {
     if (!anchor) {
       const sel = view.state.selection;
       return sel.empty || sel instanceof NodeSelection ? "" : rangeText2(sel.from, sel.to);
     }
     const a = textPos(anchor);
-    const b = textPos(head);
+    const b = textPos(head2);
     return a === null || b === null ? null : rangeText2(Math.min(a, b), Math.max(a, b));
   }
-  function deletedBetween(anchor, head) {
+  function deletedBetween(anchor, head2) {
     const a = textPos(anchor);
-    const b = textPos(head);
+    const b = textPos(head2);
     let any = false;
     if (a === null || b === null) return any;
     view.state.doc.nodesBetween(Math.min(a, b), Math.max(a, b), (node) => {
@@ -19401,20 +19401,31 @@
     },
     /** Marks the matches, `current` stronger; `go` also selects that one and
      * scrolls to it. An empty list takes the marks off. */
-    mark(places, current4, go2) {
+    mark(places, current5, go2) {
       const spots = reportFind.spots(places);
       const { doc: doc3, tr } = view.state;
       const marks = spots.flatMap((s, i2) => {
         if (!s) return [];
-        const look2 = { class: i2 === current4 ? "found found-now" : "found" };
+        const look2 = { class: i2 === current5 ? "found found-now" : "found" };
         return [s.whole ? Decoration.node(s.from, s.to, look2) : Decoration.inline(s.from, s.to, look2)];
       });
       tr.setMeta(findKey, DecorationSet.create(doc3, marks));
-      const now = go2 && spots[current4];
+      const now = go2 && spots[current5];
       if (now) tr.setSelection(now.whole ? NodeSelection.create(doc3, now.from) : TextSelection.create(doc3, now.from, now.to));
       view.dispatch(tr);
       const el = now && view.dom.querySelector(".found-now");
       if (el) el.scrollIntoView({ block: "center" });
+    },
+    /** Selects the words at `place` and brings them on screen; without one,
+     * the block `id`. */
+    go(place3, id) {
+      const [spot] = place3 ? reportFind.spots([place3]) : [];
+      if (!spot || spot.whole) return editorCommands.goToBlock(id);
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, spot.from, spot.to)));
+      const { node } = view.domAtPos(spot.from);
+      (node.nodeType === Node.TEXT_NODE ? node.parentElement : node).scrollIntoView({ block: "center" });
+      view.focus();
+      return true;
     }
   };
   var typedAt = null;
@@ -19466,8 +19477,8 @@
     props: {
       decorations(state) {
         const marks = proofKey.getState(state);
-        const { head } = state.selection;
-        return head === typedAt ? marks.remove(marks.find(head, head).filter((d) => d.to === head)) : marks;
+        const { head: head2 } = state.selection;
+        return head2 === typedAt ? marks.remove(marks.find(head2, head2).filter((d) => d.to === head2)) : marks;
       },
       handleTextInput(v, from, to, text2, insert2) {
         typeIn(v, insert2(), text2);
@@ -20163,12 +20174,12 @@
       toast("Select the words to link first.");
       return;
     }
-    let current4 = "";
+    let current5 = "";
     view.state.doc.nodesBetween(from, to, (n) => {
       const m = n.marks && n.marks.find((x) => x.type === schema.marks.link);
-      if (m) current4 = m.attrs.href;
+      if (m) current5 = m.attrs.href;
     });
-    promptText("Link (https:// or mailto:)", current4, (value2) => {
+    promptText("Link (https:// or mailto:)", current5, (value2) => {
       if (!value2) {
         view.dispatch(view.state.tr.removeMark(from, to, schema.marks.link));
         return;
@@ -21255,9 +21266,9 @@
     box.setAttribute("aria-autocomplete", "list");
     box.setAttribute("aria-controls", "dd-sql-complete");
     box.setAttribute("wrap", "off");
-    const paint7 = h("pre", { class: "sql-hl", "aria-hidden": "true" });
+    const paint8 = h("pre", { class: "sql-hl", "aria-hidden": "true" });
     const gutter = h("pre", { class: "sql-gutter", "aria-hidden": "true" });
-    const el = h("div", { class: "sql-editor" }, gutter, paint7, box);
+    const el = h("div", { class: "sql-editor" }, gutter, paint8, box);
     const strip = h("div", { id: "dd-sql-complete", class: "sql-complete", role: "listbox", "aria-label": "Suggestions" });
     const hint = "Suggestions show here as you type. Tab picks one; Ctrl+Space asks for them.";
     let errorAt = null;
@@ -21275,7 +21286,7 @@
         const cls = [t.cls ? `sq-${t.cls}` : "", bad ? "sq-err" : ""].filter(Boolean).join(" ");
         return cls ? h("span", { class: cls }, t.text) : t.text;
       });
-      fill(paint7, parts, box.value.endsWith("\n") || !box.value ? " " : null);
+      fill(paint8, parts, box.value.endsWith("\n") || !box.value ? " " : null);
       const lines = box.value.split("\n").length;
       const errLine = errorAt === null ? 0 : box.value.slice(0, errorAt).split("\n").length;
       const numbers = [];
@@ -21286,8 +21297,8 @@
       sync2();
     };
     const sync2 = () => {
-      paint7.scrollTop = box.scrollTop;
-      paint7.scrollLeft = box.scrollLeft;
+      paint8.scrollTop = box.scrollTop;
+      paint8.scrollLeft = box.scrollLeft;
       gutter.scrollTop = box.scrollTop;
     };
     const close5 = () => {
@@ -21462,12 +21473,12 @@
       if (!f) continue;
       const key = `${f.link}:${f.reverse ? 1 : 0}`;
       if (!steps.has(key)) {
-        const step2 = { op: "related", relationship: f.link, columns: [] };
-        if (f.reverse) step2.reverse = true;
-        steps.set(key, step2);
+        const step3 = { op: "related", relationship: f.link, columns: [] };
+        if (f.reverse) step3.reverse = true;
+        steps.set(key, step3);
       }
-      const step = steps.get(key);
-      if (!step.columns.some((c) => c.as === name)) step.columns.push({ column: f.column, as: name });
+      const step2 = steps.get(key);
+      if (!step2.columns.some((c) => c.as === name)) step2.columns.push({ column: f.column, as: name });
     }
     return [...steps.values()];
   }
@@ -21754,11 +21765,11 @@
     fill(
       list2,
       source,
-      p.steps.map((step, i2) => {
-        const [title, detail] = stepText(step);
+      p.steps.map((step2, i2) => {
+        const [title, detail] = stepText(step2);
         const isOff = off.includes(i2);
         const detailEl = h("div", { class: "muted" }, detail);
-        const card2 = h(
+        const card3 = h(
           "div",
           {
             class: `step-card${isOff ? " off" : ""}${at === i2 + 1 && at !== n ? " at" : ""}`,
@@ -21776,12 +21787,12 @@
             stepButton("↑", "Move up", () => moveStep(i2, -1), i2 === 0),
             stepButton("↓", "Move down", () => moveStep(i2, 1), i2 === n - 1),
             stepButton(isOff ? "▶" : "⏸", isOff ? "Switch on" : "Switch off", () => toggleStep(i2)),
-            STEP_FORMS[step.op] ? stepButton("✎", "Edit this step", () => openStepForm(step.op, i2)) : null,
+            STEP_FORMS[step2.op] ? stepButton("✎", "Edit this step", () => openStepForm(step2.op, i2)) : null,
             stepButton("✕", "Remove this step", () => removeStep(i2))
           )
         );
-        if (step.op === "join" && !isOff) joinSummary(i2, detailEl, detail);
-        return card2;
+        if (step2.op === "join" && !isOff) joinSummary(i2, detailEl, detail);
+        return card3;
       })
     );
   }
@@ -21964,9 +21975,9 @@
         const fn = $("sf-op").value;
         const agg = { name: $("sf-name").value.trim() || `${fn}_${$("sf-col").value}`, function: fn };
         if (fn !== "count") agg.column = $("sf-col").value;
-        const step = { op: "group", by: chosenCols("sf-cols"), aggregates: [agg, ...s ? s.aggregates.slice(1) : []] };
-        if ($("sf-totals").value !== "none") step.totals = $("sf-totals").value;
-        return step;
+        const step2 = { op: "group", by: chosenCols("sf-cols"), aggregates: [agg, ...s ? s.aggregates.slice(1) : []] };
+        if ($("sf-totals").value !== "none") step2.totals = $("sf-totals").value;
+        return step2;
       }
     },
     sort: {
@@ -22037,15 +22048,15 @@
       },
       build: () => {
         const fn = $("sf-fn").value;
-        const step = {
+        const step2 = {
           op: "window",
           name: $("sf-name").value.trim() || WINDOWS[fn],
           function: fn,
           partition_by: chosenCols("sf-cols"),
           order_by: fn === "percent_of_total" ? [] : [{ column: $("sf-order").value, descending: $("sf-desc").checked }]
         };
-        if (fn !== "rank" && fn !== "row_number") step.column = $("sf-col").value;
-        return step;
+        if (fn !== "rank" && fn !== "row_number") step2.column = $("sf-col").value;
+        return step2;
       }
     },
     join: {
@@ -22132,9 +22143,9 @@
         const fresh = relatedNames(inputName({ pipeline: l.other }), picked2.filter((c) => !old.has(c)), taken);
         let k = 0;
         const columns = picked2.map((c) => ({ column: c, as: old.has(c) ? old.get(c) : fresh[k++] }));
-        const step = { op: "related", relationship: l.link, columns };
-        if (l.reverse) step.reverse = true;
-        return step;
+        const step2 = { op: "related", relationship: l.link, columns };
+        if (l.reverse) step2.reverse = true;
+        return step2;
       }
     },
     append: {
@@ -22184,16 +22195,16 @@
           return { value: v, as: valueText(v) };
         });
         const fn = $("sf-op").value;
-        const step = { op: "pivot", rows: chosenCols("sf-cols"), pivot_column: $("sf-pcol").value, values, function: fn };
-        if (fn !== "count") step.column = $("sf-col").value;
+        const step2 = { op: "pivot", rows: chosenCols("sf-cols"), pivot_column: $("sf-pcol").value, values, function: fn };
+        if (fn !== "count") step2.column = $("sf-col").value;
         if (old && old.measures && old.measures.length) {
           const same2 = old.values.length === values.length && old.values.every((v, i2) => JSON.stringify(v.value) === JSON.stringify(values[i2].value));
           if (same2) {
-            step.values = old.values;
-            step.measures = old.measures;
+            step2.values = old.values;
+            step2.measures = old.measures;
           } else toast("The other summaries were dropped because the values changed. Build it again with Pivot table to keep several.");
         }
-        return step;
+        return step2;
       }
     },
     unpivot: {
@@ -22233,10 +22244,10 @@
     $("step-form-add").textContent = editing ? "Save step" : "Add step";
     show($("step-form"), true);
     $("step-form-add").onclick = async () => {
-      const step = form.build(editing);
+      const step2 = form.build(editing);
       const steps = p.steps.slice();
-      if (editing) steps[index] = step;
-      else steps.push(step);
+      if (editing) steps[index] = step2;
+      else steps.push(step2);
       if (await setSteps(steps, p.off || [])) show($("step-form"), false);
     };
   }
@@ -22675,25 +22686,25 @@
         if (r2.more) toast("Only the first 50 values become columns.");
         const names = values.map((v) => r2.values.map((x) => freeName(values.length > 1 ? `${valueText(x)} · ${summaryLabel(v)}` : valueText(x), taken)));
         const [first, ...rest] = values;
-        const step = { op: "pivot", rows, pivot_column: key, values: r2.values.map((x, i2) => ({ value: x, as: names[0][i2] })), function: first.fn };
-        if (first.column) step.column = first.column;
+        const step2 = { op: "pivot", rows, pivot_column: key, values: r2.values.map((x, i2) => ({ value: x, as: names[0][i2] })), function: first.fn };
+        if (first.column) step2.column = first.column;
         if (rest.length) {
-          step.measures = rest.map((v, j) => {
+          step2.measures = rest.map((v, j) => {
             const m = { function: v.fn, names: names[j + 1] };
             if (v.column) m.column = v.column;
             return m;
           });
         }
-        steps.push(step);
+        steps.push(step2);
       } else {
         const aggregates = values.map((v) => {
           const a = { name: freeName(summaryLabel(v), taken), function: v.fn };
           if (v.column) a.column = v.column;
           return a;
         });
-        const step = { op: "group", by: rows, aggregates };
-        if (totals.value !== "none" && rows.length) step.totals = totals.value;
-        steps.push(step);
+        const step2 = { op: "group", by: rows, aggregates };
+        if (totals.value !== "none" && rows.length) step2.totals = totals.value;
+        steps.push(step2);
       }
       if (rows.length && (cols.length || totals.value === "none")) steps.push({ op: "sort", by: rows.map((c) => ({ column: c, descending: false })) });
       const pivot = {
@@ -22924,7 +22935,7 @@
       logBtn.textContent = t.log_entries ? `Change log (${t.log_entries})` : "Change log";
     };
     showTables(t);
-    const refresh3 = async () => {
+    const refresh4 = async () => {
       const list2 = await call("data_sql_tables");
       if (list2.kind === "sql_tables") showTables(list2);
       columns = /* @__PURE__ */ new Map();
@@ -22934,7 +22945,7 @@
       status.className = "muted";
       status.textContent = r.message;
       fill(result);
-      await refresh3();
+      await refresh4();
       await loadData();
     };
     undo2.onclick = async () => {
@@ -22988,7 +22999,7 @@
             onclick: async () => {
               const c = await call("data_sql_clear_log");
               if (c.kind === "error") toast(c.message, "error");
-              await refresh3();
+              await refresh4();
               await showLog();
             }
           },
@@ -23926,13 +23937,13 @@
     else delete spec.name;
     show($("cc-dos-warning"), r.points > POINT_WARNING);
     $("cc-dos-warning").textContent = `This chart has ${r.points.toLocaleString()} points. Charts over ${POINT_WARNING.toLocaleString()} points are hard to read and slow to print; a Group step in the Data Panel can summarise them.`;
-    const drawn = await call("chart_render", { spec });
-    if (drawn.kind !== "chart") {
-      fill(box, h("div", { class: "preview-warning" }, drawn.message || "This chart could not be drawn."));
+    const drawn2 = await call("chart_render", { spec });
+    if (drawn2.kind !== "chart") {
+      fill(box, h("div", { class: "preview-warning" }, drawn2.message || "This chart could not be drawn."));
       return;
     }
     if (cc.url) URL.revokeObjectURL(cc.url);
-    cc.url = svgUrl(drawn.svg);
+    cc.url = svgUrl(drawn2.svg);
     fill(box, h("img", { class: "chart-img", src: cc.url, alt: "Chart preview" }));
     cc.spec = spec;
     cc.binding = src.view ? { view: src.view } : { table: src.table };
@@ -24295,10 +24306,10 @@
       }
       depth += 1;
       if (skipFrom) continue;
-      const head = text2.slice(at, at + 40);
-      if (SKIP.test(head)) {
+      const head2 = text2.slice(at, at + 40);
+      if (SKIP.test(head2)) {
         skipFrom = depth;
-      } else if (/^\{\\pict\b/.test(head)) {
+      } else if (/^\{\\pict\b/.test(head2)) {
         const end = groupEnd(text2, at);
         found2.push(readPicture(text2.slice(at + 1, end)));
         depth -= 1;
@@ -24576,11 +24587,11 @@
   function open2(file) {
     emit("open-recent", file.id);
   }
-  async function recentMenu(button4) {
+  async function recentMenu(button5) {
     const files = await recentFiles();
     const now = Date.now();
     const items2 = files.map((f) => [f.file_name, () => open2(f), `Last opened or saved: ${whenLabel(f.at, now)}`]);
-    const box = button4.getBoundingClientRect();
+    const box = button5.getBoundingClientRect();
     popMenu(
       items2.length ? [...items2, null, ["Clear this list", () => recentFiles("forget_recent")]] : [["No recent reports yet", null]],
       box.left,
@@ -24640,6 +24651,8 @@
   var RECHECK_POLL_MS = 250;
   var live = {
     mode: "pages",
+    /** The pages show the final text, only to be read (`pagesFinal`). */
+    final: false,
     /** One entry per page: { w, h, url, stale, loading, el }. */
     pages: [],
     busy: false,
@@ -24766,7 +24779,7 @@
     }
     live.busy = true;
     await settled();
-    const r = await call("live_layout");
+    const r = await call("live_layout", { accepted: live.final });
     live.busy = false;
     if (live.mode === "pages") {
       if (r.kind === "live_pages") {
@@ -25079,13 +25092,13 @@
   function edgeScroll(clientY) {
     const box = $("page-editor").getBoundingClientRect();
     const edge = 40;
-    const step = clientY < box.top + edge ? -24 : clientY > box.bottom - edge ? 24 : 0;
+    const step2 = clientY < box.top + edge ? -24 : clientY > box.bottom - edge ? 24 : 0;
     window.clearInterval(live.scrollTimer);
     const moving = () => live.dragging || live.carry;
-    if (!step || !moving()) return;
+    if (!step2 || !moving()) return;
     live.scrollTimer = window.setInterval(() => {
       if (!moving()) return window.clearInterval(live.scrollTimer);
-      $("page-editor").scrollTop += step;
+      $("page-editor").scrollTop += step2;
     }, 30);
   }
   function onMouseUp(e) {
@@ -25288,13 +25301,13 @@
       live.pendingKeys -= 1;
     });
   }
-  async function moveCaret(step, extend) {
+  async function moveCaret(step2, extend) {
     if (!live.pages.length) return;
     const from = live.focus;
-    const vertical2 = keepsGoal(step);
+    const vertical2 = keepsGoal(step2);
     const before = caretScreenTop();
     if (from && vertical2 && live.goal === null) live.goal = from.at ? from.at.x : null;
-    const args = from ? { pos: from.pos, at: from.at, step, goal: vertical2 ? live.goal : null } : { pos: { run: 0, offset: 0 }, at: null, step: "doc_start", goal: null };
+    const args = from ? { pos: from.pos, at: from.at, step: step2, goal: vertical2 ? live.goal : null } : { pos: { run: 0, offset: 0 }, at: null, step: "doc_start", goal: null };
     const r = await call("live_move", args);
     if (r.kind === "error") relayout();
     if (r.kind !== "live_caret" || !r.caret || live.focus !== from) return;
@@ -25303,7 +25316,7 @@
     live.focus = r.caret;
     drawCaret(r.caret.at);
     const after = caretScreenTop();
-    if ((step === "page_up" || step === "page_down") && before !== null && after !== null) {
+    if ((step2 === "page_up" || step2 === "page_down") && before !== null && after !== null) {
       $("page-editor").scrollTop += after - before;
     }
     revealCaret();
@@ -25317,7 +25330,7 @@
   }
   async function selectAll2() {
     if (!live.pages.length) return;
-    const ask = (step) => call("live_move", { pos: { run: 0, offset: 0 }, at: null, step, goal: null });
+    const ask = (step2) => call("live_move", { pos: { run: 0, offset: 0 }, at: null, step: step2, goal: null });
     const [start2, end] = [await ask("doc_start"), await ask("doc_end")];
     if (start2.kind !== "live_caret" || end.kind !== "live_caret" || !start2.caret || !end.caret) return;
     live.anchor = start2.caret;
@@ -25467,15 +25480,15 @@
   async function editorTakesCaret() {
     const { anchor, focus } = live;
     if (!focus) return false;
-    const head = await editPlace(focus);
-    const tail = anchor && anchor !== focus ? await editPlace(anchor) : head;
+    const head2 = await editPlace(focus);
+    const tail = anchor && anchor !== focus ? await editPlace(anchor) : head2;
     if (live.focus !== focus) return editorTakesCaret();
-    if (!head || !tail) return false;
-    if (head.slot === "caption" || tail.slot === "caption") {
-      if (head.slot !== tail.slot || head.block !== tail.block || pageText.caption(head.block) === null) return false;
-      live.caption = { block: head.block, anchor: tail.offset, head: head.offset };
+    if (!head2 || !tail) return false;
+    if (head2.slot === "caption" || tail.slot === "caption") {
+      if (head2.slot !== tail.slot || head2.block !== tail.block || pageText.caption(head2.block) === null) return false;
+      live.caption = { block: head2.block, anchor: tail.offset, head: head2.offset };
     } else {
-      if (!pageText.select(tail, head)) return false;
+      if (!pageText.select(tail, head2)) return false;
       live.caption = null;
     }
     live.follow = true;
@@ -25496,13 +25509,13 @@
     const [h2, a] = await Promise.all([call("live_place", sel.head), same2 ? null : call("live_place", sel.anchor)]);
     if (token === live.placeToken) live.placing = false;
     if (token !== live.placeToken || !live.follow) return;
-    const head = h2.kind === "live_caret" ? h2.caret : null;
-    if (!head) return;
-    live.focus = head;
-    live.anchor = same2 ? head : a && a.kind === "live_caret" && a.caret || head;
-    drawCaret(head.at);
+    const head2 = h2.kind === "live_caret" ? h2.caret : null;
+    if (!head2) return;
+    live.focus = head2;
+    live.anchor = same2 ? head2 : a && a.kind === "live_caret" && a.caret || head2;
+    drawCaret(head2.at);
     revealCaret();
-    if (live.anchor !== head) await select();
+    if (live.anchor !== head2) await select();
     else drawShade([]);
   }
   async function caughtUp() {
@@ -25639,21 +25652,21 @@
     live.cellBox = null;
     if (open3) open3.box.remove();
   }
-  function finishCell(step) {
+  function finishCell(step2) {
     const open3 = live.cellBox;
     if (!open3) return;
     const value2 = open3.box.value;
     closeCellBox();
-    if (step) focusPages();
-    const next = step && cellStep(open3.cell, step.key, step.shift, open3.info);
-    if (step && !next && addsRow(open3.cell, step.key, step.shift, open3.info)) {
+    if (step2) focusPages();
+    const next = step2 && cellStep(open3.cell, step2.key, step2.shift, open3.info);
+    if (step2 && !next && addsRow(open3.cell, step2.key, step2.shift, open3.info)) {
       live.keys = live.keys.then(async () => {
         await commitCell(open3, value2, null);
         await tableEdit(open3.cell, open3.info, "row_below", { row: open3.info.rows + 1, col: 0 });
       });
       return;
     }
-    const target = !step ? null : next ? { block: open3.cell.block, ...next } : open3.cell;
+    const target = !step2 ? null : next ? { block: open3.cell.block, ...next } : open3.cell;
     live.keys = live.keys.then(() => commitCell(open3, value2, target));
   }
   async function commitCell(open3, value2, target) {
@@ -25760,8 +25773,8 @@
         title: fromPipeline || (how === "merge" ? "The merged cell keeps the text of the first" : null)
       })
     );
-    const current4 = editorCommands.tableLook(cell.block);
-    const choices = (key, options) => options.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key]: value2 }), { checked: current4?.[key] === value2 }));
+    const current5 = editorCommands.tableLook(cell.block);
+    const choices = (key, options) => options.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key]: value2 }), { checked: current5?.[key] === value2 }));
     fill(
       menu,
       edits,
@@ -26284,9 +26297,9 @@
   var pagesFind = {
     /** Marks `places` (matches of `find`), the `current` one stronger; `go`
      * selects that one and brings it on screen. */
-    mark(places, current4, go2) {
-      live.found = { places, current: current4, marks: places.length ? live.found.marks : [], go: go2 };
-      if (go2 && places[current4]) selectFound(places[current4]);
+    mark(places, current5, go2) {
+      live.found = { places, current: current5, marks: places.length ? live.found.marks : [], go: go2 };
+      if (go2 && places[current5]) selectFound(places[current5]);
       if (!places.length) drawFound();
       else if (!live.busy) markFound();
     },
@@ -26405,6 +26418,44 @@
   var pagesChanges = {
     draw: (marks, drawing3) => drawOver(".live-changes", marks, drawing3)
   };
+  var pagesReview = {
+    /** Selects the words at `place` and brings them on screen; without one
+     * (or in a note), brings the block `id`, or the note, there. */
+    async go(place3, id) {
+      if (place3 && place3.footnote === void 0) {
+        selectFound(place3);
+        return;
+      }
+      await caughtUp();
+      const r = place3 ? await call("live_marks", { places: [place3] }) : await call("live_blocks", { blocks: [id] });
+      const box = r.marks?.[0]?.at || r.figures?.[0];
+      if (box) pagesComments.show(box);
+    }
+  };
+  var pagesFinal = {
+    on: () => live.final,
+    set(on_) {
+      live.final = on_;
+      $("page-editor").classList.toggle("final", on_);
+      if (live.mode === "pages") {
+        window.clearTimeout(live.timer);
+        relayout();
+      }
+      emit("final-text", on_);
+    }
+  };
+  var READ_KEYS = { ArrowDown: 0.1, ArrowUp: -0.1, PageDown: 0.9, PageUp: -0.9, " ": 0.9, Home: -Infinity, End: Infinity };
+  function onlyRead(e) {
+    if (!live.final) return;
+    const editor2 = $("page-editor");
+    if (e.type === "keydown") {
+      if (e.ctrlKey || e.metaKey || e.altKey || /^(F\d+|Tab)$/.test(e.key) || e.target.closest("#final-note")) return;
+      const far = READ_KEYS[e.key];
+      if (far) editor2.scrollTop = Math.max(0, Math.min(editor2.scrollHeight, editor2.scrollTop + far * editor2.clientHeight));
+    } else if (e.type === "mousedown" && !e.target.closest(".live-page")) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
   var textMenu = () => false;
   function setTextMenu(open3) {
     textMenu = open3;
@@ -26534,6 +26585,7 @@
       },
       { root: editor2, rootMargin: "800px 0px" }
     );
+    for (const type of ["mousedown", "dblclick", "contextmenu", "keydown", "copy", "cut", "paste", "beforeinput", "compositionstart", "compositionend"]) editor2.addEventListener(type, onlyRead, true);
     editor2.addEventListener("mousedown", (e) => {
       live.press = onMouseDown(e);
     });
@@ -28277,9 +28329,9 @@
     window.addEventListener("mouseup", up, true);
   }
   function initRuler() {
-    const button4 = $("btn-view-ruler");
-    button4.setAttribute("aria-pressed", String(ruler.on));
-    button4.addEventListener("click", () => askWriting("set_writing_settings", { ruler: !ruler.on }));
+    const button5 = $("btn-view-ruler");
+    button5.setAttribute("aria-pressed", String(ruler.on));
+    button5.addEventListener("click", () => askWriting("set_writing_settings", { ruler: !ruler.on }));
     on("writing-settings", takeSettings2);
     for (const event of ["caret-drawn", "theme-changed", "editor-mode", "units-changed"]) on(event, later);
   }
@@ -29411,7 +29463,7 @@
   };
   var pages = () => editorMode() === "pages";
   var editor = () => $(pages() ? "page-editor" : "classic-editor");
-  var isOpen = () => margin.wanted ?? margin.list.some((c) => !c.resolved);
+  var isOpen = () => !pagesFinal.on() && (margin.wanted ?? margin.list.some((c) => !c.resolved));
   var shownList = () => margin.list.filter((c) => margin.resolved || !c.resolved);
   function refreshSoon4(delay = AFTER_MS3) {
     window.clearTimeout(margin.timer);
@@ -29652,6 +29704,11 @@
       else toast("What this comment was on is gone.", "error");
     });
   }
+  function openComment(id) {
+    margin.wanted = true;
+    useComment(id, true);
+    refreshSoon4(0);
+  }
   function toggle2() {
     margin.wanted = !isOpen();
     refreshSoon4(0);
@@ -29668,7 +29725,7 @@
       Object.assign(margin, { list: [], wanted: null, now: null, form: null, marks: [], tops: /* @__PURE__ */ new Map() });
       refreshSoon4(0);
     });
-    for (const event of ["document-changed", "page-count", "editor-mode", "pages-zoomed", "show-workspace"]) on(event, () => refreshSoon4());
+    for (const event of ["document-changed", "page-count", "editor-mode", "final-text", "pages-zoomed", "show-workspace"]) on(event, () => refreshSoon4());
     window.addEventListener("resize", () => refreshSoon4());
     for (const id of ["page-editor", "classic-editor"]) $(id).addEventListener("scroll", follow, { passive: true });
     $("comment-cards").addEventListener("scroll", follow);
@@ -29679,6 +29736,227 @@
     });
     $("editor").addEventListener("click", (e) => {
       if (!$("comments-panel").classList.contains("hidden")) useComment(e.target.closest(".comment-mark")?.dataset.comment ?? null);
+    });
+  }
+
+  // src/reviewmodel.js
+  var MAX_CARDS = 200;
+  var DONE = { inserted: "Added", deleted: "Deleted", formatted: "Formatted" };
+  function describe({ kind, text: text2, looks }) {
+    const what = DONE[kind];
+    if (looks?.length) return { what: `${what}: ${looks.join(", ")}`, text: text2 };
+    if (/^¶+$/.test(text2)) return { what: `${what} a paragraph break`, text: "" };
+    return { what, text: text2.replace(/¶(?=.)/gs, " ¶ ") };
+  }
+  function reviewItems(changes2, comments, spotOfChange, spotOfComment) {
+    const items2 = [
+      ...changes2.map((change2, i2) => ({ id: change2.id, change: change2, from: spotOfChange(i2) })),
+      ...comments.filter((c) => !c.resolved).map((comment) => ({ id: `comment:${comment.id}`, comment, from: spotOfComment(comment) }))
+    ];
+    let last = 0;
+    for (const item2 of items2) {
+      if (item2.change) last = item2.from ?? last;
+      item2.from ??= item2.change ? last : Infinity;
+    }
+    return items2.sort((a, b) => a.from === b.from ? 0 : a.from - b.from);
+  }
+  function step(items2, current5, back2, caret) {
+    const n = items2.length;
+    if (!n) return -1;
+    if (current5 >= 0) return (current5 + (back2 ? n - 1 : 1)) % n;
+    const at = items2.findIndex((i2) => i2.from >= caret);
+    if (back2) return (at < 0 ? n : at) === 0 ? n - 1 : (at < 0 ? n : at) - 1;
+    return Math.max(at, 0);
+  }
+  function drawn(n, current5) {
+    const from = Math.max(0, Math.min(current5 - MAX_CARDS / 2, n - MAX_CARDS));
+    return [from, Math.min(n, from + MAX_CARDS)];
+  }
+  var some2 = (n, one) => `${n.toLocaleString("en")} ${one}${n === 1 ? "" : "s"}`;
+  function reviewCount(changes2, comments) {
+    return [changes2 && some2(changes2, "change"), comments && some2(comments, "comment")].filter(Boolean).join(", ");
+  }
+  var settledSaid = (count3, accept) => `${accept ? "Accepted" : "Rejected"} ${some2(count3, "change")}. ${count3 === 1 ? "Undo brings it back." : "One Undo brings them all back."}`;
+
+  // src/review.js
+  var AFTER_MS4 = 400;
+  var pane = {
+    open: false,
+    items: [],
+    /** How many changes wait, also those not listed. */
+    total: 0,
+    /** The id of the item in use. */
+    now: null,
+    timer: 0,
+    /** Bumped by each refresh, so a late answer is dropped. */
+    seq: 0
+  };
+  var indexOf = (id) => pane.items.findIndex((i2) => i2.id === id);
+  var current3 = () => indexOf(pane.now);
+  var colorOf2 = (name) => (store.state?.change_authors || []).find((a) => a.name === name)?.color;
+  async function refresh3() {
+    window.clearTimeout(pane.timer);
+    if (!pane.open) return;
+    const seq = ++pane.seq;
+    await settled();
+    const [a, b] = await Promise.all([call("changes"), call("comments")]);
+    if (seq !== pane.seq || !pane.open) return;
+    const changes2 = a.kind === "changes" ? a.changes : [];
+    const comments = b.kind === "comments" ? b.comments : [];
+    pane.total = a.total || 0;
+    const blocks = reportComments.blocks();
+    const words2 = /* @__PURE__ */ new Map();
+    for (const { ids, from } of reportComments.words()) for (const id of ids) if (!words2.has(id)) words2.set(id, from);
+    const spots = reportFind.spots(changes2.map((c) => c.place || { block: c.block, slot: "caption" }));
+    pane.items = reviewItems(
+      changes2,
+      comments,
+      (i2) => spots[i2]?.from ?? null,
+      (c) => words2.get(c.id) ?? blocks.get(c.block) ?? null
+    );
+    paint6();
+  }
+  function refreshSoon5() {
+    window.clearTimeout(pane.timer);
+    if (pane.open) pane.timer = window.setTimeout(refresh3, AFTER_MS4);
+  }
+  var button3 = (label2, onclick, title = "") => h("button", { class: "btn-subtle btn-xs", type: "button", onclick, ...title && { title } }, label2);
+  function head(author, at, color2) {
+    const name = h("strong", { dir: "auto" }, author);
+    if (color2) name.style.color = color2;
+    return h("div", { class: "comment-head" }, name, h("span", { class: "muted" }, said(at, /* @__PURE__ */ new Date())));
+  }
+  function changeCard({ change: change2 }) {
+    const { what, text: text2 } = describe(change2);
+    return [
+      head(change2.author, change2.at, colorOf2(change2.author)),
+      h("div", { class: "review-what" }, what),
+      text2 ? h("div", { class: `review-text ${change2.kind}`, dir: "auto" }, text2) : null,
+      h("div", { class: "comment-actions" }, button3("Accept", () => settle(true, [change2.id])), button3("Reject", () => settle(false, [change2.id])))
+    ];
+  }
+  function commentCard({ comment }) {
+    const replies = comment.replies?.length || 0;
+    return [
+      head(comment.author, comment.created),
+      h("div", { class: "review-what" }, replies ? `Comment, ${replies} ${replies === 1 ? "reply" : "replies"}` : "Comment"),
+      h("div", { class: "review-text", dir: "auto" }, comment.text),
+      h("div", { class: "comment-actions" }, button3("Open", () => openComment(comment.id), "Show it beside its words, to read or write replies"), button3("Resolve", () => reportComments.change({ ...comment, resolved: true }, "Resolve comment")))
+    ];
+  }
+  function card2(item2) {
+    const now = item2.id === pane.now;
+    const what = item2.change ? `${describe(item2.change).what} by ${item2.change.author}` : `Comment by ${item2.comment.author}`;
+    const el = h("div", { class: `review-card${now ? " now" : ""}`, "data-id": item2.id, role: "group", tabindex: "0", "aria-label": what }, item2.change ? changeCard(item2) : commentCard(item2));
+    const use = (e) => {
+      if (!e.target.closest("button")) goTo4(indexOf(item2.id));
+    };
+    el.addEventListener("click", use);
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") use(e);
+    });
+    return el;
+  }
+  function paint6() {
+    const { items: items2 } = pane;
+    const comments = items2.filter((i2) => i2.comment).length;
+    $("review-count").textContent = reviewCount(pane.total, comments);
+    for (const id of ["review-prev", "review-next"]) $(id).disabled = !items2.length;
+    for (const id of ["review-accept-all", "review-reject-all"]) $(id).disabled = !pane.total;
+    const held = document.activeElement?.closest?.(".review-card")?.dataset.id;
+    const [from, to] = drawn(items2.length, current3());
+    const more = (n, where) => n > 0 ? h("p", { class: "muted review-more" }, `${n.toLocaleString("en")} more ${where}`) : null;
+    const left = pane.total - (items2.length - comments);
+    const cards = items2.slice(from, to).map(card2);
+    const none2 = h("p", { class: "muted comments-none" }, "Nothing to review. Changes made while Track changes is on, and comments, are listed here.");
+    fill($("review-list"), items2.length ? [more(from, "above"), cards, more(items2.length - to + left, "below")] : none2);
+    if (held) cards.find((el) => el.dataset.id === held)?.focus({ preventScroll: true });
+  }
+  function goTo4(i2) {
+    const item2 = pane.items[i2];
+    if (!item2) return;
+    pane.now = item2.id;
+    paint6();
+    $("review-list").querySelector(".now")?.scrollIntoView({ block: "nearest" });
+    showFinal(false);
+    const { change: change2, comment } = item2;
+    const spot = change2 ? change2.place : reportComments.words().find((w) => w.ids.includes(comment.id))?.place;
+    const block3 = (change2 || comment).block;
+    if (editorMode() === "pages") pagesReview.go(spot, block3);
+    else reportFind.go(spot, block3);
+  }
+  async function reviewStep(back2) {
+    if (!pane.open) await openReview(true);
+    const caret = current3() < 0 ? await (editorMode() === "pages" ? pagesFind.start() : reportFind.start()) : 0;
+    const i2 = step(pane.items, current3(), back2, caret);
+    if (i2 < 0) toast("There are no changes or comments to go through.");
+    else goTo4(i2);
+  }
+  async function settle(accept, ids = null) {
+    const at = ids ? indexOf(ids[0]) : -1;
+    const r = await callInOrder("settle_changes", { accept, ids });
+    if (r.kind !== "changes_settled") {
+      toast(r.message || "The changes could not be settled.", "error");
+      return;
+    }
+    setState(r.state);
+    if (r.count) {
+      await reloadDocument();
+      pagesFind.changed();
+    }
+    if (!ids) toast(r.count ? settledSaid(r.count, accept) : "There are no tracked changes.");
+    else if (!r.count) toast("This change is not as it was any more. Look at it again, then choose.");
+    if (!pane.open) return;
+    await refresh3();
+    if (ids && r.count) goTo4(Math.min(at, pane.items.length - 1));
+  }
+  function settleCurrent(accept) {
+    const { change: change2 } = pane.open && pane.items[current3()] || {};
+    if (change2) settle(accept, [change2.id]);
+    else reviewStep(false);
+  }
+  async function openReview(open3) {
+    pane.open = open3;
+    show($("review-panel"), open3);
+    $("btn-review").classList.toggle("btn-active", open3);
+    $("btn-review").setAttribute("aria-pressed", String(open3));
+    if (open3) await refresh3();
+    else {
+      pane.now = null;
+      focusDocument();
+    }
+  }
+  function showFinal(on_) {
+    if (pagesFinal.on() === on_) return;
+    if (on_ && editorMode() !== "pages") setEditorMode("pages");
+    pagesFinal.set(on_);
+    show($("final-note"), on_);
+    $("btn-final").classList.toggle("btn-active", on_);
+    $("btn-final").setAttribute("aria-pressed", String(on_));
+  }
+  function initReview() {
+    $("btn-review").addEventListener("click", () => openReview(!pane.open));
+    $("review-close").addEventListener("click", () => openReview(false));
+    $("review-prev").addEventListener("click", () => reviewStep(true));
+    $("review-next").addEventListener("click", () => reviewStep(false));
+    $("review-accept-all").addEventListener("click", () => settle(true));
+    $("review-reject-all").addEventListener("click", () => settle(false));
+    $("btn-final").addEventListener("click", () => showFinal(!pagesFinal.on()));
+    $("btn-final-off").addEventListener("click", () => showFinal(false));
+    $("review-panel").addEventListener("keydown", (e) => {
+      if (e.key === "Escape") openReview(false);
+    });
+    on("document-loaded", () => {
+      Object.assign(pane, { items: [], now: null });
+      showFinal(false);
+      refreshSoon5();
+    });
+    on("document-changed", () => {
+      showFinal(false);
+      refreshSoon5();
+    });
+    on("editor-mode", () => {
+      if (editorMode() !== "pages") showFinal(false);
     });
   }
 
@@ -29697,8 +29975,8 @@
     absorb(r);
     return true;
   }
-  async function savedTextMenu(button4) {
-    const box = button4.getBoundingClientRect();
+  async function savedTextMenu(button5) {
+    const box = button5.getBoundingClientRect();
     const texts = await savedTexts();
     const items2 = texts.map((t) => [t.name, () => insertBlocks(t.blocks, "Insert saved text"), previewOf(t.blocks, 200)]);
     popMenu(
@@ -29866,9 +30144,9 @@
       border: (r) => r.edges.length > 0
     };
     return Object.fromEntries(
-      Object.entries(has).map(([part, drawn]) => {
+      Object.entries(has).map(([part, drawn2]) => {
         const all = setups.map((s) => JSON.stringify(s[part]));
-        return [part, setups.length > 0 && drawn(setups[0][part]) && all.every((v) => v === all[0])];
+        return [part, setups.length > 0 && drawn2(setups[0][part]) && all.every((v) => v === all[0])];
       })
     );
   }
@@ -41872,7 +42150,7 @@
 
   // src/help.js
   var back = [];
-  var current3 = null;
+  var current4 = null;
   var searchText = {};
   function textOf(id) {
     if (!searchText[id]) {
@@ -42004,21 +42282,21 @@
     );
   }
   function draw4() {
-    if (current3) drawPage(current3);
+    if (current4) drawPage(current4);
     else drawContents();
     $("help-back").disabled = back.length === 0;
   }
   function go(id) {
     if (id && !GUIDE.pages[id]) id = null;
-    if (id !== current3) back.push(current3);
-    current3 = id;
+    if (id !== current4) back.push(current4);
+    current4 = id;
     if (id) $("help-search").value = "";
     draw4();
   }
   function openHelp(id = null) {
     show($("help-drawer"), true);
     $("rail-help").setAttribute("aria-pressed", "true");
-    if (id !== void 0 && id !== current3) go(id);
+    if (id !== void 0 && id !== current4) go(id);
     else draw4();
     $("help-drawer").focus();
   }
@@ -42031,7 +42309,7 @@
   }
   function initHelp() {
     $("rail-help").addEventListener("click", () => {
-      if ($("help-drawer").classList.contains("hidden")) openHelp(current3);
+      if ($("help-drawer").classList.contains("hidden")) openHelp(current4);
       else closeHelp();
     });
     $("help-close").addEventListener("click", closeHelp);
@@ -42041,13 +42319,13 @@
     });
     $("help-back").addEventListener("click", () => {
       if (!back.length) return;
-      current3 = back.pop();
+      current4 = back.pop();
       draw4();
     });
     $("help-search").addEventListener("input", () => {
-      if (current3) {
-        back.push(current3);
-        current3 = null;
+      if (current4) {
+        back.push(current4);
+        current4 = null;
       }
       draw4();
     });
@@ -42305,6 +42583,20 @@
               { adopt: "btn-track", label: "Track changes", icon: "±", tip: "Keep what you type and delete as changes with your name, to be accepted or rejected later (Ctrl+Shift+E)" },
               { label: "New comment", icon: "🗨", tip: "Write a comment on the selected words, or on a table, chart or picture (Ctrl+Alt+M)", run: () => newComment() },
               { adopt: "btn-comments", label: "Show comments", icon: "☰", tip: "Show or hide the comments beside the report" }
+            ]
+          },
+          {
+            name: "Review changes",
+            pri: 3,
+            items: [
+              { adopt: "btn-review", label: "Review pane", icon: "☷", tip: "List the tracked changes and comments beside the report, to accept or reject each change" },
+              { label: "Previous change", icon: "◂", tip: "Go to the tracked change or comment before", run: () => reviewStep(true) },
+              { label: "Next change", icon: "▸", tip: "Go to the next tracked change or comment", run: () => reviewStep(false) },
+              { label: "Accept", icon: "✓", tip: "Accept the change shown in the review pane, and go to the next", run: () => settleCurrent(true) },
+              { label: "Reject", icon: "✗", tip: "Undo the change shown in the review pane, and go to the next", run: () => settleCurrent(false) },
+              { label: "Accept all", icon: "✓✓", tip: "Accept every tracked change in the report", run: () => settle(true) },
+              { label: "Reject all", icon: "✗✗", tip: "Undo every tracked change in the report", run: () => settle(false) },
+              { adopt: "btn-final", label: "Final text", icon: "▤", tip: "Show the pages without the marks, as if every change were accepted, only to read" }
             ]
           },
           {
@@ -42865,9 +43157,9 @@
       });
       tabBtn.addEventListener("dblclick", () => toggleFolded());
       tabRow.appendChild(tabBtn);
-      const pane = h("div", { id: `rpane-${name}-${tab.id}`, class: "rpane hidden", role: "tabpanel" });
-      for (const group2 of tab.groups) pane.appendChild(makeGroup(group2));
-      panes.appendChild(pane);
+      const pane2 = h("div", { id: `rpane-${name}-${tab.id}`, class: "rpane hidden", role: "tabpanel" });
+      for (const group2 of tab.groups) pane2.appendChild(makeGroup(group2));
+      panes.appendChild(pane2);
     }
     const panel = h("div", { id: `rpanel-${name}`, class: "rpanel hidden", dataset: { panel: name } }, tabRow, panes);
     ribbon.root.appendChild(panel);
@@ -42901,13 +43193,13 @@
   }
   function fit() {
     if (ribbon.folded) return;
-    const pane = activePane();
-    if (!pane || pane.classList.contains("hidden")) return;
+    const pane2 = activePane();
+    if (!pane2 || pane2.classList.contains("hidden")) return;
     closeFolded();
-    const groups = [...pane.querySelectorAll(".rg")];
+    const groups = [...pane2.querySelectorAll(".rg")];
     for (const g of groups) setLevel(g, 0);
     const order = groups.slice().sort((a, b) => Number(a.dataset.pri) - Number(b.dataset.pri));
-    const over = () => pane.scrollWidth > pane.clientWidth + 1;
+    const over = () => pane2.scrollWidth > pane2.clientWidth + 1;
     for (const level of [1, 2, 3]) {
       for (const g of order) {
         if (!over()) return;
@@ -42968,9 +43260,9 @@
     ribbon.tips = "tabs";
     ribbon.root.classList.add("tips-tabs");
   }
-  function visibleCommands(pane) {
+  function visibleCommands(pane2) {
     const out = [];
-    for (const g of pane.querySelectorAll(".rg")) {
+    for (const g of pane2.querySelectorAll(".rg")) {
       if (g.classList.contains("folded")) out.push(g.querySelector(".rg-fold"));
       else for (const el of g.querySelectorAll(".rg-body button")) out.push(el);
     }
@@ -42980,12 +43272,12 @@
     return (el.dataset.label || el.getAttribute("aria-label") || el.title || el.textContent || "").trim();
   }
   function tipsForCommands() {
-    const pane = activePane();
+    const pane2 = activePane();
     clearTips();
-    if (!pane) return;
+    if (!pane2) return;
     const used = /* @__PURE__ */ new Set();
     const pool = "ABCDEFGHIJKLMNOPQRSTUVWXYZ123456789";
-    for (const el of visibleCommands(pane)) {
+    for (const el of visibleCommands(pane2)) {
       const letters = labelOf2(el).toUpperCase().replace(/[^A-Z]/g, "");
       let key = [...letters].find((c) => !used.has(c));
       if (!key) key = [...pool].find((c) => !used.has(c));
@@ -43043,8 +43335,8 @@
       tipsForCommands();
       return;
     }
-    const pane = activePane();
-    const target = pane && [...pane.querySelectorAll("[data-tip]")].find((el) => el.dataset.tip === k);
+    const pane2 = activePane();
+    const target = pane2 && [...pane2.querySelectorAll("[data-tip]")].find((el) => el.dataset.tip === k);
     if (target) runTip(target);
     else clearTips();
   }
@@ -43098,9 +43390,9 @@
   // src/versions.js
   var bySaving = false;
   var close3 = () => show($("modal-calc"), false);
-  var button3 = (label2, cls, onclick) => h("button", { class: `${cls} btn-xs`, type: "button", onclick }, label2);
+  var button4 = (label2, cls, onclick) => h("button", { class: `${cls} btn-xs`, type: "button", onclick }, label2);
   function sureButton(label2, sure, act) {
-    return button3(label2, "btn-subtle", (e) => {
+    return button4(label2, "btn-subtle", (e) => {
       const b = e.currentTarget;
       if (b.dataset.sure) {
         act();
@@ -43176,8 +43468,8 @@
       "div",
       { class: "recovery-row" },
       h("div", { class: "recovery-name" }, h("strong", { dir: "auto" }, versionTitle(version, now)), h("div", { class: "muted" }, versionDetail(version, now))),
-      button3("Compare", "btn-primary", () => openCompare(version, versions)),
-      button3("Go back to it", "btn-subtle", () => goBack(version)),
+      button4("Compare", "btn-primary", () => openCompare(version, versions)),
+      button4("Go back to it", "btn-subtle", () => goBack(version)),
       sureButton("Delete", "Delete for good?", () => redraw("drop_versions", { id: version.id }))
     );
   }
@@ -43285,10 +43577,10 @@
           class: "btn-subtle btn-xs",
           type: "button",
           onclick: async (e) => {
-            const button4 = e.currentTarget;
-            if (!button4.dataset.sure) {
-              button4.dataset.sure = "1";
-              button4.textContent = "Delete for good?";
+            const button5 = e.currentTarget;
+            if (!button5.dataset.sure) {
+              button5.dataset.sure = "1";
+              button5.textContent = "Delete for good?";
               return;
             }
             const r = await call("drop_recovery", { id: copy2.id });
@@ -43432,9 +43724,9 @@
     });
     $("thumbs-count").textContent = String(sizes.length);
     mark3(pagesView.shown());
-    paint6();
+    paint7();
   }
-  function paint6() {
+  function paint7() {
     if (!active() || thumbs.timer) return;
     const seen = [...thumbs.seen].sort((a, b) => a - b);
     for (const i2 of seen) {
@@ -43511,7 +43803,7 @@
           if (en.isIntersecting) thumbs.seen.add(i2);
           else thumbs.seen.delete(i2);
         }
-        paint6();
+        paint7();
       },
       { root: $("thumb-list"), rootMargin: "300px 0px" }
     );
@@ -43523,7 +43815,7 @@
     $("thumb-list").addEventListener("keydown", onKey3);
     $("page-editor").addEventListener("scroll", onScroll, { passive: true });
     on("page-count", drawLater);
-    on("page-pictures", paint6);
+    on("page-pictures", paint7);
     on("editor-mode", follow2);
   }
 
@@ -43597,11 +43889,11 @@
       $("confirm-cancel").onclick = () => done(false);
     });
   }
-  function fontBox(el, first, current4) {
+  function fontBox(el, first, current5) {
     fill(
       el,
       h("option", { value: "" }, first),
-      fontGroups(store.fonts, current4).map(
+      fontGroups(store.fonts, current5).map(
         (g) => h(
           "optgroup",
           { label: g.label },
@@ -43609,7 +43901,7 @@
         )
       )
     );
-    el.value = current4 || "";
+    el.value = current5 || "";
   }
   function fillFonts() {
     if (!store.fonts) return;
@@ -43652,8 +43944,8 @@
   on("open-recent", (id) => openDocument("open_recent", id));
   on("open-recovered", (id) => openDocument("recover", id));
   on("open-answer", handleDocumentAnswer);
-  function fileMenu(button4) {
-    const box = button4.getBoundingClientRect();
+  function fileMenu(button5) {
+    const box = button5.getBoundingClientRect();
     popMenu(
       [
         ["Document details…", openDetails, "Title, author, subject and keywords, for the PDF and the Word copy"],
@@ -44088,6 +44380,7 @@
     initComments();
     initTracking();
     initChanges();
+    initReview();
     askWriting("writing_settings");
     const info = await appInfo();
     if (info) $("app-version").textContent = `v${info.version}`;

@@ -72,7 +72,8 @@ fn instructions(grants: &Grants) -> String {
          Tracked changes: words put in have marks {\"track\":{\"inserted\":{author, at}}} and words taken out stay, with \
          {\"track\":{\"deleted\":{author, at}}} (any other inline has \"track\" itself). While the document's \
          track_changes is true (the edit command set_track_changes {on}) mark your own edits so; replace does it by \
-         itself. An export shows the text with all of them made. \
+         itself. An export shows the text with all of them made. changes lists them with an id each; settle_changes \
+         {accept, ids} accepts or rejects those, or all of them without ids. \
          Characters: marks also take script (super or sub), small_caps and \
          letter_spacing_tenths_pt (-50 to 200). \
          Spacing: a paragraph, heading or list has a format (space_before_pt, space_after_pt, \

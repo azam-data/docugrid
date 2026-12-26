@@ -10,6 +10,7 @@
 // order of priority (lowest first): large buttons → small buttons with
 // labels → icons only → the whole group folds into one drop-down button.
 import { newComment } from './comments.js';
+import { reviewStep, settle, settleCurrent } from './review.js';
 import { h, $, show, placeNear } from './dom.js';
 import { on, emit, store } from './store.js';
 import { editorCommands } from './editor.js';
@@ -266,6 +267,20 @@ const PANELS = {
             { adopt: 'btn-track', label: 'Track changes', icon: '±', tip: 'Keep what you type and delete as changes with your name, to be accepted or rejected later (Ctrl+Shift+E)' },
             { label: 'New comment', icon: '🗨', tip: 'Write a comment on the selected words, or on a table, chart or picture (Ctrl+Alt+M)', run: () => newComment() },
             { adopt: 'btn-comments', label: 'Show comments', icon: '☰', tip: 'Show or hide the comments beside the report' },
+          ],
+        },
+        {
+          name: 'Review changes',
+          pri: 3,
+          items: [
+            { adopt: 'btn-review', label: 'Review pane', icon: '☷', tip: 'List the tracked changes and comments beside the report, to accept or reject each change' },
+            { label: 'Previous change', icon: '◂', tip: 'Go to the tracked change or comment before', run: () => reviewStep(true) },
+            { label: 'Next change', icon: '▸', tip: 'Go to the next tracked change or comment', run: () => reviewStep(false) },
+            { label: 'Accept', icon: '✓', tip: 'Accept the change shown in the review pane, and go to the next', run: () => settleCurrent(true) },
+            { label: 'Reject', icon: '✗', tip: 'Undo the change shown in the review pane, and go to the next', run: () => settleCurrent(false) },
+            { label: 'Accept all', icon: '✓✓', tip: 'Accept every tracked change in the report', run: () => settle(true) },
+            { label: 'Reject all', icon: '✗✗', tip: 'Undo every tracked change in the report', run: () => settle(false) },
+            { adopt: 'btn-final', label: 'Final text', icon: '▤', tip: 'Show the pages without the marks, as if every change were accepted, only to read' },
           ],
         },
         {

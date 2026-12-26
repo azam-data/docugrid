@@ -751,6 +751,10 @@ impl<H: Host> Session<H> {
             Request::InsertSavedText { name, after } => {
                 reply(self.insert_saved_text(&name, after.as_deref())?)
             }
+            Request::Changes => reply(self.review_changes()),
+            Request::SettleChanges { accept, ids } => {
+                reply(self.settle_changes(accept, ids.as_deref())?)
+            }
             Request::Find {
                 text,
                 match_case,
@@ -865,7 +869,7 @@ impl<H: Host> Session<H> {
                 hidden_layers,
             } => Ok(self.preview(max_pages, &hidden_layers)),
             Request::PageMap => Ok(self.page_map()),
-            Request::LiveLayout => Ok(self.live_layout()),
+            Request::LiveLayout { accepted } => Ok(self.live_layout(accepted)),
             Request::LiveRecheck => self.live_ask(LiveCall::Recheck),
             Request::LiveSvgs { pages } => self.live_ask(LiveCall::Svgs(pages)),
             Request::LiveCaret { page, x, y } => self.live_ask(LiveCall::Caret { page, x, y }),

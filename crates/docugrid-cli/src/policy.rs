@@ -121,6 +121,8 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::Citations { .. } => ("citations", Policy::Read),
         Request::IndexTerms { .. } => ("index_terms", Policy::Read),
         Request::InsertSavedText { .. } => ("insert_saved_text", Policy::Change),
+        Request::Changes => ("changes", Policy::Read),
+        Request::SettleChanges { .. } => ("settle_changes", Policy::Change),
         Request::Find { .. } => ("find", Policy::Read),
         Request::Replace { .. } => ("replace", Policy::Change),
         Request::CountWords { .. } => ("count_words", Policy::Read),
