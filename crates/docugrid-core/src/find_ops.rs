@@ -119,7 +119,7 @@ impl<H: Host> Session<H> {
     }
 
     /// Who changes the text now, and when, while changes are tracked.
-    fn tracked_now(&self) -> Option<Change> {
+    fn tracked_now(&mut self) -> Option<Change> {
         let name = &self.writing.settings().name;
         let author = if name.is_empty() { NO_NAME } else { name };
         self.doc.document().track_changes.then(|| Change {

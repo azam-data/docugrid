@@ -1705,6 +1705,7 @@ impl Ctx<'_> {
                 Inline::Footnote {
                     inlines,
                     endnote: true,
+                    ..
                 } => s.push_str(&self.endnote(inlines, id)),
                 Inline::Footnote { inlines, .. } => {
                     let inner = self.inlines(inlines, id)?;

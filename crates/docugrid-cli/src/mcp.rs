@@ -69,6 +69,10 @@ fn instructions(grants: &Grants) -> String {
          block, or on the text runs of that block whose marks have {\"comments\":[id]}; replace_comment answers it \
          (replies: [{author, text, created}]) or resolves it (resolved: true), remove_comment deletes it, and \
          comments lists them. They print nowhere, but the Word copy has them. \
+         Tracked changes: words put in have marks {\"track\":{\"inserted\":{author, at}}} and words taken out stay, with \
+         {\"track\":{\"deleted\":{author, at}}} (any other inline has \"track\" itself). While the document's \
+         track_changes is true (the edit command set_track_changes {on}) mark your own edits so; replace does it by \
+         itself. An export shows the text with all of them made. \
          Characters: marks also take script (super or sub), small_caps and \
          letter_spacing_tenths_pt (-50 to 200). \
          Spacing: a paragraph, heading or list has a format (space_before_pt, space_after_pt, \

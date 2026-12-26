@@ -133,6 +133,7 @@ mod tests {
     #[test]
     fn ends_come_after_the_text_before_them() {
         let pill = || Inline::DataPill {
+            track: docugrid_ast::Track::NONE,
             reference: "T[A]".into(),
         };
         let mut doc = Document::new("T").unwrap();
@@ -148,7 +149,7 @@ mod tests {
             "a",
             vec![
                 Inline::text("one"),
-                Inline::LineBreak { .. },
+                Inline::line_break(),
                 Inline::text("two "),
                 pill(),
             ],
@@ -157,11 +158,7 @@ mod tests {
         add("c", vec![pill()]);
         add(
             "d",
-            vec![
-                Inline::text("x"),
-                Inline::text("y"),
-                Inline::LineBreak { .. },
-            ],
+            vec![Inline::text("x"), Inline::text("y"), Inline::line_break()],
         );
         let found: Vec<_> = ends(&doc)
             .into_iter()

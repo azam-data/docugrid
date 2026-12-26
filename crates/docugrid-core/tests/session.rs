@@ -3021,6 +3021,81 @@ fn words_are_counted_with_live_values_captions_and_footnotes() {
     assert_eq!(r["words"], 2);
 }
 
+/// A paragraph "Net {-incom-}{+result+} reveneu fell" after the others, with
+/// tracking on.
+fn track_a_change(s: &mut Session<FakeHost>) {
+    let section = call(s, &json!({"cmd":"document"}))["document"]["sections"][0]["id"].clone();
+    let by = json!({"author":"Mina","at":"2026-12-26T21:30:00+06:00"});
+    let block = json!({"id":"t1","content":{"type":"paragraph","inlines":[
+        {"type":"text","text":"Net "},
+        {"type":"text","text":"incom","marks":{"track":{"deleted":by}}},
+        {"type":"text","text":"result","marks":{"track":{"inserted":by}}},
+        {"type":"text","text":" reveneu fell"},
+    ]}});
+    let r = call(
+        s,
+        &json!({"cmd":"edit","label":"Track","commands":[
+            {"op":"insert_block","section":section,"index":3,"block":block},
+            {"op":"set_track_changes","on":true},
+        ]}),
+    );
+    assert_eq!(r["kind"], "edited", "{r}");
+}
+
+#[test]
+fn tracked_changes_are_read_over_and_made_by_replace() {
+    let mut s = report_about_deposits();
+    let count = |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"count_words"}))["words"].clone();
+    let before = count(&mut s).as_u64().unwrap();
+    track_a_change(&mut s);
+    assert_eq!(count(&mut s), before + 4);
+    let found = |s: &mut Session<FakeHost>, t: &str| call(s, &json!({"cmd":"find","text":t}));
+    assert_eq!(found(&mut s, "incom")["total"], 0);
+    let r = found(&mut s, "net result");
+    let at = json!({"block":"t1","slot":"body","start":0,"end":15});
+    assert_eq!(r["matches"][0]["at"], at);
+
+    call(&mut s, &json!({"cmd":"set_writing_settings","name":"Rana"}));
+    let r = call(
+        &mut s,
+        &json!({"cmd":"replace","text":"fell","with":"rose"}),
+    );
+    assert_eq!(
+        (&r["count"], &r["state"]["track_changes"]),
+        (&json!(1), &json!(true))
+    );
+    let doc = call(&mut s, &json!({"cmd":"document"}))["document"].clone();
+    let inlines = &doc["sections"][0]["blocks"][3]["content"]["inlines"];
+    let change = |i: usize, what: &str| {
+        let by = &inlines[i]["marks"]["track"][what]["author"];
+        (inlines[i]["text"].clone(), by.clone())
+    };
+    assert_eq!(change(4, "deleted"), (json!("fell"), json!("Rana")));
+    assert_eq!(change(5, "inserted"), (json!("rose"), json!("Rana")));
+
+    // An export has the text with the changes made, and says so.
+    let dir = tempfile::tempdir().unwrap();
+    s.host_mut().save.push_back(dir.path().join("Copy.docx"));
+    let r = call(&mut s, &json!({"cmd":"export_docx"}));
+    assert!(r["warnings"].to_string().contains("tracked changes"), "{r}");
+    call(&mut s, &json!({"cmd":"undo"}));
+    let r = call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(r["state"]["track_changes"], false);
+}
+
+#[test]
+fn deleted_words_are_not_checked() {
+    if dictionaries().is_none() {
+        return;
+    }
+    let mut s = report_about_deposits();
+    track_a_change(&mut s);
+    let r = call(&mut s, &json!({"cmd":"proofread","blocks":["t1"]}));
+    assert_eq!(issue_words(&r), ["reveneu"], "{r}");
+    let at = json!({"block":"t1","slot":"body","start":16,"end":23});
+    assert_eq!(r["issues"][0]["at"], at);
+}
+
 /// Three languages, a word split by formatting, a list, a caption and a
 /// footnote, with one misspelling in each, and things to leave alone.
 fn report_with_misspellings() -> Session<FakeHost> {

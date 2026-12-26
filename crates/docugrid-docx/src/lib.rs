@@ -648,7 +648,9 @@ impl<'a> Writer<'a> {
                         self.broken.insert(format!("#{target}"));
                     }
                 },
-                Inline::Footnote { inlines, endnote } => {
+                Inline::Footnote {
+                    inlines, endnote, ..
+                } => {
                     // Word has no comments in notes.
                     let comments = std::mem::take(&mut self.comments);
                     let inner = self.inlines(inlines, lang);

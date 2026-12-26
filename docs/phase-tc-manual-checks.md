@@ -38,3 +38,40 @@ the numbers of the items that fail.
     time, and the resolved one in grey.
 14. **PDF:** export a PDF. No comment or colour may be in it.
 15. **Dark mode:** press **Light / dark** and look at the margin.
+
+## Tracked insertions and deletions (session 2)
+
+16. **Turn it on:** press **Review > Track changes** (or `Ctrl+Shift+E`). If
+    DocuGrid doesn't know your name yet, it asks for it. The button should stay
+    pressed.
+17. **Type:** type a few words in the middle of a sentence, on the pages. They
+    should be blue and underlined.
+18. **Delete:** press Backspace, then Delete, a few times in older text. The
+    letters should stay, red and struck out, and the cursor should move past
+    them.
+19. **Your own new words:** press Backspace after words you typed just now
+    (blue). They should really go.
+20. **Type over a selection:** select some words and type. The old words should
+    be red with the new ones after them. Do the same over a live value, and over
+    parts of two paragraphs (both paragraphs stay).
+21. **Bangla and Arabic:** type and delete in both, with your usual keyboard, on
+    the pages and in the classic editor.
+22. **Lists, headings, Enter:** type and delete in a list and a heading. Enter
+    and joining paragraphs work as before (they are not tracked yet).
+23. **Undo:** `Ctrl+Z` should take back each step, typed or deleted.
+24. **AutoCorrect and spelling:** type a word AutoCorrect changes, and fix a
+    red-underlined word with a right-click. A word with a struck-out letter in
+    it should be checked as it reads without that letter.
+25. **Find, replace, word count:** **Find** should not find struck-out words.
+    **Replace all** should strike out the old words and put in the new. The word
+    count should leave struck-out words out.
+26. **Paste, copy, drag:** paste text (blue), copy a sentence with struck-out
+    words in it (they stay behind), and drag selected words to another place.
+27. **PDF and Word:** export both. They should show the text with all the
+    changes made, no colours, and DocuGrid should say so.
+28. **Live values:** change a number in Calc that the report shows. It must not
+    become a tracked change.
+29. **Turn it off:** press the button again and type, also inside struck-out
+    words. The new letters should be plain; the older changes stay.
+30. **Save and open:** the changes, and whether tracking is on, should still be
+    there. A report from an older version should open as before.

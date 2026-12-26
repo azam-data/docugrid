@@ -110,6 +110,10 @@ impl ProofText {
         }
     }
 
+    fn text(&self) -> &str {
+        &self.joined.text
+    }
+
     /// Whether something that is not text is in bytes `start..end`, or next
     /// to them. The check doesn't know what that says ("a 8%" or "a 5%"),
     /// and a fix would take it out.
@@ -189,7 +193,7 @@ impl GrammarCheck {
     fn check(&self, texts: &[&ProofText]) -> Option<Vec<Vec<docugrid_grammar::Issue>>> {
         let mut found = vec![Vec::new(); texts.len()];
         let mut left: Vec<usize> = (0..texts.len())
-            .filter(|i| is_english(&texts[*i].text))
+            .filter(|i| is_english(texts[*i].text()))
             .collect();
         let mut checked = Vec::with_capacity(left.len());
         while !left.is_empty() {
@@ -198,12 +202,12 @@ impl GrammarCheck {
                 .iter()
                 .take_while(|i| {
                     let fits = bytes < GRAMMAR_BYTES;
-                    bytes += texts[**i].text.len();
+                    bytes += texts[**i].text().len();
                     fits
                 })
                 .count();
             let some: Vec<usize> = left.drain(..many).collect();
-            let asked: Vec<&str> = some.iter().map(|i| texts[*i].text.as_str()).collect();
+            let asked: Vec<&str> = some.iter().map(|i| texts[*i].text()).collect();
             let pool = self.pool.as_ref()?;
             let answer = pool.check_grammar(&asked, &self.options, self.timeout);
             checked.extend(some.into_iter().zip(answer.ok()?));
@@ -211,7 +215,7 @@ impl GrammarCheck {
         for (i, mut issues) in checked {
             let t = texts[i];
             issues.retain(|g| {
-                t.text.get(g.start..g.end).is_some_and(|piece| {
+                t.text().get(g.start..g.end).is_some_and(|piece| {
                     !t.touches_a_hole(g.start, g.end)
                         && !self.ignored.contains(&(g.rule.clone(), piece.to_owned()))
                 })
@@ -265,7 +269,7 @@ impl Checker {
                     let issue = IssueView {
                         at: t.place(start, end),
                         kind,
-                        text: t.text[start..end].to_owned(),
+                        text: t.text()[start..end].to_owned(),
                         grammar,
                     };
                     (issue, t.stretch(start, end))
@@ -284,7 +288,7 @@ impl Checker {
             missing.extend(Language::ALL.map(Language::code));
             return Vec::new();
         };
-        let (words, errors) = spelling.check_text(&t.text);
+        let (words, errors) = spelling.check_text(t.text());
         missing.extend(errors.into_keys().map(Language::code));
         words.into_iter().map(|w| (w.start, w.end)).collect()
     }

@@ -21,7 +21,7 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
 
 1. **TC-1, comments.** (Done.)
 2. **TC-2a, track changes in the file and while typing:** insertions and
-   deletions with their author and time.
+   deletions with their author and time. (Done.)
 3. **TC-2b:** formatting changes, paragraphs split and joined, whole blocks.
 4. **TC-2c:** how they look on the pages; kept apart from data refreshes.
 5. **TC-3a:** the review pane; accept and reject, one or all.
@@ -44,7 +44,7 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   edit), `remove_comment`. New requests: `comments` (the list) and
   `live_blocks { blocks }` (a box for each block on the pages). The state has
   how many `comments` there are. The user's name is the writing setting `name`;
-  **TC-2 can use it, and `stamp()` in `commentsmodel.js` for the time.**
+  `username.js` has it in the UI, and `stamp()` in `commentsmodel.js` the time.
 - **Word** (`docugrid-docx/src/comments.rs`): `comments.xml` and
   `commentsExtended.xml` (what answers what, resolved). A warning says that the
   copy has comments in it. None in notes (Word can't).
@@ -52,20 +52,13 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   the cards go; unit tested), `reportComments` in `editor.js`, `pagesComments`
   in `pageedit.js`. **Review > New comment** (`Ctrl+Alt+M`), **Show comments**.
   A transaction's meta `commands` sends commands on what the editor doesn't
-  hold in the same undo step as its text (`sendChanges`): use it in TC-2 too.
+  hold in the same undo step as its text (`sendChanges`).
 - **PDF:** nothing changes; a text cut in two by a comment lays out the same.
 - **Known limits:** text cut and pasted loses its comment (it stays on the
   block, and goes if the whole paragraph was cut); no comment on part of a
   table, a caption or a note (it goes on the whole table or picture); values and
   equations in the words commented on are not coloured; many comments at the end
   of a report can reach below the last page.
-- **For session 2:** decide how a tracked deletion is kept. A mark like
-  `comments` (say `marks.change { kind, author, at }`) keeps the text in its
-  place and needs little of the editor, but everything that reads text (find,
-  word count, spelling, contents lists, export) must leave deleted text out:
-  start with one function that gives a block as it is with all changes accepted.
-  Deleted paragraph ends and whole blocks need a field on the block. Typing goes
-  through `typeIn`, `pageText` and `dispatchTransaction` in `editor.js`.
 - **Mended on the way:** after a press held still for a moment, a drag on the
   pages selected text that commands then did not see (the ruler had read the
   caret in between): `track()` in `pageedit.js` now clears `live.follow`.
@@ -76,3 +69,39 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   opened in LibreOffice. Not run: e2e (`comments.spec.mjs`), the Windows app,
   real Word, how the margin looks, the typing speed (a report with no comments
   does nothing new on a key; with some, the margin follows 150 ms after).
+
+## Tracked insertions and deletions (session 2)
+
+- **In the file:** `track { inserted, deleted }`, each a `Change { author, at }`,
+  in a text's marks and on every other inline (`Inline::track`); both when one
+  person's new words were taken out by another. Deleted words stay in the text.
+  `Document::track_changes` is whether tracking is on (command
+  `set_track_changes`, state `track_changes`). Commands track nothing by
+  themselves: who edits marks it.
+- **What reads the text** must leave deleted words out: `docugrid-ast/src/track.rs`
+  has `Inline::is_deleted`, `JoinedText` (a text as one string without them, and
+  where the editor counts each place), `Block::accept_changes` and
+  `Document::accepted`. Find, spelling, the word count, versions and the outline
+  do. **Only the live pages get the report with its changes**
+  (`Session::snapshot`'s `shows_changes`); the PDF, Word and preview get
+  `accepted()`, and an export says so.
+- **While typing:** every edit goes through `dispatchTransaction` in `editor.js`,
+  where `tracked()` in `trackmodel.js` remakes the transaction (pure; unit
+  tested). `Kept` moves places from the text as the edit made it to the one that
+  still has the deleted words. With tracking off, `untracked()` keeps typed
+  letters out of the change around them. Replace makes its own in Rust
+  (`replaced_tracked` in `find.rs`). `tracking.js` has the button
+  (**Review > Track changes**, `Ctrl+Shift+E`).
+- **Drawn so far** in one blue (put in) and one red (taken out):
+  `characters::tracked` in the typeset crate, `.change-in` and `.change-out` in
+  `app.css`. Session 4 decides how they look, by author.
+- **For session 3** (`tracked()` passes these through as they are): formatting
+  (`AddMarkStep`, `RemoveMarkStep`), `Enter` and joins (a `ReplaceStep` with no
+  text in it), and steps between blocks (`takesBlocks`, tables, moves). A
+  selection over paragraphs strikes out the words in each and leaves the
+  paragraphs and what is between them. Captions, a note's text and a block's own
+  settings are attributes, so not tracked either. A paragraph end and a block
+  need a `Track` of their own, which `accept_changes` must then act on (join or
+  drop); `docugrid-ast/tests/track.rs` and `trackmodel.test.mjs` have the tests.
+- **For session 4:** on the live pages, deleted notes, citations and headings
+  still count in numbering and contents lists.

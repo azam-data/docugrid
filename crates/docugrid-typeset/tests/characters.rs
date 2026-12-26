@@ -322,3 +322,26 @@ fn the_bundled_fonts_have_every_symbol() {
         .collect();
     assert_eq!(missing, "");
 }
+
+#[test]
+fn tracked_changes_stay_in_the_text() {
+    let by = json!({"author": "Rana", "at": "2026-12-26T21:30:00+06:00"});
+    let blocks = json!([{"id": "p", "content": {"type": "paragraph", "inlines": [
+        {"type": "text", "text": "Net "},
+        {"type": "text", "text": "loss", "marks": {"bold": true, "track": {"deleted": by}}},
+        {"type": "text", "text": "gain", "marks": {"track": {"inserted": by}}},
+        {"type": "math", "latex": "x^2", "track": {"deleted": by}},
+        {"type": "line_break", "track": {"inserted": by}},
+        {"type": "text", "text": "rose"},
+    ]}}]);
+    with_layout(&blocks, |live, pieces| {
+        piece(&pieces, "loss");
+        piece(&pieces, "gain");
+        let svg = live.page_svg(0).unwrap().to_lowercase();
+        for color in ["#1d4ed8", "#dc2626"] {
+            assert!(svg.contains(color), "{color}");
+        }
+        // The caret goes through both.
+        check_steps(live, "Net lossgain\nrose");
+    });
+}

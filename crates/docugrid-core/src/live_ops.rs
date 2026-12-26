@@ -393,7 +393,7 @@ mod tests {
         let inlines = vec![
             Inline::text("Hi "),
             Inline::DataPill {
-                track: Track::NONE,
+                track: docugrid_ast::Track::NONE,
                 reference: "T!A1".into(),
             },
             Inline::text("আমি x"),
@@ -425,7 +425,7 @@ mod tests {
         let inlines = vec![
             Inline::text("Hi "),
             Inline::DataPill {
-                track: Track::NONE,
+                track: docugrid_ast::Track::NONE,
                 reference: "T!A1".into(),
             },
             Inline::text("আমি x"),
@@ -447,7 +447,7 @@ mod tests {
         }
         let pill_first = vec![
             Inline::DataPill {
-                track: Track::NONE,
+                track: docugrid_ast::Track::NONE,
                 reference: "T!A1".into(),
             },
             Inline::text("x"),

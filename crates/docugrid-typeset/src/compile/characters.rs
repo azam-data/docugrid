@@ -189,7 +189,7 @@ pub(super) fn tracked(s: String, track: &Track) -> String {
         Track {
             inserted: Some(_), ..
         } => drawn(s, "underline", INSERTED_COLOR),
-        Track::NONE => s,
+        _ => s,
     }
 }
 
