@@ -145,10 +145,17 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   pictures. A section taken out stays, with all in it taken out.
 - **Mended on the way:** the format painter took tracked changes along with the
   look.
-- **Checked on the cloud machine:** ast, core (but the four tests that need the
-  data engine or a font), typeset, docx and cli tests, unit tests, `npm run
-  check`, clippy; `ends.mjs`, `track.mjs` and `comments.mjs` in jsdom, both
-  editors. SPEED Not run: e2e (`tracking.spec.mjs` has a new test), the Windows
-  app, how the signs look.
+- **Checked on the cloud machine:** ast, core (but the three tests that need the
+  data engine; `only_the_font_styles_used_are_kept` and
+  `pc_fonts_are_listed_used_kept_or_refused` get in each other's way when run
+  together, and pass alone), typeset, docx and cli tests, 207 unit tests,
+  `npm run check`, clippy; `ends.mjs`, `track.mjs` and `comments.mjs` in jsdom,
+  both editors.
+- **Typing speed** (`typingcheck --in-process`, on the cloud machine, a report
+  with no changes in it): 95 keys in 100 within 13 ms at 33 pages, 33 ms at 108.
+  Tracking itself takes under 0.1 ms a key on 5,000 paragraphs. Not measured: a
+  report with many changes, and Windows.
+- Not run: e2e (`tracking.spec.mjs` has a new test), the Windows app, how the
+  signs look.
 - To build only once, run every cargo test with the same four packages:
   `-p docugrid-typeset -p docugrid-docx -p docugrid-core -p docugrid-cli`.
