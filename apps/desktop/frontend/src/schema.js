@@ -402,6 +402,14 @@ export const schema = new Schema({
         },
       ],
     },
+    // Words with a comment (Phase TC); they can have more than one. Nothing
+    // reads it from a paste: a copy of the words has no comment.
+    comment: {
+      attrs: { id: {} },
+      inclusive: false,
+      excludes: '',
+      toDOM: ({ attrs }) => ['span', { class: 'comment-mark', 'data-comment': attrs.id }, 0],
+    },
     // Lists the words in the report's index (Phase 11).
     index_term: {
       attrs: { term: {}, sub: { default: null } },

@@ -34,7 +34,7 @@
 //! stack.
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::mpsc;
 
@@ -496,6 +496,56 @@ impl LiveLayout {
         );
         out.extend(self.equations(page));
         out
+    }
+
+    /// Where these blocks are, in their order: the box of a block's picture,
+    /// chart or equation, else of its text on the first page it is on. One
+    /// that is not laid out has no box.
+    #[must_use]
+    pub fn block_boxes(&self, blocks: &[docugrid_ast::BlockId]) -> Vec<FigureBox> {
+        let Some(document) = self.document.as_ref() else {
+            return Vec::new();
+        };
+        let wanted: BTreeSet<&str> = blocks.iter().map(|b| b.as_str()).collect();
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let mut pictures: BTreeMap<&str, FigureBox> = BTreeMap::new();
+        let mut texts: BTreeMap<&str, FigureBox> = BTreeMap::new();
+        let runs = self.runs();
+        for (page, p) in document.pages().iter().enumerate() {
+            for figure in self.figures(page) {
+                if let Some(id) = wanted.get(figure.block.as_str()) {
+                    pictures.entry(*id).or_insert(figure);
+                }
+            }
+            for_each_glyph(&p.frame, Transform::identity(), &mut |g| {
+                let block = runs.run(g.span, page).and_then(|run| self.text.block(run));
+                let Some(id) = block.and_then(|b| wanted.get(b.as_str())) else {
+                    return;
+                };
+                let b = texts.entry(*id).or_insert_with(|| FigureBox {
+                    block: (*id).to_owned(),
+                    page,
+                    left: g.left,
+                    top: g.top,
+                    right: g.right,
+                    bottom: g.bottom,
+                    equation: false,
+                });
+                if b.page == page {
+                    b.left = b.left.min(g.left);
+                    b.top = b.top.min(g.top);
+                    b.right = b.right.max(g.right);
+                    b.bottom = b.bottom.max(g.bottom);
+                }
+            });
+        }
+        let found = |b: &docugrid_ast::BlockId| {
+            let id = b.as_str();
+            pictures.get(id).or_else(|| texts.get(id)).cloned()
+        };
+        blocks.iter().filter_map(found).collect()
     }
 
     /// The display equations on page `page` (0-based): each one's top from

@@ -349,7 +349,8 @@ impl Command {
                 let old = std::mem::replace(&mut doc.comments[ci], comment);
                 Ok(vec![Command::ReplaceComment { comment: old }])
             }
-            Command::SaveText { text, index } => {
+            Command::SaveText { mut text, index } => {
+                text.blocks.iter_mut().for_each(Block::forget_comments);
                 validate::validate_saved_text(&text, "text")?;
                 let name = text.name.clone();
                 let texts = &mut doc.saved_texts;

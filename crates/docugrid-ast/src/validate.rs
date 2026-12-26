@@ -168,6 +168,9 @@ fn check_inlines(
                 if let Some(index) = &marks.index {
                     check_index_term(ctx, &format!("{at}.marks.index"), index)?;
                 }
+                if marks.comments.len() > Marks::MAX_COMMENTS {
+                    return Err(AstError::Limit("too many comments on the same words"));
+                }
             }
             Inline::DataPill { reference } | Inline::Sparkline(Sparkline { reference, .. }) => {
                 if !is_data_reference(reference) {
@@ -499,9 +502,28 @@ fn check_source(ctx: &mut Ctx<'_>, at: &str, s: &Source) -> Result<(), AstError>
 }
 
 fn check_comment(ctx: &mut Ctx<'_>, at: &str, c: &Comment) -> Result<(), AstError> {
-    check_short(ctx, &format!("{at}.author"), &c.author, false)?;
-    check_text(ctx, &format!("{at}.text"), &c.text, 64 * 1024)?;
-    if c.created.len() > 64 || !c.created.bytes().all(|b| b.is_ascii_graphic()) {
+    check_said(ctx, at, &c.author, &c.text, &c.created)?;
+    if c.replies.len() > Comment::MAX_REPLIES {
+        return Err(AstError::Limit("too many replies to one comment"));
+    }
+    for (i, r) in c.replies.iter().enumerate() {
+        let at = format!("{at}.replies[{i}]");
+        check_said(ctx, &at, &r.author, &r.text, &r.created)?;
+    }
+    Ok(())
+}
+
+/// Checks who said what, and when, of a comment or a reply.
+fn check_said(
+    ctx: &mut Ctx<'_>,
+    at: &str,
+    author: &str,
+    text: &str,
+    created: &str,
+) -> Result<(), AstError> {
+    check_short(ctx, &format!("{at}.author"), author, false)?;
+    check_text(ctx, &format!("{at}.text"), text, 64 * 1024)?;
+    if created.len() > 64 || !created.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(invalid(
             format!("{at}.created"),
             "timestamp is not plain ASCII",

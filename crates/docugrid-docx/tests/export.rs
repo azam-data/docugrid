@@ -13,6 +13,8 @@ use docugrid_docx::{DocxError, export};
 use docugrid_typeset::{ExportPreset, Input, NoData, Theme};
 use report::{assets, charts, fixture, report};
 
+const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
 fn unzip(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).expect("a ZIP");
     let mut out = BTreeMap::new();
@@ -924,4 +926,92 @@ fn table_looks_are_words_own() {
         .map(|row| row.matches("<w:tc>").count())
         .collect();
     assert_eq!(cells, [2, 1, 3, 3, 2]);
+}
+
+#[test]
+fn comments_are_words_own() {
+    let store = std::collections::BTreeMap::new();
+    let text = |t: &str, on: &[&str]| serde_json::json!({"type": "text", "text": t, "marks": {"comments": on}});
+    let v = serde_json::json!({"schema_version": 1, "title": "Reviewed", "sections": [{
+    "id": "s", "master_page": "report-body", "blocks": [
+        {"id": "p1", "content": {"type": "paragraph", "inlines": [
+            text("Net ", &[]), text("income", &["a"]), text(" fell", &["a", "b"])]}},
+        {"id": "p2", "content": {"type": "list", "ordered": false, "items": [
+            {"inlines": [text("in March", &["b"])]}, {"inlines": [text("not here", &["gone"])]}]}},
+        {"id": "p3", "format": {"drop_cap_lines": 3}, "content": {"type": "paragraph", "inlines": [
+            text("T", &["c"]), text("he end", &[])]}},
+        {"id": "e1", "content": {"type": "equation", "latex": "x"}}
+    ]}],
+    "comments": [
+        {"id": "a", "block": "p1", "author": "Human Azam", "text": "Which year?\nSay so.", "created": "2026-12-26T21:05:09+06:00",
+         "replies": [{"author": "Boss & co", "text": "2026", "created": "soon"}]},
+        {"id": "b", "block": "p1", "author": "Human", "text": "Check", "created": "2026-12-26T21:06:00+06:00", "resolved": true},
+        {"id": "c", "block": "p3", "author": "Human", "text": "Large", "created": "2026-12-26T21:06:00+06:00"},
+        {"id": "d", "block": "e1", "author": "Human", "text": "Explain x", "created": "2026-12-26T21:06:00+06:00"}
+    ]});
+    let document = docugrid_ast::Document::from_json(v.to_string().as_bytes()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &NoData,
+        charts: &std::collections::BTreeMap::new(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("exports");
+    if let Ok(dir) = std::env::var("DOCUGRID_DOCX_OUT") {
+        std::fs::write(std::path::Path::new(&dir).join("comments.docx"), &out.bytes).unwrap();
+    }
+    assert!(out.warnings.iter().any(|w| w.contains("comments in it")));
+    let files = unzip(&out.bytes);
+    let part = |name: &str| {
+        let text = std::str::from_utf8(&files[name]).unwrap().to_owned();
+        roxmltree::Document::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        text
+    };
+    let doc = part("word/document.xml");
+    // The comment and its answer are 0 and 1, then 2, 3 and 4, each started,
+    // ended and shown once.
+    for n in 0..5 {
+        let at = |what: &str| {
+            let tag = format!("<w:{what} w:id=\"{n}\"/>");
+            assert_eq!(doc.matches(&tag).count(), 1, "{tag}");
+            doc.find(&tag).unwrap()
+        };
+        let (from, to) = (at("commentRangeStart"), at("commentRangeEnd"));
+        assert!(from < to && to < at("commentReference"));
+        let words: String = roxmltree::Document::parse(&doc)
+            .unwrap()
+            .descendants()
+            .filter(|d| d.has_tag_name((W, "t")) && (from..to).contains(&d.range().start))
+            .filter_map(|d| d.text())
+            .collect();
+        let want = ["income fell", "income fell", " fellin March", "he end", ""][n];
+        assert!(
+            words.starts_with(want) && (n == 4 || words == want),
+            "{n}: {words}"
+        );
+    }
+    assert!(!doc.contains("w:id=\"5\"/>"));
+    let said = part("word/comments.xml");
+    for needle in [
+        "w:author=\"Human Azam\" w:initials=\"HA\" w:date=\"2026-12-26T21:05:09Z\"",
+        "w:author=\"Boss &amp; co\" w:initials=\"B&amp;c\">",
+        ">Which year?</w:t></w:r></w:p><w:p w14:paraId=\"0D0C0000\">",
+    ] {
+        assert!(said.contains(needle), "{needle}: {said}");
+    }
+    let extended = part("word/commentsExtended.xml");
+    assert!(
+        extended.contains("w15:paraId=\"0D0C0001\" w15:paraIdParent=\"0D0C0000\" w15:done=\"0\"")
+    );
+    assert!(extended.contains("w15:paraId=\"0D0C0002\" w15:done=\"1\""));
+    assert!(part("[Content_Types].xml").contains("/word/commentsExtended.xml"));
+    assert_eq!(
+        part("word/_rels/document.xml.rels")
+            .matches("omments")
+            .count(),
+        4
+    );
 }

@@ -63,6 +63,8 @@ pub enum LiveCall {
     /// The pictures and charts on these pages (0-based) (Phase 10 part 4:
     /// selecting them on the pages).
     Figures(Vec<usize>),
+    /// Where these blocks are (Phase TC: a comment on a whole block).
+    BlockBoxes(Vec<docugrid_ast::BlockId>),
     /// The boxes of these numbered stretches of the document's text, from
     /// one place to another (Phase 11: what a search found).
     Marks(Vec<(usize, Caret, Caret)>),
@@ -99,6 +101,7 @@ pub enum LiveReply {
     /// After [`LiveCall::Text`].
     Text(String),
     /// After [`LiveCall::Figures`]: every page's figures, in page order.
+    /// After [`LiveCall::BlockBoxes`]: a box for each block laid out.
     Figures(Vec<FigureBox>),
     /// After [`LiveCall::Marks`]: the boxes, in page order.
     Marks(Vec<MarkBox>),
@@ -213,6 +216,7 @@ impl LiveHost {
                 })
             })),
             LiveCall::Text { from, to } => LiveReply::Text(layout.text_between(from, to)),
+            LiveCall::BlockBoxes(blocks) => LiveReply::Figures(layout.block_boxes(&blocks)),
             LiveCall::Figures(pages) => {
                 LiveReply::Figures(pages.into_iter().flat_map(|p| layout.figures(p)).collect())
             }

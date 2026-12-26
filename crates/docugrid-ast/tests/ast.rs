@@ -132,6 +132,7 @@ fn sample() -> Document {
         text: "Check LCR figure".into(),
         created: "2026-12-12T10:00:00+06:00".into(),
         resolved: false,
+        replies: vec![],
     });
     doc
 }
@@ -334,6 +335,7 @@ fn removing_a_block_takes_its_comments_and_undo_restores_them_in_order() {
             text: "t".into(),
             created: "2026-12-12T00:00:00Z".into(),
             resolved: false,
+            replies: vec![],
         });
     }
     let before = doc.clone();
@@ -997,4 +999,108 @@ fn document_details_are_checked_and_undo() {
         c.apply(&mut d).unwrap();
     }
     assert!(!written(&d).contains("details"));
+}
+
+#[test]
+fn a_comment_stays_with_its_words_when_paragraphs_are_joined() {
+    let run = |text: &str, on: &[&str]| {
+        let comments = on.iter().map(|c| CommentId::new(*c).unwrap()).collect();
+        Inline::Text {
+            text: text.into(),
+            marks: Marks {
+                comments,
+                ..Marks::default()
+            },
+        }
+    };
+    let paragraph = |id: &str, inlines| Block {
+        id: BlockId::new(id).unwrap(),
+        dir: Direction::Auto,
+        lang: None,
+        span: None,
+        format: Default::default(),
+        content: BlockContent::Paragraph {
+            style: Default::default(),
+            align: Default::default(),
+            inlines,
+        },
+    };
+    let comment = |id: &str| Comment {
+        id: CommentId::new(id).unwrap(),
+        block: BlockId::new("two").unwrap(),
+        author: "Human".into(),
+        text: "Is this right?".into(),
+        created: "2026-12-26T21:00:00+06:00".into(),
+        resolved: false,
+        replies: vec![],
+    };
+    let mut doc = Document::new("Joined").unwrap();
+    doc.sections[0].blocks = vec![
+        paragraph("one", vec![Inline::text("Net ")]),
+        paragraph("two", vec![run("income", &["c1"]), Inline::text(" fell")]),
+    ];
+    doc.comments = vec![comment("c1"), comment("whole")];
+    doc.validate().unwrap();
+    let before = doc.clone();
+    let mut h = History::default();
+    // As the editor sends it: the second paragraph goes, then the first
+    // has the text of both.
+    let joined = paragraph(
+        "one",
+        vec![
+            Inline::text("Net "),
+            run("income", &["c1"]),
+            Inline::text(" fell"),
+        ],
+    );
+    h.apply(
+        &mut doc,
+        Transaction {
+            label: "Join".into(),
+            commands: vec![
+                Command::RemoveBlock {
+                    block: BlockId::new("two").unwrap(),
+                },
+                Command::ReplaceBlock { block: joined },
+            ],
+            coalesce: None,
+        },
+    )
+    .unwrap();
+    doc.validate().unwrap();
+    let on: Vec<_> = doc
+        .comments
+        .iter()
+        .map(|c| (c.id.as_str(), c.block.as_str()))
+        .collect();
+    assert_eq!(
+        on,
+        [("c1", "one")],
+        "the one on the whole block goes with it"
+    );
+    let after = doc.clone();
+    h.undo(&mut doc).unwrap();
+    assert_eq!(doc, before);
+    h.redo(&mut doc).unwrap();
+    assert_eq!(doc, after);
+    // Deleted for good, it is not brought back.
+    h.apply(
+        &mut doc,
+        Transaction::single(
+            "Delete comment",
+            Command::RemoveComment {
+                comment: CommentId::new("c1").unwrap(),
+            },
+        ),
+    )
+    .unwrap();
+    assert!(doc.comments.is_empty());
+    // A copy of the words has no comment, and is one text again.
+    let mut copy = doc.sections[0].blocks[0].clone();
+    assert_eq!(copy.commented_runs().len(), 1);
+    copy.forget_comments();
+    assert_eq!(
+        copy,
+        paragraph("one", vec![Inline::text("Net income fell")])
+    );
 }

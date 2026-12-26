@@ -352,6 +352,10 @@ pub enum Request {
     /// disclaimer), to put in again. `edit` keeps one (`save_text`) and
     /// drops one (`remove_saved_text`).
     SavedTexts,
+    /// The report's comments, resolved ones too (Phase TC). They are made and
+    /// changed by edits (`add_comment`, `replace_comment`, `remove_comment`),
+    /// and words name theirs in `marks.comments`.
+    Comments,
     /// The works the report cites, how each is cited and the reference
     /// list (Phase 11). `edit` adds or changes one (`save_source`), drops
     /// one (`remove_source`) and sets `set_citation_style`; a citation is
@@ -469,6 +473,8 @@ pub enum Request {
         autosave: Option<bool>,
         #[serde(default)]
         keep_versions: Option<bool>,
+        #[serde(default)]
+        name: Option<String>,
     },
     /// Undo one step.
     Undo,
@@ -524,6 +530,11 @@ pub enum Request {
     /// The page editor (Phase 11): the boxes of these matches of `find`
     /// on the pages, to mark them. At most 2,000.
     LiveMarks { places: Vec<FindPlace> },
+    /// The page editor (Phase TC): where these blocks are on the pages, for
+    /// the comments on a whole block. Answers `live_figures`, a box for each
+    /// that is laid out: its picture, chart or equation, else its text on
+    /// the first page it is on.
+    LiveBlocks { blocks: Vec<docugrid_ast::BlockId> },
     /// The page editor (Phase 11): what does not print on these pages
     /// (0-based): spaces, the ends of paragraphs and lines, breaks.
     LiveHidden { pages: Vec<usize> },
@@ -1498,6 +1509,10 @@ pub enum Response {
     LiveHidden {
         marks: Vec<docugrid_typeset::HiddenMark>,
     },
+    /// The report's comments, in the order they were made (Phase TC).
+    Comments {
+        comments: Vec<docugrid_ast::Comment>,
+    },
     /// The report's saved texts, in the order they were kept.
     SavedTexts {
         texts: Vec<SavedText>,
@@ -1576,6 +1591,8 @@ pub enum Response {
         autosave: bool,
         /// Keep a version of the report in its file when it is saved.
         keep_versions: bool,
+        /// The name on the user's comments; empty until they give one.
+        name: String,
     },
     /// Where a place on the pages is in the old editor: the block, which
     /// text of it (`slot`) and, when that is text the pages can edit, the
@@ -1877,6 +1894,8 @@ pub struct DocState {
     pub endnotes_at: docugrid_ast::EndnotePlace,
     /// Author, subject and keywords (Phase WP).
     pub details: docugrid_ast::DocumentDetails,
+    /// How many comments it has, resolved ones too (Phase TC).
+    pub comments: usize,
     /// A protected file is waiting for its passphrase.
     pub locked_file: Option<String>,
 }

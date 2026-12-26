@@ -74,14 +74,16 @@ const idPlugin = new Plugin({
 });
 
 /** Sends what changed since `synced` to Rust as one edit; `tables` are new
- * Calc tables that it shows (a paste), made in the same undo step. */
-function sendChanges(state, label, tables = []) {
+ * Calc tables that it shows (a paste), and `more` commands on what this
+ * editor doesn't hold (comments), all in the same undo step. */
+function sendChanges(state, label, tables = [], more = []) {
   const after = snapshot(state.doc);
   // Placeholders (an empty section's first line) exist only in the editor
   // until something is typed into them.
   const live = after.map((s) => ({ ...s, blocks: s.blocks.filter((b) => !isUntouchedPlaceholder(b)) }));
   const cmds = diff(synced, live);
   synced = live;
+  cmds.push(...more);
   if (!cmds.length) return;
   const typing = cmds.length === 1 && cmds[0].op === 'replace_block';
   const gen = generation;
@@ -1227,6 +1229,123 @@ export const reportProof = {
   typedAt: () => (typedAt === null ? null : textPlace(view.state.doc.resolve(typedAt))),
 };
 
+// ---------------------------------------------------------------- comments
+
+/** The comments' words, and those of the one being written. */
+const commentsKey = new PluginKey('comments');
+const commentsPlugin = marksPlugin(commentsKey);
+const draftKey = new PluginKey('comment-draft');
+const draftPlugin = marksPlugin(draftKey);
+
+/** The text from `from` to `to` in one paragraph or item, as the pages find
+ * it. */
+function wordsPlace(from, to) {
+  const at = textPlace(view.state.doc.resolve(from));
+  return at && { block: at.block, slot: at.slot, start: at.offset, end: at.offset + to - from };
+}
+
+/** Phase TC: what `comments.js` does to the report, whichever editor is on
+ * show. */
+export const reportComments = {
+  /** Where the words with comments are: `{ ids, from, to, place }`, a
+   * stretch for each piece of text, in reading order. */
+  words() {
+    const out = [];
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return;
+      const ids = node.marks.filter((m) => m.type === schema.marks.comment).map((m) => m.attrs.id);
+      if (ids.length) out.push({ ids, from: pos, to: pos + node.nodeSize, place: wordsPlace(pos, pos + node.nodeSize) });
+    });
+    return out;
+  },
+  /** Where each block starts, by its id. */
+  blocks() {
+    const out = new Map();
+    view.state.doc.forEach((sec, off) => sec.forEach((b, o) => out.set(b.attrs.id, off + 1 + o)));
+    return out;
+  },
+  /** Starts a comment on the selected words, on the word at the cursor, or
+   * on the whole of `block`; false when there is nothing to put it on. */
+  start(block = null) {
+    const { doc, selection } = view.state;
+    let from = null;
+    let to = null;
+    if (!block && selection instanceof TextSelection) {
+      ({ from, to } = selection);
+      if (selection.empty) {
+        const text = selection.$head.parent.textBetween(0, selection.$head.parent.content.size, '', '\ufffc');
+        const start = selection.$head.start();
+        const back = /[\p{L}\p{M}\p{N}\u200c\u200d]*$/u.exec(text.slice(0, from - start))[0].length;
+        const on = /^[\p{L}\p{M}\p{N}\u200c\u200d]*/u.exec(text.slice(from - start))[0].length;
+        from -= back;
+        to += on;
+      }
+    }
+    const spec = { id: block || currentBlock(view.state)?.node.attrs.id };
+    if (!spec.id || placeholderIds.has(spec.id)) return false;
+    let mark;
+    if (from !== null && doc.textBetween(from, to).trim()) mark = Decoration.inline(from, to, { class: 'comment-on comment-now' }, { ...spec, words: true });
+    else {
+      const at = blockPosById(spec.id);
+      mark = Decoration.node(at, at + doc.nodeAt(at).nodeSize, { class: 'comment-on comment-now' }, spec);
+    }
+    view.dispatch(view.state.tr.setMeta(draftKey, DecorationSet.create(doc, [mark])));
+    return true;
+  },
+  /** What the comment being written is on now: `{ from, spots }` (as
+   * `words` gives them) or `{ from, block }`; null when that is gone. */
+  draft() {
+    const [mark] = draftKey.getState(view.state).find();
+    if (!mark) return null;
+    const { id, words } = mark.spec;
+    if (!words) return { from: mark.from, block: id };
+    const spots = [];
+    view.state.doc.nodesBetween(mark.from, mark.to, (node, pos) => {
+      if (!node.isTextblock) return;
+      const from = Math.max(mark.from, pos + 1);
+      const to = Math.min(mark.to, pos + 1 + node.content.size);
+      if (from < to) spots.push({ from, to, place: wordsPlace(from, to) });
+    });
+    return { from: mark.from, spots };
+  },
+  dropDraft: () => view.dispatch(view.state.tr.setMeta(draftKey, DecorationSet.empty)),
+  /** Puts the comment being written in the report, as one undo step; false
+   * when its words are gone. */
+  add(comment) {
+    const [mark] = draftKey.getState(view.state).find();
+    if (!mark) return false;
+    const { doc, tr } = view.state;
+    const { words } = mark.spec;
+    if (words) tr.addMark(mark.from, mark.to, schema.marks.comment.create({ id: comment.id }));
+    const block = words ? doc.resolve(mark.from).node(2).attrs.id : mark.spec.id;
+    tr.setMeta(draftKey, DecorationSet.empty).setMeta('label', 'Comment');
+    view.dispatch(tr.setMeta('commands', [{ op: 'add_comment', comment: { ...comment, block } }]));
+    return true;
+  },
+  change(comment, label) {
+    view.dispatch(view.state.tr.setMeta('label', label).setMeta('commands', [{ op: 'replace_comment', comment }]));
+  },
+  remove(id) {
+    const { tr } = view.state;
+    for (const w of reportComments.words()) if (w.ids.includes(id)) tr.removeMark(w.from, w.to, schema.marks.comment.create({ id }));
+    view.dispatch(tr.setMeta('label', 'Delete comment').setMeta('commands', [{ op: 'remove_comment', comment: id }]));
+  },
+  /** Colours `spots` (`{ from, to, now }`; `to` null: the whole block) in
+   * this editor, in place of those before. */
+  mark(spots) {
+    const { doc, tr } = view.state;
+    const marks = spots.map(({ from, to, now }) => {
+      const look = { class: now ? 'comment-on comment-now' : 'comment-on' };
+      return to === null ? Decoration.node(from, from + doc.nodeAt(from).nodeSize, look) : Decoration.inline(from, to, look);
+    });
+    view.dispatch(tr.setMeta(commentsKey, DecorationSet.create(doc, marks)));
+  },
+  /** The screen box of what is at editor position `pos`. */
+  box(pos, whole) {
+    return whole ? view.nodeDOM(pos)?.getBoundingClientRect() : view.coordsAtPos(pos);
+  },
+};
+
 // ---------------------------------------------------------------- hidden marks
 
 const hiddenKey = new PluginKey('hidden');
@@ -1487,6 +1606,8 @@ function plugins() {
     pagesPlugin,
     findPlugin,
     proofPlugin,
+    commentsPlugin,
+    draftPlugin,
     hiddenPlugin,
     new Plugin({
       view: () => ({
@@ -1556,9 +1677,9 @@ function mount(state) {
       if (tr.docChanged || tr.selectionSet) typedAt = null;
       const state = view.state.apply(tr);
       view.updateState(state);
-      if (tr.docChanged && !tr.getMeta('remote')) {
+      if ((tr.docChanged || tr.getMeta('commands')) && !tr.getMeta('remote')) {
         if (pasteUnderWay) sendChanges(state, 'Paste', pasteUnderWay.tables);
-        else sendChanges(state, tr.getMeta('label'));
+        else sendChanges(state, tr.getMeta('label'), [], tr.getMeta('commands'));
       }
       const id = blockIdAt(state);
       if (id !== lastBlockId) {

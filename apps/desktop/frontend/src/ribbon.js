@@ -9,6 +9,7 @@
 // The ribbon never scrolls. When a tab is too wide, groups give way in
 // order of priority (lowest first): large buttons → small buttons with
 // labels → icons only → the whole group folds into one drop-down button.
+import { newComment } from './comments.js';
 import { h, $, show, placeNear } from './dom.js';
 import { on, emit, store } from './store.js';
 import { editorCommands } from './editor.js';
@@ -256,6 +257,14 @@ const PANELS = {
             { label: 'Checking options', icon: '⚙', tip: 'British or American spelling, the grammar check, and the checks you turned off', run: () => editChecking() },
             { label: 'My dictionary', icon: '☰', tip: 'See and change the words you added: names and terms DocuGrid accepts in all your reports', run: () => editWords() },
             { label: 'AutoCorrect', icon: '“”', tip: 'Curly quotes, dashes and your own replacements, made while you type. Ctrl+Z right after one takes it back.', run: () => editAutoCorrect() },
+          ],
+        },
+        {
+          name: 'Comments',
+          pri: 3,
+          items: [
+            { label: 'New comment', icon: '🗨', tip: 'Write a comment on the selected words, or on a table, chart or picture (Ctrl+Alt+M)', run: () => newComment() },
+            { adopt: 'btn-comments', label: 'Show comments', icon: '☰', tip: 'Show or hide the comments beside the report' },
           ],
         },
         {

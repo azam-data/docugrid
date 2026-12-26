@@ -364,7 +364,10 @@ fn passages(doc: &mut OpenDoc) -> Vec<Passage> {
     for block in document.sections.iter().flat_map(|s| &s.blocks) {
         let id = block.id.as_str().to_owned();
         let mut text = texts.remove(&id).unwrap_or_default();
-        let mut look = serde_json::to_string(block).unwrap_or_default();
+        // Comments on its words don't change how it looks.
+        let mut plain = block.clone();
+        plain.forget_comments();
+        let mut look = serde_json::to_string(&plain).unwrap_or_default();
         match &block.content {
             BlockContent::Heading { .. } => under.clone_from(&text),
             BlockContent::Equation { latex } => text.clone_from(latex),

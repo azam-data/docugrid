@@ -354,6 +354,7 @@ fn the_guide_covers_every_key_and_value() {
     // templates can't hold yet.
     let skip = [
         "comments",
+        "replies",
         "block",
         "author",
         "created",

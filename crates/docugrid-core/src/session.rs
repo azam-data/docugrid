@@ -740,6 +740,9 @@ impl<H: Host> Session<H> {
                 reply(Response::Ok)
             }
             Request::SavedTexts => reply(self.saved_texts()),
+            Request::Comments => reply(Response::Comments {
+                comments: self.doc.document().comments.clone(),
+            }),
             Request::Citations => reply(self.citations()),
             Request::IndexTerms => reply(self.index_terms()),
             Request::InsertSavedText { name, after } => {
@@ -792,6 +795,7 @@ impl<H: Host> Session<H> {
                 symbols,
                 autosave,
                 keep_versions,
+                name,
             } => reply(self.set_writing_settings(WritingChange {
                 spelling,
                 grammar,
@@ -806,6 +810,7 @@ impl<H: Host> Session<H> {
                 symbols,
                 autosave,
                 keep_versions,
+                name,
             })?),
             Request::Undo => {
                 if self.undo_theme()? {
@@ -881,6 +886,7 @@ impl<H: Host> Session<H> {
                 to: live_ops::text_pos(to),
             }),
             Request::LiveFigures { pages } => self.live_ask(LiveCall::Figures(pages)),
+            Request::LiveBlocks { blocks } => self.live_ask(LiveCall::BlockBoxes(blocks)),
             Request::LiveMarks { places } => self.live_marks(&places),
             Request::LiveHidden { pages } => Ok(self.live_hidden(pages)),
             Request::LiveProof {
@@ -1444,6 +1450,7 @@ impl<H: Host> Session<H> {
             type_look: TypeLook::from(&doc.theme.typography),
             endnotes_at: doc.document().endnotes_at,
             details: doc.document().details.clone(),
+            comments: doc.document().comments.len(),
             locked_file: self.locked.as_ref().map(|l| l.from.name()),
         }
     }

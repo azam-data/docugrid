@@ -153,6 +153,7 @@
               <button id="btn-view-ruler" class="btn-subtle" type="button" aria-pressed="true" title="Show or hide the rulers: the page’s margins, and the paragraph’s indents and tab stops">Ruler</button>
               <button id="btn-two-pages" class="btn-subtle" type="button" aria-pressed="false">Two pages</button>
               <button id="btn-thumbs" class="btn-subtle" type="button" aria-pressed="false">Thumbnails</button>
+              <button id="btn-comments" class="btn-subtle" type="button" aria-pressed="false">Show comments</button>
               <button id="btn-spelling" class="btn-subtle" type="button" aria-pressed="false">Check typing</button>
               <select id="page-zoom" class="mini-select page-zoom" aria-label="Zoom" title="Zoom of the pages (Ctrl+wheel, Ctrl+plus on the number pad, Ctrl+minus, Ctrl+0)"></select>
               <select id="view-units" class="mini-select" aria-label="Units" title="What the rulers and the Page setup and Paragraph windows measure in. Automatic: cm on the rulers, mm in the windows."></select>
@@ -199,6 +200,17 @@
               <div id="live-warning" class="preview-warning live-warning hidden"></div>
               <div id="live-pages" class="live-pages"></div>
             </div>
+            <!-- Phase TC: the comments, each beside what it is on. -->
+            <aside id="comments-panel" class="side-panel right comments-panel hidden" aria-label="Comments">
+              <div class="panel-header">
+                <span>Comments</span>
+                <span id="comments-count" class="muted outline-count"></span>
+                <button id="comments-name" class="btn-subtle btn-xs" type="button" title="Change the name shown on your comments">Your name</button>
+                <button id="comments-close" class="btn-subtle btn-xs" type="button" aria-label="Hide comments">✕</button>
+              </div>
+              <label class="comments-done hidden"><input id="comments-done" type="checkbox"> <span id="comments-done-count"></span></label>
+              <div id="comment-cards" class="comment-cards"><div id="comment-track" class="comment-track"></div></div>
+            </aside>
             <aside id="typst-pane" class="typst-pane hidden" aria-label="Page preview">
               <div class="panel-header">
                 <span>Live Typst Preview (PDF/UA-1)</span>

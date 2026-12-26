@@ -25,6 +25,7 @@ function marksFrom(m) {
   if (m.letter_spacing_tenths_pt) out.push(schema.marks.letter_spacing.create({ value: m.letter_spacing_tenths_pt }));
   if (m.link) out.push(schema.marks.link.create({ href: m.link }));
   if (m.index) out.push(schema.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
+  for (const id of m.comments || []) out.push(schema.marks.comment.create({ id }));
   return out;
 }
 
@@ -150,6 +151,9 @@ function marksTo(marks) {
         break;
       case 'index_term':
         m.index = mk.attrs.sub ? { term: mk.attrs.term, sub: mk.attrs.sub } : { term: mk.attrs.term };
+        break;
+      case 'comment':
+        m.comments = [...(m.comments || []), mk.attrs.id].sort();
         break;
       default:
         break;

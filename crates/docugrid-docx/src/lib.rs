@@ -21,6 +21,7 @@
 //! equation converter does not know).
 //! Nothing here reads or writes files: the caller gets bytes.
 
+mod comments;
 mod omml;
 mod page_look;
 mod tables;
@@ -44,6 +45,7 @@ use docugrid_typeset::theme::{
 };
 use docugrid_typeset::{SPARKLINE_WIDTH_EM, draw_sparkline, theme::Generated};
 
+use comments::Comments;
 pub use omml::{Converted, to_omml};
 use page_look::Behind;
 
@@ -305,6 +307,7 @@ struct Writer<'a> {
     /// By their SVG.
     sparklines: BTreeMap<String, Picture>,
     images: BTreeMap<String, Picture>,
+    comments: Comments,
     footnotes: Vec<String>,
     endnotes: Vec<String>,
     /// Ordered flag of each list instance (`w:num`), in order.
@@ -358,6 +361,7 @@ impl<'a> Writer<'a> {
             charts: BTreeMap::new(),
             sparklines: BTreeMap::new(),
             images: BTreeMap::new(),
+            comments: Comments::new(input.document),
             footnotes: Vec::new(),
             endnotes: Vec::new(),
             lists: Vec::new(),
@@ -591,6 +595,8 @@ impl<'a> Writer<'a> {
                             runs.push_str(&self.text_run(line, marks, lang));
                         }
                     }
+                    let (before, after) = self.comments.around(marks);
+                    s.push_str(&before);
                     match &marks.link {
                         Some(l) => {
                             let l = l.as_str().to_string();
@@ -598,6 +604,7 @@ impl<'a> Writer<'a> {
                         }
                         None => s.push_str(&runs),
                     }
+                    s.push_str(&after);
                 }
                 Inline::DataPill { reference } => match data.pill(reference) {
                     Some(v) => s.push_str(&self.text_run(&v, &Marks::default(), lang)),
@@ -641,7 +648,10 @@ impl<'a> Writer<'a> {
                     }
                 },
                 Inline::Footnote { inlines, endnote } => {
+                    // Word has no comments in notes.
+                    let comments = std::mem::take(&mut self.comments);
                     let inner = self.inlines(inlines, lang);
+                    self.comments = comments;
                     let (notes, kind, style) = if *endnote {
                         (&mut self.endnotes, "endnote", "Endnote")
                     } else {
@@ -724,6 +734,7 @@ impl<'a> Writer<'a> {
         let mut look = marks.clone();
         if text.is_empty() {
             rest.remove(0);
+            self.comments.skip(&look.comments, rest.first_mut());
         }
         let typo = &self.input.theme.typography;
         let percent = f64::from(block.format.line_percent.unwrap_or(100)) / 100.0;
@@ -1742,7 +1753,9 @@ impl<'a> Writer<'a> {
                     }
                 }
                 self.part_empty = false;
+                let start = body.len();
                 self.block(block, &mut body)?;
+                self.comments.on_block(block, &mut body, start);
             }
             let restart = std::mem::take(&mut self.restart_pending);
             let sect = self.sect_pr(section, &mp, false, restart, true);
@@ -2024,6 +2037,16 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
     let body = w.body()?;
     if !w.broken.is_empty() {
         return Err(DocxError::Broken(w.broken.into_iter().collect()));
+    }
+    let said = comments::parts(&w.input.document.comments);
+    if !said.is_empty() {
+        w.warn("the Word copy has the report's comments in it: delete them before you send it to someone who should not see them");
+    }
+    for (name, content_type, relation, xml) in said {
+        w.rel(relation, name.to_owned(), false);
+        w.content_overrides
+            .push((format!("/word/{name}"), content_type));
+        w.parts.push((format!("word/{name}"), xml));
     }
     let doc = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document {NS}><w:body>{body}</w:body></w:document>"

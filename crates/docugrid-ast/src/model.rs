@@ -841,6 +841,10 @@ pub struct Marks {
     /// same as without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<IndexTerm>,
+    /// The comments on these words (Phase TC); they print the same as
+    /// without. One that the report has no [`Comment`] for says nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<CommentId>,
 }
 
 /// What the index lists a marked place under: "Liquidity", or under that,
@@ -872,6 +876,8 @@ pub enum Script {
 impl Marks {
     pub const MIN_LETTER_SPACING_TENTHS_PT: i16 = -50;
     pub const MAX_LETTER_SPACING_TENTHS_PT: i16 = 200;
+    /// Most comments on the same words.
+    pub const MAX_COMMENTS: usize = 50;
 
     /// No formatting.
     #[must_use]
@@ -974,12 +980,15 @@ impl SparklineStyle {
     }
 }
 
-/// A review comment anchored to a block.
+/// A review comment, on the words whose `marks.comments` name it or, when
+/// none do, on the whole of `block`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Comment {
     pub id: CommentId,
+    /// The block it was put on. Its words can move to another block (a
+    /// paragraph cut in two): [`Document::comment_block`] says where it is.
     pub block: BlockId,
     pub author: String,
     pub text: String,
@@ -987,6 +996,24 @@ pub struct Comment {
     pub created: String,
     #[serde(default, skip_serializing_if = "is_false")]
     pub resolved: bool,
+    /// The answers to it, oldest first (Phase TC).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replies: Vec<CommentReply>,
+}
+
+impl Comment {
+    pub const MAX_REPLIES: usize = 200;
+}
+
+/// An answer to a [`Comment`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CommentReply {
+    pub author: String,
+    pub text: String,
+    /// RFC 3339 timestamp, as written by the app.
+    pub created: String,
 }
 
 impl Document {

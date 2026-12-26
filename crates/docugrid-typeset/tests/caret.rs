@@ -1045,6 +1045,36 @@ fn a_picture_on_the_pages_is_found_with_its_box_and_width() {
     assert!((mid - gmid).abs() < 1.0, "centred: {mid} vs {gmid}");
 }
 
+/// Phase TC: where a comment on a whole block points.
+#[test]
+fn a_block_is_found_with_its_box() {
+    let (assets, name) = photo_assets();
+    let make = move || {
+        let image = json!({"type": "image", "asset": name, "alt": "Branches", "caption": [t("Branch network")]});
+        let v = json!({"schema_version": 1, "title": "Test", "comments": [], "sections": [
+            {"id": "s1", "master_page": "report-body", "title": "Body", "blocks": [
+                para("p1", json!([t("Before the picture")])),
+                {"id": "pic", "content": image},
+                {"id": "eq", "content": {"type": "equation", "latex": "x^2"}},
+                {"id": "br", "content": {"type": "page_break"}},
+                para("p2", json!([t("On the next page")])),
+            ]},
+        ]});
+        Document::from_json(&serde_json::to_vec(&v).unwrap()).expect("valid document")
+    };
+    let (boxes, pictures) = with_layout_and_assets(make, NoData, assets, |layout| {
+        let ids = ["p2", "pic", "eq", "p1", "br", "gone"];
+        let ids = ids.map(|id| docugrid_ast::BlockId::new(id).unwrap());
+        (layout.block_boxes(&ids), layout.figures(0))
+    });
+    let found: Vec<_> = boxes.iter().map(|b| (b.block.as_str(), b.page)).collect();
+    assert_eq!(found, [("p2", 1), ("pic", 0), ("eq", 0), ("p1", 0)]);
+    // The picture itself, not its caption.
+    assert_eq!(boxes[1], pictures[0]);
+    let p1 = &boxes[3];
+    assert!(p1.right > p1.left && p1.bottom <= boxes[1].top, "{p1:?}");
+}
+
 /// Phase 10 part 5: a display equation's box on the pages (its top from
 /// its label, its bottom from the mark after it), so a double-click there
 /// opens its editor. It sits between the paragraphs around it and is not

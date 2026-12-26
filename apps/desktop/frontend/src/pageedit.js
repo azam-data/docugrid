@@ -214,6 +214,8 @@ const live = {
   found: { places: [], current: -1, marks: [], go: false },
   /** Phase 11 part 5: the underlines as last drawn, `{ marks, look }`. */
   proof: { marks: [], look: null },
+  /** Phase TC: the words with comments, the same way. */
+  comments: { marks: [], look: null },
   /** Phase 11 part 4: two pages side by side, and then the zoom before it
    * and the one it set (`{ before, set }`), to go back to. */
   two: null,
@@ -365,7 +367,7 @@ function setPages(sizes, changed) {
     let p = live.pages[i];
     if (!p) {
       const img = h('img', { class: 'live-page-img', alt: `Page ${i + 1}`, draggable: 'false' });
-      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-marks' }), h('div', { class: 'live-proofs' }), h('div', { class: 'live-hidden' }), h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
+      const el = h('div', { class: 'live-page', 'data-page': String(i) }, img, h('div', { class: 'live-comments' }), h('div', { class: 'live-marks' }), h('div', { class: 'live-proofs' }), h('div', { class: 'live-hidden' }), h('div', { class: 'live-shade' }), h('div', { class: 'live-caret hidden' }));
       p = { w, h: ht, url: null, stale: true, loading: false, el, img };
       live.pages.push(p);
       host.append(el);
@@ -2204,6 +2206,36 @@ export const pagesProof = {
   },
 };
 
+/** Phase TC: what `comments.js` asks of the pages. */
+export const pagesComments = {
+  /** Colours `marks` (`{ at }`, a box on a page), in place of those before;
+   * `look(mark)` gives the class. */
+  draw(marks, look) {
+    live.comments = { marks, look };
+    drawMarks('.live-comments', marks, look);
+  },
+  /** How far down the scrolled pages `y` (points) on a page is, in CSS
+   * pixels; null for a page that is not there. */
+  top(page, y) {
+    const p = live.pages[page];
+    if (!p) return null;
+    const host = $('page-editor');
+    return p.el.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop + y * scale();
+  },
+  /** The picture, chart, caption or table that is selected or has the caret,
+   * as its block's id: all of it is commented on. Null in other text. */
+  block: () => (live.mode === 'pages' ? (live.figure?.block ?? live.caption?.block ?? cellOf(live.focus)?.block ?? null) : null),
+  /** The point `{ page, x, y }` (points) at a place on screen, or null. */
+  point: (clientX, clientY) => pointAt(clientX, clientY),
+  /** Brings a box on a page on screen. */
+  show({ page, left, right, top, bottom }) {
+    const sheet = live.pages[page]?.el.getBoundingClientRect();
+    if (!sheet) return;
+    const s = scale();
+    bringIntoView({ left: sheet.left + left * s, right: sheet.left + right * s, top: sheet.top + top * s, bottom: sheet.top + bottom * s }, $('page-editor').clientHeight / 4);
+  },
+};
+
 /** Phase 11 part 6: what `quickedit.js` and `savedtext.js` ask of the
  * pages. */
 export const pagesText = {
@@ -2343,8 +2375,10 @@ function setZoom(zoom, clientX = null, clientY = null) {
   drawShade(live.shade);
   drawFound();
   drawMarks('.live-proofs', live.proof.marks, live.proof.look);
+  drawMarks('.live-comments', live.comments.marks, live.comments.look);
   drawFigure();
   showZoom();
+  emit('pages-zoomed');
 }
 
 /** The zoom that fits the widest page (or two, side by side) across the
