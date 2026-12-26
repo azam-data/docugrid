@@ -24,9 +24,11 @@ const authors = () => store.state?.change_authors || [];
 const colorOf = (name) => authors().find((a) => a.name === name)?.color || '#6B7280';
 
 /** The frame round a block put in or taken out whole; what was taken out is
- * faded. */
-function frame({ left, top, right, bottom, whole }) {
-  const box = { x: left - FRAME, y: top - FRAME, width: right - left + 2 * FRAME, height: bottom - top + 2 * FRAME };
+ * faded. One that the layout gives no width (an equation, a contents list)
+ * goes from margin to margin. */
+function frame({ left, top, right, bottom, whole }, w) {
+  const end = right > left ? right : w - left;
+  const box = { x: left - FRAME, y: top - FRAME, width: end - left + 2 * FRAME, height: bottom - top + 2 * FRAME };
   return svg('rect', { ...box, class: `change-frame ${whole.kind}`, stroke: colorOf(whole.author) });
 }
 
@@ -56,7 +58,7 @@ function drawing(marks, w, h) {
   for (const m of marks) {
     if (m.at) root.append(...sign(m, w));
     else {
-      if (m.whole && m.right > m.left) root.append(frame(m));
+      if (m.whole) root.append(frame(m, w));
       root.append(bar(m));
     }
   }

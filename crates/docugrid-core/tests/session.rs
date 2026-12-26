@@ -3636,7 +3636,7 @@ fn new_data_is_not_a_tracked_change() {
         |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"document"}))["document"].clone();
     let before = document(&mut s);
     let r = set(&mut s, "42");
-    assert_eq!(r["state"]["change_authors"], json!([]), "{r}");
+    assert_eq!(r["change_authors"], json!([]), "{r}");
     assert_eq!(document(&mut s), before);
 
     // One put in as a change stays one, whatever its value is.
@@ -3644,7 +3644,7 @@ fn new_data_is_not_a_tracked_change() {
     let before = document(&mut s);
     let r = set(&mut s, "43");
     assert_eq!(
-        r["state"]["change_authors"],
+        r["change_authors"],
         json!([{"name":"Rana","color":"#1D4ED8"}]),
         "{r}"
     );

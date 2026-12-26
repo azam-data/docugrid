@@ -406,9 +406,20 @@ fn what_was_taken_out_is_not_numbered() {
             .join("|");
         let count = |t: &str| pieces.iter().filter(|p| p.text.contains(t)).count();
         assert_eq!((count("Gamma"), count("Beta")), (2, 1), "{all}");
-        assert_eq!((count("oldnote"), count("newnote")), (0, 1), "{all}");
+        assert_eq!(count("oldnote"), 0, "{all}");
+        assert!(all.ends_with("†|1"), "the new note is the first: {all}");
         assert!(all.contains("missing reference"), "{all}");
-        assert!(all.contains('†'), "{all}");
         assert!(!all.contains("(2)"), "{all}");
+    });
+}
+
+#[test]
+fn an_equation_that_was_taken_out_is_still_drawn() {
+    let by = json!({"author": "Rana", "at": "2026-12-26T21:30:00+06:00"});
+    let blocks = json!([{"id": "e", "track": {"deleted": by},
+        "content": {"type": "equation", "latex": "a=b"}}]);
+    with_layout(&blocks, |_, pieces| {
+        let all: String = pieces.iter().map(|p| p.text.as_str()).collect();
+        assert_eq!(all, "𝑎=𝑏");
     });
 }

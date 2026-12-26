@@ -854,8 +854,7 @@ impl Ctx<'_> {
         }
         let mut math = false;
         for s in &self.input.document.sections {
-            // What was taken out is no longer there to refer to.
-            for b in s.blocks.iter().filter(|b| !b.is_gone()) {
+            for b in &s.blocks {
                 let id = b.id.as_str().to_string();
                 let target = match &b.content {
                     BlockContent::Paragraph { inlines, .. } => {
@@ -894,7 +893,10 @@ impl Ctx<'_> {
                     BlockContent::Index => Target::Text("index".into()),
                     BlockContent::Contents { .. } => Target::Text("contents".into()),
                 };
-                self.targets.insert(id, target);
+                // What was taken out is no longer there to refer to.
+                if !b.is_gone() {
+                    self.targets.insert(id, target);
+                }
             }
         }
         self.uses_math = math;

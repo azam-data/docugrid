@@ -28491,8 +28491,9 @@
   var changes = { timer: 0, seq: 0, sheet: null, authors: "" };
   var authors = () => store.state?.change_authors || [];
   var colorOf = (name) => authors().find((a) => a.name === name)?.color || "#6B7280";
-  function frame({ left, top, right, bottom, whole: whole3 }) {
-    const box = { x: left - FRAME, y: top - FRAME, width: right - left + 2 * FRAME, height: bottom - top + 2 * FRAME };
+  function frame({ left, top, right, bottom, whole: whole3 }, w) {
+    const end = right > left ? right : w - left;
+    const box = { x: left - FRAME, y: top - FRAME, width: end - left + 2 * FRAME, height: bottom - top + 2 * FRAME };
     return svg("rect", { ...box, class: `change-frame ${whole3.kind}`, stroke: colorOf(whole3.author) });
   }
   function bar3({ edge, top, bottom, changes: list2 }) {
@@ -28517,7 +28518,7 @@
     for (const m of marks) {
       if (m.at) root.append(...sign(m, w));
       else {
-        if (m.whole && m.right > m.left) root.append(frame(m));
+        if (m.whole) root.append(frame(m, w));
         root.append(bar3(m));
       }
     }

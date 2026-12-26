@@ -189,8 +189,16 @@ impl Ctx<'_> {
     /// words that look different have dots under them. A change on what is
     /// already a change shows as the last one: taken out, then put in.
     pub(super) fn tracked(&self, s: String, inline: &Inline) -> String {
+        // Typst draws those lines only on text.
+        let picture = matches!(inline, Inline::Math { .. } | Inline::Sparkline(_));
         let drawn = |s: String, line: &str, author: &str| {
             let color = self.change_color(author);
+            if picture {
+                let at = if line == "strike" { "horizon" } else { "bottom" };
+                return format!(
+                    "#context {{ let b = text(fill: {color})[{s}]; box({{ b; place({at} + left, line(length: measure(b).width, stroke: 0.7pt + {color})) }}) }};"
+                );
+            }
             format!("#{line}(stroke: {color})[#text(fill: {color})[{s}];];")
         };
         match inline.track() {
