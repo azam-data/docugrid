@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use docugrid_ast::{
-    AstError, BlockContent, Change, Document, FindOptions, Finder, Inline, JoinedText, ListItem,
-    accept_blocks,
+    AstError, BlockContent, Change, Document, FindOptions, Finder, History, Inline, JoinedText,
+    ListItem, Transaction, accept_blocks,
 };
 use serde_json::{Value, json};
 
@@ -338,4 +338,183 @@ fn a_paragraph_is_gone_with_all_of_its_text_and_its_end() {
     };
     inlines.push(Inline::text("kept"));
     assert!(!block.is_gone());
+}
+
+/// A report of `blocks` as [`accepted`] has it, with some of its changes
+/// settled through the history: its blocks, and that undo brings it back.
+fn settled(blocks: &Value, accept: bool, ids: Option<&[&str]>) -> (Document, usize) {
+    let doc = json!({
+        "schema_version": 1, "title": "T",
+        "sections": [{ "id": "s", "master_page": "report-body", "blocks": blocks }],
+        "comments": [{ "id": "c", "block": "b", "author": "Mina", "text": "?", "created": "2026-12-26" }],
+    });
+    let before = Document::from_json(doc.to_string().as_bytes()).unwrap();
+    let mut doc = before.clone();
+    let ids: Option<Vec<String>> = ids.map(|ids| ids.iter().map(ToString::to_string).collect());
+    let (commands, count) = doc.settle_changes(accept, ids.as_deref());
+    let mut history = History::default();
+    let label = "Accept".into();
+    history
+        .apply(
+            &mut doc,
+            Transaction {
+                label,
+                commands,
+                coalesce: None,
+            },
+        )
+        .unwrap();
+    doc.validate().unwrap();
+    let after = doc.clone();
+    history.undo(&mut doc).unwrap();
+    assert_eq!(doc, before);
+    (after, count)
+}
+
+fn said(doc: &Document) -> Vec<String> {
+    let blocks = &doc.sections[0].blocks;
+    let texts = blocks.iter().map(|b| match &b.content {
+        BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
+            format!("{}: {}", b.id.as_str(), pieces(inlines))
+        }
+        BlockContent::List { items, .. } => format!("{}: {}", b.id.as_str(), list(items)),
+        _ => b.id.as_str().to_owned(),
+    });
+    texts.collect()
+}
+
+/// Id, author and text of each change.
+fn listed(doc: &Document) -> Vec<String> {
+    let changes = doc.review_changes().into_iter();
+    changes
+        .map(|c| format!("{} {} {}{}", c.id, c.author, c.text, c.looks.join(", ")))
+        .collect()
+}
+
+#[test]
+fn changes_are_accepted_and_rejected_one_by_one() {
+    let by = |who: &str, kind: &str| json!({ kind: change(who) });
+    let new = |t: &str, who: &str| json!({ "type": "text", "text": t, "marks": { "track": by(who, "inserted") } });
+    let both = json!({ "type": "text", "text": "not ", "marks": { "track":
+        { "inserted": change("Rana"), "deleted": change("Mina") }, "comments": ["c"] } });
+    // Rana split "one two", put "very not new" in; Mina took "not" out, and
+    // the paragraph after it with a table.
+    let blocks = json!([
+        paragraph("a", json!([text("one ")]), by("Rana", "inserted")),
+        paragraph("b", json!([new("very ", "Rana"), both, new("new ", "Rana"), text("two")]), json!({})),
+        paragraph("d", json!([deleted("all")]), by("Rana", "deleted")),
+        { "id": "t", "track": by("Rana", "deleted"), "content": { "type": "table", "table": "Capital" } },
+        paragraph("e", json!([text("end")]), json!({})),
+    ]);
+    let (doc, count) = settled(&blocks, true, Some(&["no such one"]));
+    assert_eq!(count, 0);
+    assert_eq!(
+        listed(&doc),
+        [
+            "in:a:body:4 Rana ¶very not new ",
+            "out:b:body:5 Mina not ",
+            "out:d:body:0 Rana all¶[table]",
+        ]
+    );
+    let after = |accept, id: &str| {
+        let (doc, count) = settled(&blocks, accept, Some(&[id]));
+        assert_eq!(count, 1);
+        assert_eq!(
+            doc.review_changes().iter().filter(|c| c.id == id).count(),
+            0
+        );
+        (said(&doc), doc)
+    };
+    let (texts, doc) = after(false, "in:a:body:4");
+    assert_eq!(texts, ["a: one two", "d: -all-", "t", "e: end"]);
+    assert!(doc.comments.is_empty());
+    let (texts, doc) = after(true, "in:a:body:4");
+    assert_eq!(texts[..2], ["a: one ", "b: very |-not -|new two"]);
+    assert_eq!(doc.comments.len(), 1);
+    assert_eq!(after(true, "out:b:body:5").0[1], "b: +very new +|two");
+    assert_eq!(after(false, "out:b:body:5").0[1].matches('+').count(), 6);
+    assert_eq!(after(true, "out:d:body:0").0.len(), 3);
+    let (texts, doc) = after(false, "out:d:body:0");
+    assert_eq!(texts[2..], ["d: all", "t", "e: end"]);
+    assert!(doc.sections[0].blocks[3].track.is_none());
+
+    let (doc, count) = settled(&blocks, false, None);
+    assert_eq!(
+        (said(&doc), count),
+        (
+            vec![
+                "a: one two".into(),
+                "d: all".into(),
+                "t".into(),
+                "e: end".into()
+            ],
+            3
+        )
+    );
+    let (doc, _) = settled(&blocks, true, None);
+    let mut accepted = doc.clone();
+    accept_blocks(&mut accepted.sections[0].blocks);
+    assert_eq!(accepted, doc);
+}
+
+#[test]
+fn a_rejected_look_is_as_it_was() {
+    let look = |was: Value| json!({ "formatted": { "author": "Rana", "at": "x", "was": was } });
+    let bold = json!({ "bold": true, "comments": ["c"], "formatted": { "author": "Rana", "at": "x", "was": { "italic": true } } });
+    let words = json!([text("a "), { "type": "text", "text": "b", "marks": bold }]);
+    let blocks = json!([
+        { "id": "b", "track": look(json!({ "as": { "type": "paragraph", "align": "center" }, "format": { "space_after_pt": 6 } })),
+          "content": { "type": "heading", "level": 2, "inlines": words } },
+        paragraph("d", json!([{ "type": "text", "text": "c", "marks": bold }]), look(json!({ "as": { "type": "paragraph", "align": "end" } }))),
+        { "id": "l", "track": look(json!({ "as": { "type": "list", "ordered": true } })),
+          "content": { "type": "list", "ordered": false, "items": [{ "inlines": [text("i")] }] } },
+    ]);
+    let (doc, _) = settled(&blocks, true, Some(&[]));
+    assert_eq!(
+        listed(&doc),
+        [
+            "look:b:body:2 Rana bcbold, not italic",
+            "block:b:body:0 Rana a bheading 2, space above or below",
+            "block:d:body:0 Rana caligned to its start",
+            "block:l:0:0 Rana ibullets",
+        ]
+    );
+    let (doc, count) = settled(&blocks, false, None);
+    assert_eq!(count, 4);
+    let file = serde_json::to_value(&doc.sections[0].blocks).unwrap();
+    assert_eq!(
+        file[0],
+        json!({ "id": "b", "format": { "space_after_pt": 6 }, "content": { "type": "paragraph", "align": "center",
+            "style": "normal", "inlines": [text("a "), { "type": "text", "text": "b", "marks": { "italic": true, "comments": ["c"] } }] } })
+    );
+    assert_eq!(file[1]["content"]["align"], "end");
+    assert_eq!(file[2]["content"]["ordered"], true);
+    let (doc, _) = settled(&blocks, true, None);
+    assert!(!doc.has_changes());
+    assert!(matches!(
+        &doc.sections[0].blocks[0].content,
+        BlockContent::Heading { level: 2, .. }
+    ));
+}
+
+#[test]
+fn list_items_are_put_back() {
+    let new = json!({ "inserted": change("Rana") });
+    let gone = json!({ "deleted": change("Rana") });
+    let item = |t: Value, track: &Value, children: Value| json!({ "inlines": [t], "track": track, "children": children });
+    let none = json!({});
+    let blocks = json!([{ "id": "b", "content": { "type": "list", "ordered": false, "items": [
+        item(text("one"), &new, json!([])),
+        item(deleted("two"), &gone, json!([item(text("three"), &none, json!([]))])),
+        item(text("four"), &none, json!([])),
+    ] } }]);
+    let (doc, count) = settled(&blocks, false, None);
+    assert_eq!(
+        (said(&doc), count),
+        (vec!["b: onetwo(three) four".into()], 2)
+    );
+    // The end that is left keeps its change.
+    let (doc, _) = settled(&blocks, false, Some(&["in:b:0:3"]));
+    assert_eq!(said(&doc), ["b: one|-two-(three) four"]);
+    assert_eq!(listed(&doc), ["out:b:0:3 Rana two¶"]);
 }

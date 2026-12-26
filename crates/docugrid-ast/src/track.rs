@@ -218,14 +218,6 @@ impl Inline {
         !self.track().is_none()
             || matches!(self, Self::Text { marks, .. } if marks.formatted.is_some())
     }
-
-    /// Its changes are made: none waits any more.
-    pub(crate) fn settle(&mut self) {
-        *self.track_mut() = Track::NONE;
-        if let Self::Text { marks, .. } = self {
-            marks.formatted = None;
-        }
-    }
 }
 
 impl Block {
@@ -305,6 +297,25 @@ impl Block {
         if let Some(LookChange { author, at, .. }) = self.track.formatted.as_deref() {
             let kind = ChangeKind::Formatted;
             f(PendingChange { kind, author, at });
+        }
+    }
+}
+
+impl Block {
+    /// Calls `f` with each inline of a paragraph, heading or list.
+    pub(crate) fn each_inline<'a>(&'a self, f: &mut impl FnMut(&'a Inline)) {
+        fn items<'a>(list: &'a [ListItem], f: &mut impl FnMut(&'a Inline)) {
+            for item in list {
+                item.inlines.iter().for_each(&mut *f);
+                items(&item.children, f);
+            }
+        }
+        match &self.content {
+            BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
+                inlines.iter().for_each(f);
+            }
+            BlockContent::List { items: list, .. } => items(list, f),
+            _ => {}
         }
     }
 }
