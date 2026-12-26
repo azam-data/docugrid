@@ -26,7 +26,8 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
    (Done.)
 4. **TC-2c:** how they look on the pages; kept apart from data refreshes.
    (Done.)
-5. **TC-3a:** the review pane; accept and reject, one or all.
+5. **TC-3a:** the review pane; accept and reject, one or all; the pages without
+   the marks. (Done.)
 6. **TC-3b:** Word's own tracked changes, a PDF with the marks; the phase's
    end.
 
@@ -190,3 +191,32 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
 - **Typing speed:** the same as at the end of session 3, both measured on one
   machine (slower than that session's): 95 keys in 100 within 21 to 28 ms at 33
   pages, 47 to 53 ms at 108. A report with many changes is still not measured.
+
+## Accepting, rejecting and the review pane (session 5)
+
+- **One run through the blocks for all of it** (`docugrid-ast/src/accept.rs`):
+  `settle_blocks` shows a `Judge` each piece in reading order (an inline, the end
+  of a line, a whole block, a look) and does what it says to each of its changes:
+  made, undone or left. `accept_blocks` and `Document::accepted` are the judge
+  that says yes to all.
+- **What one change is** (`review.rs`): what stands together, by one author, of
+  one kind, over the ends of paragraphs too; for looks, with the same look.
+  `Document::review_changes` lists them, `settle_changes(accept, ids)` gives the
+  commands (blocks that go first, so comments follow their words). An id names
+  the kind and where it starts (`in:b12:body:4`), so it holds until the text
+  before it in its paragraph changes.
+- **Requests:** `changes`, `settle_changes { accept, ids }`; agents have both.
+  `live_layout { accepted }` lays out the final text.
+- **UI:** `review.js` (the pane and the ribbon's buttons), `reviewmodel.js`
+  (order, next and previous; unit tested), `pagesReview` and `pagesFinal` in
+  `pageedit.js`, `reportFind.go` in `editor.js`. The pane draws 200 cards at a
+  time and asks 400 ms after the last edit, only while it is open.
+- **Final text** is on the pages only and only to be read, because places on them
+  are not those in the report: `onlyRead` keeps clicks and keys away, app.css
+  hides what is drawn over the pages, and any change to the report shows the
+  marks again.
+- **For session 6:** the Word copy can walk the document as it is (its marks and
+  `BlockTrack` have all it needs: `w:ins`, `w:del`, `w:rPrChange`, `w:pPrChange`);
+  for a PDF with the marks, `snapshot(false, true)` has the colours in the text,
+  while bars, signs and frames are drawn by the UI only. The guide pages have
+  nothing about tracking or the review pane yet.

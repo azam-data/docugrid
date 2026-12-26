@@ -133,3 +133,35 @@ The pages don't show these changes yet (that is session 4), so look at them in
 51. **Classic editor:** the same colours should show there.
 52. **Typing:** in a report with many changes, typing on the pages should feel as
     quick as before. The bars may follow a moment later.
+
+## Session 5: the review pane
+
+Use a report with changes by two people and a comment (session 4's will do).
+
+53. **Open it:** Review > Review pane. A list should open on the right, in the
+    order of the report: who, when, what was done and the words, with open
+    comments among them. The count should stand at its top.
+54. **Next and Previous:** they should go through the list from the cursor on,
+    and bring each change on screen, selected, on the pages and in the Classic
+    editor. A click on a card should do the same.
+55. **Accept and Reject:** on a card and with the ribbon's buttons. Accepted new
+    words stay without their marks, rejected ones go; for deleted words it is the
+    other way round. The next change should be in use after that.
+56. **Paragraphs:** reject an Enter: the two paragraphs should be one again.
+    Accept a joined paragraph: they should become one, and look as the first did.
+57. **Looks:** reject bold, a colour, "centred" and a heading made from a
+    paragraph. Each should look as it did before.
+58. **Blocks:** accept a deleted table and reject a new page break: both should
+    go. Reject a deleted chart: it should stay, without its frame.
+59. **All:** Accept all, then one Undo: everything should be back. The same with
+    Reject all.
+60. **Comments:** Open on a comment's card should show it beside its words;
+    Resolve should take it off the list.
+61. **While typing:** with the pane open and tracking on, type and delete. The
+    list should follow a moment later, and typing should feel as before.
+62. **Final text:** Review > Final text. The pages should show no marks, as the
+    PDF will be, with a note on top. Typing and clicking should do nothing; Page
+    Down should scroll. "Show the changes" should bring the marks back, and so
+    should any edit from the ribbon or an undo.
+63. **Names:** a paragraph changed by two people should give a card for each,
+    in the colours of the pages.

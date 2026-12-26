@@ -58,3 +58,42 @@ test('Enter, a joined paragraph and bold are tracked', async ({ page, app }) => 
   // In the author's colour, set by a style sheet that the CSP allows.
   await expect(page.locator('.pm-editor .change-look')).toHaveCSS('text-decoration-color', 'rgb(29, 78, 216)');
 });
+
+test('the review pane accepts and rejects, and the final text is only read', async ({ page, app }) => {
+  const editor = page.locator('#editor .ProseMirror');
+  await editor.click();
+  await page.keyboard.type('Income fell');
+  await page.keyboard.press('Control+Shift+E');
+  await page.fill('#cd-name', 'Rana');
+  await page.click('#modal-calc button:has-text("Save")');
+  await expect(page.locator('#btn-track')).toHaveAttribute('aria-pressed', 'true');
+  await editor.click();
+  await page.keyboard.press('Control+End');
+  for (let i = 0; i < 4; i += 1) await page.keyboard.press('Backspace');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('rose');
+
+  const text = async () => (await coreDocument(app)).sections[0].blocks[0].content.inlines.map((i) => i.text).join('');
+  await expect.poll(text).toBe('Income fellrose');
+  await page.locator('#btn-review').dispatchEvent('click');
+  const cards = page.locator('.review-card');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText('fell');
+  await cards.first().getByRole('button', { name: 'Accept' }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toHaveClass(/now/);
+  await expect.poll(text).toBe('Income rose');
+
+  await page.locator('#btn-final').dispatchEvent('click');
+  await expect(page.locator('#final-note')).toBeVisible();
+  await expect(page.locator('.live-page-img').first()).toBeVisible();
+  await page.locator('.live-page').first().click();
+  await page.keyboard.type('x');
+  await page.click('#btn-final-off');
+  await expect(page.locator('#final-note')).toBeHidden();
+  expect(await text()).toBe('Income rose');
+
+  await page.click('#review-reject-all');
+  await expect(cards).toHaveCount(0);
+  await expect.poll(text).toBe('Income ');
+});
