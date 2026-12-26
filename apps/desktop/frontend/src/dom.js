@@ -1,7 +1,8 @@
 // Builds elements without parsing HTML strings: text always goes in as text.
 
 /**
- * h('div', { class: 'x', onclick: fn, dataset: { a: 1 } }, 'text', child)
+ * h('div', { class: 'x', onclick: fn, dataset: { a: 1 }, style: { left: '2px' } }, 'text', child)
+ * `style` is an object: the app's content policy blocks a style attribute.
  */
 export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
@@ -14,6 +15,8 @@ export function h(tag, attrs, ...children) {
         el.className = value;
       } else if (key === 'dataset') {
         for (const [k, v] of Object.entries(value)) el.dataset[k] = String(v);
+      } else if (key === 'style') {
+        Object.assign(el.style, value);
       } else if (key === 'text') {
         el.textContent = String(value);
       } else if (value === true) {

@@ -12,6 +12,17 @@ The **Layout** tab sets how the pages look. What you set belongs to the **master
 
 To change the pages of this section only, choose **A new master page, for this section only** and give it a name.
 
+## Drag the margins on the rulers
+
+The page with the cursor has a ruler over it and one at its left. The shaded ends are the margins.
+
+1. Point at the edge between the shaded and the white part of a ruler. The pointer turns into a double arrow.
+2. Drag it. A line shows where the text will start, with the size of the margin. `Esc` leaves it as it was.
+
+As in **Page setup**, every section on the same master page changes. **View** › **Ruler** hides both rulers.
+
+To measure in millimetres, centimetres or inches, pick one in the units list on the **View** tab. The rulers and the **Page setup** and **Paragraph** windows then use it. Your report does not change.
+
 ## Different first, odd and even pages
 
 In **Page setup** you can also tick:

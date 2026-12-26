@@ -3103,10 +3103,10 @@ fn autocorrect_settings_are_the_users() {
     let bank = json!([{"typed":"bb","put":"Bangladesh Bank"}]);
     let r = call(
         &mut s,
-        &json!({"cmd":"set_writing_settings","dashes":false,"replacements":bank,"symbols":["৳"]}),
+        &json!({"cmd":"set_writing_settings","dashes":false,"replacements":bank,"symbols":["৳"],"units":"inch"}),
     );
     let now = json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":[],
-                     "quotes":true,"dashes":false,"replacements":bank,"ruler":true,"symbols":["৳"],"autosave":false,"keep_versions":false});
+                     "quotes":true,"dashes":false,"replacements":bank,"ruler":true,"units":"inch","symbols":["৳"],"autosave":false,"keep_versions":false});
     assert_eq!(r, now);
     // One that can't be kept changes nothing.
     let bad = json!({"cmd":"set_writing_settings","quotes":false,
@@ -3138,7 +3138,7 @@ fn words_are_learned_ignored_and_taken_back() {
     assert_eq!(
         r,
         json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":["liqudity"],
-               "quotes":true,"dashes":true,"replacements":[],"ruler":true,"symbols":[],"autosave":false,"keep_versions":false})
+               "quotes":true,"dashes":true,"replacements":[],"ruler":true,"units":"auto","symbols":[],"autosave":false,"keep_versions":false})
     );
     assert_eq!(left(&mut s), 4);
     // Ignored: not in the dictionary, but no longer an issue.

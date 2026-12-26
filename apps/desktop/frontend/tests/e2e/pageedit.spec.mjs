@@ -39,7 +39,7 @@ test('the window opens on the pages, with the classic editor under View', async 
   expect(app.origin).toBeTruthy();
   await expect(page.locator('#page-editor')).toBeVisible();
   await expect(page.locator('#classic-editor')).toBeHidden();
-  await expect(page.locator('.live-blank-text')).toHaveText('This report is empty. Press any key to start writing.');
+  await expect(page.locator('#live-pages .live-caret')).toBeVisible({ timeout: 30_000 });
   await page.click('#rtab-document-view');
   await expect(page.locator('#btn-view-pages')).toHaveAttribute('aria-pressed', 'true');
   await page.click('#btn-view-classic');

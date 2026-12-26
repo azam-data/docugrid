@@ -14,8 +14,8 @@ A new paragraph made with `Enter` keeps the settings of the one before.
 
 `Tab` in a paragraph moves on to the next tab stop. Without stops of your own, there is one every 12.7 mm, as in Word.
 
-1. Click in the paragraph. The ruler shows over its page (**View** › **Ruler** hides it).
-2. Click the ruler to add a stop. The small button at its left picks the kind: left, centre, right or decimal point.
+1. Click in the paragraph. The ruler shows over its page (**View** › **Ruler** hides the rulers).
+2. Click the ruler to add a stop. The small button in the page's corner picks the kind: left, centre, right or decimal point.
 3. Drag a stop to move it, or down off the ruler to remove it.
 
 Double-click a stop to give it dots, dashes or a line that lead up to it, as in a price list.

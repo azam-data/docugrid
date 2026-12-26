@@ -7,16 +7,20 @@ import { editorView, sectionHere, setDocument } from './editor.js';
 import { callInOrder } from './ipc.js';
 import { focusDocument, pagesText } from './pageedit.js';
 import { formFields, heading, row, ticks } from './pageform.js';
-import { copyName, formFromSetup, LINE_NUMBERS, LISTS, NUMBERINGS, ORIENTATIONS, PAPERS, setupFromForm, SIDES, textArea } from './pagesetupmodel.js';
+import { copyName, formFromSetup, LINE_NUMBERS, LISTS, NUMBERINGS, ORIENTATIONS, PAPERS, roomText, setupFromForm, SIDES, textArea } from './pagesetupmodel.js';
 import { emit, setState, store } from './store.js';
+import { windowUnit } from './units.js';
+import { unitName } from './unitsmodel.js';
 
 /** The form for `values`: `node` to show, and `read` to get them back. */
 function pageForm(values, used, newName) {
-  const { inputs, pick, text, number: mm, tick, read } = formFields('ps', values);
-  const custom = row(mm('width', 'Width (mm)'), mm('height', 'Height (mm)'));
+  const unit = windowUnit();
+  const u = unitName(unit);
+  const { inputs, pick, text, number, length, tick, read } = formFields('ps', values);
+  const custom = row(length('width', `Width (${u})`), length('height', `Height (${u})`));
   const area = h('p', { class: 'muted', id: 'ps-area', role: 'status' });
-  const left = mm('left', 'Left');
-  const right = mm('right', 'Right');
+  const left = length('left', 'Left');
+  const right = length('right', 'Right');
   const node = h(
     'div',
     { class: 'page-setup' },
@@ -30,9 +34,9 @@ function pageForm(values, used, newName) {
     heading('Paper'),
     row(pick('paper', 'Size', [...PAPERS, ['custom', 'Custom size']]), pick('orientation', 'Orientation', ORIENTATIONS)),
     custom,
-    heading('Margins (mm)'),
-    row(mm('top', 'Top'), mm('bottom', 'Bottom'), left, right),
-    row(mm('binding', 'Binding margin, added'), pick('side', 'Bound at the', SIDES)),
+    heading(`Margins (${u})`),
+    row(length('top', 'Top'), length('bottom', 'Bottom'), left, right),
+    row(length('binding', 'Binding margin, added'), pick('side', 'Bound at the', SIDES)),
     ticks(tick('mirror', 'Mirror the margins of facing pages, for printing on both sides')),
     area,
     heading('Headers and footers'),
@@ -41,7 +45,7 @@ function pageForm(values, used, newName) {
     heading('Page numbers'),
     row(pick('numbering', 'Style', NUMBERINGS), tick('restart', 'Start at 1 in each section')),
     heading('Line numbers'),
-    row(pick('lines', 'Start at 1', LINE_NUMBERS), mm('every', 'Show every')),
+    row(pick('lines', 'Start at 1', LINE_NUMBERS), number('every', 'Show every')),
     h('p', { class: 'muted' }, 'In the margin beside the text, not in tables. A paragraph can leave them out in its Paragraph window.'),
     heading('At the start of the section'),
     ticks(tick('title', 'Report title, large'), LISTS.map(([id, label]) => tick(id, label))),
@@ -54,9 +58,9 @@ function pageForm(values, used, newName) {
     for (const [field, side, facing] of [[left, 'Left', 'Inside'], [right, 'Right', 'Outside']]) {
       field.firstChild.textContent = inputs.mirror.checked ? facing : side;
     }
-    const { setup, error } = setupFromForm(read());
+    const { setup, error } = setupFromForm(read(), unit);
     const size = setup && textArea(setup);
-    area.textContent = size ? `Room for text: ${Math.round(size.width)} × ${Math.round(size.height)} mm.` : error;
+    area.textContent = size ? `Room for text: ${roomText(size, unit)}.` : error;
   };
   node.addEventListener('input', follow);
   inputs.apply.addEventListener('change', () => {
@@ -112,7 +116,7 @@ export function openPageSetup() {
   const form = pageForm({ ...formFromSetup(look.setup), apply: 'page' }, used, copyName(look.label, names));
   dialog('Page setup', form.node, [], 'Apply', () => {
     const values = form.read();
-    const { setup, error } = setupFromForm(values);
+    const { setup, error } = setupFromForm(values, windowUnit());
     if (error) {
       toast(error, 'error');
       return false;

@@ -281,13 +281,18 @@ const PANELS = {
           { adopt: 'btn-view-pages', label: 'Pages', icon: '▤', tip: 'Work on the real pages, laid out as in the PDF' },
           { adopt: 'btn-two-pages', label: 'Two pages', icon: '▯▯', tip: 'Show the pages two side by side, or one below the other' },
           { adopt: 'btn-view-classic', label: 'Classic editor', icon: '✎', tip: 'The editor of earlier versions, for typing' },
-          { adopt: 'btn-view-ruler', label: 'Ruler', icon: '📏', tip: 'Show or hide the ruler over the page, with the paragraph’s indents and tab stops' },
+          { adopt: 'btn-view-ruler', label: 'Ruler', icon: '📏', tip: 'Show or hide the rulers: the page’s margins, and the paragraph’s indents and tab stops' },
         ],
       },
       {
         name: 'Zoom',
         pri: 3,
         rows: [['page-zoom']],
+      },
+      {
+        name: 'Units',
+        pri: 3,
+        rows: [['view-units']],
       },
       {
         name: 'Panes',
@@ -817,6 +822,8 @@ function buildPanel(name, tabs) {
       },
       tab.label,
     );
+    // As the ribbon's buttons: typing goes on in the report after a press.
+    tabBtn.addEventListener('mousedown', (e) => e.preventDefault());
     tabBtn.addEventListener('click', () => {
       if (ribbon.folded) setFolded(false);
       selectTab(name, tab.id);

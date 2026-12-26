@@ -3220,13 +3220,13 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " hides it)."
+        "v": " hides the rulers)."
        }
       ],
       [
        {
         "t": "text",
-        "v": "Click the ruler to add a stop. The small button at its left picks the kind: left, centre, right or decimal point."
+        "v": "Click the ruler to add a stop. The small button in the page's corner picks the kind: left, centre, right or decimal point."
        }
       ],
       [
@@ -4987,6 +4987,115 @@ export const GUIDE = {
       {
        "t": "text",
        "v": " and give it a name."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Drag the margins on the rulers"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The page with the cursor has a ruler over it and one at its left. The shaded ends are the margins."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Point at the edge between the shaded and the white part of a ruler. The pointer turns into a double arrow."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Drag it. A line shows where the text will start, with the size of the margin. "
+       },
+       {
+        "t": "code",
+        "v": "Esc"
+       },
+       {
+        "t": "text",
+        "v": " leaves it as it was."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "As in "
+      },
+      {
+       "t": "bold",
+       "v": "Page setup"
+      },
+      {
+       "t": "text",
+       "v": ", every section on the same master page changes. "
+      },
+      {
+       "t": "bold",
+       "v": "View"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Ruler"
+      },
+      {
+       "t": "text",
+       "v": " hides both rulers."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To measure in millimetres, centimetres or inches, pick one in the units list on the "
+      },
+      {
+       "t": "bold",
+       "v": "View"
+      },
+      {
+       "t": "text",
+       "v": " tab. The rulers and the "
+      },
+      {
+       "t": "bold",
+       "v": "Page setup"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "bold",
+       "v": "Paragraph"
+      },
+      {
+       "t": "text",
+       "v": " windows then use it. Your report does not change."
       }
      ]
     },

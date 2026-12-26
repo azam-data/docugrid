@@ -115,8 +115,13 @@ export async function coreDocument(app) {
 }
 
 /** Puts `blocks` in front of the report through the app core, as one edit,
- * and has the window read the document again. */
+ * and has the window read the document again; pages on show are laid out
+ * with them. */
 export async function fillReport(app, page, blocks) {
+  const picture = page.locator('#live-pages .live-page-img').first();
+  const onPages = await page.locator('#page-editor').isVisible();
+  if (onPages) await expect(picture).toHaveAttribute('src', /^blob:/, { timeout: 30_000 });
+  const before = onPages && (await picture.getAttribute('src'));
   const section = (await coreDocument(app)).sections[0].id;
   const commands = blocks.map((block, index) => ({ op: 'insert_block', section, index, block }));
   expect((await app.ipc({ cmd: 'edit', label: 'Fill', commands })).kind).toBe('edited');
@@ -124,6 +129,7 @@ export async function fillReport(app, page, blocks) {
     document.getElementById('btn-redo').disabled = false;
   });
   await page.click('#btn-redo');
+  if (onPages) await expect(picture).not.toHaveAttribute('src', before, { timeout: 30_000 });
 }
 
 /** All plain text in the core's document, block by block. */
