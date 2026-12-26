@@ -109,6 +109,10 @@ pub enum Command {
     SetEndnotePlace {
         at: EndnotePlace,
     },
+    /// Whether changes to the text are tracked from now on (Phase TC).
+    SetTrackChanges {
+        on: bool,
+    },
     /// Author, subject and keywords, all three at once (Phase WP).
     SetDetails {
         details: DocumentDetails,
@@ -350,7 +354,10 @@ impl Command {
                 Ok(vec![Command::ReplaceComment { comment: old }])
             }
             Command::SaveText { mut text, index } => {
-                text.blocks.iter_mut().for_each(Block::forget_comments);
+                for block in &mut text.blocks {
+                    block.accept_changes();
+                    block.forget_comments();
+                }
                 validate::validate_saved_text(&text, "text")?;
                 let name = text.name.clone();
                 let texts = &mut doc.saved_texts;
@@ -412,6 +419,10 @@ impl Command {
             Command::SetCitationStyle { style } => {
                 let old = std::mem::replace(&mut doc.citation_style, style);
                 Ok(vec![Command::SetCitationStyle { style: old }])
+            }
+            Command::SetTrackChanges { on } => {
+                let old = std::mem::replace(&mut doc.track_changes, on);
+                Ok(vec![Command::SetTrackChanges { on: old }])
             }
             Command::SetEndnotePlace { at } => {
                 let old = std::mem::replace(&mut doc.endnotes_at, at);

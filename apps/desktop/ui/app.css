@@ -420,6 +420,9 @@ select:focus, input:focus { border-color: var(--accent); }
 .live-mark.found-now { background: rgba(249, 115, 22, 0.45); }
 .pm-editor .found { background: #FEF08A; }
 .pm-editor .found-now { background: #FDBA74; }
+/* Phase TC: tracked changes, as on the pages (`characters.rs`). */
+.pm-editor .change-in { color: #1D4ED8; text-decoration: underline; }
+.pm-editor .change-out { color: #DC2626; text-decoration: line-through; }
 /* Phase TC: words with a comment, and the cards beside them. */
 .live-comment { position: absolute; background: rgba(20, 184, 166, 0.16); border-bottom: 1.5px solid rgba(13, 148, 136, 0.7); }
 .live-comment.whole { background: none; border: 1.5px solid rgba(13, 148, 136, 0.55); margin: -4px; padding: 4px; box-sizing: content-box; border-radius: 3px; }

@@ -8,7 +8,7 @@ use crate::model::{
     Block, BlockContent, Comment, ContentsList, Document, DocumentDetails, IndexTerm, Inline,
     ListItem, Marks, SCHEMA_VERSION, SavedText, Section, SectionColumns, Source, Sparkline,
 };
-use crate::{AstError, ParagraphBorder, ParagraphFormat};
+use crate::{AstError, ParagraphBorder, ParagraphFormat, Track};
 
 /// Most keywords of a report.
 const MAX_KEYWORDS: usize = 50;
@@ -134,6 +134,12 @@ fn check_inlines(
             return Err(AstError::Limit("too many inline elements in one block"));
         }
         let at = format!("{at}[{i}]");
+        let Track { inserted, deleted } = inline.track();
+        for change in [inserted, deleted].into_iter().flatten() {
+            let at = format!("{at}.track");
+            check_short(ctx, &format!("{at}.author"), &change.author, false)?;
+            check_time(&format!("{at}.at"), &change.at)?;
+        }
         match inline {
             Inline::Text { text, marks } => {
                 if text.is_empty() {
@@ -172,12 +178,12 @@ fn check_inlines(
                     return Err(AstError::Limit("too many comments on the same words"));
                 }
             }
-            Inline::DataPill { reference } | Inline::Sparkline(Sparkline { reference, .. }) => {
+            Inline::DataPill { reference, .. } | Inline::Sparkline(Sparkline { reference, .. }) => {
                 if !is_data_reference(reference) {
                     return Err(invalid(at, "data reference has disallowed characters"));
                 }
             }
-            Inline::Math { latex } => check_latex(ctx, &at, latex)?,
+            Inline::Math { latex, .. } => check_latex(ctx, &at, latex)?,
             Inline::Citation(c) => {
                 if let Some(p) = &c.pages {
                     check_short(ctx, &format!("{at}.pages"), p, false)?;
@@ -186,7 +192,7 @@ fn check_inlines(
                     }
                 }
             }
-            Inline::CrossRef { .. } | Inline::LineBreak => {}
+            Inline::CrossRef { .. } | Inline::LineBreak { .. } => {}
             Inline::Footnote { inlines, .. } => {
                 if in_footnote {
                     return Err(invalid(at, "footnotes cannot be nested"));
@@ -532,11 +538,12 @@ fn check_said(
     for line in text.split('\n') {
         check_text(ctx, &format!("{at}.text"), line, MAX_COMMENT_BYTES)?;
     }
-    if created.len() > 64 || !created.bytes().all(|b| b.is_ascii_graphic()) {
-        return Err(invalid(
-            format!("{at}.created"),
-            "timestamp is not plain ASCII",
-        ));
+    check_time(&format!("{at}.created"), created)
+}
+
+fn check_time(at: &str, time: &str) -> Result<(), AstError> {
+    if time.len() > 64 || !time.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(invalid(at, "timestamp is not plain ASCII"));
     }
     Ok(())
 }

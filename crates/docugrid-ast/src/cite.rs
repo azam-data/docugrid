@@ -415,6 +415,7 @@ mod tests {
 
     fn cite(id: &str, pages: Option<&str>) -> Inline {
         Inline::Citation(Citation {
+            track: crate::Track::NONE,
             source: SourceId::new(id).unwrap(),
             pages: pages.map(Into::into),
         })
@@ -447,6 +448,7 @@ mod tests {
             sources,
             citation_style: style,
             endnotes_at: crate::EndnotePlace::Report,
+            track_changes: false,
             details: crate::DocumentDetails::default(),
         }
     }

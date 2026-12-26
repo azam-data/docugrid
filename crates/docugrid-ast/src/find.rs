@@ -23,8 +23,8 @@ use std::ops::Range;
 
 use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 
-use crate::model::{Block, BlockContent, BlockId, Document, Inline, ListItem};
-use crate::{AstError, Command};
+use crate::model::{Block, BlockContent, BlockId, Document, Inline, ListItem, Marks};
+use crate::{AstError, Change, Command, JoinedText, Track};
 
 /// Stands for an inline that is not text; never part of a match.
 const NOT_TEXT: char = '\u{fffc}';
@@ -226,18 +226,9 @@ pub struct TextMatch {
 }
 
 /// The inlines as one string to search, [`NOT_TEXT`] for each that is not
-/// text, and where each inline starts in it.
-fn joined(inlines: &[Inline]) -> (String, Vec<usize>) {
-    let mut text = String::new();
-    let mut starts = Vec::with_capacity(inlines.len());
-    for i in inlines {
-        starts.push(text.len());
-        match i {
-            Inline::Text { text: t, .. } => text.push_str(t),
-            _ => text.push(NOT_TEXT),
-        }
-    }
-    (text, starts)
+/// text.
+fn joined(inlines: &[Inline]) -> JoinedText {
+    JoinedText::new(inlines, |_| NOT_TEXT)
 }
 
 fn utf16_len(text: &str) -> usize {
@@ -246,37 +237,48 @@ fn utf16_len(text: &str) -> usize {
 
 /// The matches in `inlines`, as byte ranges in the joined text and as the
 /// editor counts.
-fn matches_in(finder: &Finder, joined: &str) -> Vec<(Range<usize>, Range<usize>)> {
+fn matches_in(finder: &Finder, joined: &JoinedText) -> Vec<(Range<usize>, Range<usize>)> {
     let (mut byte, mut unit) = (0, 0);
     let mut units = |to: usize| {
-        unit += utf16_len(&joined[byte..to]);
+        unit += utf16_len(&joined.text[byte..to]);
         byte = to;
         unit
     };
     finder
-        .matches(joined)
+        .matches(&joined.text)
         .into_iter()
         .map(|r| {
-            let start = units(r.start);
-            (r.clone(), start..units(r.end))
+            let start = units(r.start) + joined.left_out_before(r.start);
+            let end = units(r.end) + joined.left_out_until(r.end);
+            (r, start..end)
         })
         .collect()
 }
 
 /// `inlines` with the byte `ranges` of its joined text replaced by `with`,
-/// which takes the formatting of the first letter it replaces.
+/// which takes the formatting of the first letter it replaces. With `track`,
+/// as tracked changes: the text replaced stays, deleted, with `with` after
+/// it.
 fn replaced(
     inlines: &[Inline],
     starts: &[usize],
     ranges: &[Range<usize>],
     with: &str,
+    track: Option<&Change>,
 ) -> Vec<Inline> {
+    if let Some(change) = track {
+        return replaced_tracked(inlines, starts, ranges, with, change);
+    }
     let mut out = Vec::with_capacity(inlines.len());
     for (inline, &start) in inlines.iter().zip(starts) {
         let Inline::Text { text, marks } = inline else {
             out.push(inline.clone());
             continue;
         };
+        if inline.is_deleted() {
+            out.push(inline.clone());
+            continue;
+        }
         let end = start + text.len();
         let mut new = String::with_capacity(text.len());
         let mut at = start;
@@ -298,6 +300,63 @@ fn replaced(
     out
 }
 
+fn replaced_tracked(
+    inlines: &[Inline],
+    starts: &[usize],
+    ranges: &[Range<usize>],
+    with: &str,
+    change: &Change,
+) -> Vec<Inline> {
+    fn push(out: &mut Vec<Inline>, text: &str, marks: Marks) {
+        if !text.is_empty() {
+            let text = text.to_owned();
+            out.push(Inline::Text { text, marks });
+        }
+    }
+    let mut out = Vec::with_capacity(inlines.len());
+    // The formatting of the first letter replaced.
+    let mut look = Marks::default();
+    for (inline, &start) in inlines.iter().zip(starts) {
+        let Inline::Text { text, marks } = inline else {
+            out.push(inline.clone());
+            continue;
+        };
+        if inline.is_deleted() {
+            out.push(inline.clone());
+            continue;
+        }
+        let end = start + text.len();
+        let own = marks.track.inserted.as_ref();
+        let own = own.is_some_and(|c| c.author == change.author);
+        let mut at = start;
+        for r in ranges.iter().filter(|r| r.start < end && r.end > start) {
+            let from = r.start.max(at);
+            let to = r.end.min(end);
+            push(&mut out, &text[at - start..from - start], marks.clone());
+            if r.start >= start {
+                look.clone_from(marks);
+            }
+            // Words of one's own that were still a tracked change just go.
+            if !own {
+                let mut gone = marks.clone();
+                gone.track.deleted = Some(change.clone());
+                push(&mut out, &text[from - start..to - start], gone);
+            }
+            if r.end <= end {
+                let mut new = look.clone();
+                new.track = Track {
+                    inserted: Some(change.clone()),
+                    deleted: None,
+                };
+                push(&mut out, with, new);
+            }
+            at = to;
+        }
+        push(&mut out, &text[at - start..], marks.clone());
+    }
+    out
+}
+
 /// Calls `visit` with each text of a block, in reading order: a text, then
 /// its footnotes, then (a list) the items under it.
 fn block_texts<'a>(block: &'a Block, visit: &mut dyn FnMut(TextRef, &'a [Inline])) {
@@ -309,7 +368,9 @@ fn block_texts<'a>(block: &'a Block, visit: &mut dyn FnMut(TextRef, &'a [Inline]
         };
         visit(place(None), inlines);
         for (i, inline) in inlines.iter().enumerate() {
-            if let Inline::Footnote { inlines, .. } = inline {
+            if let Inline::Footnote { inlines, .. } = inline
+                && !inline.is_deleted()
+            {
                 visit(place(Some(i)), inlines);
             }
         }
@@ -392,21 +453,21 @@ impl Document {
     /// match with the joined text it is in and its byte range there.
     pub fn find(&self, finder: &Finder, mut seen: impl FnMut(TextMatch, &str, Range<usize>)) {
         self.texts(|text, inlines| {
-            let (joined, _) = joined(inlines);
+            let joined = joined(inlines);
             for (bytes, units) in matches_in(finder, &joined) {
                 let found = TextMatch {
                     text: text.clone(),
                     start: units.start,
                     end: units.end,
                 };
-                seen(found, &joined, bytes);
+                seen(found, &joined.text, bytes);
             }
         });
     }
 
     /// The commands that replace every match with `with` (or only the one
     /// at `only`, if there is a match exactly there), and how many matches
-    /// they replace.
+    /// they replace. With `track` they are tracked changes.
     ///
     /// # Errors
     /// [`AstError::Invalid`] when `with` runs over more than one line.
@@ -415,6 +476,7 @@ impl Document {
         finder: &Finder,
         with: &str,
         only: Option<&TextMatch>,
+        track: Option<&Change>,
     ) -> Result<(Vec<Command>, usize), AstError> {
         if with.chars().any(char::is_control) {
             return Err(AstError::Invalid {
@@ -433,7 +495,7 @@ impl Document {
                 if only.is_some_and(|m| m.text != text) {
                     return;
                 }
-                let (joined, starts) = joined(inlines);
+                let joined = joined(inlines);
                 let ranges: Vec<Range<usize>> = matches_in(finder, &joined)
                     .into_iter()
                     .filter(|(_, units)| {
@@ -443,7 +505,10 @@ impl Document {
                     .collect();
                 if !ranges.is_empty() {
                     count += ranges.len();
-                    changes.push((text, replaced(inlines, &starts, &ranges, with)));
+                    changes.push((
+                        text,
+                        replaced(inlines, &joined.starts, &ranges, with, track),
+                    ));
                 }
             });
             if changes.is_empty() {
@@ -571,6 +636,7 @@ mod tests {
             sources: vec![],
             citation_style: crate::CitationStyle::AuthorDate,
             endnotes_at: crate::EndnotePlace::Report,
+            track_changes: false,
             details: crate::DocumentDetails::default(),
         }
     }
@@ -585,7 +651,7 @@ mod tests {
 
     fn replace(doc: &mut Document, needle: &str, with: &str, only: Option<&TextMatch>) -> usize {
         let finder = Finder::new(needle, ANY).unwrap();
-        let (commands, count) = doc.replace(&finder, with, only).unwrap();
+        let (commands, count) = doc.replace(&finder, with, only, None).unwrap();
         for c in commands {
             c.apply(doc).unwrap();
         }
@@ -691,10 +757,12 @@ mod tests {
                 Inline::text("😀 To"),
                 bold("tal"),
                 Inline::Footnote {
+                    track: Track::NONE,
                     inlines: vec![Inline::text("a total")],
                     endnote: false,
                 },
                 Inline::DataPill {
+                    track: Track::NONE,
                     reference: "S!A1".into(),
                 },
                 Inline::text("total"),
@@ -744,9 +812,11 @@ mod tests {
     #[test]
     fn replace_keeps_formatting_and_everything_else() {
         let pill = Inline::DataPill {
+            track: Track::NONE,
             reference: "S!A1".into(),
         };
         let note = |t: &str| Inline::Footnote {
+            track: Track::NONE,
             inlines: vec![Inline::text(t)],
             endnote: false,
         };
@@ -796,7 +866,7 @@ mod tests {
             "replaced with nothing"
         );
         let finder = Finder::new("sum", ANY).unwrap();
-        assert!(doc.replace(&finder, "a\nb", None).is_err());
+        assert!(doc.replace(&finder, "a\nb", None, None).is_err());
     }
 
     #[test]

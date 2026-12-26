@@ -476,11 +476,11 @@ fn plain(inlines: &[Inline], data: &dyn DocumentData) -> String {
     for i in inlines {
         match i {
             Inline::Text { text, .. } => s.push_str(text),
-            Inline::DataPill { reference } => {
+            Inline::DataPill { reference, .. } => {
                 s.push_str(&data.pill(reference).unwrap_or_default());
             }
-            Inline::Math { latex } => s.push_str(latex),
-            Inline::LineBreak => s.push(' '),
+            Inline::Math { latex, .. } => s.push_str(latex),
+            Inline::LineBreak { .. } => s.push(' '),
             Inline::CrossRef { .. }
             | Inline::Footnote { .. }
             | Inline::Sparkline(_)
@@ -816,7 +816,7 @@ impl Ctx<'_> {
         fn walk(inlines: &[Inline], linked: &mut BTreeSet<String>, math: &mut bool) {
             for i in inlines {
                 match i {
-                    Inline::CrossRef { target } => {
+                    Inline::CrossRef { target, .. } => {
                         linked.insert(target.as_str().to_string());
                     }
                     Inline::Text { marks, .. } => {
@@ -1660,12 +1660,13 @@ impl Ctx<'_> {
         let mut s = String::new();
         for (n, i) in inlines.iter().enumerate() {
             self.inline_path.push(n);
+            let from = s.len();
             match i {
                 Inline::Text { text: t, marks } => {
                     s.push_str(&self.index_mark(inlines, n, id));
                     s.push_str(&self.marked_text(t, marks, id));
                 }
-                Inline::DataPill { reference } => match self.data().pill(reference) {
+                Inline::DataPill { reference, .. } => match self.data().pill(reference) {
                     Some(v) => {
                         let _ = write!(s, "#text(number-width: \"tabular\")[{}];", text(&v));
                     }
@@ -1680,7 +1681,7 @@ impl Ctx<'_> {
                         s.push_str(&text(&label));
                     }
                 }
-                Inline::Math { latex } => {
+                Inline::Math { latex, .. } => {
                     let m = self.math(latex, id)?;
                     let _ = write!(
                         s,
@@ -1688,7 +1689,7 @@ impl Ctx<'_> {
                         lit(&truncate(latex, 500))
                     );
                 }
-                Inline::CrossRef { target } => match self.targets.get(target.as_str()) {
+                Inline::CrossRef { target, .. } => match self.targets.get(target.as_str()) {
                     Some(Target::Numbered) => {
                         let _ = write!(s, "#dg-ref({});", lit(target.as_str()));
                     }
@@ -1709,11 +1710,15 @@ impl Ctx<'_> {
                     let inner = self.inlines(inlines, id)?;
                     let _ = write!(s, "#footnote[{inner}];");
                 }
-                Inline::LineBreak if self.tabbed => {
+                Inline::LineBreak { .. } if self.tabbed => {
                     s.push_str(spacing::LINE_END_MARK);
                     s.push_str("#linebreak();");
                 }
-                Inline::LineBreak => s.push_str("#linebreak();"),
+                Inline::LineBreak { .. } => s.push_str("#linebreak();"),
+            }
+            if !i.track().is_none() && !matches!(i, Inline::LineBreak { .. }) {
+                let piece = s.split_off(from);
+                s.push_str(&characters::tracked(piece, i.track()));
             }
             self.inline_path.pop();
         }
@@ -1919,7 +1924,7 @@ impl Ctx<'_> {
     fn empty_line(&mut self, inlines: &[Inline], id: &BlockId) -> String {
         if !inlines
             .last()
-            .is_none_or(|i| matches!(i, Inline::LineBreak))
+            .is_none_or(|i| matches!(i, Inline::LineBreak { .. }))
         {
             return String::new();
         }

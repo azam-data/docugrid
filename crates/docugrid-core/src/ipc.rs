@@ -1896,6 +1896,8 @@ pub struct DocState {
     pub details: docugrid_ast::DocumentDetails,
     /// How many comments it has, resolved ones too (Phase TC).
     pub comments: usize,
+    /// Changes to its text are tracked (Phase TC).
+    pub track_changes: bool,
     /// A protected file is waiting for its passphrase.
     pub locked_file: Option<String>,
 }

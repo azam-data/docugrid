@@ -606,7 +606,7 @@ impl<'a> Writer<'a> {
                     }
                     s.push_str(&after);
                 }
-                Inline::DataPill { reference } => match data.pill(reference) {
+                Inline::DataPill { reference, .. } => match data.pill(reference) {
                     Some(v) => s.push_str(&self.text_run(&v, &Marks::default(), lang)),
                     None => {
                         self.broken.insert(format!("data pill {reference}"));
@@ -620,7 +620,7 @@ impl<'a> Writer<'a> {
                             .insert(format!("citation of source {}", c.source));
                     }
                 },
-                Inline::Math { latex } => match to_omml(latex, &|r| data.pill(r)) {
+                Inline::Math { latex, .. } => match to_omml(latex, &|r| data.pill(r)) {
                     Ok(c) => {
                         if !c.exact {
                             self.warn(format!(
@@ -634,7 +634,8 @@ impl<'a> Writer<'a> {
                         self.broken.insert(format!("data pill {r}"));
                     }
                 },
-                Inline::CrossRef { target } => match self.targets.get(target.as_str()).cloned() {
+                Inline::CrossRef { target, .. } => match self.targets.get(target.as_str()).cloned()
+                {
                     Some(t) => {
                         let run = self.text_run(&t.text, &Marks::default(), lang);
                         let _ = write!(
@@ -666,7 +667,7 @@ impl<'a> Writer<'a> {
                         "<w:r><w:rPr><w:rStyle w:val=\"{style}Reference\"/></w:rPr><w:{kind}Reference w:id=\"{id}\"/></w:r>"
                     );
                 }
-                Inline::LineBreak => s.push_str("<w:r><w:br/></w:r>"),
+                Inline::LineBreak { .. } => s.push_str("<w:r><w:br/></w:r>"),
             }
         }
         s
@@ -1841,9 +1842,11 @@ fn plain(inlines: &[Inline], data: &dyn docugrid_typeset::DocumentData) -> Strin
     for i in inlines {
         match i {
             Inline::Text { text, .. } => s.push_str(text),
-            Inline::DataPill { reference } => s.push_str(&data.pill(reference).unwrap_or_default()),
-            Inline::Math { latex } => s.push_str(latex),
-            Inline::LineBreak => s.push(' '),
+            Inline::DataPill { reference, .. } => {
+                s.push_str(&data.pill(reference).unwrap_or_default())
+            }
+            Inline::Math { latex, .. } => s.push_str(latex),
+            Inline::LineBreak { .. } => s.push(' '),
             Inline::CrossRef { .. }
             | Inline::Footnote { .. }
             | Inline::Sparkline(_)

@@ -3,7 +3,7 @@
 use docugrid_ast::{
     AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
     Document, History, Inline, Lang, Link, ListItem, Marks, ParagraphBorder, ParagraphFormat,
-    SavedText, Section, SectionId, TabStop, Transaction,
+    SavedText, Section, SectionId, TabStop, Track, Transaction,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -58,12 +58,15 @@ fn sample() -> Document {
                     },
                 },
                 Inline::DataPill {
+                    track: Track::NONE,
                     reference: "Liquidity[LCR]".into(),
                 },
                 Inline::CrossRef {
+                    track: Track::NONE,
                     target: BlockId::new("h1").unwrap(),
                 },
                 Inline::Footnote {
+                    track: Track::NONE,
                     inlines: vec![Inline::text("Source: ALCO pack")],
                     endnote: false,
                 },
@@ -100,6 +103,7 @@ fn sample() -> Document {
                 inlines: vec![Inline::text("one")],
                 children: vec![ListItem {
                     inlines: vec![Inline::Math {
+                        track: Track::NONE,
                         latex: r"\frac{a}{b}".into(),
                     }],
                     children: vec![],

@@ -3,6 +3,7 @@
 // (the format painter) and the blocks for a saved text. Each works on an
 // editor `view` and its selection, whichever editor is on show, and each
 // change is one undo step with a label.
+import { withoutDeleted } from './trackmodel.js';
 import { Fragment, Slice } from 'prosemirror-model';
 import { TextSelection } from 'prosemirror-state';
 import { keptAttrs, schema } from './schema.js';
@@ -71,6 +72,8 @@ export function dropSelection(view, at, copy) {
     const all = [...space(put.lead, inline.firstChild), ...inline.content, ...space(put.trail, inline.lastChild)];
     slice = new Slice(Fragment.from(all), 0, 0);
   }
+  slice = withoutDeleted(slice);
+  if (!slice.size) return false;
   if (!copy) tr.delete(cutFrom, cutTo);
   const pos = tr.mapping.map(at);
   const steps = tr.mapping.maps.length;

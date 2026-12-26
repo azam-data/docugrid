@@ -10,6 +10,8 @@ import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { schema, isSafeLink, keptAttrs, COLOR_RE } from './schema.js';
 import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
 import { applyLook, spansIn } from './celllook.js';
+import { isDeleted, liveText, tracked, untracked, withoutDeleted } from './trackmodel.js';
+import { trackingBy } from './tracking.js';
 import { DIVIDER, listPart } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
@@ -1000,6 +1002,7 @@ function rangeText(from, to) {
     node.forEach((child, offset) => {
       const start = pos + 1 + offset;
       if (start >= to || start + child.nodeSize <= from) return;
+      if (isDeleted(child)) return;
       if (child.isText) line += child.text.slice(Math.max(0, from - start), to - start);
       else if (child.type === schema.nodes.data_pill) line += store.pills.get(child.attrs.reference) || '';
       else if (child.type === schema.nodes.line_break) line += '\n';
@@ -1022,6 +1025,20 @@ export function selectedText(anchor = null, head = null) {
   const a = textPos(anchor);
   const b = textPos(head);
   return a === null || b === null ? null : rangeText(Math.min(a, b), Math.max(a, b));
+}
+
+/** Whether text that is deleted, as a tracked change, is between two text
+ * places. */
+export function deletedBetween(anchor, head) {
+  const a = textPos(anchor);
+  const b = textPos(head);
+  let any = false;
+  if (a === null || b === null) return any;
+  view.state.doc.nodesBetween(Math.min(a, b), Math.max(a, b), (node) => {
+    any = any || isDeleted(node);
+    return !any;
+  });
+  return any;
 }
 
 // ---------------------------------------------------------------- find and replace
@@ -1117,14 +1134,19 @@ let lastCorrection = null;
 /** Phase 11 part 5: what `autocorrect.js` does to the text being typed. */
 export const reportTyping = {
   /** The text before the cursor in its paragraph, at most `most` letters
-   * (anything that is not text is U+FFFC, a line break a line end), and
-   * whether the paragraph is set to Arabic. */
+   * (anything that is not text, and each deleted letter, is U+FFFC, a line
+   * break a line end), and whether the paragraph is set to Arabic. */
   before(most) {
     const { $head } = view.state.selection;
     const { lang, dir } = $head.node(2).attrs;
     const at = $head.parentOffset;
+    let text = '';
+    $head.parent.nodesBetween(0, at, (node) => {
+      if (node.isText && !isDeleted(node)) text += node.text;
+      else text += node.type === schema.nodes.line_break ? '\n' : '\ufffc'.repeat(node.nodeSize);
+    });
     return {
-      text: $head.parent.textBetween(Math.max(0, at - most), at, null, (leaf) => (leaf.type === schema.nodes.line_break ? '\n' : '\ufffc')),
+      text: text.slice(Math.max(0, at - most), at),
       arabic: lang ? lang === 'ar' : dir === 'rtl',
     };
   },
@@ -1629,6 +1651,13 @@ function afterWord(command) {
   };
 }
 
+/** The edit `tr` as a tracked change while changes are tracked. */
+function withTracking(tr) {
+  if (!tr.docChanged || tr.getMeta('remote')) return tr;
+  const who = trackingBy();
+  return who ? tracked(tr, view.state, who) : untracked(tr, view.state);
+}
+
 function mount(state) {
   const target = $('editor');
   return new EditorView(target, {
@@ -1673,7 +1702,10 @@ function mount(state) {
       }
       return false;
     },
-    dispatchTransaction(tr) {
+    // What is deleted is not copied along.
+    transformCopied: withoutDeleted,
+    dispatchTransaction(given) {
+      const tr = withTracking(given);
       if (tr.docChanged || tr.selectionSet) typedAt = null;
       const state = view.state.apply(tr);
       view.updateState(state);
@@ -1810,7 +1842,7 @@ function removeMadeBeside(back) {
 /** Every block of the report, for the choice of a cross-reference. */
 function reportBlocks() {
   const out = [];
-  view.state.doc.forEach((section) => section.forEach((b) => out.push({ type: b.type.name, id: b.attrs.id, text: b.textContent, attrs: b.attrs })));
+  view.state.doc.forEach((section) => section.forEach((b) => out.push({ type: b.type.name, id: b.attrs.id, text: liveText(b), attrs: b.attrs })));
   return out;
 }
 
@@ -2393,11 +2425,11 @@ function describeBlock(b) {
   const a = b.attrs;
   switch (b.type.name) {
     case 'heading':
-      return { kind: 'heading', level: a.level, label: shortText(b.textContent) || '(empty heading)' };
+      return { kind: 'heading', level: a.level, label: shortText(liveText(b)) || '(empty heading)' };
     case 'paragraph':
-      return { kind: 'paragraph', level: 0, label: shortText(b.textContent) || '(empty line)' };
+      return { kind: 'paragraph', level: 0, label: shortText(liveText(b)) || '(empty line)' };
     case 'list':
-      return { kind: 'list', level: 0, label: `List: ${shortText(b.textContent, 34) || 'empty'}` };
+      return { kind: 'list', level: 0, label: `List: ${shortText(liveText(b), 34) || 'empty'}` };
     case 'table_ref':
       return { kind: 'table', level: 0, label: `Table: ${a.table}` };
     case 'chart_ref':

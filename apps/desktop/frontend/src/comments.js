@@ -7,8 +7,7 @@
 import { $, fill, h, randomHex, show, toast } from './dom.js';
 import { on, store } from './store.js';
 import { call } from './ipc.js';
-import { dialog } from './calc.js';
-import { askWriting } from './writing.js';
+import { askName, setName, userName } from './username.js';
 import { reportComments } from './editor.js';
 import { editorMode, focusDocument, pagesComments, pagesText } from './pageedit.js';
 import { inTextOrder, markAt, placeCards, said, stamp } from './commentsmodel.js';
@@ -29,8 +28,6 @@ const margin = {
   now: null,
   /** The form open on a card: `{ id, el }`; one at a time. */
   form: null,
-  /** The user's name on their comments. */
-  name: '',
   /** What is coloured on the pages, `{ id, mark, at }`, for clicks. */
   marks: [],
   /** Whether any words may be coloured now, in either editor. */
@@ -165,7 +162,7 @@ const saying = ({ author, created, text }) => [
 function openForm(id, label, text, send) {
   const box = h('textarea', { rows: 3, dir: 'auto', 'aria-label': label });
   box.value = text;
-  const name = margin.name ? null : h('input', { type: 'text', maxlength: '80', placeholder: 'Your name, shown on your comments', 'aria-label': 'Your name' });
+  const name = userName() ? null : h('input', { type: 'text', maxlength: '80', placeholder: 'Your name, shown on your comments', 'aria-label': 'Your name' });
   const submit = async () => {
     if (!box.value.trim()) {
       box.focus();
@@ -205,7 +202,7 @@ function cancel() {
   focusDocument();
 }
 
-const signed = (text) => ({ author: margin.name, text, created: stamp(new Date()) });
+const signed = (text) => ({ author: userName(), text, created: stamp(new Date()) });
 
 function actions(c) {
   const change = (next, label) => reportComments.change({ ...c, ...next }, label);
@@ -303,20 +300,6 @@ function useComment(id, go = false) {
 
 // ---------------------------------------------------------------- commands
 
-/** The user's name on their comments; false when it can't be that. */
-async function setName(value) {
-  const name = value.trim();
-  if (!name) {
-    toast('Type the name to show on your comments first.', 'error');
-    return false;
-  }
-  return askWriting('set_writing_settings', { name });
-}
-
-function changeName() {
-  dialog('Your name', 'Shown on the comments you write from now on, in all your reports.', [{ id: 'name', label: 'Name', value: margin.name }], 'Save', ({ name }) => setName(name));
-}
-
 /** Opens the form for a comment on what is selected. */
 export async function newComment() {
   if (margin.form) {
@@ -346,13 +329,10 @@ function toggle() {
 export function initComments() {
   $('btn-comments').addEventListener('click', toggle);
   $('comments-close').addEventListener('click', toggle);
-  $('comments-name').addEventListener('click', changeName);
+  $('comments-name').addEventListener('click', () => askName());
   $('comments-done').addEventListener('change', (e) => {
     margin.resolved = e.target.checked;
     refreshSoon(0);
-  });
-  on('writing-settings', ({ name }) => {
-    margin.name = name;
   });
   on('document-loaded', () => {
     Object.assign(margin, { list: [], wanted: null, now: null, form: null, marks: [], tops: new Map() });

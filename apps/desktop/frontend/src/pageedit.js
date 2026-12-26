@@ -64,6 +64,7 @@ import {
   pageText,
   reportPaste,
   selectedText,
+  deletedBetween,
   undo,
   redo,
   reportFind,
@@ -975,10 +976,16 @@ async function copySelection() {
   const { anchor, focus } = live;
   if (!anchor || !focus) return false;
   if (anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return false;
-  const r = await call('live_text', { from: anchor.pos, to: focus.pos });
-  if (r.kind !== 'live_text') return false;
+  // The pages' own text has the words that are deleted as a tracked change.
+  const [a, b] = await Promise.all([editPlace(anchor), editPlace(focus)]);
+  let text = a && b && deletedBetween(a, b) ? selectedText(a, b) : null;
+  if (text === null) {
+    const r = await call('live_text', { from: anchor.pos, to: focus.pos });
+    if (r.kind !== 'live_text') return false;
+    text = r.text;
+  }
   try {
-    await navigator.clipboard.writeText(r.text);
+    await navigator.clipboard.writeText(text);
     return true;
   } catch {
     toast('The text could not be copied. Try again, or copy it in the classic editor (View › Classic editor).');

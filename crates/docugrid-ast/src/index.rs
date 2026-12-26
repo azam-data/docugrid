@@ -60,7 +60,7 @@ impl IndexItem {
 #[must_use]
 pub fn index_mark_at<'a>(inlines: &'a [Inline], n: usize) -> Option<&'a IndexTerm> {
     let term = |i: &'a Inline| match i {
-        Inline::Text { marks, .. } => marks.index.as_ref(),
+        Inline::Text { marks, .. } if !i.is_deleted() => marks.index.as_ref(),
         _ => None,
     };
     let index = term(inlines.get(n)?)?;

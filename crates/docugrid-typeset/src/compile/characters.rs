@@ -7,7 +7,7 @@
 
 use std::fmt::Write as _;
 
-use docugrid_ast::{BlockId, Marks, Script};
+use docugrid_ast::{BlockId, Marks, Script, Track};
 
 use super::spacing::CAP_HEIGHT_EM;
 use super::{Ctx, lit, num, rgb};
@@ -168,6 +168,28 @@ impl Ctx<'_> {
             };
         }
         s
+    }
+}
+
+/// What a tracked change is drawn in: words put in underlined, words taken
+/// out struck through.
+const INSERTED_COLOR: &str = "#1D4ED8";
+const DELETED_COLOR: &str = "#DC2626";
+
+/// `s` (an inline's markup) as the tracked change it is.
+pub(super) fn tracked(s: String, track: &Track) -> String {
+    let drawn = |s: String, line: &str, color| {
+        let color = rgb(color);
+        format!("#{line}(stroke: {color})[#text(fill: {color})[{s}];];")
+    };
+    match track {
+        Track {
+            deleted: Some(_), ..
+        } => drawn(s, "strike", DELETED_COLOR),
+        Track {
+            inserted: Some(_), ..
+        } => drawn(s, "underline", INSERTED_COLOR),
+        Track::NONE => s,
     }
 }
 

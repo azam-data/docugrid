@@ -26,6 +26,7 @@ mod format;
 mod history;
 mod index;
 mod model;
+mod track;
 mod validate;
 
 pub use cite::{Citations, RefEntry, RefRun, cite_label, for_each_citation};
@@ -46,4 +47,5 @@ pub use model::{
     SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines, endnote_number,
     image_width_mm,
 };
+pub use track::{Change, JoinedText, Track};
 pub use validate::Limits;

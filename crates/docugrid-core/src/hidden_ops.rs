@@ -73,16 +73,16 @@ fn ends(doc: &Document) -> Vec<HiddenEnd> {
             let after = &inlines[i + 1..];
             let next = after
                 .iter()
-                .position(|i| matches!(i, Inline::Text { .. } | Inline::LineBreak));
+                .position(|i| matches!(i, Inline::Text { .. } | Inline::LineBreak { .. }));
             let kind = match next.map(|n| &after[n]) {
                 None => HiddenKind::Paragraph,
-                Some(Inline::LineBreak) => HiddenKind::Line,
+                Some(Inline::LineBreak { .. }) => HiddenKind::Line,
                 Some(_) => continue,
             };
             end(i, text.len(), kind, next.unwrap_or(after.len()) > 0);
         }
         // An empty last line has a place of its own on the pages.
-        if matches!(inlines.last(), None | Some(Inline::LineBreak)) {
+        if matches!(inlines.last(), None | Some(Inline::LineBreak { .. })) {
             end(inlines.len(), 0, HiddenKind::Paragraph, false);
         }
     });
@@ -148,7 +148,7 @@ mod tests {
             "a",
             vec![
                 Inline::text("one"),
-                Inline::LineBreak,
+                Inline::LineBreak { .. },
                 Inline::text("two "),
                 pill(),
             ],
@@ -157,7 +157,11 @@ mod tests {
         add("c", vec![pill()]);
         add(
             "d",
-            vec![Inline::text("x"), Inline::text("y"), Inline::LineBreak],
+            vec![
+                Inline::text("x"),
+                Inline::text("y"),
+                Inline::LineBreak { .. },
+            ],
         );
         let found: Vec<_> = ends(&doc)
             .into_iter()

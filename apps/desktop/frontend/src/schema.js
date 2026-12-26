@@ -135,6 +135,15 @@ function styledSpan(apply) {
   };
 }
 
+/** A tracked change (Phase TC): who made it and when. Never pasted. */
+function tracked(cls, what) {
+  return {
+    attrs: { author: {}, at: {} },
+    inclusive: false,
+    toDOM: ({ attrs }) => ['span', { class: cls, title: `${what} by ${attrs.author}` }, 0],
+  };
+}
+
 export const schema = new Schema({
   nodes: {
     doc: { content: 'section+' },
@@ -411,6 +420,8 @@ export const schema = new Schema({
       toDOM: ({ attrs }) => ['span', { class: 'comment-mark', 'data-comment': attrs.id }, 0],
     },
     // Lists the words in the report's index (Phase 11).
+    inserted: tracked('change-in', 'Put in'),
+    deleted: tracked('change-out', 'Taken out'),
     index_term: {
       attrs: { term: {}, sub: { default: null } },
       inclusive: false,

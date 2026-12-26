@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::track::{each_text_mut, join_texts};
 use crate::{
     Block, BlockContent, BlockId, Command, Comment, CommentId, Document, Inline, ListItem,
 };
@@ -49,39 +50,18 @@ impl Block {
     /// Takes the names of comments out of its texts: a copy of the words is
     /// not what was commented on.
     pub fn forget_comments(&mut self) {
-        fn texts(inlines: &mut Vec<Inline>) {
-            let mut out: Vec<Inline> = Vec::with_capacity(inlines.len());
-            for mut inline in std::mem::take(inlines) {
-                if let Inline::Text { text, marks } = &mut inline {
-                    marks.comments.clear();
-                    // Words cut apart by a comment are one text again.
-                    if let Some(Inline::Text { text: t, marks: m }) = out.last_mut()
-                        && m == marks
-                    {
-                        t.push_str(text);
-                        continue;
-                    }
-                }
-                out.push(inline);
-            }
-            *inlines = out;
-        }
-        fn items(list: &mut [ListItem]) {
-            for item in list {
-                texts(&mut item.inlines);
-                items(&mut item.children);
-            }
-        }
         if self.commented_runs().is_empty() {
             return;
         }
-        match &mut self.content {
-            BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
-                texts(inlines);
+        each_text_mut(self, &mut |inlines| {
+            for inline in inlines.iter_mut() {
+                if let Inline::Text { marks, .. } = inline {
+                    marks.comments.clear();
+                }
             }
-            BlockContent::List { items: list, .. } => items(list),
-            _ => {}
-        }
+            // Words cut apart by a comment are one text again.
+            *inlines = join_texts(std::mem::take(inlines));
+        });
     }
 }
 

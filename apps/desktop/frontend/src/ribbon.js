@@ -260,9 +260,10 @@ const PANELS = {
           ],
         },
         {
-          name: 'Comments',
+          name: 'Comments and changes',
           pri: 3,
           items: [
+            { adopt: 'btn-track', label: 'Track changes', icon: '±', tip: 'Keep what you type and delete as changes with your name, to be accepted or rejected later (Ctrl+Shift+E)' },
             { label: 'New comment', icon: '🗨', tip: 'Write a comment on the selected words, or on a table, chart or picture (Ctrl+Alt+M)', run: () => newComment() },
             { adopt: 'btn-comments', label: 'Show comments', icon: '☰', tip: 'Show or hide the comments beside the report' },
           ],

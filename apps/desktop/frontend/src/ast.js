@@ -26,36 +26,41 @@ function marksFrom(m) {
   if (m.link) out.push(schema.marks.link.create({ href: m.link }));
   if (m.index) out.push(schema.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
   for (const id of m.comments || []) out.push(schema.marks.comment.create({ id }));
+  out.push(...trackFrom(m.track));
   return out;
 }
+
+/** Tracked changes, on a text or on any other inline. */
+const trackFrom = (track) => ['inserted', 'deleted'].filter((k) => track?.[k]).map((k) => schema.marks[k].create(track[k]));
 
 export function inlinesToNodes(inlines) {
   const out = [];
   for (const i of inlines || []) {
+    const add = (node) => out.push(i.track ? node.mark(trackFrom(i.track)) : node);
     switch (i.type) {
       case 'text':
         if (i.text) out.push(schema.text(i.text, marksFrom(i.marks)));
         break;
       case 'data_pill':
-        out.push(schema.nodes.data_pill.create({ reference: i.reference }));
+        add(schema.nodes.data_pill.create({ reference: i.reference }));
         break;
       case 'citation':
-        out.push(schema.nodes.citation.create({ source: i.source, pages: i.pages ?? null }));
+        add(schema.nodes.citation.create({ source: i.source, pages: i.pages ?? null }));
         break;
       case 'sparkline':
-        out.push(schema.nodes.sparkline.create({ reference: i.reference, style: i.style || 'line', color: i.color || null }));
+        add(schema.nodes.sparkline.create({ reference: i.reference, style: i.style || 'line', color: i.color || null }));
         break;
       case 'math':
-        out.push(schema.nodes.math_inline.create({ latex: i.latex }));
+        add(schema.nodes.math_inline.create({ latex: i.latex }));
         break;
       case 'cross_ref':
-        out.push(schema.nodes.cross_ref.create({ target: i.target }));
+        add(schema.nodes.cross_ref.create({ target: i.target }));
         break;
       case 'footnote':
-        out.push(schema.nodes.footnote.create({ inlines: i.inlines, endnote: Boolean(i.endnote) }));
+        add(schema.nodes.footnote.create({ inlines: i.inlines, endnote: Boolean(i.endnote) }));
         break;
       case 'line_break':
-        out.push(schema.nodes.line_break.create());
+        add(schema.nodes.line_break.create());
         break;
       default:
         break;
@@ -155,6 +160,10 @@ function marksTo(marks) {
       case 'comment':
         m.comments = [...(m.comments || []), mk.attrs.id].sort();
         break;
+      case 'inserted':
+      case 'deleted':
+        m.track = { ...m.track, [mk.type.name]: { author: mk.attrs.author, at: mk.attrs.at } };
+        break;
       default:
         break;
     }
@@ -176,27 +185,29 @@ export function nodesToInlines(node) {
       }
       return;
     }
+    const { track } = marksTo(child.marks);
+    const put = (inline) => out.push(track ? { ...inline, track } : inline);
     switch (child.type.name) {
       case 'data_pill':
-        out.push({ type: 'data_pill', reference: child.attrs.reference });
+        put({ type: 'data_pill', reference: child.attrs.reference });
         break;
       case 'sparkline':
-        out.push({ type: 'sparkline', ...toAst(child.attrs) });
+        put({ type: 'sparkline', ...toAst(child.attrs) });
         break;
       case 'citation':
-        out.push(child.attrs.pages ? { type: 'citation', source: child.attrs.source, pages: child.attrs.pages } : { type: 'citation', source: child.attrs.source });
+        put(child.attrs.pages ? { type: 'citation', source: child.attrs.source, pages: child.attrs.pages } : { type: 'citation', source: child.attrs.source });
         break;
       case 'math_inline':
-        out.push({ type: 'math', latex: child.attrs.latex });
+        put({ type: 'math', latex: child.attrs.latex });
         break;
       case 'cross_ref':
-        out.push({ type: 'cross_ref', target: child.attrs.target });
+        put({ type: 'cross_ref', target: child.attrs.target });
         break;
       case 'footnote':
-        out.push({ type: 'footnote', inlines: child.attrs.inlines, ...(child.attrs.endnote && { endnote: true }) });
+        put({ type: 'footnote', inlines: child.attrs.inlines, ...(child.attrs.endnote && { endnote: true }) });
         break;
       case 'line_break':
-        out.push({ type: 'line_break' });
+        put({ type: 'line_break' });
         break;
       default:
         break;

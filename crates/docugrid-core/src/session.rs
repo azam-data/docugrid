@@ -1451,6 +1451,7 @@ impl<H: Host> Session<H> {
             endnotes_at: doc.document().endnotes_at,
             details: doc.document().details.clone(),
             comments: doc.document().comments.len(),
+            track_changes: doc.document().track_changes,
             locked_file: self.locked.as_ref().map(|l| l.from.name()),
         }
     }
@@ -1923,7 +1924,7 @@ impl<H: Host> Session<H> {
         if wanted.is_empty() {
             return out;
         }
-        let input = self.snapshot(true);
+        let input = self.snapshot(true, true);
         let used: Option<std::collections::BTreeSet<[u8; 32]>> = docugrid_typeset::used_fonts_with(
             &*self.runner,
             input.input(ExportPreset::Digital),
@@ -1998,12 +1999,21 @@ impl<H: Host> Session<H> {
         out
     }
 
-    fn snapshot(&mut self, lenient: bool) -> RenderInput {
+    /// `lenient`: a value that can't be shown says so in its place, instead
+    /// of stopping the render. The changes tracked in the text are drawn on
+    /// the live pages only; everything else shows the text as it is with
+    /// them accepted.
+    fn snapshot(&mut self, lenient: bool, shows_changes: bool) -> RenderInput {
         let fonts = self.doc_fonts();
         let data = self.doc.resolved();
+        let document = self.doc.document();
         RenderInput {
             fonts,
-            document: self.doc.document().clone(),
+            document: if shows_changes {
+                document.clone()
+            } else {
+                document.accepted()
+            },
             theme: self.doc.theme.clone(),
             charts: self.doc.charts.clone(),
             assets: self.doc.assets.clone(),
@@ -2012,7 +2022,7 @@ impl<H: Host> Session<H> {
     }
 
     fn preview(&mut self, max_pages: u32, hidden: &[PdfLayer]) -> Step {
-        let input = self.snapshot(true);
+        let input = self.snapshot(true, false);
         let timeout = self.config.preview_timeout;
         let max = usize::try_from(max_pages.clamp(1, 20)).unwrap_or(3);
         let hidden = typeset_layers(hidden);
@@ -2036,7 +2046,7 @@ impl<H: Host> Session<H> {
     }
 
     fn page_map(&mut self) -> Step {
-        let input = self.snapshot(true);
+        let input = self.snapshot(true, false);
         let timeout = self.config.preview_timeout;
         let runner = Arc::clone(&self.runner);
         Step::Later(Box::new(move || {
@@ -2051,6 +2061,14 @@ impl<H: Host> Session<H> {
         }))
     }
 
+    /// What an export says about the report's tracked changes, if it has any.
+    fn changes_note(&self) -> Option<String> {
+        self.doc.document().has_changes().then(|| {
+            "it shows the text with all tracked changes made; they are still marked in the report"
+                .to_owned()
+        })
+    }
+
     fn export(
         &mut self,
         preset: Preset,
@@ -2058,7 +2076,8 @@ impl<H: Host> Session<H> {
         hidden: &[PdfLayer],
         signback_marks: bool,
     ) -> Result<Step> {
-        let input = self.snapshot(false);
+        let input = self.snapshot(false, false);
+        let note = self.changes_note();
         // Headings out of order would stop the PDF/UA check with Typst's
         // own words; say it in plain words first.
         let headings = input.document.heading_order_problems();
@@ -2108,7 +2127,7 @@ impl<H: Host> Session<H> {
                     Ok(()) => Response::Exported {
                         file_name: file_name(&path),
                         pages: out.pages,
-                        warnings: out.warnings,
+                        warnings: out.warnings.into_iter().chain(note).collect(),
                     },
                     Err(e) => Response::error(scrub_paths(
                         &format!("could not write the PDF: {e}"),
@@ -2121,7 +2140,8 @@ impl<H: Host> Session<H> {
     }
 
     fn export_docx(&mut self) -> Result<Step> {
-        let input = self.snapshot(false);
+        let input = self.snapshot(false, false);
+        let note = self.changes_note();
         if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
             return Ok(Step::Reply(match e {
                 CompileError::BrokenReferences(list) => Response::ExportBlocked { problems: list },
@@ -2139,7 +2159,7 @@ impl<H: Host> Session<H> {
                 Ok(out) => match write_atomic(&path, &out.bytes) {
                     Ok(()) => Response::ExportedDocx {
                         file_name: file_name(&path),
-                        warnings: out.warnings,
+                        warnings: out.warnings.into_iter().chain(note).collect(),
                     },
                     Err(e) => Response::error(scrub_paths(
                         &format!("could not write the Word file: {e}"),
@@ -3360,7 +3380,7 @@ fn block_references(b: &Block) -> Vec<(&'static str, String)> {
     fn walk(list: &[Inline], out: &mut Found) {
         for i in list {
             match i {
-                Inline::DataPill { reference } => out.push(("Data Pill", reference.clone())),
+                Inline::DataPill { reference, .. } => out.push(("Data Pill", reference.clone())),
                 Inline::Sparkline(s) => out.push(("Sparkline", s.reference.clone())),
                 Inline::Footnote { inlines, .. } => walk(inlines, out),
                 _ => {}

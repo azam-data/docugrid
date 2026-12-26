@@ -33,6 +33,8 @@ import { initSafety, openRecovery, tellRecovered, autosaveOn, toggleAutosave } f
 import { openDetails } from './details.js';
 import { initThumbs } from './thumbs.js';
 import { initComments, newComment } from './comments.js';
+import { initTracking, toggleTracking } from './tracking.js';
+import { initUserName } from './username.js';
 import { initPageEditor, editorMode, setEditorMode, focusDocument } from './pageedit.js';
 
 // ---------------------------------------------------------------- workspaces
@@ -546,6 +548,9 @@ function shortcuts(e) {
   } else if (k === 'm' && e.altKey && !e.shiftKey && !e.getModifierState('AltGraph') && store.workspace === 'document') {
     e.preventDefault();
     newComment();
+  } else if (k === 'e' && e.shiftKey && !e.altKey && store.workspace === 'document') {
+    e.preventDefault();
+    toggleTracking();
   } else if (e.shiftKey && !e.altKey && e.code === 'Digit8' && store.workspace === 'document') {
     e.preventDefault();
     toggleHidden();
@@ -673,7 +678,9 @@ async function start() {
   initRecent();
   initSafety();
   initVersions();
+  initUserName();
   initComments();
+  initTracking();
   askWriting('writing_settings');
 
   const info = await appInfo();
