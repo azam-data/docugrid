@@ -29,7 +29,7 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
 5. **TC-3a:** the review pane; accept and reject, one or all; the pages without
    the marks. (Done.)
 6. **TC-3b:** Word's own tracked changes, a PDF with the marks; the phase's
-   end.
+   end. (Done.)
 
 ## Comments (session 1)
 
@@ -233,3 +233,32 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   typing pauses).
 - A new request also goes in `COMMANDS` in `docugrid-cli/src/policy.rs` (the
   parity test says so).
+
+## Word's tracked changes and a PDF with the marks (session 6)
+
+- **Asked for by the export:** `export_pdf`, `export_docx` and `preview` have
+  `changes` (default no: the final text). **Publish** shows a **Tracked changes**
+  box while the report has some; the Word copy keeps them unless unticked, the
+  PDF only when ticked. The final text is checked first, so a report that can't
+  be exported without its changes can't be with them either.
+- **Word** (`docugrid-docx/src/changes.rs`): `Changes::runs` puts `w:ins` and
+  `w:del` round runs and equations, always inside a link; `end` is for the end of
+  a paragraph, `look` for `w:rPrChange` and `w:pPrChange`, and `whole` goes over
+  the finished XML of a block put in or taken out whole. `text_props` and `list`
+  make a paragraph's properties twice when its look changed (`before`). A table
+  that was taken out gets no landscape page. `w:trackRevisions` when tracking is
+  on in the report.
+- **PDF** (`docugrid-typeset/src/compile/changes.rs`): `shows_changes` is any
+  compile but the live one of a report with changes. Marks `<dg-cb>` and
+  `<dg-ce>` stand round changed blocks, and `dg-changes` draws bars, frames and
+  the names at the foot from where they landed, in the page's foreground, so the
+  text does not move. A mark at the very end of a paragraph is moved out of it by
+  Typst (and then below the space after it): `text_end` puts an empty box last.
+- **Known limits:** a new table on a landscape page of its own leaves that page,
+  empty, when it is rejected in Word; a large first letter taken away does not
+  come back there; a bar that
+  goes on over a page in page columns shows at its start and end only; with a
+  bottom margin under about 15 mm the names can touch the footer. LibreOffice
+  drops the tracked changes that come after a large first letter, tracked or not.
+- **Checked on the cloud machine:** the Word copy opened in LibreOffice, all
+  accepted and all rejected; the PDF as pictures. Not opened in real Word yet.
