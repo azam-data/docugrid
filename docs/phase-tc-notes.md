@@ -105,3 +105,14 @@ changes, 6 sessions). `phase-wp-notes.md` covers the phase before.
   drop); `docugrid-ast/tests/track.rs` and `trackmodel.test.mjs` have the tests.
 - **For session 4:** on the live pages, deleted notes, citations and headings
   still count in numbering and contents lists.
+- **Known limits:** a copy in the classic editor or on the pages leaves deleted
+  words behind, but a copy with some on the pages also leaves equations and
+  references out; two people who gave no name are both "Author".
+- **Checked on the cloud machine:** ast, core (but the three tests that need the
+  data engine), typeset, docx and cli tests, 198 unit tests, `npm run check`,
+  clippy; typing and deleting in both editors in jsdom (`track.mjs` in the
+  project folder's `.task-notes`, and `comments.mjs` again). Not run: e2e
+  (`tracking.spec.mjs`), the Windows app, a Bangla keyboard in the classic
+  editor, spelling over deleted letters (no dictionaries here), typing speed.
+- To build only once, run every cargo test with the same four packages:
+  `-p docugrid-typeset -p docugrid-docx -p docugrid-core -p docugrid-cli`.

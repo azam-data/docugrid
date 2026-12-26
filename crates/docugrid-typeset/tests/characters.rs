@@ -342,6 +342,6 @@ fn tracked_changes_stay_in_the_text() {
             assert!(svg.contains(color), "{color}");
         }
         // The caret goes through both.
-        check_steps(live, "Net lossgain\nrose");
+        check_steps(live, "Net lossgainrose");
     });
 }

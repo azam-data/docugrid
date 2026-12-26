@@ -1,5 +1,6 @@
 //! Tracked changes (Phase TC): in the file, and left out of what the text
 //! says.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use docugrid_ast::{
     AstError, Block, BlockContent, Change, Document, FindOptions, Finder, Inline, JoinedText,

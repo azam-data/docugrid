@@ -350,7 +350,7 @@ fn the_guide_covers_every_key_and_value() {
     let mut words = std::collections::BTreeSet::new();
     walk(&template::schema(), &mut words);
     assert!(words.len() > 60, "{words:?}");
-    // Review comments, and the parts of tables, charts and sparklines, which
+    // Review comments and tracked changes, and the parts of tables, charts and sparklines, which
     // templates can't hold yet.
     let skip = [
         "comments",
@@ -359,6 +359,11 @@ fn the_guide_covers_every_key_and_value() {
         "author",
         "created",
         "resolved",
+        "track",
+        "track_changes",
+        "inserted",
+        "deleted",
+        "at",
         "layout",
         "lines",
         "all",
