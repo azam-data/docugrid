@@ -37,9 +37,9 @@ use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
     Align, Block, BlockContent, BlockId, BlockTrack, BorderStyle, Change, ChartWidth, Citations,
-    Comment, ContentsList, DocumentDetails, FormatChange, Indents, IndexTerm, Inline,
-    Lang, Marks, ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement, Script, Section,
-    Sparkline, TabAlign, TabLeader, TabStop, TableLayout, TableLines, Track, index_mark_at,
+    Comment, ContentsList, DocumentDetails, FormatChange, Indents, IndexTerm, Inline, Lang, Marks,
+    ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement, Script, Section, Sparkline,
+    TabAlign, TabLeader, TabStop, TableLayout, TableLines, Track, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;

@@ -27,8 +27,11 @@ impl Host for OneFile {
     fn pick_open(&mut self, _: FileKind) -> Option<PathBuf> {
         Some(self.0.clone())
     }
-    fn pick_save(&mut self, _: FileKind, _: &str) -> Option<PathBuf> {
-        Some(self.0.clone())
+    fn pick_save(&mut self, kind: FileKind, suggested: &str) -> Option<PathBuf> {
+        match kind {
+            FileKind::Pdf | FileKind::Docx => Some(self.0.with_file_name(suggested)),
+            _ => Some(self.0.clone()),
+        }
     }
     fn open_link(&mut self, _: &str) -> std::result::Result<(), String> {
         Ok(())
@@ -87,6 +90,7 @@ struct Bench {
 fn session(file: PathBuf, engine: &Arc<Engine>) -> Session<OneFile> {
     let config = SessionConfig {
         crash_guard: false,
+        layout_in_app: Some(crate::layout_in_app()),
         ..SessionConfig::default()
     };
     let mut s = Session::new(OneFile(file), config).unwrap();
@@ -165,6 +169,15 @@ impl Bench {
     fn total(&mut self) -> String {
         let r = self.ok(json!({"cmd":"resolve_pills","references":["Sheet1!A1"]}));
         r["values"][0].as_str().unwrap_or("#REF!").to_owned()
+    }
+
+    /// Writes the total in the open document.
+    fn write_total(&mut self, id: &str) {
+        let block = json!({"id":id,"content":{"type":"paragraph","inlines":[
+            {"type":"data_pill","reference":"Sheet1!A1"}]}});
+        let section = self.s.doc.document().sections[0].id.to_string();
+        self.ok(json!({"cmd":"edit","label":"Insert","commands":[
+            {"op":"insert_block","section":section,"index":0,"block":block}]}));
     }
 
     fn chart(&self) -> Vec<Option<f64>> {
@@ -345,4 +358,65 @@ fn damaged_rows_are_refused() {
     ] {
         assert!(read(&bad).is_err(), "{bad}");
     }
+}
+
+/// Phase MD: a group's file has each document with its own numbers and look,
+/// and the open document is as it was.
+#[test]
+fn a_group_is_exported_with_each_documents_numbers() {
+    let mut b = Bench::new();
+    b.write_total("total");
+    let first = b.s.doc.package.open_id().to_string();
+    let second = b.add_document("Khulna");
+    b.write_total("total");
+    b.set("Period", "Q4");
+    b.ok(json!({"cmd":"rename_document","id":first,"name":"Dhaka"}));
+    b.ok(json!({"cmd":"save"}));
+
+    let group = json!({"title":"Branch pack","numbers":"run_on","cover":true,"contents":true});
+    let r = b.ok(json!({"cmd":"export_pdf","preset":"digital","group":group}));
+    assert_eq!(
+        (&r["kind"], &r["pages"]),
+        (&json!("exported"), &json!(4)),
+        "{r}"
+    );
+    assert_eq!(r["file_name"], "Branch pack.pdf");
+    let pdf = std::fs::read(b.dir.path().join("Branch pack.pdf")).unwrap();
+    let text = docugrid_typeset::extract_tagged_text(&pdf).unwrap();
+    let text: Vec<&str> = text.iter().map(|t| t.text.trim()).collect();
+    for line in ["Branch pack", "30 in Q3", "30 in Q4"] {
+        assert_eq!(
+            text.iter().filter(|t| **t == line).count(),
+            1,
+            "{line}: {text:?}"
+        );
+    }
+    // It is one file to sign.
+    let signed = signback_core::Exported::open(&pdf).unwrap();
+    assert_eq!(signed.page_count(), 4);
+
+    let r = b.ok(json!({"cmd":"export_docx","group":{"name":"documents"}}));
+    assert_eq!(r["file_name"], "Documents.docx", "{r}");
+
+    // Nothing changed here.
+    let state = b.ok(json!({"cmd":"state"}));
+    assert_eq!(
+        (&state["document"], &state["dirty"]),
+        (&json!(second), &json!(false))
+    );
+    assert_eq!((b.total().as_str(), b.chart().len()), ("30 in Q4", 1));
+
+    // What stops it is named with the document it is in.
+    b.open(&first);
+    b.ok(json!({"cmd":"set_document_setting","name":"Period"}));
+    b.open(&second);
+    let r = b.ok(json!({"cmd":"export_pdf","preset":"digital","group":{}}));
+    assert_eq!(r["kind"], "export_blocked");
+    let problem = r["problems"][0].as_str().unwrap();
+    assert!(problem.starts_with("Dhaka: Now: no setting"), "{problem}");
+    let r = b.call(json!({"cmd":"export_pdf","preset":"digital","group":{"name":"Other"}}));
+    assert_eq!(r["message"], "That group is not in this file.");
+    b.ok(json!({"cmd":"add_group","name":"Empty"}));
+    let r = b.call(json!({"cmd":"export_docx","group":{"name":"Empty"}}));
+    assert_eq!(r["message"], "There are no documents in Empty.");
 }

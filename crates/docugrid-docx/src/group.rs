@@ -162,7 +162,7 @@ impl<'a> Writer<'a> {
 
     /// Has the notes start again from 1 with the document's `first` section.
     pub(crate) fn notes_restart(&self, first: bool) -> String {
-        const RESTART: &str = "<w:numRestart w:val=\"eachSect\"/>";
+        const RESTART: &str = "<w:numStart w:val=\"1\"/><w:numRestart w:val=\"eachSect\"/>";
         let Some(place) = self.place.as_ref().filter(|p| first && p.nth > 0) else {
             return String::new();
         };
