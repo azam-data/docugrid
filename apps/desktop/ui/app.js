@@ -12754,7 +12754,7 @@
   var MAX_LEVELS = 8;
   var MAX_START = 9999;
   var NUMBERS = [["1.", "1.  2.  3."], ["1)", "1)  2)  3)"], ["a)", "a)  b)  c)"], ["a.", "a.  b.  c."], ["i.", "i.  ii.  iii."], ["1.1", "1  1.1  1.1.1"]];
-  var BULLETS = [["•", "•  Dot"], ["–", "–  Dash"], ["▪", "▪  Square"], ["✓", "✓  Tick"]];
+  var BULLETS = [["•", "Dots  •"], ["–", "Dashes  –"], ["▪", "Squares  ▪"], ["✓", "Ticks  ✓"]];
   var NUMBER = /^(?:([1aAiI])[.)]|\(([1aAiI])\))$/;
   var BULLET = /^[^\p{L}\p{N}\p{M}\p{C}\p{Z}]$/u;
   var isNumber = (marker) => marker === "1.1" || NUMBER.test(marker);
@@ -13847,6 +13847,7 @@
     if (!next2 || Math.max(...next2.items.map(depthOf)) > MAX_LEVELS) return null;
     return { node: node.copy(Fragment.from(next2.items)), path: next2.path };
   }
+  var flatItems = (list2) => list2.content.content.flatMap((item2) => [item2, ...item2.childCount > 1 ? flatItems(item2.child(1)) : []]);
   function listHere({ selection: { $from } }) {
     if ($from.depth < 2 || $from.node(2).type !== schema.nodes.list) return null;
     const path = [];
@@ -17657,7 +17658,7 @@
       attrs: {
         list: list2,
         title: title === themeTitle(list2, look2) ? null : title,
-        levels: list2 === "headings" && n < 3 ? n : null
+        levels: list2 === "headings" && n !== 3 ? n : null
       }
     };
   }
@@ -19297,8 +19298,9 @@
       }
       const paras = [];
       const kept = keptAttrs(b.node);
-      b.node.forEach((li, _o, i2) => {
-        const own = { ...kept, track: li.firstChild.attrs.track, format: listPart(kept.format, i2, b.node.childCount) };
+      const items2 = flatItems(b.node);
+      items2.forEach((li, i2) => {
+        const own = { ...kept, track: li.firstChild.attrs.track, format: listPart(kept.format, i2, items2.length) };
         paras.push(schema.nodes.paragraph.create(i2 === 0 ? own : { ...own, id: null, span: null }, li.firstChild.content));
       });
       view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));

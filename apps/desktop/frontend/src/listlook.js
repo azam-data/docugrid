@@ -9,7 +9,7 @@ export const MAX_START = 9999;
 
 /** The numbers and bullets offered, each with what the first items show. */
 export const NUMBERS = [['1.', '1.  2.  3.'], ['1)', '1)  2)  3)'], ['a)', 'a)  b)  c)'], ['a.', 'a.  b.  c.'], ['i.', 'i.  ii.  iii.'], ['1.1', '1  1.1  1.1.1']];
-export const BULLETS = [['•', '•  Dot'], ['–', '–  Dash'], ['▪', '▪  Square'], ['✓', '✓  Tick']];
+export const BULLETS = [['•', 'Dots  •'], ['–', 'Dashes  –'], ['▪', 'Squares  ▪'], ['✓', 'Ticks  ✓']];
 
 const NUMBER = /^(?:([1aAiI])[.)]|\(([1aAiI])\))$/;
 // A sign that shows by itself: no letter, number, space or joining sign.

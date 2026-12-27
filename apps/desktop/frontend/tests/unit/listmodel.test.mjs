@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { blockToNode, docToNode, nodeToBlock } from '../../src/ast.js';
 import { cleanLook, isMarker, markerAt, markerText, withMarker } from '../../src/listlook.js';
-import { atItemStart, changeList, itemMarkers, itemTextAt, listHere, moveItemBy } from '../../src/listmodel.js';
+import { atItemStart, changeList, flatItems, itemMarkers, itemTextAt, listHere, moveItemBy } from '../../src/listmodel.js';
 
 const item = (text, ...children) => ({ inlines: [{ type: 'text', text }], ...(children.length && { children }) });
 const list = (id, ordered, look, ...items) => ({ id, content: { type: 'list', ordered, ...(look && { look }), items } });
@@ -77,6 +77,7 @@ test('an item goes under the one above, and out again after it', () => {
   const out = run(at(two, [0, 1]), moveItemBy(false));
   assert.equal(items(out), 'a(b) c(d) e');
   assert.deepEqual(listHere(out).path, [1]);
+  assert.deepEqual(flatItems(two.firstChild.firstChild).map((i) => i.firstChild.textContent), ['a', 'b', 'c', 'd', 'e']);
   assert.equal(run(at(two, [0]), moveItemBy(true)), null, 'nothing above the first');
   assert.equal(run(at(two, [1]), moveItemBy(false)), null, 'out already');
   assert.ok(atItemStart(at(two, [1])) && !atItemStart(at(two, [1], 1)));

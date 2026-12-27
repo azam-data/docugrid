@@ -93,3 +93,37 @@ the numbers of the items that fail.
 31. **Classic editor:** switch to it under **View**. The styles should show there too.
 32. **Save and open:** save, close and open the report. The styles should still be
     there. A report without styles should still open in the version before this one.
+
+## Headings 4 to 6 and list formats (session 4)
+
+33. **Small headings:** the style box should offer **Heading 4**, **5** and **6**.
+    On an empty line type `####` and a space: it should become a Heading 4. Each
+    should be numbered on (1.1.1.1) and look the same in the classic editor.
+34. **Contents list:** click **Insert > Contents list**. **Headings listed** should
+    go up to **All headings** (1 to 6). Left alone, a list should still show 1 to 3.
+35. **List formats:** put the cursor in a paragraph and click the new **1.a▾** button
+    beside the list buttons (Home > Paragraph). Pick **a) b) c)**. It should become a
+    lettered list. Try **i.**, **1 1.1 1.1.1**, **Dashes** and **Ticks**.
+36. **Levels:** press Enter for a new item, then `Tab`: it should go under the item
+    above. `Shift+Tab` at the start of the item should bring it out again, and so should
+    `Enter` on an empty one. The menu's **Move the item in** and **out** do the same.
+37. **One level at a time:** with the cursor in an item that is under another,
+    pick **i. ii. iii.**: only that level should change.
+38. **Another mark:** click **Other…** and type `(A)`, then `★`. Both should work.
+    `x1` should be refused with a word on why.
+39. **Where numbers start:** click **Start at…** and type 5. Then make a second
+    numbered list further down and click **Continue the list above**: its numbers should
+    go on, and follow when you add an item to the first.
+40. **Typing a list:** on an empty line type `a)` and a space, then `(1)` and a
+    space on another. Each should start a list marked so.
+41. **List off:** click the numbered list button on a list with levels. Every item,
+    also those under others, should become a paragraph.
+42. **Style on a list:** give a style with a colour and a larger size to a list and to
+    a heading (a heading only by an agent). The numbers and bullets should follow.
+43. **PDF and Word:** export both. The numbers and bullets should be those of the
+    pages. In Word, add an item to a list: the numbers after it should follow, also
+    in a list that continues it.
+44. **Paste:** copy a list that starts at c. from a web page or Word on the web. It
+    should keep its letters and its first one.
+45. **Old reports:** open one made before this version. Its lists should look as they
+    did.

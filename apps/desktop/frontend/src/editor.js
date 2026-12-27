@@ -8,7 +8,7 @@ import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlockAs, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { cleanLook } from './listlook.js';
-import { atItemStart, changeList, itemMarkers, moveItemBy } from './listmodel.js';
+import { atItemStart, changeList, flatItems, itemMarkers, moveItemBy } from './listmodel.js';
 import { schema, isSafeLink, keptAttrs, listOf, trackAttrs, COLOR_RE } from './schema.js';
 import { blockToNode, docToNode, snapshot, diff, collectPills, lookOfMarks, newBlockId, newSectionId, nodesToInlines } from './ast.js';
 import { applyLook, spansIn } from './celllook.js';
@@ -523,8 +523,9 @@ function toggleList(ordered) {
     }
     const paras = [];
     const kept = keptAttrs(b.node);
-    b.node.forEach((li, _o, i) => {
-      const own = { ...kept, track: li.firstChild.attrs.track, format: listPart(kept.format, i, b.node.childCount) };
+    const items = flatItems(b.node);
+    items.forEach((li, i) => {
+      const own = { ...kept, track: li.firstChild.attrs.track, format: listPart(kept.format, i, items.length) };
       paras.push(schema.nodes.paragraph.create(i === 0 ? own : { ...own, id: null, span: null }, li.firstChild.content));
     });
     view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));

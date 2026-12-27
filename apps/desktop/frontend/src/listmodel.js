@@ -77,6 +77,9 @@ export function moveItem(node, path, inwards) {
   return { node: node.copy(Fragment.from(next.items)), path: next.path };
 }
 
+/** The items of `list` and of the lists under it, one after the other. */
+export const flatItems = (list) => list.content.content.flatMap((item) => [item, ...(item.childCount > 1 ? flatItems(item.child(1)) : [])]);
+
 /** The list the cursor is in, as `{ node, pos, path }`; `path` is where its
  * item is, and as long as the item's level. Null outside a list. */
 export function listHere({ selection: { $from } }) {

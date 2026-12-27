@@ -262,7 +262,7 @@ fn colours_fonts_and_references_are_strict() {
 fn structural_rules_are_enforced() {
     // Heading level
     let mut v = sample_json();
-    v["sections"][0]["blocks"][0]["content"]["level"] = json!(4);
+    v["sections"][0]["blocks"][0]["content"]["level"] = json!(7);
     assert!(matches!(reparse(v), Err(AstError::Invalid { .. })));
     // Nested footnote
     let mut v = sample_json();
@@ -976,8 +976,8 @@ fn endnotes_and_contents_lists_are_checked_and_undo() {
             serde_json::json!({"type": "contents", "list": "tables", "title": ""}),
             true,
         ),
-        (serde_json::json!({"type": "contents", "levels": 3}), true),
-        (serde_json::json!({"type": "contents", "levels": 4}), false),
+        (serde_json::json!({"type": "contents", "levels": 6}), true),
+        (serde_json::json!({"type": "contents", "levels": 7}), false),
         (
             serde_json::json!({"type": "contents", "list": "figures", "levels": 1}),
             false,

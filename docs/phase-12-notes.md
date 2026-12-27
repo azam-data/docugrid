@@ -29,7 +29,7 @@ styles, list formats and the report's look, 5 sessions).
 2. **12-1b:** the list of templates with previews; fields of more than one line.
    (Done.)
 3. **12-2a:** own styles for paragraphs and words. (Done.)
-4. **12-2b:** Headings 4 to 6 and list formats, with the styles' last ends (below).
+4. **12-2b:** Headings 4 to 6 and list formats, with the styles' last ends. (Done.)
 5. **12-3:** the report's look; the phase's end.
 
 ## Templates with data (session 1)
@@ -133,8 +133,7 @@ styles, list formats and the report's look, 5 sessions).
 - **Agents:** `save_style { id?, style }`, `remove_style { id }` (theme undo steps),
   `styles` in the state; in the MCP text and `TEMPLATE-GUIDE.md`. A template that
   names a style it doesn't have is refused.
-- **Known limits:** a heading's number and a list's numbers and bullets keep
-  the report's look in the PDF; built-in styles can't be changed here (session 5's
+- **Known limits:** built-in styles can't be changed here (session 5's
   window does their fonts and colours); no style builds on another; a style's
   highlight shows in the classic editor on words only; the bundled fonts have no
   italics, so italic shows only with a PC font (as before); saved texts bring
@@ -146,23 +145,57 @@ styles, list formats and the report's look, 5 sessions).
   real Word, and the typing speed: a key now copies the section's blocks when it
   uses styles, so measure a long report with styles at the end of the phase.
 
-## For session 4 (Headings 4 to 6, list formats)
+## Headings 4 to 6 and list formats (session 4)
 
-- **Headings stop at 3 in:** `docugrid-ast/src/validate.rs` (a heading's level,
-  a contents list's levels), `heading_size_pt: [f64; 3]` in `Typography`
-  (`docugrid-typeset/src/theme.rs`, and `TypeLook` in `ipc.rs`), `compile.rs`
-  (about line 973) and `compile/spacing.rs`, `docugrid-docx/src/lib.rs` (about
-  line 2032), and in the UI `pagelook.js`, `schema.js` (a contents block's
-  levels), `editor.js` and the style box. A theme with three sizes must still
-  load, and `TEMPLATE-GUIDE.md` says three.
-- **Lists** are `BlockContent::List { ordered, items }` in
-  `docugrid-ast/src/model.rs`; drawn in `compile.rs`, read back in
-  `readback.rs`, exported in `docugrid-docx/src/lib.rs`.
-- **List formats** (1, a, i, 1.1, bullets of your choice, start at a number,
-  continue the list above) must also be in `StyledAs::List` (`track.rs`: the look
-  before a tracked change), in the Word copy's `numbering`, in `validate.rs` and in the
-  classic editor's lists. If a style is to carry a list format, put it in `ParagraphFormat` as a
-  `FormatPart`; else leave it on the list.
-- **Heading and list numbers in a style** (the limit above) can go with this.
-- Both `Document` and `Theme` refuse keys they don't know, so new ones must be
-  optional and left out when unused.
+- **Headings:** `BlockContent::MAX_HEADING_LEVEL` is 6. `HeadingSizes` in
+  `docugrid-typeset/src/theme.rs` has six sizes; a theme may give three, and is
+  written with three while 4 to 6 only follow Heading 3, so an older DocuGrid still
+  reads it. A contents list that doesn't say has Headings 1 to 3, as before
+  (`USUAL_CONTENTS_LEVELS`), in the PDF and in Word.
+- **The list's look:** `docugrid-ast/src/list.rs`. `ListLook { markers, start,
+  continues }` on `BlockContent::List` and `StyledAs::List` (left out when
+  automatic). A `Marker` is written as its first item: `1.`, `a)`, `(i)`, `1.1` or a
+  bullet; one for each level, so a numbered list can have bullets under it.
+  `Document::list_starts` works out the first numbers: a list continues the
+  nearest one above with the same first marker. **Phase MD:** it counts through the
+  whole file, so it must start afresh in each document.
+- **Drawn by** `compile/lists.rs` (Typst's `enum` and `list`; an automatic list is
+  written as before) and `docugrid-docx/src/lists.rs` (Word's numbering; a list that
+  continues one of the same look is the same list to Word). Both take
+  `marker_look`, what a paragraph style gives numbers and bullets: bold, italic,
+  colour, font and size. `heading_number` does colour, font and size for headings.
+- **App:** `listlook.js` (the same rules as `list.rs`: change both),
+  `listmodel.js` (what stands before each item, moving an item, the commands),
+  `lists.js` (the menu `fmt-list`), `listPlugin` in `editor.js` (the classic
+  editor's numbers, `data-marker`). Tab and Shift+Tab at the start of an item move
+  it; before, no item could be put under another but by a paste.
+- **Decisions:** a list format stays on the list, not in a style. The Word copy now has
+  the pages' marks in an automatic list too (it had a., i. and other bullets under the
+  first level). Turning a list off keeps the items under others (they were lost).
+- **Known limits:** one item moves at a time, not a selection; a list pasted from
+  Word itself (not the web) gets automatic marks; a bullet that neither the bundled
+  fonts nor the PC's has shows as a box; in Word, numbers of three digits stand
+  closer to their text than on the pages; moving an item isn't a tracked change; the
+  Word copy still has no heading numbers (it never had).
+- **Checked on the cloud machine:** ast, typeset, docx, core and cli tests (the
+  known failures: four need the data engine, one the font test), 232 unit tests, `npm
+  run check`, clippy, the menu and keys in jsdom in both editors, a sample as a PDF and
+  as a Word copy through LibreOffice (the same marks). Not run: e2e
+  (`lists.spec.mjs` is new), the Windows app, real Word, typing speed (the list
+  plugin looks through the blocks on each key).
+
+## For session 5 (12-3, then the phase's end)
+
+- **The report's look:** `Typography` in `theme.rs` has it all; `TypeLook` in `ipc.rs`
+  gives it to the UI, `theme_ops.rs` has the theme's undo steps (`save_style` is
+  a model for a command that sets it), and `pagelook.js` and the `--dg-` variables in
+  app.css show it in the classic editor. Heading sizes are six now: the window can
+  show three and let 4 to 6 follow (`HeadingSizes::from_three`).
+- **Numbered headings** on or off does nothing in the Word copy, which has none.
+- **Align right, and headings centred or right:** headings have no `align`;
+  `BlockContent::Heading`, `StyledAs::Heading`, `FormatPart::Align` in `style.rs` (now
+  for paragraphs only) and `[data-align]` in index.html are the places.
+- **The end:** guide pages for all five sessions (`docs/guide`: templates, own
+  styles, Headings 4 to 6, list formats and Tab, the look), then `npm run build`; the
+  typing speed on 33 and 108 pages, also with own styles and long lists; the zip under
+  85 MB; the one pull request with the full checks; merge.
