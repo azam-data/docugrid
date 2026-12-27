@@ -960,7 +960,7 @@ impl<H: Host> Session<H> {
             Request::Fonts => reply(self.fonts()),
             Request::SetDocumentFont { font } => reply(self.set_document_font(font)?),
             Request::SetHyphenation { on } => reply(self.set_hyphenation(on)?),
-            Request::SaveStyle { id, style } => reply(self.save_style(id, style)?),
+            Request::SaveStyle { id, style } => reply(self.save_style(id, *style)?),
             Request::RemoveStyle { id } => reply(self.remove_style(&id)?),
             Request::SetRunning {
                 master_page,

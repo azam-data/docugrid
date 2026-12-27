@@ -461,12 +461,11 @@ pub(crate) fn check_format_values(at: &str, f: &ParagraphFormat) -> Result<(), A
             ));
         }
     }
-    if let Some(lines) = f.drop_cap_lines {
-        if !(ParagraphFormat::MIN_DROP_CAP_LINES..=ParagraphFormat::MAX_DROP_CAP_LINES)
+    if let Some(lines) = f.drop_cap_lines
+        && !(ParagraphFormat::MIN_DROP_CAP_LINES..=ParagraphFormat::MAX_DROP_CAP_LINES)
             .contains(&lines)
-        {
-            return Err(invalid(at, "a large first letter is 2 to 6 lines tall"));
-        }
+    {
+        return Err(invalid(at, "a large first letter is 2 to 6 lines tall"));
     }
     if let Some(b) = &f.border {
         if b.is_none() {

@@ -683,7 +683,7 @@ pub enum Request {
     SaveStyle {
         #[serde(default)]
         id: Option<StyleId>,
-        style: OwnStyle,
+        style: Box<OwnStyle>,
     },
     /// Take a style away; text that uses it looks as without it.
     RemoveStyle { id: StyleId },

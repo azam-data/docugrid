@@ -224,7 +224,7 @@ fn own_styles_come_with_the_template_and_must_be_there() {
     };
     t["document"]["sections"][0]["blocks"] = json!([block("key", "term")]);
     let (r, built) = check(&t);
-    let built = built.expect(&messages(&r));
+    let built = built.unwrap_or_else(|| panic!("{}", messages(&r)));
     assert_eq!(built.theme.styles.len(), 2);
     let warned = r
         .warnings

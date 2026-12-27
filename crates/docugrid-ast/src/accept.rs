@@ -286,7 +286,7 @@ struct Line {
 
 enum Part {
     Line(Line),
-    Whole(Block),
+    Whole(Box<Block>),
 }
 
 /// The blocks with a text of their own as their lines, and those blocks
@@ -324,7 +324,7 @@ fn take_apart(blocks: Vec<Block>) -> (Vec<Block>, Vec<Part>) {
                 items(std::mem::take(list), at, 0, &mut parts);
                 shells.push(block);
             }
-            _ => parts.push(Part::Whole(block)),
+            _ => parts.push(Part::Whole(Box::new(block))),
         }
     }
     (shells, parts)
@@ -371,7 +371,7 @@ fn put_together(shells: &[Block], parts: Vec<Part>) -> Vec<Block> {
     for part in parts {
         let line = match part {
             Part::Whole(block) => {
-                out.push(block);
+                out.push(*block);
                 last = None;
                 continue;
             }
