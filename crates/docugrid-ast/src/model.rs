@@ -69,6 +69,8 @@ macro_rules! checked_string {
     };
 }
 
+pub(crate) use checked_string;
+
 pub(crate) fn is_id(s: &str) -> bool {
     (1..=64).contains(&s.len())
         && s.bytes()
@@ -152,7 +154,7 @@ checked_string!(
     Link, is_link, "links must be https://, mailto: or #block-id"
 );
 
-fn random_id(prefix: char) -> Result<String, AstError> {
+pub(crate) fn random_id(prefix: char) -> Result<String, AstError> {
     let mut raw = [0u8; 12];
     getrandom::fill(&mut raw).map_err(|_| AstError::Random)?;
     let mut s = String::with_capacity(25);

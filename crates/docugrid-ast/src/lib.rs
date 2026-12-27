@@ -21,6 +21,7 @@ mod cite;
 mod command;
 mod comments;
 mod compare;
+mod documents;
 mod error;
 mod find;
 mod format;
@@ -37,6 +38,7 @@ pub use accept::accept_blocks;
 pub use cite::{Citations, RefEntry, RefRun, cite_label, for_each_citation};
 pub use command::Command;
 pub use compare::{Fate, compare_lists, compare_texts};
+pub use documents::{DocumentEntry, DocumentGroup, DocumentId, DocumentList};
 pub use error::AstError;
 pub use find::{FindOptions, Finder, TextMatch, TextRef, TextSlot, WordCount};
 pub use format::{

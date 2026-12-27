@@ -6,6 +6,9 @@ pub enum AstError {
     /// `document.json` is not valid JSON or does not match the schema.
     #[error("document.json does not match the schema: {0}")]
     Schema(String),
+    /// `documents.json` does not hold together.
+    #[error("list of documents: {0}")]
+    BadList(String),
     /// A value breaks a validation rule. `at` is a path such as
     /// `sections[2].blocks[5].inlines[0].marks.color`.
     #[error("invalid value at {at}: {reason}")]

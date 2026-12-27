@@ -7,6 +7,10 @@
 //! logo is in the file once however many versions show it: `write_parts`
 //! keeps what a version needs ([`Versions::needs`]).
 //!
+//! Each of the file's documents (Phase MD) has versions of its own. Going
+//! back in a file with other documents brings back the text alone, with the
+//! charts it lost: the tables, charts and theme are the others' too.
+//!
 //! People keep versions by hand (`keep_version`). With the writing setting
 //! `keep_versions` on, each save keeps one too, by the hour: the last save
 //! of an hour replaces that hour's others. Going back keeps the report as
@@ -15,12 +19,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dgd_vault::{Package, VaultLimits};
-use docugrid_ast::{BlockContent, Document, Fate, Inline, compare_lists, compare_texts};
+use docugrid_ast::{
+    BlockContent, DEFAULT_HISTORY_LIMIT, Document, DocumentId, Fate, History, Inline,
+    compare_lists, compare_texts,
+};
 use docugrid_calc::CellRange;
 use docugrid_typeset::DocumentData;
 use serde::{Deserialize, Serialize};
 
-use super::{Changes, OpenDoc, Result, Session};
+use super::{Changes, OpenDoc, Result, Session, calc_ops, theme_ops, used_assets};
 use crate::data::ResolvedData;
 use crate::host::Host;
 use crate::ipc::{
@@ -30,9 +37,9 @@ use crate::util::now_ms;
 
 const LIST: &str = "versions.json";
 const LIST_VERSION: u32 = 1;
-/// Most versions kept that nobody named; the oldest go first.
+/// Most versions of a document kept that nobody named; the oldest go first.
 const MAX_UNNAMED: usize = 30;
-/// Most versions in a report.
+/// Most versions in a file.
 const MAX_VERSIONS: usize = 200;
 const MAX_NAME_CHARS: usize = 100;
 const HOUR_MS: u64 = 60 * 60 * 1000;
@@ -52,6 +59,12 @@ struct Version {
     /// What the user called it; empty for the others.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     name: String,
+    /// The document it is of.
+    #[serde(
+        default = "DocumentId::main",
+        skip_serializing_if = "DocumentId::is_main"
+    )]
+    document: DocumentId,
     /// The pictures and fonts of the package that it uses.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     shared: BTreeSet<String>,
@@ -63,7 +76,7 @@ impl Version {
     }
 }
 
-/// The report's versions, oldest first.
+/// The versions in the file, oldest first.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Versions {
@@ -83,7 +96,9 @@ impl Versions {
                 "{LIST}: not a list of versions this DocuGrid knows"
             ));
         }
-        list.versions.retain(|v| package.part(&v.part()).is_some());
+        list.versions.retain(|v| {
+            package.part(&v.part()).is_some() && package.document_of(&v.document).is_some()
+        });
         list.versions.sort_by_key(|v| v.at);
         list.versions.dedup_by_key(|v| v.at);
         Ok(list)
@@ -114,30 +129,46 @@ impl Versions {
         self.versions.iter().any(|v| v.shared.contains(part))
     }
 
-    fn find(&self, id: &str) -> Result<&Version> {
+    /// The version `id` of a document.
+    fn find(&self, document: &DocumentId, id: &str) -> Result<&Version> {
         let at: u64 = id.parse().map_err(|_| GONE)?;
-        let found = self.versions.iter().find(|v| v.at == at);
+        let found = self.of(document).find(|v| v.at == at);
         Ok(found.ok_or(GONE)?)
+    }
+
+    /// A document's versions, oldest first.
+    fn of(&self, document: &DocumentId) -> impl DoubleEndedIterator<Item = &Version> {
+        self.versions
+            .iter()
+            .filter(move |v| v.document == *document)
     }
 }
 
 impl OpenDoc {
-    /// Keeps the package, just written, as a version. `shared` are the
-    /// pictures and fonts that the report itself uses.
-    fn keep(&mut self, kind: VersionKind, name: String, shared: BTreeSet<String>) -> Result<()> {
+    /// Keeps a document of the package, just written, as a version. `shared`
+    /// are the pictures and fonts that the documents and the theme use.
+    fn keep(
+        &mut self,
+        document: DocumentId,
+        kind: VersionKind,
+        name: String,
+        shared: &BTreeSet<String>,
+    ) -> Result<()> {
         let list = &mut self.versions.versions;
-        let last = list.last();
         let mut at = now_ms();
-        if let Some(last) = last {
-            if kind == VersionKind::Timed && last.kind == kind && last.at / HOUR_MS == at / HOUR_MS
-            {
-                list.pop();
-            } else {
-                at = at.max(last.at + 1);
-            }
+        if kind == VersionKind::Timed
+            && let Some(last) = list.iter().rposition(|v| v.document == document)
+            && list[last].kind == kind
+            && list[last].at / HOUR_MS == at / HOUR_MS
+        {
+            list.remove(last);
         }
-        while list.iter().filter(|v| v.kind != VersionKind::Named).count() >= MAX_UNNAMED
-            && let Some(oldest) = list.iter().position(|v| v.kind != VersionKind::Named)
+        if let Some(last) = list.last() {
+            at = at.max(last.at + 1);
+        }
+        let unnamed = |v: &Version| v.document == document && v.kind != VersionKind::Named;
+        while list.iter().filter(|v| unnamed(v)).count() >= MAX_UNNAMED
+            && let Some(oldest) = list.iter().position(unnamed)
         {
             list.remove(oldest);
         }
@@ -146,34 +177,89 @@ impl OpenDoc {
                 "A report holds {MAX_VERSIONS} versions at most. Delete some first."
             ));
         }
+        // Not the pictures that only the other documents show.
+        let others = self.package.documents().filter(|(id, _)| **id != document);
+        let mut not_its: BTreeSet<String> = others.flat_map(|(_, d)| used_assets(d)).collect();
+        for name in self
+            .package
+            .document_of(&document)
+            .iter()
+            .flat_map(|d| used_assets(d))
+        {
+            not_its.remove(&name);
+        }
+        for name in theme_ops::theme_pictures(&self.theme) {
+            not_its.remove(name);
+        }
+        let shared = shared
+            .iter()
+            .filter(|part| {
+                !part
+                    .strip_prefix("assets/")
+                    .is_some_and(|n| not_its.contains(n))
+            })
+            .cloned()
+            .collect();
         let version = Version {
             at,
             kind,
             name,
+            document,
             shared,
         };
-        let bytes = self.package.to_version().map_err(|e| e.to_string())?;
+        let bytes = self.package.to_version(&version.document);
+        let bytes = bytes.map_err(|e| e.to_string())?;
         self.package
             .set_part(&version.part(), bytes)
             .map_err(|e| e.to_string())?;
-        list.push(version);
+        self.versions.versions.push(version);
         self.versions.write(&mut self.package)
     }
 
-    /// A version, as a report of its own.
+    /// A version of the open document, as a report of its own.
     fn version(&self, id: &str) -> Result<Package> {
-        let version = self.versions.find(id)?;
+        let version = self.versions.find(self.package.open_id(), id)?;
         self.package
             .from_version(&version.part(), &version.shared, &VaultLimits::default())
             .map_err(|e| e.to_string())
+    }
+
+    /// Puts the text of `old`, a version of the open document, in its place,
+    /// with the pictures it shows and the charts that are gone since.
+    fn take_text(&mut self, old: OpenDoc) {
+        let document = old.package.document().clone();
+        for name in used_assets(&document) {
+            if let Some(bytes) = old.package.part(&format!("assets/{name}")) {
+                self.assets.insert_verified(&name, bytes.to_vec());
+            }
+        }
+        for block in document.sections.iter().flat_map(|s| &s.blocks) {
+            if let BlockContent::Chart { chart, .. } = &block.content
+                && !self.charts.charts.contains_key(chart)
+                && let Some(spec) = old.charts.charts.get(chart)
+            {
+                self.charts.charts.insert(chart.clone(), spec.clone());
+                if let Some(binding) = old.charts.bindings.get(chart) {
+                    self.charts.bindings.insert(chart.clone(), binding.clone());
+                }
+            }
+        }
+        *self.package.document_mut() = document;
+        self.history = History::new(DEFAULT_HISTORY_LIMIT);
+        self.theme_history = theme_ops::ThemeHistory::default();
+        self.calc_history = calc_ops::CalcHistory::default();
+        self.samples = None;
+        self.document_replaced();
+        self.changes.mark();
     }
 }
 
 impl<H: Host> Session<H> {
     pub(super) fn versions_answer(&mut self) -> Response {
-        let list = &self.doc.versions.versions;
-        let versions = list
-            .iter()
+        let versions = self
+            .doc
+            .versions
+            .of(self.doc.package.open_id())
             .rev()
             .map(|v| VersionView {
                 id: v.at.to_string(),
@@ -200,47 +286,66 @@ impl<H: Host> Session<H> {
             ));
         }
         let shared = self.write_parts()?;
-        self.doc.keep(VersionKind::Named, name.to_owned(), shared)?;
+        let open = self.doc.package.open_id().clone();
+        self.doc
+            .keep(open, VersionKind::Named, name.to_owned(), &shared)?;
         self.doc.changes.mark();
         Ok(self.versions_answer())
     }
 
-    /// On a save, with the parts just written: keeps a version if the user
-    /// wants them and something changed.
-    pub(super) fn keep_timed(&mut self, shared: BTreeSet<String>) -> Result<()> {
+    /// On a save, with the parts just written: keeps a version of the open
+    /// document, and of each other that was edited, if the user wants them
+    /// and something changed.
+    pub(super) fn keep_timed(&mut self, shared: &BTreeSet<String>) -> Result<()> {
         if !self.doc.changes.unsaved() || !self.writing.settings().keep_versions {
             return Ok(());
         }
-        if self.doc.versions.versions.len() >= MAX_VERSIONS {
-            return Ok(()); // a save must not fail for it
+        let mut documents = self.doc.edited_elsewhere().to_vec();
+        documents.retain(|id| id != self.doc.package.open_id());
+        documents.push(self.doc.package.open_id().clone());
+        for document in documents {
+            if self.doc.versions.versions.len() >= MAX_VERSIONS {
+                return Ok(()); // a save must not fail for it
+            }
+            self.doc
+                .keep(document, VersionKind::Timed, String::new(), shared)?;
         }
-        self.doc.keep(VersionKind::Timed, String::new(), shared)
+        Ok(())
     }
 
-    /// Deletes a version, or all of them.
+    /// Deletes a version of the open document, or all of them.
     pub(super) fn drop_versions(&mut self, id: Option<&str>) -> Result<Response> {
         let doc = &mut self.doc;
         match id {
             Some(id) => {
-                let at = doc.versions.find(id)?.at;
+                let at = doc.versions.find(doc.package.open_id(), id)?.at;
                 doc.versions.versions.retain(|v| v.at != at);
             }
-            None => doc.versions.versions.clear(),
+            None => {
+                let open = doc.package.open_id();
+                doc.versions.versions.retain(|v| v.document != *open);
+            }
         }
         doc.versions.write(&mut doc.package)?;
         doc.changes.mark();
         Ok(self.versions_answer())
     }
 
-    /// Makes a version the open report, with unsaved changes. The report as
-    /// it was is kept as a version first.
+    /// Makes a version the open document, with unsaved changes. The document
+    /// as it was is kept as a version first.
     pub(super) fn restore_version(&mut self, id: &str) -> Result<Response> {
         // Read before anything changes: a damaged one stops here.
         let package = self.doc.version(id)?;
         self.check_workbook(&package)?;
         let mut doc = OpenDoc::from_package(package, None)?;
         let shared = self.write_parts()?;
-        self.doc.keep(VersionKind::Before, String::new(), shared)?;
+        let open = self.doc.package.open_id().clone();
+        self.doc
+            .keep(open, VersionKind::Before, String::new(), &shared)?;
+        if !self.doc.package.list().is_single() {
+            self.doc.take_text(doc);
+            return Ok(self.document_response());
+        }
         let old = &mut self.doc;
         let kept: Vec<String> = old
             .package

@@ -4193,6 +4193,148 @@ fn saves_keep_a_version_by_the_hour_when_asked() {
     assert_eq!(call(&mut s, &newest)["changes"], json!([]));
 }
 
+fn go_to(s: &mut Session<FakeHost>, id: &Value) -> Value {
+    let r = call(s, &json!({"cmd":"switch_document","id":id}));
+    assert_eq!(kind(&r), "document", "{r}");
+    r
+}
+
+/// A file with several documents (Phase MD): each with its text, undo steps
+/// and versions, all with the same tables.
+#[test]
+fn a_file_holds_several_documents() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_in(dir.path());
+    let ok = |r: Value| {
+        assert_ne!(kind(&r), "error", "{r}");
+        r
+    };
+    for (row, value) in [(1, "Branch"), (2, "Dhaka")] {
+        let cell = json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":row,"col":1,"input":value});
+        ok(call(&mut s, &cell));
+    }
+    ok(call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","sheet":"Sheet1","range":{"top":1,"left":1,"bottom":2,"right":1},"name":"Sales","header":true}),
+    ));
+    let table = |id: &str| json!({"id":id,"content":{"type":"table","table":"Sales"}});
+    let first = call(&mut s, &json!({"cmd":"state"}))["document"].clone();
+    type_text(&mut s, "b1", "Quarterly text");
+    let section = first_section(&mut s);
+    ok(insert(&mut s, &section, 0, table("t1")));
+
+    let add = json!({"cmd":"add_document","title":"Monthly","group":"Monthly report"});
+    let r = ok(call(&mut s, &add));
+    let second = r["state"]["document"].clone();
+    assert_eq!(
+        (&r["state"]["title"], &r["state"]["documents"]),
+        (&json!("Monthly"), &json!(2))
+    );
+    assert_eq!(r["state"]["can_undo"], false);
+    // The same block ids do no harm in another document.
+    type_text(&mut s, "b1", "Monthly text");
+    let section = first_section(&mut s);
+    ok(insert(&mut s, &section, 0, table("t1")));
+    ok(call(&mut s, &json!({"cmd":"keep_version","name":"Sent"})));
+
+    // Each has its own undo steps, and a rename in Calc is followed by both.
+    let rename = json!({"cmd":"calc_rename_table","table":"Sales","name":"Income"});
+    ok(call(&mut s, &rename));
+    let text = |v: &Value| v["document"].to_string();
+    let r = go_to(&mut s, &first);
+    assert!(text(&r).contains("Quarterly text") && text(&r).contains("Income"));
+    assert_eq!(
+        (&r["state"]["broken"], &r["state"]["can_undo"]),
+        (&json!([]), &json!(true))
+    );
+    let versions_here = call(&mut s, &json!({"cmd":"versions"}));
+    assert_eq!(versions(&versions_here), []);
+    // The rename is a step of the other document's too, so it is undone there.
+    let r = call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert!(r["message"].as_str().unwrap().contains("Monthly"), "{r}");
+    // An older text comes back with the table's new name.
+    let gone =
+        json!({"cmd":"edit","label":"Delete","commands":[{"op":"remove_block","block":"t1"}]});
+    ok(call(&mut s, &gone));
+    go_to(&mut s, &second);
+    ok(call(&mut s, &json!({"cmd":"calc_undo"})));
+    go_to(&mut s, &first);
+    let r = ok(call(&mut s, &json!({"cmd":"undo"})));
+    assert!(
+        text(&r).contains("Sales") && !text(&r).contains("Income"),
+        "{r}"
+    );
+    go_to(&mut s, &second);
+    ok(call(&mut s, &json!({"cmd":"calc_redo"})));
+    let r = go_to(&mut s, &first);
+    assert!(text(&r).contains("Income"));
+    let used = ok(call(
+        &mut s,
+        &json!({"cmd":"calc_referenced_by","table":"Income"}),
+    ));
+    assert!(used.to_string().contains("of Monthly"), "{used}");
+
+    // All of it is in the file, open where it was left.
+    let file = dir.path().join("Reports.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let mut s = session_in(dir.path());
+    s.host_mut().open.push_back(file);
+    let r = call(&mut s, &json!({"cmd":"open_document"}));
+    assert_eq!(r["state"]["document"], first, "{r}");
+    let r = go_to(&mut s, &second);
+    assert_eq!(r["state"]["dirty"], false, "looking changes nothing");
+    let list = call(&mut s, &json!({"cmd":"documents"}));
+    assert_eq!(
+        list["groups"],
+        json!([
+            {"name":"Documents","documents":[{"id":first,"name":"Untitled report","open":false}]},
+            {"name":"Monthly report","documents":[{"id":second,"name":"Monthly","open":true}]}
+        ])
+    );
+
+    // Going back changes this document's text and nothing of the others.
+    set_text(&mut s, "b1", "Changed");
+    let kept = call(&mut s, &json!({"cmd":"versions"}));
+    let back = json!({"cmd":"restore_version","id":kept["versions"][0]["id"]});
+    let r = ok(call(&mut s, &back));
+    assert!(text(&r).contains("Monthly text"));
+    assert_eq!(r["state"]["documents"], 2);
+    let tables = call(&mut s, &json!({"cmd":"calc_overview"}));
+    assert!(tables.to_string().contains("Income"), "{tables}");
+    let r = go_to(&mut s, &first);
+    assert!(text(&r).contains("Quarterly text"));
+}
+
+/// Saving keeps a version of each document that was edited.
+#[test]
+fn a_save_keeps_a_version_of_each_edited_document() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_in(dir.path());
+    let on = json!({"cmd":"set_writing_settings","keep_versions":true});
+    call(&mut s, &on);
+    let mut ids = vec![call(&mut s, &json!({"cmd":"state"}))["document"].clone()];
+    type_text(&mut s, "b1", "One");
+    for title in ["Two", "Three"] {
+        let r = call(&mut s, &json!({"cmd":"add_document","title":title}));
+        ids.push(r["state"]["document"].clone());
+    }
+    s.host_mut().save.push_back(dir.path().join("Reports.dgd"));
+    let count = |s: &mut Session<FakeHost>, id: &Value| {
+        go_to(s, id);
+        versions(&call(s, &json!({"cmd":"versions"}))).len()
+    };
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    assert!(ids.iter().all(|id| count(&mut s, id) == 1));
+    let r = call(&mut s, &json!({"cmd":"drop_versions"}));
+    assert_eq!(versions(&r), []);
+    assert_eq!(count(&mut s, &ids[0]), 1, "only the open document's went");
+    // Not one of a document that nobody touched.
+    set_text(&mut s, "b1", "One more");
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    assert_eq!(count(&mut s, &ids[2]), 0);
+}
+
 /// A template's pivot tables are first worked out without the data engine:
 /// a refresh with it gives the same (Phase 12).
 #[test]

@@ -31,8 +31,8 @@ pub use dgd_crypto as crypto;
 pub use error::VaultError;
 pub use names::{MAX_SNAPSHOT_NAME, PartKind, classify};
 pub use package::{
-    Credentials, Expect, Manifest, Opened, PACKAGE_FORMAT_VERSION, Package, Protection,
-    VaultLimits, open,
+    Credentials, Expect, LISTED_FORMAT_VERSION, Manifest, Opened, PACKAGE_FORMAT_VERSION, Package,
+    Protection, VaultLimits, open,
 };
 pub use save::{
     DRAFT_EXTENSION, DraftHold, DraftId, DraftInfo, RecoveryStore, read_limited, save, write_atomic,

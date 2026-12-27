@@ -57,6 +57,11 @@ impl ThemeHistory {
             .map(|s| s.label.as_str())
     }
 
+    /// Whether a step here is half of one that also edited the document.
+    pub(super) fn has_edits(&self) -> bool {
+        self.undo.iter().chain(&self.redo).any(|s| s.with_edit)
+    }
+
     fn push(&mut self, step: ThemeStep) {
         self.redo.clear();
         self.undo.push(step);

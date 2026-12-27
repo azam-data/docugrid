@@ -265,6 +265,20 @@ pub enum Request {
     /// Start a new untitled document (unsaved changes are the UI's to
     /// confirm first).
     NewDocument,
+    /// The documents in the open file and their groups (Phase MD). They
+    /// share its tables, charts and look.
+    Documents,
+    /// Open another of `documents`, by its `id`. Edits, previews and exports
+    /// are of the open one. Answers like `document`.
+    SwitchDocument { id: String },
+    /// Add an empty document to the file and open it: to the group named
+    /// `group` (made if there is none), else to that of the open document.
+    /// Answers like `document`.
+    AddDocument {
+        title: String,
+        #[serde(default)]
+        group: Option<String>,
+    },
     /// Pick a `.dgd` file and open it.
     OpenDocument,
     /// The reports opened or saved lately, newest first (Phase 11).
@@ -1377,6 +1391,22 @@ pub enum VersionKind {
     Before,
 }
 
+/// A group of the file's documents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GroupView {
+    pub name: String,
+    pub documents: Vec<DocumentView>,
+}
+
+/// One of the file's documents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DocumentView {
+    pub id: String,
+    /// The name the user gave it, or its title.
+    pub name: String,
+    pub open: bool,
+}
+
 /// A version kept in the report's file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct VersionView {
@@ -1501,6 +1531,10 @@ pub enum Response {
     /// The recovery copies left behind, newest first.
     RecoveryCopies {
         copies: Vec<RecoveryView>,
+    },
+    /// The documents in the open file, group after group.
+    Documents {
+        groups: Vec<GroupView>,
     },
     /// The versions in the report's file, newest first.
     Versions {
@@ -1946,6 +1980,10 @@ impl Response {
 /// Document chrome state.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DocState {
+    /// The `id` of the open document (Phase MD).
+    pub document: String,
+    /// How many documents the file has.
+    pub documents: usize,
     pub title: String,
     /// File name only; `None` until first saved.
     pub file_name: Option<String>,

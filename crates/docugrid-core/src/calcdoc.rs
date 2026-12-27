@@ -60,17 +60,17 @@ pub(crate) fn rename_block(
     })
 }
 
-/// [`rename_block`] for the blocks of a saved text.
+/// A saved text with `renamed` done to its blocks; `None` when nothing
+/// changed.
 pub(crate) fn rename_saved_text(
     t: &SavedText,
-    f: &mut dyn FnMut(&str) -> String,
-    table: &dyn Fn(&str) -> Option<String>,
+    renamed: impl Fn(&Block) -> Option<Block>,
 ) -> Option<SavedText> {
     let mut out = t.clone();
     let mut changed = false;
     for b in &mut out.blocks {
-        if let Some(renamed) = rename_block(b, f, table) {
-            *b = renamed;
+        if let Some(next) = renamed(b) {
+            *b = next;
             changed = true;
         }
     }

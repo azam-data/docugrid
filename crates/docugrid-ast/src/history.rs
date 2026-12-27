@@ -1,6 +1,6 @@
 //! Undo/redo over atomic transactions.
 
-use crate::{AstError, Command, Document, comments};
+use crate::{AstError, Block, Command, Document, comments};
 
 /// Default number of undo steps kept.
 pub const DEFAULT_HISTORY_LIMIT: usize = 500;
@@ -223,6 +223,23 @@ impl History {
     #[must_use]
     pub fn applied(&self) -> u64 {
         self.applied
+    }
+
+    /// Changes every block that a step puts back, the way the document's own
+    /// blocks were just changed outside this history: a table renamed in
+    /// Calc keeps its new name when an earlier step is undone.
+    pub fn edit_blocks(&mut self, f: &mut dyn FnMut(&mut Block)) {
+        let steps = self.undo.iter_mut().chain(&mut self.redo);
+        for command in steps.flat_map(|e| &mut e.inverse) {
+            match command {
+                Command::InsertSection { section, .. } => {
+                    section.blocks.iter_mut().for_each(&mut *f)
+                }
+                Command::InsertBlock { block, .. } | Command::ReplaceBlock { block } => f(block),
+                Command::SaveText { text, .. } => text.blocks.iter_mut().for_each(&mut *f),
+                _ => {}
+            }
+        }
     }
 
     /// Forgets the undone steps: something else changed since.

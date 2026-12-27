@@ -24,13 +24,17 @@ pub(crate) struct Samples {
     pub pivots: Vec<String>,
 }
 
-pub(crate) fn tables(document: &Document, calc: &CalcWorkbook) -> Samples {
+pub(crate) fn tables<'a>(
+    documents: impl Iterator<Item = &'a Document>,
+    calc: &CalcWorkbook,
+) -> Samples {
     let mut out = Samples::default();
-    if document.sample_data.is_empty() {
+    let marks: Vec<&String> = documents.flat_map(|d| &d.sample_data).collect();
+    if marks.is_empty() {
         return out;
     }
     for t in calc.tables() {
-        if mark(calc, &t.name).is_some_and(|m| document.sample_data.contains(&m)) {
+        if mark(calc, &t.name).is_some_and(|m| marks.contains(&&m)) {
             let list = if t.source.is_some() {
                 &mut out.pivots
             } else {

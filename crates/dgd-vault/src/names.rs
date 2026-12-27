@@ -6,13 +6,20 @@
 //! (`a:b`), Unicode look-alikes or case tricks to exploit: anything that is
 //! not spelled exactly as below is refused before its data is read.
 
+use docugrid_ast::DocumentId;
+
 /// What a package entry holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PartKind {
     /// `manifest.json` (required).
     Manifest,
-    /// `document.json`: the Canonical AST (required).
+    /// `document.json`: the Canonical AST of a file with one document.
     Document,
+    /// `documents.json`: the list of a file's documents, in place of
+    /// `document.json` (Phase MD).
+    DocumentList,
+    /// `documents/<id>.json`: the Canonical AST of one on that list.
+    ListedDocument,
     /// `theme.json`.
     Theme,
     /// `data_queries.json`.
@@ -59,6 +66,8 @@ impl PartKind {
             self,
             Self::Manifest
                 | Self::Document
+                | Self::DocumentList
+                | Self::ListedDocument
                 | Self::Theme
                 | Self::DataQueries
                 | Self::Charts
@@ -77,6 +86,7 @@ pub fn classify(name: &str) -> Option<PartKind> {
     match name {
         "manifest.json" => return Some(PartKind::Manifest),
         "document.json" => return Some(PartKind::Document),
+        "documents.json" => return Some(PartKind::DocumentList),
         "theme.json" => return Some(PartKind::Theme),
         "data_queries.json" => return Some(PartKind::DataQueries),
         "charts.json" => return Some(PartKind::Charts),
@@ -85,6 +95,12 @@ pub fn classify(name: &str) -> Option<PartKind> {
         "bibliography.bib" => return Some(PartKind::Bibliography),
         "model.xlsx" => return Some(PartKind::Model),
         _ => {}
+    }
+    if let Some(rest) = name.strip_prefix("documents/") {
+        let id = rest.strip_suffix(".json")?;
+        return DocumentId::new(id)
+            .is_ok()
+            .then_some(PartKind::ListedDocument);
     }
     if let Some(rest) = name.strip_prefix("assets/") {
         let (hash, ext) = rest.split_once('.')?;
@@ -132,6 +148,9 @@ mod tests {
         for good in [
             "manifest.json".to_owned(),
             "document.json".to_owned(),
+            "documents.json".to_owned(),
+            "documents/main.json".to_owned(),
+            "documents/d0123456789abcdef01234567.json".to_owned(),
             "model.xlsx".to_owned(),
             "charts.json".to_owned(),
             "agent_log.json".to_owned(),
@@ -175,6 +194,12 @@ mod tests {
             "\\\\server\\share\\x".to_owned(),
             "CON".to_owned(),
             "evil.exe".to_owned(),
+            "documents/.json".to_owned(),
+            "documents/Main.json".to_owned(),
+            "documents/../document.json".to_owned(),
+            "documents/a/b.json".to_owned(),
+            "documents/a.json.exe".to_owned(),
+            format!("documents/{}.json", "a".repeat(33)),
             "versions/.zip".to_owned(),
             "versions/../1.zip".to_owned(),
             "versions/1a.zip".to_owned(),

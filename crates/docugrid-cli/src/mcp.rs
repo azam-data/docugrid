@@ -44,7 +44,11 @@ fn shown(path: &std::path::Path) -> String {
 fn instructions(grants: &Grants) -> String {
     let mut text = String::from(
         "DocuGrid makes reports as .dgd documents and exports them to PDF and Word. \
-         One document is open at a time; new_document starts one, open_document opens one. \
+         One file is open at a time; new_document starts one, open_document opens one. \
+         A file can hold several documents that share its tables, charts and look, such as a monthly and a \
+         quarterly report: documents lists them in their groups, add_document {title, group} adds an empty one and \
+         opens it, switch_document {id} opens another. Edits, undo, previews and exports are of the open one; \
+         save writes them all. \
          Change it with edit (undo and redo work); text goes in as given, so send curly quotes and \
          dashes where you want them (AutoCorrect is only for typing). \
          find and replace work on its whole text, and \

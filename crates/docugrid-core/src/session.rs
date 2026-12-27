@@ -45,6 +45,8 @@ mod chart_ops;
 mod cite_ops;
 #[path = "data_ops.rs"]
 mod data_ops;
+#[path = "documents_ops.rs"]
+mod documents_ops;
 #[path = "find_ops.rs"]
 mod find_ops;
 #[path = "hidden_ops.rs"]
@@ -236,27 +238,34 @@ struct OpenDoc {
     /// Which tables still have sample figures; `None`: to be looked up
     /// again, after a Calc change. Edits of the text leave it be.
     samples: Option<Samples>,
+    /// The file's documents beside the open one (Phase MD).
+    documents: documents_ops::Documents,
+}
+
+/// A document with one empty paragraph, so the editor has somewhere to type.
+fn blank_document(title: &str) -> Result<Document> {
+    let mut document = Document::new(title).map_err(|e| e.to_string())?;
+    if let Some(section) = document.sections.first_mut() {
+        section.blocks.push(Block {
+            id: docugrid_ast::BlockId::generate().map_err(|e| e.to_string())?,
+            dir: docugrid_ast::Direction::Auto,
+            lang: None,
+            span: None,
+            format: Default::default(),
+            track: Default::default(),
+            content: BlockContent::Paragraph {
+                style: docugrid_ast::ParagraphStyle::Normal,
+                align: docugrid_ast::Align::Start,
+                inlines: Vec::new(),
+            },
+        });
+    }
+    Ok(document)
 }
 
 impl OpenDoc {
     fn new() -> std::result::Result<Self, String> {
-        let mut document = Document::new("Untitled report").map_err(|e| e.to_string())?;
-        // Start with one empty paragraph so the editor has somewhere to type.
-        if let Some(section) = document.sections.first_mut() {
-            section.blocks.push(Block {
-                id: docugrid_ast::BlockId::generate().map_err(|e| e.to_string())?,
-                dir: docugrid_ast::Direction::Auto,
-                lang: None,
-                span: None,
-                format: Default::default(),
-                track: Default::default(),
-                content: BlockContent::Paragraph {
-                    style: docugrid_ast::ParagraphStyle::Normal,
-                    align: docugrid_ast::Align::Start,
-                    inlines: Vec::new(),
-                },
-            });
-        }
+        let document = blank_document("Untitled report")?;
         let queries = empty_queries();
         Ok(Self {
             package: Package::new(document),
@@ -284,6 +293,7 @@ impl OpenDoc {
             agent_log: AgentLog::default(),
             versions: versions_ops::Versions::default(),
             samples: None,
+            documents: documents_ops::Documents::default(),
         })
     }
 
@@ -359,6 +369,7 @@ impl OpenDoc {
             agent_log,
             versions,
             samples: None,
+            documents: documents_ops::Documents::default(),
             package,
         })
     }
@@ -674,6 +685,11 @@ impl<H: Host> Session<H> {
                 self.stop_engine();
                 reply(self.document_response())
             }
+            Request::Documents => reply(self.documents_answer()),
+            Request::SwitchDocument { id } => reply(self.switch_document(&id)?),
+            Request::AddDocument { title, group } => {
+                reply(self.add_document(&title, group.as_deref())?)
+            }
             Request::OpenDocument => reply(self.open_document()?),
             Request::RecentFiles => reply(self.recent_answer()),
             Request::OpenRecent { id } => reply(self.open_recent(&id)?),
@@ -816,11 +832,11 @@ impl<H: Host> Session<H> {
                 if self.undo_theme()? {
                     return reply(self.document_response());
                 }
-                match self
-                    .doc
-                    .calc_history
-                    .links(self.doc.history.undo_label(), self.doc.history.undo_depth())
-                {
+                match self.doc.calc_history.links(
+                    self.doc.package.open_id(),
+                    self.doc.history.undo_label(),
+                    self.doc.history.undo_depth(),
+                ) {
                     Some(true) => {
                         self.calc_undo()?;
                         return reply(self.document_response());
@@ -846,7 +862,7 @@ impl<H: Host> Session<H> {
                 if self
                     .doc
                     .calc_history
-                    .redo_links(self.doc.history.redo_label())
+                    .redo_links(self.doc.package.open_id(), self.doc.history.redo_label())
                 {
                     self.calc_redo()?;
                     return reply(self.document_response());
@@ -1421,13 +1437,15 @@ impl<H: Host> Session<H> {
         let broken = self.broken();
         let samples = match self.doc.samples.take() {
             Some(known) => known,
-            None => samples::tables(self.doc.document(), &self.doc.calc),
+            None => self.sample_tables(),
         };
         self.doc.samples = Some(samples.clone());
         let doc = &self.doc;
         let theme_undo = doc.theme_history.undo_label(&doc.history);
         let theme_redo = doc.theme_history.redo_label(&doc.history);
         DocState {
+            document: doc.package.open_id().to_string(),
+            documents: doc.package.list().entries().count(),
             title: doc.document().title.clone(),
             file_name: doc.path.as_deref().map(file_name),
             dirty: doc.changes.unsaved(),
@@ -1679,7 +1697,7 @@ impl<H: Host> Session<H> {
     /// Writes the report to `path`, which is its file from then on.
     fn write_file(&mut self, path: PathBuf) -> Result<()> {
         let shared = self.write_parts()?;
-        self.keep_timed(shared)?;
+        self.keep_timed(&shared)?;
         let protection = match &self.doc.master {
             Some(m) => Protection::Encrypted(m),
             None => Protection::None,
@@ -1717,8 +1735,8 @@ impl<H: Host> Session<H> {
     }
 
     /// Puts theme, charts, queries, workbook and assets into the package.
-    /// Answers with the names of the pictures and fonts that the report
-    /// itself uses; those that only its versions use stay too.
+    /// Answers with the names of the pictures and fonts that the documents
+    /// themselves use; those that only its versions use stay too.
     fn write_parts(&mut self) -> Result<std::collections::BTreeSet<String>> {
         // The file is marked as saved here only when every view in it is
         // approved; otherwise it carries no mark.
@@ -1802,13 +1820,17 @@ impl<H: Host> Session<H> {
         for n in stale {
             d.package.remove_part(&n);
         }
-        samples::tidy(d.package.document_mut(), &d.calc);
+        for (_, document) in d.package.documents_mut() {
+            samples::tidy(document, &d.calc);
+        }
         let xlsx = d.calc.to_xlsx().map_err(|e| e.to_string())?;
         d.package
             .set_part("model.xlsx", xlsx)
             .map_err(|e| e.to_string())?;
-        // Keep only pictures the report, or a version of it, still shows.
-        let mut used = used_assets(d.package.document());
+        // Keep only pictures a document, or a version of one, still shows.
+        let documents = d.package.documents();
+        let mut used: std::collections::BTreeSet<String> =
+            documents.flat_map(|(_, doc)| used_assets(doc)).collect();
         used.extend(theme_ops::theme_pictures(&d.theme).map(str::to_owned));
         let stale: Vec<String> = d
             .package
@@ -1927,38 +1949,42 @@ impl<H: Host> Session<H> {
     }
 
     /// Font files to keep in the package: only the faces (weight and
-    /// style) the laid-out document draws text with, taken from the fonts
-    /// already kept or from this PC's files when the licence allows keeping
-    /// them in a document. A family's other styles stay out. At most
+    /// style) that the open document, and any other changed since the last
+    /// save, draws text with when laid out, taken from the fonts already kept
+    /// or from this PC's files when the licence allows keeping them in a
+    /// document. A family's other styles stay out. At most
     /// [`MAX_KEPT_FONTS`] bytes in all.
     ///
-    /// If the document cannot be laid out (an error or the time limit), the
-    /// faces cannot be told apart, so every face of the named families is
-    /// kept, as before, rather than lose one.
+    /// For a document that cannot be laid out (an error or the time limit),
+    /// or that is as the last save left it, the faces are not known: those
+    /// already kept of its families stay, and a family of which nothing is
+    /// kept is kept whole, rather than lose a face.
     fn kept_fonts(&mut self) -> BTreeMap<String, Vec<u8>> {
-        let wanted = pcfonts::wanted_families(self.doc.document(), &self.doc.theme);
+        let theme = &self.doc.theme;
+        let families = self.doc.package.documents();
+        let families: Vec<(docugrid_ast::DocumentId, _)> = families
+            .map(|(id, d)| (id.clone(), pcfonts::wanted_families(d, theme)))
+            .collect();
+        let mut wanted = std::collections::BTreeSet::new();
+        let mut unknown = std::collections::BTreeSet::new();
+        let mut used = std::collections::BTreeSet::new();
+        for (id, its) in families {
+            if its.is_empty() {
+                continue;
+            }
+            let look =
+                id == *self.doc.package.open_id() || self.doc.edited_elsewhere().contains(&id);
+            match look.then(|| self.used_faces(&id)).flatten() {
+                Some(faces) => used.extend(faces),
+                None => unknown.extend(its.iter().cloned()),
+            }
+            wanted.extend(its);
+        }
         let mut out = BTreeMap::new();
         if wanted.is_empty() {
             return out;
         }
-        let input = self.snapshot(true, true);
-        let used: Option<std::collections::BTreeSet<[u8; 32]>> = docugrid_typeset::used_fonts_with(
-            &*self.runner,
-            input.input(ExportPreset::Digital),
-            self.config.preview_timeout,
-        )
-        .ok()
-        .map(|fonts| {
-            fonts
-                .iter()
-                .filter(|f| wanted.contains(&f.info().family))
-                .map(|f| *blake3::hash(f.data().as_slice()).as_bytes())
-                .collect()
-        });
-        let keep = |bytes: &[u8]| {
-            used.as_ref()
-                .is_none_or(|u| u.contains(blake3::hash(bytes).as_bytes()))
-        };
+        let used = |bytes: &[u8]| used.contains(blake3::hash(bytes).as_bytes());
         let mut total = 0usize;
         let mut covered = std::collections::BTreeSet::new();
         let names: Vec<String> = self
@@ -1974,7 +2000,7 @@ impl<H: Host> Session<H> {
             };
             let families = pcfonts::families_in(bytes);
             if families.iter().any(|f| wanted.contains(f))
-                && keep(bytes)
+                && (used(bytes) || families.iter().any(|f| unknown.contains(f)))
                 && total + bytes.len() <= MAX_KEPT_FONTS
             {
                 total += bytes.len();
@@ -1983,10 +2009,7 @@ impl<H: Host> Session<H> {
             }
         }
         for family in &wanted {
-            // Without the layout, only families not kept at all are added.
-            if used.is_none() && covered.contains(family) {
-                continue;
-            }
+            let whole = unknown.contains(family) && !covered.contains(family);
             let Some(f) = self.installed().iter().find(|f| &f.family == family) else {
                 continue;
             };
@@ -1995,7 +2018,7 @@ impl<H: Host> Session<H> {
             }
             let files = f.files.clone();
             for (bytes, _) in pcfonts::load_family(family, &files) {
-                if !keep(&bytes) {
+                if !whole && !used(&bytes) {
                     continue;
                 }
                 let name = format!(
@@ -2014,6 +2037,28 @@ impl<H: Host> Session<H> {
             }
         }
         out
+    }
+
+    /// The font files that the document `id` draws text with, by their
+    /// BLAKE3 hash; `None` when it can't be laid out.
+    fn used_faces(&mut self, id: &docugrid_ast::DocumentId) -> Option<Vec<[u8; 32]>> {
+        let open = self.doc.package.open_id().clone();
+        self.doc.package.switch_to(id);
+        let wanted = pcfonts::wanted_families(self.doc.document(), &self.doc.theme);
+        let input = self.snapshot(true, true);
+        self.doc.package.switch_to(&open);
+        let fonts = docugrid_typeset::used_fonts_with(
+            &*self.runner,
+            input.input(ExportPreset::Digital),
+            self.config.preview_timeout,
+        )
+        .ok()?;
+        let faces = fonts.iter().filter(|f| wanted.contains(&f.info().family));
+        Some(
+            faces
+                .map(|f| *blake3::hash(f.data().as_slice()).as_bytes())
+                .collect(),
+        )
     }
 
     /// `lenient`: a value that can't be shown says so in its place, instead
@@ -2095,7 +2140,14 @@ impl<H: Host> Session<H> {
 
     /// What an export says about sample figures that are still there.
     fn samples_note(&self) -> Option<String> {
-        samples::note(samples::tables(self.doc.document(), &self.doc.calc))
+        samples::note(self.sample_tables())
+    }
+
+    /// The tables with sample figures. The documents share the tables, so it
+    /// doesn't matter which of them came with the template.
+    fn sample_tables(&self) -> Samples {
+        let documents = self.doc.package.documents().map(|(_, d)| d);
+        samples::tables(documents, &self.doc.calc)
     }
 
     /// The figures in these tables are the writer's own: no reminder of
@@ -2104,8 +2156,9 @@ impl<H: Host> Session<H> {
         for table in tables {
             let mark = samples::mark(&self.doc.calc, table)
                 .ok_or_else(|| format!("there is no table named {table}"))?;
-            let document = self.doc.package.document_mut();
-            document.sample_data.retain(|m| *m != mark);
+            for (_, document) in self.doc.package.documents_mut() {
+                document.sample_data.retain(|m| *m != mark);
+            }
         }
         self.doc.samples = None;
         self.doc.changes.mark();
@@ -2319,16 +2372,20 @@ impl<H: Host> Session<H> {
     fn referenced_by(&self, table: &str) -> Vec<String> {
         let lower = table.to_lowercase();
         let mut uses = Vec::new();
-        let doc = self.doc.document();
         let mentions = |r: &str| {
             let r = r.trim().to_lowercase();
             r.starts_with(&format!("{lower}[")) || r == lower
         };
-        for s in &doc.sections {
-            for b in &s.blocks {
+        for (id, doc) in self.doc.package.documents() {
+            let place = if id == self.doc.package.open_id() {
+                String::new()
+            } else {
+                format!(" of {}", self.doc.document_label(id))
+            };
+            for b in doc.sections.iter().flat_map(|s| &s.blocks) {
                 match &b.content {
                     BlockContent::Table { table: t, .. } if t.to_lowercase() == lower => {
-                        uses.push(format!("Table block {}", b.id.as_str()));
+                        uses.push(format!("Table block {}{place}", b.id.as_str()));
                     }
                     _ => {}
                 }
@@ -2339,7 +2396,7 @@ impl<H: Host> Session<H> {
                 kinds.sort_unstable();
                 kinds.dedup();
                 for kind in kinds {
-                    uses.push(format!("{kind} in block {}", b.id.as_str()));
+                    uses.push(format!("{kind} in block {}{place}", b.id.as_str()));
                 }
             }
         }
