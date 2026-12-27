@@ -24,7 +24,7 @@ test('a style is made, given to paragraphs, changed and deleted', async ({ page,
   await page.click('#fmt-styles');
   await page.click('.own-style-row button:has-text("Change…")');
   await page.fill('#os-name', 'Summary');
-  await page.click('button:has-text("Save")');
+  await page.locator('#modal-calc-card').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.own-style-name')).toHaveText('Summary');
   await page.click('.own-style-row button:has-text("Delete…")');
   await expect(page.locator('#modal-calc-card')).toContainText('3 texts use it');

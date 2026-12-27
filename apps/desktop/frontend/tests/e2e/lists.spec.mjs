@@ -16,7 +16,7 @@ test('a paragraph becomes a numbered list with levels', async ({ page, app }) =>
     await page.locator('#pop-menu').getByText(item).click();
   };
   await page.locator('#page-input').focus();
-  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Control+Home');
   await pick('1  1.1  1.1.1');
   await expect.poll(async () => (await list(app))?.look).toEqual({ markers: ['1.1'] });
   await page.keyboard.press('End');

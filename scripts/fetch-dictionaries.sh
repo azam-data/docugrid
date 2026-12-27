@@ -11,7 +11,7 @@ mkdir -p "$DEST"
 
 fetch() { # src name sha
   local tmp="$DEST/$2.part"
-  curl -sSfL --retry 3 -o "$tmp" "$BASE/$1"
+  curl -sSfL --retry 6 -o "$tmp" "$BASE/$1"
   if [ -n "$3" ]; then
     echo "$3  $tmp" | sha256sum -c --quiet - || { rm -f "$tmp"; echo "$2 hash mismatch" >&2; exit 1; }
   fi
