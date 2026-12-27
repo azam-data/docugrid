@@ -38059,7 +38059,15 @@
               },
               {
                 "t": "text",
-                "v": " for a list of the headings, tables or figures with their page numbers, anywhere in the report. To take it out, put the cursor at the start of the paragraph after it and press "
+                "v": " for a list of the headings, tables or figures with their page numbers, anywhere in the report. Left alone, a list of headings has Heading 1 to 3; pick how far it goes under "
+              },
+              {
+                "t": "bold",
+                "v": "Headings listed"
+              },
+              {
+                "t": "text",
+                "v": ". To take it out, put the cursor at the start of the paragraph after it and press "
               },
               {
                 "t": "code",

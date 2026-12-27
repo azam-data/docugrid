@@ -368,10 +368,9 @@ impl Block {
         let mut format = self.format.over(&style.format);
         if let BlockContent::Paragraph { align, .. } | BlockContent::Heading { align, .. } =
             &mut self.content
+            && !format.sets(FormatPart::Align, *align != Align::Start)
         {
-            if !format.sets(FormatPart::Align, *align != Align::Start) {
-                *align = style.align;
-            }
+            *align = style.align;
         }
         if !matches!(self.content, BlockContent::Paragraph { .. }) {
             format.tabs.clear();
