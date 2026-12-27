@@ -12,8 +12,8 @@ phases before; their lines marked **Phase MD** are for this one.
   session is a new thread: start from the branch's newest commit, read this
   file, do your part, run quick local tests for what you touched, commit, push,
   and add to this file and `phase-md-manual-checks.md`.
-- No pull request until session 7: it opens the one PR, runs the full checks,
-  fixes, merges, and brings the guide pages (`docs/guide`) up to date.
+- One pull request for the phase, after session 7, by a session of its own that
+  runs the full checks, fixes and merges.
 - Packages: the owner said yes on 2026-12-24 to the project's listed npm and
   Rust packages, jsdom and the Rust compiler, on the cloud machine, for the
   later v2 phases too. A package the project doesn't list yet needs a yes of
@@ -35,7 +35,8 @@ phases before; their lines marked **Phase MD** are for this one.
 4. **MD-4:** style changes for each document. (Done.)
 5. **MD-5, first half:** a group as one PDF or Word file. (Done.)
 6. **MD-5, second half:** printing from the app, for a document and a group. (Done.)
-7. **MD-6:** mail merge; the phase's end.
+7. **MD-6:** mail merge; the guide pages of the phase. (Done.) A small session of its own then opens the pull request:
+   see "Ready for the pull request".
 
 ## The file format (session 1)
 
@@ -219,25 +220,79 @@ phases before; their lines marked **Phase MD** are for this one.
   document), and **Print…** in a group's menu in the Documents panel (`emit('print', name)`). `printedLine` in
   `exportmodel.js`. Ctrl+P still opens the page preview, as before.
 
-### For session 7
+## Mail merge (session 7)
 
-- **Printing:** the Windows CI job is the first real build of `printer.rs`; if it fails, the scratch check missed
-  something about tauri's `hwnd()` (in `host.rs`). The guide and Help need printing (`docs/guide/export-pdf.md`); e2e
-  could press Print… and expect the harness's "There is no printer here" line.
+- **The request:** `merge { table, name_by?, one_file? }` (`MailMerge`) on `export_pdf`, `export_docx` and `print`, for the
+  open document only. A file for each row answers `exported_files { file_names, warnings }`; one file answers as a document
+  does. `mail_merge_table { table, name_by? }` tells which settings the columns fill, a setting for each column to add, and
+  the rows' names; `preview` takes `merge_row { table, row }`. In the MCP text.
+- **The session's side** is `merge_ops.rs`. `MergeTable` is the table as read once, before anything is filled. A setting
+  takes the column of its name, or of its name but for signs that a setting can't have (`Limit (Tk)` is `Limit Tk`). The
+  setting's kind decides: text gets what Calc shows, with the cell's format; a number or a date needs one, or the row is
+  named as a problem. `with_settings` (`settings_ops.rs`) shows the open document with each row's settings and puts all
+  back, also after an error; nothing is kept, marked as changed or undone.
+- **The copies are the members of a `Bundle`**, so one file is a group whose numbers start again, with the rows' names as
+  bookmarks, and printing needed nothing more. `ExportOf` says what an export is of. `save_each` writes the files beside the
+  one asked for (`Letter - Dhaka.pdf`), never over one that is there; no new dialog, and an agent's folder check holds.
+- **Smaller joined PDFs:** `share_alike` (`merge.rs` of typeset) keeps pictures, fonts and colour profiles that are alike
+  once, for groups too. `ResolvedData` now copies only the tables that the document uses.
+- **The app:** `mailmerge.js`, `mailmergemodel.js`; in Publish's **What to export**, which is now there for a file with a
+  Calc table too, and **File › Mail merge…**. `publish.js` has one function (`make`) for the PDF, the Word copy and
+  printing, and shows only the last of several page drawings asked for. Opening another document resets the choice.
+- **The guide:** two new pages (`several-documents.md`, `mail-merge.md`), and `export-pdf.md` is now "Export or print a
+  report".
 
-- `work_out(id, false)` puts a document's numbers in Calc and the charts without opening it; end with the open one. For
-  mail merge, set the settings from the row's cells and call it for each row, but don't keep the rows. The combined PDF is
-  a `Bundle` with a member a row: give `render_group_with` its members one by one rather than all at once if memory
-  asks for it. A number is shown plain (`1250000`): mail merge may want the cell's own format, for example by filling a
-  text.
-- The guide needs a page on documents and groups, with exporting one (`docs/guide/export-pdf.md`, `the-screen.md`).
+## Ready for the pull request
 
+Session 7 opened none: do it from the newest commit of `phase-md`, into `main`, with the text below. Merge when the 7
+checks are green, then set MD to done in `roadmap-v2.md`.
+
+**Tests that always fail on the cloud machine** (they pass in CI): five need the data engine, one is the font test beside
+another. Session 7's list is at the end of "Known limits".
+
+**Tested only with a stand-in:**
+- Document settings and mail merge with the data engine: `views_read_the_settings_of_the_open_document` (core) runs for
+  real only in CI.
+- Printing: `printer.rs` was only checked with clippy for Windows in a scratch crate.
+- PDF/A and PDF/UA of a group: veraPDF runs in CI only.
+
+**Where a check may fail first:**
+1. *Windows lint & tests:* `apps/desktop/src/printer.rs` and `host.rs` (`hwnd()`), never compiled in the app.
+2. *Linux render engine tests:* veraPDF on `group-*.pdf`. If only that fails, look at the ids and the outline that
+   `join_group` writes, then at `share_alike`.
+3. *End-to-end:* `help.spec.mjs` and `guide.spec.mjs` (renamed page, new guide pages), `files.spec.mjs` and
+   `tracking.spec.mjs` (Publish), and any that count the File menu or the Publish panel. None ran here. The new panels have
+   no e2e test of their own; one that exports a mail merge from the window would be worth adding.
+4. *Windows release build:* the portable zip was 81 of 85 MB before this phase.
+
+**Draft of the text:**
+
+> **Phase MD: several documents in one file, printing and mail merge**
+>
+> Before: a report file held one document. Printing meant exporting a PDF first, and a letter to each branch meant editing
+> and exporting it once for each.
+>
+> After: a file holds several documents in groups, in a Documents panel. They share the tables, charts and look; each has its
+> own text, settings (such as the period) and changes to the look, so the same data gives each its own numbers. A group
+> exports as one PDF or Word file, or prints, with numbers that start again or run on. Mail merge makes a copy of a document
+> for each row of a table, as a file each, one file or a print job.
+>
+> How: files with several documents have format version 2; one with a single document is still written as before. Only the
+> open document is laid out. A group's PDF is each document's PDF joined, with one sign-back mark. Printing draws the PDF's
+> pages through the Windows print dialog. Notes: `docs/phase-md-notes.md`; checks on the owner's PC:
+> `docs/phase-md-manual-checks.md` (1 to 85).
+
+## Not done, for a later phase
 
 - **A renamed setting** isn't written: it would go through every document, formula and step, as
   `rename_in_documents` does.
 
 ### Known limits
 
+- Mail merge: 500 rows at most; all rows of the table (filter them in a view first); one table; no progress or cancel while
+  it works. The numbers for all copies are worked out before the export goes to the background, so the window waits for
+  that, longest where a view reads the setting. In one PDF, fonts are shared only between copies that use the same letters
+  of them. Printed on both sides, the next copy may start on the back of the last one's page. No email.
 - Printing (session 6): pages are sent as pictures, at most 300 dpi, so a 600 dpi printer prints text a little less
   sharp than from a PDF reader, and a big job is large in the printer's queue. No "current page" or "selection" in the
   dialog. The paper's size isn't changed for a page: a larger page is made smaller. Every layer prints. No cancel button
@@ -293,3 +348,9 @@ phases before; their lines marked **Phase MD** are for this one.
   printer (one document, a group with a cover, no printer), clippy, 251 unit tests, `npm run check`, Publish and the menus
   with jsdom (the harness answers that there is no printer), and `printer.rs` with clippy for Windows in a scratch crate.
   Not run: the Windows app, a real printer, e2e, typing speed (no key changed). Manual checks 61-72.
+- **Session 7, on the cloud machine:** ast, vault, docx, core, cli and typeset tests (the same six failures: five need the data
+  engine, one is the font test), the red-team cases `documents`, clippy (typeset, core, cli), 255 unit tests, `npm run check`,
+  and mail merge in the window with jsdom: columns made settings, a row's page, a PDF each, one Word file, and printing up to
+  the harness's "no printer". 100 one-page letters took 1.3 seconds, with no data engine and no sandbox. A view that reads a
+  merged setting ran with the stand-in engine only. Not run: the Windows app, e2e, veraPDF, a real printer, real Word, typing
+  speed (a key now copies only the tables the document uses).

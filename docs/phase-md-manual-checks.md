@@ -104,7 +104,7 @@ with its settings.
 
 ## A group as one file (session 5)
 
-50. In a file with one document, **Publish** has no **What to export**. Add a second document with a heading, a table
+50. In a file with one document and no Calc table, **Publish** has no **What to export**. Add a second document with a heading, a table
     and a footnote: the list is there, with the open document chosen.
 51. In the Documents panel, open a group's menu and pick **Export as one file…**: Publish opens with that group chosen.
 52. Type a title, tick the cover and the contents list, leave the numbers at **Start again in each document** and export
@@ -155,3 +155,31 @@ real printer for these, or **Microsoft Print to PDF** where a line says so.
     printing the exported PDF from Foxit.
 72. Corner marks: print a page with the sign-back marks on, sign it, scan it, and check it in the **Sign-Back Studio**
     against a PDF you export with the same choices. Tell me whether it is found.
+
+## Mail merge (session 7)
+
+73. **File › Mail merge…** in a report without a Calc table opens Publish and says to make a table first.
+74. Make a table `Branches` with the columns Branch, Manager, Limit (Tk) and Due, three rows of figures and an empty row.
+    Format Limit with thousands separators and Due as a date. **File › Mail merge…**: Publish has **A copy for each row of
+    a table** chosen, with that table.
+75. **Add them as settings**: the line says that each copy has its own Branch, Manager, Limit (Tk) and Due. **File ›
+    Document settings…** has them with the first row's values: Limit Tk as text with its commas, Due as a date. One
+    **Undo** takes them all away; **Redo** brings them back.
+76. Write a letter with `Settings[Branch]`, `Settings[Manager]`, `Settings[Limit Tk]` and `Settings[Due]` as live values.
+    In Publish, choose another row under **Show the copy for**: the page shows that row's values. The document and its
+    settings still have the first row's.
+77. Export the PDF with **A file for each row** and the name `Letter`: three files, *Letter - Dhaka.pdf* and so on, each
+    with its own values. There is none for the empty row. Export again to the same place: the new ones get (2) in their names.
+78. Export **One file with all the copies**: each copy starts at page 1, "page of pages" counts its own pages, and the
+    bookmarks have the rows' names. With a logo in the header, the file isn't much larger than one letter's times three.
+79. Both ways again as a Word copy. Open them in Word: the values, the logo and the page numbers are right.
+80. **Print…** sends all the copies as one job (try **Microsoft Print to PDF** first).
+81. With the data engine (this ran only with a stand-in for it): give a Data view a **Filter rows** step on **Setting:
+    Branch**, send it to Calc, put its table and a chart of it in the letter, and merge. Each copy has its own branch's rows,
+    and the open document's table and chart are as they were afterwards.
+82. Clear one Due cell and export: it stops before asking where to save, and names the row and the column.
+83. A table of 100 rows or more, as separate files and as one file: tell me how long each takes, and whether you can go on
+    typing. A table of more than 500 rows is refused with a message.
+84. Name a row `A/B: C?` or in Bangla: the file is made, with `_` for the signs that Windows doesn't allow.
+85. **Help** (F1) has two new pages, **Keep several documents in one file** and **Make a letter for each row of a table**,
+    and **Export or print a report** has the printing. Follow one of them step by step: is anything unclear?

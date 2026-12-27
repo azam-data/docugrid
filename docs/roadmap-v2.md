@@ -442,6 +442,10 @@ One pull request, branch `phase-md`. The plan:
   done in this last session; the agent commands and MCP tools come with
   each part.
 
+All seven sessions are built (December 2026), but for the pull request and
+its full check; `phase-md-notes.md` has the key files, decisions and known
+limits of each.
+
 Risks found in the code (2026-12-21), which put the estimate for MD-1 to
 MD-5 at 6 rather than 4:
 
