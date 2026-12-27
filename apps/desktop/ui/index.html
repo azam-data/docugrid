@@ -27,7 +27,7 @@
         <button id="btn-recent" class="btn-subtle" type="button" aria-haspopup="menu" title="Open a report used lately">Recent ▾</button>
         <button id="btn-save" class="btn-subtle" type="button" title="Save (Ctrl+S)">Save</button>
         <button id="btn-save-as" class="btn-subtle" type="button" title="Save under a new name (Ctrl+Shift+S)">Save As</button>
-        <button id="btn-file-menu" class="btn-subtle" type="button" aria-haspopup="menu" title="Document details, autosave and recovered reports">File ▾</button>
+        <button id="btn-file-menu" class="btn-subtle" type="button" aria-haspopup="menu" title="Print, mail merge, the documents in this file, their settings and details, autosave and versions">File ▾</button>
         <div class="divider-v" aria-hidden="true"></div>
         <button id="btn-undo" class="btn-subtle" type="button" disabled>Undo</button>
         <button id="btn-redo" class="btn-subtle" type="button" disabled>Redo</button>
@@ -460,6 +460,24 @@
                   <label class="check-row"><input id="chk-group-cover" type="checkbox"> Add a cover with the title</label>
                   <label class="check-row"><input id="chk-group-contents" type="checkbox"> Add a contents list for the group</label>
                   <div id="group-contents-note" class="muted"></div>
+                </div>
+                <div id="publish-merge" class="hidden">
+                  <div class="muted">The open document once for each row of a Calc table, such as a letter to each branch. A document setting with the name of a column has the row's value in that copy, and so has all that reads it. Empty rows are left out.</div>
+                  <label class="panel-label" for="select-merge-table">Table</label>
+                  <select id="select-merge-table"></select>
+                  <div id="merge-columns"></div>
+                  <div id="merge-with-table">
+                    <label class="panel-label" for="select-merge-files">Files</label>
+                    <select id="select-merge-files">
+                      <option value="each">A file for each row</option>
+                      <option value="one">One file with all the copies</option>
+                    </select>
+                    <label class="panel-label" for="select-merge-name">Name each by its</label>
+                    <select id="select-merge-name"></select>
+                    <div class="muted">You give one name and folder; each file is called after that name and its row. Print… sends all the copies as one job.</div>
+                    <label class="panel-label" for="select-merge-row">Show the copy for</label>
+                    <select id="select-merge-row"></select>
+                  </div>
                 </div>
               </div>
               <div class="panel-section">

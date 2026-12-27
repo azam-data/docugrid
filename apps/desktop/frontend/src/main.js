@@ -208,6 +208,7 @@ function fileMenu(button) {
   popMenu(
     [
       ['Print…', () => emit('print'), 'The open document, from Windows’ print dialog: printer, pages and copies. A group prints from its menu in the Documents panel'],
+      ['Mail merge…', () => emit('mail-merge'), 'The open document once for each row of a Calc table, such as a letter to each branch: as a file each, as one file, or printed'],
       ['Documents in this file', openDocumentsPanel, 'Several documents in one file, in groups: they share its tables, charts and look'],
       ['Document details…', openDetails, 'Title, author, subject and keywords, for the PDF and the Word copy'],
       ['Document settings…', openSettings, 'Values such as the period, that views, formulas and live values read to give this document its own numbers'],

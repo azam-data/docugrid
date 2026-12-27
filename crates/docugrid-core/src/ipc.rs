@@ -6,7 +6,7 @@
 //! file name only, and the user picks files in native dialogs.
 
 use docugrid_ast::{
-    Command, Document, DocumentLook, Fate, OwnStyle, SavedText, Sparkline, StyleId, Styles,
+    Command, Document, DocumentLook, Fate, OwnStyle, SavedText, Setting, Sparkline, StyleId, Styles,
 };
 use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
@@ -586,6 +586,9 @@ pub enum Request {
         /// Show the tracked changes, as `export_pdf` does with `changes`.
         #[serde(default)]
         changes: bool,
+        /// Show the copy that a mail merge makes for one row of a table.
+        #[serde(default)]
+        merge_row: Option<MergeRow>,
     },
     /// Page view part 2: where each section and block lands in the PDF,
     /// and the page numbers it prints. Laid out like the PDF (no file).
@@ -704,6 +707,10 @@ pub enum Request {
         /// mark and one hash (default: the open document).
         #[serde(default)]
         group: Option<GroupExport>,
+        /// Mail merge: export the open document once for each row of a
+        /// table.
+        #[serde(default)]
+        merge: Option<MailMerge>,
     },
     /// Export an editable Word copy (asks where).
     ExportDocx {
@@ -715,6 +722,18 @@ pub enum Request {
         /// open document).
         #[serde(default)]
         group: Option<GroupExport>,
+        /// Mail merge: export the open document once for each row of a
+        /// table.
+        #[serde(default)]
+        merge: Option<MailMerge>,
+    },
+    /// What a mail merge would take from a Calc table: its columns, which
+    /// settings of the open document they fill, and a name for each row.
+    MailMergeTable {
+        table: String,
+        /// The column that names the rows (default: the first).
+        #[serde(default)]
+        name_by: Option<String>,
     },
     /// Print the PDF the export would make, of the open document or of a
     /// group, from the Windows print dialog (asks for the printer, pages
@@ -730,6 +749,10 @@ pub enum Request {
         /// (default: the open document).
         #[serde(default)]
         group: Option<GroupExport>,
+        /// Mail merge: print the open document once for each row of a
+        /// table, as one job.
+        #[serde(default)]
+        merge: Option<MailMerge>,
     },
     /// Sign-back Review Studio, step 1: pick the exported PDF that was
     /// printed and signed. Clears any scans from an earlier PDF.
@@ -1313,6 +1336,36 @@ pub enum GroupNumbers {
     Restart,
     /// They run on through the group.
     RunOn,
+}
+
+/// Mail merge (Phase MD): the open document once for each row of a Calc
+/// table. A document setting with the name of a column has the row's value in
+/// that copy; so has all that reads it. Empty rows are passed over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailMerge {
+    /// The Calc table.
+    pub table: String,
+    /// The column that names the files, or the bookmarks in one file
+    /// (default: the first).
+    #[serde(default)]
+    pub name_by: Option<String>,
+    /// Put all the copies in one file, each with its own page numbers
+    /// (default: a file for each row, beside the one asked for and called
+    /// after it and the row).
+    #[serde(default)]
+    pub one_file: bool,
+}
+
+/// One row of a mail merge's table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MergeRow {
+    pub table: String,
+    /// Which one, from 0, as `mail_merge_table` lists them.
+    pub row: usize,
 }
 
 /// A place on the page editor's pages: the piece of text (`run`, in
@@ -1901,6 +1954,18 @@ pub enum Response {
     ExportedDocx {
         file_name: String,
         warnings: Vec<String>,
+    },
+    /// A mail merge wrote a file for each row.
+    ExportedFiles {
+        /// Their names, in the order of the rows.
+        file_names: Vec<String>,
+        warnings: Vec<String>,
+    },
+    /// What a mail merge would take from a table.
+    MailMergeTable {
+        columns: Vec<MergeColumn>,
+        /// A name for each row that isn't empty.
+        rows: Vec<String>,
     },
     /// The PDF opened in the sign-back studio.
     SignbackPdf {
@@ -2635,6 +2700,17 @@ pub struct CellView {
     /// Bold, italic, colours, borders and alignment, when set.
     #[serde(skip_serializing_if = "CellLook::is_plain")]
     pub look: CellLook,
+}
+
+/// A column of a mail merge's table.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MergeColumn {
+    pub name: String,
+    /// The setting of the open document that it fills.
+    pub fills: Option<String>,
+    /// A setting that would hold it, with the first row's value; none when
+    /// its name can't be made one.
+    pub setting: Option<Setting>,
 }
 
 /// A merged cell of a table.

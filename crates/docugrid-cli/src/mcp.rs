@@ -148,7 +148,14 @@ fn instructions(grants: &Grants) -> String {
          the documents of a group (without a name, of the open document's), each with its own settings and \
          look: page, heading, table and figure numbers start again in each (restart) or run on, cover and \
          contents (true) add a cover with the title and a contents list of the group, and problems name \
-         the document they are in. \
+         the document they are in. Mail merge: merge {table, name_by, one_file} exports the open document \
+         once for each row of a Calc table that isn't empty, 500 at most. A document setting with a column's \
+         name has the row's value in that copy, and so has all that reads Settings[Name]; the document stays \
+         as it is. It writes a file for each row beside \"file\", called after it and the row's name_by column \
+         (default: the first), never over one that is there; one_file: true puts the copies in one file. \
+         mail_merge_table {table, name_by} says which settings the columns fill, a setting for each column \
+         to add with set_document_setting, and the rows' names; preview's merge_row {table, row} (from 0) \
+         shows one copy. \
          Tools that open or write a file take \"file\": a full path inside these folders:\n",
     );
     let mut any = false;

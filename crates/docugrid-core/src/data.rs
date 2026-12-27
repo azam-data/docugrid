@@ -24,21 +24,23 @@ pub struct ResolvedData {
 }
 
 impl ResolvedData {
-    /// Resolves every pill the document uses and copies every table.
+    /// Resolves every pill and copies every table that the document uses.
     pub fn from_workbook(document: &Document, calc: &mut CalcWorkbook) -> Self {
-        let (refs, series) = references(document);
-        let series = series
+        let used = references(document);
+        let series = used
+            .series
             .into_iter()
             .map(|r| {
                 let numbers = calc.series(&r);
                 (r, numbers)
             })
             .collect();
-        let list: Vec<&str> = refs.iter().map(String::as_str).collect();
+        let list: Vec<&str> = used.pills.iter().map(String::as_str).collect();
         let values = calc.resolve_references(&list);
-        let pills = refs.into_iter().zip(values).collect();
+        let pills = used.pills.into_iter().zip(values).collect();
         let mut tables = BTreeMap::new();
-        let geometries: Vec<_> = calc.tables().cloned().collect();
+        let shown = |t: &&TableGeometry| used.tables.contains(&t.name.to_lowercase());
+        let geometries: Vec<_> = calc.tables().filter(shown).cloned().collect();
         for t in geometries {
             let merges = Merges::new(table_spans(calc, &t));
             let mut rows = Vec::new();
@@ -143,7 +145,7 @@ impl ResolvedData {
         self.pills.get(reference.trim()).and_then(Option::as_deref)
     }
 
-    /// Whether a calculation table exists.
+    /// Whether a calculation table that the document uses exists.
     #[must_use]
     pub fn has_table(&self, name: &str) -> bool {
         self.tables.contains_key(&name.to_lowercase())
@@ -193,17 +195,21 @@ impl DocumentData for ResolvedData {
 /// placeholders inside equations and inline math. Sorted, without repeats.
 #[must_use]
 pub fn collect_references(document: &Document) -> Vec<String> {
-    references(document).0
+    references(document).pills.into_iter().collect()
 }
 
-/// What the document's text takes from Calc: Data Pill references (see
-/// [`collect_references`]) and sparkline references.
-fn references(document: &Document) -> (Vec<String>, Vec<String>) {
-    #[derive(Default)]
-    struct Found {
-        pills: BTreeSet<String>,
-        series: BTreeSet<String>,
-    }
+/// What a document takes from Calc.
+#[derive(Default)]
+struct Found {
+    /// Data Pill references (see [`collect_references`]).
+    pills: BTreeSet<String>,
+    /// Sparkline references.
+    series: BTreeSet<String>,
+    /// Tables, by lower-case name.
+    tables: BTreeSet<String>,
+}
+
+fn references(document: &Document) -> Found {
     let mut out = Found::default();
     fn latex(s: &str, out: &mut Found) {
         let mut rest = s;
@@ -244,9 +250,13 @@ fn references(document: &Document) -> (Vec<String>, Vec<String>) {
                 BlockContent::Paragraph { inlines: i, .. }
                 | BlockContent::Heading { inlines: i, .. } => inlines(i, &mut out),
                 BlockContent::List { items: i, .. } => items(i, &mut out),
-                BlockContent::Table { caption, .. }
-                | BlockContent::Chart { caption, .. }
-                | BlockContent::Image { caption, .. } => inlines(caption, &mut out),
+                BlockContent::Table { table, caption, .. } => {
+                    out.tables.insert(table.to_lowercase());
+                    inlines(caption, &mut out);
+                }
+                BlockContent::Chart { caption, .. } | BlockContent::Image { caption, .. } => {
+                    inlines(caption, &mut out)
+                }
                 BlockContent::Equation { latex: l } => latex(l, &mut out),
                 BlockContent::PageBreak
                 | BlockContent::ColumnBreak
@@ -256,10 +266,7 @@ fn references(document: &Document) -> (Vec<String>, Vec<String>) {
             }
         }
     }
-    (
-        out.pills.into_iter().collect(),
-        out.series.into_iter().collect(),
-    )
+    out
 }
 
 /// The merged cells of a table's column names and data, counted in the table

@@ -23,7 +23,8 @@
 //! one's destinations get names of their own; its bookmarks go under one with
 //! its title.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{BuildHasher, RandomState};
 
 use lopdf::{Dictionary, Document, Object, ObjectId, StringFormat};
 
@@ -404,8 +405,100 @@ pub(crate) fn join_group(
     set_outline(&mut joined.pdf, &items)?;
     resolve_links(&mut joined.pdf, &goals);
     set_title(&mut joined.pdf, title)?;
+    share_alike(&mut joined.pdf);
     joined.pdf.prune_objects();
     Ok(joined.pdf)
+}
+
+/// The objects that several documents may have alike: pictures, colour
+/// profiles, the colour spaces that name them, and the files of fonts.
+fn shared_kinds(doc: &Document) -> BTreeSet<ObjectId> {
+    let named = |(id, object): (&ObjectId, &Object)| match object {
+        Object::Stream(s) => {
+            let kind = s.dict.get(b"Subtype").and_then(Object::as_name);
+            let profile = s.dict.has(b"N") && !s.dict.has(b"Type");
+            (kind.is_ok_and(|k| k == b"Image") || profile).then_some(*id)
+        }
+        Object::Array(a) => {
+            let space = a.first().and_then(|o| o.as_name().ok());
+            space.is_some_and(|s| s == b"ICCBased").then_some(*id)
+        }
+        Object::Dictionary(d) => [&b"FontFile"[..], b"FontFile2", b"FontFile3"]
+            .into_iter()
+            .find_map(|k| d.get(k).and_then(Object::as_reference).ok()),
+        _ => None,
+    };
+    doc.objects.iter().filter_map(named).collect()
+}
+
+/// Whether two objects say the same, wherever they were in their files.
+fn is_alike(a: &Object, b: &Object) -> bool {
+    match (a, b) {
+        (Object::Stream(a), Object::Stream(b)) => a.dict == b.dict && a.content == b.content,
+        _ => a == b,
+    }
+}
+
+/// Has pictures, fonts and colour profiles that are alike, such as the logo
+/// on each copy of a mail merge, stand in the file once.
+fn share_alike(doc: &mut Document) {
+    let hasher = RandomState::new();
+    // A picture points to its mask, that to its colour space, and that to a
+    // profile: each can be alike only once what it points to is one.
+    for _ in 0..4 {
+        let mut kept: HashMap<u64, Vec<ObjectId>> = HashMap::new();
+        let mut same: HashMap<ObjectId, ObjectId> = HashMap::new();
+        for id in shared_kinds(doc) {
+            let Some(object) = doc.objects.get(&id) else {
+                continue;
+            };
+            let content = object.as_stream().map_or(&[][..], |s| &s.content);
+            let others = kept.entry(hasher.hash_one(content)).or_default();
+            let known = others
+                .iter()
+                .find(|k| doc.objects.get(k).is_some_and(|k| is_alike(k, object)));
+            match known {
+                Some(known) => {
+                    same.insert(id, *known);
+                }
+                None => others.push(id),
+            }
+        }
+        if same.is_empty() {
+            return;
+        }
+        doc.objects.retain(|id, _| !same.contains_key(id));
+        for object in doc.objects.values_mut() {
+            point_to(object, &same, 0);
+        }
+    }
+}
+
+/// Has references in `object` to a key of `same` go to its value.
+fn point_to(object: &mut Object, same: &HashMap<ObjectId, ObjectId>, depth: usize) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    let dict = match object {
+        Object::Reference(id) => {
+            if let Some(kept) = same.get(id) {
+                *id = *kept;
+            }
+            return;
+        }
+        Object::Array(a) => {
+            for o in a {
+                point_to(o, same, depth + 1);
+            }
+            return;
+        }
+        Object::Dictionary(d) => d,
+        Object::Stream(s) => &mut s.dict,
+        _ => return,
+    };
+    for (_, v) in dict.iter_mut() {
+        point_to(v, same, depth + 1);
+    }
 }
 
 /// Joins PDF files, in order. The names of the `k`th one get the ends that

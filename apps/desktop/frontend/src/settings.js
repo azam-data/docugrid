@@ -12,6 +12,20 @@ const INTRO = [
   'In the text and in Calc, write Settings[Period]. In a Filter rows step or a pivot table’s filter, pick the setting in place of a value.',
 ];
 
+/** Gives the document these settings, as one step of its undo; false when it
+ * can't have them. */
+export async function saveSettings(settings) {
+  const r = await callInOrder('edit', { label: 'Document settings', commands: [{ op: 'set_settings', settings }] });
+  if (r.kind === 'error') {
+    toast(r.message, 'error');
+    return false;
+  }
+  absorb(r);
+  await reloadDocument();
+  emit('document-changed');
+  return true;
+}
+
 export function openSettings() {
   if (!store.state) return;
   const before = store.state.settings;
@@ -70,15 +84,7 @@ export function openSettings() {
       return false;
     }
     if (sameSettings(settings, before)) return true;
-    const r = await callInOrder('edit', { label: 'Document settings', commands: [{ op: 'set_settings', settings }] });
-    if (r.kind === 'error') {
-      toast(r.message, 'error');
-      return false;
-    }
-    absorb(r);
-    await reloadDocument();
-    emit('document-changed');
-    return true;
+    return saveSettings(settings);
   });
 }
 

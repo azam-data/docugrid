@@ -1,4 +1,4 @@
-//! Printing a document or a group from the app (Phase MD).
+//! Printing a document, a group or a mail merge from the app (Phase MD).
 //!
 //! The same checks and the same PDF as the export, made with the preset for
 //! paper and without layers, whose switches mean nothing on paper. The user
@@ -7,10 +7,10 @@
 
 use std::sync::Arc;
 
-use super::export_ops::{PdfLook, Target, all_notes};
+use super::export_ops::{ExportOf, PdfLook, Target, all_notes};
 use super::{Result, Session, Step, typeset_message};
 use crate::host::Host;
-use crate::ipc::{GroupExport, Preset, Response};
+use crate::ipc::{Preset, Response};
 use crate::print::{PrintAsk, PrintPages, print_order};
 
 impl<H: Host> Session<H> {
@@ -18,9 +18,9 @@ impl<H: Host> Session<H> {
         &mut self,
         signback_marks: bool,
         changes: bool,
-        group: Option<&GroupExport>,
+        source: ExportOf<'_>,
     ) -> Result<Step> {
-        let bundle = match self.bundle(Target::Pdf, changes, group) {
+        let bundle = match self.bundle(Target::Pdf, changes, source) {
             Ok(bundle) => bundle,
             Err(stopped) => return stopped.answer(),
         };

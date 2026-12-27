@@ -1,5 +1,5 @@
-//! PDF and Word export, of the open document or of a group of documents in
-//! one file (Phase MD).
+//! PDF and Word export, of the open document, of a group of documents in one
+//! file (Phase MD), or of a mail merge ([`super::merge_ops`]).
 //!
 //! All that can stop an export is checked before the user is asked where to
 //! save. The file is made outside the session, from a copy of what it needs
@@ -15,6 +15,7 @@ use docugrid_ast::{
     BlockContent, BlockId, ContentsList, Document, DocumentDetails, DocumentId, Section,
 };
 use docugrid_charts::ChartSet;
+use docugrid_docx::{DocxError, DocxOutput};
 use docugrid_media::{AssetStore, ExportPreset};
 use docugrid_typeset::theme::{Theme, names};
 use docugrid_typeset::{
@@ -22,10 +23,11 @@ use docugrid_typeset::{
     RenderedDocument, Runner, TypesetError,
 };
 
+use super::merge_ops::save_each;
 use super::{RenderInput, Result, Session, Step, safe_file_stem, typeset_layers, typeset_message};
 use crate::data::ResolvedData;
 use crate::host::{FileKind, Host};
-use crate::ipc::{GroupExport, GroupNumbers, PdfLayer, Preset, Response};
+use crate::ipc::{GroupExport, GroupNumbers, MailMerge, PdfLayer, Preset, Response};
 use crate::util::{file_name, pdf_date_now, scrub_paths};
 
 /// How the user wants a PDF.
@@ -70,21 +72,63 @@ pub(super) enum Target {
     Word,
 }
 
+/// What an export is of.
+#[derive(Clone, Copy)]
+pub(super) enum ExportOf<'a> {
+    Open,
+    Group(&'a GroupExport),
+    Merge(&'a MailMerge),
+}
+
+impl<'a> ExportOf<'a> {
+    /// What a request with these asks for.
+    pub(super) fn asked(
+        group: Option<&'a GroupExport>,
+        merge: Option<&'a MailMerge>,
+    ) -> Result<Self> {
+        match (group, merge) {
+            (None, None) => Ok(Self::Open),
+            (Some(group), None) => Ok(Self::Group(group)),
+            (None, Some(merge)) => Ok(Self::Merge(merge)),
+            (Some(_), Some(_)) => {
+                Err("A mail merge is of the open document, not of a group.".into())
+            }
+        }
+    }
+
+    /// Each row of a mail merge gets a file of its own.
+    fn a_file_each(self) -> bool {
+        matches!(self, Self::Merge(merge) if !merge.one_file)
+    }
+}
+
 /// All that a file is made from.
 pub(super) struct Bundle {
     pub(super) title: String,
     /// The group's own pages.
-    front: Option<RenderInput>,
+    pub(super) front: Option<RenderInput>,
     /// The documents, with what the group's contents list calls them. One
-    /// document by itself is a bundle without a group.
-    members: Vec<(String, RenderInput)>,
+    /// document by itself is a bundle without a group. For a mail merge, the
+    /// copies.
+    pub(super) members: Vec<(String, RenderInput)>,
     /// Whether the numbers run on; `None` for a document by itself.
-    group: Option<GroupNumbers>,
+    pub(super) group: Option<GroupNumbers>,
     /// What to tell the user beside the file's own warnings.
     pub(super) notes: Vec<String>,
 }
 
 impl Bundle {
+    /// A document by itself.
+    pub(super) fn alone(input: RenderInput) -> Self {
+        Self {
+            title: input.document.title.clone(),
+            front: None,
+            members: vec![(String::new(), input)],
+            group: None,
+            notes: Vec::new(),
+        }
+    }
+
     /// Has `one` make the file of a document by itself, `many` of a group.
     fn make<T>(
         &self,
@@ -124,6 +168,15 @@ impl Bundle {
             |group| docugrid_typeset::render_group_with(runner, group, options),
         )
     }
+
+    /// The Word file of the document or the group.
+    fn word(&self) -> std::result::Result<DocxOutput, DocxError> {
+        self.make(
+            ExportPreset::Print,
+            docugrid_docx::export,
+            docugrid_docx::export_group,
+        )
+    }
 }
 
 /// What stops an export, or an answer to give instead of one.
@@ -150,9 +203,9 @@ impl<H: Host> Session<H> {
         &mut self,
         look: &PdfLook,
         changes: bool,
-        group: Option<&GroupExport>,
+        source: ExportOf<'_>,
     ) -> Result<Step> {
-        let bundle = match self.bundle(Target::Pdf, changes, group) {
+        let bundle = match self.bundle(Target::Pdf, changes, source) {
             Ok(bundle) => bundle,
             Err(stopped) => return stopped.answer(),
         };
@@ -163,7 +216,15 @@ impl<H: Host> Session<H> {
         let preset = look.preset();
         let options = look.options(self.config.export_timeout);
         let runner = Arc::clone(&self.runner);
+        let a_file_each = source.a_file_each();
         Ok(Step::Later(Box::new(move || {
+            if a_file_each {
+                return save_each(bundle, &path, |copy| {
+                    let made = copy.pdf(&*runner, preset, &options);
+                    let made = made.map_err(|e| typeset_message(&e))?;
+                    Ok((made.pdf, made.warnings))
+                });
+            }
             match bundle.pdf(&*runner, preset, &options) {
                 Ok(out) => match write_atomic(&path, &out.pdf) {
                     Ok(()) => Response::Exported {
@@ -181,12 +242,8 @@ impl<H: Host> Session<H> {
         })))
     }
 
-    pub(super) fn export_docx(
-        &mut self,
-        changes: bool,
-        group: Option<&GroupExport>,
-    ) -> Result<Step> {
-        let bundle = match self.bundle(Target::Word, changes, group) {
+    pub(super) fn export_docx(&mut self, changes: bool, source: ExportOf<'_>) -> Result<Step> {
+        let bundle = match self.bundle(Target::Word, changes, source) {
             Ok(bundle) => bundle,
             Err(stopped) => return stopped.answer(),
         };
@@ -194,13 +251,16 @@ impl<H: Host> Session<H> {
         let Some(path) = self.host.pick_save(FileKind::Docx, &suggested) else {
             return Ok(Step::Reply(Response::Cancelled));
         };
+        let a_file_each = source.a_file_each();
         Ok(Step::Later(Box::new(move || {
-            let made = bundle.make(
-                ExportPreset::Print,
-                docugrid_docx::export,
-                docugrid_docx::export_group,
-            );
-            match made {
+            if a_file_each {
+                return save_each(bundle, &path, |copy| match copy.word() {
+                    Ok(made) => Ok((made.bytes, made.warnings)),
+                    Err(DocxError::Broken(list)) => Err(list.join("; ")),
+                    Err(e) => Err(e.to_string()),
+                });
+            }
+            match bundle.word() {
                 Ok(out) => match write_atomic(&path, &out.bytes) {
                     Ok(()) => Response::ExportedDocx {
                         file_name: file_name(&path),
@@ -211,9 +271,7 @@ impl<H: Host> Session<H> {
                         [path.as_path()],
                     )),
                 },
-                Err(docugrid_docx::DocxError::Broken(list)) => {
-                    Response::ExportBlocked { problems: list }
-                }
+                Err(DocxError::Broken(list)) => Response::ExportBlocked { problems: list },
                 Err(e) => Response::error(e.to_string()),
             }
         })))
@@ -224,22 +282,20 @@ impl<H: Host> Session<H> {
         &mut self,
         target: Target,
         changes: bool,
-        group: Option<&GroupExport>,
+        source: ExportOf<'_>,
     ) -> std::result::Result<Bundle, Stopped> {
-        let mut bundle = match group {
-            Some(group) => self.group_bundle(target, changes, group)?,
-            None => {
+        let mut bundle = match source {
+            ExportOf::Group(group) => self.group_bundle(target, changes, group)?,
+            ExportOf::Merge(merge) => self.merge_bundle(target, changes, merge)?,
+            ExportOf::Open => {
                 self.settle_settings();
                 let problems = self.doc.setting_rows.problems().to_vec();
                 let (input, note) = self
                     .checked(target, changes, problems)
                     .map_err(Stopped::Problems)?;
                 Bundle {
-                    title: input.document.title.clone(),
-                    front: None,
-                    members: vec![(String::new(), input)],
-                    group: None,
                     notes: note.into_iter().collect(),
+                    ..Bundle::alone(input)
                 }
             }
         };
@@ -346,7 +402,7 @@ impl<H: Host> Session<H> {
     /// A copy of the open document to export, and what to say about its
     /// tracked changes; or what stops the export, with the `problems` known
     /// already.
-    fn checked(
+    pub(super) fn checked(
         &mut self,
         target: Target,
         changes: bool,

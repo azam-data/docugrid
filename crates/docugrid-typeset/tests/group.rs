@@ -379,6 +379,39 @@ fn layers_and_figures_of_every_document() {
             .map(|r| r.get("Figure").copied().unwrap_or(0))
             .collect()
     };
+    // Pictures and fonts that are alike are in the file once.
+    let shared = |made: &RenderedDocument| {
+        let pdf = lopdf::Document::load_mem(&made.pdf).unwrap();
+        let font = |o: &Object| {
+            o.as_dict()
+                .ok()?
+                .get(b"FontFile2")
+                .ok()?
+                .as_reference()
+                .ok()
+        };
+        let fonts: BTreeSet<_> = pdf.objects.values().filter_map(font).collect();
+        let is_picture = |o: &&Object| {
+            let dict = o.as_stream().map(|s| &s.dict);
+            dict.and_then(|d| d.get(b"Subtype")?.as_name())
+                .is_ok_and(|kind| kind == b"Image")
+        };
+        let pictures = pdf.objects.values().filter(is_picture).count();
+        [pictures, fonts.len()]
+    };
+    assert!(shared(&one).iter().all(|n| *n > 0));
+    let alike = render_group_with(
+        &LocalRunner,
+        &Group {
+            title: "Alike",
+            front: None,
+            members: &[member, member],
+            run_on: false,
+        },
+        &options(),
+    )
+    .unwrap();
+    assert_eq!(shared(&alike), shared(&one));
     let twice: Vec<usize> = figures(&one).iter().map(|n| n * 2).collect();
     assert_eq!(figures(&two), twice);
     let last = |made: &RenderedDocument| {

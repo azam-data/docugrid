@@ -53,6 +53,8 @@ mod find_ops;
 mod hidden_ops;
 #[path = "live_ops.rs"]
 mod live_ops;
+#[path = "merge_ops.rs"]
+mod merge_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
 #[path = "print_ops.rs"]
@@ -84,16 +86,16 @@ use crate::docsettings::calc_values;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
     ColumnSummary, DataView, DocState, FileFormat, FileLook, ImageView, LinkedFileView, LookScope,
-    MAX_PREVIEW_ROWS, MAX_REQUEST_BYTES, PageLook, PdfLayer, PipelineView, RelationshipView,
-    Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView,
-    SourceView, TableView, TypeLook,
+    MAX_PREVIEW_ROWS, MAX_REQUEST_BYTES, MergeRow, PageLook, PdfLayer, PipelineView,
+    RelationshipView, Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView,
+    SeriesColumn, SheetView, SourceView, TableView, TypeLook,
 };
 use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
 use crate::samples::{self, Samples};
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
-use export_ops::PdfLook;
+use export_ops::{ExportOf, PdfLook};
 use safety_ops::{Changes, Draft, Stamp};
 
 /// Longest a file's spreadsheet may take to load and calculate when it is
@@ -954,7 +956,8 @@ impl<H: Host> Session<H> {
                 max_pages,
                 hidden_layers,
                 changes,
-            } => Ok(self.preview(max_pages, &hidden_layers, changes)),
+                merge_row,
+            } => self.preview(max_pages, &hidden_layers, changes, merge_row.as_ref()),
             Request::PageMap => Ok(self.page_map()),
             Request::LiveLayout { accepted } => Ok(self.live_layout(accepted)),
             Request::LiveRecheck => self.live_ask(LiveCall::Recheck),
@@ -1008,21 +1011,34 @@ impl<H: Host> Session<H> {
                 signback_marks,
                 changes,
                 group,
+                merge,
             } => {
+                let source = ExportOf::asked(group.as_ref(), merge.as_ref())?;
                 let look = PdfLook {
                     preset,
                     layers,
                     hidden: hidden_layers,
                     signback_marks,
                 };
-                self.export_pdf(&look, changes, group.as_ref())
+                self.export_pdf(&look, changes, source)
             }
-            Request::ExportDocx { changes, group } => self.export_docx(changes, group.as_ref()),
+            Request::ExportDocx {
+                changes,
+                group,
+                merge,
+            } => self.export_docx(changes, ExportOf::asked(group.as_ref(), merge.as_ref())?),
+            Request::MailMergeTable { table, name_by } => {
+                reply(self.mail_merge_table(&table, name_by.as_deref())?)
+            }
             Request::Print {
                 signback_marks,
                 changes,
                 group,
-            } => self.print(signback_marks, changes, group.as_ref()),
+                merge,
+            } => {
+                let source = ExportOf::asked(group.as_ref(), merge.as_ref())?;
+                self.print(signback_marks, changes, source)
+            }
             Request::SignbackOpenPdf => reply(self.signback_open_pdf()?),
             Request::SignbackAddScan { page } => self.signback_add_scan(page),
             Request::SignbackErase { scan, strokes } => reply(self.signback_erase(scan, strokes)?),
@@ -2205,9 +2221,18 @@ impl<H: Host> Session<H> {
         }
     }
 
-    fn preview(&mut self, max_pages: u32, hidden: &[PdfLayer], changes: bool) -> Step {
-        let input = self.snapshot(true, changes);
-        self.preview_of(input, max_pages, hidden)
+    fn preview(
+        &mut self,
+        max_pages: u32,
+        hidden: &[PdfLayer],
+        changes: bool,
+        merge_row: Option<&MergeRow>,
+    ) -> Result<Step> {
+        let input = match merge_row {
+            Some(row) => self.merge_copy(row, changes)?,
+            None => self.snapshot(true, changes),
+        };
+        Ok(self.preview_of(input, max_pages, hidden))
     }
 
     /// The first pages of `input`, as pictures.

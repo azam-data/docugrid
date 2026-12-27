@@ -24,7 +24,8 @@
         "inserting",
         "references",
         "page-preview",
-        "templates"
+        "templates",
+        "several-documents"
       ]
     },
     {
@@ -53,6 +54,7 @@
       "title": "Sharing",
       "pages": [
         "export-pdf",
+        "mail-merge",
         "sign-back",
         "agents"
       ]

@@ -420,3 +420,157 @@ fn a_group_is_exported_with_each_documents_numbers() {
     let r = b.call(json!({"cmd":"export_docx","group":{"name":"Empty"}}));
     assert_eq!(r["message"], "There are no documents in Empty.");
 }
+
+/// Phase MD: a letter to each branch, whose rows are in the Calc table
+/// `Branches`: with the period that its numbers are of, the balance as Calc
+/// shows it, and an empty row in between.
+fn letters() -> (Bench, Json) {
+    let mut b = Bench::new();
+    b.write_total("total");
+    let rows = json!([
+        ["Branch", "Period", "Balance (Tk)", "Due"],
+        ["Dhaka", "Q4", "1250000", "46387"],
+        ["", "", "", ""],
+        ["Khulna: 2", "Q5", "900", "46388"]
+    ]);
+    b.ok(json!({"cmd":"calc_set_cells","sheet":"Sheet1","top":20,"left":1,"rows":rows}));
+    for (col, format) in [(3, "thousands"), (4, "date")] {
+        let range = json!({"top":21,"left":col,"bottom":23,"right":col});
+        let change = json!({"type":"number_format","value":format});
+        b.ok(json!({"cmd":"calc_format","sheet":"Sheet1","range":range,"change":change}));
+    }
+    let range = json!({"top":20,"left":1,"bottom":23,"right":4});
+    b.ok(json!({"cmd":"calc_create_table","sheet":"Sheet1","range":range,"name":"Branches","header":true}));
+    let r = b.ok(json!({"cmd":"mail_merge_table","table":"branches"}));
+    (b, r)
+}
+
+/// The words of a PDF that was exported.
+fn words_of(b: &Bench, file: &str) -> Vec<String> {
+    let pdf = std::fs::read(b.dir.path().join(file)).unwrap();
+    let text = docugrid_typeset::extract_tagged_text(&pdf).unwrap();
+    text.iter().map(|t| t.text.trim().to_owned()).collect()
+}
+
+#[test]
+fn a_mail_merge_makes_a_copy_for_each_row() {
+    let (mut b, table) = letters();
+    assert_eq!(table["rows"], json!(["Dhaka", "Khulna: 2"]));
+    let kinds = json!([
+        {"name":"Branch","fills":null,"setting":{"name":"Branch","value":{"type":"text","value":"Dhaka"}}},
+        {"name":"Period","fills":"Period","setting":{"name":"Period","value":{"type":"text","value":"Q4"}}},
+        {"name":"Balance (Tk)","fills":null,"setting":{"name":"Balance Tk","value":{"type":"text","value":"1,250,000"}}},
+        {"name":"Due","fills":null,"setting":{"name":"Due","value":{"type":"date","value":"2026-12-31"}}}
+    ]);
+    assert_eq!(table["columns"], kinds);
+    // The columns become settings, and the text reads them.
+    for column in table["columns"].as_array().unwrap() {
+        let s = &column["setting"];
+        if column["fills"].is_null() {
+            b.ok(json!({"cmd":"set_document_setting","name":s["name"],"value":s["value"]}));
+        }
+    }
+    let pill = |name: &str| json!({"type":"data_pill","reference":format!("Settings[{name}]")});
+    let space = json!({"type":"text","text":" / "});
+    let block = json!({"id":"to","content":{"type":"paragraph","inlines":
+        [pill("Branch"), space, pill("Balance Tk"), space, pill("Due")]}});
+    let section = b.s.doc.document().sections[0].id.to_string();
+    b.ok(json!({"cmd":"edit","label":"Insert","commands":[
+        {"op":"insert_block","section":section,"index":0,"block":block}]}));
+    b.ok(json!({"cmd":"save"}));
+
+    // A file for each row, beside the one asked for; none is written over.
+    let merge = json!({"table":"Branches"});
+    let export = json!({"cmd":"export_pdf","preset":"digital","merge":merge});
+    b.runs();
+    let r = b.ok(export.clone());
+    let (dhaka, khulna) = (
+        "Untitled report - Dhaka.pdf",
+        "Untitled report - Khulna_ 2.pdf",
+    );
+    assert_eq!(r["file_names"], json!([dhaka, khulna]), "{r}");
+    assert_eq!(b.runs(), 2, "the open document's own numbers were kept");
+    let first = words_of(&b, dhaka);
+    assert!(
+        first.contains(&"Dhaka / 1,250,000 / 31 December 2026".to_owned()),
+        "{first:?}"
+    );
+    assert!(first.contains(&"30 in Q4".to_owned()), "{first:?}");
+    let second = words_of(&b, khulna);
+    assert!(
+        second.contains(&"Khulna: 2 / 900 / 1 January 2027".to_owned()),
+        "{second:?}"
+    );
+    assert!(second.contains(&"50 in Q5".to_owned()), "{second:?}");
+    let r = b.ok(export);
+    assert_eq!(r["file_names"][0], "Untitled report - Dhaka (2).pdf");
+    assert!(!b.dir.path().join("Untitled report.pdf").exists());
+
+    // Or one file with both, each with its own page numbers.
+    let one = json!({"table":"Branches","name_by":"period","one_file":true});
+    let r = b.ok(json!({"cmd":"export_pdf","preset":"digital","merge":one}));
+    assert_eq!((&r["kind"], &r["pages"]), (&json!("exported"), &json!(2)));
+    let both = words_of(&b, "Untitled report.pdf");
+    for line in ["30 in Q4", "50 in Q5"] {
+        assert_eq!(both.iter().filter(|t| *t == line).count(), 1, "{both:?}");
+    }
+    let r = b.ok(json!({"cmd":"export_docx","merge":merge}));
+    assert_eq!(r["file_names"][1], "Untitled report - Khulna_ 2.docx");
+    let r = b.ok(json!({"cmd":"export_docx","merge":one}));
+    assert_eq!(r["file_name"], "Untitled report.docx");
+
+    // One copy to look at.
+    let r = b.ok(json!({"cmd":"preview","max_pages":1,"merge_row":{"table":"Branches","row":1}}));
+    assert_eq!(r["page_count"], 1);
+
+    // The document and its numbers are as they were.
+    let state = b.ok(json!({"cmd":"state"}));
+    assert_eq!(
+        (&state["dirty"], &state["settings"][0]["value"]["value"]),
+        (&json!(false), &json!("Q3"))
+    );
+    assert_eq!((b.total().as_str(), b.chart().len()), ("30 in Q3", 2));
+}
+
+#[test]
+fn what_stops_a_mail_merge_names_the_row() {
+    let (mut b, _) = letters();
+    let merge = json!({"table":"Branches"});
+    let export = json!({"cmd":"export_pdf","preset":"digital","merge":merge});
+
+    // An error leaves nothing of the row behind.
+    b.engine.broken.store(true, Ordering::SeqCst);
+    let r = b.ok(export.clone());
+    let problem = r["problems"][0].as_str().unwrap();
+    assert!(problem.starts_with("Dhaka: Now: "), "{r}");
+    assert_eq!(b.total(), "30 in Q3");
+    b.engine.broken.store(false, Ordering::SeqCst);
+
+    b.ok(json!({"cmd":"set_document_setting","name":"Due","value":{"type":"date","value":"2026-12-31"}}));
+    let cell = |row: i32, col: i32, input: &str| json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":row,"col":col,"input":input});
+    b.ok(cell(23, 4, ""));
+    b.ok(cell(21, 2, "=1/0"));
+    let r = b.ok(export);
+    let wrong = json!([
+        "Dhaka: Period shows #DIV/0!",
+        "Khulna: 2: Due is empty, and its setting holds a date"
+    ]);
+    assert_eq!(r["problems"], wrong);
+
+    let message = |b: &mut Bench, extra: Json| {
+        let mut request = json!({"cmd":"export_docx"});
+        for (key, value) in extra.as_object().unwrap() {
+            request[key] = value.clone();
+        }
+        b.call(request)["message"].as_str().unwrap().to_owned()
+    };
+    let why = message(&mut b, json!({"merge":{"table":"Nothing"}}));
+    assert_eq!(why, "There is no table named Nothing in Calc.");
+    let why = message(&mut b, json!({"merge":merge,"group":{}}));
+    assert!(why.starts_with("A mail merge is of the open document"));
+    for name in ["Due", "Period"] {
+        b.ok(json!({"cmd":"set_document_setting","name":name}));
+    }
+    let why = message(&mut b, json!({"merge":merge}));
+    assert!(why.contains("Add the columns to its settings"), "{why}");
+}

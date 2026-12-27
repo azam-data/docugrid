@@ -98,6 +98,17 @@ impl SettingRows {
         self.placings
     }
 
+    /// Puts back what was kept for `id`, after its document was shown with
+    /// other settings.
+    fn put_back(&mut self, id: &DocumentId, kept: Option<Kept>) {
+        match kept {
+            Some(kept) => self.kept.insert(id.clone(), kept),
+            None => self.kept.remove(id),
+        };
+        self.placed = None;
+        self.check = true;
+    }
+
     /// Calc was put back to a step with other rows in place.
     pub(super) fn misplaced(&mut self) {
         self.placed = None;
@@ -370,6 +381,29 @@ impl<H: Host> Session<H> {
         }
         self.doc.setting_rows.placed = Some(id.clone());
         problems
+    }
+
+    /// Has `look` see the open document once with each of `settings` in place
+    /// of its own, and with the numbers they give; it gets which one it is
+    /// and what is wrong with those numbers. Then, also after an error of
+    /// `look`, all is as it was: nothing of it is kept, saved or undone.
+    pub(super) fn with_settings<E>(
+        &mut self,
+        settings: impl IntoIterator<Item = Vec<Setting>>,
+        mut look: impl FnMut(&mut Self, usize, Vec<String>) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        let open = self.doc.package.open_id().clone();
+        let own = self.doc.document().settings.clone();
+        let kept = self.doc.setting_rows.kept.get(&open).cloned();
+        let seen = settings.into_iter().enumerate().try_for_each(|(n, given)| {
+            self.doc.package.document_mut().settings = given;
+            let missing = self.work_out(&open, false);
+            look(self, n, missing)
+        });
+        self.doc.package.document_mut().settings = own;
+        self.doc.setting_rows.put_back(&open, kept);
+        self.settle_settings();
+        seen
     }
 
     fn named_problem(&self, view: &Id, problem: &str) -> String {

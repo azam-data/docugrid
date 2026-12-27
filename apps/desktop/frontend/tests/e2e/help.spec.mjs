@@ -14,7 +14,7 @@ test('F1 opens the guide at the page for the panel in use', async ({ page, app }
 
   await app.workspace('publish');
   await page.keyboard.press('F1');
-  await expect(page.locator('#help-body h1')).toHaveText('Export a PDF');
+  await expect(page.locator('#help-body h1')).toHaveText('Export or print a report');
   await page.click('#help-close');
   await expect(page.locator('#help-drawer')).toBeHidden();
 });

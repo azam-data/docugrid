@@ -2515,10 +2515,10 @@
     };
   }
   var Attribute = class {
-    constructor(typeName, attrName, options) {
-      this.hasDefault = Object.prototype.hasOwnProperty.call(options, "default");
-      this.default = options.default;
-      this.validate = typeof options.validate == "string" ? validateType(typeName, attrName, options.validate) : options.validate;
+    constructor(typeName, attrName, options2) {
+      this.hasDefault = Object.prototype.hasOwnProperty.call(options2, "default");
+      this.default = options2.default;
+      this.validate = typeof options2.validate == "string" ? validateType(typeName, attrName, options2.validate) : options2.validate;
     }
     get isRequired() {
       return !this.hasDefault;
@@ -2717,9 +2717,9 @@
     /**
     Parse a document from the content of a DOM node.
     */
-    parse(dom, options = {}) {
-      let context = new ParseContext(this, options, false);
-      context.addAll(dom, Mark.none, options.from, options.to);
+    parse(dom, options2 = {}) {
+      let context = new ParseContext(this, options2, false);
+      context.addAll(dom, Mark.none, options2.from, options2.to);
       return context.finish();
     }
     /**
@@ -2730,9 +2730,9 @@
     the schema constraints aren't applied to the start of nodes to
     the left of the input and the end of nodes at the end.
     */
-    parseSlice(dom, options = {}) {
-      let context = new ParseContext(this, options, true);
-      context.addAll(dom, Mark.none, options.from, options.to);
+    parseSlice(dom, options2 = {}) {
+      let context = new ParseContext(this, options2, true);
+      context.addAll(dom, Mark.none, options2.from, options2.to);
       return Slice.maxOpen(context.finish());
     }
     /**
@@ -2868,15 +2868,15 @@
     return type && type.whitespace == "pre" ? OPT_PRESERVE_WS | OPT_PRESERVE_WS_FULL : base2 & ~OPT_OPEN_LEFT;
   }
   var NodeContext = class {
-    constructor(type, attrs, marks, solid, match, options) {
+    constructor(type, attrs, marks, solid, match, options2) {
       this.type = type;
       this.attrs = attrs;
       this.marks = marks;
       this.solid = solid;
-      this.options = options;
+      this.options = options2;
       this.content = [];
       this.activeMarks = Mark.none;
-      this.match = match || (options & OPT_OPEN_LEFT ? null : type.contentMatch);
+      this.match = match || (options2 & OPT_OPEN_LEFT ? null : type.contentMatch);
     }
     findWrapping(node) {
       if (!this.match) {
@@ -2922,22 +2922,22 @@
     }
   };
   var ParseContext = class {
-    constructor(parser, options, isOpen2) {
+    constructor(parser, options2, isOpen2) {
       this.parser = parser;
-      this.options = options;
+      this.options = options2;
       this.isOpen = isOpen2;
       this.open = 0;
       this.localPreserveWS = false;
-      let topNode = options.topNode, topContext;
-      let topOptions = wsOptionsFor(null, options.preserveWhitespace, 0) | (isOpen2 ? OPT_OPEN_LEFT : 0);
+      let topNode = options2.topNode, topContext;
+      let topOptions = wsOptionsFor(null, options2.preserveWhitespace, 0) | (isOpen2 ? OPT_OPEN_LEFT : 0);
       if (topNode)
-        topContext = new NodeContext(topNode.type, topNode.attrs, Mark.none, true, options.topMatch || topNode.type.contentMatch, topOptions);
+        topContext = new NodeContext(topNode.type, topNode.attrs, Mark.none, true, options2.topMatch || topNode.type.contentMatch, topOptions);
       else if (isOpen2)
         topContext = new NodeContext(null, null, Mark.none, true, null, topOptions);
       else
         topContext = new NodeContext(parser.schema.topNodeType, null, Mark.none, true, null, topOptions);
       this.nodes = [topContext];
-      this.find = options.findPositions;
+      this.find = options2.findPositions;
       this.needsBlock = false;
     }
     get top() {
@@ -3183,9 +3183,9 @@
       this.closeExtra();
       let top = this.top;
       top.match = top.match && top.match.matchType(type);
-      let options = wsOptionsFor(type, preserveWS, top.options);
+      let options2 = wsOptionsFor(type, preserveWS, top.options);
       if (top.options & OPT_OPEN_LEFT && top.content.length == 0)
-        options |= OPT_OPEN_LEFT;
+        options2 |= OPT_OPEN_LEFT;
       let applyMarks = Mark.none;
       marks = marks.filter((m) => {
         if (top.type ? top.type.allowsMarkType(m.type) : markMayApply(m.type, type)) {
@@ -3194,7 +3194,7 @@
         }
         return true;
       });
-      this.nodes.push(new NodeContext(type, attrs, applyMarks, solid, null, options));
+      this.nodes.push(new NodeContext(type, attrs, applyMarks, solid, null, options2));
       this.open++;
       return marks;
     }
@@ -3373,9 +3373,9 @@
     document, should be passed so that the serializer can create
     nodes.
     */
-    serializeFragment(fragment, options = {}, target) {
+    serializeFragment(fragment, options2 = {}, target) {
       if (!target)
-        target = doc(options).createDocumentFragment();
+        target = doc(options2).createDocumentFragment();
       let top = target, active2 = [];
       fragment.forEach((node) => {
         if (active2.length || node.marks.length) {
@@ -3395,7 +3395,7 @@
             top = active2.pop()[1];
           while (rendered < node.marks.length) {
             let add = node.marks[rendered++];
-            let markDOM = this.serializeMark(add, node.isInline, options);
+            let markDOM = this.serializeMark(add, node.isInline, options2);
             if (markDOM) {
               active2.push([add, top]);
               top.appendChild(markDOM.dom);
@@ -3403,21 +3403,21 @@
             }
           }
         }
-        top.appendChild(this.serializeNodeInner(node, options));
+        top.appendChild(this.serializeNodeInner(node, options2));
       });
       return target;
     }
     /**
     @internal
     */
-    serializeNodeInner(node, options) {
+    serializeNodeInner(node, options2) {
       if (node.isText)
-        return doc(options).createTextNode(node.text);
-      let { dom, contentDOM } = renderSpec(doc(options), this.nodes[node.type.name](node), null, node.attrs);
+        return doc(options2).createTextNode(node.text);
+      let { dom, contentDOM } = renderSpec(doc(options2), this.nodes[node.type.name](node), null, node.attrs);
       if (contentDOM) {
         if (node.isLeaf)
           throw new RangeError("Content hole not allowed in a leaf node spec");
-        this.serializeFragment(node.content, options, contentDOM);
+        this.serializeFragment(node.content, options2, contentDOM);
       }
       return dom;
     }
@@ -3428,10 +3428,10 @@
     [`serializeFragment`](https://prosemirror.net/docs/ref/#model.DOMSerializer.serializeFragment) on
     its [content](https://prosemirror.net/docs/ref/#model.Node.content).
     */
-    serializeNode(node, options = {}) {
-      let dom = this.serializeNodeInner(node, options);
+    serializeNode(node, options2 = {}) {
+      let dom = this.serializeNodeInner(node, options2);
       for (let i2 = node.marks.length - 1; i2 >= 0; i2--) {
-        let wrap2 = this.serializeMark(node.marks[i2], node.isInline, options);
+        let wrap2 = this.serializeMark(node.marks[i2], node.isInline, options2);
         if (wrap2) {
           (wrap2.contentDOM || wrap2.dom).appendChild(dom);
           dom = wrap2.dom;
@@ -3442,9 +3442,9 @@
     /**
     @internal
     */
-    serializeMark(mark5, inline2, options = {}) {
+    serializeMark(mark5, inline2, options2 = {}) {
       let toDOM = this.marks[mark5.type.name];
-      return toDOM && renderSpec(doc(options), toDOM(mark5, inline2), null, mark5.attrs);
+      return toDOM && renderSpec(doc(options2), toDOM(mark5, inline2), null, mark5.attrs);
     }
     static renderSpec(doc3, structure, xmlNS = null, blockArraysIn) {
       if (typeof structure == "string")
@@ -3484,8 +3484,8 @@
     }
     return result;
   }
-  function doc(options) {
-    return options.document || window.document;
+  function doc(options2) {
+    return options2.document || window.document;
   }
   var suspiciousAttributeCache = /* @__PURE__ */ new WeakMap();
   function suspiciousAttributes(attrs) {
@@ -10481,15 +10481,15 @@
     Map the set of decorations in response to a change in the
     document.
     */
-    map(mapping, doc3, options) {
+    map(mapping, doc3, options2) {
       if (this == empty || mapping.maps.length == 0)
         return this;
-      return this.mapInner(mapping, doc3, 0, 0, options || noSpec);
+      return this.mapInner(mapping, doc3, 0, 0, options2 || noSpec);
     }
     /**
     @internal
     */
-    mapInner(mapping, node, offset, oldOffset, options) {
+    mapInner(mapping, node, offset, oldOffset, options2) {
       let newLocal;
       if (this.local.length) {
         let cur = new FragmentCursor(node.content);
@@ -10497,12 +10497,12 @@
           let mapped = this.local[i2].map(mapping, offset, oldOffset);
           if (mapped && mapped.type.valid(node, mapped, cur))
             (newLocal || (newLocal = [])).push(mapped);
-          else if (options.onRemove)
-            options.onRemove(this.local[i2].spec);
+          else if (options2.onRemove)
+            options2.onRemove(this.local[i2].spec);
         }
       }
       if (this.children.length)
-        return mapChildren(this.children, newLocal || [], mapping, node, offset, oldOffset, options);
+        return mapChildren(this.children, newLocal || [], mapping, node, offset, oldOffset, options2);
       else
         return newLocal ? new _DecorationSet(newLocal.sort(byPos), none) : empty;
     }
@@ -10736,7 +10736,7 @@
         this.members[i2].forEachSet(f);
     }
   };
-  function mapChildren(oldChildren, newLocal, mapping, node, offset, oldOffset, options) {
+  function mapChildren(oldChildren, newLocal, mapping, node, offset, oldOffset, options2) {
     let children = oldChildren.slice();
     for (let i2 = 0, baseOffset = oldOffset; i2 < mapping.maps.length; i2++) {
       let moved2 = 0;
@@ -10775,7 +10775,7 @@
         let { index, offset: childOffset } = node.content.findIndex(fromLocal);
         let childNode = node.maybeChild(index);
         if (childNode && childOffset == fromLocal && childOffset + childNode.nodeSize == toLocal) {
-          let mapped = children[i2 + 2].mapInner(mapping, childNode, from + 1, oldChildren[i2] + oldOffset + 1, options);
+          let mapped = children[i2 + 2].mapInner(mapping, childNode, from + 1, oldChildren[i2] + oldOffset + 1, options2);
           if (mapped != empty) {
             children[i2] = fromLocal;
             children[i2 + 1] = toLocal;
@@ -10789,8 +10789,8 @@
         }
       }
     if (mustRebuild) {
-      let decorations = mapAndGatherRemainingDecorations(children, oldChildren, newLocal, mapping, offset, oldOffset, options);
-      let built = buildTree(decorations, node, 0, options);
+      let decorations = mapAndGatherRemainingDecorations(children, oldChildren, newLocal, mapping, offset, oldOffset, options2);
+      let built = buildTree(decorations, node, 0, options2);
       newLocal = built.local;
       for (let i2 = 0; i2 < children.length; i2 += 3)
         if (children[i2 + 1] < 0) {
@@ -10816,14 +10816,14 @@
     }
     return result;
   }
-  function mapAndGatherRemainingDecorations(children, oldChildren, decorations, mapping, offset, oldOffset, options) {
+  function mapAndGatherRemainingDecorations(children, oldChildren, decorations, mapping, offset, oldOffset, options2) {
     function gather(set2, oldOffset2) {
       for (let i2 = 0; i2 < set2.local.length; i2++) {
         let mapped = set2.local[i2].map(mapping, offset, oldOffset2);
         if (mapped)
           decorations.push(mapped);
-        else if (options.onRemove)
-          options.onRemove(set2.local[i2].spec);
+        else if (options2.onRemove)
+          options2.onRemove(set2.local[i2].spec);
       }
       for (let i2 = 0; i2 < set2.children.length; i2 += 3)
         gather(set2.children[i2 + 2], set2.children[i2] + oldOffset2 + 1);
@@ -10852,13 +10852,13 @@
         result.push(array[i2]);
     return result;
   }
-  function buildTree(spans, node, offset, options) {
+  function buildTree(spans, node, offset, options2) {
     let children = [], hasNulls = false;
     node.forEach((childNode, localStart) => {
       let found2 = takeSpansForNode(spans, childNode, localStart + offset);
       if (found2) {
         hasNulls = true;
-        let subtree = buildTree(found2, childNode, offset + localStart + 1, options);
+        let subtree = buildTree(found2, childNode, offset + localStart + 1, options2);
         if (subtree != empty)
           children.push(localStart, localStart + childNode.nodeSize, subtree);
       }
@@ -10868,8 +10868,8 @@
       let cur = new FragmentCursor(node.content);
       for (let i2 = 0; i2 < locals.length; i2++)
         if (!locals[i2].type.valid(node, locals[i2], cur)) {
-          if (options.onRemove)
-            options.onRemove(locals[i2].spec);
+          if (options2.onRemove)
+            options2.onRemove(locals[i2].spec);
           locals.splice(i2--, 1);
         }
     }
@@ -11585,7 +11585,7 @@
     }
     updateStateInner(state, prevProps) {
       var _a;
-      let prev = this.state, redraw = false, updateSel = false;
+      let prev = this.state, redraw2 = false, updateSel = false;
       if (state.storedMarks && this.composing) {
         clearComposition(this);
         updateSel = true;
@@ -11596,7 +11596,7 @@
         let nodeViews2 = buildNodeViews(this);
         if (changedNodeViews(nodeViews2, this.nodeViews)) {
           this.nodeViews = nodeViews2;
-          redraw = true;
+          redraw2 = true;
         }
       }
       if (pluginsChanged || prevProps.handleDOMEvents != this._props.handleDOMEvents) {
@@ -11606,7 +11606,7 @@
       updateCursorWrapper(this);
       let innerDeco = viewDecorations(this), outerDeco = computeDocDeco(this);
       let scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset" : state.scrollToSelection > prev.scrollToSelection ? "to selection" : "preserve";
-      let updateDoc = redraw || !this.docView.matchesNode(state.doc, outerDeco, innerDeco);
+      let updateDoc = redraw2 || !this.docView.matchesNode(state.doc, outerDeco, innerDeco);
       if (updateDoc || !state.selection.eq(prev.selection) || !this.domSel.synced && this.domSel.active)
         updateSel = true;
       let oldScrollPos = scroll == "preserve" && updateSel && this.dom.style.overflowAnchor == null && storeScrollPos(this);
@@ -11617,7 +11617,7 @@
             let chromeKludge = chrome ? this.trackWrites = this.domSel.range.focusNode : null;
             if (this.composing)
               this.input.compositionNode = findCompositionNode(this);
-            if (redraw || !this.docView.update(state.doc, outerDeco, innerDeco, this, -1)) {
+            if (redraw2 || !this.docView.update(state.doc, outerDeco, innerDeco, this, -1)) {
               let prevOuter = this.docView.outerDeco;
               this.docView.destroy();
               this.docView = docViewDesc(state.doc, outerDeco, innerDeco, this.dom, this, prevOuter);
@@ -12540,10 +12540,10 @@
     }
     return result;
   }
-  function toggleMark(markType, attrs = null, options) {
-    let removeWhenPresent = (options && options.removeWhenPresent) !== false;
-    let enterAtoms = (options && options.enterInlineAtoms) !== false;
-    let dropSpace = !(options && options.includeWhitespace);
+  function toggleMark(markType, attrs = null, options2) {
+    let removeWhenPresent = (options2 && options2.removeWhenPresent) !== false;
+    let enterAtoms = (options2 && options2.enterInlineAtoms) !== false;
+    let dropSpace = !(options2 && options2.includeWhitespace);
     return function(state, dispatch) {
       let { empty: empty2, $cursor, ranges } = state.selection;
       if (empty2 && !$cursor || !markApplies(state.doc, ranges, markType, enterAtoms))
@@ -12647,13 +12647,13 @@
     [transaction](https://prosemirror.net/docs/ref/#state.Transaction) that describes the rule's
     effect or null to indicate the input was not handled.
     */
-    constructor(match, handler, options = {}) {
+    constructor(match, handler, options2 = {}) {
       this.match = match;
       this.match = match;
       this.handler = typeof handler == "string" ? stringHandler(handler) : handler;
-      this.undoable = options.undoable !== false;
-      this.inCode = options.inCode || false;
-      this.inCodeMark = options.inCodeMark !== false;
+      this.undoable = options2.undoable !== false;
+      this.inCode = options2.inCode || false;
+      this.inCodeMark = options2.inCodeMark !== false;
     }
   };
   function stringHandler(string) {
@@ -13872,25 +13872,25 @@
     const under2 = item2.childCount > 1 ? item2.child(1).content.content : [];
     return item2.type.create(item2.attrs, [item2.firstChild, schema.nodes.sublist.create(null, [...under2, ...more])]);
   }
-  function moved(list2, path, inwards) {
+  function moved(list3, path, inwards) {
     const [i2, ...rest] = path;
-    const put2 = (from, count3, ...items2) => [...list2.slice(0, from), ...items2, ...list2.slice(from + count3)];
+    const put2 = (from, count3, ...items2) => [...list3.slice(0, from), ...items2, ...list3.slice(from + count3)];
     if (!rest.length) {
       if (!inwards || !i2) return null;
-      const before = list2[i2 - 1];
+      const before = list3[i2 - 1];
       const at = before.childCount > 1 ? before.child(1).childCount : 0;
-      return { items: put2(i2 - 1, 2, withUnder(before, [list2[i2]])), path: [i2 - 1, at] };
+      return { items: put2(i2 - 1, 2, withUnder(before, [list3[i2]])), path: [i2 - 1, at] };
     }
-    const under2 = list2[i2].child(1).content.content;
+    const under2 = list3[i2].child(1).content.content;
     if (!inwards && rest.length === 1) {
       const [k] = rest;
       const left = under2.slice(0, k);
-      const parent = list2[i2].type.create(list2[i2].attrs, [list2[i2].firstChild, ...left.length ? [schema.nodes.sublist.create(null, left)] : []]);
+      const parent = list3[i2].type.create(list3[i2].attrs, [list3[i2].firstChild, ...left.length ? [schema.nodes.sublist.create(null, left)] : []]);
       return { items: put2(i2, 1, parent, withUnder(under2[k], under2.slice(k + 1))), path: [i2 + 1] };
     }
     const inner = moved(under2, rest, inwards);
     if (!inner) return null;
-    const item2 = list2[i2].type.create(list2[i2].attrs, [list2[i2].firstChild, schema.nodes.sublist.create(null, inner.items)]);
+    const item2 = list3[i2].type.create(list3[i2].attrs, [list3[i2].firstChild, schema.nodes.sublist.create(null, inner.items)]);
     return { items: put2(i2, 1, item2), path: [i2, ...inner.path] };
   }
   function moveItem(node, path, inwards) {
@@ -13898,7 +13898,7 @@
     if (!next2 || Math.max(...next2.items.map(depthOf)) > MAX_LEVELS) return null;
     return { node: node.copy(Fragment.from(next2.items)), path: next2.path };
   }
-  var flatItems = (list2) => list2.content.content.flatMap((item2) => [item2, ...item2.childCount > 1 ? flatItems(item2.child(1)) : []]);
+  var flatItems = (list3) => list3.content.content.flatMap((item2) => [item2, ...item2.childCount > 1 ? flatItems(item2.child(1)) : []]);
   function listHere({ selection: { $from } }) {
     if ($from.depth < 2 || $from.node(2).type !== schema.nodes.list) return null;
     const path = [];
@@ -13907,14 +13907,14 @@
   }
   function itemTextAt(node, path) {
     let at = 1;
-    let list2 = node;
+    let list3 = node;
     path.forEach((index, n) => {
-      for (let i2 = 0; i2 < index; i2 += 1) at += list2.child(i2).nodeSize;
-      const item2 = list2.child(index);
+      for (let i2 = 0; i2 < index; i2 += 1) at += list3.child(i2).nodeSize;
+      const item2 = list3.child(index);
       at += 1;
       if (n < path.length - 1) {
         at += item2.firstChild.nodeSize + 1;
-        list2 = item2.child(1);
+        list3 = item2.child(1);
       }
     });
     return at + 1;
@@ -14356,7 +14356,7 @@
   var heavier = (a, b) => (!a || b && WEIGHT.indexOf(b.style) > WEIGHT.indexOf(a.style) ? b : a) || null;
   function spansIn({ merges, row_numbers: rows2, col_numbers: cols }) {
     const spans = /* @__PURE__ */ new Map();
-    const within4 = (list2, from, to) => list2.flatMap((n, i2) => n >= from && n <= to ? [i2] : []);
+    const within4 = (list3, from, to) => list3.flatMap((n, i2) => n >= from && n <= to ? [i2] : []);
     for (const m of merges || []) {
       const down = within4(rows2, m.top, m.bottom);
       const across = within4(cols, m.left, m.right);
@@ -14868,10 +14868,10 @@
     return rows2;
   }
   var MAX_RECENT = 10;
-  function withRecent(list2, hex) {
+  function withRecent(list3, hex) {
     const c = normalHex(hex);
-    if (!c) return list2;
-    return [c, ...list2.filter((x) => x !== c)].slice(0, MAX_RECENT);
+    if (!c) return list3;
+    return [c, ...list3.filter((x) => x !== c)].slice(0, MAX_RECENT);
   }
 
   // src/colorpicker.js
@@ -14977,9 +14977,9 @@
   var MORE_GROUPS = ["Statistical", "Engineering", "Information", "Database", "Compatibility"];
   var FUNCTIONS = /* @__PURE__ */ new Map();
   var BY_GROUP = /* @__PURE__ */ new Map();
-  for (const [group2, list2] of GROUPS) {
+  for (const [group2, list3] of GROUPS) {
     const fns = [];
-    for (const sig of list2.split(";")) {
+    for (const sig of list3.split(";")) {
       const open3 = sig.indexOf("(");
       const name = sig.slice(0, open3);
       const inner = sig.slice(open3 + 1, -1);
@@ -15429,7 +15429,7 @@
         })
       );
     });
-    const table2 = h("table", { class: "excel-grid", role: "grid", "aria-label": `Sheet ${calc.sheet}` }, cols, h("thead", null, head2), h("tbody", null, body));
+    const table3 = h("table", { class: "excel-grid", role: "grid", "aria-label": `Sheet ${calc.sheet}` }, cols, h("thead", null, head2), h("tbody", null, body));
     const more = h(
       "div",
       { class: "grid-pager" },
@@ -15439,25 +15439,25 @@
       h("button", { class: "btn-subtle", type: "button", onclick: () => page(0, PAGE_COLS) }, "→ Columns"),
       h("button", { class: "btn-subtle", type: "button", onclick: addSheet }, "+ Sheet")
     );
-    fill($("calc-grid-container"), table2, more);
-    stickPanes(table2);
+    fill($("calc-grid-container"), table3, more);
+    stickPanes(table3);
   }
-  function stickPanes(table2) {
+  function stickPanes(table3) {
     const v = calc.view;
     if (!v.frozen_rows && !v.frozen_columns) return;
-    let top = table2.tHead.offsetHeight;
-    for (const tr of table2.tBodies[0].rows) {
+    let top = table3.tHead.offsetHeight;
+    for (const tr of table3.tBodies[0].rows) {
       if (!tr.classList.contains("frozen-row")) break;
       for (const td of tr.cells) td.style.top = `${top}px`;
       top += tr.offsetHeight;
     }
     const lefts = [];
     let left = 0;
-    for (const cell of table2.tHead.rows[0].cells) {
+    for (const cell of table3.tHead.rows[0].cells) {
       lefts.push(left);
       left += cell.offsetWidth;
     }
-    for (const tr of [...table2.tHead.rows, ...table2.tBodies[0].rows]) {
+    for (const tr of [...table3.tHead.rows, ...table3.tBodies[0].rows]) {
       [...tr.cells].forEach((cell, i2) => {
         if (i2 === 0 || cell.classList.contains("frozen-col")) {
           if (i2 === 0 && !v.frozen_columns) return;
@@ -15477,7 +15477,7 @@
     const v = calc.view;
     if (!v) return null;
     const m = mergeAt(row2, col2);
-    const seen = (list2, n, last) => m && !list2.includes(n) ? list2.findIndex((x) => x > n && x <= last) : list2.indexOf(n);
+    const seen = (list3, n, last) => m && !list3.includes(n) ? list3.findIndex((x) => x > n && x <= last) : list3.indexOf(n);
     const r = seen(v.row_numbers, row2, m?.bottom);
     const c = seen(v.col_numbers, col2, m?.right);
     return r >= 0 && c >= 0 ? v.cells[r][c] : null;
@@ -15586,9 +15586,9 @@
       return;
     }
     const v = calc.view;
-    const step2 = (list2, at, d, max) => {
-      const i2 = list2.indexOf(at);
-      if (i2 >= 0 && list2[i2 + d] !== void 0) return list2[i2 + d];
+    const step2 = (list3, at, d, max) => {
+      const i2 = list3.indexOf(at);
+      if (i2 >= 0 && list3[i2 + d] !== void 0) return list3[i2 + d];
       return Math.min(max, Math.max(1, at + d));
     };
     const m = mergeAt(calc.sel.row, calc.sel.col);
@@ -15880,8 +15880,8 @@
   async function setCellFromPages(sheet2, row2, col2, input) {
     return change("calc_set_cell", { sheet: sheet2, row: row2, col: col2, input });
   }
-  async function tableEditFromPages(table2, edit, row2, col2) {
-    return change("calc_table_edit", { table: table2, edit, row: row2, col: col2 });
+  async function tableEditFromPages(table3, edit, row2, col2) {
+    return change("calc_table_edit", { table: table3, edit, row: row2, col: col2 });
   }
   async function mergeFromPages(sheet2, range, how) {
     return change("calc_merge", { sheet: sheet2, range, change: how });
@@ -16291,7 +16291,7 @@
   function nameManager() {
     const names = store.overview?.names || [];
     const close6 = () => show($("modal-calc"), false);
-    const list2 = names.length ? names.map(
+    const list3 = names.length ? names.map(
       (n) => h(
         "div",
         { class: "impact-item name-row" },
@@ -16313,7 +16313,7 @@
         )
       )
     ) : [h("p", { class: "muted" }, "No named cells yet.")];
-    dialog("Named cells", list2, [], "Close", async () => true);
+    dialog("Named cells", list3, [], "Close", async () => true);
   }
   async function editName(n) {
     const intro = await impactLines("name", n.name);
@@ -16361,15 +16361,15 @@
     emit("new-chart", { table: t.name, columns: t.columns.slice(from - t.left_col, to - t.left_col + 1) });
   }
   async function renderImpact() {
-    const list2 = $("calc-impact-list");
+    const list3 = $("calc-impact-list");
     if (!calc.table) {
-      fill(list2, h("div", { class: "muted" }, "Select a cell in a table to see where the report uses it."));
+      fill(list3, h("div", { class: "muted" }, "Select a cell in a table to see where the report uses it."));
       return;
     }
     const r = await call("calc_referenced_by", { table: calc.table.name });
     if (r.kind !== "referenced_by") return;
     fill(
-      list2,
+      list3,
       h("div", { class: "panel-label" }, calc.table.name),
       calc.table.source ? h("div", { class: "muted" }, "Filled from the Data Panel") : null,
       r.uses.length ? r.uses.map((u) => h("div", { class: "impact-item" }, u)) : h("div", { class: "muted" }, "Not used in the report yet."),
@@ -16495,22 +16495,22 @@
       h("option", { value: "" }, "All"),
       [...MAIN_GROUPS, ...MORE_GROUPS].map((g) => h("option", { value: g }, g))
     );
-    const list2 = h("select", { id: "fx-list", size: 10, "aria-label": "Functions" });
+    const list3 = h("select", { id: "fx-list", size: 10, "aria-label": "Functions" });
     const syntax = h("p", { id: "fx-syntax", class: "mono fx-dialog-syntax", "aria-live": "polite" });
     const showSyntax = () => {
-      const fn = FUNCTIONS.get(list2.value);
+      const fn = FUNCTIONS.get(list3.value);
       syntax.textContent = fn ? `${syntaxText(fn)} · ${fn.group}` : "";
     };
     const refill = () => {
       const q = search2.value.trim().toUpperCase();
       const names = [...FUNCTIONS.values()].filter((fn) => (!groups.value || fn.group === groups.value) && (!q || fn.name.includes(q))).sort((a, b) => (q ? Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)) : 0) || a.name.localeCompare(b.name));
-      list2.replaceChildren(...names.map((fn) => h("option", { value: fn.name }, fn.name)));
-      if (names.length) list2.selectedIndex = 0;
+      list3.replaceChildren(...names.map((fn) => h("option", { value: fn.name }, fn.name)));
+      if (names.length) list3.selectedIndex = 0;
       showSyntax();
     };
     search2.addEventListener("input", refill);
     groups.addEventListener("change", refill);
-    list2.addEventListener("change", showSyntax);
+    list3.addEventListener("change", showSyntax);
     calc.holdEdit = Boolean(calc.editing);
     const close6 = (name) => {
       show(modal, false);
@@ -16520,23 +16520,23 @@
       else if (target && target.isConnected) target.focus();
       else $("calc-grid-container").focus({ preventScroll: true });
     };
-    const ok = h("button", { id: "fx-insert", class: "btn-primary", type: "button", onclick: () => list2.value && close6(list2.value) }, "Insert");
+    const ok = h("button", { id: "fx-insert", class: "btn-primary", type: "button", onclick: () => list3.value && close6(list3.value) }, "Insert");
     const cancel2 = h("button", { class: "btn-subtle", type: "button", onclick: () => close6(null) }, "Cancel");
-    list2.addEventListener("dblclick", () => list2.value && close6(list2.value));
+    list3.addEventListener("dblclick", () => list3.value && close6(list3.value));
     fill(
       $("modal-calc-card"),
       h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, "Insert function")),
-      h("div", { class: "modal-body fx-dialog" }, h("div", { class: "fx-dialog-find" }, search2, groups), list2, syntax),
+      h("div", { class: "modal-body fx-dialog" }, h("div", { class: "fx-dialog-find" }, search2, groups), list3, syntax),
       h("div", { class: "modal-footer" }, cancel2, ok)
     );
     modal.onkeydown = (e) => {
       if (e.key === "Escape") close6(null);
-      else if (e.key === "Enter" && list2.value) {
+      else if (e.key === "Enter" && list3.value) {
         e.preventDefault();
-        close6(list2.value);
+        close6(list3.value);
       } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.target === search2) {
         e.preventDefault();
-        list2.focus();
+        list3.focus();
       }
     };
     refill();
@@ -17700,16 +17700,16 @@
     ["tables", "List of tables"],
     ["figures", "List of figures"]
   ];
-  var themeTitle = (list2, look2) => look2?.[{ headings: "contents_title", tables: "tables_title", figures: "figures_title" }[list2]] ?? "";
-  var contentsTitle = ({ list: list2, title }, look2) => title ?? themeTitle(list2, look2);
-  function contentsFromForm({ list: list2, title, levels }, look2) {
+  var themeTitle = (list3, look2) => look2?.[{ headings: "contents_title", tables: "tables_title", figures: "figures_title" }[list3]] ?? "";
+  var contentsTitle = ({ list: list3, title }, look2) => title ?? themeTitle(list3, look2);
+  function contentsFromForm({ list: list3, title, levels }, look2) {
     if ([...title].length > MAX_TITLE) return { error: `A title is ${MAX_TITLE} characters at most.` };
     const n = Number(levels);
     return {
       attrs: {
-        list: list2,
-        title: title === themeTitle(list2, look2) ? null : title,
-        levels: list2 === "headings" && n !== 3 ? n : null
+        list: list3,
+        title: title === themeTitle(list3, look2) ? null : title,
+        levels: list3 === "headings" && n !== 3 ? n : null
       }
     };
   }
@@ -17722,12 +17722,12 @@
     const at = store.state?.endnotes_at || "report";
     const fields = [{ id: "text", label: "Text", type: "textarea", value: noteText(attrs.inlines) }];
     if (change3) {
-      const options = [["foot", "At the foot of its page (footnote)"], ["end", "With the endnotes"]];
-      fields.push({ id: "place", label: "Printed", type: "select", value: endnote ? "end" : "foot", options });
+      const options2 = [["foot", "At the foot of its page (footnote)"], ["end", "With the endnotes"]];
+      fields.push({ id: "place", label: "Printed", type: "select", value: endnote ? "end" : "foot", options: options2 });
     }
     if (endnote) {
-      const options = [["report", "At the end of the report"], ["section", "At the end of their section"]];
-      fields.push({ id: "at", label: "All endnotes are printed", type: "select", value: at, options });
+      const options2 = [["report", "At the end of the report"], ["section", "At the end of their section"]];
+      fields.push({ id: "at", label: "All endnotes are printed", type: "select", value: at, options: options2 });
     }
     const intro = change3 ? "To take the note out, delete its number in the text." : `The number goes in at the cursor, numbered with the other ${name}s.`;
     dialog(change3 ? `Change ${name}` : name === "endnote" ? "Endnote" : "Footnote", intro, fields, change3 ? "Change" : "Insert", async (values) => {
@@ -17754,13 +17754,13 @@
       return;
     }
     const kind = h("select", { id: "cr-kind" });
-    const list2 = h("select", { id: "cr-target", size: 10 });
+    const list3 = h("select", { id: "cr-target", size: 10 });
     const there = GROUPS2.filter(([k]) => all2.some((t) => t.kind === k));
     kind.append(...there.map(([value2, label2]) => h("option", { value: value2 }, label2)));
     const draw7 = () => {
       const mine = all2.filter((t) => t.kind === kind.value);
-      list2.replaceChildren(...mine.map((t) => h("option", { value: t.id }, t.line)));
-      list2.value = mine.some((t) => t.id === target) ? target : mine[0].id;
+      list3.replaceChildren(...mine.map((t) => h("option", { value: t.id }, t.line)));
+      list3.value = mine.some((t) => t.id === target) ? target : mine[0].id;
     };
     kind.value = all2.find((t) => t.id === target)?.kind ?? there[0][0];
     kind.onchange = draw7;
@@ -17770,10 +17770,10 @@
       null,
       h("p", null, "The text says its number or title, which follows when it changes. In the PDF it is a link."),
       h("label", { class: "field" }, h("span", { class: "panel-label" }, "Refer to"), kind),
-      h("label", { class: "field" }, h("span", { class: "panel-label" }, "Which one"), list2)
+      h("label", { class: "field" }, h("span", { class: "panel-label" }, "Which one"), list3)
     );
     dialog(target ? "Change cross-reference" : "Cross-reference", body, [], target ? "Change" : "Insert", () => {
-      put2({ target: list2.value });
+      put2({ target: list3.value });
       return true;
     });
   }
@@ -17792,15 +17792,15 @@
       put2(made.attrs);
       return true;
     });
-    const [list2, title, levels] = ["list", "title", "levels"].map((id) => document.getElementById(`cd-${id}`));
-    let own = contentsTitle({ list: list2.value }, look());
+    const [list3, title, levels] = ["list", "title", "levels"].map((id) => document.getElementById(`cd-${id}`));
+    let own = contentsTitle({ list: list3.value }, look());
     const pick2 = () => {
-      const next2 = contentsTitle({ list: list2.value }, look());
+      const next2 = contentsTitle({ list: list3.value }, look());
       if (title.value === own) title.value = next2;
       own = next2;
-      levels.disabled = list2.value !== "headings";
+      levels.disabled = list3.value !== "headings";
     };
-    list2.addEventListener("change", pick2);
+    list3.addEventListener("change", pick2);
     pick2();
   }
   function noteView(node, edit) {
@@ -17843,7 +17843,7 @@
   }
   function contentsView(node, edit) {
     const { attrs } = node;
-    const label2 = LISTS.find(([list2]) => list2 === attrs.list)[1];
+    const label2 = LISTS.find(([list3]) => list3 === attrs.list)[1];
     const dom = h(
       "div",
       { class: "doc-block embed contents-list", "data-id": attrs.id, title: "Contents list (click to change)" },
@@ -18009,7 +18009,7 @@
       editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put2, change3));
       return;
     }
-    const options = known.sources.map((v) => [v.source.id, sourceLine(v)]);
+    const options2 = known.sources.map((v) => [v.source.id, sourceLine(v)]);
     const first = attrs?.source && known.sources.some((v) => v.source.id === attrs.source) ? attrs.source : known.sources[0].source.id;
     const add = h("button", { class: "btn-subtle", type: "button" }, "New source…");
     add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put2, change3));
@@ -18017,7 +18017,7 @@
       change3 ? "Change citation" : "Citation",
       h("div", null, h("p", null, "Cites a work. The reference list (Insert > Reference list) lists the works cited."), add),
       [
-        { id: "source", label: "Source", type: "select", value: first, options },
+        { id: "source", label: "Source", type: "select", value: first, options: options2 },
         { id: "pages", label: "Pages (optional), such as 12 or 12-14", value: attrs?.pages || "" }
       ],
       change3 ? "Change" : "Insert",
@@ -18110,7 +18110,7 @@
     return NUMBER_SAMPLE[numbering] || "1";
   }
   function roman(n) {
-    const table2 = [
+    const table3 = [
       [1e3, "M"],
       [900, "CM"],
       [500, "D"],
@@ -18126,7 +18126,7 @@
       [1, "I"]
     ];
     let out = "";
-    for (const [v, s] of table2) {
+    for (const [v, s] of table3) {
       while (n >= v) {
         out += s;
         n -= v;
@@ -19114,9 +19114,9 @@
     const current5 = view.state.doc.nodeAt(pos);
     view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current5.attrs, ...attrs }));
   }
-  function blobFor(key, make2) {
+  function blobFor(key, make3) {
     if (blobUrls.has(key)) return Promise.resolve(blobUrls.get(key));
-    return make2().then((url) => {
+    return make3().then((url) => {
       if (url) blobUrls.set(key, url);
       return url;
     });
@@ -19191,14 +19191,14 @@
       return { dom, ignoreMutation: () => true };
     },
     table_ref(node, v, getPos) {
-      const choice2 = (attr, label2, options) => {
-        const list2 = h(
+      const choice2 = (attr, label2, options2) => {
+        const list3 = h(
           "select",
           { class: "mini-select", "aria-label": label2 },
-          options.map(([value2, name]) => h("option", { value: value2, selected: node.attrs[attr] === value2 }, name))
+          options2.map(([value2, name]) => h("option", { value: value2, selected: node.attrs[attr] === value2 }, name))
         );
-        list2.addEventListener("change", () => setAttr(getPos, { [attr]: list2.value }));
-        return list2;
+        list3.addEventListener("change", () => setAttr(getPos, { [attr]: list3.value }));
+        return list3;
       };
       const layout = choice2("layout", "Table layout", TABLE_LAYOUTS);
       const lines = choice2("lines", "Table lines", TABLE_LINES);
@@ -19296,13 +19296,13 @@
         return applyLook(h(tag, { class: tag === "td" && c.kind === "number" ? "num" : null }, c.text), cells.cells, r, k, span);
       })
     );
-    const table2 = h(
+    const table3 = h(
       "table",
       { class: "embed-table" },
       h("thead", null, line(cells.cells[0], 0, "th")),
       h("tbody", null, cells.cells.slice(1).map((row2, r) => line(row2, r + 1, "td")))
     );
-    fill(body, table2, t.rows > 8 ? h("div", { class: "embed-more" }, `${t.rows - 8} more rows in the PDF`) : null);
+    fill(body, table3, t.rows > 8 ? h("div", { class: "embed-more" }, `${t.rows - 8} more rows in the PDF`) : null);
   }
   var isMac = /Mac/.test(navigator.platform);
   function currentBlock(state) {
@@ -19380,14 +19380,14 @@
     const item2 = $from.node($from.depth - 1);
     if ($from.parent.content.size === 0 && item2.childCount === 1) {
       const listDepth = $from.depth - 2;
-      const list2 = $from.node(listDepth);
-      if (list2.type !== schema.nodes.list) return moveItemBy(false)(state, dispatch);
+      const list3 = $from.node(listDepth);
+      if (list3.type !== schema.nodes.list) return moveItemBy(false)(state, dispatch);
       if (dispatch) {
         const itemStart = $from.before($from.depth - 1);
         const listEnd = $from.after(listDepth);
         const tr = state.tr;
         tr.insert(listEnd, schema.nodes.paragraph.create());
-        if (list2.childCount > 1) tr.delete(itemStart, itemStart + item2.nodeSize);
+        if (list3.childCount > 1) tr.delete(itemStart, itemStart + item2.nodeSize);
         else tr.delete($from.before(listDepth), listEnd);
         const pos = tr.mapping.map(listEnd);
         tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(pos + 1, tr.doc.content.size))));
@@ -19675,17 +19675,17 @@
     if (slot2 === "body" && (block3.type === schema.nodes.paragraph || block3.type === schema.nodes.heading)) {
       text2 = block3;
     } else if (slot2.item && slot2.item.length && block3.type === schema.nodes.list) {
-      let list2 = block3;
+      let list3 = block3;
       for (const [n, index] of slot2.item.entries()) {
-        if (!list2 || index >= list2.childCount) return null;
-        for (let i2 = 0; i2 < index; i2 += 1) start2 += list2.child(i2).nodeSize;
-        const item2 = list2.child(index);
+        if (!list3 || index >= list3.childCount) return null;
+        for (let i2 = 0; i2 < index; i2 += 1) start2 += list3.child(i2).nodeSize;
+        const item2 = list3.child(index);
         start2 += 1;
         if (n === slot2.item.length - 1) {
           text2 = item2.firstChild;
           start2 += 1;
         } else {
-          list2 = item2.childCount > 1 ? item2.child(1) : null;
+          list3 = item2.childCount > 1 ? item2.child(1) : null;
           start2 += item2.firstChild.nodeSize + 1;
         }
       }
@@ -20378,12 +20378,12 @@
     }
   }
   function trackedViews(views3) {
-    const signed2 = (make2) => (node, ...rest) => {
-      const made = make2(node, ...rest);
+    const signed2 = (make3) => (node, ...rest) => {
+      const made = make3(node, ...rest);
       for (const [name, value2] of Object.entries(node.isBlock ? trackAttrs(node) : {})) if (value2 !== null) made.dom.setAttribute(name, value2);
       return made;
     };
-    return Object.fromEntries(Object.entries(views3).map(([name, make2]) => [name, signed2(make2)]));
+    return Object.fromEntries(Object.entries(views3).map(([name, make3]) => [name, signed2(make3)]));
   }
   function mount(state) {
     const target = $("editor");
@@ -20698,9 +20698,9 @@
     $("pt-meta").textContent = v === null ? "This reference does not resolve to one value. Fix it before export." : `Current value: ${v ?? "…"}`;
     $("pt-open").onclick = () => {
       show(pop, false);
-      const table2 = ref.includes("[") ? ref.slice(0, ref.indexOf("[")) : null;
+      const table3 = ref.includes("[") ? ref.slice(0, ref.indexOf("[")) : null;
       const sheet2 = ref.includes("!") ? ref.slice(0, ref.indexOf("!")).replace(/^'|'$/g, "") : null;
-      emit("open-table", table2 || sheet2);
+      emit("open-table", table3 || sheet2);
     };
     placeNear(pop, anchor.getBoundingClientRect());
     hideOnOutsideClick(pop);
@@ -20736,7 +20736,7 @@
     const pop = $("popover-value");
     const input = $("val-ref");
     const result = $("val-result");
-    const list2 = $("val-picker-list");
+    const list3 = $("val-picker-list");
     input.value = edit ? edit.reference : "";
     result.textContent = "Type a reference such as Capital[Total] or Summary!C2, or pick a column.";
     placeNear(pop, view ? cursorRect() : { left: 200, right: 200, top: 200, bottom: 200 });
@@ -20746,7 +20746,7 @@
       store.overview = ov;
       const settings2 = store.state.settings.map((s) => s.name);
       fill(
-        list2,
+        list3,
         columnList([...settings2.length ? [{ name: "Settings", columns: settings2 }] : [], ...ov.tables], (reference) => {
           input.value = reference;
           check();
@@ -21767,7 +21767,7 @@
     const strip = h("div", { id: "dd-sql-complete", class: "sql-complete", role: "listbox", "aria-label": "Suggestions" });
     const hint = "Suggestions show here as you type. Tab picks one; Ctrl+Space asks for them.";
     let errorAt = null;
-    let list2 = { start: 0, items: [] };
+    let list3 = { start: 0, items: [] };
     let chosen = 0;
     let moved2 = false;
     const draw7 = () => {
@@ -21797,18 +21797,18 @@
       gutter.scrollTop = box.scrollTop;
     };
     const close6 = () => {
-      list2 = { start: 0, items: [] };
+      list3 = { start: 0, items: [] };
       moved2 = false;
       box.removeAttribute("aria-activedescendant");
       fill(strip, h("span", { class: "muted" }, hint));
     };
     const accept = (k = chosen) => {
-      const item2 = list2.items[k];
+      const item2 = list3.items[k];
       if (!item2) return;
       const pos = box.selectionStart;
       const word = /^[A-Za-z_][A-Za-z0-9_]*$/.test(item2.label) ? item2.label : `"${item2.label.replaceAll('"', '""')}"`;
       const tail = item2.kind === "function" ? "(" : "";
-      box.setRangeText(word + tail, list2.start, pos, "end");
+      box.setRangeText(word + tail, list3.start, pos, "end");
       close6();
       draw7();
       box.focus();
@@ -21819,17 +21819,17 @@
         close6();
         return;
       }
-      list2 = suggest(box.value, box.selectionStart, ctx(), 12, force);
+      list3 = suggest(box.value, box.selectionStart, ctx(), 12, force);
       chosen = 0;
       moved2 = false;
-      if (!list2.items.length) {
+      if (!list3.items.length) {
         close6();
         if (force) fill(strip, h("span", { class: "muted" }, "No suggestions here."));
         return;
       }
       fill(
         strip,
-        list2.items.map(
+        list3.items.map(
           (item2, k) => h(
             "button",
             {
@@ -21851,7 +21851,7 @@
       box.setAttribute("aria-activedescendant", "dd-sql-opt-0");
     };
     const choose2 = (k) => {
-      const n = list2.items.length;
+      const n = list3.items.length;
       chosen = (k + n) % n;
       moved2 = true;
       [...strip.children].forEach((b, j) => {
@@ -21880,7 +21880,7 @@
     });
     box.addEventListener("focus", () => clearTimeout(blurTimer));
     box.addEventListener("keydown", (e) => {
-      const open3 = list2.items.length > 0;
+      const open3 = list3.items.length > 0;
       if (e.key === " " && e.ctrlKey) {
         e.preventDefault();
         show3(true);
@@ -21987,14 +21987,14 @@
     }
     return out;
   }
-  function relatedNames(table2, columns, taken) {
+  function relatedNames(table3, columns, taken) {
     const free = (name) => {
       let out = name;
       for (let i2 = 2; taken.has(out.toLowerCase()); i2 += 1) out = `${name} (${i2})`;
       taken.add(out.toLowerCase());
       return out;
     };
-    return columns.map((c) => taken.has(c.toLowerCase()) ? free(`${table2} ${c}`) : free(c));
+    return columns.map((c) => taken.has(c.toLowerCase()) ? free(`${table3} ${c}`) : free(c));
   }
   function relatedSteps(used, fields) {
     const steps = /* @__PURE__ */ new Map();
@@ -22279,10 +22279,10 @@
   }
   function renderSteps() {
     const p = currentPipeline();
-    const list2 = $("applied-steps-list");
+    const list3 = $("applied-steps-list");
     show($("btn-edit-pivot"), Boolean(p && p.pivot));
     if (!p) {
-      fill(list2, h("div", { class: "muted" }, "Pick a source to see its steps."));
+      fill(list3, h("div", { class: "muted" }, "Pick a source to see its steps."));
       return;
     }
     const s = sourceOf(p);
@@ -22296,7 +22296,7 @@
       h("div", { class: "step-text" }, h("strong", null, "Source"), h("div", { class: "muted" }, s ? s.display_name : p.input))
     );
     fill(
-      list2,
+      list3,
       source,
       p.steps.map((step2, i2) => {
         const [title, detail] = stepText(step2);
@@ -22709,10 +22709,10 @@
       label: "Pivot (values to columns)",
       wide: true,
       fields: (s, at) => {
-        const list2 = h("div", { id: "sf-values", class: "value-list" });
+        const list3 = h("div", { id: "sf-values", class: "value-list" });
         const showValues = (values, ticked, more) => {
           fill(
-            list2,
+            list3,
             values.map(
               (v) => h("label", { class: "check-row" }, h("input", { type: "checkbox", checked: ticked(v), dataset: { value: JSON.stringify(v) } }), " ", valueText(v))
             ),
@@ -22726,7 +22726,7 @@
             toast(r.message || "Could not list the values.", "error");
             return;
           }
-          const had = new Set([...list2.querySelectorAll("input:checked")].map((i2) => i2.dataset.value));
+          const had = new Set([...list3.querySelectorAll("input:checked")].map((i2) => i2.dataset.value));
           showValues(r.values, (v) => !had.size || had.has(JSON.stringify(v)), r.more);
         };
         return [
@@ -22735,7 +22735,7 @@
           caption("Column whose values become columns"),
           columnSelect("sf-pcol", false, s ? s.pivot_column : ""),
           h("button", { id: "sf-find", class: "btn-subtle btn-xs", type: "button", onclick: find2 }, "Find values"),
-          list2,
+          list3,
           caption("Fill each cell with"),
           choice("sf-op", Object.fromEntries(AGGREGATES.filter((f) => f !== "count_distinct").map((f) => [f, f])), s ? s.function : "sum", "Summary"),
           columnSelect("sf-col", false, s ? s.column || "" : "")
@@ -23023,10 +23023,10 @@
       draw7();
     };
     const move3 = (key, i2, d) => {
-      const list2 = pb[key];
+      const list3 = pb[key];
       const k = i2 + d;
-      if (k < 0 || k >= list2.length) return;
-      [list2[i2], list2[k]] = [list2[k], list2[i2]];
+      if (k < 0 || k >= list3.length) return;
+      [list3[i2], list3[k]] = [list3[k], list3[i2]];
       draw7();
     };
     const remove3 = (key, i2) => {
@@ -23138,13 +23138,13 @@
       for (const l of usableLinks(data.view, pb.source, r.columns)) {
         const o = await call("data_preview", { pipeline: l.other, offset: 0, limit: 1 });
         if (o.kind !== "rows") continue;
-        const table2 = inputName({ pipeline: l.other });
+        const table3 = inputName({ pipeline: l.other });
         const keep = o.columns.map((c, i2) => [c, i2]).filter(([c]) => c.toLowerCase() !== l.otherColumn.toLowerCase());
-        const names = relatedNames(table2, keep.map(([c]) => c), taken);
+        const names = relatedNames(table3, keep.map(([c]) => c), taken);
         keep.forEach(([c, i2], k) => {
           pb.fields.push(names[k]);
           pb.types.push(o.types[i2]);
-          pb.related.set(names[k], { link: l.link, reverse: l.reverse, column: c, table: table2 });
+          pb.related.set(names[k], { link: l.link, reverse: l.reverse, column: c, table: table3 });
         });
       }
       if (layout) {
@@ -23328,7 +23328,7 @@
     const v = data.view;
     const name = (id) => inputName({ pipeline: id });
     const links = v.relationships || [];
-    const list2 = h(
+    const list3 = h(
       "div",
       { id: "dd-rel-list", class: "rel-list" },
       links.length ? links.map(
@@ -23406,7 +23406,7 @@
       { class: "rel-dialog" },
       h("p", { class: "muted" }, "Link two tables once. Pivot tables, pivot charts and the Related columns step then read the other table’s columns without a Merge step."),
       caption("Links"),
-      list2,
+      list3,
       caption("New link"),
       h(
         "div",
@@ -23477,8 +23477,8 @@
     const names = h("div", { id: "dd-sql-tables", class: "sql-tables" });
     const undo2 = h("button", { id: "dd-sql-undo", class: "btn-subtle btn-xs", type: "button", title: "Undo the last change to a SQL table or view" }, "Undo last change");
     const logBtn = h("button", { id: "dd-sql-log", class: "btn-subtle btn-xs", type: "button", title: "Show the change log saved in this file" }, "Change log");
-    const showTables = (list2) => {
-      t = list2;
+    const showTables = (list3) => {
+      t = list3;
       fill(
         names,
         t.tables.map(
@@ -23499,8 +23499,8 @@
     };
     showTables(t);
     const refresh4 = async () => {
-      const list2 = await call("data_sql_tables");
-      if (list2.kind === "sql_tables") showTables(list2);
+      const list3 = await call("data_sql_tables");
+      if (list3.kind === "sql_tables") showTables(list3);
       columns = /* @__PURE__ */ new Map();
       editor2.refresh();
     };
@@ -24050,7 +24050,7 @@
       status.textContent = `${n} of ${cols.length} column${cols.length === 1 ? "" : "s"} kept.`;
     };
     const boxes = [];
-    const list2 = h(
+    const list3 = h(
       "div",
       { id: "dd-pick-list", class: "pick-list", role: "list" },
       cols.map((c, i2) => {
@@ -24119,7 +24119,7 @@
           { class: "pick-box" },
           h("p", { class: "muted" }, `Choose the columns to bring in. Each type is the one DocuGrid read from the file; the values are a few picked at random from its first ${PICK_ROWS} rows. Your choices become the first Applied Steps, so you can change them later.`),
           bar4,
-          list2
+          list3
         ),
         [
           [
@@ -24152,7 +24152,7 @@
         () => resolve(false)
       );
       $("modal-data-card").classList.add("wide");
-      list2.querySelector("input").focus();
+      list3.querySelector("input").focus();
     });
   }
   async function pasteData() {
@@ -24178,9 +24178,9 @@
     if (!p) return;
     const s = sourceOf(p);
     const suggestion = (p.tables[0] || p.name || (s ? s.display_name : "Data")).replace(/\.[a-z]+$/i, "").replace(/[^A-Za-z0-9_]+/g, "_").replace(/^(\d)/, "T$1");
-    promptText("Calc table name", suggestion, async (table2) => {
-      if (!table2) return;
-      const r = await callInOrder("data_send_to_calc", { pipeline: p.id, table: table2 });
+    promptText("Calc table name", suggestion, async (table3) => {
+      if (!table3) return;
+      const r = await callInOrder("data_send_to_calc", { pipeline: p.id, table: table3 });
       if (r.kind === "too_many_rows") {
         $("row-guard-msg").textContent = `This step list gives ${r.rows.toLocaleString()} rows. Calc tables hold up to ${r.limit.toLocaleString()} rows so the report stays fast. Add a Group, Filter or Keep first rows step to bring it under the limit, then send it again.`;
         show($("modal-row-guard"), true);
@@ -25381,10 +25381,10 @@
     fill($("live-pages"), sheet2);
   }
   function showStart() {
-    const list2 = $("live-pages").querySelector(".start-recent");
+    const list3 = $("live-pages").querySelector(".start-recent");
     if (!documentIsBlank() || store.state.file_name) {
-      if (list2) list2.remove();
-    } else if (!list2 && live.pages.length) {
+      if (list3) list3.remove();
+    } else if (!list3 && live.pages.length) {
       const start2 = startList();
       if (start2) live.pages[0].el.append(start2);
     }
@@ -25552,11 +25552,11 @@
     const byPage = boxesByPage(boxes);
     live.pages.forEach((p, i2) => {
       const shade2 = p.el.querySelector(".live-shade");
-      const list2 = byPage.get(i2) || [];
-      if (!list2.length && !shade2.firstChild) return;
+      const list3 = byPage.get(i2) || [];
+      if (!list3.length && !shade2.firstChild) return;
       fill(
         shade2,
-        list2.map((b) => {
+        list3.map((b) => {
           const box = h("div", { class: "live-shade-box" });
           Object.assign(box.style, shadeStyle(b, scale()));
           return box;
@@ -26346,7 +26346,7 @@
       })
     );
     const current5 = editorCommands.tableLook(cell.block);
-    const choices = (key, options) => options.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key]: value2 }), { checked: current5?.[key] === value2 }));
+    const choices = (key, options2) => options2.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key]: value2 }), { checked: current5?.[key] === value2 }));
     fill(
       menu,
       edits,
@@ -26652,9 +26652,9 @@
   async function figuresOn(page3) {
     if (live.figures.has(page3)) return live.figures.get(page3);
     const r = await call("live_figures", { pages: [page3] });
-    const list2 = r.kind === "live_figures" ? r.figures : [];
-    if (live.pages[page3] && !live.pages[page3].stale) live.figures.set(page3, list2);
-    return list2;
+    const list3 = r.kind === "live_figures" ? r.figures : [];
+    if (live.pages[page3] && !live.pages[page3].stale) live.figures.set(page3, list3);
+    return list3;
   }
   function selectFigure(figure) {
     if (!figure && !live.figure) return;
@@ -26816,11 +26816,11 @@
     }
     live.pages.forEach((p, i2) => {
       const host = p.el.querySelector(layer);
-      const list2 = byPage.get(i2) || [];
-      if (!list2.length && !host.firstChild) return;
+      const list3 = byPage.get(i2) || [];
+      if (!list3.length && !host.firstChild) return;
       fill(
         host,
-        list2.map((m) => {
+        list3.map((m) => {
           const box = h("div", { class: look2(m) });
           Object.assign(box.style, shadeStyle(m.at, scale()));
           return box;
@@ -26974,21 +26974,21 @@
       return p ? { page: at.page, el: p.el, w: p.w, h: p.h, scale: scale() } : null;
     }
   };
-  function drawOver(name, marks, drawing3) {
+  function drawOver(name, marks, drawing4) {
     live.pages.forEach((p, page3) => {
       const layer = p.el.querySelector(name);
       const own = marks.filter((m) => m.page === page3);
-      if (own.length || layer.firstChild) fill(layer, own.length ? drawing3(own, p.w, p.h) : null);
+      if (own.length || layer.firstChild) fill(layer, own.length ? drawing4(own, p.w, p.h) : null);
     });
   }
   var pagesHidden = {
     pages: pagesProof.pages,
     /** Shows `marks` (`live_hidden`'s) in place of those before;
      * `drawing(marks, w, h)` makes one page's picture, in points. */
-    draw: (marks, drawing3) => drawOver(".live-hidden", marks, drawing3)
+    draw: (marks, drawing4) => drawOver(".live-hidden", marks, drawing4)
   };
   var pagesChanges = {
-    draw: (marks, drawing3) => drawOver(".live-changes", marks, drawing3)
+    draw: (marks, drawing4) => drawOver(".live-changes", marks, drawing4)
   };
   var pagesReview = {
     /** Selects the words at `place` and brings them on screen; without one
@@ -27248,8 +27248,8 @@
     ].filter(([n]) => n > 0).map(([n, one, many]) => some(n, one, many));
     if (!parts.length) return "";
     const last = parts.pop();
-    const list2 = parts.length ? `${parts.join(", ")} and ${last}` : last;
-    return `Also in ${list2}, which Replace leaves alone.`;
+    const list3 = parts.length ? `${parts.join(", ")} and ${last}` : last;
+    return `Also in ${list3}, which Replace leaves alone.`;
   }
   function countLabels(pages2, all2, part) {
     const of = (key, one, many) => {
@@ -27628,9 +27628,9 @@
     const grammar = missing.includes("grammar") ? "The grammar check could not run. Spelling is still checked." : "";
     if (!names.length) return grammar;
     const last = names.pop();
-    const list2 = names.length ? `${names.join(", ")} and ${last}` : last;
+    const list3 = names.length ? `${names.join(", ")} and ${last}` : last;
     const [is, dictionary] = names.length ? ["are", "dictionaries are"] : ["is", "dictionary is"];
-    return `${list2} spelling ${is} not checked: the ${dictionary} missing from DocuGrid's "dictionaries" folder, or damaged.`;
+    return `${list3} spelling ${is} not checked: the ${dictionary} missing from DocuGrid's "dictionaries" folder, or damaged.`;
   }
   function ruleLabel(rule) {
     const words2 = rule.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
@@ -27986,8 +27986,8 @@
   var sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
   function previewOf(blocks, most = 60) {
     const words2 = [];
-    const inlines = (list2) => words2.push((list2 || []).map((i2) => i2.text ?? (i2.type === "line_break" ? " " : "…")).join(""));
-    const items2 = (list2) => list2.forEach((it) => {
+    const inlines = (list3) => words2.push((list3 || []).map((i2) => i2.text ?? (i2.type === "line_break" ? " " : "…")).join(""));
+    const items2 = (list3) => list3.forEach((it) => {
       inlines(it.inlines);
       items2(it.children || []);
     });
@@ -28333,8 +28333,8 @@
       inputs[id] = input;
       return h("label", { class: "field" }, h("span", { class: "panel-label" }, label2), input);
     };
-    const pick2 = (id, label2, options) => {
-      const select3 = h("select", null, options.map(([value2, text3]) => h("option", { value: value2 }, text3)));
+    const pick2 = (id, label2, options2) => {
+      const select3 = h("select", null, options2.map(([value2, text3]) => h("option", { value: value2 }, text3)));
       const row2 = field(id, label2, select3);
       select3.value = values[id];
       return row2;
@@ -28398,25 +28398,25 @@
   }
   var isRtl = (attrs) => attrs.dir === "rtl" || attrs.dir === "auto" && attrs.lang === "ar";
   function tabEditor(format3, rtl) {
-    const list2 = h("div", { class: "tab-rows" });
-    const options = (choices) => choices.map(([value2, text2]) => h("option", { value: value2 }, text2));
+    const list3 = h("div", { class: "tab-rows" });
+    const options2 = (choices) => choices.map(([value2, text2]) => h("option", { value: value2 }, text2));
     const add = (r) => {
       const mm3 = lengthInput(r.mm, { min: "0", "aria-label": `Tab stop place (${unitName(windowUnit())})` });
-      const align = h("select", { "aria-label": "Tab stop kind" }, options(tabAligns(rtl)));
-      const leader = h("select", { "aria-label": "Tab stop leader" }, options(TAB_LEADERS));
+      const align = h("select", { "aria-label": "Tab stop kind" }, options2(tabAligns(rtl)));
+      const leader = h("select", { "aria-label": "Tab stop leader" }, options2(TAB_LEADERS));
       align.value = r.align;
       leader.value = r.leader;
       const line = h("div", { class: "ps-row tab-row" }, mm3, align, leader);
       line.append(h("button", { class: "btn-subtle", type: "button", title: "Take this stop away", onclick: () => line.remove() }, "✕"));
-      list2.append(line);
+      list3.append(line);
     };
     for (const r of tabRows(format3)) add(r);
     const more = h("button", { class: "btn-subtle", type: "button", onclick: () => add({ mm: "", align: "start", leader: "none" }) }, "Add a stop");
-    const rows2 = () => [...list2.querySelectorAll(".tab-row")].map((line) => {
+    const rows2 = () => [...list3.querySelectorAll(".tab-row")].map((line) => {
       const [mm3, align, leader] = line.querySelectorAll("input, select");
       return { mm: mm3.value.trim() === "" ? "" : readLength(mm3), align: align.value, leader: leader.value };
     });
-    return { node: h("div", null, list2, more), rows: rows2 };
+    return { node: h("div", null, list3, more), rows: rows2 };
   }
   function paragraphForm(format3, { rtl = false, isParagraph = true } = {}) {
     const { inputs, pick: pick2, number, length, tick, color: color2, read } = formFields("pf", formFromFormat(format3));
@@ -28724,14 +28724,14 @@
         button5(kind === "paragraph" ? "New style for paragraphs…" : "New style for words…", () => openStyle(null, { ...lookAsStyle(kind), name: "" }), "Starts with the look of the text at the cursor")
       ];
     };
-    const list2 = h(
+    const list3 = h(
       "div",
       { class: "page-setup own-styles" },
       h("p", { class: "muted" }, "A style is a look with a name. Pick one from the style box; when you change it here, all the text that uses it changes too."),
       group2("paragraph"),
       group2("character")
     );
-    dialog("Styles", list2, [], "Close", () => {
+    dialog("Styles", list3, [], "Close", () => {
       next(focusDocument);
       return true;
     });
@@ -29278,7 +29278,7 @@
     if (pagesText.inCell()) toast("Put the cursor in a list or a paragraph first.");
     else formatSelection(command);
   }
-  var mark3 = (marker) => onList(() => editorCommands.changeList((list2, level) => withMarker(list2, level, marker)));
+  var mark3 = (marker) => onList(() => editorCommands.changeList((list3, level) => withMarker(list3, level, marker)));
   var numberFrom = (from) => ({ ordered, look: look2 }) => ({ ordered: true, look: cleanLook({ markers: ordered ? look2?.markers : [], ...from }, true) });
   function otherMarker(marker) {
     dialog(
@@ -29319,7 +29319,7 @@
     const level = here ? here.path.length - 1 : 0;
     const now = here && markerAt(look2, ordered, level);
     const ticked = (on2, words2) => on2 ? `✓ ${words2}` : words2;
-    const kinds = (list2) => list2.map(([marker, words2]) => [ticked(marker === now, words2), () => mark3(marker)]);
+    const kinds = (list3) => list3.map(([marker, words2]) => [ticked(marker === now, words2), () => mark3(marker)]);
     const move3 = (inwards) => here && moveItem(here.node, here.path, inwards) ? () => onList(() => editorCommands.moveItem(inwards)) : null;
     const numbered = Boolean(here) && ordered;
     popMenu(
@@ -29438,7 +29438,7 @@
     ["‌", "Non-joiner", "Keeps two Bangla or Arabic letters from joining"],
     ["‍", "Joiner", "Joins two Bangla or Arabic letters"]
   ];
-  var NAMES2 = new Map([...SYMBOLS.flatMap(([, list2]) => list2), ...UNSEEN]);
+  var NAMES2 = new Map([...SYMBOLS.flatMap(([, list3]) => list3), ...UNSEEN]);
   var MAX_RECENT2 = 16;
   var symbolName = (symbol) => NAMES2.get(symbol);
   var symbolFace = (symbol) => UNSEEN.some(([c]) => c === symbol) ? NAMES2.get(symbol) : symbol;
@@ -29461,7 +29461,7 @@
   function draw3() {
     fill($("popover-symbols"), [
       ...recent2.length ? group("Used last", recent2.map((s) => button(s))) : [],
-      ...SYMBOLS.flatMap(([name, list2]) => group(name, list2.map(([s]) => button(s)))),
+      ...SYMBOLS.flatMap(([name, list3]) => group(name, list3.map(([s]) => button(s)))),
       ...group("Spaces and joiners", UNSEEN.map(([s, , does]) => button(s, does)))
     ]);
   }
@@ -29504,9 +29504,9 @@
     const box = { x: left - FRAME, y: top - FRAME, width: end - left + 2 * FRAME, height: bottom - top + 2 * FRAME };
     return svg("rect", { ...box, class: `change-frame ${whole3.kind}`, stroke: colorOf(whole3.author) });
   }
-  function bar3({ edge, top, bottom, changes: list2 }) {
-    const el = svg("rect", { class: "change-bar", x: edge - BAR, y: top, width: 1.5, height: Math.max(bottom - top, 6), fill: colorOf(barColor(list2)) });
-    el.append(svg("title", {}, list2.map((c) => changeSaid(c, /* @__PURE__ */ new Date())).join("\n")));
+  function bar3({ edge, top, bottom, changes: list3 }) {
+    const el = svg("rect", { class: "change-bar", x: edge - BAR, y: top, width: 1.5, height: Math.max(bottom - top, 6), fill: colorOf(barColor(list3)) });
+    el.append(svg("title", {}, list3.map((c) => changeSaid(c, /* @__PURE__ */ new Date())).join("\n")));
     return el;
   }
   function sign({ at: { kind, x, top, bottom, rtl }, change: change3 }, w) {
@@ -29806,16 +29806,16 @@
   }
   function setActive({ section, block: block3 }) {
     ol.active = { section, block: block3 };
-    const list2 = $("section-list");
-    if (!list2) return;
-    for (const el of list2.querySelectorAll(".ol-row.active")) {
+    const list3 = $("section-list");
+    if (!list3) return;
+    for (const el of list3.querySelectorAll(".ol-row.active")) {
       el.classList.remove("active");
       el.setAttribute("aria-selected", "false");
       if (el.classList.contains("ol-block")) el.tabIndex = -1;
     }
-    const sec = list2.querySelector(`.ol-section[data-section="${CSS.escape(section || "")}"]`);
+    const sec = list3.querySelector(`.ol-section[data-section="${CSS.escape(section || "")}"]`);
     if (sec) sec.classList.add("active");
-    const row2 = block3 && list2.querySelector(`.ol-block[data-block="${CSS.escape(block3)}"]`);
+    const row2 = block3 && list3.querySelector(`.ol-block[data-block="${CSS.escape(block3)}"]`);
     if (row2) {
       row2.classList.add("active");
       row2.setAttribute("aria-selected", "true");
@@ -30270,21 +30270,196 @@
 
   // src/exportmodel.js
   var THIS_DOCUMENT = "";
-  function exportChoices(groups) {
+  var MAIL_MERGE = " ";
+  function exportChoices(groups, tables = false) {
     const filled = groups.filter((g) => g.documents.length);
     const count3 = (n) => n === 1 ? "1 document" : `${n} documents`;
-    return [[THIS_DOCUMENT, "The open document"], ...filled.map((g) => [g.name, `${g.name} (${count3(g.documents.length)})`])];
+    return [
+      [THIS_DOCUMENT, "The open document"],
+      ...tables ? [[MAIL_MERGE, "A copy for each row of a table (mail merge)"]] : [],
+      ...filled.map((g) => [g.name, `${g.name} (${count3(g.documents.length)})`])
+    ];
   }
-  var keptChoice = (groups, choice2) => exportChoices(groups).some(([value2]) => value2 === choice2) ? choice2 : THIS_DOCUMENT;
+  var keptChoice = (choices, choice2) => choices.some(([value2]) => value2 === choice2) ? choice2 : THIS_DOCUMENT;
+  var isGroupChoice = (choice2) => choice2 !== THIS_DOCUMENT && choice2 !== MAIL_MERGE;
   function groupRequest({ name, title, runOn, cover, contents }) {
-    if (name === THIS_DOCUMENT) return void 0;
+    if (!isGroupChoice(name)) return void 0;
     return { name, title: title.trim() || null, numbers: runOn ? "run_on" : "restart", cover, contents };
   }
   var contentsNote = (runOn) => runOn ? "It lists the documents and their main headings." : "It lists the documents, with the pages counted from the first page of the PDF. A Word file has links in place of page numbers.";
   var printedLine = (sheets2, printer) => `Sent ${sheets2 === 1 ? "1 page" : `${sheets2} pages`} to ${printer}. The printer’s own window shows how it goes.`;
 
+  // src/settings.js
+  var INTRO = [
+    "Each document in the file has settings of its own, such as its period. Views, formulas and live values that read a setting then show this document’s numbers.",
+    "In the text and in Calc, write Settings[Period]. In a Filter rows step or a pivot table’s filter, pick the setting in place of a value."
+  ];
+  async function saveSettings(settings2) {
+    const r = await callInOrder("edit", { label: "Document settings", commands: [{ op: "set_settings", settings: settings2 }] });
+    if (r.kind === "error") {
+      toast(r.message, "error");
+      return false;
+    }
+    absorb(r);
+    await reloadDocument();
+    emit("document-changed");
+    return true;
+  }
+  function openSettings() {
+    if (!store.state) return;
+    const before = store.state.settings;
+    const rows2 = settingRows(before, store.state.missing_settings);
+    if (!rows2.length) rows2.push({ name: "Period", type: "text", text: "", missing: true });
+    const list3 = h("div", { class: "settings-list" });
+    const line = (row2) => {
+      const value2 = h("input", {
+        type: row2.type === "date" ? "date" : "text",
+        "aria-label": `Value of ${row2.name || "the new setting"}`,
+        placeholder: row2.missing ? "Not set in this document" : "Value",
+        oninput: (e) => row2.text = e.target.value
+      });
+      value2.value = row2.text;
+      const name = h("input", { "aria-label": "Name", placeholder: "Name", maxlength: 60, oninput: (e) => row2.name = e.target.value });
+      name.value = row2.name;
+      const type = h(
+        "select",
+        {
+          "aria-label": `Kind of ${row2.name || "the new setting"}`,
+          onchange: (e) => {
+            row2.type = e.target.value;
+            draw7();
+          }
+        },
+        Object.entries(SETTING_TYPES).map(([id, label2]) => h("option", { value: id, selected: id === row2.type }, label2))
+      );
+      const known2 = before.some((s) => s.name === row2.name);
+      const insert2 = h("button", { class: "btn-subtle", type: "button", disabled: !known2, title: known2 ? `Put ${row2.name} in the text, at the cursor` : "Save the setting first" }, "Insert");
+      insert2.onclick = () => {
+        show($("modal-calc"), false);
+        insertLiveValue(settingReference(row2.name));
+      };
+      const remove3 = h("button", { class: "icon-btn", type: "button", title: "Remove", "aria-label": `Remove ${row2.name}` }, "✕");
+      remove3.onclick = () => {
+        rows2.splice(rows2.indexOf(row2), 1);
+        draw7();
+      };
+      return [name, type, value2, insert2, remove3];
+    };
+    const draw7 = () => fill(list3, rows2.flatMap(line));
+    draw7();
+    const add = h("button", { class: "btn-subtle", type: "button" }, "+ Add a setting");
+    add.onclick = () => {
+      rows2.push({ name: "", type: "text", text: "", missing: false });
+      draw7();
+      list3.children[list3.children.length - 5].focus();
+    };
+    const body = h("div", null, INTRO.map((text2) => h("p", { class: "muted" }, text2)), list3, add);
+    dialog("Document settings", body, [], "Save settings", async () => {
+      const { settings: settings2, problem } = settingsFrom(rows2);
+      if (problem) {
+        toast(problem, "error");
+        return false;
+      }
+      if (sameSettings(settings2, before)) return true;
+      return saveSettings(settings2);
+    });
+  }
+  var shown2 = null;
+  on("state", (state) => {
+    const now = JSON.stringify([state.document, state.settings]);
+    const changed = shown2 !== null && shown2 !== now;
+    shown2 = now;
+    if (changed) emit("calc-changed", "settings");
+  });
+
+  // src/mailmergemodel.js
+  var list2 = (names) => names.join(", ");
+  function columnsLines(columns) {
+    const filled = columns.filter((c) => c.fills).map((c) => c.name);
+    const missing = columns.filter((c) => !c.fills && c.setting).map((c) => c.name);
+    return {
+      filled: filled.length ? `Each copy has its own: ${list2(filled)}.` : "No setting of this document has the name of a column yet, so all the copies would be the same.",
+      missing: missing.length ? `Not a setting of this document: ${list2(missing)}.` : ""
+    };
+  }
+  var withColumns = (settings2, columns) => [...settings2, ...columns.filter((c) => !c.fills && c.setting).map((c) => c.setting)];
+  var mergeRequest = ({ table: table3, nameBy, oneFile }) => ({ table: table3, name_by: nameBy || null, one_file: oneFile });
+  var savedFilesLine = (names) => names.length === 1 ? `Saved 1 file: ${names[0]}.` : `Saved ${names.length} files, from ${names[0]} to ${names.at(-1)}.`;
+
+  // src/mailmerge.js
+  var table2 = null;
+  var redraw = () => {
+  };
+  function options(select3, choices) {
+    const before = select3.value;
+    fill(
+      select3,
+      choices.map(([value2, label2]) => h("option", { value: value2 }, label2))
+    );
+    if (choices.some(([value2]) => value2 === before)) select3.value = before;
+  }
+  async function listMergeTables() {
+    const r = await callInOrder("calc_overview");
+    const tables = r.tables ?? [];
+    options(
+      $("select-merge-table"),
+      tables.map((t) => [t.name, `${t.name} (${t.rows} ${t.rows === 1 ? "row" : "rows"})`])
+    );
+    return tables.length > 0;
+  }
+  async function showMerge() {
+    const name = $("select-merge-table").value;
+    const r = await callInOrder("mail_merge_table", { table: name, name_by: $("select-merge-name").value || null });
+    if (r.kind === "error" && $("select-merge-name").value) {
+      $("select-merge-name").value = "";
+      return showMerge();
+    }
+    table2 = r.kind === "mail_merge_table" ? r : null;
+    show($("merge-with-table"), Boolean(table2));
+    if (table2) {
+      const { filled, missing } = columnsLines(table2.columns);
+      const [first] = withColumns([], table2.columns);
+      fill($("merge-columns"), [
+        h("div", null, filled),
+        missing && h("div", { class: "muted" }, missing),
+        missing && h("button", { class: "btn-subtle", type: "button", id: "btn-merge-settings", onclick: addColumns }, "Add them as settings"),
+        h("div", { class: "muted" }, `Then put them in the text as live values, such as ${settingReference(first?.name ?? table2.columns.find((c) => c.fills)?.fills ?? "Name")}.`)
+      ]);
+      options(
+        $("select-merge-name"),
+        table2.columns.map((c, i2) => [i2 ? c.name : "", c.name])
+      );
+      options(
+        $("select-merge-row"),
+        table2.rows.map((row2, i2) => [String(i2), row2])
+      );
+    } else {
+      fill($("merge-columns"), h("div", { class: "preview-warning" }, r.message || "The table could not be read."));
+    }
+    redraw();
+  }
+  async function addColumns() {
+    if (await saveSettings(withColumns(store.state.settings, table2.columns))) {
+      toast("Added to this document’s settings");
+      await showMerge();
+    }
+  }
+  var mergeChoice = () => mergeRequest({
+    table: $("select-merge-table").value,
+    nameBy: $("select-merge-name").value,
+    oneFile: $("select-merge-files").value === "one"
+  });
+  var mergeRow = () => table2 ? { table: $("select-merge-table").value, row: Number($("select-merge-row").value) || 0 } : null;
+  function initMailMerge(drawPages2) {
+    redraw = drawPages2;
+    $("select-merge-table").addEventListener("change", showMerge);
+    $("select-merge-name").addEventListener("change", showMerge);
+    $("select-merge-row").addEventListener("change", drawPages2);
+  }
+
   // src/publish.js
   var urls2 = [];
+  var drawing3 = 0;
   function renderProblems() {
     const s = store.state;
     const box = $("publish-problems");
@@ -30306,7 +30481,8 @@
     const on2 = $("chk-layers").checked;
     for (const c of document.querySelectorAll("#publish-layers input[data-layer]")) c.disabled = !on2;
   }
-  var isGroup = () => $("select-export-what").value !== THIS_DOCUMENT;
+  var isGroup = () => isGroupChoice($("select-export-what").value);
+  var isMerge = () => $("select-export-what").value === MAIL_MERGE;
   var hasChanges2 = () => Boolean(store.state?.change_authors?.length) || isGroup();
   var shownChanges = (box) => hasChanges2() && $(box).checked;
   function syncPreset() {
@@ -30321,37 +30497,49 @@
     cover: $("chk-group-cover").checked,
     contents: $("chk-group-contents").checked
   });
-  function syncGroup() {
+  function syncWhat() {
     show($("publish-group"), isGroup());
+    show($("publish-merge"), isMerge());
     show($("publish-changes"), hasChanges2());
-    $("inp-group-title").placeholder = $("select-export-what").value;
+    $("inp-group-title").placeholder = $("select-export-what").value.trim();
     $("group-contents-note").textContent = contentsNote($("select-group-numbers").value === "run_on");
     $("publish-pages-of").textContent = isGroup() ? "The open document’s. The group is laid out when you export it." : "";
   }
-  async function listGroups(pick2 = $("select-export-what").value) {
+  async function listChoices(pick2 = $("select-export-what").value) {
     const several = store.state?.documents > 1;
-    show($("publish-what"), several);
     const r = several ? await callInOrder("documents") : { groups: [] };
-    const groups = r.groups ?? [];
-    const chosen = keptChoice(groups, pick2);
+    const choices = exportChoices(r.groups ?? [], await listMergeTables());
+    show($("publish-what"), choices.length > 1);
     fill(
       $("select-export-what"),
-      exportChoices(groups).map(([value2, label2]) => h("option", { value: value2 }, label2))
+      choices.map(([value2, label2]) => h("option", { value: value2 }, label2))
     );
-    $("select-export-what").value = chosen;
-    syncGroup();
+    $("select-export-what").value = keptChoice(choices, pick2);
+    syncWhat();
   }
-  async function publishGroup(name) {
+  async function changeWhat() {
+    syncWhat();
+    if (isMerge()) await showMerge();
+    else await renderPages();
+  }
+  async function publish(what) {
     emit("show-workspace", "publish");
     subtab("pdf");
-    await listGroups(name);
+    await listChoices(what);
+    if ($("select-export-what").value !== what) {
+      toast("A mail merge takes its rows from a table. Make one in Tables & Calc first, with a row for each copy.", "error");
+      return;
+    }
+    if (isMerge()) await showMerge();
     $("select-export-what").focus();
   }
   async function renderPages() {
+    const mine = ++drawing3;
     const canvas = $("pdf-preview-canvas");
     fill(canvas, h("div", { class: "muted" }, "Drawing pages…"));
     await settled();
-    const r = await call("preview", { max_pages: 6, hidden_layers: hiddenLayers(), changes: shownChanges("chk-pdf-changes") });
+    const r = await call("preview", { max_pages: 6, hidden_layers: hiddenLayers(), changes: shownChanges("chk-pdf-changes"), merge_row: isMerge() ? mergeRow() : null });
+    if (mine !== drawing3) return;
     for (const u of urls2) URL.revokeObjectURL(u);
     urls2 = [];
     if (r.kind !== "preview") {
@@ -30365,79 +30553,68 @@
       r.page_count > r.pages.length ? h("div", { class: "muted preview-more" }, `${r.page_count} pages in all`) : null
     );
   }
-  async function exportPdf() {
-    const btn = $("btn-export");
+  async function make(button5, cmd, options2, said2, { blocked, failed }) {
     const status = $("export-status");
-    btn.disabled = true;
-    status.textContent = "Checking the report…";
-    await settled();
-    const preset = $("select-pdf-preset").value;
-    const layers = $("chk-layers").checked;
-    const signback_marks = $("chk-signback-marks").checked;
-    const r = await callInOrder("export_pdf", { preset, layers, hidden_layers: hiddenLayers(), signback_marks, changes: shownChanges("chk-pdf-changes"), group: groupChoice() });
-    btn.disabled = false;
-    if (r.kind === "exported") {
-      status.textContent = `Saved ${r.file_name} (${r.pages} pages, PDF/A-2a and PDF/UA-1).`;
-      toast(`Exported ${r.file_name}`);
-      if (r.warnings.length) fill($("publish-warnings"), r.warnings.map((w) => h("div", { class: "preview-warning" }, w)));
-    } else if (r.kind === "export_blocked") {
-      status.textContent = "Export is blocked until these are fixed:";
-      fill($("publish-problems"), r.problems.map((p) => h("div", { class: "impact-item problem" }, p)));
-    } else if (r.kind === "cancelled") {
-      status.textContent = "";
-    } else {
-      status.textContent = r.message || "The export did not finish.";
-    }
-  }
-  async function exportDocx() {
-    const btn = $("btn-export-docx");
-    const status = $("export-status");
-    btn.disabled = true;
+    button5.disabled = true;
     status.textContent = "Checking the report…";
     fill($("publish-warnings"));
     await settled();
-    const r = await callInOrder("export_docx", { changes: shownChanges("chk-docx-changes"), group: groupChoice() });
-    btn.disabled = false;
-    if (r.kind === "exported_docx") {
-      status.textContent = `Saved ${r.file_name} (Word copy for editing).`;
-      toast(`Exported ${r.file_name}`);
-      if (r.warnings.length) fill($("publish-warnings"), r.warnings.map((w) => h("div", { class: "preview-warning" }, w)));
+    const r = await callInOrder(cmd, { ...options2(), group: groupChoice(), merge: isMerge() ? mergeChoice() : void 0 });
+    button5.disabled = false;
+    if (said2[r.kind]) {
+      const [line, short] = said2[r.kind](r);
+      status.textContent = line;
+      toast(short);
+      fill($("publish-warnings"), r.warnings.map((w) => h("div", { class: "preview-warning" }, w)));
     } else if (r.kind === "export_blocked") {
-      status.textContent = "Export is blocked until these are fixed:";
+      status.textContent = blocked;
       fill($("publish-problems"), r.problems.map((p) => h("div", { class: "impact-item problem" }, p)));
     } else if (r.kind === "cancelled") {
       status.textContent = "";
     } else {
-      status.textContent = r.message || "The export did not finish.";
+      status.textContent = r.message || failed;
     }
   }
-  async function print() {
-    const btn = $("btn-print");
-    const status = $("export-status");
-    btn.disabled = true;
-    status.textContent = "Checking the report…";
-    fill($("publish-warnings"));
-    await settled();
-    const signback_marks = $("chk-signback-marks").checked;
-    const r = await callInOrder("print", { signback_marks, changes: shownChanges("chk-pdf-changes"), group: groupChoice() });
-    btn.disabled = false;
-    if (r.kind === "printed") {
-      status.textContent = printedLine(r.sheets, r.printer);
-      toast(`Sent to ${r.printer}`);
-      if (r.warnings.length) fill($("publish-warnings"), r.warnings.map((w) => h("div", { class: "preview-warning" }, w)));
-    } else if (r.kind === "export_blocked") {
-      status.textContent = "Printing is blocked until these are fixed:";
-      fill($("publish-problems"), r.problems.map((p) => h("div", { class: "impact-item problem" }, p)));
-    } else if (r.kind === "cancelled") {
-      status.textContent = "";
-    } else {
-      status.textContent = r.message || "Nothing was printed.";
-    }
-  }
+  var EXPORT = { blocked: "Export is blocked until these are fixed:", failed: "The export did not finish." };
+  var PRINT = { blocked: "Printing is blocked until these are fixed:", failed: "Nothing was printed." };
+  var savedFiles = (r) => [savedFilesLine(r.file_names), `Exported ${r.file_names.length} files`];
+  var exportPdf = () => make(
+    $("btn-export"),
+    "export_pdf",
+    () => ({
+      preset: $("select-pdf-preset").value,
+      layers: $("chk-layers").checked,
+      hidden_layers: hiddenLayers(),
+      signback_marks: $("chk-signback-marks").checked,
+      changes: shownChanges("chk-pdf-changes")
+    }),
+    {
+      exported: (r) => [`Saved ${r.file_name} (${r.pages} pages, PDF/A-2a and PDF/UA-1).`, `Exported ${r.file_name}`],
+      exported_files: savedFiles
+    },
+    EXPORT
+  );
+  var exportDocx = () => make(
+    $("btn-export-docx"),
+    "export_docx",
+    () => ({ changes: shownChanges("chk-docx-changes") }),
+    {
+      exported_docx: (r) => [`Saved ${r.file_name} (Word copy for editing).`, `Exported ${r.file_name}`],
+      exported_files: savedFiles
+    },
+    EXPORT
+  );
+  var print = () => make(
+    $("btn-print"),
+    "print",
+    () => ({ signback_marks: $("chk-signback-marks").checked, changes: shownChanges("chk-pdf-changes") }),
+    { printed: (r) => [printedLine(r.sheets, r.printer), `Sent to ${r.printer}`] },
+    PRINT
+  );
   async function printFrom(name = THIS_DOCUMENT) {
     emit("show-workspace", "publish");
     subtab("pdf");
-    await listGroups(name);
+    await listChoices(name);
     await print();
   }
   function subtab(name) {
@@ -30450,20 +30627,23 @@
     on("workspace", (name) => {
       if (name !== "publish") return;
       show($("publish-changes"), hasChanges2());
-      listGroups();
       renderProblems();
-      renderPages();
+      listChoices().then(changeWhat);
     });
     on("state", () => {
       show($("publish-changes"), hasChanges2());
       if (store.workspace === "publish") renderProblems();
     });
     on("document-loaded", () => {
-      if (!(store.state?.documents > 1)) listGroups(THIS_DOCUMENT);
+      if (isGroup() && store.state?.documents > 1) return;
+      $("select-export-what").value = THIS_DOCUMENT;
+      syncWhat();
     });
-    on("export-group", publishGroup);
-    $("select-export-what").addEventListener("change", syncGroup);
-    $("select-group-numbers").addEventListener("change", syncGroup);
+    on("export-group", publish);
+    on("mail-merge", () => publish(MAIL_MERGE));
+    $("select-export-what").addEventListener("change", changeWhat);
+    $("select-group-numbers").addEventListener("change", syncWhat);
+    initMailMerge(renderPages);
     on("quick-export", exportPdf);
     $("btn-export").addEventListener("click", exportPdf);
     $("btn-export-docx").addEventListener("click", exportDocx);
@@ -30549,9 +30729,9 @@
     if (draft) out.push({ id: DRAFT, ...draft });
     return out.filter((t) => t.from !== null);
   }
-  async function boxesOnPages(list2) {
+  async function boxesOnPages(list3) {
     const texts = /* @__PURE__ */ new Map();
-    for (const t of list2) {
+    for (const t of list3) {
       for (const { place: place3 } of t.id === DRAFT ? [] : t.spots || []) {
         const key = JSON.stringify(place3);
         if (!texts.has(key)) texts.set(key, { place: place3, ids: [] });
@@ -30559,8 +30739,8 @@
       }
     }
     const pieces = [...texts.values()].slice(0, 2e3);
-    const draft = list2.find((t) => t.id === DRAFT)?.spots || [];
-    const whole3 = list2.filter((t) => t.block);
+    const draft = list3.find((t) => t.id === DRAFT)?.spots || [];
+    const whole3 = list3.filter((t) => t.block);
     const none2 = { marks: [], figures: [] };
     const [a, b, c] = await Promise.all([
       pieces.length ? call("live_marks", { places: pieces.map((p) => p.place) }) : none2,
@@ -30576,13 +30756,13 @@
   }
   async function place2(seq) {
     margin.coloured = true;
-    const list2 = targets();
+    const list3 = targets();
     const tops = /* @__PURE__ */ new Map();
     const keep = (id, top) => {
       if (!(tops.get(id) <= top)) tops.set(id, top);
     };
     if (pages()) {
-      const boxes = await boxesOnPages(list2);
+      const boxes = await boxesOnPages(list3);
       if (seq !== margin.seq) return;
       margin.marks = boxes.map((b, mark5) => ({ ...b, mark: mark5 }));
       for (const { id, at } of boxes) {
@@ -30592,13 +30772,13 @@
       drawMarks2();
     } else {
       const now = (id) => id === margin.now;
-      reportComments.mark(list2.filter((t) => t.id !== DRAFT).flatMap((t) => t.block ? [{ from: t.from, to: null, now: now(t.id) }] : t.spots.map(({ from, to }) => ({ from, to, now: now(t.id) }))));
+      reportComments.mark(list3.filter((t) => t.id !== DRAFT).flatMap((t) => t.block ? [{ from: t.from, to: null, now: now(t.id) }] : t.spots.map(({ from, to }) => ({ from, to, now: now(t.id) }))));
       const host = editor();
       const edge = host.getBoundingClientRect().top - host.scrollTop;
-      for (const t of list2) keep(t.id, (reportComments.box(t.from, Boolean(t.block))?.top ?? edge) - edge);
+      for (const t of list3) keep(t.id, (reportComments.box(t.from, Boolean(t.block))?.top ?? edge) - edge);
     }
     margin.tops = tops;
-    margin.order = new Map(list2.map((t) => [t.id, t.from]));
+    margin.order = new Map(list3.map((t) => [t.id, t.from]));
     drawCards();
   }
   var drawMarks2 = () => pagesComments.draw(margin.marks, (m) => `live-comment${m.whole ? " whole" : ""}${m.id === margin.now || m.id === DRAFT ? " comment-now" : ""}`);
@@ -30682,9 +30862,9 @@
     return el;
   }
   function drawCards() {
-    const list2 = shownList();
-    if (margin.form?.id === DRAFT) list2.push({ id: DRAFT });
-    const inOrder = inTextOrder(list2, margin.order);
+    const list3 = shownList();
+    if (margin.form?.id === DRAFT) list3.push({ id: DRAFT });
+    const inOrder = inTextOrder(list3, margin.order);
     const open3 = margin.list.filter((c) => !c.resolved).length;
     const done = margin.list.length - open3;
     $("comments-count").textContent = open3 ? String(open3) : "";
@@ -31460,7 +31640,8 @@
           "inserting",
           "references",
           "page-preview",
-          "templates"
+          "templates",
+          "several-documents"
         ]
       },
       {
@@ -31489,6 +31670,7 @@
         "title": "Sharing",
         "pages": [
           "export-pdf",
+          "mail-merge",
           "sign-back",
           "agents"
         ]
@@ -31903,6 +32085,16 @@
                   "t": "text",
                   "v": " makes the PDF in one click."
                 }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "File"
+                },
+                {
+                  "t": "text",
+                  "v": " has the rest: printing, mail merge, the documents in this file, their settings and details, autosave and earlier versions."
+                }
               ]
             ]
           },
@@ -31974,7 +32166,7 @@
                 },
                 {
                   "t": "text",
-                  "v": " export the PDF or a Word copy, and check signed pages."
+                  "v": " export the PDF or a Word copy, print, and check signed pages."
                 }
               ]
             ]
@@ -32129,6 +32321,23 @@
                 "t": "link",
                 "v": "Organise with the outline and sections",
                 "to": "outline-sections"
+              },
+              {
+                "t": "text",
+                "v": ". A file with several documents also shows its "
+              },
+              {
+                "t": "bold",
+                "v": "Documents"
+              },
+              {
+                "t": "text",
+                "v": " panel there. See "
+              },
+              {
+                "t": "link",
+                "v": "Keep several documents in one file",
+                "to": "several-documents"
               },
               {
                 "t": "text",
@@ -38892,7 +39101,7 @@
               },
               {
                 "t": "link",
-                "v": "Export a PDF",
+                "v": "Export or print a report",
                 "to": "export-pdf"
               },
               {
@@ -39236,6 +39445,472 @@
               {
                 "t": "text",
                 "v": ". An exported PDF or Word file also tells you while sample figures are left."
+              }
+            ]
+          }
+        ]
+      },
+      "several-documents": {
+        "title": "Keep several documents in one file",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A report file can hold more than one document, the way an Excel file holds sheets: a quarterly report, the monthly ones and a board memo, all made from the same numbers. They share the file's tables, charts, data and look. Each has its own text, comments and settings."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "The Documents panel"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Click "
+              },
+              {
+                "t": "bold",
+                "v": "Documents"
+              },
+              {
+                "t": "text",
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "View"
+              },
+              {
+                "t": "text",
+                "v": " tab. The panel opens left of the outline and lists the file's documents, in groups."
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Open one:"
+                },
+                {
+                  "t": "text",
+                  "v": " click its name. "
+                },
+                {
+                  "t": "bold",
+                  "v": "Undo"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Redo"
+                },
+                {
+                  "t": "text",
+                  "v": " then work on that document only."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Add one:"
+                },
+                {
+                  "t": "text",
+                  "v": " click "
+                },
+                {
+                  "t": "bold",
+                  "v": "+ New"
+                },
+                {
+                  "t": "text",
+                  "v": ", then "
+                },
+                {
+                  "t": "bold",
+                  "v": "Empty document…"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "From a template…"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Rename it:"
+                },
+                {
+                  "t": "text",
+                  "v": " press "
+                },
+                {
+                  "t": "code",
+                  "v": "F2"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Move it:"
+                },
+                {
+                  "t": "text",
+                  "v": " drag it, or press "
+                },
+                {
+                  "t": "code",
+                  "v": "Alt+Shift+Up"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "code",
+                  "v": "Alt+Shift+Down"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Everything else:"
+                },
+                {
+                  "t": "text",
+                  "v": " right-click a document or a group for its menu, with "
+                },
+                {
+                  "t": "bold",
+                  "v": "Duplicate"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Move to group…"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Delete"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A document you delete can come back until you close the report: click "
+              },
+              {
+                "t": "bold",
+                "v": "Bring it back"
+              },
+              {
+                "t": "text",
+                "v": " at the foot of the panel."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Give each document its own numbers"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A "
+              },
+              {
+                "t": "bold",
+                "v": "document setting"
+              },
+              {
+                "t": "text",
+                "v": " is a named value, such as the period. What reads it shows each document's own numbers."
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Open the document and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "File"
+                },
+                {
+                  "t": "text",
+                  "v": ", then "
+                },
+                {
+                  "t": "bold",
+                  "v": "Document settings…"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Type a name, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Period"
+                },
+                {
+                  "t": "text",
+                  "v": ", and its value, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Q4 2026"
+                },
+                {
+                  "t": "text",
+                  "v": ". Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Save settings"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "In the text, insert the live value "
+                },
+                {
+                  "t": "code",
+                  "v": "Settings[Period]"
+                },
+                {
+                  "t": "text",
+                  "v": ". Formulas in Tables & Calc can read it too."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "In the Data Panel, add a "
+                },
+                {
+                  "t": "bold",
+                  "v": "Filter rows"
+                },
+                {
+                  "t": "text",
+                  "v": " step and pick "
+                },
+                {
+                  "t": "bold",
+                  "v": "Setting: Period"
+                },
+                {
+                  "t": "text",
+                  "v": " in place of a value. Tables and charts made from that view then show the rows of that period."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A new document starts with the settings of the one that was open. Change them there, and the first document keeps its own."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Give a document its own look"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "When a file has several documents, "
+              },
+              {
+                "t": "bold",
+                "v": "Report look"
+              },
+              {
+                "t": "text",
+                "v": " and the style windows ask where a change goes: the whole file, or only this document. A document keeps only what you changed for it and follows the file in the rest. "
+              },
+              {
+                "t": "bold",
+                "v": "Back to the file's look"
+              },
+              {
+                "t": "text",
+                "v": " takes your changes back."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Export or print a group as one file"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Right-click the group in the Documents panel and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Export as one file…"
+                },
+                {
+                  "t": "text",
+                  "v": ". "
+                },
+                {
+                  "t": "bold",
+                  "v": "Publish"
+                },
+                {
+                  "t": "text",
+                  "v": " opens with the group chosen."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Pick whether page, table and figure numbers start again in each document or run on."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Tick a cover or a contents list for the group if you want one."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Export PDF…"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Export Word copy (.docx)…"
+                },
+                {
+                  "t": "text",
+                  "v": ". "
+                },
+                {
+                  "t": "bold",
+                  "v": "Print…"
+                },
+                {
+                  "t": "text",
+                  "v": " is there too."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The PDF is one file to sign and check, however many documents are in it."
+              }
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "text",
+                "v": "A file with several documents can't be opened by an older DocuGrid. It says that a newer version made the file."
               }
             ]
           }
@@ -40704,6 +41379,29 @@
               [
                 {
                   "t": "text",
+                  "v": "A setting of the document, such as "
+                },
+                {
+                  "t": "code",
+                  "v": "Settings[Period]"
+                },
+                {
+                  "t": "text",
+                  "v": ". See "
+                },
+                {
+                  "t": "link",
+                  "v": "Keep several documents in one file",
+                  "to": "several-documents"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
                   "v": "A column of a table, such as "
                 },
                 {
@@ -40777,7 +41475,7 @@
               },
               {
                 "t": "link",
-                "v": "Export a PDF",
+                "v": "Export or print a report",
                 "to": "export-pdf"
               },
               {
@@ -42405,7 +43103,7 @@
         ]
       },
       "export-pdf": {
-        "title": "Export a PDF",
+        "title": "Export or print a report",
         "blocks": [
           {
             "t": "p",
@@ -42510,6 +43208,54 @@
             "c": [
               {
                 "t": "text",
+                "v": "Pick what to export"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "What to export"
+              },
+              {
+                "t": "text",
+                "v": " is there when the file has several documents or a Calc table. It starts at "
+              },
+              {
+                "t": "bold",
+                "v": "The open document"
+              },
+              {
+                "t": "text",
+                "v": ". You can also pick a group of documents, as in "
+              },
+              {
+                "t": "link",
+                "v": "Keep several documents in one file",
+                "to": "several-documents"
+              },
+              {
+                "t": "text",
+                "v": ", or a copy for each row of a table, as in "
+              },
+              {
+                "t": "link",
+                "v": "Make a letter for each row of a table",
+                "to": "mail-merge"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h3",
+            "c": [
+              {
+                "t": "text",
                 "v": "1. Pick a preset"
               }
             ]
@@ -42535,6 +43281,25 @@
                 {
                   "t": "text",
                   "v": " a smaller file for email and screens."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Print shop:"
+                },
+                {
+                  "t": "text",
+                  "v": " adds bleed and crop marks. See "
+                },
+                {
+                  "t": "link",
+                  "v": "Set up and design the page",
+                  "to": "page-setup"
+                },
+                {
+                  "t": "text",
+                  "v": "."
                 }
               ]
             ]
@@ -42761,7 +43526,83 @@
             ]
           },
           {
-            "t": "h3",
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Print from DocuGrid"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "File"
+                },
+                {
+                  "t": "text",
+                  "v": ", then "
+                },
+                {
+                  "t": "bold",
+                  "v": "Print…"
+                },
+                {
+                  "t": "text",
+                  "v": ", or click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Print…"
+                },
+                {
+                  "t": "text",
+                  "v": " in the Publish panel."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Windows' own print window opens. Pick the printer, the pages and the number of copies, and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Print"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The paper has the pages of the PDF, with all its layers. A page larger than the paper is made smaller to fit. You can go on working while it prints."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "If the page will be signed and checked later, export the PDF too, with the same settings: the Sign-Back Studio compares the paper with the PDF."
+              }
+            ]
+          },
+          {
+            "t": "h2",
             "c": [
               {
                 "t": "text",
@@ -42797,6 +43638,489 @@
                 "t": "link",
                 "v": "Common problems and what the messages mean",
                 "to": "problems"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          }
+        ]
+      },
+      "mail-merge": {
+        "title": "Make a letter for each row of a table",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A "
+              },
+              {
+                "t": "bold",
+                "v": "mail merge"
+              },
+              {
+                "t": "text",
+                "v": " makes a copy of the open document for each row of a table, each filled with that row's values: a letter to each branch, or a statement for each customer. You write the document once."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "1. Make the table"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "In "
+              },
+              {
+                "t": "bold",
+                "v": "Tables & Calc"
+              },
+              {
+                "t": "text",
+                "v": ", make a table with a row for each copy and a column for each thing that changes, such as "
+              },
+              {
+                "t": "italic",
+                "v": "Branch"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "italic",
+                "v": "Manager"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "italic",
+                "v": "Limit"
+              },
+              {
+                "t": "text",
+                "v": ". See "
+              },
+              {
+                "t": "link",
+                "v": "Make tables and put them in the report",
+                "to": "calc-tables"
+              },
+              {
+                "t": "text",
+                "v": ". A table filled from the Data Panel works too."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Empty rows are left out. One mail merge makes 500 copies at most."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "2. Turn the columns into settings"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "File"
+                },
+                {
+                  "t": "text",
+                  "v": ", then "
+                },
+                {
+                  "t": "bold",
+                  "v": "Mail merge…"
+                },
+                {
+                  "t": "text",
+                  "v": ". "
+                },
+                {
+                  "t": "bold",
+                  "v": "Publish"
+                },
+                {
+                  "t": "text",
+                  "v": " opens with "
+                },
+                {
+                  "t": "bold",
+                  "v": "A copy for each row of a table"
+                },
+                {
+                  "t": "text",
+                  "v": " chosen."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Pick the table."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Add them as settings"
+                },
+                {
+                  "t": "text",
+                  "v": ". Each column becomes a setting of the document, holding the first row's value for now."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A setting's name has only letters, digits, spaces, "
+              },
+              {
+                "t": "code",
+                "v": "_"
+              },
+              {
+                "t": "text",
+                "v": " and full stops, so a column called "
+              },
+              {
+                "t": "italic",
+                "v": "Limit (Tk)"
+              },
+              {
+                "t": "text",
+                "v": " becomes "
+              },
+              {
+                "t": "italic",
+                "v": "Limit Tk"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "3. Put them in the text"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Go back to the document. Where a value should go, type "
+              },
+              {
+                "t": "code",
+                "v": "="
+              },
+              {
+                "t": "text",
+                "v": " and pick it under "
+              },
+              {
+                "t": "bold",
+                "v": "Settings"
+              },
+              {
+                "t": "text",
+                "v": ", such as "
+              },
+              {
+                "t": "code",
+                "v": "Settings[Branch]"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Tables and charts can change with each copy as well. In the Data Panel, filter a view by the setting, as in "
+              },
+              {
+                "t": "link",
+                "v": "Keep several documents in one file",
+                "to": "several-documents"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "4. Look, then export"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Go to "
+                },
+                {
+                  "t": "bold",
+                  "v": "Publish"
+                },
+                {
+                  "t": "text",
+                  "v": " again. Pick a row under "
+                },
+                {
+                  "t": "bold",
+                  "v": "Show the copy for"
+                },
+                {
+                  "t": "text",
+                  "v": ", and its pages show on the right."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Under "
+                },
+                {
+                  "t": "bold",
+                  "v": "Files"
+                },
+                {
+                  "t": "text",
+                  "v": ", pick "
+                },
+                {
+                  "t": "bold",
+                  "v": "A file for each row"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "One file with all the copies"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Under "
+                },
+                {
+                  "t": "bold",
+                  "v": "Name each by its"
+                },
+                {
+                  "t": "text",
+                  "v": ", pick the column that names the files."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Export PDF…"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Export Word copy (.docx)…"
+                },
+                {
+                  "t": "text",
+                  "v": ", and choose a folder and a name."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "With the name "
+              },
+              {
+                "t": "italic",
+                "v": "Letter"
+              },
+              {
+                "t": "text",
+                "v": ", the files are called "
+              },
+              {
+                "t": "italic",
+                "v": "Letter - Dhaka.pdf"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "italic",
+                "v": "Letter - Khulna.pdf"
+              },
+              {
+                "t": "text",
+                "v": " and so on. A file that is there already is never replaced: the new one gets a number after its name."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "In one file, each copy starts at page 1 and has its own bookmark. "
+              },
+              {
+                "t": "bold",
+                "v": "Print…"
+              },
+              {
+                "t": "text",
+                "v": " sends all the copies to the printer as one job."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Your document stays as it was: only the copies have the other rows' values."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "If it stops"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "DocuGrid checks every row before it asks where to save. A line such as "
+              },
+              {
+                "t": "bold",
+                "v": "Khulna: Due is empty, and its setting holds a date"
+              },
+              {
+                "t": "text",
+                "v": " names the row and the column. Put the value in the table, or change the setting's kind to "
+              },
+              {
+                "t": "bold",
+                "v": "Text"
+              },
+              {
+                "t": "text",
+                "v": " in "
+              },
+              {
+                "t": "bold",
+                "v": "File"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "bold",
+                "v": "Document settings…"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Numbers that Calc shows with commas or a currency sign are kept as text, so the letter shows them the same way. If a view compares such a number with a column, change the setting's kind to "
+              },
+              {
+                "t": "bold",
+                "v": "Number"
               },
               {
                 "t": "text",
@@ -42843,7 +44167,7 @@
               },
               {
                 "t": "link",
-                "v": "Export a PDF",
+                "v": "Export or print a report",
                 "to": "export-pdf"
               },
               {
@@ -45546,7 +46870,7 @@
       return true;
     });
   }
-  function versionRow(version, versions, redraw) {
+  function versionRow(version, versions, redraw2) {
     const now = Date.now();
     return h(
       "div",
@@ -45554,7 +46878,7 @@
       h("div", { class: "recovery-name" }, h("strong", { dir: "auto" }, versionTitle(version, now)), h("div", { class: "muted" }, versionDetail(version, now))),
       button4("Compare", "btn-primary", () => openCompare(version, versions)),
       button4("Go back to it", "btn-subtle", () => goBack(version)),
-      sureButton("Delete", "Delete for good?", () => redraw("drop_versions", { id: version.id }))
+      sureButton("Delete", "Delete for good?", () => redraw2("drop_versions", { id: version.id }))
     );
   }
   async function openVersions() {
@@ -45563,19 +46887,19 @@
     const body = h("div", { class: "recovery-list" });
     const name = h("input", { id: "version-name", type: "text", maxlength: "100", placeholder: "Name, such as “Sent to the board”", "aria-label": "Name of the version" });
     const all2 = h("div");
-    const redraw = async (cmd, args = {}) => {
+    const redraw2 = async (cmd, args = {}) => {
       const r = await callInOrder(cmd, args);
       if (r.kind === "error") {
         toast(r.message, "error");
         return false;
       }
       absorb(r);
-      fill(body, r.versions.length ? r.versions.map((v) => versionRow(v, r.versions, redraw)) : h("p", { class: "muted" }, "No versions yet."));
-      fill(all2, r.versions.length > 1 ? sureButton("Delete all versions", "Delete all for good?", () => redraw("drop_versions")) : null);
+      fill(body, r.versions.length ? r.versions.map((v) => versionRow(v, r.versions, redraw2)) : h("p", { class: "muted" }, "No versions yet."));
+      fill(all2, r.versions.length > 1 ? sureButton("Delete all versions", "Delete all for good?", () => redraw2("drop_versions")) : null);
       return true;
     };
     const keep = async () => {
-      if (!await redraw("keep_version", { name: name.value })) return;
+      if (!await redraw2("keep_version", { name: name.value })) return;
       name.value = "";
       toast("Version kept. It is in the file once you save the report.");
     };
@@ -45602,7 +46926,7 @@
       body,
       all2
     );
-    if (await redraw("versions")) dialog("Version history", intro, [], "Close", () => true);
+    if (await redraw2("versions")) dialog("Version history", intro, [], "Close", () => true);
   }
   function initVersions() {
     on("writing-settings", (s) => {
@@ -45637,7 +46961,7 @@
     else absorb(r);
   }
   var close4 = () => show($("modal-calc"), false);
-  function copyRow(copy2, redraw) {
+  function copyRow(copy2, redraw2) {
     const what = [whenLabel(copy2.at, Date.now()), copy2.protected ? "asks for its passphrase" : ""].filter(Boolean).join(", ");
     return h(
       "div",
@@ -45669,7 +46993,7 @@
             }
             const r = await call("drop_recovery", { id: copy2.id });
             if (r.kind === "error") toast(r.message, "error");
-            else if (r.copies.length) redraw(r.copies);
+            else if (r.copies.length) redraw2(r.copies);
             else close4();
           }
         },
@@ -45683,10 +47007,10 @@
       if (asked2) toast(r.message || "There are no recovered reports.");
       return;
     }
-    const list2 = h("div", { class: "recovery-list" });
-    const draw7 = (copies) => fill(list2, copies.map((c) => copyRow(c, draw7)));
+    const list3 = h("div", { class: "recovery-list" });
+    const draw7 = (copies) => fill(list3, copies.map((c) => copyRow(c, draw7)));
     draw7(r.copies);
-    const intro = h("div", null, h("p", null, "DocuGrid closed before these changes were saved. Open one to look at it, then save it. Any you leave stay here."), list2);
+    const intro = h("div", null, h("p", null, "DocuGrid closed before these changes were saved. Open one to look at it, then save it. Any you leave stay here."), list3);
     dialog("Recovered reports", intro, [], "Close", () => true);
   }
   function tellRecovered(state) {
@@ -45773,10 +47097,10 @@
     closeModal(MODAL);
   }
   async function drawPictures(cards) {
-    const list2 = picker.shown;
+    const list3 = picker.shown;
     for (const { id, page: page3 } of cards) {
       const r = await call("template_preview", { id });
-      if (picker.shown !== list2) return;
+      if (picker.shown !== list3) return;
       if (r.kind === "preview" && r.pages.length) {
         const url = svgUrl(r.pages[0]);
         picker.urls.push(url);
@@ -45848,7 +47172,7 @@
     $("tpl-error").textContent = r.warnings.length ? `Worth a look: ${r.warnings.join("; ")}` : "";
     ($("tpl-fields").querySelector("[data-field]") || $("tpl-make")).focus();
   }
-  async function make() {
+  async function make2() {
     const values = {};
     for (const input of $("tpl-fields").querySelectorAll("[data-field]")) {
       const v = input.value.trim();
@@ -45867,7 +47191,7 @@
   function initTemplates() {
     $("tpl-browse").addEventListener("click", () => pick());
     $("tpl-back").addEventListener("click", showList);
-    $("tpl-make").addEventListener("click", make);
+    $("tpl-make").addEventListener("click", make2);
     $("tpl-cancel").addEventListener("click", close5);
   }
 
@@ -45917,86 +47241,6 @@
       return true;
     });
   }
-
-  // src/settings.js
-  var INTRO = [
-    "Each document in the file has settings of its own, such as its period. Views, formulas and live values that read a setting then show this document’s numbers.",
-    "In the text and in Calc, write Settings[Period]. In a Filter rows step or a pivot table’s filter, pick the setting in place of a value."
-  ];
-  function openSettings() {
-    if (!store.state) return;
-    const before = store.state.settings;
-    const rows2 = settingRows(before, store.state.missing_settings);
-    if (!rows2.length) rows2.push({ name: "Period", type: "text", text: "", missing: true });
-    const list2 = h("div", { class: "settings-list" });
-    const line = (row2) => {
-      const value2 = h("input", {
-        type: row2.type === "date" ? "date" : "text",
-        "aria-label": `Value of ${row2.name || "the new setting"}`,
-        placeholder: row2.missing ? "Not set in this document" : "Value",
-        oninput: (e) => row2.text = e.target.value
-      });
-      value2.value = row2.text;
-      const name = h("input", { "aria-label": "Name", placeholder: "Name", maxlength: 60, oninput: (e) => row2.name = e.target.value });
-      name.value = row2.name;
-      const type = h(
-        "select",
-        {
-          "aria-label": `Kind of ${row2.name || "the new setting"}`,
-          onchange: (e) => {
-            row2.type = e.target.value;
-            draw7();
-          }
-        },
-        Object.entries(SETTING_TYPES).map(([id, label2]) => h("option", { value: id, selected: id === row2.type }, label2))
-      );
-      const known2 = before.some((s) => s.name === row2.name);
-      const insert2 = h("button", { class: "btn-subtle", type: "button", disabled: !known2, title: known2 ? `Put ${row2.name} in the text, at the cursor` : "Save the setting first" }, "Insert");
-      insert2.onclick = () => {
-        show($("modal-calc"), false);
-        insertLiveValue(settingReference(row2.name));
-      };
-      const remove3 = h("button", { class: "icon-btn", type: "button", title: "Remove", "aria-label": `Remove ${row2.name}` }, "✕");
-      remove3.onclick = () => {
-        rows2.splice(rows2.indexOf(row2), 1);
-        draw7();
-      };
-      return [name, type, value2, insert2, remove3];
-    };
-    const draw7 = () => fill(list2, rows2.flatMap(line));
-    draw7();
-    const add = h("button", { class: "btn-subtle", type: "button" }, "+ Add a setting");
-    add.onclick = () => {
-      rows2.push({ name: "", type: "text", text: "", missing: false });
-      draw7();
-      list2.children[list2.children.length - 5].focus();
-    };
-    const body = h("div", null, INTRO.map((text2) => h("p", { class: "muted" }, text2)), list2, add);
-    dialog("Document settings", body, [], "Save settings", async () => {
-      const { settings: settings2, problem } = settingsFrom(rows2);
-      if (problem) {
-        toast(problem, "error");
-        return false;
-      }
-      if (sameSettings(settings2, before)) return true;
-      const r = await callInOrder("edit", { label: "Document settings", commands: [{ op: "set_settings", settings: settings2 }] });
-      if (r.kind === "error") {
-        toast(r.message, "error");
-        return false;
-      }
-      absorb(r);
-      await reloadDocument();
-      emit("document-changed");
-      return true;
-    });
-  }
-  var shown2 = null;
-  on("state", (state) => {
-    const now = JSON.stringify([state.document, state.settings]);
-    const changed = shown2 !== null && shown2 !== now;
-    shown2 = now;
-    if (changed) emit("calc-changed", "settings");
-  });
 
   // src/documentsmodel.js
   function placeOf(groups, id) {
@@ -46278,13 +47522,13 @@ Click to open. Drag to move. Right-click for more.`,
   }
   function draw5() {
     if (!panel.open) return;
-    const list2 = $("document-list");
-    const focused = list2.contains(document.activeElement) ? keyOf2(document.activeElement) : null;
+    const list3 = $("document-list");
+    const focused = list3.contains(document.activeElement) ? keyOf2(document.activeElement) : null;
     fill(
-      list2,
+      list3,
       panel.groups.flatMap((g) => [groupRow(g), ...panel.folded.has(g.name) ? [] : g.documents.map(documentRow)])
     );
-    if (focused) focusRow(rows().find((r) => keyOf2(r) === focused) ?? list2.querySelector(".active"));
+    if (focused) focusRow(rows().find((r) => keyOf2(r) === focused) ?? list3.querySelector(".active"));
     show($("documents-deleted"), panel.deleted !== null);
     $("documents-deleted-name").textContent = panel.deleted === null ? "" : `“${panel.deleted}” was deleted.`;
   }
@@ -46669,6 +47913,7 @@ Click to open. Drag to move. Right-click for more.`,
     popMenu(
       [
         ["Print…", () => emit("print"), "The open document, from Windows’ print dialog: printer, pages and copies. A group prints from its menu in the Documents panel"],
+        ["Mail merge…", () => emit("mail-merge"), "The open document once for each row of a Calc table, such as a letter to each branch: as a file each, as one file, or printed"],
         ["Documents in this file", openDocumentsPanel, "Several documents in one file, in groups: they share its tables, charts and look"],
         ["Document details…", openDetails, "Title, author, subject and keywords, for the PDF and the Word copy"],
         ["Document settings…", openSettings, "Values such as the period, that views, formulas and live values read to give this document its own numbers"],

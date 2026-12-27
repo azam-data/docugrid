@@ -13,6 +13,7 @@ The bar across the top is always there.
 - **Refresh All Data** reads your numbers again from the files your report uses.
 - **Theme** switches the screen between light and dark. The paper always stays white.
 - **Quick Export PDF** makes the PDF in one click.
+- **File** has the rest: printing, mail merge, the documents in this file, their settings and details, autosave and earlier versions.
 
 ## The panels on the left
 
@@ -22,7 +23,7 @@ The strip of icons on the left opens the five panels. Hold the mouse over an ico
 2. **Tables & Calc:** sheets of cells and formulas, like Excel.
 3. **Charts:** every chart in the report.
 4. **Data Panel:** the files and rows your numbers come from.
-5. **Publish:** export the PDF or a Word copy, and check signed pages.
+5. **Publish:** export the PDF or a Word copy, print, and check signed pages.
 
 At the bottom are **?** (this guide) and the lock (**Security**).
 
@@ -36,4 +37,4 @@ The ribbon is the row of tabs and buttons under the top bar, like in Word or Exc
 
 ## The page and the outline
 
-In the middle is the page you write on. On its left is the **Outline**: a list of the report's sections, headings and blocks. Click a line in the outline to jump to it. See [Organise with the outline and sections](outline-sections.md).
+In the middle is the page you write on. On its left is the **Outline**: a list of the report's sections, headings and blocks. Click a line in the outline to jump to it. See [Organise with the outline and sections](outline-sections.md). A file with several documents also shows its **Documents** panel there. See [Keep several documents in one file](several-documents.md).
