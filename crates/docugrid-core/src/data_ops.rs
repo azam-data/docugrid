@@ -386,6 +386,8 @@ impl<H: Host> Session<H> {
                 },
             ]);
         }
+        // The steps in `before` may read some too.
+        let q = self.doc.put_settings_in(&q);
         let w = self.engine()?;
         let rows = match w.request(&WorkerRequest::Preview {
             queries: q,

@@ -147,5 +147,6 @@ phases before; their lines marked **Phase MD** are for this one.
   Windows app, e2e, memory with several long documents, typing speed (a key does nothing new).
 - **Session 2, on the cloud machine:** the same tests, clippy, the red-team cases `settings`
   and `documents`, and the window with jsdom. The rows of each document were tested with a
-  stand-in for the data engine (`settings_ops_tests.rs`), so a run with the real one is still
-  to come: manual checks 8 to 16.
+  stand-in for the data engine (`settings_ops_tests.rs`). The test with the real one,
+  `views_read_the_settings_of_the_open_document`, is the fifth that fails on the cloud
+  machine for want of it: its first real run is session 7's checks.

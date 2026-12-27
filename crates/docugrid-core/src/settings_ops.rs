@@ -130,9 +130,13 @@ impl SettingRows {
 impl OpenDoc {
     /// The queries with the settings that count now, for the data engine.
     pub(super) fn queries_with_settings(&self) -> DataQueries {
+        self.put_settings_in(&self.queries)
+    }
+
+    /// `queries` with those settings.
+    pub(super) fn put_settings_in(&self, queries: &DataQueries) -> DataQueries {
         let settings = &self.setting_rows.settings;
-        self.queries
-            .with_settings(|name| setting(settings, name).map(|s| step_value(&s.value)))
+        queries.with_settings(|name| setting(settings, name).map(|s| step_value(&s.value)))
     }
 
     /// The settings of `document` that its numbers depend on, in one order.

@@ -1157,6 +1157,53 @@ fn calc_tables_feed_the_data_panel_without_loops() {
     assert_eq!(j["matched_rows"], 2, "{j}");
 }
 
+/// With the real data engine; `settings_ops_tests.rs` has the rest.
+#[test]
+fn views_read_the_settings_of_the_open_document() {
+    let mut s = session();
+    let mut ok = |request: Value| {
+        let r = call(&mut s, &request);
+        assert_ne!(kind(&r), "error", "{request}: {r}");
+        r
+    };
+    let r = ok(json!({"cmd":"data_paste","name":"Sales",
+        "text":"Period,Year,Closed,Amount\nQ3,2026,2026-09-30,10\nQ4,2026,2026-12-31,20\nQ4,2025,2025-12-31,5\n"}));
+    let base = r["pipelines"][0]["id"].clone();
+    let compare = |column: &str, op: &str, setting: &str| {
+        json!({"op":"filter","condition":{"kind":"compare","op":op,
+            "left":{"kind":"column","name":column},"right":{"kind":"setting","name":setting}}})
+    };
+    let steps = json!([
+        compare("Period", "eq", "Period"),
+        compare("Year", "eq", "Year"),
+        compare("Closed", "le", "As at"),
+    ]);
+    ok(json!({"cmd":"data_add_view","input":base,"name":"Now","steps":steps}));
+    let set = |name: &str, kind: &str, value: Value| json!({"cmd":"set_document_setting","name":name,"value":{"type":kind,"value":value}});
+    ok(set("Period", "text", json!("Q4")));
+    ok(set("Year", "number", json!(2026)));
+    ok(set("As at", "date", json!("2026-12-31")));
+    let r = ok(json!({"cmd":"data_state"}));
+    let view = r["pipelines"][1]["id"].clone();
+    let r = ok(json!({"cmd":"data_preview","pipeline":view}));
+    assert_eq!(r["total"], 1, "{r}");
+    let distinct = json!({"cmd":"data_distinct","pipeline":base,"column":"Amount",
+        "steps":[compare("Period", "eq", "Period")]});
+    assert_eq!(ok(distinct)["values"], json!([5, 20]));
+    ok(json!({"cmd":"data_send_to_calc","pipeline":view,"table":"Now"}));
+    let amount = json!({"cmd":"resolve_pills","references":["Now[Amount]"]});
+    assert_eq!(ok(amount.clone())["values"], json!(["20"]));
+
+    // Another document of the file, for the year before.
+    let first = ok(json!({"cmd":"state"}))["document"].clone();
+    ok(json!({"cmd":"add_document","title":"Last year"}));
+    ok(set("Year", "number", json!(2025)));
+    assert_eq!(ok(amount.clone())["values"], json!(["5"]));
+    let r = ok(json!({"cmd":"switch_document","id":first}));
+    assert_eq!(r["state"]["broken"], json!([]));
+    assert_eq!(ok(amount)["values"], json!(["20"]));
+}
+
 #[test]
 fn pivot_views_have_names_and_go_with_their_source() {
     let mut s = session();
