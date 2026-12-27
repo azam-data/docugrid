@@ -5,8 +5,7 @@ the numbers of the items that fail.
 
 ## Templates with tables, charts and live values (session 1)
 
-1. **Make one:** click **From template** and pick
-   `templates\quarterly-report\quarterly-report.json`. Fill in the title and the
+1. **Make one:** click **From template** and pick **Quarterly report**. Fill in the title and the
    period and click **Make document**. The report should have a table of deposits
    by branch, a chart by region, and two figures in the text under **Results**.
 2. **The bar:** a yellow bar at the top should say that the figures in Deposits
@@ -30,8 +29,31 @@ the numbers of the items that fail.
 10. **Edit pivot:** in the **Data Panel**, pick ByRegion and click **Edit pivot**. It
     should open with Region in Rows and the two sums in Values.
 11. **A mistake:** in a copy of the template, change `"table": "Deposits"` to
-    `"table": "Loans"` with Notepad and pick it in **From template**. The list should
+    `"table": "Loans"` with Notepad and pick it with **From template**, then **Open a template
+    file…**. The list should
     say that Loans isn't in "tables" or "pivots".
 12. **An AI model:** give `TEMPLATE-GUIDE.md` to an AI model and ask for a report with
     a table, a chart and a key figure in the text. Its template should pass the
     check, or pass once it has fixed what the list says.
+
+## The list of templates and fields of several lines (session 2)
+
+13. **The list:** click **From template**. Four templates should show, each with
+    a small picture of its first page, its name and what it is for. The pictures
+    should be sharp and not cut off.
+14. **Keyboard:** the first template should have the focus. Move with `Tab` and
+    pick one with `Enter`.
+15. **Back:** pick **Internal memo**, then click **All templates**. The list should
+    come back. **Cancel** should close it and leave your report as it was.
+16. **An address:** pick **Formal letter**. **Recipient's address** should be a
+    box of three lines. Type an address of three lines, fill in the fields with a
+    star and click **Make document**. The letter should have the address on
+    three lines, also in the PDF and the Word copy.
+17. **Your own template:** copy the folder `templates\internal-memo`, name the copy
+    `my-memo`, and change `"name"` in its file with Notepad. **From template** should
+    list it too.
+18. **A broken one:** delete the last `}` of that file. The list should say "Has
+    mistakes" in place of its picture, and a click should tell where. Put it right,
+    click **All templates**, and the picture should be there. Delete the copy after.
+19. **From elsewhere:** click **Open a template file…** and pick a template in
+    another folder. Its fields should come up.

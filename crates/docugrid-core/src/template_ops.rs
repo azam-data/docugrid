@@ -44,17 +44,17 @@ fn placed(problems: &[Problem]) -> Vec<String> {
 
 /// A template file that has been read: checked and fine, with its warnings,
 /// or the answer that says what is wrong with it.
-type Checked = std::result::Result<(Built, Vec<String>), Response>;
+type Checked = std::result::Result<(Built, Vec<String>), Box<Response>>;
 
 fn load(path: &Path) -> Checked {
     let file_name = file_name(path);
     match library::load(path) {
         Ok((report, Some(built))) => Ok((built, placed(&report.warnings))),
-        Ok((report, None)) => Err(Response::TemplateProblems {
+        Ok((report, None)) => Err(Box::new(Response::TemplateProblems {
             file_name,
             problems: placed(&report.errors),
-        }),
-        Err(e) => Err(Response::error(format!("{file_name}: {e}"))),
+        })),
+        Err(e) => Err(Box::new(Response::error(format!("{file_name}: {e}")))),
     }
 }
 
@@ -96,7 +96,7 @@ impl<H: Host> Session<H> {
     pub(super) fn template_preview(&mut self, id: &str) -> Result<Step> {
         let built = match load(&self.listed_template(id)?) {
             Ok((built, _)) => built,
-            Err(answer) => return Ok(Step::Reply(answer)),
+            Err(answer) => return Ok(Step::Reply(*answer)),
         };
         let report = new_report(template::with_examples(built))?;
         // A snapshot is made of the open report: the template's takes its
@@ -118,7 +118,7 @@ impl<H: Host> Session<H> {
         };
         let (built, warnings) = match load(&path) {
             Ok(checked) => checked,
-            Err(answer) => return Ok(answer),
+            Err(answer) => return Ok(*answer),
         };
         let fields = built.fields.iter().map(|f| TemplateFieldView {
             name: f.name.clone(),
