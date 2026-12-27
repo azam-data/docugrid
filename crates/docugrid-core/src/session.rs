@@ -81,7 +81,7 @@ use crate::ipc::{
 };
 use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
-use crate::samples;
+use crate::samples::{self, Samples};
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
 use safety_ops::{Changes, Draft, Stamp};
@@ -227,6 +227,9 @@ struct OpenDoc {
     agent_log: AgentLog,
     /// The earlier versions kept in the file (Phase WP).
     versions: versions_ops::Versions,
+    /// Which tables still have sample figures; `None`: to be looked up
+    /// again, after a Calc change. Edits of the text leave it be.
+    samples: Option<Samples>,
 }
 
 impl OpenDoc {
@@ -274,6 +277,7 @@ impl OpenDoc {
             font_faces: BTreeMap::new(),
             agent_log: AgentLog::default(),
             versions: versions_ops::Versions::default(),
+            samples: None,
         })
     }
 
@@ -348,6 +352,7 @@ impl OpenDoc {
             font_faces: BTreeMap::new(),
             agent_log,
             versions,
+            samples: None,
             package,
         })
     }
@@ -1433,8 +1438,12 @@ impl<H: Host> Session<H> {
 
     fn state(&mut self) -> DocState {
         let broken = self.broken();
+        let samples = match self.doc.samples.take() {
+            Some(known) => known,
+            None => samples::tables(self.doc.document(), &self.doc.calc),
+        };
+        self.doc.samples = Some(samples.clone());
         let doc = &self.doc;
-        let samples = samples::tables(doc.document(), &doc.calc);
         let theme_undo = doc.theme_history.undo_label(&doc.history);
         let theme_redo = doc.theme_history.redo_label(&doc.history);
         DocState {
@@ -2111,6 +2120,7 @@ impl<H: Host> Session<H> {
             let document = self.doc.package.document_mut();
             document.sample_data.retain(|m| *m != mark);
         }
+        self.doc.samples = None;
         self.doc.changes.mark();
         Ok(Response::State(self.state()))
     }
@@ -2124,7 +2134,10 @@ impl<H: Host> Session<H> {
         changes: bool,
     ) -> Result<Step> {
         let mut input = self.snapshot(false, false);
-        let notes = self.changes_note(changes).into_iter().chain(self.samples_note());
+        let notes = self
+            .changes_note(changes)
+            .into_iter()
+            .chain(self.samples_note());
         let notes: Vec<String> = notes.collect();
         // Headings out of order would stop the PDF/UA check with Typst's
         // own words; say it in plain words first.
@@ -2382,6 +2395,7 @@ impl<H: Host> Session<H> {
 
     fn after_calc_change(&mut self) {
         self.doc.calc.evaluate();
+        self.doc.samples = None;
         self.refresh_bound_charts();
         self.doc.changes.mark();
     }
@@ -3280,7 +3294,11 @@ fn total_rows(calc: &CalcWorkbook, table: &str) -> Result<Vec<bool>> {
 }
 
 /// Fills a chart's categories and series from its bound table.
-pub(crate) fn fill_from_table(calc: &CalcWorkbook, b: &ChartBinding, spec: &mut ChartSpec) -> Result<()> {
+pub(crate) fn fill_from_table(
+    calc: &CalcWorkbook,
+    b: &ChartBinding,
+    spec: &mut ChartSpec,
+) -> Result<()> {
     let t = calc
         .table(&b.table)
         .ok_or_else(|| format!("there is no table named {}", b.table))?;
@@ -3328,7 +3346,10 @@ pub(crate) fn fill_from_table(calc: &CalcWorkbook, b: &ChartBinding, spec: &mut 
 }
 
 /// An empty chart spec with one series per value column.
-pub(crate) fn new_spec(kind: docugrid_charts::ChartKind, series: &[SeriesColumn]) -> Result<ChartSpec> {
+pub(crate) fn new_spec(
+    kind: docugrid_charts::ChartKind,
+    series: &[SeriesColumn],
+) -> Result<ChartSpec> {
     if series.is_empty() {
         return Err("pick at least one value column".into());
     }

@@ -4106,3 +4106,83 @@ fn saves_keep_a_version_by_the_hour_when_asked() {
     let newest = json!({"cmd":"compare_versions","from":r["versions"][0]["id"]});
     assert_eq!(call(&mut s, &newest)["changes"], json!([]));
 }
+
+/// A template's pivot tables are first worked out without the data engine:
+/// a refresh with it gives the same (Phase 12).
+#[test]
+fn a_refresh_gives_the_pivots_of_a_template_again() {
+    let pivot = |more: Value| {
+        let mut p = json!({ "from": "Sales", "rows": ["Region", "Year"] });
+        p.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        p
+    };
+    let every = json!([
+        { "function": "count" },
+        { "column": "Amount", "function": "sum" },
+        { "column": "Amount", "function": "average" },
+        { "column": "Amount", "function": "median" },
+        { "column": "Amount", "function": "min" },
+        { "column": "Amount", "function": "max" },
+        { "column": "Branch", "function": "count_distinct" }
+    ]);
+    let template = json!({
+        "format": "docugrid-template",
+        "version": 1,
+        "name": "Pivots",
+        "tables": { "Sales": {
+            "columns": [{ "name": "Region" }, { "name": "Branch" }, { "name": "Year" }, { "name": "Month" },
+                        { "name": "Amount" }],
+            "rows": [
+                ["North", "A", 2026, "Jan", 10.5],
+                ["North", "B", 2025, "Jan", 20],
+                ["South", "C", 2026, "Feb", 5],
+                ["South", "C", 2026, "Mar", null],
+                ["North", "A", 2026, "Feb", 7],
+                ["East", "D", 2026, "Jan", 1]
+            ]
+        } },
+        "pivots": {
+            "Plain": pivot(json!({ "values": every })),
+            "Grand": pivot(json!({ "values": every, "totals": "grand" })),
+            "Levels": pivot(json!({ "totals": "subtotals" })),
+            "Months": pivot(json!({ "columns": ["Month"], "values": [{ "column": "Amount", "function": "sum" }] })),
+            "Years": { "from": "Sales", "columns": ["Year", "Month"],
+                       "filters": [{ "column": "Region", "keep": ["North", "South"] }] }
+        },
+        "document": { "sections": [{ "master_page": "report-body", "blocks": [] }] }
+    });
+    let (report, built) = docugrid_core::template::check(
+        template.to_string().as_bytes(),
+        &mut |_| Err("none".into()),
+    );
+    let mut s = session();
+    s.start_from_template(built.unwrap_or_else(|| panic!("{}", report.to_text())))
+        .unwrap();
+    let tables = ["Plain", "Grand", "Levels", "Months", "Years"];
+    let shown = |s: &mut Session<FakeHost>| {
+        tables.map(|t| {
+            let ask = json!({"cmd":"calc_cells","sheet":t,"top":1,"left":1,"rows":12,"cols":10});
+            let r = call(s, &ask);
+            assert_eq!(kind(&r), "calc_cells", "{r}");
+            let rows = r["cells"].as_array().unwrap().iter();
+            let text = |c: &Value| c["text"].as_str().unwrap().to_owned();
+            rows.map(|row| {
+                row.as_array()
+                    .unwrap()
+                    .iter()
+                    .map(text)
+                    .collect::<Vec<_>>()
+                    .join("|")
+            })
+            .collect::<Vec<_>>()
+        })
+    };
+    let first = shown(&mut s);
+    let r = call(&mut s, &json!({"cmd":"refresh_all"}));
+    assert_eq!(kind(&r), "state", "{r}");
+    for ((table, was), now) in tables.iter().zip(first).zip(shown(&mut s)) {
+        assert_eq!(was, now, "{table}");
+    }
+}

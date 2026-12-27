@@ -100,7 +100,7 @@ fn saved_texts_go_into_the_report_with_their_fields_filled_in() {
     let (report, _) = check(&t);
     let text = messages(&report);
     assert!(
-        text.contains("document.saved_texts[0].blocks[0]: a template can't hold a live value"),
+        text.contains("document.saved_texts[0].blocks[0]: the live value \"T[A]\""),
         "{text}"
     );
     assert!(
@@ -180,8 +180,8 @@ fn document_rules_are_checked_once_the_blocks_read() {
         "a picture needs \"alt\"",
         "uses {{sender}}, but \"fields\" has no field named \"sender\"",
         "has \"{{\" with no \"}}\" after it",
-        "a template can't hold a chart yet",
-        "a template can't hold a live value",
+        "shows the chart \"c1\", which isn't in \"charts\"",
+        "the live value \"Totals[All]\" doesn't give one value",
     ] {
         assert!(text.contains(want), "missing {want:?} in\n{text}");
     }
@@ -365,6 +365,8 @@ fn the_guide_covers_every_key_and_value() {
         "deleted",
         "formatted",
         "was",
+        // What the steps of a pivot table are written with.
+        "as",
         "at",
         "body",
         "sample_data",
@@ -440,7 +442,8 @@ fn figures() -> Value {
 
 /// The rows of a Calc table on a sheet of its own, as shown.
 fn cells(s: &mut docugrid_core::Session<Picks>, sheet: &str) -> Vec<Vec<String>> {
-    let ask = json!({ "cmd": "calc_cells", "sheet": sheet, "top": 1, "left": 1, "rows": 8, "cols": 4 });
+    let ask =
+        json!({ "cmd": "calc_cells", "sheet": sheet, "top": 1, "left": 1, "rows": 8, "cols": 4 });
     let r: Value = serde_json::from_str(&s.call(&ask.to_string())).expect("json");
     let rows = r["cells"].as_array().unwrap_or_else(|| panic!("{r}"));
     let shown = |c: &Value| c["text"].as_str().unwrap_or_default().to_owned();
@@ -460,8 +463,12 @@ fn cells(s: &mut docugrid_core::Session<Picks>, sheet: &str) -> Vec<Vec<String>>
 }
 
 fn session(picks: Vec<std::path::PathBuf>) -> docugrid_core::Session<Picks> {
-    docugrid_core::Session::new(Picks(picks), docugrid_core::SessionConfig::default())
-        .expect("session")
+    // A failure then says where.
+    let config = docugrid_core::SessionConfig {
+        crash_guard: false,
+        ..Default::default()
+    };
+    docugrid_core::Session::new(Picks(picks), config).expect("session")
 }
 
 /// A report made from [`figures`], with the target filled in.
@@ -508,12 +515,18 @@ fn tables_figures_pivots_and_charts_are_made_with_the_report() {
     assert_eq!(by_region[2], ["South", "125", "3"]);
     assert_eq!(by_region[3], ["Total", "115.125", "5"]);
     let charts = call(&mut s, &json!({ "cmd": "chart_list" }));
-    assert_eq!(charts["charts"][0]["title"], "Balances, [Period]", "{charts}");
+    assert_eq!(
+        charts["charts"][0]["title"], "Balances, [Period]",
+        "{charts}"
+    );
     assert_eq!(charts["charts"][0]["live"], true);
     // Edit pivot finds its layout, on a view of the table it reads.
     let data = call(&mut s, &json!({ "cmd": "data_state" }));
     let text = data.to_string();
-    assert!(text.contains("Calc: Deposits") && text.contains("\"pivot\":{"), "{text}");
+    assert!(
+        text.contains("Calc: Deposits") && text.contains("\"pivot\":{"),
+        "{text}"
+    );
     let state = call(&mut s, &json!({ "cmd": "state" }));
     assert_eq!(state["broken"], json!([]), "{state}");
     assert_eq!(state["trust_pending"], json!([]), "{state}");
@@ -536,11 +549,17 @@ fn sample_figures_are_named_until_they_are_replaced_or_kept() {
     let state = call(&mut s, &json!({ "cmd": "state" }));
     assert_eq!(state["sample_pivots"], json!(["ByMonth", "ByRegion"]));
     // The live value follows.
-    let doc = call(&mut s, &json!({ "cmd": "resolve_pills", "references": ["total"] }));
+    let doc = call(
+        &mut s,
+        &json!({ "cmd": "resolve_pills", "references": ["total"] }),
+    );
     assert!(doc.to_string().contains("459.0"), "{doc}");
     call(&mut s, &json!({ "cmd": "calc_undo" }));
     assert_eq!(named(&mut s), json!(["Deposits"]));
-    call(&mut s, &json!({ "cmd": "keep_sample_figures", "tables": ["Deposits"] }));
+    call(
+        &mut s,
+        &json!({ "cmd": "keep_sample_figures", "tables": ["Deposits"] }),
+    );
     assert_eq!(named(&mut s), json!([]));
 }
 
@@ -566,7 +585,10 @@ fn mistakes_in_the_data_parts_say_where_they_are() {
     t["tables"]["Deposits"]["looks"][0]["range"] = json!("A1:D1");
     t["tables"]["Deposits"]["columns"][0]["name"] = json!("Area");
     let text = messages(&check(&t).0);
-    assert!(text.contains("isn't a range inside the table, which is A1:C6"), "{text}");
+    assert!(
+        text.contains("isn't a range inside the table, which is A1:C6"),
+        "{text}"
+    );
 
     let mut t = figures();
     t["figures"]["total"]["formula"] = json!("SUM(Deposits[Balance])");
@@ -587,7 +609,10 @@ fn mistakes_in_the_data_parts_say_where_they_are() {
     t["document"]["sections"][0]["blocks"][0]["content"]["inlines"][1]["reference"] =
         json!("Deposits[Balance]");
     let text = messages(&check(&t).0);
-    assert!(text.contains("the live value \"Deposits[Balance]\" doesn't give one value"), "{text}");
+    assert!(
+        text.contains("the live value \"Deposits[Balance]\" doesn't give one value"),
+        "{text}"
+    );
 }
 
 struct Picks(Vec<std::path::PathBuf>);

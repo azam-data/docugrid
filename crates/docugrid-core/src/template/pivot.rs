@@ -9,8 +9,7 @@ use std::collections::BTreeSet;
 use docugrid_calc::{CalcValue, CellInput};
 use docugrid_pipeline::{
     Aggregate, AggregateColumn, ColumnName, Condition, Expr, Function, GroupTotals, PivotFilter,
-    PivotLayout, PivotMeasure, PivotSummary, PivotValue, SortKey, Step, Value,
-    is_iso_date,
+    PivotLayout, PivotMeasure, PivotSummary, PivotValue, SortKey, Step, Value, is_iso_date,
 };
 use serde::{Deserialize, Serialize};
 
@@ -107,8 +106,11 @@ impl TemplatePivot {
                 },
             });
         }
-        let mut taken: BTreeSet<String> =
-            self.rows.iter().map(|c| c.as_str().to_lowercase()).collect();
+        let mut taken: BTreeSet<String> = self
+            .rows
+            .iter()
+            .map(|c| c.as_str().to_lowercase())
+            .collect();
         let mut columns: Vec<String> = self.rows.iter().map(|c| c.as_str().to_owned()).collect();
         let mut rows = Vec::new();
         if self.columns.is_empty() {
@@ -156,10 +158,8 @@ impl TemplatePivot {
                 if name.is_empty() || found.iter().any(|(n, _)| *n == name) {
                     continue;
                 }
-                let value = single.map_or_else(
-                    || Value::Text(name.clone()),
-                    |c| pivot_value(&r[c], dates),
-                );
+                let value =
+                    single.map_or_else(|| Value::Text(name.clone()), |c| pivot_value(&r[c], dates));
                 found.push((name, value));
             }
             if found.is_empty() {
@@ -421,7 +421,8 @@ type Group<'a> = (Vec<&'a CalcValue>, Vec<&'a Vec<CalcValue>>);
 
 /// The rows by what they have in the columns `by`, in order.
 fn grouped<'a>(by: &[usize], rows: &[&'a Vec<CalcValue>]) -> Vec<Group<'a>> {
-    let keys = |r: &'a Vec<CalcValue>| -> Vec<&'a CalcValue> { by.iter().map(|&c| &r[c]).collect() };
+    let keys =
+        |r: &'a Vec<CalcValue>| -> Vec<&'a CalcValue> { by.iter().map(|&c| &r[c]).collect() };
     let order = |a: &[&CalcValue], b: &[&CalcValue]| {
         let mut each = a.iter().zip(b).map(|(x, y)| compare(x, y));
         each.find(|o| o.is_ne()).unwrap_or(Ordering::Equal)
@@ -487,7 +488,9 @@ fn pivot_value(v: &CalcValue, dates: bool) -> Value {
         CalcValue::Number(n) if n.fract() == 0.0 && n.abs() < 1e15 => Value::Int(*n as i64),
         CalcValue::Number(n) => Value::Float(*n),
         CalcValue::Bool(b) => Value::Bool(*b),
-        CalcValue::Text(t) if dates => Value::Date(docugrid_pipeline::DateValue { date: t.clone() }),
+        CalcValue::Text(t) if dates => {
+            Value::Date(docugrid_pipeline::DateValue { date: t.clone() })
+        }
         v => Value::Text(text(v)),
     }
 }

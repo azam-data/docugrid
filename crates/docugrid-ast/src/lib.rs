@@ -46,9 +46,9 @@ pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citation, CitationStyle, Color,
     Comment, CommentId, CommentReply, ContentsList, Crop, Direction, Document, DocumentDetails,
     DropCap, EndnotePlace, IndexTerm, Inline, Lang, Link, ListItem, Marks, ParagraphStyle,
-    Placement, SAMPLE_MARK_CHARS, SCHEMA_VERSION, SavedText, Script, Section, SectionColumns, SectionId, Source,
-    SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines, endnote_number,
-    image_width_mm,
+    Placement, SAMPLE_MARK_CHARS, SCHEMA_VERSION, SavedText, Script, Section, SectionColumns,
+    SectionId, Source, SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines,
+    endnote_number, image_width_mm,
 };
 pub use review::{ReviewChange, ReviewPlace};
 pub use track::{

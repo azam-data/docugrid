@@ -1152,7 +1152,7 @@ impl CalcWorkbook {
         out
     }
 
-    fn named(&self, name: &str) -> Result<NamedRange> {
+    pub(crate) fn named(&self, name: &str) -> Result<NamedRange> {
         let lower = name.to_lowercase();
         self.named_ranges()
             .into_iter()
@@ -2170,6 +2170,11 @@ mod tests {
             .unwrap();
         b.evaluate();
         assert!((num(&b, "Sheet1", 3, 1) - 101.0).abs() < 1e-9);
+        // A live value of a named cell looks as the cell does.
+        let format = FormatChange::NumberFormat("0.0%".into());
+        b.format_range("Data", CellRange::cell(3, 3), &format)
+            .unwrap();
+        assert_eq!(b.resolve_references(&["car"]), [Some("10000.0%".into())]);
         assert_eq!(
             b.name_of("Data", CellRange::cell(3, 3)).as_deref(),
             Some("CAR")

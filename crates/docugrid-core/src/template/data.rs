@@ -557,7 +557,11 @@ impl TemplateTable {
             if let Some(format) = &column.format
                 && bottom > 1
             {
-                calc.format_range(&sheet, cells(2), &FormatChange::NumberFormat(format.clone()))?;
+                calc.format_range(
+                    &sheet,
+                    cells(2),
+                    &FormatChange::NumberFormat(format.clone()),
+                )?;
             }
             if let Some(align) = &column.align {
                 calc.format_range(&sheet, cells(1), &FormatChange::Align(align.clone()))?;
@@ -612,7 +616,11 @@ impl TemplateFigure {
         calc.set_cell(FIGURES_SHEET, row, 2, formula)?;
         if let Some(format) = &self.format {
             let cell = CellRange::cell(row, 2);
-            calc.format_range(FIGURES_SHEET, cell, &FormatChange::NumberFormat(format.clone()))?;
+            calc.format_range(
+                FIGURES_SHEET,
+                cell,
+                &FormatChange::NumberFormat(format.clone()),
+            )?;
         }
         calc.define_name(name, None, &format!("'{FIGURES_SHEET}'!$B${row}"))
     }

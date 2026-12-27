@@ -16,7 +16,7 @@ pub(crate) fn mark(calc: &CalcWorkbook, table: &str) -> Option<String> {
 }
 
 /// The tables that still hold sample figures, by name.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Samples {
     /// Tables whose figures are typed in.
     pub typed: Vec<String>,
@@ -56,7 +56,9 @@ pub(crate) fn note(samples: Samples) -> Option<String> {
     let tables = [samples.typed, samples.pivots].concat();
     match tables.as_slice() {
         [] => None,
-        [one] => Some(format!("the table {one} still has the template's sample figures")),
+        [one] => Some(format!(
+            "the table {one} still has the template's sample figures"
+        )),
         [most @ .., last] => Some(format!(
             "the tables {} and {last} still have the template's sample figures",
             most.join(", ")

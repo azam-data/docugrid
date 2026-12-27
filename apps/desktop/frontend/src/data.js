@@ -984,7 +984,8 @@ function freeName(name, taken) {
  * Pivot table builder, like Excel's field list: pick a source, then put its
  * fields in Filters, Rows, Columns and Values (several in each). It makes a
  * new named view on that source, so the source itself stays as it is; the
- * view holds ordinary steps (Filter, Group or Pivot, Sort).
+ * view holds ordinary steps (Filter, Group or Pivot, Sort). A template's
+ * pivot tables are made of the same steps by template/pivot.rs in core.
  */
 /** The view `id` and every view built on it (a pivot cannot read itself). */
 function viewAndDependents(id) {

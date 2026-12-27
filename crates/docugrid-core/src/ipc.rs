@@ -323,9 +323,7 @@ pub enum Request {
     /// The figures in these tables, which came with a template as samples,
     /// are to stay: they are no longer in the state's
     /// `sample_tables` and `sample_pivots`.
-    KeepSampleFigures {
-        tables: Vec<String>,
-    },
+    KeepSampleFigures { tables: Vec<String> },
     /// Unlock the protected file chosen by `open_document`.
     Unlock {
         passphrase: String,

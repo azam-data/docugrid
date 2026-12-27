@@ -24,9 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::session::block_references;
-use data::{
-    ReportData, TemplateChart, TemplateData, TemplateFigure, TemplatePivot, TemplateTable,
-};
+use data::{ReportData, TemplateChart, TemplateData, TemplateFigure, TemplatePivot, TemplateTable};
 
 /// The `format` every template names.
 pub const FORMAT: &str = "docugrid-template";
@@ -706,10 +704,15 @@ fn check_data(doc: &Document, data: &TemplateData, fields: &[Field], report: &mu
                 | BlockContent::Chart { chart: name, .. } => used.push(name.clone()),
                 _ => {}
             }
-            let found = block_references(b);
-            let is_series = |r: &str| found.iter().any(|(k, x)| *k == "Sparkline" && x.trim() == r);
+            let mut found = block_references(b);
             for r in crate::calcdoc::block_refs(b) {
-                let problem = if is_series(&r) {
+                // Those in equations, which the first list leaves out.
+                if !found.iter().any(|(_, x)| x.trim() == r) {
+                    found.push(("Equation", r));
+                }
+            }
+            for (kind, r) in found {
+                let problem = if kind == "Sparkline" {
                     made.calc.series(&r).is_none().then(|| {
                         format!("the sparkline \"{r}\" isn't one row or column with at least two numbers. Name a table's column, e.g. \"Deposits[Balance]\"")
                     })

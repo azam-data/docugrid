@@ -6,7 +6,8 @@ use std::collections::HashSet;
 use crate::model::is_color;
 use crate::model::{
     Block, BlockContent, Comment, ContentsList, Document, DocumentDetails, IndexTerm, Inline,
-    ListItem, Marks, SAMPLE_MARK_CHARS, SCHEMA_VERSION, SavedText, Section, SectionColumns, Source, Sparkline,
+    ListItem, Marks, SAMPLE_MARK_CHARS, SCHEMA_VERSION, SavedText, Section, SectionColumns, Source,
+    Sparkline,
 };
 use crate::{AstError, BlockTrack, ParagraphBorder, ParagraphFormat, Track};
 
@@ -682,9 +683,8 @@ impl Document {
         if self.sources.len() > limits.max_sources {
             return Err(AstError::Limit("too many sources"));
         }
-        let is_mark = |m: &String| {
-            m.len() == SAMPLE_MARK_CHARS && m.bytes().all(|b| b.is_ascii_hexdigit())
-        };
+        let is_mark =
+            |m: &String| m.len() == SAMPLE_MARK_CHARS && m.bytes().all(|b| b.is_ascii_hexdigit());
         if self.sample_data.len() > MAX_SAMPLE_MARKS || !self.sample_data.iter().all(is_mark) {
             return Err(invalid("sample_data", "bad marks of sample figures"));
         }
