@@ -1,5 +1,6 @@
 // AST (Rust) <-> editor document, and editor changes -> AST commands.
 import { toAst } from './sparklinemodel.js';
+import { cleanLook } from './listlook.js';
 import { cleanFormat } from './paragraphmodel.js';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
 import { randomHex } from './dom.js';
@@ -89,7 +90,7 @@ export function blockToNode(b) {
     case 'heading':
       return schema.nodes.heading.create({ ...text, level: c.level }, inlinesToNodes(c.inlines));
     case 'list':
-      return schema.nodes.list.create({ ...text, ordered: c.ordered }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
+      return schema.nodes.list.create({ ...text, ordered: c.ordered, look: cleanLook(c.look, c.ordered) }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
     case 'table':
       return schema.nodes.table_ref.create({ ...base, table: c.table, layout: c.layout || 'fit_margin', lines: c.lines || 'all', caption: c.caption || [] });
     case 'chart':
@@ -245,7 +246,7 @@ function itemsTo(listNode) {
 const STYLED = {
   paragraph: ({ style, align }) => ({ type: 'paragraph', style, align }),
   heading: ({ level }) => ({ type: 'heading', level }),
-  list: ({ ordered }) => ({ type: 'list', ordered }),
+  list: ({ ordered, look }) => ({ type: 'list', ordered, ...(look && { look }) }),
 };
 
 /** How a paragraph, heading or list looks, as the AST keeps it with a
@@ -273,7 +274,7 @@ export function nodeToBlock(node) {
       block.content = { type: 'heading', level: a.level, inlines: nodesToInlines(node) };
       break;
     case 'list':
-      block.content = { type: 'list', ordered: a.ordered, items: itemsTo(node) };
+      block.content = { ...STYLED.list(a), items: itemsTo(node) };
       break;
     case 'table_ref':
       block.content = { type: 'table', table: a.table, layout: a.layout };

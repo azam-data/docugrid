@@ -10,6 +10,7 @@
 // and pictures. `pasting.js` runs a paste; this file only reads the HTML.
 import { Slice, Fragment } from 'prosemirror-model';
 import { isSafeLink } from './schema.js';
+import { markerAt } from './listlook.js';
 import { applyElement, cssColor, readSheet } from './pastestyle.js';
 
 // Dropped together with everything inside them (pictures are read first).
@@ -273,12 +274,34 @@ function ownElement(node, doc) {
 
 // ---------------------------------------------------------------- lists
 
+/** The first number of a list from elsewhere, and how each level counts, by
+ * its first list; null for one that says nothing. schema.js checks it. */
+function pastedLook(node) {
+  const markers = [];
+  let says = false;
+  for (let l = node; l; l = l.querySelector('ol, ul')) {
+    // A list of DocuGrid's own says it in `data-look`.
+    if (l.classList.contains('sublist')) return null;
+    const type = l.getAttribute('type');
+    const kind = l.localName === 'ol' && /^[1aAiI]$/.test(type || '');
+    says ||= kind || l.localName !== node.localName;
+    markers.push(l.localName === 'ul' ? markerAt(null, false, markers.length) : `${kind ? type : '1'}.`);
+  }
+  const start = node.localName === 'ol' ? Number(node.getAttribute('start') ?? 1) : 1;
+  return says || start !== 1 ? JSON.stringify({ ...(says && { markers }), start }) : null;
+}
+
 /** A list as the editor has it: each item its text, then one sublist. */
 function list(node, out, look, at, nested = false) {
   const { doc } = at.paste;
   const el = doc.createElement(nested ? 'ul' : node.localName);
-  if (nested) el.className = 'sublist';
-  else keepFormat(node, el);
+  if (nested) {
+    el.className = 'sublist';
+  } else {
+    keepFormat(node, el);
+    const look = node.getAttribute('data-look') || pastedLook(node);
+    if (look) el.setAttribute('data-look', look);
+  }
   const after = at.after || doc.createDocumentFragment();
   items(node, el, look, { ...at, after });
   if (el.hasChildNodes()) out.appendChild(el);

@@ -313,12 +313,19 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
             check_inlines(ctx, &format!("{at}.inlines"), inlines, false, &mut count)?;
         }
         BlockContent::Heading { level, inlines } => {
-            if !(1..=3).contains(level) {
-                return Err(invalid(format!("{at}.level"), "heading level must be 1-3"));
+            if !(1..=BlockContent::MAX_HEADING_LEVEL).contains(level) {
+                return Err(invalid(format!("{at}.level"), "heading level must be 1-6"));
             }
             check_inlines(ctx, &format!("{at}.inlines"), inlines, false, &mut count)?;
         }
-        BlockContent::List { items, .. } => {
+        BlockContent::List {
+            ordered,
+            look,
+            items,
+        } => {
+            if let Some(problem) = look.problem(*ordered) {
+                return Err(invalid(format!("{at}.look"), problem));
+            }
             if items.is_empty() {
                 return Err(invalid(
                     format!("{at}.items"),
@@ -379,10 +386,13 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
             if let Some(title) = title {
                 check_short(ctx, &format!("{at}.title"), title, true)?;
             }
-            if levels.is_some_and(|n| *list != ContentsList::Headings || !(1..=3).contains(&n)) {
+            if levels.is_some_and(|n| {
+                *list != ContentsList::Headings
+                    || !(1..=BlockContent::MAX_HEADING_LEVEL).contains(&n)
+            }) {
                 return Err(invalid(
                     format!("{at}.levels"),
-                    "levels is 1 to 3, for a list of headings only",
+                    "levels is 1 to 6, for a list of headings only",
                 ));
             }
         }

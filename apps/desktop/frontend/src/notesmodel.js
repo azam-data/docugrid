@@ -62,7 +62,7 @@ const cut = (s, max) => ([...s].length > max ? `${[...s].slice(0, max - 1).join(
  * `look` is the state's `type_look`. */
 export function crossRefTargets(blocks, look = {}) {
   const counts = { table: 0, figure: 0, equation: 0 };
-  const numbers = [0, 0, 0];
+  const numbers = [0, 0, 0, 0, 0, 0];
   const out = [];
   for (const { type, id, text, attrs } of blocks) {
     const kind = KINDS[type];
@@ -110,7 +110,7 @@ export function contentsFromForm({ list, title, levels }, look) {
     attrs: {
       list,
       title: title === themeTitle(list, look) ? null : title,
-      levels: list === 'headings' && n < 3 ? n : null,
+      levels: list === 'headings' && n !== 3 ? n : null,
     },
   };
 }

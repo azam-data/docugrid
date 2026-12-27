@@ -146,7 +146,7 @@ Every key is optional; the default is shown.
 | Key | Default | Allowed |
 |---|---|---|
 | `body_size_pt` | `10.5` | 6 to 24 |
-| `heading_size_pt` | `[17, 13.5, 11.5]` | three sizes, for Heading 1, 2 and 3; each 6 to 48 |
+| `heading_size_pt` | `[17, 13.5, 11.5]` | three sizes, for Heading 1, 2 and 3, or six, for Heading 1 to 6; each 6 to 48. With three, Headings 4 to 6 are 11, 10.5 and 10, but no larger than Heading 3 |
 | `text_color` | `"#1F2328"` | `#RRGGBB` |
 | `heading_color` | `"#0B3D6B"` | `#RRGGBB` |
 | `link_color` | `"#0B5CAD"` | `#RRGGBB` |
@@ -344,8 +344,8 @@ The kinds of `content`:
 | `type` | Keys | Notes |
 |---|---|---|
 | `paragraph` | `inlines`; `style`: `"normal"`, `"callout"`, `"quote"`; `align`: `"start"`, `"center"`, `"end"`, `"justify"` | `"start"` is left (right for Arabic). An empty `inlines` list is an empty line to type in. |
-| `heading` | `level`: 1, 2 or 3; `inlines` | The first heading must be level 1, and a level may not be skipped (2 after 1, 3 after 2). |
-| `list` | `ordered`: `true` (1, 2, 3) or `false` (bullets); `items` | Each item is `{"inlines": [...], "children": [...]}`; `children` are sub-items. |
+| `heading` | `level`: 1 to 6; `inlines` | The first heading must be level 1, and a level may not be skipped (2 after 1, 3 after 2). |
+| `list` | `ordered`: `true` (1, 2, 3) or `false` (bullets); `items`; `look` (optional) | Each item is `{"inlines": [...], "children": [...]}`; `children` are sub-items, 8 levels at most. `look` is below. |
 | `equation` | `latex` | A display equation in LaTeX, such as `"\\frac{a}{b} \\times 100"` (backslashes doubled in JSON). |
 | `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop`; `width`; `place` | `place`: `"left"`, `"center"` (the usual) or `"right"`. `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. `width`: 10 to 100, percent of the text's width. |
 | `table` | `table`: a key of `tables` or `pivots`; `caption`: inlines; `lines`: `"all"` (the usual), `"rows"`, `"header"` or `"none"`; `layout`: `"fit_margin"` (the usual), `"auto_landscape"` or `"repeat_header"` | Shows a table. `lines` are its own light lines: round every cell, between the rows, or only above and below the column names. `"auto_landscape"` turns the page for a wide table; `"repeat_header"` repeats the column names on each page. |
@@ -353,8 +353,16 @@ The kinds of `content`:
 | `page_break` | none | Starts a new page. |
 | `bibliography` | `all`: `true` or `false` | The list of the works cited, made from `sources`; `true` lists every source. |
 | `index` | none | The words marked with `index` (see `marks` below), in order, with their page numbers. |
-| `contents` | `list`: `"headings"` (the usual), `"tables"` or `"figures"`; `title` (optional; `""` for none); `levels`: 1 to 3, headings only | A contents list with page numbers. The `front-matter` Master Page starts with such lists already. |
+| `contents` | `list`: `"headings"` (the usual), `"tables"` or `"figures"`; `title` (optional; `""` for none); `levels`: 1 to 6 (3 when left out), headings only | A contents list with page numbers. The `front-matter` Master Page starts with such lists already. |
 | `column_break` | none | Starts the next column (a new page with one column). |
+
+A list's `look` says how its items are marked. All of it is optional:
+
+| Key | Value | What it does |
+|---|---|---|
+| `markers` | such as `["1.", "a)", "i."]` | What stands before the items of each level, the list's own first, written as the first item's: `1`, `a`, `A`, `i` or `I` with a full stop or brackets (`1.`, `a)`, `(i)`), `1.1` for numbers with those of the levels above, or any one sign as a bullet (`–`, `▪`). The first must be a number when `ordered` is `true`, a bullet when it is `false`; the levels below can be either. A level left out is automatic; below `1.1` it is `1.1` too. |
+| `start` | 1 to 9999 | The first item's number, in a numbered list. |
+| `continues` | `true` | The numbers go on from the nearest list above with the same kind of numbers. Not together with `start`. |
 
 ### Text inside a block (inlines)
 

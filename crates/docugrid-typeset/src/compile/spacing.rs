@@ -49,7 +49,7 @@ impl Typography {
                 2 => (1.44, 1.2),
                 _ => (1.44, 1.0),
             };
-            let size = self.heading_size_pt[usize::from((*level).clamp(1, 3)) - 1] / scale;
+            let size = self.heading_size_pt.of(*level) / scale;
             return (
                 (above * size - line).max(0.0),
                 (0.75 * size - line).max(0.0),

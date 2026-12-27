@@ -7,6 +7,8 @@ import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlockAs, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
+import { cleanLook } from './listlook.js';
+import { atItemStart, changeList, itemMarkers, moveItemBy } from './listmodel.js';
 import { schema, isSafeLink, keptAttrs, listOf, trackAttrs, COLOR_RE } from './schema.js';
 import { blockToNode, docToNode, snapshot, diff, collectPills, lookOfMarks, newBlockId, newSectionId, nodesToInlines } from './ast.js';
 import { applyLook, spansIn } from './celllook.js';
@@ -516,7 +518,7 @@ function toggleList(ordered) {
   if (b.node.type === schema.nodes.list) {
     // Turn the list back into paragraphs (first keeps the id).
     if (b.node.attrs.ordered !== ordered) {
-      view.dispatch(state.tr.setNodeMarkup(b.pos, null, { ...b.node.attrs, ordered }));
+      view.dispatch(state.tr.setNodeMarkup(b.pos, null, { ...b.node.attrs, ordered, look: null }));
       return;
     }
     const paras = [];
@@ -542,7 +544,8 @@ function splitListItem(state, dispatch) {
     // Empty item: leave the list with a new paragraph after it.
     const listDepth = $from.depth - 2;
     const list = $from.node(listDepth);
-    if (list.type !== schema.nodes.list) return false;
+    // Under another item: out from under it.
+    if (list.type !== schema.nodes.list) return moveItemBy(false)(state, dispatch);
     if (dispatch) {
       const itemStart = $from.before($from.depth - 1);
       const listEnd = $from.after(listDepth);
@@ -700,6 +703,9 @@ export const editorCommands = {
     if (b && b.node.type === schema.nodes.paragraph) setBlockAttrs(alignAttrs(v, b.node.attrs.format, store.state?.styles));
   },
   list: toggleList,
+  /** Changes how the list here is marked (`listlook.js`), or makes one. */
+  changeList: (change) => changeList(change)(view.state, view.dispatch),
+  moveItem: (inwards) => moveItemBy(inwards)(view.state, view.dispatch),
   dir: () => {
     const b = currentBlock(view.state);
     if (!b) return;
@@ -965,6 +971,13 @@ export const pageText = {
     const sel = view.state.selection;
     if (!sel.empty && sel.$from.parent.type === schema.nodes.item_text && !runInText(deleteSelection)) return false;
     return runInText(enter);
+  },
+  /** Tab, or with `back` Shift+Tab: at the start of a list item it moves
+   * the item a level in or out; elsewhere Tab types a tab. */
+  tab(back) {
+    if (atItemStart(view.state)) return runInText(moveItemBy(!back));
+    if (!back) this.insert('\t');
+    return true;
   },
   /** Shift+Enter: a line break in the same paragraph. */
   lineBreak() {
@@ -1384,6 +1397,32 @@ export const reportComments = {
   },
 };
 
+// ---------------------------------------------------------------- lists
+
+const listsOf = (doc) => doc.content.content.flatMap((section) => section.content.content.filter((b) => b.type === schema.nodes.list));
+
+/** What stands before each item (`data-marker`, shown by app.css), as on
+ * the pages. Worked out again only when a list changed. */
+const listPlugin = new Plugin({
+  key: new PluginKey('lists'),
+  state: {
+    init: (_config, { doc }) => ({ lists: listsOf(doc), marks: markLists(doc) }),
+    apply(tr, was) {
+      if (!tr.docChanged) return was;
+      const lists = listsOf(tr.doc);
+      const same = lists.length === was.lists.length && lists.every((l, i) => l === was.lists[i]);
+      return { lists, marks: same ? was.marks.map(tr.mapping, tr.doc) : markLists(tr.doc) };
+    },
+  },
+  props: {
+    decorations(state) {
+      return this.getState(state).marks;
+    },
+  },
+});
+
+const markLists = (doc) => DecorationSet.create(doc, itemMarkers(doc).map(({ pos, size, text }) => Decoration.node(pos, pos + size, { 'data-marker': text })));
+
 // ---------------------------------------------------------------- hidden marks
 
 const hiddenKey = new PluginKey('hidden');
@@ -1548,11 +1587,9 @@ function rectOf(c) {
 function triggerRules() {
   return inputRules({
     rules: [
-      new InputRule(/^#\s$/, (state, match, start, end) => headingRule(state, start, end, 1)),
-      new InputRule(/^##\s$/, (state, match, start, end) => headingRule(state, start, end, 2)),
-      new InputRule(/^###\s$/, (state, match, start, end) => headingRule(state, start, end, 3)),
+      new InputRule(/^(#{1,6})\s$/, (state, match, start, end) => headingRule(state, start, end, match[1].length)),
       new InputRule(/^[-*]\s$/, (state, match, start, end) => listRule(state, start, end, false)),
-      new InputRule(/^1[.)]\s$/, (state, match, start, end) => listRule(state, start, end, true)),
+      new InputRule(/^(1[.)]|\(1\)|[ai]\)|\([ai]\))\s$/, (state, match, start, end) => listRule(state, start, end, true, match[1])),
     ],
   });
 }
@@ -1566,13 +1603,13 @@ function headingRule(state, start, end, level) {
   return tr.setNodeMarkup(pos, schema.nodes.heading, { ...keptAttrs(node), level });
 }
 
-function listRule(state, start, end, ordered) {
+function listRule(state, start, end, ordered, marker = null) {
   const $s = state.doc.resolve(start);
   if ($s.parent.type !== schema.nodes.paragraph || $s.depth !== 2) return null;
   const para = $s.parent;
   const pos = $s.before();
   const rest = para.content.cut(end - $s.start());
-  const tr = state.tr.replaceWith(pos, pos + para.nodeSize, listOf(para, ordered, rest));
+  const tr = state.tr.replaceWith(pos, pos + para.nodeSize, listOf(para, ordered, rest, cleanLook({ markers: marker && [marker] }, ordered)));
   return tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 3)));
 }
 
@@ -1631,11 +1668,14 @@ function plugins() {
       Backspace: passGone(-1),
       Delete: passGone(1),
       // Phase WP: a tab in a paragraph goes to its next tab stop.
+      // At the start of a list item, it moves the item in, as in Word.
       Tab: (state, dispatch) => {
+        if (atItemStart(state)) return moveItemBy(true)(state, dispatch) || true;
         if (state.selection.$from.parent.type !== schema.nodes.paragraph) return false;
         if (dispatch) dispatch(state.tr.insertText('\t').scrollIntoView());
         return true;
       },
+      'Shift-Tab': (state, dispatch) => atItemStart(state) && (moveItemBy(false)(state, dispatch) || true),
     }),
     keymap(baseKeymap),
     idPlugin,
@@ -1646,6 +1686,7 @@ function plugins() {
     commentsPlugin,
     draftPlugin,
     hiddenPlugin,
+    listPlugin,
     new Plugin({
       view: () => ({
         update: (v, prev) => {

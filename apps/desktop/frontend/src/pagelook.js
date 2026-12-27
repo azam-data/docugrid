@@ -226,9 +226,7 @@ export function typeVars(t) {
   const pt = (v) => `${Math.round(v * 100) / 100}pt`;
   return {
     '--dg-body-size': pt(t.body_size_pt),
-    '--dg-h1-size': pt(t.heading_size_pt[0]),
-    '--dg-h2-size': pt(t.heading_size_pt[1]),
-    '--dg-h3-size': pt(t.heading_size_pt[2]),
+    ...Object.fromEntries(t.heading_size_pt.map((size, i) => [`--dg-h${i + 1}-size`, pt(size)])),
     '--dg-line-height': String(Math.round((CAP_HEIGHT_EM + t.leading_em) * 1000) / 1000),
     '--dg-text-color': t.text_color,
     '--dg-heading-color': t.heading_color,

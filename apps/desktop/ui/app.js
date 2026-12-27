@@ -829,8 +829,8 @@
       let type = schema2.marks[json.type];
       if (!type)
         throw new RangeError(`There is no mark type ${json.type} in this schema`);
-      let mark4 = type.create(json.attrs);
-      return mark4;
+      let mark5 = type.create(json.attrs);
+      return mark5;
     }
     /**
     Test whether two sets of marks are identical.
@@ -1750,9 +1750,9 @@
       checkAttrs(this.type.attrs, this.attrs, "node", this.type.name);
       let copy2 = Mark.none;
       for (let i2 = 0; i2 < this.marks.length; i2++) {
-        let mark4 = this.marks[i2];
-        checkAttrs(mark4.type.attrs, mark4.attrs, "mark", mark4.type.name);
-        copy2 = mark4.addToSet(copy2);
+        let mark5 = this.marks[i2];
+        checkAttrs(mark5.type.attrs, mark5.attrs, "mark", mark5.type.name);
+        copy2 = mark5.addToSet(copy2);
       }
       if (!Mark.sameSet(copy2, this.marks))
         throw new RangeError(`Invalid collection of marks for node ${this.type.name}: ${this.marks.map((m) => m.type.name)}`);
@@ -2665,14 +2665,14 @@
   function gatherMarks(schema2, marks) {
     let found2 = [];
     for (let i2 = 0; i2 < marks.length; i2++) {
-      let name = marks[i2], mark4 = schema2.marks[name], ok = mark4;
-      if (mark4) {
-        found2.push(mark4);
+      let name = marks[i2], mark5 = schema2.marks[name], ok = mark5;
+      if (mark5) {
+        found2.push(mark5);
       } else {
         for (let prop in schema2.marks) {
-          let mark5 = schema2.marks[prop];
-          if (name == "_" || mark5.spec.group && mark5.spec.group.split(" ").indexOf(name) > -1)
-            found2.push(ok = mark5);
+          let mark6 = schema2.marks[prop];
+          if (name == "_" || mark6.spec.group && mark6.spec.group.split(" ").indexOf(name) > -1)
+            found2.push(ok = mark6);
         }
       }
       if (!ok)
@@ -3442,9 +3442,9 @@
     /**
     @internal
     */
-    serializeMark(mark4, inline2, options = {}) {
-      let toDOM = this.marks[mark4.type.name];
-      return toDOM && renderSpec(doc(options), toDOM(mark4, inline2), null, mark4.attrs);
+    serializeMark(mark5, inline2, options = {}) {
+      let toDOM = this.marks[mark5.type.name];
+      return toDOM && renderSpec(doc(options), toDOM(mark5, inline2), null, mark5.attrs);
     }
     static renderSpec(doc3, structure, xmlNS = null, blockArraysIn) {
       if (typeof structure == "string")
@@ -4033,11 +4033,11 @@
     /**
     Create a mark step.
     */
-    constructor(from, to, mark4) {
+    constructor(from, to, mark5) {
       super();
       this.from = from;
       this.to = to;
-      this.mark = mark4;
+      this.mark = mark5;
     }
     apply(doc3) {
       let oldSlice = doc3.slice(this.from, this.to), $from = doc3.resolve(this.from);
@@ -4057,9 +4057,9 @@
           if (!Mark.sameSet(added, node.marks)) {
             let from = Math.max(this.from, pos), to = Math.min(this.to, pos + node.nodeSize);
             pushMarkStep(RemoveMarkStep, from, to, this.mark, steps);
-            for (let mark4 of node.marks)
-              if (!mark4.isInSet(added))
-                pushMarkStep(_AddMarkStep, from, to, mark4, steps);
+            for (let mark5 of node.marks)
+              if (!mark5.isInSet(added))
+                pushMarkStep(_AddMarkStep, from, to, mark5, steps);
           }
         }
       });
@@ -4098,11 +4098,11 @@
     /**
     Create a mark-removing step.
     */
-    constructor(from, to, mark4) {
+    constructor(from, to, mark5) {
       super();
       this.from = from;
       this.to = to;
-      this.mark = mark4;
+      this.mark = mark5;
     }
     apply(doc3) {
       let oldSlice = doc3.slice(this.from, this.to);
@@ -4148,12 +4148,12 @@
     }
   };
   Step.jsonID("removeMark", RemoveMarkStep);
-  function pushMarkStep(cls, from, to, mark4, target) {
+  function pushMarkStep(cls, from, to, mark5, target) {
     let last = target.length ? target[target.length - 1] : null;
-    if (last && last instanceof cls && last.to == from && last.mark.eq(mark4)) {
-      target[target.length - 1] = new cls(last.from, to, mark4);
+    if (last && last instanceof cls && last.to == from && last.mark.eq(mark5)) {
+      target[target.length - 1] = new cls(last.from, to, mark5);
     } else {
-      target.push(new cls(from, to, mark4));
+      target.push(new cls(from, to, mark5));
     }
   }
   var MarkSetStep = class _MarkSetStep extends Step {
@@ -4204,10 +4204,10 @@
     /**
     Create a node mark step.
     */
-    constructor(pos, mark4) {
+    constructor(pos, mark5) {
       super();
       this.pos = pos;
-      this.mark = mark4;
+      this.mark = mark5;
     }
     apply(doc3) {
       let node = doc3.nodeAt(this.pos);
@@ -4250,10 +4250,10 @@
     /**
     Create a mark-removing step.
     */
-    constructor(pos, mark4) {
+    constructor(pos, mark5) {
       super();
       this.pos = pos;
-      this.mark = mark4;
+      this.mark = mark5;
     }
     apply(doc3) {
       let node = doc3.nodeAt(this.pos);
@@ -4444,35 +4444,35 @@
     }
     return false;
   }
-  function addMark(tr, from, to, mark4) {
+  function addMark(tr, from, to, mark5) {
     let added = [];
     tr.doc.nodesBetween(from, to, (node, pos, parent) => {
       if (!node.isInline)
         return;
       let marks = node.marks;
-      if (!mark4.isInSet(marks) && parent.type.allowsMarkType(mark4.type)) {
+      if (!mark5.isInSet(marks) && parent.type.allowsMarkType(mark5.type)) {
         let start2 = Math.max(pos, from), end = Math.min(pos + node.nodeSize, to);
-        pushMarkStep(AddMarkStep, start2, end, mark4, added);
+        pushMarkStep(AddMarkStep, start2, end, mark5, added);
       }
     });
     added.forEach((s) => tr.step(s));
   }
-  function removeMark(tr, from, to, mark4) {
+  function removeMark(tr, from, to, mark5) {
     let matched = [], step2 = 0;
     tr.doc.nodesBetween(from, to, (node, pos) => {
       if (!node.isInline || !node.isAtom)
         return;
       step2++;
       let toRemove = null;
-      if (mark4 instanceof MarkType) {
+      if (mark5 instanceof MarkType) {
         let set2 = node.marks, found2;
-        while (found2 = mark4.isInSet(set2)) {
+        while (found2 = mark5.isInSet(set2)) {
           (toRemove || (toRemove = [])).push(found2);
           set2 = found2.removeFromSet(set2);
         }
-      } else if (mark4) {
-        if (mark4.isInSet(node.marks))
-          toRemove = [mark4];
+      } else if (mark5) {
+        if (mark5.isInSet(node.marks))
+          toRemove = [mark5];
       } else {
         toRemove = node.marks;
       }
@@ -5465,24 +5465,24 @@
     /**
     Add a mark to the node at position `pos`.
     */
-    addNodeMark(pos, mark4) {
-      this.step(new AddNodeMarkStep(pos, mark4));
+    addNodeMark(pos, mark5) {
+      this.step(new AddNodeMarkStep(pos, mark5));
       return this;
     }
     /**
     Remove a mark (or all marks of the given type) from the node at
     position `pos`.
     */
-    removeNodeMark(pos, mark4) {
+    removeNodeMark(pos, mark5) {
       let node = this.doc.nodeAt(pos);
       if (!node)
         throw new RangeError("No node at position " + pos);
-      if (mark4 instanceof Mark) {
-        if (mark4.isInSet(node.marks))
-          this.step(new RemoveNodeMarkStep(pos, mark4));
+      if (mark5 instanceof Mark) {
+        if (mark5.isInSet(node.marks))
+          this.step(new RemoveNodeMarkStep(pos, mark5));
       } else {
         let set2 = node.marks, found2, steps = [];
-        while (found2 = mark4.isInSet(set2)) {
+        while (found2 = mark5.isInSet(set2)) {
           steps.push(new RemoveNodeMarkStep(pos, found2));
           set2 = found2.removeFromSet(set2);
         }
@@ -5505,8 +5505,8 @@
     /**
     Add the given mark to the inline content between `from` and `to`.
     */
-    addMark(from, to, mark4) {
-      addMark(this, from, to, mark4);
+    addMark(from, to, mark5) {
+      addMark(this, from, to, mark5);
       return this;
     }
     /**
@@ -5515,8 +5515,8 @@
     a mark type, remove all marks of that type. When it is null,
     remove all marks of any type.
     */
-    removeMark(from, to, mark4) {
-      removeMark(this, from, to, mark4);
+    removeMark(from, to, mark5) {
+      removeMark(this, from, to, mark5);
       return this;
     }
     /**
@@ -6040,14 +6040,14 @@
     /**
     Add a mark to the set of stored marks.
     */
-    addStoredMark(mark4) {
-      return this.ensureMarks(mark4.addToSet(this.storedMarks || this.selection.$head.marks()));
+    addStoredMark(mark5) {
+      return this.ensureMarks(mark5.addToSet(this.storedMarks || this.selection.$head.marks()));
     }
     /**
     Remove a mark or mark type from the set of stored marks.
     */
-    removeStoredMark(mark4) {
-      return this.ensureMarks(mark4.removeFromSet(this.storedMarks || this.selection.$head.marks()));
+    removeStoredMark(mark5) {
+      return this.ensureMarks(mark5.removeFromSet(this.storedMarks || this.selection.$head.marks()));
     }
     /**
     Whether the stored marks were explicitly set for this transaction.
@@ -7146,7 +7146,7 @@
     matchesWidget(widget) {
       return false;
     }
-    matchesMark(mark4) {
+    matchesMark(mark5) {
       return false;
     }
     matchesNode(node, outerDeco, innerDeco) {
@@ -7515,25 +7515,25 @@
     }
   };
   var MarkViewDesc = class _MarkViewDesc extends ViewDesc {
-    constructor(parent, mark4, dom, contentDOM, spec) {
+    constructor(parent, mark5, dom, contentDOM, spec) {
       super(parent, [], dom, contentDOM);
-      this.mark = mark4;
+      this.mark = mark5;
       this.spec = spec;
     }
-    static create(parent, mark4, inline2, view2) {
-      let custom = view2.nodeViews[mark4.type.name];
-      let spec = custom && custom(mark4, view2, inline2);
+    static create(parent, mark5, inline2, view2) {
+      let custom = view2.nodeViews[mark5.type.name];
+      let spec = custom && custom(mark5, view2, inline2);
       if (!spec || !spec.dom)
-        spec = DOMSerializer.renderSpec(document, mark4.type.spec.toDOM(mark4, inline2), null, mark4.attrs);
-      return new _MarkViewDesc(parent, mark4, spec.dom, spec.contentDOM || spec.dom, spec);
+        spec = DOMSerializer.renderSpec(document, mark5.type.spec.toDOM(mark5, inline2), null, mark5.attrs);
+      return new _MarkViewDesc(parent, mark5, spec.dom, spec.contentDOM || spec.dom, spec);
     }
     parseRule() {
       if (this.damage & 4 || this.mark.type.spec.reparseInView)
         return null;
       return { mark: this.mark.type.name, attrs: this.mark.attrs, contentElement: this.contentDOM };
     }
-    matchesMark(mark4) {
-      return !(this.damage & 4) && this.mark.eq(mark4);
+    matchesMark(mark5) {
+      return !(this.damage & 4) && this.mark.eq(mark5);
     }
     markDamage(damage) {
       var _a;
@@ -10739,14 +10739,14 @@
   function mapChildren(oldChildren, newLocal, mapping, node, offset, oldOffset, options) {
     let children = oldChildren.slice();
     for (let i2 = 0, baseOffset = oldOffset; i2 < mapping.maps.length; i2++) {
-      let moved = 0;
+      let moved2 = 0;
       mapping.maps[i2].forEach((oldStart, oldEnd, newStart, newEnd) => {
         let dSize = newEnd - newStart - (oldEnd - oldStart);
         for (let i3 = 0; i3 < children.length; i3 += 3) {
           let end = children[i3 + 1];
-          if (end < 0 || oldStart > end + baseOffset - moved)
+          if (end < 0 || oldStart > end + baseOffset - moved2)
             continue;
-          let start2 = children[i3] + baseOffset - moved;
+          let start2 = children[i3] + baseOffset - moved2;
           if (oldEnd >= start2) {
             children[i3 + 1] = oldStart <= start2 ? -2 : -1;
           } else if (oldStart >= baseOffset && dSize) {
@@ -10754,7 +10754,7 @@
             children[i3 + 1] += dSize;
           }
         }
-        moved += dSize;
+        moved2 += dSize;
       });
       baseOffset = mapping.maps[i2].map(baseOffset, -1);
     }
@@ -11119,19 +11119,19 @@
   }
   function isMarkChange(cur, prev) {
     let curMarks = cur.firstChild.marks, prevMarks = prev.firstChild.marks;
-    let added = curMarks, removed = prevMarks, type, mark4, update;
+    let added = curMarks, removed = prevMarks, type, mark5, update;
     for (let i2 = 0; i2 < prevMarks.length; i2++)
       added = prevMarks[i2].removeFromSet(added);
     for (let i2 = 0; i2 < curMarks.length; i2++)
       removed = curMarks[i2].removeFromSet(removed);
     if (added.length == 1 && removed.length == 0) {
-      mark4 = added[0];
+      mark5 = added[0];
       type = "add";
-      update = (node) => node.mark(mark4.addToSet(node.marks));
+      update = (node) => node.mark(mark5.addToSet(node.marks));
     } else if (added.length == 0 && removed.length == 1) {
-      mark4 = removed[0];
+      mark5 = removed[0];
       type = "remove";
-      update = (node) => node.mark(mark4.removeFromSet(node.marks));
+      update = (node) => node.mark(mark5.removeFromSet(node.marks));
     } else {
       return null;
     }
@@ -11139,7 +11139,7 @@
     for (let i2 = 0; i2 < prev.childCount; i2++)
       updated.push(update(prev.child(i2)));
     if (Fragment.from(updated).eq(cur))
-      return { mark: mark4, type };
+      return { mark: mark5, type };
   }
   function looksLikeBlockJoin(old, start2, end, $newStart, $newEnd) {
     if (
@@ -11687,8 +11687,8 @@
         found2 = sel.from;
       } else {
         let movedPos = sel.from + (this.state.doc.content.size - prev.doc.content.size);
-        let moved = movedPos > 0 && movedPos < this.state.doc.content.size && this.state.doc.nodeAt(movedPos);
-        if (moved == sel.node)
+        let moved2 = movedPos > 0 && movedPos < this.state.doc.content.size && this.state.doc.nodeAt(movedPos);
+        if (moved2 == sel.node)
           found2 = movedPos;
       }
       this.dragging = new Dragging(dragging.slice, dragging.move, found2 < 0 ? void 0 : NodeSelection.create(this.state.doc, found2));
@@ -12750,6 +12750,65 @@
   var openSingleQuote = new InputRule(/(?:^|[\s\{\[\(\<'"\u2018\u201C])(')$/, "‘", { inCodeMark: false });
   var closeSingleQuote = new InputRule(/'$/, "’", { inCodeMark: false });
 
+  // src/listlook.js
+  var MAX_LEVELS = 8;
+  var MAX_START = 9999;
+  var NUMBERS = [["1.", "1.  2.  3."], ["1)", "1)  2)  3)"], ["a)", "a)  b)  c)"], ["a.", "a.  b.  c."], ["i.", "i.  ii.  iii."], ["1.1", "1  1.1  1.1.1"]];
+  var BULLETS = [["•", "•  Dot"], ["–", "–  Dash"], ["▪", "▪  Square"], ["✓", "✓  Tick"]];
+  var NUMBER = /^(?:([1aAiI])[.)]|\(([1aAiI])\))$/;
+  var BULLET = /^[^\p{L}\p{N}\p{M}\p{C}\p{Z}]$/u;
+  var isNumber = (marker) => marker === "1.1" || NUMBER.test(marker);
+  var isMarker = (marker) => typeof marker === "string" && (isNumber(marker) || BULLET.test(marker));
+  var usual = (ordered, level) => ordered ? "1." : ["•", "‣", "–"][level % 3];
+  function markerAt(look2, ordered, level) {
+    const markers = look2?.markers ?? [];
+    return markers[level] ?? (markers[markers.length - 1] === "1.1" ? "1.1" : usual(ordered, level));
+  }
+  function cleanLook(look2, ordered) {
+    const out = {};
+    const given = Array.isArray(look2?.markers) ? look2.markers.slice(0, MAX_LEVELS) : [];
+    if (given.every(isMarker) && given.length && isNumber(given[0]) === ordered) {
+      const markers = [...given];
+      while (markers.length && markers[markers.length - 1] === markerAt({ markers: markers.slice(0, -1) }, ordered, markers.length - 1)) markers.pop();
+      if (markers.length) out.markers = markers;
+    }
+    if (ordered && look2?.continues === true) out.continues = true;
+    else if (ordered && Number.isInteger(look2?.start) && look2.start > 1 && look2.start <= MAX_START) out.start = look2.start;
+    return Object.keys(out).length ? out : null;
+  }
+  function readLook(json, ordered) {
+    try {
+      return cleanLook(JSON.parse(json), ordered);
+    } catch {
+      return null;
+    }
+  }
+  function withMarker({ ordered, look: look2 }, level, marker) {
+    const now = level ? ordered : isNumber(marker);
+    const markers = now === ordered ? [...look2?.markers ?? []] : [];
+    for (let i2 = markers.length; i2 < level; i2 += 1) markers.push(markerAt(look2, now, i2));
+    markers[level] = marker;
+    if (marker === "1.1") markers.length = level + 1;
+    return { ordered: now, look: cleanLook({ ...look2, markers }, now) };
+  }
+  function counted(kind, n) {
+    if (kind === "1") return String(n);
+    let out = "";
+    if (/a/i.test(kind)) {
+      for (let left = n; left > 0; left = Math.floor((left - 1) / 26)) out = String.fromCharCode(97 + (left - 1) % 26) + out;
+    } else {
+      const parts = [[1e3, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
+      let left = n;
+      for (const [value2, letters] of parts) for (; left >= value2; left -= value2) out += letters;
+    }
+    return kind === kind.toUpperCase() ? out.toUpperCase() : out;
+  }
+  function markerText(marker, numbers) {
+    if (marker === "1.1") return numbers.join(".");
+    const kind = NUMBER.exec(marker);
+    return kind ? marker.replace(/[1aAiI]/, counted(kind[1] ?? kind[2], numbers[numbers.length - 1])) : marker;
+  }
+
   // src/charactermodel.js
   var MIN_SPACING = -50;
   var MAX_SPACING = 200;
@@ -13320,13 +13379,13 @@
   var blockAttrs = { id: { default: null }, dir: { default: "auto" }, lang: { default: null }, span: { default: null }, track: { default: null } };
   var textAttrs = { ...blockAttrs, format: { default: null } };
   var keptAttrs = ({ attrs: { id, dir, lang, span, format: format3, track: track2 } }) => ({ id, dir, lang, span, format: format3, track: track2 });
-  function listOf(node, ordered, content = node.content) {
+  function listOf(node, ordered, content = node.content, look2 = null) {
     const { nodes } = schema;
     const { track: track2, ...kept } = keptAttrs(node);
     const ends = track2 && { ...track2 };
     if (ends) delete ends.formatted;
     const text2 = nodes.item_text.create({ track: ends && Object.keys(ends).length ? ends : null }, content);
-    return nodes.list.create({ ...kept, ordered }, [nodes.list_item.create(null, [text2])]);
+    return nodes.list.create({ ...kept, ordered, look: look2 }, [nodes.list_item.create(null, [text2])]);
   }
   var STYLE_INSET = 12;
   function trackAttrs(node) {
@@ -13386,6 +13445,7 @@
     return values.includes(v) ? { [attr]: v } : {};
   }
   var pastedFormat = (dom) => readFormat(dom.getAttribute("data-format"));
+  var pastedList = (dom, ordered) => ({ ordered, look: readLook(dom.getAttribute("data-look"), ordered), format: pastedFormat(dom) });
   function pastedNote(dom) {
     try {
       const { inlines, endnote } = JSON.parse(dom.getAttribute("data-note"));
@@ -13409,9 +13469,9 @@
   var isFontName = (v) => /^[A-Za-z0-9 ]{1,64}$/.test(v);
   var isHalfPoints = (v) => Number.isInteger(Number(v)) && Number(v) >= 2 && Number(v) <= 1638;
   function styledSpan(apply2) {
-    return (mark4) => {
+    return (mark5) => {
       const el = document.createElement("span");
-      apply2(el, mark4.attrs.value);
+      apply2(el, mark5.attrs.value);
       return { dom: el, contentDOM: el };
     };
   }
@@ -13465,16 +13525,16 @@
         defining: true,
         attrs: { ...textAttrs, level: { default: 1 } },
         toDOM: (node) => [`h${node.attrs.level}`, domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level}` }), 0],
-        parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedLook(dom), level: Math.min(n, 3) }) }))
+        parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedLook(dom), level: n }) }))
       },
       list: {
         group: "block",
         content: "list_item+",
-        attrs: { ...textAttrs, ordered: { default: false } },
-        toDOM: (node) => [node.attrs.ordered ? "ol" : "ul", domAttrs(node, { class: "doc-block doc-list" }), 0],
+        attrs: { ...textAttrs, ordered: { default: false }, look: { default: null } },
+        toDOM: (node) => [node.attrs.ordered ? "ol" : "ul", domAttrs(node, { class: "doc-block doc-list", ...node.attrs.look && { "data-look": JSON.stringify(node.attrs.look) } }), 0],
         parseDOM: [
-          { tag: "ul", getAttrs: (dom) => ({ ordered: false, format: pastedFormat(dom) }) },
-          { tag: "ol", getAttrs: (dom) => ({ ordered: true, format: pastedFormat(dom) }) }
+          { tag: "ul", getAttrs: (dom) => pastedList(dom, false) },
+          { tag: "ol", getAttrs: (dom) => pastedList(dom, true) }
         ]
       },
       list_item: {
@@ -13656,7 +13716,7 @@
       // Phase WP: raised or lowered text ('super' or 'sub').
       script: {
         attrs: { value: {} },
-        toDOM: (mark4) => [mark4.attrs.value === "sub" ? "sub" : "sup", 0],
+        toDOM: (mark5) => [mark5.attrs.value === "sub" ? "sub" : "sup", 0],
         parseDOM: [
           { tag: "sup:not(.footnote-mark)", attrs: { value: "super" } },
           { tag: "sub", attrs: { value: "sub" } }
@@ -13729,6 +13789,116 @@
       }
     }
   });
+
+  // src/listmodel.js
+  function itemMarkers(doc3) {
+    const out = [];
+    const next2 = /* @__PURE__ */ new Map();
+    const items2 = ({ look: look2, ordered }, node, at, level, above, first) => {
+      const marker = markerAt(look2, ordered, level);
+      node.forEach((item2, offset, i2) => {
+        const numbers = isNumber(marker) ? [...above, first + i2] : above;
+        const pos = at + 1 + offset;
+        out.push({ pos, size: item2.nodeSize, text: markerText(marker, numbers) });
+        if (item2.childCount > 1) items2({ look: look2, ordered }, item2.child(1), pos + 1 + item2.child(0).nodeSize, level + 1, numbers, 1);
+      });
+    };
+    doc3.forEach(
+      (section, from) => section.forEach((block3, offset) => {
+        if (block3.type !== schema.nodes.list) return;
+        const { look: look2, ordered } = block3.attrs;
+        const kind = markerAt(look2, ordered, 0);
+        const first = look2?.start ?? (look2?.continues && next2.get(kind) || 1);
+        if (ordered) next2.set(kind, first + block3.childCount);
+        items2(block3.attrs, block3, from + 1 + offset, 0, [], first);
+      })
+    );
+    return out;
+  }
+  var depthOf = (item2) => 1 + (item2.childCount > 1 ? Math.max(...item2.child(1).content.content.map(depthOf)) : 0);
+  function withUnder(item2, more) {
+    if (!more.length) return item2;
+    const under = item2.childCount > 1 ? item2.child(1).content.content : [];
+    return item2.type.create(item2.attrs, [item2.firstChild, schema.nodes.sublist.create(null, [...under, ...more])]);
+  }
+  function moved(list2, path, inwards) {
+    const [i2, ...rest] = path;
+    const put2 = (from, count3, ...items2) => [...list2.slice(0, from), ...items2, ...list2.slice(from + count3)];
+    if (!rest.length) {
+      if (!inwards || !i2) return null;
+      const before = list2[i2 - 1];
+      const at = before.childCount > 1 ? before.child(1).childCount : 0;
+      return { items: put2(i2 - 1, 2, withUnder(before, [list2[i2]])), path: [i2 - 1, at] };
+    }
+    const under = list2[i2].child(1).content.content;
+    if (!inwards && rest.length === 1) {
+      const [k] = rest;
+      const left = under.slice(0, k);
+      const parent = list2[i2].type.create(list2[i2].attrs, [list2[i2].firstChild, ...left.length ? [schema.nodes.sublist.create(null, left)] : []]);
+      return { items: put2(i2, 1, parent, withUnder(under[k], under.slice(k + 1))), path: [i2 + 1] };
+    }
+    const inner = moved(under, rest, inwards);
+    if (!inner) return null;
+    const item2 = list2[i2].type.create(list2[i2].attrs, [list2[i2].firstChild, schema.nodes.sublist.create(null, inner.items)]);
+    return { items: put2(i2, 1, item2), path: [i2, ...inner.path] };
+  }
+  function moveItem(node, path, inwards) {
+    const next2 = moved(node.content.content, path, inwards);
+    if (!next2 || Math.max(...next2.items.map(depthOf)) > MAX_LEVELS) return null;
+    return { node: node.copy(Fragment.from(next2.items)), path: next2.path };
+  }
+  function listHere({ selection: { $from } }) {
+    if ($from.depth < 2 || $from.node(2).type !== schema.nodes.list) return null;
+    const path = [];
+    for (let d = 2; d < $from.depth; d += 2) path.push($from.index(d));
+    return { node: $from.node(2), pos: $from.before(2), path };
+  }
+  function itemTextAt(node, path) {
+    let at = 1;
+    let list2 = node;
+    path.forEach((index, n) => {
+      for (let i2 = 0; i2 < index; i2 += 1) at += list2.child(i2).nodeSize;
+      const item2 = list2.child(index);
+      at += 1;
+      if (n < path.length - 1) {
+        at += item2.firstChild.nodeSize + 1;
+        list2 = item2.child(1);
+      }
+    });
+    return at + 1;
+  }
+  var moveItemBy = (inwards) => (state, dispatch) => {
+    const here = listHere(state);
+    const next2 = here?.path.length && moveItem(here.node, here.path, inwards);
+    if (!next2) return false;
+    if (dispatch) {
+      const offset = state.selection.$from.parentOffset;
+      const tr = state.tr.replaceWith(here.pos, here.pos + here.node.nodeSize, next2.node);
+      tr.setSelection(TextSelection.create(tr.doc, here.pos + itemTextAt(next2.node, next2.path) + offset));
+      dispatch(tr.setMeta("label", "List level").scrollIntoView());
+    }
+    return true;
+  };
+  var atItemStart = ({ selection: { $from, empty: empty2 } }) => empty2 && $from.parent.type === schema.nodes.item_text && $from.parentOffset === 0;
+  var changeList = (change2) => (state, dispatch) => {
+    const { tr, selection } = state;
+    const here = listHere(state);
+    if (here) {
+      const { ordered: ordered2, look: look3 } = change2(here.node.attrs, Math.max(here.path.length, 1) - 1);
+      if (dispatch) dispatch(tr.setNodeMarkup(here.pos, null, { ...here.node.attrs, ordered: ordered2, look: look3 }).setMeta("label", "List format"));
+      return true;
+    }
+    const { $from } = selection;
+    if ($from.depth !== 2 || !$from.parent.isTextblock) return false;
+    const { ordered, look: look2 } = change2({ ordered: false, look: null }, 0);
+    if (dispatch) {
+      const pos = $from.before();
+      tr.replaceWith(pos, $from.after(), listOf($from.parent, ordered, $from.parent.content, look2));
+      tr.setSelection(TextSelection.create(tr.doc, pos + 3 + $from.parentOffset));
+      dispatch(tr.setMeta("label", "List format"));
+    }
+    return true;
+  };
 
   // src/sparklinemodel.js
   var DEFAULT_COLOR = "#1D4ED8";
@@ -13818,7 +13988,7 @@
       case "heading":
         return schema.nodes.heading.create({ ...text2, level: c.level }, inlinesToNodes(c.inlines));
       case "list":
-        return schema.nodes.list.create({ ...text2, ordered: c.ordered }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
+        return schema.nodes.list.create({ ...text2, ordered: c.ordered, look: cleanLook(c.look, c.ordered) }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
       case "table":
         return schema.nodes.table_ref.create({ ...base2, table: c.table, layout: c.layout || "fit_margin", lines: c.lines || "all", caption: c.caption || [] });
       case "chart":
@@ -13964,7 +14134,7 @@
   var STYLED = {
     paragraph: ({ style, align }) => ({ type: "paragraph", style, align }),
     heading: ({ level }) => ({ type: "heading", level }),
-    list: ({ ordered }) => ({ type: "list", ordered })
+    list: ({ ordered, look: look2 }) => ({ type: "list", ordered, ...look2 && { look: look2 } })
   };
   function blockLook({ type, attrs }) {
     const as = STYLED[type.name]?.(attrs);
@@ -13988,7 +14158,7 @@
         block3.content = { type: "heading", level: a.level, inlines: nodesToInlines(node) };
         break;
       case "list":
-        block3.content = { type: "list", ordered: a.ordered, items: itemsTo(node) };
+        block3.content = { ...STYLED.list(a), items: itemsTo(node) };
         break;
       case "table_ref":
         block3.content = { type: "table", table: a.table, layout: a.layout };
@@ -14066,8 +14236,8 @@
         at = index;
       } else if (at !== index) {
         cmds.push({ op: "move_section", section: s.id, index });
-        const [moved] = sim.splice(at, 1);
-        sim.splice(index, 0, moved);
+        const [moved2] = sim.splice(at, 1);
+        sim.splice(index, 0, moved2);
       }
       const cur = sim[index];
       if (cur.master_page !== s.master_page || (cur.title ?? null) !== (s.title ?? null)) {
@@ -14236,14 +14406,14 @@
     tr.delete(a, b);
     return true;
   }
-  function takeEnds(tr, ends, mark4, who, from, size) {
+  function takeEnds(tr, ends, mark5, who, from, size) {
     for (const { pos: before, whole: whole3 } of [...ends].reverse()) {
-      const pos = tr.mapping.slice(mark4).map(before);
+      const pos = tr.mapping.slice(mark5).map(before);
       const node = tr.doc.nodeAt(pos);
       if (trackOf(node).deleted) continue;
       const own = isOwn(node, who);
       const gone = whole3 && !node.content.size;
-      const last = size - (tr.docs[mark4] ?? tr.doc).content.size + tr.doc.content.size;
+      const last = size - (tr.docs[mark5] ?? tr.doc).content.size + tr.doc.content.size;
       if (node.isAtom && own) {
         tr.delete(pos, pos + node.nodeSize);
         continue;
@@ -14274,11 +14444,11 @@
         if (!node.isText || inserted.isInSet(node.marks)?.attrs.author === who.author) return;
         const look2 = lookOfMarks(node.marks);
         if (same2(look2, oldLook)) return;
-        const mark4 = formatted.isInSet(node.marks);
-        const was = mark4 ? mark4.attrs.was : oldLook;
+        const mark5 = formatted.isInSet(node.marks);
+        const was = mark5 ? mark5.attrs.was : oldLook;
         const range = [Math.max(from, pos, at), Math.min(to, pos + old.nodeSize, at + node.nodeSize)];
-        if (same2(was, look2)) changes2.push(() => mark4 && tr.removeMark(...range, formatted));
-        else if (mark4?.attrs.author !== who.author) changes2.push(() => tr.addMark(...range, formatted.create({ ...who, was })));
+        if (same2(was, look2)) changes2.push(() => mark5 && tr.removeMark(...range, formatted));
+        else if (mark5?.attrs.author !== who.author) changes2.push(() => tr.addMark(...range, formatted.create({ ...who, was })));
       });
     });
     changes2.forEach((change2) => change2());
@@ -14350,7 +14520,7 @@
       if (!node.isInline) out.push(node.copy(marked(node.content, change2, keep)));
       else if (keep(node)) out.push(node);
       else {
-        const plain = node.marks.filter((mark4) => !CHANGES.includes(mark4.type));
+        const plain = node.marks.filter((mark5) => !CHANGES.includes(mark5.type));
         out.push(node.mark(change2 ? change2.addToSet(plain) : plain));
       }
     });
@@ -14393,18 +14563,18 @@
     }
     /** The edit made `step`, which left `size` more behind at `from`. */
     follow(step2, from = 0, size = 0) {
-      const moved = step2.getMap();
-      this.at = this.at.filter(({ pos }) => !moved.mapResult(pos, -1).deletedAcross).map((k) => ({ pos: moved.map(k.pos, -1), size: k.size }));
+      const moved2 = step2.getMap();
+      this.at = this.at.filter(({ pos }) => !moved2.mapResult(pos, -1).deletedAcross).map((k) => ({ pos: moved2.map(k.pos, -1), size: k.size }));
       if (size) this.at.push({ pos: from, size });
     }
   };
   function changeAt(type, doc3, who, ...places) {
     for (const $pos of places.map((pos) => doc3.resolve(pos))) {
       for (const node of [$pos.nodeBefore, $pos.nodeAfter]) {
-        const mark4 = node && type.isInSet(node.marks);
-        if (!mark4 || mark4.attrs.author !== who.author) continue;
-        const ago = Date.parse(who.at) - Date.parse(mark4.attrs.at);
-        if (ago >= 0 && ago < ONE_CHANGE_MS) return mark4;
+        const mark5 = node && type.isInSet(node.marks);
+        if (!mark5 || mark5.attrs.author !== who.author) continue;
+        const ago = Date.parse(who.at) - Date.parse(mark5.attrs.at);
+        if (ago >= 0 && ago < ONE_CHANGE_MS) return mark5;
       }
     }
     return type.create(who);
@@ -14412,8 +14582,8 @@
   function takeOut(tr, inlines, who) {
     for (const { node, from, to } of [...inlines].reverse()) {
       if (isDeleted(node)) continue;
-      const mark4 = inserted2.isInSet(node.marks);
-      if (mark4 && mark4.attrs.author === who.author) {
+      const mark5 = inserted2.isInSet(node.marks);
+      if (mark5 && mark5.attrs.author === who.author) {
         tr.delete(from, to);
       } else {
         tr.addMark(from, to, changeAt(deleted, tr.doc, who, from, to));
@@ -14470,10 +14640,10 @@
   }
   function takeAway(tr, from, to, who) {
     const size = tr.doc.content.size;
-    const mark4 = tr.steps.length;
+    const mark5 = tr.steps.length;
     const ends = endsIn(tr.doc, from, to);
     takeOut(tr, inlinesIn(tr.doc, from, to), who);
-    takeEnds(tr, ends, mark4, who, from, to - from);
+    takeEnds(tr, ends, mark5, who, from, to - from);
     return to - from - size + tr.doc.content.size;
   }
   function replaceTracked(out, here, who) {
@@ -14484,8 +14654,8 @@
     if (stays && !text2 && isFiller(slice.content)) return stays - slice.size;
     const at = here.from + stays;
     const ends = text2 && endsOf(out.doc.resolve(at).parent);
-    const mark4 = text2 ? changeAt(inserted2, out.doc, who, at) : inserted2.create(who);
-    out.step(new ReplaceStep(at, at, markedSlice(slice, mark4, text2 ? void 0 : isDeleted)));
+    const mark5 = text2 ? changeAt(inserted2, out.doc, who, at) : inserted2.create(who);
+    out.step(new ReplaceStep(at, at, markedSlice(slice, mark5, text2 ? void 0 : isDeleted)));
     if (!text2) putBlocks(out, at, at + slice.size, who);
     else if (holdsBlocks(slice)) settleEnds(out, at, slice.size, ends, who);
     return stays;
@@ -14508,7 +14678,7 @@
   function hasChanges(content) {
     let any = false;
     content.descendants((node) => {
-      any = any || node.marks.some((mark4) => CHANGES.includes(mark4.type));
+      any = any || node.marks.some((mark5) => CHANGES.includes(mark5.type));
       return !any;
     });
     return any;
@@ -16193,14 +16363,14 @@
       return;
     }
     const { row: row2, col: col2 } = calc.sel;
-    const isNumber = (r2, c) => cellAt(r2, c)?.kind === "number";
+    const isNumber2 = (r2, c) => cellAt(r2, c)?.kind === "number";
     let r = row2 - 1;
-    while (r >= 1 && isNumber(r, col2)) r -= 1;
+    while (r >= 1 && isNumber2(r, col2)) r -= 1;
     let range = "";
     if (r < row2 - 1) range = rangeText({ top: r + 1, left: col2, bottom: row2 - 1, right: col2 });
     else {
       let c = col2 - 1;
-      while (c >= 1 && isNumber(row2, c)) c -= 1;
+      while (c >= 1 && isNumber2(row2, c)) c -= 1;
       if (c < col2 - 1) range = rangeText({ top: row2, left: c + 1, bottom: row2, right: col2 - 1 });
     }
     insertFunction("SUM", null, range);
@@ -16914,11 +17084,11 @@
       walk(node, a, look2, { ...at, link: true });
       out.appendChild(a);
     } else if (node.classList.contains("index-mark") && !at.index) {
-      const mark4 = doc3.createElement("span");
-      mark4.className = "index-mark";
-      for (const name of ["data-index", "data-index-sub"]) if (node.hasAttribute(name)) mark4.setAttribute(name, node.getAttribute(name));
-      walk(node, mark4, look2, { ...at, index: true });
-      out.appendChild(mark4);
+      const mark5 = doc3.createElement("span");
+      mark5.className = "index-mark";
+      for (const name of ["data-index", "data-index-sub"]) if (node.hasAttribute(name)) mark5.setAttribute(name, node.getAttribute(name));
+      walk(node, mark5, look2, { ...at, index: true });
+      out.appendChild(mark5);
     } else if (tag !== "o:p" || squeeze(node.textContent)) {
       walk(node, out, look2, at);
     }
@@ -17006,11 +17176,29 @@
     }
     return null;
   }
+  function pastedLook2(node) {
+    const markers = [];
+    let says = false;
+    for (let l = node; l; l = l.querySelector("ol, ul")) {
+      if (l.classList.contains("sublist")) return null;
+      const type = l.getAttribute("type");
+      const kind = l.localName === "ol" && /^[1aAiI]$/.test(type || "");
+      says ||= kind || l.localName !== node.localName;
+      markers.push(l.localName === "ul" ? markerAt(null, false, markers.length) : `${kind ? type : "1"}.`);
+    }
+    const start2 = node.localName === "ol" ? Number(node.getAttribute("start") ?? 1) : 1;
+    return says || start2 !== 1 ? JSON.stringify({ ...says && { markers }, start: start2 }) : null;
+  }
   function list(node, out, look2, at, nested = false) {
     const { doc: doc3 } = at.paste;
     const el = doc3.createElement(nested ? "ul" : node.localName);
-    if (nested) el.className = "sublist";
-    else keepFormat(node, el);
+    if (nested) {
+      el.className = "sublist";
+    } else {
+      keepFormat(node, el);
+      const look3 = node.getAttribute("data-look") || pastedLook2(node);
+      if (look3) el.setAttribute("data-look", look3);
+    }
     const after = at.after || doc3.createDocumentFragment();
     items(node, el, look2, { ...at, after });
     if (el.hasChildNodes()) out.appendChild(el);
@@ -17052,9 +17240,9 @@
       for (let p = first; at(p); ) {
         const next2 = p.nextElementSibling;
         const level = Number(at(p)[1]);
-        const mark4 = Array.from(p.querySelectorAll('span[style*="mso-list"]')).find((s) => /mso-list:\s*ignore/i.test(s.getAttribute("style")));
-        const tag = /^\(?[0-9A-Za-z\u09e6-\u09ef]{1,5}[.)]/.test(squeeze(mark4?.textContent || "")) ? "ol" : "ul";
-        if (mark4) mark4.remove();
+        const mark5 = Array.from(p.querySelectorAll('span[style*="mso-list"]')).find((s) => /mso-list:\s*ignore/i.test(s.getAttribute("style")));
+        const tag = /^\(?[0-9A-Za-z\u09e6-\u09ef]{1,5}[.)]/.test(squeeze(mark5?.textContent || "")) ? "ol" : "ul";
+        if (mark5) mark5.remove();
         while (open3.length && (open3.at(-1)[0] > level || open3.at(-1)[0] === level && open3.at(-1)[1].localName !== tag)) open3.pop();
         if (!open3.length || open3.at(-1)[0] < level) {
           const el = body.ownerDocument.createElement(tag);
@@ -17429,7 +17617,7 @@
   var cut = (s, max) => [...s].length > max ? `${[...s].slice(0, max - 1).join("")}…` : s;
   function crossRefTargets(blocks, look2 = {}) {
     const counts = { table: 0, figure: 0, equation: 0 };
-    const numbers = [0, 0, 0];
+    const numbers = [0, 0, 0, 0, 0, 0];
     const out = [];
     for (const { type, id, text: text2, attrs } of blocks) {
       const kind = KINDS[type];
@@ -17541,7 +17729,7 @@
     const fields = [
       { id: "list", label: "List", type: "select", value: attrs.list, options: LISTS },
       { id: "title", label: "Title (empty for none)", value: contentsTitle(attrs, look()) },
-      { id: "levels", label: "Headings listed", type: "select", value: String(attrs.levels || 3), options: [["1", "Heading 1 only"], ["2", "Headings 1 and 2"], ["3", "All headings"]] }
+      { id: "levels", label: "Headings listed", type: "select", value: String(attrs.levels || 3), options: [["1", "Heading 1 only"], ["2", "Headings 1 and 2"], ["3", "Headings 1 to 3"], ["4", "Headings 1 to 4"], ["5", "Headings 1 to 5"], ["6", "All headings"]] }
     ];
     dialog(change2 ? "Change contents list" : "Contents list", "Goes in after this paragraph. The pages fill it in and keep its page numbers right.", fields, change2 ? "Change" : "Insert", (values) => {
       const made = contentsFromForm(values, look());
@@ -18032,9 +18220,7 @@
     const pt = (v) => `${Math.round(v * 100) / 100}pt`;
     return {
       "--dg-body-size": pt(t.body_size_pt),
-      "--dg-h1-size": pt(t.heading_size_pt[0]),
-      "--dg-h2-size": pt(t.heading_size_pt[1]),
-      "--dg-h3-size": pt(t.heading_size_pt[2]),
+      ...Object.fromEntries(t.heading_size_pt.map((size, i2) => [`--dg-h${i2 + 1}-size`, pt(size)])),
       "--dg-line-height": String(Math.round((CAP_HEIGHT_EM + t.leading_em) * 1e3) / 1e3),
       "--dg-text-color": t.text_color,
       "--dg-heading-color": t.heading_color,
@@ -18146,7 +18332,7 @@
     list_of_figures: ["figures_title", "List of Figures"]
   };
   function paint2(s) {
-    const { node, dom, header, footer, tag, top, mark: mark4, back: back2 } = s;
+    const { node, dom, header, footer, tag, top, mark: mark5, back: back2 } = s;
     const a = node.attrs;
     dom.dataset.section = a.id || "";
     dom.dataset.master = a.master_page;
@@ -18169,7 +18355,7 @@
       running(footer, null);
       fill(top);
       fill(back2);
-      mark4.classList.add("hidden");
+      mark5.classList.add("hidden");
       return;
     }
     dom.classList.remove("sheet-unknown");
@@ -18211,15 +18397,15 @@
     fill(back2, behind(look2));
     const w = look2.watermark;
     if (w && w.text) {
-      mark4.classList.remove("hidden");
-      mark4.textContent = w.text;
-      mark4.style.top = g.watermarkTop;
-      if (/^#[0-9A-Fa-f]{6}$/.test(w.color)) mark4.style.color = w.color;
-      mark4.style.opacity = percent(w.opacity_percent);
-      mark4.style.fontSize = `${w.size_pt || 64}pt`;
-      mark4.style.rotate = w.straight ? "35deg" : "";
+      mark5.classList.remove("hidden");
+      mark5.textContent = w.text;
+      mark5.style.top = g.watermarkTop;
+      if (/^#[0-9A-Fa-f]{6}$/.test(w.color)) mark5.style.color = w.color;
+      mark5.style.opacity = percent(w.opacity_percent);
+      mark5.style.fontSize = `${w.size_pt || 64}pt`;
+      mark5.style.rotate = w.straight ? "35deg" : "";
     } else {
-      mark4.classList.add("hidden");
+      mark5.classList.add("hidden");
     }
   }
   function sectionView(node) {
@@ -18228,11 +18414,11 @@
     const header = drawn2("sheet-header");
     const footer = drawn2("sheet-footer");
     const top = drawn2("sheet-top");
-    const mark4 = drawn2("sheet-watermark hidden");
+    const mark5 = drawn2("sheet-watermark hidden");
     const back2 = drawn2("sheet-back");
     const body = h("div", { class: "sheet-body" });
-    const dom = h("section", { class: "doc-section sheet" }, back2, tag, mark4, header, top, body, footer);
-    const s = { node, dom, header, footer, tag, top, mark: mark4, back: back2 };
+    const dom = h("section", { class: "doc-section sheet" }, back2, tag, mark5, header, top, body, footer);
+    const s = { node, dom, header, footer, tag, top, mark: mark5, back: back2 };
     sheets.add(s);
     paint2(s);
     return {
@@ -19106,7 +19292,7 @@
     const { state } = view;
     if (b.node.type === schema.nodes.list) {
       if (b.node.attrs.ordered !== ordered) {
-        view.dispatch(state.tr.setNodeMarkup(b.pos, null, { ...b.node.attrs, ordered }));
+        view.dispatch(state.tr.setNodeMarkup(b.pos, null, { ...b.node.attrs, ordered, look: null }));
         return;
       }
       const paras = [];
@@ -19130,7 +19316,7 @@
     if ($from.parent.content.size === 0 && item2.childCount === 1) {
       const listDepth = $from.depth - 2;
       const list2 = $from.node(listDepth);
-      if (list2.type !== schema.nodes.list) return false;
+      if (list2.type !== schema.nodes.list) return moveItemBy(false)(state, dispatch);
       if (dispatch) {
         const itemStart = $from.before($from.depth - 1);
         const listEnd = $from.after(listDepth);
@@ -19258,6 +19444,9 @@
       if (b && b.node.type === schema.nodes.paragraph) setBlockAttrs(alignAttrs(v, b.node.attrs.format, store.state?.styles));
     },
     list: toggleList,
+    /** Changes how the list here is marked (`listlook.js`), or makes one. */
+    changeList: (change2) => changeList(change2)(view.state, view.dispatch),
+    moveItem: (inwards) => moveItemBy(inwards)(view.state, view.dispatch),
     dir: () => {
       const b = currentBlock(view.state);
       if (!b) return;
@@ -19490,6 +19679,13 @@
       const sel = view.state.selection;
       if (!sel.empty && sel.$from.parent.type === schema.nodes.item_text && !runInText(deleteSelection)) return false;
       return runInText(enter);
+    },
+    /** Tab, or with `back` Shift+Tab: at the start of a list item it moves
+     * the item a level in or out; elsewhere Tab types a tab. */
+    tab(back2) {
+      if (atItemStart(view.state)) return runInText(moveItemBy(!back2));
+      if (!back2) this.insert("	");
+      return true;
     },
     /** Shift+Enter: a line break in the same paragraph. */
     lineBreak() {
@@ -19726,11 +19922,11 @@
      * null. */
     at(clientX, clientY) {
       const hit = view.posAtCoords({ left: clientX, top: clientY });
-      const mark4 = hit && proofKey.getState(view.state).find(hit.pos, hit.pos)[0];
-      if (!mark4) return null;
-      const { issue } = mark4.spec;
-      const place3 = textPlace(view.state.doc.resolve(mark4.from));
-      return place3 && issue.at.footnote === void 0 ? { ...issue, at: { block: place3.block, slot: place3.slot, start: place3.offset, end: place3.offset + mark4.to - mark4.from } } : issue;
+      const mark5 = hit && proofKey.getState(view.state).find(hit.pos, hit.pos)[0];
+      if (!mark5) return null;
+      const { issue } = mark5.spec;
+      const place3 = textPlace(view.state.doc.resolve(mark5.from));
+      return place3 && issue.at.footnote === void 0 ? { ...issue, at: { block: place3.block, slot: place3.slot, start: place3.offset, end: place3.offset + mark5.to - mark5.from } } : issue;
     },
     /** Puts `text` in place of the issue's; false, with nothing done, when
      * its text is not (or no longer) there. */
@@ -19788,41 +19984,41 @@
       }
       const spec = { id: block3 || currentBlock(view.state)?.node.attrs.id };
       if (!spec.id || placeholderIds.has(spec.id)) return false;
-      let mark4;
-      if (from !== null && doc3.textBetween(from, to).trim()) mark4 = Decoration.inline(from, to, { class: "comment-on comment-now" }, { ...spec, words: true });
+      let mark5;
+      if (from !== null && doc3.textBetween(from, to).trim()) mark5 = Decoration.inline(from, to, { class: "comment-on comment-now" }, { ...spec, words: true });
       else {
         const at = blockPosById(spec.id);
-        mark4 = Decoration.node(at, at + doc3.nodeAt(at).nodeSize, { class: "comment-on comment-now" }, spec);
+        mark5 = Decoration.node(at, at + doc3.nodeAt(at).nodeSize, { class: "comment-on comment-now" }, spec);
       }
-      view.dispatch(view.state.tr.setMeta(draftKey, DecorationSet.create(doc3, [mark4])));
+      view.dispatch(view.state.tr.setMeta(draftKey, DecorationSet.create(doc3, [mark5])));
       return true;
     },
     /** What the comment being written is on now: `{ from, spots }` (as
      * `words` gives them) or `{ from, block }`; null when that is gone. */
     draft() {
-      const [mark4] = draftKey.getState(view.state).find();
-      if (!mark4) return null;
-      const { id, words: words2 } = mark4.spec;
-      if (!words2) return { from: mark4.from, block: id };
+      const [mark5] = draftKey.getState(view.state).find();
+      if (!mark5) return null;
+      const { id, words: words2 } = mark5.spec;
+      if (!words2) return { from: mark5.from, block: id };
       const spots = [];
-      view.state.doc.nodesBetween(mark4.from, mark4.to, (node, pos) => {
+      view.state.doc.nodesBetween(mark5.from, mark5.to, (node, pos) => {
         if (!node.isTextblock) return;
-        const from = Math.max(mark4.from, pos + 1);
-        const to = Math.min(mark4.to, pos + 1 + node.content.size);
+        const from = Math.max(mark5.from, pos + 1);
+        const to = Math.min(mark5.to, pos + 1 + node.content.size);
         if (from < to) spots.push({ from, to, place: wordsPlace(from, to) });
       });
-      return { from: mark4.from, spots };
+      return { from: mark5.from, spots };
     },
     dropDraft: () => view.dispatch(view.state.tr.setMeta(draftKey, DecorationSet.empty)),
     /** Puts the comment being written in the report, as one undo step; false
      * when its words are gone. */
     add(comment) {
-      const [mark4] = draftKey.getState(view.state).find();
-      if (!mark4) return false;
+      const [mark5] = draftKey.getState(view.state).find();
+      if (!mark5) return false;
       const { doc: doc3, tr } = view.state;
-      const { words: words2 } = mark4.spec;
-      if (words2) tr.addMark(mark4.from, mark4.to, schema.marks.comment.create({ id: comment.id }));
-      const block3 = words2 ? doc3.resolve(mark4.from).node(2).attrs.id : mark4.spec.id;
+      const { words: words2 } = mark5.spec;
+      if (words2) tr.addMark(mark5.from, mark5.to, schema.marks.comment.create({ id: comment.id }));
+      const block3 = words2 ? doc3.resolve(mark5.from).node(2).attrs.id : mark5.spec.id;
       tr.setMeta(draftKey, DecorationSet.empty).setMeta("label", "Comment");
       view.dispatch(tr.setMeta("commands", [{ op: "add_comment", comment: { ...comment, block: block3 } }]));
       return true;
@@ -19850,6 +20046,25 @@
       return whole3 ? view.nodeDOM(pos)?.getBoundingClientRect() : view.coordsAtPos(pos);
     }
   };
+  var listsOf = (doc3) => doc3.content.content.flatMap((section) => section.content.content.filter((b) => b.type === schema.nodes.list));
+  var listPlugin = new Plugin({
+    key: new PluginKey("lists"),
+    state: {
+      init: (_config, { doc: doc3 }) => ({ lists: listsOf(doc3), marks: markLists(doc3) }),
+      apply(tr, was) {
+        if (!tr.docChanged) return was;
+        const lists2 = listsOf(tr.doc);
+        const same3 = lists2.length === was.lists.length && lists2.every((l, i2) => l === was.lists[i2]);
+        return { lists: lists2, marks: same3 ? was.marks.map(tr.mapping, tr.doc) : markLists(tr.doc) };
+      }
+    },
+    props: {
+      decorations(state) {
+        return this.getState(state).marks;
+      }
+    }
+  });
+  var markLists = (doc3) => DecorationSet.create(doc3, itemMarkers(doc3).map(({ pos, size, text: text2 }) => Decoration.node(pos, pos + size, { "data-marker": text2 })));
   var hiddenKey = new PluginKey("hidden");
   var hiddenPlugin = marksPlugin(hiddenKey);
   function blocksOnScreen() {
@@ -19967,11 +20182,9 @@
   function triggerRules() {
     return inputRules({
       rules: [
-        new InputRule(/^#\s$/, (state, match, start2, end) => headingRule(state, start2, end, 1)),
-        new InputRule(/^##\s$/, (state, match, start2, end) => headingRule(state, start2, end, 2)),
-        new InputRule(/^###\s$/, (state, match, start2, end) => headingRule(state, start2, end, 3)),
+        new InputRule(/^(#{1,6})\s$/, (state, match, start2, end) => headingRule(state, start2, end, match[1].length)),
         new InputRule(/^[-*]\s$/, (state, match, start2, end) => listRule(state, start2, end, false)),
-        new InputRule(/^1[.)]\s$/, (state, match, start2, end) => listRule(state, start2, end, true))
+        new InputRule(/^(1[.)]|\(1\)|[ai]\)|\([ai]\))\s$/, (state, match, start2, end) => listRule(state, start2, end, true, match[1]))
       ]
     });
   }
@@ -19983,13 +20196,13 @@
     const node = tr.doc.nodeAt(pos);
     return tr.setNodeMarkup(pos, schema.nodes.heading, { ...keptAttrs(node), level });
   }
-  function listRule(state, start2, end, ordered) {
+  function listRule(state, start2, end, ordered, marker = null) {
     const $s = state.doc.resolve(start2);
     if ($s.parent.type !== schema.nodes.paragraph || $s.depth !== 2) return null;
     const para = $s.parent;
     const pos = $s.before();
     const rest = para.content.cut(end - $s.start());
-    const tr = state.tr.replaceWith(pos, pos + para.nodeSize, listOf(para, ordered, rest));
+    const tr = state.tr.replaceWith(pos, pos + para.nodeSize, listOf(para, ordered, rest, cleanLook({ markers: marker && [marker] }, ordered)));
     return tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 3)));
   }
   function plugins() {
@@ -20047,11 +20260,14 @@
         Backspace: passGone(-1),
         Delete: passGone(1),
         // Phase WP: a tab in a paragraph goes to its next tab stop.
+        // At the start of a list item, it moves the item in, as in Word.
         Tab: (state, dispatch) => {
+          if (atItemStart(state)) return moveItemBy(true)(state, dispatch) || true;
           if (state.selection.$from.parent.type !== schema.nodes.paragraph) return false;
           if (dispatch) dispatch(state.tr.insertText("	").scrollIntoView());
           return true;
-        }
+        },
+        "Shift-Tab": (state, dispatch) => atItemStart(state) && (moveItemBy(false)(state, dispatch) || true)
       }),
       keymap(baseKeymap),
       idPlugin,
@@ -20062,6 +20278,7 @@
       commentsPlugin,
       draftPlugin,
       hiddenPlugin,
+      listPlugin,
       new Plugin({
         view: () => ({
           update: (v, prev) => {
@@ -20108,7 +20325,7 @@
       transformPastedHTML: (html) => pasteUnderWay ? html : sanitizeHtml(html),
       transformPasted: (slice) => sanitizeSlice(slice, schema),
       // Dropped files never load in the page.
-      handleDrop: (v, event, _slice, moved) => {
+      handleDrop: (v, event, _slice, moved2) => {
         if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
           event.preventDefault();
           toast("Use + Image to add pictures; dropped files are not read.");
@@ -20116,7 +20333,7 @@
         }
         if (!v.dragging || !(v.state.selection instanceof TextSelection)) return false;
         const at = v.posAtCoords({ left: event.clientX, top: event.clientY });
-        if (at) dropRunner(v, at.pos, !moved);
+        if (at) dropRunner(v, at.pos, !moved2);
         event.preventDefault();
         return true;
       },
@@ -20223,12 +20440,12 @@
   function showColorPopover(anchor, kind) {
     const pop = $("popover-color");
     const { from } = view.state.selection;
-    const mark4 = view.state.doc.resolve(from).marks().find((m) => m.type.name === kind);
+    const mark5 = view.state.doc.resolve(from).marks().find((m) => m.type.name === kind);
     fill(
       pop,
       h("div", { class: "panel-label" }, kind === "highlight" ? "Highlight colour" : "Text colour"),
       colorPanel({
-        current: mark4 ? mark4.attrs.value : "",
+        current: mark5 ? mark5.attrs.value : "",
         used: usedColors(kind),
         noneLabel: kind === "highlight" ? "No highlight" : "Automatic",
         pick: (c) => {
@@ -20264,19 +20481,19 @@
   }
   function linkRange($pos, type = schema.marks.link) {
     const isLinked = (n) => n && n.isText ? type.isInSet(n.marks) : null;
-    const mark4 = isLinked($pos.nodeAfter) || isLinked($pos.nodeBefore);
-    if (!mark4) return null;
+    const mark5 = isLinked($pos.nodeAfter) || isLinked($pos.nodeBefore);
+    if (!mark5) return null;
     const at = $pos.parentOffset;
     let run2 = null;
     let found2 = null;
     $pos.parent.forEach((child, offset) => {
       if (found2) return;
-      const linked = child.isText && mark4.isInSet(child.marks);
+      const linked = child.isText && mark5.isInSet(child.marks);
       if (linked) run2 = run2 ? { from: run2.from, to: offset + child.nodeSize } : { from: offset, to: offset + child.nodeSize };
       else run2 = null;
       if (run2 && at >= run2.from && at <= run2.to) {
         const next2 = $pos.parent.childAfter(run2.to).node;
-        if (!next2 || !next2.isText || !mark4.isInSet(next2.marks)) found2 = run2;
+        if (!next2 || !next2.isText || !mark5.isInSet(next2.marks)) found2 = run2;
       }
     });
     return found2 ? { from: $pos.start() + found2.from, to: $pos.start() + found2.to } : null;
@@ -21474,7 +21691,7 @@
     let errorAt = null;
     let list2 = { start: 0, items: [] };
     let chosen = 0;
-    let moved = false;
+    let moved2 = false;
     const draw6 = () => {
       const c = ctx();
       const names = new Set(c.tables.map((t) => t.name.toLowerCase()));
@@ -21503,7 +21720,7 @@
     };
     const close6 = () => {
       list2 = { start: 0, items: [] };
-      moved = false;
+      moved2 = false;
       box.removeAttribute("aria-activedescendant");
       fill(strip, h("span", { class: "muted" }, hint));
     };
@@ -21526,7 +21743,7 @@
       }
       list2 = suggest(box.value, box.selectionStart, ctx(), 12, force);
       chosen = 0;
-      moved = false;
+      moved2 = false;
       if (!list2.items.length) {
         close6();
         if (force) fill(strip, h("span", { class: "muted" }, "No suggestions here."));
@@ -21558,7 +21775,7 @@
     const choose2 = (k) => {
       const n = list2.items.length;
       chosen = (k + n) % n;
-      moved = true;
+      moved2 = true;
       [...strip.children].forEach((b, j) => {
         b.classList.toggle("on", j === chosen);
         b.setAttribute("aria-selected", j === chosen ? "true" : "false");
@@ -21592,7 +21809,7 @@
       } else if (open3 && e.key === "Tab" && !e.shiftKey) {
         e.preventDefault();
         accept();
-      } else if (open3 && e.key === "Enter" && moved && !e.ctrlKey && !e.metaKey) {
+      } else if (open3 && e.key === "Enter" && moved2 && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         accept();
       } else if (open3 && (e.key === "ArrowDown" || e.key === "ArrowUp") && !e.ctrlKey) {
@@ -24492,11 +24709,11 @@
     if (!text2.startsWith("{\\rtf")) return found2;
     let depth = 0;
     let skipFrom = 0;
-    const mark4 = /[{}\\]/g;
-    for (let m = mark4.exec(text2); m && found2.length < MAX_PICTURES2; m = mark4.exec(text2)) {
+    const mark5 = /[{}\\]/g;
+    for (let m = mark5.exec(text2); m && found2.length < MAX_PICTURES2; m = mark5.exec(text2)) {
       const at = m.index;
       if (m[0] === "\\") {
-        mark4.lastIndex = at + 2;
+        mark5.lastIndex = at + 2;
         continue;
       }
       if (m[0] === "}") {
@@ -24513,17 +24730,17 @@
         const end = groupEnd(text2, at);
         found2.push(readPicture(text2.slice(at + 1, end)));
         depth -= 1;
-        mark4.lastIndex = end + 1;
+        mark5.lastIndex = end + 1;
       }
     }
     return found2;
   }
   function groupEnd(text2, at) {
     let depth = 0;
-    const mark4 = /[{}\\]/g;
-    mark4.lastIndex = at;
-    for (let m = mark4.exec(text2); m; m = mark4.exec(text2)) {
-      if (m[0] === "\\") mark4.lastIndex = m.index + 2;
+    const mark5 = /[{}\\]/g;
+    mark5.lastIndex = at;
+    for (let m = mark5.exec(text2); m; m = mark5.exec(text2)) {
+      if (m[0] === "\\") mark5.lastIndex = m.index + 2;
       else depth += m[0] === "{" ? 1 : -1;
       if (depth === 0) return m.index;
     }
@@ -25438,16 +25655,21 @@
       live.keys = live.keys.then(cutSelection);
       return;
     }
-    const mark4 = formatKey(e);
-    if (mark4) {
+    const mark5 = formatKey(e);
+    if (mark5) {
       e.preventDefault();
-      live.keys = live.keys.then(() => formatOnPage(() => editorCommands[mark4]()));
+      live.keys = live.keys.then(() => formatOnPage(() => editorCommands[mark5]()));
       return;
     }
-    const tab = e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
-    if (!tab && !isTypingKey(e)) return;
+    if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey && (!e.shiftKey || live.focus?.slot?.item)) {
+      e.preventDefault();
+      const back2 = e.shiftKey;
+      live.keys = live.keys.then(() => typeOnPage(back2 ? "untab" : "tab", "	"));
+      return;
+    }
+    if (!isTypingKey(e)) return;
     e.preventDefault();
-    const key = tab ? "	" : e.key;
+    const { key } = e;
     const kind = pageEdit(e);
     live.keys = live.keys.then(() => kind ? typeOnPage(kind, key) : typeHere(key));
   }
@@ -25574,13 +25796,15 @@
   async function typeOnPage(kind, key) {
     const edits = {
       text: () => (pageText.insert(key), true),
+      tab: () => pageText.tab(false),
+      untab: () => pageText.tab(true),
       back: () => pageText.remove(true),
       delete: () => pageText.remove(false),
       enter: () => pageText.split(),
       line: () => pageText.lineBreak()
     };
-    const text2 = kind === "text";
-    return editOnPage((caption2) => caption2 ? captionEdit(caption2, kind, key) : edits[kind](), text2 ? "" : key, text2 ? () => pageText.insert(key) : null);
+    const text2 = kind === "text" || kind === "tab";
+    return editOnPage((caption2) => caption2 ? captionEdit(caption2, text2 ? "text" : kind, key) : edits[kind](), text2 ? "" : key, text2 ? () => pageText.insert(key) : null);
   }
   function onBeforeInput(e) {
     if (e.isComposing || e.inputType === "insertCompositionText") return;
@@ -27763,7 +27987,7 @@
     });
     if (from < to) {
       for (const type of PAINTED) tr.removeMark(from, to, type);
-      for (const mark4 of look2.marks) tr.addMark(from, to, mark4);
+      for (const mark5 of look2.marks) tr.addMark(from, to, mark5);
     }
     if (tr.docChanged) view2.dispatch(tr.setMeta("label", "Format painter"));
   }
@@ -28077,9 +28301,9 @@
     node.descendants((n) => n.isText && words2.push(n));
     const set2 = styleText(text2);
     const keys2 = { small_caps: "small_caps", size: "size_half_pt", letter_spacing: "letter_spacing_tenths_pt" };
-    for (const mark4 of words2[0]?.marks ?? []) {
-      const key = keys2[mark4.type.name] ?? mark4.type.name;
-      if (set2[key] !== void 0 && words2.every((w) => mark4.isInSet(w.marks))) tr.removeMark(pos, pos + node.nodeSize, mark4.type);
+    for (const mark5 of words2[0]?.marks ?? []) {
+      const key = keys2[mark5.type.name] ?? mark5.type.name;
+      if (set2[key] !== void 0 && words2.every((w) => mark5.isInSet(w.marks))) tr.removeMark(pos, pos + node.nodeSize, mark5.type);
     }
   }
   function giveParagraphs(id) {
@@ -28783,13 +29007,13 @@
     const box = e.currentTarget.getBoundingClientRect();
     const look2 = await pagesText.read(() => lookHere(editorView()));
     const block3 = await spacedBlock();
-    const mark4 = (name) => look2?.marks.find((m) => m.type.name === name);
-    const spacing = Number(mark4("letter_spacing")?.attrs.value ?? 0);
+    const mark5 = (name) => look2?.marks.find((m) => m.type.name === name);
+    const spacing = Number(mark5("letter_spacing")?.attrs.value ?? 0);
     const ticked = (on2, words2) => on2 ? `✓ ${words2}` : words2;
     const drop = block3?.type.name === "paragraph" ? shownFormat(block3.attrs.format, store.state?.styles)?.drop_cap_lines ?? 0 : null;
     popMenu(
       [
-        [ticked(mark4("small_caps"), "Small capitals"), () => onText(() => editorCommands.smallCaps())],
+        [ticked(mark5("small_caps"), "Small capitals"), () => onText(() => editorCommands.smallCaps())],
         null,
         ...LETTER_SPACINGS.map(([tenths, words2]) => [ticked(tenths === spacing, words2), () => setSpacing(tenths || null)]),
         ["Other letter spacing…", () => otherSpacing(spacing)],
@@ -28808,6 +29032,79 @@
   function initCharacters() {
     $("fmt-characters").addEventListener("mousedown", (e) => e.preventDefault());
     $("fmt-characters").addEventListener("click", charactersMenu);
+  }
+
+  // src/lists.js
+  function onList(command) {
+    if (pagesText.inCell()) toast("Put the cursor in a list or a paragraph first.");
+    else formatSelection(command);
+  }
+  var mark3 = (marker) => onList(() => editorCommands.changeList((list2, level) => withMarker(list2, level, marker)));
+  var numberFrom = (from) => ({ ordered, look: look2 }) => ({ ordered: true, look: cleanLook({ markers: ordered ? look2?.markers : [], ...from }, true) });
+  function otherMarker(marker) {
+    dialog(
+      "Other number or bullet",
+      "Type how the first item should look: 1, a, A, i or I with a full stop or brackets, such as (a) or I., or any one sign as a bullet, such as ★.",
+      [{ id: "marker", label: "First item", value: marker }],
+      "Apply",
+      ({ marker: typed2 }) => {
+        if (!isMarker(typed2)) {
+          toast("Use one sign, or 1, a, A, i or I with a full stop or brackets, such as (a).", "error");
+          return false;
+        }
+        mark3(typed2);
+        return true;
+      }
+    );
+  }
+  function startAt(look2) {
+    dialog(
+      "First number",
+      "The number of the list’s first item. For letters, 3 is c.",
+      [{ id: "start", label: `Start at (1 to ${MAX_START})`, type: "number", min: 1, max: MAX_START, value: String(look2?.start ?? 1) }],
+      "Apply",
+      ({ start: start2 }) => {
+        if (!Number.isInteger(start2) || start2 < 1 || start2 > MAX_START) {
+          toast(`A list starts at a whole number from 1 to ${MAX_START}.`, "error");
+          return false;
+        }
+        onList(() => editorCommands.changeList(numberFrom({ start: start2 })));
+        return true;
+      }
+    );
+  }
+  async function listMenu(e) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const here = await pagesText.read(() => listHere(editorView().state));
+    const { ordered, look: look2 } = here?.node.attrs ?? { ordered: false, look: null };
+    const level = here ? here.path.length - 1 : 0;
+    const now = here && markerAt(look2, ordered, level);
+    const ticked = (on2, words2) => on2 ? `✓ ${words2}` : words2;
+    const kinds = (list2) => list2.map(([marker, words2]) => [ticked(marker === now, words2), () => mark3(marker)]);
+    const move2 = (inwards) => here && moveItem(here.node, here.path, inwards) ? () => onList(() => editorCommands.moveItem(inwards)) : null;
+    const numbered = Boolean(here) && ordered;
+    popMenu(
+      [
+        here ? `Items at level ${level + 1} of ${MAX_LEVELS}` : "Make this paragraph a list",
+        ...kinds(NUMBERS),
+        ...kinds(BULLETS),
+        ["Other…", () => otherMarker(now || "(a)")],
+        null,
+        [ticked(look2?.continues, "Continue the list above"), numbered ? () => onList(() => editorCommands.changeList(numberFrom({ continues: !look2?.continues }))) : null, "Its numbers go on from the last list above with the same kind of numbers"],
+        [look2?.start ? `✓ Start at ${look2.start}…` : "Start at…", numbered ? () => startAt(look2) : null],
+        null,
+        ["Move the item in", move2(true), "Under the item above it (Tab at the start of the item)"],
+        ["Move the item out", move2(false), "Up a level (Shift+Tab at the start of the item)"]
+      ],
+      box.left,
+      box.bottom + 4,
+      "List formats",
+      focusDocument
+    );
+  }
+  function initLists() {
+    $("fmt-list").addEventListener("mousedown", (e) => e.preventDefault());
+    $("fmt-list").addEventListener("click", listMenu);
   }
 
   // src/symbolmodel.js
@@ -29945,7 +30242,7 @@
       whole3.length ? call("live_blocks", { blocks: [...new Set(whole3.map((t) => t.block))] }) : none2
     ]);
     return [
-      ...(a.marks || []).flatMap(({ mark: mark4, at }) => pieces[mark4].ids.map((id) => ({ id, at }))),
+      ...(a.marks || []).flatMap(({ mark: mark5, at }) => pieces[mark5].ids.map((id) => ({ id, at }))),
       ...(b.marks || []).map(({ at }) => ({ id: DRAFT, at })),
       // An equation's box has no width of its own.
       ...(c.figures || []).flatMap((f) => whole3.filter((t) => t.block === f.block).map(({ id }) => ({ id, whole: true, at: { ...f, right: Math.max(f.right, f.left + 60) } })))
@@ -29961,7 +30258,7 @@
     if (pages()) {
       const boxes = await boxesOnPages(list2);
       if (seq !== margin.seq) return;
-      margin.marks = boxes.map((b, mark4) => ({ ...b, mark: mark4 }));
+      margin.marks = boxes.map((b, mark5) => ({ ...b, mark: mark5 }));
       for (const { id, at } of boxes) {
         const top = pagesComments.top(at.page, at.top);
         if (top !== null) keep(id, top);
@@ -30525,19 +30822,19 @@
   var within2 = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
   var whole2 = (v, low, high) => Number.isInteger(v) && within2(v, low, high);
   function watermarkFrom(form) {
-    const mark4 = { color: form.markcolor.toUpperCase(), opacity_percent: form.strength };
-    if (form.straight) mark4.straight = true;
+    const mark5 = { color: form.markcolor.toUpperCase(), opacity_percent: form.strength };
+    if (form.straight) mark5.straight = true;
     if (form.mark === "none") return { mark: { text: "" } };
     if (!whole2(form.strength, 0, 100)) return { error: "The watermark’s strength must be 0 to 100 percent, without decimals." };
     if (form.mark === "words") {
       const text2 = form.text.trim();
       if (!text2) return { error: "Type the watermark’s words." };
       if (!whole2(form.size, 12, 300)) return { error: "The watermark’s size must be 12 to 300 points, without decimals." };
-      return { mark: { ...mark4, text: text2, size_pt: form.size } };
+      return { mark: { ...mark5, text: text2, size_pt: form.size } };
     }
     if (!form.markpicture) return { error: "Choose the watermark’s picture." };
     if (!whole2(form.markwidth, 5, 100)) return { error: "The watermark’s width must be 5 to 100 percent of the page, without decimals." };
-    return { mark: { ...mark4, picture: { asset: form.markpicture, width_percent: form.markwidth } } };
+    return { mark: { ...mark5, picture: { asset: form.markpicture, width_percent: form.markwidth } } };
   }
   function designFromForm(form) {
     const { mark: watermark, error } = watermarkFrom(form);
@@ -30614,7 +30911,7 @@
     const edges2 = edgeNames(mirrored);
     const words2 = row(f.text("text", "Words"), f.number("size", "Size (points)"), f.color("markcolor", "Colour"));
     const logo = row(picture3("markpicture", "Picture"), f.number("markwidth", "Width (% of the page)"));
-    const mark4 = row(f.number("strength", "Strength (%)"), f.tick("straight", "Straight, not slanted"));
+    const mark5 = row(f.number("strength", "Strength (%)"), f.tick("straight", "Straight, not slanted"));
     const bandLook = [f.number("bandwidth", "Width (mm)"), f.color("bandcolor", "Colour")];
     const pictureStrength = f.number("picturestrength", "Strength (%)");
     const line = [f.number("thickness", "Thickness (points)"), f.number("distance", "From the paper’s edge (mm)"), f.color("linecolor", "Colour")];
@@ -30627,7 +30924,7 @@
       row(f.pick("mark", "Show", WATERMARKS)),
       words2,
       logo,
-      mark4,
+      mark5,
       ticks(everywhere("watermark")),
       heading("Background"),
       row(f.tick("colored", "Colour the page"), f.color("color", "Page colour")),
@@ -30644,7 +30941,7 @@
       const { mark: kind, band, line: style, colored, picture: photo } = f.read();
       show(words2, kind === "words");
       show(logo, kind === "picture");
-      show(mark4, kind !== "none");
+      show(mark5, kind !== "none");
       f.inputs.color.disabled = !colored;
       show(pictureStrength, Boolean(photo));
       for (const field of bandLook) show(field, band !== "none");
@@ -43325,7 +43622,7 @@
             name: "Paragraph",
             pri: 2,
             rows: [
-              ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]', "fmt-indent-less", "fmt-indent-more", "fmt-spacing"],
+              ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]', "fmt-list", "fmt-indent-less", "fmt-indent-more", "fmt-spacing"],
               ["fmt-dir", "fmt-lang", "fmt-hidden"]
             ]
           }
@@ -44769,7 +45066,7 @@
       item2.sheet.style.height = `${height}px`;
     });
     $("thumbs-count").textContent = String(sizes.length);
-    mark3(pagesView.shown());
+    mark4(pagesView.shown());
     paint7();
   }
   function paint7() {
@@ -44790,7 +45087,7 @@
     window.clearTimeout(thumbs.timer);
     thumbs.timer = window.setTimeout(draw5, DRAW_AFTER_MS);
   }
-  function mark3(i2) {
+  function mark4(i2) {
     const now = thumbs.items[i2];
     if (!now) return;
     thumbs.current = i2;
@@ -44806,14 +45103,14 @@
   function jump(i2) {
     if (!thumbs.items[i2]) return;
     thumbs.jumped = pagesView.go(i2) ? scrollPlace() : null;
-    mark3(i2);
+    mark4(i2);
     thumbs.items[i2].el.focus({ preventScroll: true });
   }
   function onScroll() {
     if (!active() || thumbs.frame) return;
     thumbs.frame = window.requestAnimationFrame(() => {
       thumbs.frame = 0;
-      if (thumbs.jumped !== scrollPlace()) mark3(pagesView.shown());
+      if (thumbs.jumped !== scrollPlace()) mark4(pagesView.shown());
       thumbs.jumped = null;
     });
   }
@@ -45360,6 +45657,7 @@
     initUnits();
     initRuler();
     initCharacters();
+    initLists();
     initSymbols();
     initHidden();
     initRecent();

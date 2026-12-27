@@ -9,7 +9,7 @@
 
 use std::fmt::Write as _;
 
-use docugrid_ast::{BlockId, ContentsList, Inline, endnote_number};
+use docugrid_ast::{BlockContent, BlockId, ContentsList, Inline, endnote_number};
 
 use super::{CompileError, Ctx, lit, text};
 use crate::textmap::Slot;
@@ -168,7 +168,8 @@ impl Ctx<'_> {
             format!("[{}]", text(title))
         };
         let mut s = format!("#outline(title: {title}, target: {target}");
-        if let Some(n) = levels {
+        if list == ContentsList::Headings {
+            let n = levels.unwrap_or(BlockContent::USUAL_CONTENTS_LEVELS);
             let _ = write!(s, ", depth: {n}");
         }
         s.push(')');

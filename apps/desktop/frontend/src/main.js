@@ -19,6 +19,7 @@ import { initParagraph } from './paragraph.js';
 import { initRuler } from './ruler.js';
 import { initUnits } from './units.js';
 import { initCharacters } from './characters.js';
+import { initLists } from './lists.js';
 import { initSymbols } from './symbols.js';
 import { initChanges } from './changes.js';
 import { initHidden, toggleHidden } from './hidden.js';
@@ -611,6 +612,7 @@ async function start() {
   initUnits();
   initRuler();
   initCharacters();
+  initLists();
   initSymbols();
   initHidden();
   initRecent();

@@ -776,6 +776,7 @@ mod tests {
             ]),
             BlockContent::List {
                 ordered: false,
+                look: crate::ListLook::default(),
                 items: vec![ListItem {
                     inlines: vec![Inline::text("one")],
                     children: vec![ListItem {

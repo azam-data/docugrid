@@ -977,7 +977,7 @@ textarea { font-family: var(--font-mono); resize: vertical; }
   font-size: var(--dg-body-size, 10.5pt); line-height: var(--dg-line-height, 1.364);
   color: var(--dg-text-color, #1F2328);
   display: flex; flex-direction: column; align-items: safe center; gap: 34px;
-  counter-reset: dg-h1 dg-h2 dg-h3;
+  counter-reset: dg-h1 dg-h2 dg-h3 dg-h4 dg-h5 dg-h6;
 }
 /* One sheet per section, at the Master Page's paper size and margins (set
    from DocState.page_looks by sheets.js). */
@@ -1024,20 +1024,31 @@ textarea { font-family: var(--font-mono); resize: vertical; }
 .pm-editor .align-center { text-align: center; }
 .pm-editor .align-end { text-align: end; }
 .pm-editor .align-justify { text-align: justify; }
-.pm-editor h1, .pm-editor h2, .pm-editor h3 { color: var(--dg-heading-color, #0B3D6B); font-weight: 700; line-height: 1.25; }
-.pm-editor h1 { font-size: var(--dg-h1-size, 17pt); margin: 1.1em 0 0.6em; }
-.pm-editor h2 { font-size: var(--dg-h2-size, 13.5pt); margin: 1.1em 0 0.6em; }
-.pm-editor h3 { font-size: var(--dg-h3-size, 11.5pt); margin: 1.1em 0 0.6em; }
-.sheet-body > h1:first-child, .sheet-body > h2:first-child, .sheet-body > h3:first-child { margin-top: 0; }
+.pm-editor :is(h1, h2, h3, h4, h5, h6) { color: var(--dg-heading-color, #0B3D6B); font-weight: 700; line-height: 1.25; margin: 1.1em 0 0.6em; }
+.pm-editor h1 { font-size: var(--dg-h1-size, 17pt); }
+.pm-editor h2 { font-size: var(--dg-h2-size, 13.5pt); }
+.pm-editor h3 { font-size: var(--dg-h3-size, 11.5pt); }
+.pm-editor h4 { font-size: var(--dg-h4-size, 11pt); }
+.pm-editor h5 { font-size: var(--dg-h5-size, 10.5pt); }
+.pm-editor h6 { font-size: var(--dg-h6-size, 10pt); }
+.sheet-body > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
 /* Heading numbers as the PDF prints them (1, 1.1, 1.1.1), when the theme
    numbers headings. */
-.pm-editor.numbered-headings h1 { counter-increment: dg-h1; counter-reset: dg-h2 dg-h3; }
-.pm-editor.numbered-headings h2 { counter-increment: dg-h2; counter-reset: dg-h3; }
-.pm-editor.numbered-headings h3 { counter-increment: dg-h3; }
+.pm-editor.numbered-headings h1 { counter-increment: dg-h1; counter-reset: dg-h2 dg-h3 dg-h4 dg-h5 dg-h6; }
+.pm-editor.numbered-headings h2 { counter-increment: dg-h2; counter-reset: dg-h3 dg-h4 dg-h5 dg-h6; }
+.pm-editor.numbered-headings h3 { counter-increment: dg-h3; counter-reset: dg-h4 dg-h5 dg-h6; }
+.pm-editor.numbered-headings h4 { counter-increment: dg-h4; counter-reset: dg-h5 dg-h6; }
+.pm-editor.numbered-headings h5 { counter-increment: dg-h5; counter-reset: dg-h6; }
+.pm-editor.numbered-headings h6 { counter-increment: dg-h6; }
 .pm-editor.numbered-headings h1::before { content: counter(dg-h1) "  "; }
 .pm-editor.numbered-headings h2::before { content: counter(dg-h1) "." counter(dg-h2) "  "; }
 .pm-editor.numbered-headings h3::before { content: counter(dg-h1) "." counter(dg-h2) "." counter(dg-h3) "  "; }
+.pm-editor.numbered-headings h4::before { content: counter(dg-h1) "." counter(dg-h2) "." counter(dg-h3) "." counter(dg-h4) "  "; }
+.pm-editor.numbered-headings h5::before { content: counter(dg-h1) "." counter(dg-h2) "." counter(dg-h3) "." counter(dg-h4) "." counter(dg-h5) "  "; }
+.pm-editor.numbered-headings h6::before { content: counter(dg-h1) "." counter(dg-h2) "." counter(dg-h3) "." counter(dg-h4) "." counter(dg-h5) "." counter(dg-h6) "  "; }
 .pm-editor ul, .pm-editor ol { margin: 0 0 10px 22px; }
+/* The numbers and bullets the pages show (`listPlugin` in editor.js). */
+.pm-editor li[data-marker]::marker { content: attr(data-marker) "  "; }
 .pm-editor [lang="bn"] { font-family: "Noto Sans Bengali", "Noto Sans", sans-serif; }
 .pm-editor [lang="ar"] { font-family: "Noto Naskh Arabic", "Noto Sans", sans-serif; }
 .pm-editor .ProseMirror-selectednode { outline: 2px solid var(--accent-border); }

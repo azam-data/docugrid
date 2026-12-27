@@ -412,8 +412,28 @@ fn block_looks(block: &Block, change: &LookChange) -> Vec<String> {
                 out.push(align.into());
             }
         }
-        (BlockContent::List { ordered, .. }, StyledAs::List { ordered: old }) if ordered != old => {
-            out.push(if *ordered { "numbered" } else { "bullets" }.into());
+        (
+            BlockContent::List { ordered, look, .. },
+            StyledAs::List {
+                ordered: old,
+                look: old_look,
+            },
+        ) => {
+            if ordered != old {
+                out.push(if *ordered { "numbered" } else { "bullets" }.into());
+            } else if look.markers != old_look.markers {
+                out.push(
+                    if *ordered {
+                        "kind of numbers"
+                    } else {
+                        "kind of bullets"
+                    }
+                    .into(),
+                );
+            }
+            if (look.start, look.continues) != (old_look.start, old_look.continues) {
+                out.push("first number".into());
+            }
         }
         _ => {}
     }

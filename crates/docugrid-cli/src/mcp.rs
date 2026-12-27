@@ -90,6 +90,10 @@ fn instructions(grants: &Grants) -> String {
          no_line_numbers, no_hyphenation, drop_cap_lines 2 to 6 (a large first letter); an empty paragraph with a bottom border alone is a divider \
          line); the edit command set_block_format sets it alone, and what it leaves out is automatic. \
          set_hyphenation {on} breaks long English words with a hyphen in the whole report. \
+         Headings have a level 1 to 6. Lists: a list block has ordered, items [{inlines, children}] and look \
+         {markers, start, continues}, all optional: markers gives each level's as its first item is written \
+         (\"1.\", \"a)\", \"(i)\", \"1.1\" for numbers with those above, or one sign as a bullet), start \
+         is the first number, continues: true goes on from the nearest list above with the same kind of numbers. \
          Own styles: save_style {style: {name, kind paragraph|character, text: marks, align, format}} adds a named \
          look, with id it changes that one, name included; remove_style {id} deletes it; styles in the state \
          lists them by id. A paragraph, heading or list uses one with format {\"style\":id}, words with marks \

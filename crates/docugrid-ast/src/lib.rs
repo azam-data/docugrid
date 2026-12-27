@@ -26,6 +26,7 @@ mod find;
 mod format;
 mod history;
 mod index;
+mod list;
 mod model;
 mod review;
 mod style;
@@ -43,6 +44,7 @@ pub use format::{
 };
 pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
 pub use index::{IndexItem, IndexPlace, index_items, index_mark_at};
+pub use list::{Counting, ListLook, Marker, Signs};
 pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citation, CitationStyle, Color,
     Comment, CommentId, CommentReply, ContentsList, Crop, Direction, Document, DocumentDetails,

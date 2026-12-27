@@ -104,6 +104,7 @@ fn sample() -> Document {
         track: Default::default(),
         content: BlockContent::List {
             ordered: true,
+            look: docugrid_ast::ListLook::default(),
             items: vec![ListItem {
                 inlines: vec![Inline::text("one")],
                 children: vec![ListItem {

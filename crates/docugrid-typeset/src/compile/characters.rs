@@ -128,26 +128,9 @@ impl Ctx<'_> {
 
     /// `s` (the text's markup) with the marks that Typst has as they are.
     pub(super) fn marked(&mut self, mut s: String, marks: &Marks) -> String {
-        let mut args = Vec::new();
-        if marks.bold {
-            args.push("weight: \"bold\"".to_string());
-        }
-        if marks.italic {
-            args.push("style: \"italic\"".to_string());
-        }
-        if let Some(c) = &marks.color {
-            args.push(format!("fill: {}", rgb(c.as_str())));
-        }
-        if let Some(font) = &marks.font
-            && let Some(list) = self.font_list(font)
-        {
-            args.push(format!("font: {list}"));
-        }
-        if let Some(size) = marks.size_half_pt {
-            args.push(format!("size: {}pt", num(f64::from(size) / 2.0)));
-        }
+        let args = self.text_args(marks);
         if !args.is_empty() {
-            s = format!("#text({})[{s}];", args.join(", "));
+            s = format!("#text({args})[{s}];");
         }
         if marks.underline {
             s = format!("#underline[{s}];");
@@ -168,6 +151,30 @@ impl Ctx<'_> {
             };
         }
         s
+    }
+
+    /// The arguments of Typst's `text` for `marks`: weight, colour, font and
+    /// size; empty for none.
+    pub(super) fn text_args(&mut self, marks: &Marks) -> String {
+        let mut args = Vec::new();
+        if marks.bold {
+            args.push("weight: \"bold\"".to_string());
+        }
+        if marks.italic {
+            args.push("style: \"italic\"".to_string());
+        }
+        if let Some(c) = &marks.color {
+            args.push(format!("fill: {}", rgb(c.as_str())));
+        }
+        if let Some(font) = &marks.font
+            && let Some(list) = self.font_list(font)
+        {
+            args.push(format!("font: {list}"));
+        }
+        if let Some(size) = marks.size_half_pt {
+            args.push(format!("size: {}pt", num(f64::from(size) / 2.0)));
+        }
+        args.join(", ")
     }
 }
 

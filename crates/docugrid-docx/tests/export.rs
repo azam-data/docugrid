@@ -1246,3 +1246,60 @@ fn own_styles_are_words_styles() {
     );
     assert!(run("Item").contains("<w:b/>") && par("Item").contains("ListParagraph"));
 }
+
+#[test]
+fn list_formats_and_small_headings_are_words_own() {
+    // Phase 12 session 4.
+    let words = |t: &str| serde_json::json!([{"type": "text", "text": t}]);
+    let list = |id: &str, format: serde_json::Value, ordered: bool, look: serde_json::Value| {
+        serde_json::json!({"id": id, "format": format, "content": {"type": "list", "ordered": ordered, "look": look,
+            "items": [{"inlines": words(id), "children": [{"inlines": words("under")}]}, {"inlines": words("more")}]}})
+    };
+    let none = serde_json::json!({});
+    let letters = serde_json::json!({"markers": ["(a)", "1.1", "▪"], "start": 3});
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "h", "content": {"type": "heading", "level": 6, "inlines": words("Deep")}},
+            list("one", none.clone(), true, letters),
+            list("two", none.clone(), true, none.clone()),
+            list("three", none.clone(), true, serde_json::json!({"continues": true})),
+            list("four", serde_json::json!({"style": "key"}), true, serde_json::json!({"continues": true})),
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let mut theme = serde_json::to_value(Theme::default()).unwrap();
+    theme["styles"] = serde_json::json!({"key": {"name": "Key", "text": {"bold": true, "underline": true, "color": "#7A1F3D"}}});
+    let theme = Theme::from_json(&serde_json::to_vec(&theme).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &charts(),
+        assets: &assets().0,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/lists.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let part = |name: &str| String::from_utf8(files[name].clone()).unwrap();
+    let (xml, numbering) = (part("word/document.xml"), part("word/numbering.xml"));
+    roxmltree::Document::parse(&numbering).expect("valid XML");
+    for want in [
+        "<w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"(%1)\"/>",
+        "<w:numFmt w:val=\"decimal\"/><w:isLgl/><w:lvlText w:val=\"%1.%2\"/>",
+        "<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"▪\"/>",
+        "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"3\"/>",
+        "<w:num w:numId=\"2\"><w:abstractNumId w:val=\"2\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/>",
+        // The third goes on as the second; the fourth looks different.
+        "<w:num w:numId=\"3\"><w:abstractNumId w:val=\"3\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"5\"/>",
+        "<w:rPr><w:b/><w:bCs/><w:color w:val=\"7A1F3D\"/></w:rPr></w:lvl>",
+    ] {
+        assert!(numbering.contains(want), "{want}: {numbering}");
+    }
+    assert!(!numbering.contains("w:numId=\"4\""));
+    assert!(xml.contains("<w:pStyle w:val=\"Heading6\"/>"));
+    assert!(part("word/styles.xml").contains("w:styleId=\"Heading6\""));
+}

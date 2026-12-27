@@ -10,7 +10,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{AstError, BlockTrack, FormatChange, ParagraphFormat, StyleId, Track};
+use crate::{AstError, BlockTrack, FormatChange, ListLook, ParagraphFormat, StyleId, Track};
 
 /// Schema version written by this build.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -719,12 +719,15 @@ pub enum BlockContent {
         inlines: Vec<Inline>,
     },
     Heading {
-        /// 1–3.
+        /// 1–6 ([`BlockContent::MAX_HEADING_LEVEL`]).
         level: u8,
         inlines: Vec<Inline>,
     },
     List {
         ordered: bool,
+        /// How its items are marked (Phase 12).
+        #[serde(default, skip_serializing_if = "ListLook::is_auto")]
+        look: ListLook,
         items: Vec<ListItem>,
     },
     /// A calculation table from `model.xlsx`, by name (resolved in Phase 2).
@@ -783,8 +786,8 @@ pub enum BlockContent {
         /// Its title; `None` is the theme's own for that list, empty is none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
-        /// The lowest heading level listed, 1 to 3 (headings only); `None`
-        /// is all.
+        /// The lowest heading level listed, 1 to 6 (headings only); `None`
+        /// is 3.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         levels: Option<u8>,
     },
@@ -803,6 +806,13 @@ pub enum ContentsList {
     Headings,
     Tables,
     Figures,
+}
+
+impl BlockContent {
+    /// Headings are 1 to 6, as in HTML and the levels a PDF can say.
+    pub const MAX_HEADING_LEVEL: u8 = 6;
+    /// The headings that a contents list which doesn't say has.
+    pub const USUAL_CONTENTS_LEVELS: u8 = 3;
 }
 
 /// A list item; nested items form sub-lists.

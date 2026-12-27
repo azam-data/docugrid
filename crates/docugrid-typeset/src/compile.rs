@@ -39,12 +39,14 @@ use crate::theme::{
 
 mod changes;
 mod characters;
+mod lists;
 mod notes;
 mod page_look;
 mod spacing;
 mod tables;
 
 pub use characters::change_color;
+pub use lists::marker_look;
 pub use page_look::{cover_width_mm, faded_picture};
 
 /// Largest generated markup accepted.
@@ -566,6 +568,8 @@ struct Ctx<'a> {
     shows_changes: bool,
     /// What goes at the end of the last item of the list being written.
     list_end: String,
+    /// The first numbers of the lists that don't start at 1.
+    list_starts: BTreeMap<&'a str, u32>,
     /// The block being written was taken out (a tracked change): it is
     /// shown, but not numbered or listed.
     gone: bool,
@@ -654,6 +658,12 @@ fn compile_with<'a>(
         endnotes: notes::Endnotes::default(),
         shows_changes: !cache_live && input.document.has_changes(),
         list_end: String::new(),
+        list_starts: input
+            .document
+            .list_starts()
+            .into_iter()
+            .map(|(id, n)| (id.as_str(), n))
+            .collect(),
         change_authors: input.document.change_authors(),
         gone: false,
     };
@@ -975,7 +985,7 @@ impl Ctx<'_> {
             "#show heading: set text(fill: {})",
             rgb(&typo.heading_color)
         );
-        for (i, size) in typo.heading_size_pt.iter().enumerate() {
+        for (i, size) in typo.heading_size_pt.all().iter().enumerate() {
             let _ = writeln!(
                 p,
                 "#show heading.where(level: {}): set text(size: {}pt)",
@@ -1585,14 +1595,19 @@ impl Ctx<'_> {
                 );
                 let heading = format!(
                     "#heading(level: {}, {})[{inner}] <{id}>",
-                    (*level).clamp(1, 3),
+                    (*level).clamp(1, BlockContent::MAX_HEADING_LEVEL),
                     if self.gone { UNLISTED } else { "..dg-hx" }
                 );
+                let heading = self.heading_number(heading);
                 self.line_spacing(block, heading)
             }
-            BlockContent::List { ordered, items } => {
+            BlockContent::List {
+                ordered,
+                look,
+                items,
+            } => {
                 self.list_end = self.text_end(block);
-                let list = self.list(*ordered, items, &block.id, &[])?;
+                let list = self.list(block, *ordered, look, items)?;
                 self.line_spacing(block, list)
             }
             BlockContent::PageBreak => format!("{}#pagebreak()", self.break_sign(block)),
@@ -1663,35 +1678,6 @@ impl Ctx<'_> {
         ));
         out.push_str("\n\n");
         Ok(())
-    }
-
-    /// A list; `path` is where its items sit in the block's item tree.
-    fn list(
-        &mut self,
-        ordered: bool,
-        items: &[ListItem],
-        id: &BlockId,
-        path: &[usize],
-    ) -> Result<String, CompileError> {
-        let mut parts = Vec::new();
-        for (n, it) in items.iter().enumerate() {
-            let mut item = path.to_vec();
-            item.push(n);
-            self.slot = Slot::Item(item.clone());
-            let mut s = self.inlines(&it.inlines, id)?;
-            s.push_str(&self.empty_line(&it.inlines, id));
-            s.push_str(&self.end_sign(it.track.inserted.as_ref(), it.track.deleted.as_ref()));
-            if !it.children.is_empty() {
-                s.push(' ');
-                s.push_str(&self.list(ordered, &it.children, id, &item)?);
-            }
-            if path.is_empty() && n + 1 == items.len() {
-                s.push_str(&std::mem::take(&mut self.list_end));
-            }
-            parts.push(format!("[{s}]"));
-        }
-        let f = if ordered { "enum" } else { "list" };
-        Ok(format!("#{f}({});", parts.join(", ")))
     }
 
     fn math(&mut self, latex: &str, id: &BlockId) -> Result<String, CompileError> {
@@ -2041,6 +2027,23 @@ impl Ctx<'_> {
             self.warnings.push(note);
         }
         None
+    }
+
+    /// `heading` with its number in the look its paragraph style gives the
+    /// words (which have it in their own marks).
+    fn heading_number(&mut self, heading: String) -> String {
+        let Some(style) = self.style_text.as_ref().map(lists::marker_look) else {
+            return heading;
+        };
+        let args = self.text_args(&Marks {
+            bold: false,
+            italic: false,
+            ..style
+        });
+        if args.is_empty() {
+            return heading;
+        }
+        format!("#[#show heading: set text({args})\n{heading}]")
     }
 
     /// What a figure takes besides its own: its number and place in the

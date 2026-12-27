@@ -2120,7 +2120,7 @@ impl From<&MasterPage> for PageLook {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TypeLook {
     pub body_size_pt: f64,
-    pub heading_size_pt: [f64; 3],
+    pub heading_size_pt: [f64; 6],
     pub text_color: String,
     pub heading_color: String,
     pub link_color: String,
@@ -2145,7 +2145,7 @@ impl From<&Typography> for TypeLook {
     fn from(t: &Typography) -> Self {
         Self {
             body_size_pt: t.body_size_pt,
-            heading_size_pt: t.heading_size_pt,
+            heading_size_pt: *t.heading_size_pt.all(),
             text_color: t.text_color.clone(),
             heading_color: t.heading_color.clone(),
             link_color: t.link_color.clone(),

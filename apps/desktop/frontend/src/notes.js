@@ -84,7 +84,7 @@ export function openContents(attrs, put, change = true) {
   const fields = [
     { id: 'list', label: 'List', type: 'select', value: attrs.list, options: LISTS },
     { id: 'title', label: 'Title (empty for none)', value: contentsTitle(attrs, look()) },
-    { id: 'levels', label: 'Headings listed', type: 'select', value: String(attrs.levels || 3), options: [['1', 'Heading 1 only'], ['2', 'Headings 1 and 2'], ['3', 'All headings']] },
+    { id: 'levels', label: 'Headings listed', type: 'select', value: String(attrs.levels || 3), options: [['1', 'Heading 1 only'], ['2', 'Headings 1 and 2'], ['3', 'Headings 1 to 3'], ['4', 'Headings 1 to 4'], ['5', 'Headings 1 to 5'], ['6', 'All headings']] },
   ];
   dialog(change ? 'Change contents list' : 'Contents list', 'Goes in after this paragraph. The pages fill it in and keep its page numbers right.', fields, change ? 'Change' : 'Insert', (values) => {
     const made = contentsFromForm(values, look());
