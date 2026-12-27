@@ -71,6 +71,10 @@ const RECOVERY: &str = "recovery copies are for people working in DocuGrid; agen
 /// when a change, an agent's too, was wrong.
 const VERSIONS: &str = "the versions kept in a report are for people working in DocuGrid";
 
+/// Why agents don't print: paper goes to a person's printer from their
+/// dialog.
+const PRINT: &str = "printing is for people at the Windows app; agents can export a PDF";
+
 /// Why agents don't see the writing settings: they are one person's, for
 /// all their reports.
 const WRITING: &str = "the writing settings and the user's own dictionary are for people";
@@ -165,6 +169,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::LiveEnd { .. } => ("live_end", Policy::Read),
         Request::ExportPdf { .. } => ("export_pdf", Policy::Export),
         Request::ExportDocx { .. } => ("export_docx", Policy::Export),
+        Request::Print { .. } => ("print", Policy::PeopleOnly(PRINT)),
         Request::SignbackOpenPdf { .. } => ("signback_open_pdf", Policy::Open),
         Request::SignbackAddScan { .. } => ("signback_add_scan", Policy::Open),
         Request::SignbackErase { .. } => ("signback_erase", Policy::Change),
@@ -390,6 +395,7 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("live_end", Policy::Read),
     ("export_pdf", Policy::Export),
     ("export_docx", Policy::Export),
+    ("print", Policy::PeopleOnly(PRINT)),
     ("signback_open_pdf", Policy::Open),
     ("signback_add_scan", Policy::Open),
     ("signback_erase", Policy::Change),

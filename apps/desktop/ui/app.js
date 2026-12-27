@@ -30281,6 +30281,7 @@
     return { name, title: title.trim() || null, numbers: runOn ? "run_on" : "restart", cover, contents };
   }
   var contentsNote = (runOn) => runOn ? "It lists the documents and their main headings." : "It lists the documents, with the pages counted from the first page of the PDF. A Word file has links in place of page numbers.";
+  var printedLine = (sheets2, printer) => `Sent ${sheets2 === 1 ? "1 page" : `${sheets2} pages`} to ${printer}. The printer’s own window shows how it goes.`;
 
   // src/publish.js
   var urls2 = [];
@@ -30410,6 +30411,35 @@
       status.textContent = r.message || "The export did not finish.";
     }
   }
+  async function print() {
+    const btn = $("btn-print");
+    const status = $("export-status");
+    btn.disabled = true;
+    status.textContent = "Checking the report…";
+    fill($("publish-warnings"));
+    await settled();
+    const signback_marks = $("chk-signback-marks").checked;
+    const r = await callInOrder("print", { signback_marks, changes: shownChanges("chk-pdf-changes"), group: groupChoice() });
+    btn.disabled = false;
+    if (r.kind === "printed") {
+      status.textContent = printedLine(r.sheets, r.printer);
+      toast(`Sent to ${r.printer}`);
+      if (r.warnings.length) fill($("publish-warnings"), r.warnings.map((w) => h("div", { class: "preview-warning" }, w)));
+    } else if (r.kind === "export_blocked") {
+      status.textContent = "Printing is blocked until these are fixed:";
+      fill($("publish-problems"), r.problems.map((p) => h("div", { class: "impact-item problem" }, p)));
+    } else if (r.kind === "cancelled") {
+      status.textContent = "";
+    } else {
+      status.textContent = r.message || "Nothing was printed.";
+    }
+  }
+  async function printFrom(name = THIS_DOCUMENT) {
+    emit("show-workspace", "publish");
+    subtab("pdf");
+    await listGroups(name);
+    await print();
+  }
   function subtab(name) {
     for (const t of ["pdf", "signback"]) {
       $(`subtab-${t}`).classList.toggle("active", t === name);
@@ -30437,6 +30467,8 @@
     on("quick-export", exportPdf);
     $("btn-export").addEventListener("click", exportPdf);
     $("btn-export-docx").addEventListener("click", exportDocx);
+    $("btn-print").addEventListener("click", print);
+    on("print", printFrom);
     $("select-pdf-preset").addEventListener("change", syncPreset);
     $("chk-pdf-changes").addEventListener("change", renderPages);
     $("chk-layers").addEventListener("change", () => {
@@ -46156,6 +46188,7 @@
         ["Move down", at < panel.groups.length - 1 ? moveTo(at + 1) : null],
         null,
         ["Export as one file…", group2.documents.length ? () => emit("export-group", name) : null, "All its documents in one PDF or Word file"],
+        ["Print…", group2.documents.length ? () => emit("print", name) : null, "All its documents, as their one PDF has them"],
         null,
         [
           "Delete",
@@ -46635,6 +46668,7 @@ Click to open. Drag to move. Right-click for more.`,
     const box = button5.getBoundingClientRect();
     popMenu(
       [
+        ["Print…", () => emit("print"), "The open document, from Windows’ print dialog: printer, pages and copies. A group prints from its menu in the Documents panel"],
         ["Documents in this file", openDocumentsPanel, "Several documents in one file, in groups: they share its tables, charts and look"],
         ["Document details…", openDetails, "Title, author, subject and keywords, for the PDF and the Word copy"],
         ["Document settings…", openSettings, "Values such as the period, that views, formulas and live values read to give this document its own numbers"],

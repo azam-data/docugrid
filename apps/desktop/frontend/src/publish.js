@@ -1,10 +1,10 @@
 // Publish workspace: preset, PDF layers, export checks, page preview, PDF
-// and Word export.
+// and Word export, and printing.
 import { call, callInOrder, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast } from './dom.js';
 import { store, on, emit } from './store.js';
 import { initSignback } from './signback.js';
-import { THIS_DOCUMENT, contentsNote, exportChoices, groupRequest, keptChoice } from './exportmodel.js';
+import { THIS_DOCUMENT, contentsNote, exportChoices, groupRequest, keptChoice, printedLine } from './exportmodel.js';
 
 let urls = [];
 
@@ -161,6 +161,39 @@ async function exportDocx() {
   }
 }
 
+/** Prints what Publish would export as a PDF, from Windows' print dialog. */
+async function print() {
+  const btn = $('btn-print');
+  const status = $('export-status');
+  btn.disabled = true;
+  status.textContent = 'Checking the report…';
+  fill($('publish-warnings'));
+  await settled();
+  const signback_marks = $('chk-signback-marks').checked;
+  const r = await callInOrder('print', { signback_marks, changes: shownChanges('chk-pdf-changes'), group: groupChoice() });
+  btn.disabled = false;
+  if (r.kind === 'printed') {
+    status.textContent = printedLine(r.sheets, r.printer);
+    toast(`Sent to ${r.printer}`);
+    if (r.warnings.length) fill($('publish-warnings'), r.warnings.map((w) => h('div', { class: 'preview-warning' }, w)));
+  } else if (r.kind === 'export_blocked') {
+    status.textContent = 'Printing is blocked until these are fixed:';
+    fill($('publish-problems'), r.problems.map((p) => h('div', { class: 'impact-item problem' }, p)));
+  } else if (r.kind === 'cancelled') {
+    status.textContent = '';
+  } else {
+    status.textContent = r.message || 'Nothing was printed.';
+  }
+}
+
+/** Opens Publish to print the group `name`, or the open document. */
+async function printFrom(name = THIS_DOCUMENT) {
+  emit('show-workspace', 'publish');
+  subtab('pdf');
+  await listGroups(name);
+  await print();
+}
+
 function subtab(name) {
   for (const t of ['pdf', 'signback']) {
     $(`subtab-${t}`).classList.toggle('active', t === name);
@@ -189,6 +222,8 @@ export function initPublish() {
   on('quick-export', exportPdf);
   $('btn-export').addEventListener('click', exportPdf);
   $('btn-export-docx').addEventListener('click', exportDocx);
+  $('btn-print').addEventListener('click', print);
+  on('print', printFrom);
   $('select-pdf-preset').addEventListener('change', syncPreset);
   $('chk-pdf-changes').addEventListener('change', renderPages);
   $('chk-layers').addEventListener('change', () => {

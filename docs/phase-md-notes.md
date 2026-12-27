@@ -34,7 +34,7 @@ phases before; their lines marked **Phase MD** are for this one.
 3. **MD-3:** the Documents panel. (Done.)
 4. **MD-4:** style changes for each document. (Done.)
 5. **MD-5, first half:** a group as one PDF or Word file. (Done.)
-6. **MD-5, second half:** printing from the app, for a document and a group.
+6. **MD-5, second half:** printing from the app, for a document and a group. (Done.)
 7. **MD-6:** mail merge; the phase's end.
 
 ## The file format (session 1)
@@ -193,25 +193,37 @@ phases before; their lines marked **Phase MD** are for this one.
   Documents are called as in the panel. Endnotes stay at each document's end and always start again.
 - **CI:** the Linux job has veraPDF check four group PDFs (`DOCUGRID_PDF_OUT`). It has not run yet.
 
-### For session 6 (printing)
+## Printing (session 6)
 
-- **What to print:** `Session::bundle(Target::Pdf, changes, group)` gives a document or a group, checked; `bundle.make(...)`
-  gives its PDF, with the preset `Print` and layers off. Print the pages of that PDF, so paper and PDF are the same.
-- **The dialog:** Windows' own is `PrintDlgExW` (Win32, common dialogs): printer, pages and copies, and a "current page"
-  choice. It needs the window's handle and gives a device context (`PD_RETURNDC`). Then `StartDocW`, and for each page
-  `StartPage`, the picture with `StretchDIBits`, `EndPage`; `EndDoc` at the end, `AbortDoc` on Cancel or an error.
-  `GetDeviceCaps` has the paper's size, the unprintable edge and the resolution.
-- **The packages, both listed already:** `windows-sys` 0.61 (more features in `apps/desktop/Cargo.toml`: probably
-  `Win32_UI_Controls_Dialogs`, `Win32_Graphics_Gdi`, `Win32_Storage_Xps`, `Win32_System_Memory`; not checked here, as the
-  package isn't fetched on Linux), and `hayro` 0.7 through `signback_core::Exported::render(page, dpi)`, which draws a page
-  of our own PDF as the sign-back studio does. Draw in bands or at 300 dpi at most: an A4 page at 600 dpi is about 140 MB.
-- **Where:** the dialog and the device context belong to the app (`apps/desktop/src`), behind a new call of `Host`; the
-  harness and the CLI answer that there is no printer. For agents: people only, as other windows are (`policy.rs`).
-  The unsafe calls go in one file of their own, as in `viewkey.rs`.
-- Each page may have a paper size and direction of its own: ask for it with `ResetDCW` between pages, and centre or shrink a
-  page that does not fit. The corner marks are 7 mm from the edge, which office printers can print.
+- **The request:** `print { signback_marks?, changes?, group? }` (`Request::Print`), answered by `printed { printer,
+  sheets, warnings }`, `cancelled`, `export_blocked` or an error. People only (`policy.rs`); not in the MCP text, as
+  other people-only commands aren't.
+- **The session's side** is `print_ops.rs`: the same `bundle` as the export (so the same checks and blocks), then the
+  dialog, then in `Step::Later` the PDF with the preset `Print` and layers off (`Bundle::pdf`, which the PDF export uses
+  too), opened again to draw its pages.
+- **What every system shares** is `docugrid_core::print` (`print.rs`, with unit tests): `print_order` (ranges, copies,
+  collate; pages past the end are left out with a note), `place` (own size in the middle, smaller only when larger than
+  the paper), `is_landscape`, `draw_dpi` (the printer's, at most 300, less for pages over 36 million pixels),
+  `PrintPages` (the PDF's pages drawn with hayro, as BGRX rows from the top; `signback_core::Exported::render_rgba` is
+  new) and the `Printer` trait.
+- **`Host::choose_printer`** has a default that answers `NO_PRINTER`, so the harness, the CLI and the tests' hosts
+  needed no change. `tests/session.rs` has a stand-in printer (`PaperTray`) that draws every sheet.
+- **Windows** (`apps/desktop/src/printer.rs`, all the unsafe calls): `PrintDlgExW` on a thread of its own with COM
+  (STA), owned by the main window (`hwnd()`), with `PD_RETURNDC`, no selection and no current page; copies and collate
+  are done by DocuGrid (`nCopies`, `PD_COLLATE`). Printing: `StartDocW`, for each run `ResetDCW` to turn the paper when
+  the page's direction differs, `GetDeviceCaps` (physical size, offsets, dpi), `StretchDIBits` of a 32-bit picture,
+  `EndPage`; `AbortDoc` on an error. windows-sys features added: Gdi, Storage_Xps, System_Com, System_Memory,
+  UI_Controls_Dialogs. It was checked with clippy for `x86_64-pc-windows-gnu` in a scratch crate with the same
+  windows-sys 0.61.2 (the app itself can't be built on Linux); it has never run.
+- **The app:** Publish › **Print…** (beside the exports, with the same group and choices), **File › Print…** (the open
+  document), and **Print…** in a group's menu in the Documents panel (`emit('print', name)`). `printedLine` in
+  `exportmodel.js`. Ctrl+P still opens the page preview, as before.
 
 ### For session 7
+
+- **Printing:** the Windows CI job is the first real build of `printer.rs`; if it fails, the scratch check missed
+  something about tauri's `hwnd()` (in `host.rs`). The guide and Help need printing (`docs/guide/export-pdf.md`); e2e
+  could press Print… and expect the harness's "There is no printer here" line.
 
 - `work_out(id, false)` puts a document's numbers in Calc and the charts without opening it; end with the open one. For
   mail merge, set the settings from the row's cells and call it for each row, but don't keep the rows. The combined PDF is
@@ -226,6 +238,11 @@ phases before; their lines marked **Phase MD** are for this one.
 
 ### Known limits
 
+- Printing (session 6): pages are sent as pictures, at most 300 dpi, so a 600 dpi printer prints text a little less
+  sharp than from a PDF reader, and a big job is large in the printer's queue. No "current page" or "selection" in the
+  dialog. The paper's size isn't changed for a page: a larger page is made smaller. Every layer prints. No cancel button
+  of DocuGrid's own while it prints (the printer's queue can cancel). Sign-back of a page printed this way needs a PDF
+  exported with the same choices; whether it is found is item 72.
 - A group's PDF has the fonts of each document once for each, so many short documents make a larger file than one long one.
 - In the Word file of a group, a contents list is filled when Word updates its fields. LibreOffice shows the first
   footnote of a later document as 0; by the format's rules Word starts at 1 (nobody has looked in Word itself).
@@ -272,3 +289,7 @@ phases before; their lines marked **Phase MD** are for this one.
   the render worker's, clippy, the red-team cases `documents`, 250 unit tests, Publish with jsdom to a PDF and a Word file,
   and the Word file opened in LibreOffice. Not run: the Windows app, e2e, veraPDF, memory with several long documents. The
   template guide's test, which runs only when core is tested together with the cli, had failed since session 4: mended.
+- **Session 6, on the cloud machine:** core and cli tests (the same six failures), the new print tests with the stand-in
+  printer (one document, a group with a cover, no printer), clippy, 251 unit tests, `npm run check`, Publish and the menus
+  with jsdom (the harness answers that there is no printer), and `printer.rs` with clippy for Windows in a scratch crate.
+  Not run: the Windows app, a real printer, e2e, typing speed (no key changed). Manual checks 61-72.

@@ -126,3 +126,32 @@ with its settings.
 59. In that file, the second document with its larger text has styles such as "heading 1 (2)". Change one: only that
     document changes.
 60. A group of ten or more documents, or two of 100 pages each, exports without an error. Tell me how long it takes.
+
+## Printing from the app (session 6)
+
+Real printing was never tried on the cloud machine: there it went to a stand-in printer that drew the pages. Use a
+real printer for these, or **Microsoft Print to PDF** where a line says so.
+
+61. **File › Print…** opens Windows' own print dialog over DocuGrid, with your printers, **All** pages and 1 copy.
+    Cancel: nothing is printed and the status line under the buttons is empty.
+62. Print the open document on paper. The pages are as in the exported PDF: same size, nothing cut off but what is very
+    near the edge, text sharp. The status line says how many pages went to which printer.
+63. Choose **Pages** `1, 3-4` with 2 copies and **Collate** ticked: 1 3 4, 1 3 4 come out. Untick **Collate**: 1 1, 3 3, 4 4.
+64. Ask for pages past the last one (say `2-99` in a 5-page report): pages 2 to 5 print, and a line says those after the
+    last weren't printed.
+65. A report with a landscape section: its pages print turned on the paper, the others upright. Try with **Microsoft
+    Print to PDF** too and open the file it makes.
+66. An A5 report on A4 paper prints at its own size in the middle of the sheet; an A3 report on A4 is made smaller to fit.
+67. In a file with two documents, open a group's menu in the Documents panel and pick **Print…**: Publish opens with that
+    group chosen and the dialog comes up. The group prints as its one PDF would be (cover, contents and numbering as you
+    set them in Publish).
+68. In Publish, **Print…** follows the choices there: the group, the sign-back marks and **Show them in the PDF** for
+    tracked changes. The layer boxes don't matter: every layer prints.
+69. Print 20 pages or more: you can keep typing while they go to the printer, and the printer's own queue shows the job
+    with the report's (or group's) title.
+70. Turn the printer off (or pause it) and print: DocuGrid says the printer didn't take the document or a page, and
+    doesn't hang. Turn it on again: nothing half-printed comes out later.
+71. A printer with 600 or 1200 dpi: print a page with small text and a chart, and say if it looks less sharp than
+    printing the exported PDF from Foxit.
+72. Corner marks: print a page with the sign-back marks on, sign it, scan it, and check it in the **Sign-Back Studio**
+    against a PDF you export with the same choices. Tell me whether it is found.

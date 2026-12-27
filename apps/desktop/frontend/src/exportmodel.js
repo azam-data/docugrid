@@ -27,3 +27,6 @@ export const contentsNote = (runOn) =>
   runOn
     ? 'It lists the documents and their main headings.'
     : 'It lists the documents, with the pages counted from the first page of the PDF. A Word file has links in place of page numbers.';
+
+/** What to say when the pages went to the printer. */
+export const printedLine = (sheets, printer) => `Sent ${sheets === 1 ? '1 page' : `${sheets} pages`} to ${printer}. The printer’s own window shows how it goes.`;

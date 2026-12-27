@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use crate::print::{NO_PRINTER, PrintAsk, Printer};
+
 /// Kinds of file the user can be asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
@@ -63,7 +65,7 @@ impl FileKind {
     }
 }
 
-/// Native services: file dialogs and the system browser. The desktop app
+/// Native services: file dialogs, the print dialog and the system browser. The desktop app
 /// implements this with real dialogs; tests use fixed answers.
 pub trait Host: Send {
     /// Asks the user for an existing file. `None` when they cancel.
@@ -75,4 +77,14 @@ pub trait Host: Send {
     /// # Errors
     /// A message for the user when the link cannot be opened.
     fn open_link(&mut self, url: &str) -> Result<(), String>;
+
+    /// Shows the print dialog: the printer, pages and copies. `None` when
+    /// the user cancels. Only the Windows app has printers.
+    ///
+    /// # Errors
+    /// A message for the user when there is no printer or the dialog fails.
+    fn choose_printer(&mut self, ask: &PrintAsk) -> Result<Option<Box<dyn Printer>>, String> {
+        let _ = ask;
+        Err(NO_PRINTER.to_owned())
+    }
 }

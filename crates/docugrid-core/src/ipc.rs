@@ -716,6 +716,21 @@ pub enum Request {
         #[serde(default)]
         group: Option<GroupExport>,
     },
+    /// Print the PDF the export would make, of the open document or of a
+    /// group, from the Windows print dialog (asks for the printer, pages
+    /// and copies). People only.
+    Print {
+        /// Draw the 1 mm sign-back corner marks (default on).
+        #[serde(default = "default_true")]
+        signback_marks: bool,
+        /// Show the tracked changes (default: the final text).
+        #[serde(default)]
+        changes: bool,
+        /// Print the documents of a group, as its one PDF would have them
+        /// (default: the open document).
+        #[serde(default)]
+        group: Option<GroupExport>,
+    },
     /// Sign-back Review Studio, step 1: pick the exported PDF that was
     /// printed and signed. Clears any scans from an earlier PDF.
     SignbackOpenPdf,
@@ -1872,6 +1887,14 @@ pub enum Response {
     Exported {
         file_name: String,
         pages: usize,
+        warnings: Vec<String>,
+    },
+    /// The pages went to the printer.
+    Printed {
+        /// The printer's name.
+        printer: String,
+        /// Sheets sent, copies included.
+        sheets: u64,
         warnings: Vec<String>,
     },
     /// A Word copy was written.

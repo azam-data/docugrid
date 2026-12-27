@@ -3,9 +3,11 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dgd_vault::crypto::KdfParams;
+use docugrid_core::print::{Order, PageChoice, PrintAsk, PrintPages, Printer};
 use docugrid_core::{FileKind, Host, Session, SessionConfig};
 use serde_json::{Value, json};
 
@@ -16,6 +18,47 @@ struct FakeHost {
     save: VecDeque<PathBuf>,
     links: Vec<String>,
     asked: Vec<FileKind>,
+    /// What the print dialog answers; none for Cancel.
+    printer: Option<PageChoice>,
+    /// The sheets that came out, and the jobs' names.
+    printed: Arc<Mutex<Printed>>,
+}
+
+/// A stand-in for a printer: it draws each page as a real one would, and
+/// keeps what it drew.
+#[derive(Debug, Default)]
+struct Printed {
+    jobs: Vec<String>,
+    /// For each sheet: the page (from 0), its size in millimetres, and
+    /// whether anything dark was drawn on it.
+    sheets: Vec<(usize, (f64, f64), bool)>,
+}
+
+#[derive(Debug)]
+struct PaperTray {
+    choice: PageChoice,
+    out: Arc<Mutex<Printed>>,
+}
+
+impl Printer for PaperTray {
+    fn name(&self) -> String {
+        "Test printer".into()
+    }
+    fn choice(&self) -> PageChoice {
+        self.choice.clone()
+    }
+    fn print(self: Box<Self>, pages: &PrintPages, order: &Order) -> Result<(), String> {
+        for run in &order.runs {
+            let size = pages.size_mm(run.page).ok_or("no such page")?;
+            let picture = pages.draw(run.page, 50.0).ok_or("not drawn")?;
+            assert_eq!(picture.bgrx.len(), picture.width * picture.height * 4);
+            let dark = picture.bgrx.chunks_exact(4).any(|p| p[0] < 128);
+            for _ in 0..run.times {
+                self.out.lock().unwrap().sheets.push((run.page, size, dark));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Host for FakeHost {
@@ -30,6 +73,15 @@ impl Host for FakeHost {
     fn open_link(&mut self, url: &str) -> Result<(), String> {
         self.links.push(url.to_owned());
         Ok(())
+    }
+    fn choose_printer(&mut self, ask: &PrintAsk) -> Result<Option<Box<dyn Printer>>, String> {
+        self.printed.lock().unwrap().jobs.push(ask.title.clone());
+        Ok(self.printer.clone().map(|choice| {
+            Box::new(PaperTray {
+                choice,
+                out: Arc::clone(&self.printed),
+            }) as Box<dyn Printer>
+        }))
     }
 }
 
@@ -268,6 +320,109 @@ fn exports_layered_pdf_and_word_copy() {
     let bytes = std::fs::read(&docx).unwrap();
     assert!(bytes.starts_with(b"PK"));
     assert!(s.host_mut().asked.contains(&FileKind::Docx));
+}
+
+#[test]
+fn prints_the_pages_of_the_pdf_on_the_chosen_printer() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000001",
+            json!([{"type":"text","text":"Liquidity stayed strong"}]),
+        ),
+    );
+    // Cancel in the dialog prints nothing.
+    let r = call(&mut s, &json!({"cmd":"print"}));
+    assert_eq!(kind(&r), "cancelled", "{r}");
+    assert!(s.host_mut().printed.lock().unwrap().sheets.is_empty());
+
+    // Page 1 twice, uncollated, and pages 3 to 5 that the report hasn't.
+    s.host_mut().printer = Some(PageChoice {
+        ranges: vec![(1, 1), (3, 5)],
+        copies: 2,
+        collate: false,
+    });
+    let r = call(&mut s, &json!({"cmd":"print","signback_marks":false}));
+    assert_eq!(kind(&r), "printed", "{r}");
+    assert_eq!(r["printer"], "Test printer");
+    assert_eq!(r["sheets"], 2);
+    let warned = r["warnings"].as_array().unwrap();
+    assert!(
+        warned
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("weren't printed")),
+        "{r}"
+    );
+    let printed = s.host_mut().printed.lock().unwrap();
+    assert_eq!(printed.sheets.len(), 2);
+    let (page, (w, h), dark) = printed.sheets[0];
+    assert_eq!(page, 0);
+    assert!(
+        (w - 210.0).abs() < 0.5 && (h - 297.0).abs() < 0.5,
+        "{w} x {h}"
+    );
+    assert!(dark, "the text is on the page");
+    assert_eq!(printed.jobs.len(), 2);
+}
+
+#[test]
+fn a_group_prints_as_its_one_pdf() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000001",
+            json!([{"type":"text","text":"Dhaka"}]),
+        ),
+    );
+    let r = call(&mut s, &json!({"cmd":"add_document","title":"Khulna"}));
+    assert_ne!(kind(&r), "error", "{r}");
+    s.host_mut().printer = Some(PageChoice::default());
+    let r = call(
+        &mut s,
+        &json!({"cmd":"print","group":{"title":"Branch pack","cover":true}}),
+    );
+    assert_eq!(kind(&r), "printed", "{r}");
+    let printed = s.host_mut().printed.lock().unwrap();
+    // The cover, then a page for each document.
+    assert_eq!(printed.sheets.len(), 3, "{printed:?}");
+    assert_eq!(printed.jobs, ["Branch pack"]);
+    let pages: Vec<usize> = printed.sheets.iter().map(|s| s.0).collect();
+    assert_eq!(pages, [0, 1, 2]);
+}
+
+#[test]
+fn without_a_printer_the_answer_says_so() {
+    let mut s = Session::new(OnlyFiles, SessionConfig::default()).unwrap();
+    let r: Value = serde_json::from_str(&s.call(r#"{"cmd":"print"}"#)).unwrap();
+    assert_eq!(kind(&r), "error", "{r}");
+    assert!(
+        r["message"].as_str().unwrap().contains("Export a PDF"),
+        "{r}"
+    );
+}
+
+/// A host with no printer, as the harness and the command line are.
+#[derive(Debug)]
+struct OnlyFiles;
+
+impl Host for OnlyFiles {
+    fn pick_open(&mut self, _: FileKind) -> Option<PathBuf> {
+        None
+    }
+    fn pick_save(&mut self, _: FileKind, _: &str) -> Option<PathBuf> {
+        None
+    }
+    fn open_link(&mut self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[test]

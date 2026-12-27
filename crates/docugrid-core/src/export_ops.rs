@@ -19,6 +19,7 @@ use docugrid_media::{AssetStore, ExportPreset};
 use docugrid_typeset::theme::{Theme, names};
 use docugrid_typeset::{
     CompileError, Conformance, DocumentOptions, Group, LayerOptions, Member, RenderOptions,
+    RenderedDocument, Runner, TypesetError,
 };
 
 use super::{RenderInput, Result, Session, Step, safe_file_stem, typeset_layers, typeset_message};
@@ -36,7 +37,7 @@ pub(super) struct PdfLook {
 }
 
 impl PdfLook {
-    fn preset(&self) -> ExportPreset {
+    pub(super) fn preset(&self) -> ExportPreset {
         match self.preset {
             Preset::Print => ExportPreset::Print,
             Preset::Digital => ExportPreset::Digital,
@@ -44,7 +45,7 @@ impl PdfLook {
         }
     }
 
-    fn options(&self, timeout: std::time::Duration) -> DocumentOptions {
+    pub(super) fn options(&self, timeout: std::time::Duration) -> DocumentOptions {
         DocumentOptions {
             pdf: RenderOptions {
                 conformance: Conformance::PdfA2aAndUa1,
@@ -64,14 +65,14 @@ impl PdfLook {
 
 /// What the file is made for: Word has no rule for the order of headings.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Target {
+pub(super) enum Target {
     Pdf,
     Word,
 }
 
 /// All that a file is made from.
-struct Bundle {
-    title: String,
+pub(super) struct Bundle {
+    pub(super) title: String,
     /// The group's own pages.
     front: Option<RenderInput>,
     /// The documents, with what the group's contents list calls them. One
@@ -80,7 +81,7 @@ struct Bundle {
     /// Whether the numbers run on; `None` for a document by itself.
     group: Option<GroupNumbers>,
     /// What to tell the user beside the file's own warnings.
-    notes: Vec<String>,
+    pub(super) notes: Vec<String>,
 }
 
 impl Bundle {
@@ -109,10 +110,24 @@ impl Bundle {
             run_on: self.group == Some(GroupNumbers::RunOn),
         })
     }
+
+    /// The PDF of the document or the group.
+    pub(super) fn pdf(
+        &self,
+        runner: &dyn Runner,
+        preset: ExportPreset,
+        options: &DocumentOptions,
+    ) -> std::result::Result<RenderedDocument, TypesetError> {
+        self.make(
+            preset,
+            |input| docugrid_typeset::render_document_with(runner, input, options),
+            |group| docugrid_typeset::render_group_with(runner, group, options),
+        )
+    }
 }
 
 /// What stops an export, or an answer to give instead of one.
-enum Stopped {
+pub(super) enum Stopped {
     Problems(Vec<String>),
     Failed(String),
 }
@@ -124,7 +139,7 @@ impl From<String> for Stopped {
 }
 
 /// `warnings` and then `notes`, each once.
-fn all_notes(warnings: Vec<String>, notes: Vec<String>) -> Vec<String> {
+pub(super) fn all_notes(warnings: Vec<String>, notes: Vec<String>) -> Vec<String> {
     let mut seen = BTreeSet::new();
     let all = warnings.into_iter().chain(notes);
     all.filter(|w| seen.insert(w.clone())).collect()
@@ -149,12 +164,7 @@ impl<H: Host> Session<H> {
         let options = look.options(self.config.export_timeout);
         let runner = Arc::clone(&self.runner);
         Ok(Step::Later(Box::new(move || {
-            let made = bundle.make(
-                preset,
-                |input| docugrid_typeset::render_document_with(&*runner, input, &options),
-                |group| docugrid_typeset::render_group_with(&*runner, group, &options),
-            );
-            match made {
+            match bundle.pdf(&*runner, preset, &options) {
                 Ok(out) => match write_atomic(&path, &out.pdf) {
                     Ok(()) => Response::Exported {
                         file_name: file_name(&path),
@@ -210,7 +220,7 @@ impl<H: Host> Session<H> {
     }
 
     /// Copies and checks all that the export needs.
-    fn bundle(
+    pub(super) fn bundle(
         &mut self,
         target: Target,
         changes: bool,
@@ -384,7 +394,7 @@ impl<H: Host> Session<H> {
 }
 
 impl Stopped {
-    fn answer(self) -> Result<Step> {
+    pub(super) fn answer(self) -> Result<Step> {
         match self {
             Self::Problems(problems) => Ok(Step::Reply(Response::ExportBlocked { problems })),
             Self::Failed(message) => Err(message),

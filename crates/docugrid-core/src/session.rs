@@ -55,6 +55,8 @@ mod hidden_ops;
 mod live_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
+#[path = "print_ops.rs"]
+mod print_ops;
 #[path = "proof_ops.rs"]
 mod proof_ops;
 #[path = "safety_ops.rs"]
@@ -1016,6 +1018,11 @@ impl<H: Host> Session<H> {
                 self.export_pdf(&look, changes, group.as_ref())
             }
             Request::ExportDocx { changes, group } => self.export_docx(changes, group.as_ref()),
+            Request::Print {
+                signback_marks,
+                changes,
+                group,
+            } => self.print(signback_marks, changes, group.as_ref()),
             Request::SignbackOpenPdf => reply(self.signback_open_pdf()?),
             Request::SignbackAddScan { page } => self.signback_add_scan(page),
             Request::SignbackErase { scan, strokes } => reply(self.signback_erase(scan, strokes)?),

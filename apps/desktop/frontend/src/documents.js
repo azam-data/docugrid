@@ -190,6 +190,7 @@ function groupMenu(group, x, y) {
       ['Move down', at < panel.groups.length - 1 ? moveTo(at + 1) : null],
       null,
       ['Export as one file…', group.documents.length ? () => emit('export-group', name) : null, 'All its documents in one PDF or Word file'],
+      ['Print…', group.documents.length ? () => emit('print', name) : null, 'All its documents, as their one PDF has them'],
       null,
       [
         'Delete',
