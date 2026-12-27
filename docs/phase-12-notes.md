@@ -201,3 +201,12 @@ styles, list formats and the report's look, 5 sessions).
   (`pagemath.js`) and the classic editor's keymap. Ctrl+R never loads the window again.
 - **Known limits:** the Word copy has no heading numbers; the look has no line
   spacing (a template can set `leading_em`); lists and captions can't be aligned.
+- **Typing speed** (`typingcheck --in-process`, on the cloud machine): 95 keys in 100
+  within 16 ms at 33 pages and 33 ms at 108; with every paragraph in a style of its
+  own and a list of 40 items in each section (`--styled`, new), 20 ms at 43 pages and
+  42 ms at 138. The target is 100 ms.
+- **Checked on the cloud machine:** ast, typeset, docx, core and cli tests (the known
+  failures: four need the data engine, one the font test), 236 unit tests, `npm run
+  check`, clippy, the window and the keys in jsdom in both editors, a sample as a PDF
+  and as a Word copy through LibreOffice. The rest (e2e, Windows) is in the pull
+  request's checks.
