@@ -1572,9 +1572,20 @@ body.editor-window .sql-result.sql-result-short { max-height: calc(34vh - 60px);
   user-select: text;
 }
 
-/* New from template (part 6-6). */
+/* New from template (part 6-6; the list with previews, Phase 12). */
+.modal-card.tpl-wide { width: 760px; }
+.tpl-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; max-height: 60vh; overflow: auto; padding: 2px; }
+.tpl-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 8px; text-align: start; white-space: normal; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); }
+.tpl-card:hover { border-color: var(--accent); }
+.tpl-page { height: 180px; display: flex; align-items: center; justify-content: center; background: var(--bg-panel); border-radius: var(--radius-sm); }
+.tpl-page img { max-width: 92%; max-height: 172px; background: #FFF; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+.tpl-no-page { padding: 8px; font-size: 11px; text-align: center; color: var(--text-muted); }
+.tpl-name { font-size: 12.5px; font-weight: 600; }
+.tpl-about { font-size: 11px; font-weight: 400; color: var(--text-secondary); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .tpl-fields { display: grid; grid-template-columns: max-content 1fr; gap: 6px 10px; align-items: center; margin-top: 8px; }
 .tpl-fields label { font-size: 12px; }
+.tpl-fields label:has(+ textarea) { align-self: start; padding-top: 7px; }
+.tpl-fields textarea { font-family: inherit; }
 .tpl-fields .tpl-required::after { content: " *"; color: var(--danger, #B91C1C); }
 .tpl-problems { margin: 8px 0 0; padding-left: 18px; max-height: 260px; overflow: auto; font-size: 12px; }
 .tpl-problems li { margin-bottom: 4px; }

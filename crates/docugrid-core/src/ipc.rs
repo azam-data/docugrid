@@ -310,12 +310,22 @@ pub enum Request {
         #[serde(default)]
         to: Option<String>,
     },
-    /// Pick a template and check it (part 6-6): its fields when it is
-    /// fine, or every problem when not. The checked template waits for
-    /// `template_create`.
-    TemplateOpen,
+    /// The templates to pick from: those in the folder `templates` beside
+    /// the program, each with an `id` for the commands below.
+    Templates,
+    /// The first page of a listed template with its fields' examples filled
+    /// in, as an SVG picture. Answers `preview`, or `template_problems`.
+    TemplatePreview { id: String },
+    /// Check a template: its fields when it is fine, or every problem when
+    /// not. `id` is a listed one; without it, a template file is picked. The
+    /// checked template waits for `template_create`.
+    TemplateOpen {
+        #[serde(default)]
+        id: Option<String>,
+    },
     /// Make a new, unsaved report from the template `template_open`
-    /// checked, filling in its fields.
+    /// checked, filling in its fields by name. A field with `multiline` takes
+    /// several lines, with a line feed between them.
     TemplateCreate {
         #[serde(default)]
         values: BTreeMap<String, String>,
@@ -1445,6 +1455,10 @@ pub enum Response {
         document: Document,
         state: DocState,
     },
+    /// The templates to pick from, by name.
+    Templates {
+        templates: Vec<TemplateView>,
+    },
     /// A checked template's fields, to ask for (part 6-6).
     TemplateFields {
         name: String,
@@ -2487,6 +2501,14 @@ pub struct SecurityView {
     pub agent_last: Option<String>,
 }
 
+/// One template to pick.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TemplateView {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+}
+
 /// One field of a template, to ask for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TemplateFieldView {
@@ -2494,4 +2516,8 @@ pub struct TemplateFieldView {
     pub label: String,
     pub example: String,
     pub required: bool,
+    /// It takes several lines.
+    pub multiline: bool,
+    /// Longest value, in characters.
+    pub max_chars: usize,
 }

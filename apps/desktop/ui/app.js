@@ -75,6 +75,14 @@
   function show(el, visible2 = true) {
     el.classList.toggle("hidden", !visible2);
   }
+  function openModal(id) {
+    show($(id), true);
+    const first = $(id).querySelector("input, button.btn-primary");
+    if (first) first.focus();
+  }
+  function closeModal(id) {
+    show($(id), false);
+  }
   function svgUrl(svg2) {
     return URL.createObjectURL(new Blob([svg2], { type: "image/svg+xml" }));
   }
@@ -4954,15 +4962,15 @@
       }
     }
     close($to) {
-      let close5 = this.findCloseLevel($to);
-      if (!close5)
+      let close6 = this.findCloseLevel($to);
+      if (!close6)
         return null;
-      while (this.depth > close5.depth)
+      while (this.depth > close6.depth)
         this.closeFrontierNode();
-      if (close5.fit.childCount)
-        this.placed = addToFragment(this.placed, close5.depth, close5.fit);
-      $to = close5.move;
-      for (let d = close5.depth + 1; d <= $to.depth; d++) {
+      if (close6.fit.childCount)
+        this.placed = addToFragment(this.placed, close6.depth, close6.fit);
+      $to = close6.move;
+      for (let d = close6.depth + 1; d <= $to.depth; d++) {
         let node = $to.node(d), add = node.type.contentMatch.fillBefore(node.content, true, $to.index(d));
         this.openFrontierNode(node.type, node.attrs, add);
       }
@@ -13907,7 +13915,7 @@
   }
   function edgesAt(cells, row2, col2, { rows = 1, cols = 1 } = {}) {
     const line = (r, c, side) => cells[r]?.[c]?.look?.borders?.[side];
-    const first = (count3, pick) => Array.from({ length: count3 }, (_, i2) => pick(i2)).find(Boolean) || null;
+    const first = (count3, pick2) => Array.from({ length: count3 }, (_, i2) => pick2(i2)).find(Boolean) || null;
     const bottom = row2 + rows - 1;
     const right = col2 + cols - 1;
     return {
@@ -14416,23 +14424,23 @@
   function rememberColor(hex) {
     recent = withRecent(recent, hex);
   }
-  function swatch(hex, name, current5, pick) {
+  function swatch(hex, name, current5, pick2) {
     const b = h("button", {
       class: `swatch${current5 && current5 === hex ? " active" : ""}`,
       type: "button",
       title: `${name} (${hex})`,
       "aria-label": `${name} ${hex}`,
       dataset: { color: hex },
-      onclick: () => pick(hex)
+      onclick: () => pick2(hex)
     });
     b.style.backgroundColor = hex;
     return b;
   }
-  function colorPanel({ current: current5 = "", used = [], noneLabel = "", pick }) {
+  function colorPanel({ current: current5 = "", used = [], noneLabel = "", pick: pick2 }) {
     const cur = normalHex(current5);
     const choose2 = (hex) => {
       if (hex) rememberColor(hex);
-      pick(hex);
+      pick2(hex);
     };
     const grid = themeGrid();
     const recents = [...recent];
@@ -14478,7 +14486,7 @@
     return h(
       "div",
       { class: "cp-panel" },
-      noneLabel ? h("button", { class: "btn-subtle cp-none", type: "button", onclick: () => pick(null) }, `✕ ${noneLabel}`) : null,
+      noneLabel ? h("button", { class: "btn-subtle cp-none", type: "button", onclick: () => pick2(null) }, `✕ ${noneLabel}`) : null,
       h("div", { class: "panel-label" }, "Theme colours"),
       h(
         "div",
@@ -15451,7 +15459,7 @@
     });
     const ok = h("button", { class: danger ? "btn-danger" : "btn-primary", type: "button" }, okLabel);
     const cancel2 = h("button", { class: "btn-subtle", type: "button" }, "Cancel");
-    const close5 = () => {
+    const close6 = () => {
       show(modal, false);
       modal.onkeydown = null;
       if (store.workspace === "calc") $("calc-grid-container").focus({ preventScroll: true });
@@ -15464,10 +15472,10 @@
         else if (el.type === "number") values[id] = Number(el.value);
         else values[id] = el.value.trim();
       }
-      if (await done(values)) close5();
+      if (await done(values)) close6();
     };
     ok.onclick = submit2;
-    cancel2.onclick = close5;
+    cancel2.onclick = close6;
     fill(
       $("modal-calc-card"),
       h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
@@ -15475,7 +15483,7 @@
       h("div", { class: "modal-footer" }, fields.length || okLabel !== "Close" ? cancel2 : null, ok)
     );
     modal.onkeydown = (e) => {
-      if (e.key === "Escape") close5();
+      if (e.key === "Escape") close6();
       else if (e.key === "Enter" && e.target.tagName === "INPUT") submit2();
     };
     show(modal, true);
@@ -15590,7 +15598,7 @@
   }
   function colorDialog(title, current5, noneLabel, apply2) {
     const modal = $("modal-calc");
-    const close5 = () => {
+    const close6 = () => {
       show(modal, false);
       modal.onkeydown = null;
       $("calc-grid-container").focus({ preventScroll: true });
@@ -15601,7 +15609,7 @@
       used,
       noneLabel,
       pick: (c) => {
-        close5();
+        close6();
         apply2(c && HEX2.test(c) ? c.toUpperCase() : null);
       }
     });
@@ -15609,10 +15617,10 @@
       $("modal-calc-card"),
       h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, title)),
       h("div", { class: "modal-body" }, panel),
-      h("div", { class: "modal-footer" }, h("button", { class: "btn-subtle", type: "button", onclick: close5 }, "Cancel"))
+      h("div", { class: "modal-footer" }, h("button", { class: "btn-subtle", type: "button", onclick: close6 }, "Cancel"))
     );
     modal.onkeydown = (e) => {
-      if (e.key === "Escape") close5();
+      if (e.key === "Escape") close6();
     };
     show(modal, true);
     (panel.querySelector(".swatch.active") || panel.querySelector(".swatch")).focus();
@@ -15726,7 +15734,7 @@
   function bordersDialog() {
     if (!needSel()) return;
     const modal = $("modal-calc");
-    const close5 = () => {
+    const close6 = () => {
       show(modal, false);
       modal.onkeydown = null;
       $("calc-grid-container").focus({ preventScroll: true });
@@ -15774,10 +15782,10 @@
         ),
         h("p", { class: "columns-note" }, "A table’s own light lines are set in the report: right-click the table on the pages.")
       ),
-      h("div", { class: "modal-footer" }, h("button", { class: "btn-primary", type: "button", onclick: close5 }, "Done"))
+      h("div", { class: "modal-footer" }, h("button", { class: "btn-primary", type: "button", onclick: close6 }, "Done"))
     );
     modal.onkeydown = (e) => {
-      if (e.key === "Escape") close5();
+      if (e.key === "Escape") close6();
     };
     show(modal, true);
     style.focus();
@@ -15827,7 +15835,7 @@
   }
   function nameManager() {
     const names = store.overview?.names || [];
-    const close5 = () => show($("modal-calc"), false);
+    const close6 = () => show($("modal-calc"), false);
     const list2 = names.length ? names.map(
       (n) => h(
         "div",
@@ -15842,7 +15850,7 @@
             class: "btn-subtle btn-xs",
             type: "button",
             onclick: () => {
-              close5();
+              close6();
               goTo(n.name);
             }
           },
@@ -16049,7 +16057,7 @@
     groups.addEventListener("change", refill);
     list2.addEventListener("change", showSyntax);
     calc.holdEdit = Boolean(calc.editing);
-    const close5 = (name) => {
+    const close6 = (name) => {
       show(modal, false);
       modal.onkeydown = null;
       calc.holdEdit = false;
@@ -16057,9 +16065,9 @@
       else if (target && target.isConnected) target.focus();
       else $("calc-grid-container").focus({ preventScroll: true });
     };
-    const ok = h("button", { id: "fx-insert", class: "btn-primary", type: "button", onclick: () => list2.value && close5(list2.value) }, "Insert");
-    const cancel2 = h("button", { class: "btn-subtle", type: "button", onclick: () => close5(null) }, "Cancel");
-    list2.addEventListener("dblclick", () => list2.value && close5(list2.value));
+    const ok = h("button", { id: "fx-insert", class: "btn-primary", type: "button", onclick: () => list2.value && close6(list2.value) }, "Insert");
+    const cancel2 = h("button", { class: "btn-subtle", type: "button", onclick: () => close6(null) }, "Cancel");
+    list2.addEventListener("dblclick", () => list2.value && close6(list2.value));
     fill(
       $("modal-calc-card"),
       h("div", { class: "modal-header" }, h("strong", { id: "modal-calc-title" }, "Insert function")),
@@ -16067,10 +16075,10 @@
       h("div", { class: "modal-footer" }, cancel2, ok)
     );
     modal.onkeydown = (e) => {
-      if (e.key === "Escape") close5(null);
+      if (e.key === "Escape") close6(null);
       else if (e.key === "Enter" && list2.value) {
         e.preventDefault();
-        close5(list2.value);
+        close6(list2.value);
       } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.target === search2) {
         e.preventDefault();
         list2.focus();
@@ -16991,9 +16999,9 @@
   }
 
   // src/columnlist.js
-  function columnList(tables, pick) {
+  function columnList(tables, pick2) {
     if (!tables.length) return h("div", { class: "muted" }, "No tables yet. Make one in Tables & Calc or send data from the Data Panel.");
-    const button5 = (reference, column) => h("button", { class: "picker-item", type: "button", onclick: () => pick(reference) }, column);
+    const button5 = (reference, column) => h("button", { class: "picker-item", type: "button", onclick: () => pick2(reference) }, column);
     return tables.map((t) => h("div", { class: "picker-group" }, h("div", { class: "picker-title" }, t.name), t.columns.map((c) => button5(`${t.name}[${c}]`, c))));
   }
 
@@ -17058,13 +17066,13 @@
       }
       return Boolean(svg2);
     };
-    const pick = (reference) => {
+    const pick2 = (reference) => {
       $("cd-reference").value = reference;
       check();
     };
     dialog(
       attrs ? "Change sparkline" : "Sparkline",
-      h("div", null, h("p", null, "A small chart in the line of text. It follows its numbers in Calc."), preview, h("div", { class: "picker-list" }, columnList(store.overview?.tables || [], pick))),
+      h("div", null, h("p", null, "A small chart in the line of text. It follows its numbers in Calc."), preview, h("div", { class: "picker-list" }, columnList(store.overview?.tables || [], pick2))),
       [
         { id: "reference", label: "Numbers", value: start2.reference },
         { id: "style", label: "Shape", type: "select", value: start2.style, options: [["line", "Line"], ["bars", "Bars"]] },
@@ -17313,14 +17321,14 @@
     });
     const [list2, title, levels] = ["list", "title", "levels"].map((id) => document.getElementById(`cd-${id}`));
     let own = contentsTitle({ list: list2.value }, look());
-    const pick = () => {
+    const pick2 = () => {
       const next = contentsTitle({ list: list2.value }, look());
       if (title.value === own) title.value = next;
       own = next;
       levels.disabled = list2.value !== "headings";
     };
-    list2.addEventListener("change", pick);
-    pick();
+    list2.addEventListener("change", pick2);
+    pick2();
   }
   function noteView(node, edit) {
     const { endnote, inlines } = node.attrs;
@@ -18684,9 +18692,9 @@
     const current5 = view.state.doc.nodeAt(pos);
     view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current5.attrs, ...attrs }));
   }
-  function blobFor(key, make) {
+  function blobFor(key, make2) {
     if (blobUrls.has(key)) return Promise.resolve(blobUrls.get(key));
-    return make().then((url) => {
+    return make2().then((url) => {
       if (url) blobUrls.set(key, url);
       return url;
     });
@@ -19895,12 +19903,12 @@
     }
   }
   function trackedViews(views3) {
-    const signed2 = (make) => (node, ...rest) => {
-      const made = make(node, ...rest);
+    const signed2 = (make2) => (node, ...rest) => {
+      const made = make2(node, ...rest);
       for (const [name, value2] of Object.entries(node.isBlock ? trackAttrs(node) : {})) if (value2 !== null) made.dom.setAttribute(name, value2);
       return made;
     };
-    return Object.fromEntries(Object.entries(views3).map(([name, make]) => [name, signed2(make)]));
+    return Object.fromEntries(Object.entries(views3).map(([name, make2]) => [name, signed2(make2)]));
   }
   function mount(state) {
     const target = $("editor");
@@ -20652,7 +20660,7 @@
       value: String(cur ? cur.gap_mm : COL_GAP_DEFAULT),
       "aria-label": "Gap between columns in millimetres"
     });
-    const pick = (n) => h(
+    const pick2 = (n) => h(
       "button",
       {
         type: "button",
@@ -20678,7 +20686,7 @@
     fill(
       pop,
       h("div", { class: "picker-title" }, "Page columns for this section"),
-      h("div", { class: "columns-row" }, [1, 2, 3, 4].map(pick)),
+      h("div", { class: "columns-row" }, [1, 2, 3, 4].map(pick2)),
       h("label", { class: "columns-gap" }, "Gap ", gap, " mm (4 to 20)"),
       h("label", { class: "check-row columns-line" }, line, "Line between columns"),
       h("div", { class: "columns-note" }, "Heading 1, tables and full-width charts span the columns. Change one with Span columns.")
@@ -21301,7 +21309,7 @@
       paint8.scrollLeft = box.scrollLeft;
       gutter.scrollTop = box.scrollTop;
     };
-    const close5 = () => {
+    const close6 = () => {
       list2 = { start: 0, items: [] };
       moved = false;
       box.removeAttribute("aria-activedescendant");
@@ -21314,21 +21322,21 @@
       const word = /^[A-Za-z_][A-Za-z0-9_]*$/.test(item2.label) ? item2.label : `"${item2.label.replaceAll('"', '""')}"`;
       const tail = item2.kind === "function" ? "(" : "";
       box.setRangeText(word + tail, list2.start, pos, "end");
-      close5();
+      close6();
       draw6();
       box.focus();
       wantColumns(box.value);
     };
     const show3 = (force = false) => {
       if (box.selectionStart !== box.selectionEnd) {
-        close5();
+        close6();
         return;
       }
       list2 = suggest(box.value, box.selectionStart, ctx(), 12, force);
       chosen = 0;
       moved = false;
       if (!list2.items.length) {
-        close5();
+        close6();
         if (force) fill(strip, h("span", { class: "muted" }, "No suggestions here."));
         return;
       }
@@ -21371,7 +21379,7 @@
       errorAt = null;
       draw6();
       if (e.inputType === "insertText" || e.inputType === "insertCompositionText") show3();
-      else close5();
+      else close6();
       clearTimeout(timer6);
       timer6 = setTimeout(() => wantColumns(box.value), 400);
     });
@@ -21380,7 +21388,7 @@
     box.addEventListener("blur", () => {
       clearTimeout(blurTimer);
       blurTimer = setTimeout(() => {
-        if (document.activeElement !== box) close5();
+        if (document.activeElement !== box) close6();
       }, 150);
     });
     box.addEventListener("focus", () => clearTimeout(blurTimer));
@@ -21401,18 +21409,18 @@
       } else if (open3 && e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        close5();
+        close6();
       } else if (open3 && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End")) {
-        close5();
+        close6();
       }
     });
-    close5();
+    close6();
     draw6();
     return {
       el,
       strip,
       refresh: draw6,
-      close: close5,
+      close: close6,
       /** Marks where an error message points, if it says, and puts the caret there. */
       showError(message, base2 = 0) {
         const at = errorPosition(message);
@@ -21486,8 +21494,8 @@
     const lower = new Map(right.map((c) => [c.toLowerCase(), c]));
     const same2 = left.filter((c) => lower.has(c.toLowerCase()));
     const idLike = (c) => /(id|code|key|no)$/i.test(c);
-    const pick = same2.find(idLike) || same2[0];
-    return pick ? [pick, lower.get(pick.toLowerCase())] : [left[0] || "", right[0] || ""];
+    const pick2 = same2.find(idLike) || same2[0];
+    return pick2 ? [pick2, lower.get(pick2.toLowerCase())] : [left[0] || "", right[0] || ""];
   }
   function checkText(r, many, one, oneColumn) {
     const rows = (n) => `${n.toLocaleString()} ${n === 1 ? "row" : "rows"}`;
@@ -21847,11 +21855,11 @@
     return h("option", { value: value2, selected: Boolean(selected) }, label2);
   }
   function columnSelect(id, multiple = false, chosen = [], cols = data.rows ? data.rows.columns : [], label2 = "Column") {
-    const pick = Array.isArray(chosen) ? chosen : [chosen];
+    const pick2 = Array.isArray(chosen) ? chosen : [chosen];
     return h(
       "select",
       { id, multiple, class: multiple ? "multi-select" : null, "aria-label": label2 },
-      cols.map((c) => option(c, c, pick.includes(c)))
+      cols.map((c) => option(c, c, pick2.includes(c)))
     );
   }
   function choice(id, entries, chosen, label2) {
@@ -22253,7 +22261,7 @@
   }
   function dataDialog(title, body, actions2 = [], onCancel = null) {
     const modal = $("modal-data");
-    const close5 = page2 ? void 0 : () => {
+    const close6 = page2 ? void 0 : () => {
       show(modal, false);
       modal.onkeydown = null;
     };
@@ -22266,18 +22274,18 @@
         "div",
         { class: "modal-footer" },
         page2 ? null : h("button", { class: "btn-subtle", type: "button", onclick: () => cancel2() }, actions2.length ? "Cancel" : "Close"),
-        actions2.map(([label2, run2]) => h("button", { class: "btn-primary", type: "button", onclick: () => run2(close5) }, label2))
+        actions2.map(([label2, run2]) => h("button", { class: "btn-primary", type: "button", onclick: () => run2(close6) }, label2))
       )
     );
     const cancel2 = () => {
-      close5();
+      close6();
       if (onCancel) onCancel();
     };
     modal.onkeydown = page2 ? null : (e) => {
       if (e.key === "Escape") cancel2();
     };
     show(modal, true);
-    return close5;
+    return close6;
   }
   function popOutButton(editor2, args, ready = () => true) {
     const btn = h(
@@ -22285,7 +22293,7 @@
       { id: `dd-${editor2}-popout`, class: "btn-subtle btn-xs", type: "button", title: "Open this editor in a window of its own, maximised on your other monitor if you have one" },
       "⧉ Pop out"
     );
-    let close5 = null;
+    let close6 = null;
     btn.onclick = async () => {
       if (!ready()) return;
       const r = await call("open_editor_window", { editor: editor2, ...args });
@@ -22293,9 +22301,9 @@
         toast(r.message || "The editor could not open in its own window.", "error");
         return;
       }
-      if (close5) close5();
+      if (close6) close6();
     };
-    return { btn: page2 ? null : btn, closeWith: (fn) => close5 = fn };
+    return { btn: page2 ? null : btn, closeWith: (fn) => close6 = fn };
   }
   async function useCalcTable() {
     const ov = await call("calc_overview");
@@ -22304,20 +22312,20 @@
       toast("Make a table in Calc first.");
       return;
     }
-    const pick = h("select", { id: "dd-calc-table", "aria-label": "Calc table" }, tables.map((t) => option(t.name, `${t.name} (${t.rows} rows)`)));
+    const pick2 = h("select", { id: "dd-calc-table", "aria-label": "Calc table" }, tables.map((t) => option(t.name, `${t.name} (${t.rows} rows)`)));
     dataDialog(
       "Use a Calc table",
-      [h("p", null, "The table’s rows become a source here. Edits in Calc show up here, and Calc tables filled from this source update with Refresh all."), pick],
+      [h("p", null, "The table’s rows become a source here. Edits in Calc show up here, and Calc tables filled from this source update with Refresh all."), pick2],
       [
         [
           "Use table",
-          async (close5) => {
-            const r = await callInOrder("data_add_calc_source", { table: pick.value });
+          async (close6) => {
+            const r = await callInOrder("data_add_calc_source", { table: pick2.value });
             if (r.kind === "error") {
               toast(r.message, "error");
               return;
             }
-            close5();
+            close6();
             data.view = r;
             data.pipeline = r.pipelines.length ? r.pipelines[r.pipelines.length - 1].id : null;
             data.offset = 0;
@@ -22636,7 +22644,7 @@
       ),
       h("label", { class: "pb-totals" }, caption("Totals"), totals)
     );
-    async function create(close5, thenChart = false) {
+    async function create(close6, thenChart = false) {
       const name = nameBox.value.trim();
       if (!name) {
         toast("Give the pivot table a name.", "error");
@@ -22718,13 +22726,13 @@
       if (r.kind === "error") {
         toast(r.message, "error");
         if (editing && r.message.startsWith("The pivot was saved")) {
-          close5();
+          close6();
           loadData();
           emit("charts-changed");
         }
         return;
       }
-      close5();
+      close6();
       const id = editing ? editing.id : r.pipelines[r.pipelines.length - 1].id;
       data.view = r;
       data.pipeline = id;
@@ -22750,7 +22758,7 @@
     dataDialog(
       editing ? "Edit pivot" : "Pivot table",
       body,
-      editing ? [["Save pivot", create]] : [["Create pivot chart", (close5) => create(close5, true)], ["Create pivot table", create]]
+      editing ? [["Save pivot", create]] : [["Create pivot chart", (close6) => create(close6, true)], ["Create pivot table", create]]
     );
     $("modal-data-card").classList.add("wide");
     await loadFields();
@@ -23307,7 +23315,7 @@
     };
     let saving = false;
     let saved = box.value;
-    const save3 = async (close5) => {
+    const save3 = async (close6) => {
       if (saving) return;
       saving = true;
       editor2.close();
@@ -23327,7 +23335,7 @@
         loadPreview();
       }
       saved = box.value;
-      if (close5) close5();
+      if (close6) close6();
       const n = (currentPipeline()?.steps || []).length;
       toast(`Applied Steps saved: ${n} step${n === 1 ? "" : "s"}.`);
     };
@@ -23369,7 +23377,7 @@
         views3,
         help
       ),
-      [["Save", (close5) => save3(close5)]]
+      [["Save", (close6) => save3(close6)]]
     );
     popOut.closeWith(closeDialog);
     $("modal-data-card").classList.add("wide");
@@ -23559,7 +23567,7 @@
         [
           [
             "Add file",
-            async (close5) => {
+            async (close6) => {
               if (busy) return;
               if (!cols.some((c) => c.keep)) {
                 status.className = "sql-error";
@@ -23579,7 +23587,7 @@
                 data.view = out;
                 absorb(await call("state"));
               }
-              close5();
+              close6();
               resolve(true);
             }
           ]
@@ -23820,13 +23828,13 @@
     const s = all2.sources.find((x) => x.id === p.input);
     return s ? s.display_name : p.id;
   };
-  async function loadSources(pick) {
+  async function loadSources(pick2) {
     const [ov, dv] = await Promise.all([call("calc_overview"), call("data_state")]);
     if (ov.kind !== "calc_overview") return;
     store.overview = ov;
     cc.views = dv.kind === "data" ? dv.pipelines.map((p) => ({ id: p.id, label: viewLabel(p, dv), pivot: p.pivot || null })) : [];
     cc.columns.clear();
-    const wanted = pick.view ? `view:${pick.view}` : pick.table;
+    const wanted = pick2.view ? `view:${pick2.view}` : pick2.table;
     const select3 = $("cc-source");
     fill(
       select3,
@@ -23842,7 +23850,7 @@
         cc.views.map((v) => h("option", { value: `view:${v.id}`, selected: `view:${v.id}` === wanted }, v.pivot ? `${v.label} (pivot)` : v.label))
       ) : null
     );
-    await renderColumns(pick);
+    await renderColumns(pick2);
   }
   async function currentSource() {
     const value2 = $("cc-source").value;
@@ -23860,7 +23868,7 @@
     const t = store.overview && store.overview.tables.find((x) => x.name === value2);
     return t ? { table: t.name, columns: t.columns } : null;
   }
-  async function renderColumns(pick = {}) {
+  async function renderColumns(pick2 = {}) {
     const src = await currentSource();
     show($("cc-edit-pivot"), Boolean(src && src.pivot));
     if (!src || src.problem) {
@@ -23873,15 +23881,15 @@
     const cols = src.columns;
     let category;
     let values;
-    if (pick.values) {
-      category = pick.category || "";
-      values = pick.values;
+    if (pick2.values) {
+      category = pick2.category || "";
+      values = pick2.values;
     } else {
-      const pre = pick.columns && pick.columns.length ? pick.columns : null;
+      const pre = pick2.columns && pick2.columns.length ? pick2.columns : null;
       category = pre && pre.length > 1 ? pre[0] : cols[0];
       values = pre ? pre.filter((c) => c !== category) : cols.slice(1, 3);
     }
-    const right = new Set(pick.right || []);
+    const right = new Set(pick2.right || []);
     fill(
       $("cc-category"),
       h("option", { value: "", selected: !category }, "(row numbers)"),
@@ -24001,7 +24009,7 @@
     show($("cc-dos-warning"), false);
     show($("cc-edit-pivot"), false);
     fill($("cc-live-preview"));
-    let pick = opts;
+    let pick2 = opts;
     if (cc.editId) {
       const r = await call("chart_get", { id: cc.editId });
       if (r.kind === "chart_info") {
@@ -24013,13 +24021,13 @@
         if (binding) {
           $("cc-skip-totals").checked = Boolean(binding.skip_totals);
           const right = spec.series.filter((x) => x.axis === "right").map((x) => x.name);
-          pick = { table: binding.table, view: binding.view, category: binding.category_column || "", values: binding.series_columns, right };
+          pick2 = { table: binding.table, view: binding.view, category: binding.category_column || "", values: binding.series_columns, right };
         }
       }
     }
     renderThumbs();
     show($("chart-creator-drawer"), true);
-    loadSources(pick);
+    loadSources(pick2);
   }
   function close2() {
     show($("chart-creator-drawer"), false);
@@ -25732,14 +25740,14 @@
       menu = h("div", { id: "page-cell-menu", class: "context-menu hidden", role: "menu", "aria-label": "Table cell" });
       document.body.append(menu);
     }
-    const close5 = () => {
+    const close6 = () => {
       show(menu, false);
       document.removeEventListener("mousedown", outside, true);
       document.removeEventListener("keydown", outside, true);
     };
     const outside = (ev) => {
       if (ev.type === "keydown" ? ev.key === "Escape" : !menu.contains(ev.target)) {
-        close5();
+        close6();
         if (ev.type === "keydown") focusPages();
       }
     };
@@ -25753,7 +25761,7 @@
         disabled: extra.disabled || null,
         title: extra.title || null,
         onclick: () => {
-          close5();
+          close6();
           focusPages();
           run2();
         }
@@ -26729,7 +26737,7 @@
     const any = bar.places.length > 0;
     for (const id of ["find-prev", "find-next", "find-one", "find-all"]) $(id).disabled = !any;
   }
-  async function search(pick, go2) {
+  async function search(pick2, go2) {
     window.clearTimeout(bar.timer);
     const seq = ++bar.seq;
     const q = query();
@@ -26745,7 +26753,7 @@
     const found2 = r.kind === "found" ? r : { matches: [], total: 0, left: {} };
     bar.places = found2.matches.map((m) => m.at);
     bar.total = found2.total;
-    bar.current = pick(bar.places);
+    bar.current = pick2(bar.places);
     paint3(found2.left);
     mark(go2);
   }
@@ -27684,7 +27692,7 @@
       inputs[id] = input;
       return h("label", { class: "field" }, h("span", { class: "panel-label" }, label2), input);
     };
-    const pick = (id, label2, options) => {
+    const pick2 = (id, label2, options) => {
       const select3 = h("select", null, options.map(([value2, text3]) => h("option", { value: value2 }, text3)));
       const row2 = field(id, label2, select3);
       select3.value = values[id];
@@ -27706,7 +27714,7 @@
         return [id, input.value];
       })
     );
-    return { inputs, pick, text: text2, number, length, color: color2, tick, read };
+    return { inputs, pick: pick2, text: text2, number, length, color: color2, tick, read };
   }
   var row = (...fields) => h("div", { class: "ps-row" }, fields);
   var ticks = (...fields) => h("div", { class: "ps-ticks" }, fields);
@@ -27769,7 +27777,7 @@
     const node = await blockHere();
     if (!node) return;
     const { attrs, type } = node;
-    const { inputs, pick, number, length, tick, color: color2, read } = formFields("pf", formFromFormat(attrs.format));
+    const { inputs, pick: pick2, number, length, tick, color: color2, read } = formFields("pf", formFromFormat(attrs.format));
     const unit = windowUnit();
     const u = unitName(unit);
     const rtl = isRtl(attrs);
@@ -27777,7 +27785,7 @@
     const isParagraph = type === schema.nodes.paragraph;
     const [start2, end] = rtl ? ["Right", "Left"] : ["Left", "Right"];
     const by = length("by", `By (${u})`);
-    const firstLine = row(pick("special", "First line", FIRST_LINES), by);
+    const firstLine = row(pick2("special", "First line", FIRST_LINES), by);
     const form = h(
       "div",
       { class: "page-setup" },
@@ -27791,11 +27799,11 @@
       ticks(...FLOWS.map(([id, words2]) => tick(id, words2))),
       heading("Border and shading"),
       ticks(...borderEdges(rtl).map(([edge, words2]) => tick(`edge_${edge}`, words2))),
-      row(pick("border_style", "Line", BORDER_STYLES), number("border_width", "Thickness (points)"), color2("border_color", "Colour"), length("border_padding", `From the text (${u})`)),
+      row(pick2("border_style", "Line", BORDER_STYLES), number("border_width", "Thickness (points)"), color2("border_color", "Colour"), length("border_padding", `From the text (${u})`)),
       row(tick("shaded", "Shade it"), color2("shading", "Shading")),
       heading("Lines and words"),
       ticks(tick("no_line_numbers", "No line numbers"), tick("no_hyphenation", "Don’t hyphenate")),
-      isParagraph && row(pick("drop_cap", "Large first letter", DROP_CAPS.map(([n, words2]) => [String(n), words2]))),
+      isParagraph && row(pick2("drop_cap", "Large first letter", DROP_CAPS.map(([n, words2]) => [String(n), words2]))),
       isParagraph && heading("Tab stops"),
       isParagraph && h("p", { class: "muted" }, `From the column’s start, in ${u}. Past the last stop, a tab goes to the next ${lengthText(12.7, unit)}. Click the ruler over the page to add a stop; drag one off it to take it away.`),
       isParagraph && tabs.node
@@ -27998,7 +28006,7 @@
   function pageForm(values, used, newName) {
     const unit = windowUnit();
     const u = unitName(unit);
-    const { inputs, pick, text: text2, number, length, tick, read } = formFields("ps", values);
+    const { inputs, pick: pick2, text: text2, number, length, tick, read } = formFields("ps", values);
     const custom = row(length("width", `Width (${u})`), length("height", `Height (${u})`));
     const area = h("p", { class: "muted", id: "ps-area", role: "status" });
     const left = length("left", "Left");
@@ -28007,27 +28015,27 @@
       "div",
       { class: "page-setup" },
       row(
-        pick("apply", "Change", [
+        pick2("apply", "Change", [
           ["page", `${values.name}, for ${used} on it`],
           ["new", "A new master page, for this section only"]
         ]),
         text2("name", "Master page name")
       ),
       heading("Paper"),
-      row(pick("paper", "Size", [...PAPERS, ["custom", "Custom size"]]), pick("orientation", "Orientation", ORIENTATIONS)),
+      row(pick2("paper", "Size", [...PAPERS, ["custom", "Custom size"]]), pick2("orientation", "Orientation", ORIENTATIONS)),
       custom,
       heading(`Margins (${u})`),
       row(length("top", "Top"), length("bottom", "Bottom"), left, right),
-      row(length("binding", "Binding margin, added"), pick("side", "Bound at the", SIDES2)),
+      row(length("binding", "Binding margin, added"), pick2("side", "Bound at the", SIDES2)),
       ticks(tick("mirror", "Mirror the margins of facing pages, for printing on both sides")),
       area,
       heading("Headers and footers"),
       ticks(tick("first", "Different on the first page of each section"), tick("even", "Different on even pages")),
       h("p", { class: "muted" }, "To change one, double-click it on a page."),
       heading("Page numbers"),
-      row(pick("numbering", "Style", NUMBERINGS), tick("restart", "Start at 1 in each section")),
+      row(pick2("numbering", "Style", NUMBERINGS), tick("restart", "Start at 1 in each section")),
       heading("Line numbers"),
-      row(pick("lines", "Start at 1", LINE_NUMBERS), number("every", "Show every")),
+      row(pick2("lines", "Start at 1", LINE_NUMBERS), number("every", "Show every")),
       h("p", { class: "muted" }, "In the margin beside the text, not in tables. A paragraph can leave them out in its Paragraph window."),
       heading("At the start of the section"),
       ticks(tick("title", "Report title, large"), LISTS2.map(([id, label2]) => tick(id, label2)))
@@ -43925,13 +43933,13 @@
       fill(results, h("p", null, compareSummary(r)), r.changes.map(changeRow), cellTable(r));
     };
     const later2 = versions.filter((v) => v.at > from.at);
-    const pick = h(
+    const pick2 = h(
       "select",
       { id: "version-to", onchange: (e) => draw6(e.target.value) },
       h("option", { value: "" }, "the report as it is now"),
       later2.map((v) => h("option", { value: v.id }, versionTitle(v, now)))
     );
-    const intro = h("div", null, h("label", { class: "version-to" }, "Compared with ", pick), results);
+    const intro = h("div", null, h("label", { class: "version-to" }, "Compared with ", pick2), results);
     await draw6("");
     dialog(`Changes since ${versionTitle(from, now)}`, intro, [], "Back", () => {
       window.setTimeout(openVersions);
@@ -44127,6 +44135,127 @@
       if (r.kind === "error") toast(r.message, "error");
       else absorb(r);
     });
+  }
+
+  // src/templates.js
+  var MODAL = "modal-template";
+  var picker = {
+    /** The pictures shown, to let go of when the window closes. */
+    urls: [],
+    /** Counts the lists shown: pictures for an earlier one are dropped. */
+    shown: 0
+  };
+  function showView(view2, title, description) {
+    $("tpl-title").textContent = title;
+    $("tpl-description").textContent = description;
+    $("tpl-error").textContent = "";
+    $(MODAL).firstElementChild.classList.toggle("tpl-wide", view2 === "list");
+    for (const v of ["list", "fields", "problems"]) show($(`tpl-${v}`), v === view2);
+    show($("tpl-browse"), view2 === "list");
+    show($("tpl-back"), view2 !== "list");
+    show($("tpl-make"), view2 === "fields");
+  }
+  function dropPictures() {
+    picker.shown += 1;
+    for (const url of picker.urls) URL.revokeObjectURL(url);
+    picker.urls = [];
+  }
+  function close5() {
+    dropPictures();
+    closeModal(MODAL);
+  }
+  async function drawPictures(cards) {
+    const list2 = picker.shown;
+    for (const { id, page: page3 } of cards) {
+      const r = await call("template_preview", { id });
+      if (picker.shown !== list2) return;
+      if (r.kind === "preview" && r.pages.length) {
+        const url = svgUrl(r.pages[0]);
+        picker.urls.push(url);
+        fill(page3, h("img", { src: url, alt: "" }));
+      } else {
+        fill(page3, h("span", { class: "tpl-no-page" }, r.kind === "template_problems" ? "Has mistakes: click to see them" : "No preview"));
+      }
+    }
+  }
+  async function openTemplates() {
+    const r = await call("templates");
+    if (r.kind !== "templates") {
+      toast(r.message, "error");
+      return;
+    }
+    dropPictures();
+    const cards = r.templates.map((t) => {
+      const page3 = h("span", { class: "tpl-page", "aria-hidden": "true" });
+      const card3 = h(
+        "button",
+        { class: "tpl-card", type: "button", title: t.description, "data-template": t.id, onclick: () => pick(t.id) },
+        page3,
+        h("span", { class: "tpl-name", dir: "auto" }, t.name),
+        h("span", { class: "tpl-about", dir: "auto" }, t.description)
+      );
+      return { id: t.id, page: page3, card: card3 };
+    });
+    showView(
+      "list",
+      "New from template",
+      cards.length ? "Pick a template. To add your own to this list, put its folder in the templates folder beside DocuGrid." : "There are no templates in the templates folder beside DocuGrid. You can open a template file from anywhere else."
+    );
+    fill($("tpl-list"), cards.map((c) => c.card));
+    openModal(MODAL);
+    (cards.length ? cards[0].card : $("tpl-browse")).focus();
+    drawPictures(cards);
+  }
+  async function pick(id) {
+    const r = await callInOrder("template_open", id ? { id } : {});
+    if (r.kind === "template_fields") askFields(r);
+    else if (r.kind === "template_problems") showProblems(r);
+    else if (r.kind === "error") $("tpl-error").textContent = r.message;
+  }
+  function showProblems(r) {
+    showView(
+      "problems",
+      `${r.file_name}: fix these first`,
+      "DocuGrid could not make a document from this template. Fix each problem in the template file (or paste this list to the AI model that wrote it), then try again."
+    );
+    fill($("tpl-problems"), r.problems.map((p) => h("li", null, p)));
+    $("tpl-back").focus();
+  }
+  function fieldRow(f) {
+    const id = `tpl-f-${f.name}`;
+    const common = { id, "data-field": f.name, placeholder: f.example, maxlength: String(f.max_chars), spellcheck: "false", dir: "auto" };
+    return [
+      h("label", { for: id, class: f.required ? "tpl-required" : "" }, f.label),
+      f.multiline ? h("textarea", { ...common, rows: "3" }) : h("input", { ...common, type: "text" })
+    ];
+  }
+  function askFields(r) {
+    showView("fields", r.name, r.description || "Fill in the fields. Any you leave empty show their name in square brackets, to fill in later.");
+    fill($("tpl-fields"), r.fields.length ? r.fields.map(fieldRow) : h("div", { class: "muted" }, "This template has no fields to fill in."));
+    $("tpl-error").textContent = r.warnings.length ? `Worth a look: ${r.warnings.join("; ")}` : "";
+    ($("tpl-fields").querySelector("[data-field]") || $("tpl-make")).focus();
+  }
+  async function make() {
+    const values = {};
+    for (const input of $("tpl-fields").querySelectorAll("[data-field]")) {
+      const v = input.value.trim();
+      if (v) values[input.dataset.field] = v;
+    }
+    $("tpl-make").disabled = true;
+    const r = await callInOrder("template_create", { values });
+    $("tpl-make").disabled = false;
+    if (r.kind === "template_problems") $("tpl-error").textContent = r.problems.join(" ");
+    else if (r.kind === "error") $("tpl-error").textContent = r.message;
+    else {
+      close5();
+      emit("open-answer", r);
+    }
+  }
+  function initTemplates() {
+    $("tpl-browse").addEventListener("click", () => pick());
+    $("tpl-back").addEventListener("click", openTemplates);
+    $("tpl-make").addEventListener("click", make);
+    $("tpl-cancel").addEventListener("click", close5);
   }
 
   // src/detailsmodel.js
@@ -44374,14 +44503,6 @@
   }
   on("state", renderState);
   on("workspace", () => store.state && renderState(store.state));
-  function openModal(id) {
-    show($(id), true);
-    const first = $(id).querySelector("input, button.btn-primary");
-    if (first) first.focus();
-  }
-  function closeModal(id) {
-    show($(id), false);
-  }
   function confirmDiscard(message) {
     return new Promise((resolve) => {
       $("confirm-text").textContent = message;
@@ -44463,58 +44584,10 @@
       "File"
     );
   }
-  function templateProblems(r) {
-    $("tpl-title").textContent = `${r.file_name}: fix these first`;
-    $("tpl-description").textContent = "DocuGrid could not make a document from this template. Fix each problem in the template file (or paste this list to the AI model that wrote it), then try again.";
-    fill($("tpl-fields"));
-    fill($("tpl-problems"), r.problems.map((p) => h("li", null, p)));
-    show($("tpl-problems"), true);
-    show($("tpl-make"), false);
-    $("tpl-error").textContent = "";
-    openModal("modal-template");
-  }
-  function templateFields(r) {
-    $("tpl-title").textContent = r.name;
-    $("tpl-description").textContent = r.description || "Fill in the fields. Any you leave empty show their name in square brackets, to fill in later.";
-    show($("tpl-problems"), false);
-    fill(
-      $("tpl-fields"),
-      r.fields.length ? r.fields.map((f) => [
-        h("label", { for: `tpl-f-${f.name}`, class: f.required ? "tpl-required" : "" }, f.label),
-        h("input", { id: `tpl-f-${f.name}`, type: "text", "data-field": f.name, placeholder: f.example || "", maxlength: "500", spellcheck: "false" })
-      ]) : h("div", { class: "muted" }, "This template has no fields to fill in.")
-    );
-    show($("tpl-make"), true);
-    $("tpl-error").textContent = r.warnings.length ? `Worth a look: ${r.warnings.join("; ")}` : "";
-    openModal("modal-template");
-  }
   async function fromTemplate() {
     await settled();
     if (store.state && store.state.dirty && !await confirmDiscard("Start a new report from a template? Unsaved changes in this one will be lost.")) return;
-    const r = await callInOrder("template_open");
-    if (r.kind === "template_fields") templateFields(r);
-    else if (r.kind === "template_problems") templateProblems(r);
-    else if (r.kind === "error") toast(r.message, "error");
-  }
-  async function makeFromTemplate() {
-    const values = {};
-    for (const input of $("tpl-fields").querySelectorAll("input[data-field]")) {
-      const v = input.value.trim();
-      if (v) values[input.dataset.field] = v;
-    }
-    $("tpl-make").disabled = true;
-    const r = await callInOrder("template_create", { values });
-    $("tpl-make").disabled = false;
-    if (r.kind === "template_problems") {
-      $("tpl-error").textContent = r.problems.join(" ");
-      return;
-    }
-    if (r.kind === "error") {
-      $("tpl-error").textContent = r.message;
-      return;
-    }
-    closeModal("modal-template");
-    handleDocumentAnswer(r);
+    openTemplates();
   }
   async function unlock() {
     const btn = $("unlock-ok");
@@ -44785,8 +44858,6 @@
     bind2("btn-new", newDocument);
     bind2("btn-open", () => openDocument());
     bind2("btn-from-template", fromTemplate);
-    bind2("tpl-make", makeFromTemplate);
-    bind2("tpl-cancel", () => closeModal("modal-template"));
     bind2("btn-save", () => save2(false));
     bind2("btn-save-as", () => save2(true));
     bind2("btn-file-menu", (e) => fileMenu(e.currentTarget));
@@ -44879,6 +44950,7 @@
     initSymbols();
     initHidden();
     initRecent();
+    initTemplates();
     initSampleFigures();
     initSafety();
     initVersions();

@@ -74,6 +74,9 @@ fn instructions(grants: &Grants) -> String {
          track_changes is true (the edit command set_track_changes {on}) mark your own edits so; replace does it by \
          itself. An export shows the text with all of them made. changes lists them with an id each; settle_changes \
          {accept, ids} accepts or rejects those, or all of them without ids. \
+         Templates: templates lists them; template_open {id} (or file, for one of your own) checks one and says \
+         which fields it asks for; template_create {values: {field: text}} then makes a new report from it in \
+         place of the open one. \
          Sample figures: a report made from a template can have some (sample_tables and sample_pivots in the \
          state). Put the real figures in those tables with calc_set_cells, then refresh_all; keep_sample_figures \
          {tables} says that some are right as they are. \

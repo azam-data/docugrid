@@ -1,6 +1,6 @@
 // App shell: workspaces, top bar, Trust Banner, protection modals, preview.
 import { call, callInOrder, settled, appInfo } from './ipc.js';
-import { $, h, fill, show, svgUrl, toast, placeNear, hideOnOutsideClick, popMenu } from './dom.js';
+import { $, h, fill, show, openModal, closeModal, svgUrl, toast, placeNear, hideOnOutsideClick, popMenu } from './dom.js';
 import { store, on, emit, setState, absorb } from './store.js';
 import { initEditor, setDocument, undo, redo, reloadDocument, editorCommands } from './editor.js';
 import { initCalc, calcUndo, calcRedo } from './calc.js';
@@ -32,6 +32,7 @@ import { initRecent } from './recent.js';
 import { initVersions, openVersions } from './versions.js';
 import { initSafety, openRecovery, tellRecovered, autosaveOn, toggleAutosave } from './safety.js';
 import { initSampleFigures } from './samplefigures.js';
+import { initTemplates, openTemplates } from './templates.js';
 import { openDetails } from './details.js';
 import { initThumbs } from './thumbs.js';
 import { initComments, newComment } from './comments.js';
@@ -107,16 +108,6 @@ on('state', renderState);
 on('workspace', () => store.state && renderState(store.state));
 
 // ---------------------------------------------------------------- modals
-
-function openModal(id) {
-  show($(id), true);
-  const first = $(id).querySelector('input, button.btn-primary');
-  if (first) first.focus();
-}
-
-function closeModal(id) {
-  show($(id), false);
-}
 
 function confirmDiscard(message) {
   return new Promise((resolve) => {
@@ -216,66 +207,10 @@ function fileMenu(button) {
   );
 }
 
-/** Shows why a document can't be made from the template. */
-function templateProblems(r) {
-  $('tpl-title').textContent = `${r.file_name}: fix these first`;
-  $('tpl-description').textContent =
-    'DocuGrid could not make a document from this template. Fix each problem in the template file (or paste this list to the AI model that wrote it), then try again.';
-  fill($('tpl-fields'));
-  fill($('tpl-problems'), r.problems.map((p) => h('li', null, p)));
-  show($('tpl-problems'), true);
-  show($('tpl-make'), false);
-  $('tpl-error').textContent = '';
-  openModal('modal-template');
-}
-
-/** Asks for the template's fields, then makes the document. */
-function templateFields(r) {
-  $('tpl-title').textContent = r.name;
-  $('tpl-description').textContent = r.description || 'Fill in the fields. Any you leave empty show their name in square brackets, to fill in later.';
-  show($('tpl-problems'), false);
-  fill(
-    $('tpl-fields'),
-    r.fields.length
-      ? r.fields.map((f) => [
-          h('label', { for: `tpl-f-${f.name}`, class: f.required ? 'tpl-required' : '' }, f.label),
-          h('input', { id: `tpl-f-${f.name}`, type: 'text', 'data-field': f.name, placeholder: f.example || '', maxlength: '500', spellcheck: 'false' }),
-        ])
-      : h('div', { class: 'muted' }, 'This template has no fields to fill in.'),
-  );
-  show($('tpl-make'), true);
-  $('tpl-error').textContent = r.warnings.length ? `Worth a look: ${r.warnings.join('; ')}` : '';
-  openModal('modal-template');
-}
-
 async function fromTemplate() {
   await settled();
   if (store.state && store.state.dirty && !(await confirmDiscard('Start a new report from a template? Unsaved changes in this one will be lost.'))) return;
-  const r = await callInOrder('template_open');
-  if (r.kind === 'template_fields') templateFields(r);
-  else if (r.kind === 'template_problems') templateProblems(r);
-  else if (r.kind === 'error') toast(r.message, 'error');
-}
-
-async function makeFromTemplate() {
-  const values = {};
-  for (const input of $('tpl-fields').querySelectorAll('input[data-field]')) {
-    const v = input.value.trim();
-    if (v) values[input.dataset.field] = v;
-  }
-  $('tpl-make').disabled = true;
-  const r = await callInOrder('template_create', { values });
-  $('tpl-make').disabled = false;
-  if (r.kind === 'template_problems') {
-    $('tpl-error').textContent = r.problems.join(' ');
-    return;
-  }
-  if (r.kind === 'error') {
-    $('tpl-error').textContent = r.message;
-    return;
-  }
-  closeModal('modal-template');
-  handleDocumentAnswer(r);
+  openTemplates();
 }
 
 async function unlock() {
@@ -584,8 +519,6 @@ async function start() {
   bind('btn-new', newDocument);
   bind('btn-open', () => openDocument());
   bind('btn-from-template', fromTemplate);
-  bind('tpl-make', makeFromTemplate);
-  bind('tpl-cancel', () => closeModal('modal-template'));
   bind('btn-save', () => save(false));
   bind('btn-save-as', () => save(true));
   bind('btn-file-menu', (e) => fileMenu(e.currentTarget));
@@ -679,6 +612,7 @@ async function start() {
   initSymbols();
   initHidden();
   initRecent();
+  initTemplates();
   initSampleFigures();
   initSafety();
   initVersions();

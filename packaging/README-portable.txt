@@ -35,8 +35,9 @@ same commands as tools to AI apps that use the Model Context Protocol
 
 Templates: the "templates" folder holds four examples (letterhead, letter,
 memo, quarterly report) and TEMPLATE-GUIDE.md, which explains how to write
-one, by hand or with an AI model. In the app, "From template" makes a new
-report from one. "dgd template check FILE" checks a template and explains
+one, by hand or with an AI model. In the app, "From template" shows them all
+and makes a new report from one; add your own by putting its folder there
+(and keep a copy for the next version of DocuGrid). "dgd template check FILE" checks a template and explains
 each problem; "dgd template new FILE --out REPORT.dgd" makes a report from
 it. Run "dgd template --help".
 

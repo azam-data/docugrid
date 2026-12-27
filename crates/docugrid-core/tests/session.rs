@@ -94,6 +94,7 @@ fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<Fa
         recovery_dir: None,
         dictionaries: dictionaries(),
         writing_file: None,
+        templates: None,
     };
     Session::new(FakeHost::default(), config).unwrap()
 }

@@ -63,6 +63,8 @@ mod saved_ops;
 mod signback_ops;
 #[path = "sql_ops.rs"]
 mod sql_ops;
+#[path = "template_ops.rs"]
+mod template_ops;
 #[path = "theme_ops.rs"]
 mod theme_ops;
 #[path = "versions_ops.rs"]
@@ -136,6 +138,9 @@ pub struct SessionConfig {
     /// The file that keeps the user's own dictionary and writing settings,
     /// in the app's data folder. `None`: they last for the session.
     pub writing_file: Option<PathBuf>,
+    /// The folder with the templates to pick from (Phase 12). `None`: none
+    /// are listed.
+    pub templates: Option<PathBuf>,
 }
 
 impl Default for SessionConfig {
@@ -155,6 +160,7 @@ impl Default for SessionConfig {
             recovery_dir: None,
             dictionaries: None,
             writing_file: None,
+            templates: None,
         }
     }
 }
@@ -575,36 +581,6 @@ impl<H: Host> Session<H> {
         &mut self.host
     }
 
-    /// Starts a new, unsaved report from a checked and filled-in template
-    /// (part 6-6), as File > New does for a blank one.
-    ///
-    /// # Errors
-    /// A picture can't be added to the file, or the values filled in don't
-    /// fit the template's tables and charts.
-    pub fn start_from_template(&mut self, built: crate::template::Built) -> Result<()> {
-        let data = built.report_data()?;
-        let mut doc = OpenDoc::new()?;
-        let mut document = built.document;
-        document.sample_data = data.samples;
-        doc.package = Package::new(document);
-        doc.calc = data.calc;
-        doc.charts = data.charts;
-        doc.trust = TrustGate::for_document(&data.queries);
-        doc.queries = data.queries;
-        for asset in built.assets {
-            doc.package
-                .add_asset(asset.format.ext(), asset.bytes.clone())
-                .map_err(|e| e.to_string())?;
-            doc.assets.insert(asset);
-        }
-        doc.theme = built.theme;
-        doc.changes.mark();
-        self.doc = doc;
-        self.locked = None;
-        self.stop_engine();
-        Ok(())
-    }
-
     /// Where the open document was opened from or last saved to; `None`
     /// for a new document. For the `dgd` tool, which checks the folder
     /// before a save.
@@ -716,7 +692,9 @@ impl<H: Host> Session<H> {
             Request::CompareVersions { from, to } => {
                 reply(self.compare_versions(&from, to.as_deref())?)
             }
-            Request::TemplateOpen => reply(self.template_open()),
+            Request::Templates => reply(self.templates()),
+            Request::TemplatePreview { id } => self.template_preview(&id),
+            Request::TemplateOpen { id } => reply(self.template_open(id.as_deref())?),
             Request::TemplateCreate { values } => reply(self.template_create(&values)?),
             Request::KeepSampleFigures { tables } => reply(self.keep_sample_figures(&tables)?),
             Request::Unlock {
@@ -2057,6 +2035,11 @@ impl<H: Host> Session<H> {
 
     fn preview(&mut self, max_pages: u32, hidden: &[PdfLayer], changes: bool) -> Step {
         let input = self.snapshot(true, changes);
+        self.preview_of(input, max_pages, hidden)
+    }
+
+    /// The first pages of `input`, as pictures.
+    fn preview_of(&self, input: RenderInput, max_pages: u32, hidden: &[PdfLayer]) -> Step {
         let timeout = self.config.preview_timeout;
         let max = usize::try_from(max_pages.clamp(1, 20)).unwrap_or(3);
         let hidden = typeset_layers(hidden);
@@ -2251,77 +2234,6 @@ impl<H: Host> Session<H> {
                 Err(e) => Response::error(e.to_string()),
             }
         })))
-    }
-
-    fn template_open(&mut self) -> Response {
-        self.pending_template = None;
-        let Some(path) = self.host.pick_open(FileKind::Template) else {
-            return Response::Cancelled;
-        };
-        let file_name = path
-            .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let bytes = match read_limited(&path, crate::template::MAX_TEMPLATE_BYTES) {
-            Ok(b) => b,
-            Err(e) => return Response::error(format!("{file_name}: {e}")),
-        };
-        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut read_image = |name: &str| -> std::result::Result<Vec<u8>, String> {
-            let p = dir.join(name);
-            match std::fs::symlink_metadata(&p) {
-                Ok(m) if m.is_file() => {}
-                Ok(_) => return Err("it isn't a plain file".into()),
-                Err(_) => return Err("there is no such file".into()),
-            }
-            read_limited(&p, crate::template::MAX_IMAGE_BYTES).map_err(|e| e.to_string())
-        };
-        let (report, built) = crate::template::check(&bytes, &mut read_image);
-        let Some(built) = built else {
-            return Response::TemplateProblems {
-                file_name,
-                problems: report
-                    .errors
-                    .iter()
-                    .map(|p| format!("{}: {}", p.at, p.message))
-                    .collect(),
-            };
-        };
-        let view = Response::TemplateFields {
-            name: built.name.clone(),
-            description: built.description.clone(),
-            fields: built
-                .fields
-                .iter()
-                .map(|f| crate::ipc::TemplateFieldView {
-                    name: f.name.clone(),
-                    label: f.label.clone(),
-                    example: f.example.clone(),
-                    required: f.required,
-                })
-                .collect(),
-            warnings: report
-                .warnings
-                .iter()
-                .map(|p| format!("{}: {}", p.at, p.message))
-                .collect(),
-        };
-        self.pending_template = Some(built);
-        view
-    }
-
-    fn template_create(&mut self, values: &BTreeMap<String, String>) -> Result<Response> {
-        let Some(mut built) = self.pending_template.clone() else {
-            return Ok(Response::error("Pick a template first."));
-        };
-        if let Err(problems) = crate::template::fill(&mut built, values) {
-            return Ok(Response::TemplateProblems {
-                file_name: built.name,
-                problems: problems.into_iter().map(|p| p.message).collect(),
-            });
-        }
-        self.start_from_template(built)?;
-        self.pending_template = None;
-        Ok(self.document_response())
     }
 
     fn insert_image(&mut self) -> Result<Response> {

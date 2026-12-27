@@ -765,11 +765,15 @@
       <div class="modal-header"><strong id="tpl-title">New from template</strong></div>
       <div class="modal-body">
         <p id="tpl-description" class="muted"></p>
-        <div id="tpl-fields" class="tpl-fields"></div>
+        <div id="tpl-list" class="tpl-list" role="group" aria-label="Templates"></div>
+        <div id="tpl-fields" class="tpl-fields hidden"></div>
         <ul id="tpl-problems" class="tpl-problems hidden"></ul>
         <div id="tpl-error" class="error-text" role="status"></div>
       </div>
       <div class="modal-footer">
+        <button id="tpl-browse" class="btn-subtle" type="button" title="Use a template that isn't in this list">Open a template file…</button>
+        <button id="tpl-back" class="btn-subtle hidden" type="button">All templates</button>
+        <span class="spacer"></span>
         <button id="tpl-cancel" class="btn-subtle" type="button">Cancel</button>
         <button id="tpl-make" class="btn-primary" type="button">Make document</button>
       </div>

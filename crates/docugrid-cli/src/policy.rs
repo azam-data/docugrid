@@ -99,14 +99,10 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::RestoreVersion { .. } => ("restore_version", Policy::PeopleOnly(VERSIONS)),
         Request::DropVersions { .. } => ("drop_versions", Policy::PeopleOnly(VERSIONS)),
         Request::CompareVersions { .. } => ("compare_versions", Policy::PeopleOnly(VERSIONS)),
-        Request::TemplateOpen { .. } => (
-            "template_open",
-            Policy::PeopleOnly("agents make documents from templates with dgd template new"),
-        ),
-        Request::TemplateCreate { .. } => (
-            "template_create",
-            Policy::PeopleOnly("agents make documents from templates with dgd template new"),
-        ),
+        Request::Templates { .. } => ("templates", Policy::Read),
+        Request::TemplatePreview { .. } => ("template_preview", Policy::Read),
+        Request::TemplateOpen { .. } => ("template_open", Policy::OpenToRead),
+        Request::TemplateCreate { .. } => ("template_create", Policy::Change),
         Request::KeepSampleFigures { .. } => ("keep_sample_figures", Policy::Change),
         Request::Unlock { .. } => (
             "unlock",
@@ -311,14 +307,10 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("restore_version", Policy::PeopleOnly(VERSIONS)),
     ("drop_versions", Policy::PeopleOnly(VERSIONS)),
     ("compare_versions", Policy::PeopleOnly(VERSIONS)),
-    (
-        "template_open",
-        Policy::PeopleOnly("agents make documents from templates with dgd template new"),
-    ),
-    (
-        "template_create",
-        Policy::PeopleOnly("agents make documents from templates with dgd template new"),
-    ),
+    ("templates", Policy::Read),
+    ("template_preview", Policy::Read),
+    ("template_open", Policy::OpenToRead),
+    ("template_create", Policy::Change),
     ("keep_sample_figures", Policy::Change),
     (
         "unlock",

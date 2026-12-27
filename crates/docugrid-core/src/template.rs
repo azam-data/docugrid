@@ -12,6 +12,7 @@
 //! with where it is, so the writer (or the model) can fix them all in one go.
 
 pub mod data;
+pub mod library;
 mod pivot;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,6 +41,8 @@ pub const MAX_IMAGES: usize = 16;
 pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 /// Longest value for one field, in characters.
 pub const MAX_VALUE_CHARS: usize = 500;
+/// Longest value for a field of several lines, in characters.
+pub const MAX_LINES_CHARS: usize = 2000;
 
 /// A template file, as written.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -106,6 +109,42 @@ pub struct Field {
     /// A report can't be made without it.
     #[serde(default)]
     pub required: bool,
+    /// It may hold several lines, such as an address: each new line is a
+    /// line break in the text, and a space where only one line fits (the
+    /// title, headers and footers, table cells, charts).
+    #[serde(default)]
+    pub multiline: bool,
+}
+
+impl Field {
+    /// Longest value, in characters.
+    #[must_use]
+    pub fn max_chars(&self) -> usize {
+        if self.multiline {
+            MAX_LINES_CHARS
+        } else {
+            MAX_VALUE_CHARS
+        }
+    }
+
+    /// `value` as this field keeps it: with lines, each line end is `\n`,
+    /// tabs are spaces, and empty lines at either end go.
+    fn tidy(&self, value: &str) -> String {
+        if !self.multiline {
+            return value.to_owned();
+        }
+        let ends = ["\r", "\u{2028}", "\u{2029}"];
+        let mut value = value.replace("\r\n", "\n").replace('\t', " ");
+        for end in ends {
+            value = value.replace(end, "\n");
+        }
+        value.trim_matches('\n').to_owned()
+    }
+
+    /// What to show where a report has no value for it: "[Label]".
+    fn placeholder(&self) -> String {
+        format!("[{}]", self.label)
+    }
 }
 
 /// One problem, with where it is.
@@ -162,6 +201,23 @@ impl Report {
     fn warn(&mut self, at: impl Into<String>, message: impl Into<String>) {
         self.warnings.push(Problem::new(at, message));
     }
+}
+
+/// The template with its fields' examples filled in, for a small picture of
+/// it. A field with no example shows its label, as an empty one does.
+#[must_use]
+pub fn with_examples(mut built: Built) -> Built {
+    let values = built.fields.iter().map(|f| {
+        let example = match f.example.trim() {
+            "" => f.placeholder(),
+            e if f.multiline => f.tidy(e),
+            e => one_line(e),
+        };
+        (f.name.clone(), example)
+    });
+    let values = values.collect();
+    put_values(&mut built, &values);
+    built
 }
 
 /// A checked template, ready to fill in.
@@ -481,51 +537,73 @@ fn places(text: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// Every text of the document and theme that may hold `{{name}}`, with
+/// The places of a document and theme that may hold `{{name}}`, each with
 /// where it is.
-fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Vec<(String, &'a mut String)> {
-    fn inlines<'a>(at: &str, list: &'a mut [Inline], out: &mut Vec<(String, &'a mut String)>) {
-        for (i, inline) in list.iter_mut().enumerate() {
-            match inline {
-                Inline::Text { text, .. } => out.push((format!("{at}.inlines[{i}]"), text)),
-                Inline::Footnote { inlines: inner, .. } => {
-                    inlines(&format!("{at}.inlines[{i}]"), inner, out)
+#[derive(Default)]
+struct Texts<'a> {
+    /// Running text, where a value can have several lines.
+    runs: Vec<(String, &'a mut Vec<Inline>)>,
+    /// Texts of one line: titles, headers, footers and watermarks.
+    lines: Vec<(String, &'a mut String)>,
+}
+
+impl<'a> Texts<'a> {
+    /// Every text, the runs' and the others'.
+    fn all(self) -> Vec<(String, &'a mut String)> {
+        fn inlines<'a>(at: &str, list: &'a mut [Inline], out: &mut Vec<(String, &'a mut String)>) {
+            for (i, inline) in list.iter_mut().enumerate() {
+                match inline {
+                    Inline::Text { text, .. } => out.push((format!("{at}.inlines[{i}]"), text)),
+                    Inline::Footnote { inlines: inner, .. } => {
+                        inlines(&format!("{at}.inlines[{i}]"), inner, out)
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
         }
+        let mut out = self.lines;
+        for (at, run) in self.runs {
+            inlines(&at, run, &mut out);
+        }
+        out
     }
-    fn items<'a>(at: &str, list: &'a mut [ListItem], out: &mut Vec<(String, &'a mut String)>) {
+}
+
+/// Finds the [`Texts`] of `doc` and `theme`.
+fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Texts<'a> {
+    fn items<'a>(at: &str, list: &'a mut [ListItem], out: &mut Texts<'a>) {
         for (i, item) in list.iter_mut().enumerate() {
             let here = format!("{at}.items[{i}]");
-            inlines(&here, &mut item.inlines, out);
+            out.runs.push((here.clone(), &mut item.inlines));
             items(&here, &mut item.children, out);
         }
     }
-    fn blocks<'a>(at: &str, list: &'a mut [Block], out: &mut Vec<(String, &'a mut String)>) {
+    fn blocks<'a>(at: &str, list: &'a mut [Block], out: &mut Texts<'a>) {
         for (bi, b) in list.iter_mut().enumerate() {
             let at = format!("{at}.blocks[{bi}]");
             match &mut b.content {
                 BlockContent::Paragraph { inlines: l, .. }
-                | BlockContent::Heading { inlines: l, .. } => inlines(&at, l, out),
+                | BlockContent::Heading { inlines: l, .. } => out.runs.push((at, l)),
                 BlockContent::List { items: l, .. } => items(&at, l, out),
                 BlockContent::Image { caption, .. }
                 | BlockContent::Table { caption, .. }
                 | BlockContent::Chart { caption, .. } => {
-                    inlines(&format!("{at}.caption"), caption, out);
+                    out.runs.push((format!("{at}.caption"), caption));
                 }
                 BlockContent::Contents { title: Some(t), .. } => {
-                    out.push((format!("{at}.title"), t));
+                    out.lines.push((format!("{at}.title"), t));
                 }
                 _ => {}
             }
         }
     }
-    let mut out = Vec::new();
-    out.push(("document.title".to_owned(), &mut doc.title));
+    let mut out = Texts::default();
+    out.lines
+        .push(("document.title".to_owned(), &mut doc.title));
     for (si, s) in doc.sections.iter_mut().enumerate() {
         if let Some(t) = s.title.as_mut() {
-            out.push((format!("document.sections[{si}].title"), t));
+            out.lines
+                .push((format!("document.sections[{si}].title"), t));
         }
         blocks(&format!("document.sections[{si}]"), &mut s.blocks, &mut out);
     }
@@ -554,13 +632,14 @@ fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Vec<(String, &'
             ] {
                 for (i, p) in list.iter_mut().enumerate() {
                     if let RunningPart::Text { text } = p {
-                        out.push((format!("theme.master_pages.{key}.{part}.{slot}[{i}]"), text));
+                        let at = format!("theme.master_pages.{key}.{part}.{slot}[{i}]");
+                        out.lines.push((at, text));
                     }
                 }
             }
         }
         if let Some(w) = page.watermark.as_mut() {
-            out.push((
+            out.lines.push((
                 format!("theme.master_pages.{key}.watermark.text"),
                 &mut w.text,
             ));
@@ -640,7 +719,8 @@ fn check_document(
     // Fields: every {{name}} declared, every field used.
     let declared: BTreeSet<&str> = fields.iter().map(|f| f.name.as_str()).collect();
     let mut used = BTreeSet::new();
-    let texts = texts_mut(doc, theme).into_iter().chain(data.texts_mut());
+    let texts = texts_mut(doc, theme).all().into_iter();
+    let texts = texts.chain(data.texts_mut());
     for (at, text) in texts {
         match places(text) {
             Ok(names) => {
@@ -684,7 +764,7 @@ fn check_data(doc: &Document, data: &TemplateData, fields: &[Field], report: &mu
     data.check(report);
     let examples = fields
         .iter()
-        .map(|f| (f.name.clone(), f.example.clone()))
+        .map(|f| (f.name.clone(), one_line(&f.example)))
         .collect();
     let mut filled = data.clone();
     filled.fill(&examples);
@@ -832,10 +912,16 @@ pub fn check(
                 "\"label\" must be 1 to 60 characters, e.g. \"Recipient's name\"",
             );
         }
-        if f.example.chars().count() > MAX_VALUE_CHARS {
+        if f.example.chars().count() > f.max_chars() {
             report.error(
+                at.clone(),
+                format!("\"example\" must be at most {} characters", f.max_chars()),
+            );
+        }
+        if !f.multiline && f.example.contains('\n') {
+            report.warn(
                 at,
-                format!("\"example\" must be at most {MAX_VALUE_CHARS} characters"),
+                "\"example\" has several lines, but the field takes one. Add \"multiline\": true for more",
             );
         }
     }
@@ -989,7 +1075,8 @@ pub fn check(
 }
 
 /// Fills in the fields. A field with no value gets its label in square
-/// brackets, e.g. "[Recipient's name]", so it shows what to type.
+/// brackets, e.g. "[Recipient's name]", so it shows what to type. A field of
+/// several lines has a line break in the text at each new line.
 ///
 /// # Errors
 /// Every required field with no value, every value that names no field,
@@ -1010,35 +1097,96 @@ pub fn fill(built: &mut Built, values: &BTreeMap<String, String>) -> Result<(), 
     }
     let mut text_for = BTreeMap::new();
     for f in &built.fields {
-        match values.get(&f.name) {
-            Some(v) if v.chars().count() > MAX_VALUE_CHARS => problems.push(Problem::new(
-                f.name.clone(),
-                format!("is longer than {MAX_VALUE_CHARS} characters"),
-            )),
-            Some(v) if v.chars().any(char::is_control) => problems.push(Problem::new(
-                f.name.clone(),
-                "can't hold line breaks or other control characters",
-            )),
-            Some(v) => {
-                text_for.insert(f.name.clone(), v.clone());
+        let Some(value) = values.get(&f.name) else {
+            if f.required {
+                problems.push(Problem::new(
+                    f.name.clone(),
+                    format!("\"{}\" is needed", f.label),
+                ));
             }
-            None if f.required => problems.push(Problem::new(
+            text_for.insert(f.name.clone(), f.placeholder());
+            continue;
+        };
+        let value = f.tidy(value);
+        if value.chars().count() > f.max_chars() {
+            problems.push(Problem::new(
                 f.name.clone(),
-                format!("\"{}\" is needed", f.label),
-            )),
-            None => {
-                text_for.insert(f.name.clone(), format!("[{}]", f.label));
-            }
+                format!("is longer than {} characters", f.max_chars()),
+            ));
+        } else if value
+            .chars()
+            .any(|c| c.is_control() && !(f.multiline && c == '\n'))
+        {
+            let what = if f.multiline {
+                "can't hold control characters"
+            } else {
+                "takes one line: it can't hold line breaks or other control characters"
+            };
+            problems.push(Problem::new(f.name.clone(), what));
+        } else {
+            text_for.insert(f.name.clone(), value);
         }
     }
     if !problems.is_empty() {
         return Err(problems);
     }
-    for (_, text) in texts_mut(&mut built.document, &mut built.theme) {
-        *text = replace_places(text, &text_for);
-    }
-    built.data.fill(&text_for);
+    put_values(built, &text_for);
     Ok(())
+}
+
+/// Puts each field's value in its places: with its lines in running text, on
+/// one line everywhere else.
+fn put_values(built: &mut Built, values: &BTreeMap<String, String>) {
+    let flat = values
+        .iter()
+        .map(|(name, value)| (name.clone(), one_line(value)))
+        .collect();
+    let texts = texts_mut(&mut built.document, &mut built.theme);
+    for (_, run) in texts.runs {
+        fill_run(run, values);
+    }
+    for (_, text) in texts.lines {
+        *text = replace_places(text, &flat);
+    }
+    built.data.fill(&flat);
+}
+
+/// Fills in the fields of a run of text. The text of a template has no line
+/// ends of its own (it isn't valid with them), so each one is a value's.
+fn fill_run(run: &mut Vec<Inline>, values: &BTreeMap<String, String>) {
+    let mut out = Vec::with_capacity(run.len());
+    for mut inline in run.drain(..) {
+        match &mut inline {
+            Inline::Text { text, marks } if text.contains("{{") => {
+                for (i, line) in replace_places(text, values).split('\n').enumerate() {
+                    if i > 0 {
+                        out.push(Inline::line_break());
+                    }
+                    if !line.is_empty() {
+                        out.push(Inline::Text {
+                            text: line.to_owned(),
+                            marks: marks.clone(),
+                        });
+                    }
+                }
+                continue;
+            }
+            Inline::Footnote { inlines, .. } => fill_run(inlines, values),
+            _ => {}
+        }
+        out.push(inline);
+    }
+    *run = out;
+}
+
+/// A value where only one line fits: its lines, with a space between.
+fn one_line(value: &str) -> String {
+    if !value.contains(char::is_control) {
+        return value.to_owned();
+    }
+    let lines = value.split(char::is_control).map(str::trim);
+    let lines: Vec<&str> = lines.filter(|l| !l.is_empty()).collect();
+    lines.join(" ")
 }
 
 /// `text` with each `{{name}}` replaced by its value.

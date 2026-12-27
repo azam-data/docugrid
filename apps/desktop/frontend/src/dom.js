@@ -54,6 +54,17 @@ export function show(el, visible = true) {
   el.classList.toggle('hidden', !visible);
 }
 
+/** Shows a window of index.html, ready to type in or to confirm. */
+export function openModal(id) {
+  show($(id), true);
+  const first = $(id).querySelector('input, button.btn-primary');
+  if (first) first.focus();
+}
+
+export function closeModal(id) {
+  show($(id), false);
+}
+
 /** SVG markup → object URL for an <img>; an <img> never runs scripts. */
 export function svgUrl(svg) {
   return URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));

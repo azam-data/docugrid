@@ -340,6 +340,7 @@ fn session(opts: &Options) -> Result<Session<FakeHost>, String> {
         recovery_dir: None,
         dictionaries: None,
         writing_file: None,
+        templates: None,
     };
     Session::new(FakeHost::default(), config).map_err(|e| format!("session: {e}"))
 }

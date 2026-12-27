@@ -110,6 +110,8 @@ fn config() -> SessionConfig {
                 Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../dictionaries"))
             }),
         writing_file: None,
+        // The shipped ones.
+        templates: Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../templates")),
     }
 }
 

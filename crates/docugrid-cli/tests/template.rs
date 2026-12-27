@@ -75,6 +75,11 @@ fn new_makes_a_report_that_opens_and_keeps_existing_files() {
         "subject=Renewal",
         "--set",
         "sender_name=Abul Hasan",
+        // One line of the address each.
+        "--set",
+        "recipient_address=House 12",
+        "--set",
+        "recipient_address=Dhaka 1212",
     ]);
     let (r, out) = run(&args);
     assert_eq!(r, Ok(true), "{out}");
@@ -86,11 +91,30 @@ fn new_makes_a_report_that_opens_and_keeps_existing_files() {
     let doc = session.call(r#"{"cmd":"open_document"}"#);
     assert!(doc.contains("Dear [Greeting name],"), "{doc}");
     assert!(doc.contains("Ms Farhana Rahman"), "{doc}");
+    let lines = r#"{"type":"text","text":"House 12"},{"type":"line_break"},{"type":"text","text":"Dhaka 1212"}"#;
+    assert!(doc.contains(lines), "{doc}");
     // Not written over without --replace.
     let (r, _) = run(&args);
     assert!(r.expect_err("exists").contains("already exists"));
     args.push("--replace");
     assert_eq!(run(&args).0, Ok(true));
+}
+
+#[test]
+fn list_names_the_templates_beside_the_program() {
+    let config = SessionConfig {
+        templates: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates")),
+        ..Default::default()
+    };
+    let args = ["list".to_owned(), "--json".to_owned()];
+    let mut out = Vec::new();
+    template::main(&args, config, &mut out).expect("listed");
+    let v: serde_json::Value = serde_json::from_slice(&out).expect("json");
+    assert_eq!(v[1]["name"], "Internal memo");
+    assert_eq!(v[1]["id"], "internal-memo/internal-memo.json");
+    let (r, out) = run(&["list"]);
+    assert_eq!(r, Ok(true));
+    assert!(out.contains("no templates"), "{out}");
 }
 
 #[test]

@@ -691,3 +691,138 @@ fn a_header_can_show_a_picture_of_the_template() {
         messages(&report)
     );
 }
+
+#[test]
+fn a_field_of_several_lines_breaks_the_text_and_stays_on_one_line_elsewhere() {
+    let mut t = letter();
+    t["fields"].as_array_mut().expect("fields").push(json!({
+        "name": "address", "label": "Address", "example": "Road 5\nDhaka", "multiline": true
+    }));
+    t["document"]["title"] = json!("To {{address}}");
+    let blocks = t["document"]["sections"][0]["blocks"].as_array_mut();
+    blocks
+        .expect("blocks")
+        .push(json!({ "content": { "type": "paragraph", "inlines": [
+        { "type": "text", "text": "At {{address}}.", "marks": { "bold": true } },
+        { "type": "footnote", "inlines": [{ "type": "text", "text": "{{address}}" }] }
+    ] } }));
+    let (report, built) = check(&t);
+    assert!(report.ok(), "{}", messages(&report));
+    let built = built.expect("built");
+    let filled = |address: &str| {
+        let mut built = built.clone();
+        let values = BTreeMap::from([
+            ("recipient".to_owned(), "Ms Rahman".to_owned()),
+            ("address".to_owned(), address.to_owned()),
+        ]);
+        template::fill(&mut built, &values).map(|()| built)
+    };
+    let made = filled("House 12\r\n\tRoad 5\n\n{{subject}}\n").expect("filled");
+    assert_eq!(made.document.title, "To House 12 Road 5 {{subject}}");
+    made.document.validate().expect("a valid report");
+    let last = made.document.sections[0].blocks.last().expect("block");
+    let bold = |text: &str| json!({ "type": "text", "text": text, "marks": { "bold": true } });
+    let line = json!({ "type": "line_break" });
+    assert_eq!(
+        serde_json::to_value(&last.content).expect("json")["inlines"],
+        json!([
+            bold("At House 12"), line, bold(" Road 5"), line, line, bold("{{subject}}."),
+            { "type": "footnote", "inlines": [
+                { "type": "text", "text": "House 12" }, line,
+                { "type": "text", "text": " Road 5" }, line, line,
+                { "type": "text", "text": "{{subject}}" }
+            ] }
+        ])
+    );
+    // Longer than a field of one line may be.
+    filled(&"y".repeat(template::MAX_VALUE_CHARS + 1)).expect("fits");
+    let long = filled(&"y".repeat(template::MAX_LINES_CHARS + 1)).expect_err("too long");
+    assert!(long[0].message.contains("longer than 2000"), "{long:?}");
+    // A field of one line still refuses a second one.
+    let mut one = built.clone();
+    let values = BTreeMap::from([("recipient".to_owned(), "Ms\nRahman".to_owned())]);
+    let refused = template::fill(&mut one, &values).expect_err("refused");
+    assert!(refused[0].message.contains("takes one line"), "{refused:?}");
+}
+
+/// A session with the templates of `dir` to pick from.
+fn session_with(dir: &std::path::Path) -> docugrid_core::Session<Picks> {
+    let config = docugrid_core::SessionConfig {
+        crash_guard: false,
+        layout_in_app: Some(docugrid_core::layout_in_app()),
+        templates: Some(dir.to_owned()),
+        ..Default::default()
+    };
+    docugrid_core::Session::new(Picks(Vec::new()), config).expect("session")
+}
+
+#[test]
+fn templates_are_listed_with_a_picture_of_each_and_opened_by_id() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+    let mut s = session_with(&root);
+    let r = call(&mut s, &json!({ "cmd": "templates" }));
+    let listed = r["templates"].as_array().expect("templates").clone();
+    let names: Vec<_> = listed.iter().map(|t| t["name"].as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Formal letter",
+            "Internal memo",
+            "Letterhead",
+            "Quarterly report"
+        ]
+        .map(Some)
+    );
+    assert_eq!(listed[1]["id"], "internal-memo/internal-memo.json");
+    let before = call(&mut s, &json!({ "cmd": "document" }));
+    for t in &listed {
+        let r = call(&mut s, &json!({ "cmd": "template_preview", "id": t["id"] }));
+        assert_eq!(r["kind"], "preview", "{r}");
+        let pages = r["pages"].as_array().expect("pages");
+        assert_eq!(pages.len(), 1);
+        assert!(pages[0].as_str().expect("svg").starts_with("<svg"));
+    }
+    // The open report is as it was.
+    let after = call(&mut s, &json!({ "cmd": "document" }));
+    assert_eq!(before, after);
+
+    let r = call(
+        &mut s,
+        &json!({ "cmd": "template_open", "id": listed[0]["id"] }),
+    );
+    let fields = r["fields"].as_array().expect("fields");
+    let address = fields.iter().find(|f| f["name"] == "recipient_address");
+    let address = address.expect("address");
+    assert_eq!(address["multiline"], true);
+    assert_eq!(address["max_chars"], template::MAX_LINES_CHARS);
+    assert_eq!(fields[0]["multiline"], false);
+}
+
+#[test]
+fn the_list_has_loose_and_broken_templates_but_no_other_files() {
+    let dir = tempfile::tempdir().expect("dir");
+    let at = |name: &str| dir.path().join(name);
+    std::fs::create_dir(at("mine")).expect("folder");
+    std::fs::write(at("mine/logo.svg"), LOGO).expect("logo");
+    std::fs::write(at("mine/letter.json"), letter().to_string()).expect("letter");
+    std::fs::write(at("broken.json"), "{ \"format\": ").expect("broken");
+    std::fs::write(at("settings.json"), "{ \"format\": \"other\" }").expect("other");
+    std::fs::write(at("GUIDE.md"), "words").expect("guide");
+    let mut s = session_with(dir.path());
+    let r = call(&mut s, &json!({ "cmd": "templates" }));
+    let listed = r["templates"].as_array().expect("templates").iter();
+    let ids: Vec<_> = listed.map(|t| t["id"].as_str().expect("id")).collect();
+    assert_eq!(ids, ["broken.json", "mine/letter.json"]);
+    let r = call(
+        &mut s,
+        &json!({ "cmd": "template_preview", "id": "broken.json" }),
+    );
+    assert_eq!(r["kind"], "template_problems", "{r}");
+    // Only what is listed can be named.
+    for id in ["settings.json", "../secret.json", "mine/../broken.json"] {
+        let r = call(&mut s, &json!({ "cmd": "template_open", "id": id }));
+        assert_eq!(r["kind"], "error", "{id}: {r}");
+    }
+    let r = call(&mut session(Vec::new()), &json!({ "cmd": "templates" }));
+    assert_eq!(r["templates"], json!([]));
+}

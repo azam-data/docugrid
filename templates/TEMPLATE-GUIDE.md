@@ -34,8 +34,8 @@ template that works. It is also the full reference for writing one by hand.
 5. If the check lists problems, paste the whole list back to the model and
    ask it to fix all of them. Check again until it says
    *"The template is fine."*
-6. In DocuGrid, click **From template** at the top, pick the file, fill in
-   the fields and click **Make document**.
+6. In DocuGrid, click **From template** at the top, then **Open a template
+   file…**, pick the file, fill in the fields and click **Make document**.
 
 ## The template file
 
@@ -85,7 +85,7 @@ names or formulas) and a chart's `title` and `name`.
 ```json
 "fields": [
   { "name": "recipient_name", "label": "Recipient's name", "example": "Ms Farhana Rahman", "required": true },
-  { "name": "subject", "label": "Subject", "example": "Renewal of the service agreement" }
+  { "name": "address", "label": "Address", "example": "House 12, Road 5\nDhaka 1212", "multiline": true }
 ]
 ```
 
@@ -95,11 +95,16 @@ names or formulas) and a chart's `title` and `name`.
 | `label` | yes | What to ask for, 1 to 60 characters. |
 | `example` | no | A sample value, shown as a hint. |
 | `required` | no | `true`: a document can't be made without it. Default `false`. |
+| `multiline` | no | `true`: it can hold several lines, such as an address. Default `false`. |
 
 - A field left empty shows its label in square brackets, such as
   `[Recipient's name]`, so the person sees what to type.
-- Values are plain text of at most 500 characters, on one line. Use
-  separate fields for separate lines, with `line_break` between them.
+- Values are plain text of at most 500 characters, on one line.
+- A `multiline` field takes several lines, 2,000 characters in all. Each new
+  line becomes a line break in paragraphs, headings, lists and captions. Where
+  only one line fits (the document and section titles, headers and footers,
+  table cells and charts) its lines follow each other with a space between
+  them. In its `example`, write a new line as `\n`.
 - A `{{name}}` must sit inside one text item; don't split it across
   items with different formatting.
 - Up to 64 fields. Every `{{name}}` must be listed in `fields`; a listed
@@ -512,11 +517,19 @@ In the DocuGrid folder, open a Command Prompt and run:
   same as JSON.
 - `dgd template new letter.json --out my-letter.dgd --set "recipient_name=Ms Rahman" --set "subject=Renewal"`:
   makes a document. It won't write over a file unless you add `--replace`.
+  For a `multiline` field, give `--set` once for each line:
+  `--set "address=House 12" --set "address=Dhaka 1212"`.
+- `dgd template list`: the templates in the `templates` folder beside DocuGrid.
 - `dgd template schema`: the format as a JSON Schema, for tools and models
   that use one.
 
 In the app, **From template** at the top does the same as `new`: it checks
-the template, asks for the fields and opens the new document.
+the template, asks for the fields and opens the new document. It lists the
+templates of the `templates` folder beside DocuGrid, each with a small picture
+of its first page with the fields' `example`s filled in, so give every field a
+good one. To add your own to the list, put its folder there; keep a copy, as a
+new version of DocuGrid comes with a new folder. **Open a template file…** takes
+one from anywhere else.
 
 ## Rules for the AI model
 
@@ -538,7 +551,8 @@ Paste these with your request.
 >    `alt` that says what the picture shows. Ask me for the file names of
 >    pictures if I haven't given them.
 > 7. Every `{{name}}` you use is listed in `fields`, and every field is
->    used. Field names are lower-case with `_`.
+>    used. Field names are lower-case with `_`. Give each an `example`, and
+>    `"multiline": true` where a person may type several lines.
 > 8. Where a table or chart belongs, put one in with a few rows of made-up
 >    sample figures, plainly round ones. Write numbers without quotes, and use
 >    a `data_pill` with a key of `figures` for every figure in the text.
@@ -556,6 +570,6 @@ pass the check, so they are a good starting point to copy.
 | Folder | What it shows |
 |---|---|
 | `letterhead` | One Master Page with a footer line, a logo and a contact line, and an empty paragraph to type in. No fields. |
-| `formal-letter` | Fields (required and optional), a logo, right-aligned date, line breaks inside a paragraph, a signature block. |
+| `formal-letter` | Fields (required and optional), a logo, right-aligned date, an address of several lines (`multiline`), line breaks inside a paragraph, a signature block. |
 | `internal-memo` | A header and "Page 1 of 2" footer, headings, a numbered list and a callout. |
 | `quarterly-report` | A table with sample figures and formulas, key figures in the text, a pivot table and a chart of it. Three Master Pages: a cover with the document title, a contents page (lower-case Roman page numbers, `table_of_contents`), and the body with numbered headings, a header and a footer. |
