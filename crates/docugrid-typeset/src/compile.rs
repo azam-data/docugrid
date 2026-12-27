@@ -15,8 +15,8 @@ use std::ops::Range;
 
 use docugrid_ast::{
     AssetRef, Block, BlockContent, BlockId, ChartWidth, Citations, ContentsList, Direction,
-    Document, EndnotePlace, IndexItem, IndexPlace, Inline, Lang, ListItem, ParagraphStyle,
-    Placement, Section, Sparkline, index_items, index_mark_at,
+    Document, EndnotePlace, IndexItem, IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle,
+    Placement, Section, Sparkline, index_items, index_mark_at, styled_blocks,
 };
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
@@ -553,6 +553,10 @@ struct Ctx<'a> {
     /// text comes, and whether the text is in small capitals.
     drop: Option<characters::DropLetter>,
     small_caps: bool,
+    /// How the paragraph style of the block being written makes its words
+    /// look. Texts have it in their marks already (`styled_blocks`); this is
+    /// for what has none, such as a live value.
+    style_text: Option<Marks>,
     /// The report's endnotes, as far as they are written.
     endnotes: notes::Endnotes,
     /// Whose tracked changes it has, which gives their colours.
@@ -646,6 +650,7 @@ fn compile_with<'a>(
         decimal: false,
         drop: None,
         small_caps: false,
+        style_text: None,
         endnotes: notes::Endnotes::default(),
         shows_changes: !cache_live && input.document.has_changes(),
         list_end: String::new(),
@@ -1255,7 +1260,7 @@ impl Ctx<'_> {
             self.note_contents(list, out.len());
             let _ = writeln!(out, "{}\n", self.contents(list, None, None));
         }
-        let blocks = &section.blocks;
+        let blocks = &*styled_blocks(&section.blocks, &self.input.theme.styles);
         self.col_breaks = section.columns.is_some_and(|c| c.count > 1) || mp.columns > 1;
         self.cut_ok = !self.col_breaks;
         self.text_mm = mp.text_width_mm();
@@ -1527,6 +1532,7 @@ impl Ctx<'_> {
         }
         let id = &block.id;
         self.gone = block.is_gone();
+        self.style_text = block.style_text(&self.input.theme.styles).cloned();
         let typo = self.input.theme.typography.clone();
         let body = match &block.content {
             BlockContent::Paragraph {
@@ -1637,6 +1643,7 @@ impl Ctx<'_> {
                 placed(fig, *place)
             }
         };
+        self.style_text = None;
         let anchor = if matches!(
             block.content,
             BlockContent::Heading { .. }
@@ -1758,7 +1765,11 @@ impl Ctx<'_> {
                     ..
                 } => s.push_str(&self.endnote(inlines, id)),
                 Inline::Footnote { inlines, .. } => {
-                    let inner = self.inlines(inlines, id)?;
+                    // A note looks as notes do, whatever style its number is in.
+                    let style = self.style_text.take();
+                    let inner = self.inlines(inlines, id);
+                    self.style_text = style;
+                    let inner = inner?;
                     let _ = write!(s, "#footnote[{inner}];");
                 }
                 Inline::LineBreak { .. } if self.tabbed => {
@@ -1766,6 +1777,14 @@ impl Ctx<'_> {
                     s.push_str("#linebreak();");
                 }
                 Inline::LineBreak { .. } => s.push_str("#linebreak();"),
+            }
+            if !matches!(
+                i,
+                Inline::Text { .. } | Inline::Footnote { .. } | Inline::LineBreak { .. }
+            ) && let Some(look) = self.style_text.clone()
+            {
+                let piece = s.split_off(from);
+                s.push_str(&self.marked(piece, &look));
             }
             if i.is_changed() && !matches!(i, Inline::LineBreak { .. }) {
                 let piece = s.split_off(from);
@@ -1979,6 +1998,15 @@ impl Ctx<'_> {
         {
             return String::new();
         }
+        let line = self.empty_line_text(inlines, id);
+        // As tall as the words of its style would be.
+        match self.style_text.as_ref().and_then(|t| t.size_half_pt) {
+            Some(size) => format!("#text(size: {}pt)[{line}];", num(f64::from(size) / 2.0)),
+            None => line,
+        }
+    }
+
+    fn empty_line_text(&mut self, inlines: &[Inline], id: &BlockId) -> String {
         let Some(runs) = self.runs.as_mut() else {
             return text(EMPTY_LINE);
         };

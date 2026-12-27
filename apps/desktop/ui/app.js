@@ -13,9 +13,9 @@
     return invoke({ cmd, ...args });
   }
   function callInOrder(cmd, args = {}) {
-    const next = queue.then(() => call(cmd, args));
-    queue = next.catch(() => void 0);
-    return next;
+    const next2 = queue.then(() => call(cmd, args));
+    queue = next2.catch(() => void 0);
+    return next2;
   }
   function settled() {
     return queue;
@@ -1242,9 +1242,9 @@
       let after = this.parent.maybeChild(this.index());
       if (!after || !after.isInline)
         return null;
-      let marks = after.marks, next = $end.parent.maybeChild($end.index());
+      let marks = after.marks, next2 = $end.parent.maybeChild($end.index());
       for (var i2 = 0; i2 < marks.length; i2++)
-        if (marks[i2].type.spec.inclusive === false && (!next || !marks[i2].isInSet(next.marks)))
+        if (marks[i2].type.spec.inclusive === false && (!next2 || !marks[i2].isInSet(next2.marks)))
           marks = marks[i2--].removeFromSet(marks);
       return marks;
     }
@@ -1952,10 +1952,10 @@
         if (finished && (!toEnd || finished.validEnd))
           return Fragment.from(types.map((tp) => tp.createAndFill()));
         for (let i2 = 0; i2 < match.next.length; i2++) {
-          let { type, next } = match.next[i2];
-          if (!(type.isText || type.hasRequiredAttrs()) && seen.indexOf(next) == -1) {
-            seen.push(next);
-            let found2 = search2(next, types.concat(type));
+          let { type, next: next2 } = match.next[i2];
+          if (!(type.isText || type.hasRequiredAttrs()) && seen.indexOf(next2) == -1) {
+            seen.push(next2);
+            let found2 = search2(next2, types.concat(type));
             if (found2)
               return found2;
           }
@@ -1992,8 +1992,8 @@
           return result.reverse();
         }
         for (let i2 = 0; i2 < match.next.length; i2++) {
-          let { type, next } = match.next[i2];
-          if (!type.isLeaf && !type.hasRequiredAttrs() && !(type.name in seen) && (!current5.type || next.validEnd)) {
+          let { type, next: next2 } = match.next[i2];
+          if (!type.isLeaf && !type.hasRequiredAttrs() && !(type.name in seen) && (!current5.type || next2.validEnd)) {
             active2.push({ match: type.contentMatch, type, via: current5 });
             seen[type.name] = true;
           }
@@ -2163,10 +2163,10 @@
         return expr2.exprs.reduce((out, expr3) => out.concat(compile(expr3, from)), []);
       } else if (expr2.type == "seq") {
         for (let i2 = 0; ; i2++) {
-          let next = compile(expr2.exprs[i2], from);
+          let next2 = compile(expr2.exprs[i2], from);
           if (i2 == expr2.exprs.length - 1)
-            return next;
-          connect(next, from = node());
+            return next2;
+          connect(next2, from = node());
         }
       } else if (expr2.type == "star") {
         let loop = node();
@@ -2183,18 +2183,18 @@
       } else if (expr2.type == "range") {
         let cur = from;
         for (let i2 = 0; i2 < expr2.min; i2++) {
-          let next = node();
-          connect(compile(expr2.expr, cur), next);
-          cur = next;
+          let next2 = node();
+          connect(compile(expr2.expr, cur), next2);
+          cur = next2;
         }
         if (expr2.max == -1) {
           connect(compile(expr2.expr, cur), cur);
         } else {
           for (let i2 = expr2.min; i2 < expr2.max; i2++) {
-            let next = node();
-            edge(cur, next);
-            connect(compile(expr2.expr, cur), next);
-            cur = next;
+            let next2 = node();
+            edge(cur, next2);
+            connect(compile(expr2.expr, cur), next2);
+            cur = next2;
           }
         }
         return [edge(cur)];
@@ -2257,12 +2257,12 @@
     for (let i2 = 0, work = [match]; i2 < work.length; i2++) {
       let state = work[i2], dead = !state.validEnd, nodes = [];
       for (let j = 0; j < state.next.length; j++) {
-        let { type, next } = state.next[j];
+        let { type, next: next2 } = state.next[j];
         nodes.push(type.name);
         if (dead && !(type.isText || type.hasRequiredAttrs()))
           dead = false;
-        if (work.indexOf(next) == -1)
-          work.push(next);
+        if (work.indexOf(next2) == -1)
+          work.push(next2);
       }
       if (dead)
         stream.err("Only non-generatable nodes (" + nodes.join(", ") + ") in a required position (see https://prosemirror.net/docs/guide/#generatable)");
@@ -2780,7 +2780,7 @@
       function insert2(rule) {
         let priority = rule.priority == null ? 50 : rule.priority, i2 = 0;
         for (; i2 < result.length; i2++) {
-          let next = result[i2], nextPriority = next.priority == null ? 50 : next.priority;
+          let next2 = result[i2], nextPriority = next2.priority == null ? 50 : next2.priority;
           if (nextPriority < priority)
             break;
         }
@@ -3286,8 +3286,8 @@
                 return true;
             return false;
           } else {
-            let next = depth > 0 || depth == 0 && useRoot ? this.nodes[depth].type : option2 && depth >= minDepth ? option2.node(depth - minDepth).type : null;
-            if (!next || next.name != part && !next.isInGroup(part))
+            let next2 = depth > 0 || depth == 0 && useRoot ? this.nodes[depth].type : option2 && depth >= minDepth ? option2.node(depth - minDepth).type : null;
+            if (!next2 || next2.name != part && !next2.isInGroup(part))
               return false;
             depth--;
           }
@@ -3342,10 +3342,10 @@
       let seen = [], scan = (match) => {
         seen.push(match);
         for (let i2 = 0; i2 < match.edgeCount; i2++) {
-          let { type, next } = match.edge(i2);
+          let { type, next: next2 } = match.edge(i2);
           if (type == nodeType)
             return true;
-          if (seen.indexOf(next) < 0 && scan(next))
+          if (seen.indexOf(next2) < 0 && scan(next2))
             return true;
         }
       };
@@ -3381,12 +3381,12 @@
         if (active2.length || node.marks.length) {
           let keep = 0, rendered = 0;
           while (keep < active2.length && rendered < node.marks.length) {
-            let next = node.marks[rendered];
-            if (!this.marks[next.type.name]) {
+            let next2 = node.marks[rendered];
+            if (!this.marks[next2.type.name]) {
               rendered++;
               continue;
             }
-            if (!next.eq(active2[keep][0]) || next.type.spec.spanning === false)
+            if (!next2.eq(active2[keep][0]) || next2.type.spec.spanning === false)
               break;
             keep++;
             rendered++;
@@ -4434,11 +4434,11 @@
       dist--;
     }
     if (dist > 0) {
-      let next = $from.node(depth).maybeChild($from.indexAfter(depth));
+      let next2 = $from.node(depth).maybeChild($from.indexAfter(depth));
       while (dist > 0) {
-        if (!next || next.isLeaf)
+        if (!next2 || next2.isLeaf)
           return true;
-        next = next.firstChild;
+        next2 = next2.firstChild;
         dist--;
       }
     }
@@ -4912,13 +4912,13 @@
       }
       let openEndCount = fragment.size + sliceDepth - (slice.content.size - slice.openEnd);
       while (taken < fragment.childCount) {
-        let next = fragment.child(taken), matches2 = match.matchType(next.type);
+        let next2 = fragment.child(taken), matches2 = match.matchType(next2.type);
         if (!matches2)
           break;
         taken++;
-        if (taken > 1 || openStart == 0 || next.content.size) {
+        if (taken > 1 || openStart == 0 || next2.content.size) {
           match = matches2;
-          add.push(closeNodeStart(next.mark(type.allowedMarks(next.marks)), taken == 1 ? openStart : 0, taken == fragment.childCount ? openEndCount : -1));
+          add.push(closeNodeStart(next2.mark(type.allowedMarks(next2.marks)), taken == 1 ? openStart : 0, taken == fragment.childCount ? openEndCount : -1));
         }
       }
       let toEnd = taken == fragment.childCount;
@@ -6665,12 +6665,12 @@
       if (dir < 0 ? offset : offset < nodeSize(node)) {
         if (isText(node))
           return singleRect(textRange(node, offset + (dir < 0 ? -1 : 0), offset + (dir > 0 ? 1 : 0)), -dir);
-        let next = node.childNodes[dir < 0 ? offset - 1 : offset];
-        if (isText(next)) {
-          node = next;
-          offset = dir < 0 ? next.nodeValue.length : 0;
-        } else if (isElt(next))
-          return singleRect(next, -dir);
+        let next2 = node.childNodes[dir < 0 ? offset - 1 : offset];
+        if (isText(next2)) {
+          node = next2;
+          offset = dir < 0 ? next2.nodeValue.length : 0;
+        } else if (isElt(next2))
+          return singleRect(next2, -dir);
         else
           return null;
       } else if (hasNodeDesc(node, true) || !node.parentNode) {
@@ -6943,8 +6943,8 @@
       if (gecko && isElt(node)) {
         offset = Math.min(offset, node.childNodes.length);
         if (offset < node.childNodes.length) {
-          let next = node.childNodes[offset], box;
-          if (next.nodeName == "IMG" && (box = next.getBoundingClientRect()).right <= coords.left && box.bottom > coords.top)
+          let next2 = node.childNodes[offset], box;
+          if (next2.nodeName == "IMG" && (box = next2.getBoundingClientRect()).right <= coords.left && box.bottom > coords.top)
             offset++;
         }
       }
@@ -7342,15 +7342,15 @@
           return prev.domFromPos(prev.size, side);
         return { node: this.contentDOM, offset: prev ? domIndex(prev.dom) + 1 : 0 };
       } else {
-        let next, enter2 = true;
+        let next2, enter2 = true;
         for (; ; i2++, enter2 = false) {
-          next = i2 < this.children.length ? this.children[i2] : null;
-          if (!next || next.dom.parentNode == this.contentDOM)
+          next2 = i2 < this.children.length ? this.children[i2] : null;
+          if (!next2 || next2.dom.parentNode == this.contentDOM)
             break;
         }
-        if (next && enter2 && !next.border && !next.domAtom)
-          return next.domFromPos(0, side);
-        return { node: this.contentDOM, offset: next ? domIndex(next.dom) : this.contentDOM.childNodes.length };
+        if (next2 && enter2 && !next2.border && !next2.domAtom)
+          return next2.domFromPos(0, side);
+        return { node: this.contentDOM, offset: next2 ? domIndex(next2.dom) : this.contentDOM.childNodes.length };
       }
     }
     // Used to find a DOM range in a single parent for a given changed
@@ -7380,12 +7380,12 @@
         if (fromOffset > -1 && (end > to || i2 == this.children.length - 1)) {
           to = end;
           for (let j = i2 + 1; j < this.children.length; j++) {
-            let next = this.children[j];
-            if (next.size && next.dom.parentNode == this.contentDOM && !next.emptyChildAt(-1)) {
-              toOffset = domIndex(next.dom);
+            let next2 = this.children[j];
+            if (next2.size && next2.dom.parentNode == this.contentDOM && !next2.emptyChildAt(-1)) {
+              toOffset = domIndex(next2.dom);
               break;
             }
-            to += next.size;
+            to += next2.size;
           }
           if (toOffset == -1)
             toOffset = this.contentDOM.childNodes.length;
@@ -8015,9 +8015,9 @@
     return true;
   }
   function rm(dom) {
-    let next = dom.nextSibling;
+    let next2 = dom.nextSibling;
     dom.parentNode.removeChild(dom);
-    return next;
+    return next2;
   }
   var ViewTreeUpdater = class {
     constructor(top, lock, view2) {
@@ -8063,8 +8063,8 @@
         if (parentIndex < this.preMatch.index)
           scanTo = Math.min(this.index + 3, scanTo);
         for (let i2 = this.index; i2 < scanTo; i2++) {
-          let next = this.top.children[i2];
-          if (next.matchesMark(marks[depth]) && !this.isLocked(next.dom)) {
+          let next2 = this.top.children[i2];
+          if (next2.matchesMark(marks[depth]) && !this.isLocked(next2.dom)) {
             found2 = i2;
             break;
           }
@@ -8145,20 +8145,20 @@
     // pre-matches to avoid overwriting nodes that could still be used.
     updateNextNode(node, outerDeco, innerDeco, view2, index, pos) {
       for (let i2 = this.index; i2 < this.top.children.length; i2++) {
-        let next = this.top.children[i2];
-        if (next instanceof NodeViewDesc) {
-          let preMatch2 = this.preMatch.matched.get(next);
+        let next2 = this.top.children[i2];
+        if (next2 instanceof NodeViewDesc) {
+          let preMatch2 = this.preMatch.matched.get(next2);
           if (preMatch2 != null && preMatch2 != index)
             return false;
-          let nextDOM = next.dom, updated;
-          let locked = this.isLocked(nextDOM) && !(node.isText && next.node && next.node.isText && next.nodeDOM.nodeValue == node.text && !(next.damage & 4) && sameOuterDeco(outerDeco, next.outerDeco));
-          if (!locked && next.update(node, outerDeco, innerDeco, view2, pos)) {
+          let nextDOM = next2.dom, updated;
+          let locked = this.isLocked(nextDOM) && !(node.isText && next2.node && next2.node.isText && next2.nodeDOM.nodeValue == node.text && !(next2.damage & 4) && sameOuterDeco(outerDeco, next2.outerDeco));
+          if (!locked && next2.update(node, outerDeco, innerDeco, view2, pos)) {
             this.destroyBetween(this.index, i2);
-            if (next.dom != nextDOM)
+            if (next2.dom != nextDOM)
               this.changed = true;
             this.index++;
             return true;
-          } else if (!locked && (updated = this.recreateWrapper(next, node, outerDeco, innerDeco, view2, pos))) {
+          } else if (!locked && (updated = this.recreateWrapper(next2, node, outerDeco, innerDeco, view2, pos))) {
             this.destroyBetween(this.index, i2);
             this.top.children[this.index] = updated;
             if (updated.contentDOM) {
@@ -8177,17 +8177,17 @@
     }
     // When a node with content is replaced by a different node with
     // identical content, move over its children.
-    recreateWrapper(next, node, outerDeco, innerDeco, view2, pos) {
-      if (next.damage & (2 | 1) || node.isAtom || !next.children.length || !next.node.content.eq(node.content) || !sameOuterDeco(outerDeco, next.outerDeco) || !innerDeco.eq(next.innerDeco))
+    recreateWrapper(next2, node, outerDeco, innerDeco, view2, pos) {
+      if (next2.damage & (2 | 1) || node.isAtom || !next2.children.length || !next2.node.content.eq(node.content) || !sameOuterDeco(outerDeco, next2.outerDeco) || !innerDeco.eq(next2.innerDeco))
         return null;
       let wrapper = NodeViewDesc.create(this.top, node, outerDeco, innerDeco, view2, pos);
       if (wrapper.contentDOM) {
-        wrapper.children = next.children;
-        next.children = [];
+        wrapper.children = next2.children;
+        next2.children = [];
         for (let ch of wrapper.children)
           ch.parent = wrapper;
       }
-      next.destroy();
+      next2.destroy();
       return wrapper;
     }
     // Insert the node as a newly created node desc.
@@ -8199,8 +8199,8 @@
       this.changed = true;
     }
     placeWidget(widget, view2, pos) {
-      let next = this.index < this.top.children.length ? this.top.children[this.index] : null;
-      if (next && next.matchesWidget(widget) && (widget == next.widget || !next.widget.type.toDOM.parentNode)) {
+      let next2 = this.index < this.top.children.length ? this.top.children[this.index] : null;
+      if (next2 && next2.matchesWidget(widget) && (widget == next2.widget || !next2.widget.type.toDOM.parentNode)) {
         this.index++;
       } else {
         let desc = new WidgetViewDesc(this.top, widget, view2, pos);
@@ -8253,13 +8253,13 @@
       let desc;
       for (; ; ) {
         if (descI) {
-          let next = curDesc.children[descI - 1];
-          if (next instanceof MarkViewDesc) {
+          let next2 = curDesc.children[descI - 1];
+          if (next2 instanceof MarkViewDesc) {
             stack.push(descI - 1);
-            curDesc = next;
-            descI = next.children.length;
+            curDesc = next2;
+            descI = next2.children.length;
           } else {
-            desc = next;
+            desc = next2;
             descI--;
             break;
           }
@@ -8298,12 +8298,12 @@
     for (let parentIndex = 0; ; ) {
       let widget, widgets;
       while (decoIndex < locals.length && locals[decoIndex].to == offset) {
-        let next = locals[decoIndex++];
-        if (next.widget) {
+        let next2 = locals[decoIndex++];
+        if (next2.widget) {
           if (!widget)
-            widget = next;
+            widget = next2;
           else
-            (widgets || (widgets = [widget])).push(next);
+            (widgets || (widgets = [widget])).push(next2);
         }
       }
       if (widget) {
@@ -8370,11 +8370,11 @@
         continue;
       let str = child.text;
       while (i2 < frag.childCount) {
-        let next = frag.child(i2++);
-        pos += next.nodeSize;
-        if (!next.isText)
+        let next2 = frag.child(i2++);
+        pos += next2.nodeSize;
+        if (!next2.isText)
           break;
-        str += next.text;
+        str += next2.text;
       }
       if (pos >= from) {
         if (pos >= to && str.slice(to - text2.length - childStart, to - childStart) == text2)
@@ -8429,9 +8429,9 @@
       } else if (!sel.empty) {
         return false;
       } else if (view2.endOfTextblock(dir > 0 ? "forward" : "backward")) {
-        let next = moveSelectionBlock(view2.state, dir);
-        if (next && next instanceof NodeSelection)
-          return apply(view2, next);
+        let next2 = moveSelectionBlock(view2.state, dir);
+        if (next2 && next2 instanceof NodeSelection)
+          return apply(view2, next2);
         return false;
       } else if (!mac || mods.indexOf("m") < 0) {
         let $head = sel.$head, node = $head.textOffset ? null : dir < 0 ? $head.nodeBefore : $head.nodeAfter, desc;
@@ -8449,9 +8449,9 @@
     } else if (sel instanceof NodeSelection && sel.node.isInline) {
       return apply(view2, new TextSelection(dir > 0 ? sel.$to : sel.$from));
     } else {
-      let next = moveSelectionBlock(view2.state, dir);
-      if (next)
-        return apply(view2, next);
+      let next2 = moveSelectionBlock(view2.state, dir);
+      if (next2)
+        return apply(view2, next2);
       return false;
     }
   }
@@ -8530,19 +8530,19 @@
       } else if (isBlockNode(node)) {
         break;
       } else {
-        let next = node.nextSibling;
-        while (next && isIgnorable(next, 1)) {
-          moveNode = next.parentNode;
-          moveOffset = domIndex(next) + 1;
-          next = next.nextSibling;
+        let next2 = node.nextSibling;
+        while (next2 && isIgnorable(next2, 1)) {
+          moveNode = next2.parentNode;
+          moveOffset = domIndex(next2) + 1;
+          next2 = next2.nextSibling;
         }
-        if (!next) {
+        if (!next2) {
           node = node.parentNode;
           if (node == view2.dom)
             break;
           offset = len = 0;
         } else {
-          node = next;
+          node = next2;
           offset = 0;
           len = nodeSize(node);
         }
@@ -8620,9 +8620,9 @@
       return false;
     let { $from, $to } = sel;
     if (!$from.parent.inlineContent || view2.endOfTextblock(dir < 0 ? "up" : "down")) {
-      let next = moveSelectionBlock(view2.state, dir);
-      if (next && next instanceof NodeSelection)
-        return apply(view2, next);
+      let next2 = moveSelectionBlock(view2.state, dir);
+      if (next2 && next2 instanceof NodeSelection)
+        return apply(view2, next2);
     }
     if (!$from.parent.inlineContent) {
       let side = dir < 0 ? $from : $to;
@@ -9623,19 +9623,19 @@
         break;
     }
     for (let i2 = $pos.index(), sawNonWS = false; i2 < parent.childCount; i2++) {
-      let next = parent.child(i2);
-      if (!next.text)
+      let next2 = parent.child(i2);
+      if (!next2.text)
         break;
       let start2 = to == pos ? pos - $pos.posAtIndex(i2) : 0, end = start2;
-      for (; end < next.text.length; end++) {
-        if (/\S/.test(next.text[end]))
+      for (; end < next2.text.length; end++) {
+        if (/\S/.test(next2.text[end]))
           sawNonWS = true;
         else if (sawNonWS)
           break;
       }
-      context += next.text.slice(start2, end);
+      context += next2.text.slice(start2, end);
       to += end - start2;
-      if (end < next.text.length || to > pos + 50)
+      if (end < next2.text.length || to > pos + 50)
         break;
     }
     let lastBefore = from, firstAfter = to;
@@ -9946,8 +9946,8 @@
     let { focusNode, focusOffset } = view2.domSel.range;
     if (!focusNode || !isElt(focusNode) || focusOffset >= focusNode.childNodes.length)
       return false;
-    let next = focusNode.childNodes[focusOffset];
-    return isElt(next) && next.contentEditable == "false";
+    let next2 = focusNode.childNodes[focusOffset];
+    return isElt(next2) && next2.contentEditable == "false";
   }
   editHandlers.compositionend = (view2, event) => {
     if (view2.composing)
@@ -10280,10 +10280,10 @@
     }
     nodeAt(off) {
       while (this.off <= off && this.index < this.frag.childCount) {
-        let next = this.frag.child(this.index);
+        let next2 = this.frag.child(this.index);
         if (this.off == off)
-          return next;
-        this.off += next.nodeSize;
+          return next2;
+        this.off += next2.nodeSize;
         this.index++;
       }
       return null;
@@ -10884,21 +10884,21 @@
       let span = working[i2];
       if (span.from != span.to)
         for (let j = i2 + 1; j < working.length; j++) {
-          let next = working[j];
-          if (next.from == span.from) {
-            if (next.to != span.to) {
+          let next2 = working[j];
+          if (next2.from == span.from) {
+            if (next2.to != span.to) {
               if (working == spans)
                 working = spans.slice();
-              working[j] = next.copy(next.from, span.to);
-              insertAhead(working, j + 1, next.copy(span.to, next.to));
+              working[j] = next2.copy(next2.from, span.to);
+              insertAhead(working, j + 1, next2.copy(span.to, next2.to));
             }
             continue;
           } else {
-            if (next.from < span.to) {
+            if (next2.from < span.to) {
               if (working == spans)
                 working = spans.slice();
-              working[i2] = span.copy(span.from, next.from);
-              insertAhead(working, j, span.copy(next.from, span.to));
+              working[i2] = span.copy(span.from, next2.from);
+              insertAhead(working, j, span.copy(next2.from, span.to));
             }
             break;
           }
@@ -11178,9 +11178,9 @@
       fromEnd = false;
     }
     if (mayOpen) {
-      let next = $pos.node(depth).maybeChild($pos.indexAfter(depth));
-      while (next && !next.isLeaf) {
-        next = next.firstChild;
+      let next2 = $pos.node(depth).maybeChild($pos.indexAfter(depth));
+      while (next2 && !next2.isLeaf) {
+        next2 = next2.firstChild;
         end++;
       }
     }
@@ -11399,10 +11399,10 @@
           );
           return { from: desc.posBefore, to: desc.posAfter };
         }
-        let prev = mut.previousSibling, next = mut.nextSibling;
+        let prev = mut.previousSibling, next2 = mut.nextSibling;
         let fromOffset = prev && prev.parentNode == mut.target ? domIndex(prev) + 1 : 0;
         let from = desc.localPosFromDOM(mut.target, fromOffset, -1);
-        let toOffset = next && next.parentNode == mut.target ? domIndex(next) : mut.target.childNodes.length;
+        let toOffset = next2 && next2.parentNode == mut.target ? domIndex(next2) : mut.target.childNodes.length;
         let to = desc.localPosFromDOM(mut.target, toOffset, 1);
         desc.markDamage(
           ((_a = desc.contentDOM) === null || _a === void 0 ? void 0 : _a.contains(mut.target)) ? 2 : 4
@@ -12788,6 +12788,56 @@
     return terms.flatMap((t) => [line(t, false), ...t.subs.map((s) => line(s, true))]);
   }
 
+  // src/fontlist.js
+  var NOTES = {
+    never: "its licence does not allow PDFs",
+    pdf_only: "kept out of the .dgd file by its licence"
+  };
+  function fontGroups(answer, current5) {
+    const bundled = answer && answer.families || [];
+    const installed = answer && answer.installed || [];
+    const groups = [
+      {
+        label: "Bundled with DocuGrid",
+        options: bundled.map((f) => ({ value: f, label: f, disabled: false, title: "Bundled: works on every PC" }))
+      }
+    ];
+    if (installed.length) {
+      groups.push({
+        label: "On this PC",
+        options: installed.map((f) => {
+          const note = NOTES[f.embedding];
+          const bangla = f.bangla ? "" : "Bangla text uses Noto Sans Bengali";
+          return {
+            value: f.family,
+            label: f.embedding === "never" ? `${f.family} (not allowed in PDF)` : f.family,
+            disabled: f.embedding === "never",
+            title: [note, bangla].filter(Boolean).join("; ") || "Installed on this PC"
+          };
+        })
+      });
+    }
+    const known2 = /* @__PURE__ */ new Set([...bundled, ...installed.map((f) => f.family)]);
+    if (current5 && !known2.has(current5)) {
+      groups.push({
+        label: "In this document",
+        options: [
+          {
+            value: current5,
+            label: `${current5} (not on this PC)`,
+            disabled: false,
+            title: "The PDF uses the copy kept in the file, or Noto Sans if there is none"
+          }
+        ]
+      });
+    }
+    return groups;
+  }
+  function cssFontList(font) {
+    const noto = '"Noto Sans", "Noto Sans Bengali", "Noto Naskh Arabic", sans-serif';
+    return font ? `"${font}", ${noto}` : noto;
+  }
+
   // src/unitsmodel.js
   var UNITS = [
     ["auto", "Automatic units"],
@@ -12884,10 +12934,17 @@
     ["first", "Further in"],
     ["hanging", "Hanging (the others further in)"]
   ];
+  var isStyleId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id);
+  var FORMAT_PARTS = ["align", "space_before", "space_after", "line_spacing", "indents", "tabs", "page_flow", "border", "shading", "line_numbers", "hyphenation", "drop_cap"];
   var whole = (v, low, high) => Number.isInteger(v) && v >= low && v <= high;
   function cleanFormat(format3) {
     if (!format3 || typeof format3 !== "object") return null;
     const out = {};
+    if (isStyleId(format3.style)) {
+      out.style = format3.style;
+      const apart = FORMAT_PARTS.filter((p) => Array.isArray(format3.not_from_style) && format3.not_from_style.includes(p));
+      if (apart.length) out.not_from_style = apart;
+    }
     for (const id of ["space_before_pt", "space_after_pt"]) if (whole(format3[id], 0, MAX_SPACE_PT)) out[id] = format3[id];
     if (whole(format3.line_percent, MIN_LINE, MAX_LINE)) out.line_percent = format3.line_percent;
     for (const id of ["indent_start_tenths_mm", "indent_end_tenths_mm"]) if (whole(format3[id], 1, MAX_INDENT_MM * 10)) out[id] = format3[id];
@@ -12953,13 +13010,13 @@
   var withFormat = (format3, change2) => cleanFormat({ ...format3, ...change2 });
   function indentBy(format3, steps) {
     const now = format3?.indent_start_tenths_mm ?? 0;
-    const next = Math.min(MAX_INDENT_MM * 10, Math.max(0, now + steps * INDENT_STEP));
-    return withFormat(format3, { indent_start_tenths_mm: next });
+    const next2 = Math.min(MAX_INDENT_MM * 10, Math.max(0, now + steps * INDENT_STEP));
+    return withFormat(format3, { indent_start_tenths_mm: next2 });
   }
   function formatChange(before, after) {
     const keys2 = Object.keys({ ...before, ...after });
-    const same2 = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-    return Object.fromEntries(keys2.filter((k) => !same2(before?.[k], after?.[k])).map((k) => [k, after?.[k]]));
+    const same3 = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    return Object.fromEntries(keys2.filter((k) => !same3(before?.[k], after?.[k])).map((k) => [k, after?.[k]]));
   }
   function spaceToggle(format3, id) {
     const set2 = id === "space_after_pt" ? format3?.[id] !== 0 : format3?.[id] > 0;
@@ -13078,6 +13135,170 @@
     return css.join("; ");
   }
 
+  // src/ownstylesmodel.js
+  var PARTS = {
+    space_before: ["space_before_pt"],
+    space_after: ["space_after_pt"],
+    line_spacing: ["line_percent"],
+    indents: ["indent_start_tenths_mm", "indent_end_tenths_mm", "first_line_tenths_mm"],
+    tabs: ["tabs"],
+    page_flow: ["keep_with_next", "keep_together", "page_break_before", "allow_lone_lines"],
+    border: ["border"],
+    shading: ["shading"],
+    line_numbers: ["no_line_numbers"],
+    hyphenation: ["no_hyphenation"],
+    drop_cap: ["drop_cap_lines"]
+  };
+  var TOGGLES = ["bold", "italic", "underline", "strike", "small_caps"];
+  var ALIGNS = [
+    ["start", "At the start"],
+    ["center", "Centred"],
+    ["end", "At the end"],
+    ["justify", "Justified"]
+  ];
+  var same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  var pickKeys = (from, keys2) => Object.fromEntries(keys2.filter((k) => from?.[k] !== void 0).map((k) => [k, from[k]]));
+  function styleOf(styles, id, kind) {
+    const style = id ? styles?.[id] : null;
+    return style?.kind === kind ? style : null;
+  }
+  var paragraphStyle = (format3, styles) => styleOf(styles, format3?.style, "paragraph");
+  function stylesByName(styles, kind) {
+    return Object.entries(styles ?? {}).filter(([, s]) => s.kind === kind).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+  }
+  function withoutStyle(format3) {
+    const { style, not_from_style, ...own } = format3 ?? {};
+    return cleanFormat(own);
+  }
+  function shownFormat(format3, styles) {
+    const own = withoutStyle(format3) ?? {};
+    const base2 = paragraphStyle(format3, styles)?.format;
+    if (!base2) return cleanFormat(own);
+    const out = {};
+    for (const [part, keys2] of Object.entries(PARTS)) {
+      const mine = pickKeys(own, keys2);
+      const itself = Object.keys(mine).length > 0 || format3.not_from_style?.includes(part);
+      Object.assign(out, itself ? mine : pickKeys(base2, keys2));
+    }
+    return cleanFormat(out);
+  }
+  function formatToShow(shown2, format3, styles) {
+    const style = paragraphStyle(format3, styles);
+    if (!style) return cleanFormat(shown2);
+    const base2 = cleanFormat(style.format) ?? {};
+    const want = cleanFormat(shown2) ?? {};
+    const out = { style: format3.style };
+    const apart = format3.not_from_style?.includes("align") ? ["align"] : [];
+    for (const [part, keys2] of Object.entries(PARTS)) {
+      const mine = pickKeys(want, keys2);
+      if (keys2.every((k) => same(want[k], base2[k]))) continue;
+      if (Object.keys(mine).length) Object.assign(out, mine);
+      else apart.push(part);
+    }
+    if (apart.length) out.not_from_style = apart;
+    return cleanFormat(out);
+  }
+  function alignAttrs(align, format3, styles) {
+    const style = paragraphStyle(format3, styles);
+    if (!style) return { align, format: format3 };
+    const apart = (format3.not_from_style ?? []).filter((p) => p !== "align");
+    if (align === "start" && (style.align ?? "start") !== "start") apart.push("align");
+    return { align, format: cleanFormat({ ...format3, not_from_style: apart }) };
+  }
+  function marksOver(marks, base2) {
+    const out = { ...base2, ...marks };
+    for (const k of TOGGLES) {
+      if (Boolean(marks?.[k]) !== Boolean(base2?.[k])) out[k] = true;
+      else delete out[k];
+    }
+    return out;
+  }
+  function shownMarks(marks, format3, styles) {
+    const { style, ...own } = marks ?? {};
+    const words2 = marksOver(own, styleOf(styles, style, "character")?.text);
+    return marksOver(words2, paragraphStyle(format3, styles)?.text);
+  }
+  var TEXT_KEYS = [...TOGGLES, "color", "highlight", "font", "size_half_pt", "script", "letter_spacing_tenths_pt"];
+  var styleText = (marks) => pickKeys(marks, TEXT_KEYS);
+  function formFromStyle(style) {
+    const t = style.text ?? {};
+    return {
+      name: style.name ?? "",
+      font: t.font ?? "",
+      size: t.size_half_pt ? String(t.size_half_pt / 2) : "",
+      spacing: t.letter_spacing_tenths_pt ? String(t.letter_spacing_tenths_pt / 10) : "",
+      colored: t.color !== void 0,
+      color: t.color ?? "#1F2328",
+      highlighted: t.highlight !== void 0,
+      highlight: t.highlight ?? "#FFF3A3",
+      align: style.align ?? "start",
+      ...Object.fromEntries(TOGGLES.map((k) => [k, t[k] === true]))
+    };
+  }
+  function styleFromForm(values, old, format3) {
+    const name = values.name.trim();
+    if (!name || name.length > 80) return { error: "Give the style a name, up to 80 letters." };
+    const size = Math.round(values.size * 2);
+    if (!Number.isNaN(size) && !(size >= 2 && size <= 1638)) return { error: "The size must be 1 to 819 points, or empty for the usual size." };
+    const spacing = Math.round(values.spacing * 10);
+    if (spacing && !isSpacing(spacing)) return { error: "The space between letters must be -5 to 20 points." };
+    const text2 = {
+      ...Object.fromEntries(TOGGLES.filter((k) => values[k]).map((k) => [k, true])),
+      ...values.colored && { color: values.color.toUpperCase() },
+      ...values.highlighted && { highlight: values.highlight.toUpperCase() },
+      ...values.font && { font: values.font },
+      ...size && { size_half_pt: size },
+      ...spacing && { letter_spacing_tenths_pt: spacing },
+      // The window doesn't show it.
+      ...pickKeys(old.text, ["script"])
+    };
+    const style = { name, kind: old.kind, text: text2 };
+    if (old.kind === "paragraph") {
+      if (values.align !== "start") style.align = values.align;
+      if (format3) style.format = format3;
+    }
+    return { style };
+  }
+  function textCss(text2, words2) {
+    const t = text2 ?? {};
+    const css = [];
+    const lines = [t.underline && "underline", t.strike && "line-through"].filter(Boolean);
+    if (t.bold) css.push("font-weight: 700");
+    if (t.italic) css.push("font-style: italic");
+    if (lines.length) css.push(`text-decoration: ${lines.join(" ")}`);
+    if (t.small_caps) css.push("font-variant-caps: small-caps");
+    if (t.color) css.push(`color: ${t.color}`);
+    if (t.highlight && words2) css.push(`background-color: ${t.highlight}`);
+    if (t.font) css.push(`font-family: ${cssFontList(t.font)}`);
+    if (t.size_half_pt) css.push(`font-size: ${t.size_half_pt / 2}pt`);
+    if (t.letter_spacing_tenths_pt) css.push(`letter-spacing: ${t.letter_spacing_tenths_pt / 10}pt`);
+    return css;
+  }
+  function stylesCss(styles) {
+    const rules = [];
+    const add = (selector, css) => css.length && rules.push(`#editor ${selector} { ${css.join("; ")} }`);
+    for (const [id, s] of Object.entries(styles ?? {})) {
+      const words2 = s.kind === "character";
+      const at = `${words2 ? "span" : ".doc-block"}[data-own-style="${id}"]`;
+      add(at, [...textCss(s.text, words2), formatCss(s.format)].filter(Boolean));
+      if (s.align && s.align !== "start") add(`.align-start${at}`, [`text-align: ${s.align}`]);
+      if (s.text?.bold) add(`${at} strong`, ["font-weight: 400"]);
+      if (s.text?.italic) add(`${at} em`, ["font-style: normal"]);
+    }
+    return rules.join("\n");
+  }
+  var APART_CSS = {
+    align: "text-align: start",
+    indents: "margin-inline: 0; padding-inline-start: 0; text-indent: 0",
+    line_spacing: "line-height: var(--dg-line-height, 1.364)",
+    border: "border: none",
+    shading: "background: none"
+  };
+  function ownFormatCss(format3, inset = 0) {
+    const apart = (format3.not_from_style ?? []).map((p) => APART_CSS[p]).filter(Boolean);
+    return [...apart, formatCss(format3, inset)].filter(Boolean).join("; ");
+  }
+
   // src/schema.js
   var COLOR_RE = /^#[0-9a-fA-F]{6}$/;
   var ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -13121,7 +13342,8 @@
     if (node.attrs.format) {
       if (node.attrs.format.drop_cap_lines) a["data-drop-cap"] = "";
       a["data-format"] = JSON.stringify(node.attrs.format);
-      a.style = formatCss(node.attrs.format, ["callout", "quote"].includes(node.attrs.style) ? STYLE_INSET : 0);
+      if (node.attrs.format.style) a["data-own-style"] = node.attrs.format.style;
+      a.style = ownFormatCss(node.attrs.format, ["callout", "quote"].includes(node.attrs.style) ? STYLE_INSET : 0);
     }
     return { ...a, ...extra };
   }
@@ -13378,6 +13600,13 @@
       }
     },
     marks: {
+      // A style of the report's own for words (Phase 12), round what is set on
+      // the words themselves.
+      own_style: {
+        attrs: { id: {} },
+        toDOM: ({ attrs }) => ["span", { "data-own-style": attrs.id }, 0],
+        parseDOM: [{ tag: "span[data-own-style]", getAttrs: (dom) => isStyleId(dom.dataset.ownStyle) && { id: dom.dataset.ownStyle } }]
+      },
       bold: {
         toDOM: () => ["strong", 0],
         parseDOM: [{ tag: "strong" }, { tag: "b" }]
@@ -13517,6 +13746,7 @@
   function marksFrom(m) {
     if (!m) return [];
     const out = [];
+    if (m.style) out.push(schema.marks.own_style.create({ id: m.style }));
     if (m.bold) out.push(schema.marks.bold.create());
     if (m.italic) out.push(schema.marks.italic.create());
     if (m.underline) out.push(schema.marks.underline.create());
@@ -13623,6 +13853,9 @@
     const m = {};
     for (const mk of marks) {
       switch (mk.type.name) {
+        case "own_style":
+          m.style = mk.attrs.id;
+          break;
         case "bold":
         case "italic":
         case "underline":
@@ -13946,11 +14179,11 @@
 
   // src/trackblocks.js
   var { inserted, formatted } = schema.marks;
-  function same(a, b) {
+  function same2(a, b) {
     if (a === b) return true;
     if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
     const keys2 = Object.keys(a);
-    return keys2.length === Object.keys(b).length && keys2.every((k) => k in b && same(a[k], b[k]));
+    return keys2.length === Object.keys(b).length && keys2.every((k) => k in b && same2(a[k], b[k]));
   }
   var trackOf = (node) => node.attrs.track || {};
   var endsOf = (node) => {
@@ -13960,8 +14193,8 @@
   var lookOf = (node) => trackOf(node).formatted ? { formatted: trackOf(node).formatted } : {};
   var isOwn = (node, who) => trackOf(node).inserted?.author === who.author && !trackOf(node).deleted;
   function setTrack(tr, pos, track2) {
-    const next = Object.keys(track2).length ? track2 : null;
-    if (!same(tr.doc.nodeAt(pos).attrs.track, next)) tr.setNodeAttribute(pos, "track", next);
+    const next2 = Object.keys(track2).length ? track2 : null;
+    if (!same2(tr.doc.nodeAt(pos).attrs.track, next2)) tr.setNodeAttribute(pos, "track", next2);
   }
   function endsIn(doc3, from, to) {
     const out = [];
@@ -13978,17 +14211,17 @@
     let at = dir > 0 ? pos + doc3.nodeAt(pos).nodeSize : pos;
     for (; ; ) {
       const $at = doc3.resolve(at);
-      const next = dir > 0 ? $at.nodeAfter : $at.nodeBefore;
-      if (next?.isTextblock) return dir > 0 ? at : at - next.nodeSize;
-      if (next ? next.isAtom : $at.parent.type.spec.isolating) return null;
+      const next2 = dir > 0 ? $at.nodeAfter : $at.nodeBefore;
+      if (next2?.isTextblock) return dir > 0 ? at : at - next2.nodeSize;
+      if (next2 ? next2.isAtom : $at.parent.type.spec.isolating) return null;
       at += dir;
     }
   }
   function joinNext(tr, pos) {
-    const next = besides(tr.doc, pos, 1);
-    if (next === null) return false;
-    const [a, b] = [tr.doc.nodeAt(pos), tr.doc.nodeAt(next)];
-    const step2 = replaceStep(tr.doc, pos + a.nodeSize - 1, next + 1);
+    const next2 = besides(tr.doc, pos, 1);
+    if (next2 === null) return false;
+    const [a, b] = [tr.doc.nodeAt(pos), tr.doc.nodeAt(next2)];
+    const step2 = replaceStep(tr.doc, pos + a.nodeSize - 1, next2 + 1);
     const joined = step2?.apply(tr.doc).doc?.nodeAt(pos);
     if (joined?.content.size !== a.content.size + b.content.size) return false;
     tr.step(step2);
@@ -14040,11 +14273,11 @@
       tr.doc.nodesBetween(Math.max(from, pos), Math.min(to, pos + old.nodeSize), (node, at) => {
         if (!node.isText || inserted.isInSet(node.marks)?.attrs.author === who.author) return;
         const look2 = lookOfMarks(node.marks);
-        if (same(look2, oldLook)) return;
+        if (same2(look2, oldLook)) return;
         const mark4 = formatted.isInSet(node.marks);
         const was = mark4 ? mark4.attrs.was : oldLook;
         const range = [Math.max(from, pos, at), Math.min(to, pos + old.nodeSize, at + node.nodeSize)];
-        if (same(was, look2)) changes2.push(() => mark4 && tr.removeMark(...range, formatted));
+        if (same2(was, look2)) changes2.push(() => mark4 && tr.removeMark(...range, formatted));
         else if (mark4?.attrs.author !== who.author) changes2.push(() => tr.addMark(...range, formatted.create({ ...who, was })));
       });
     });
@@ -14070,8 +14303,8 @@
     const look2 = node && blockLook(node);
     if (!was || !look2 || was.as.type === "list" !== (look2.as.type === "list")) return;
     let track2 = trackOf(old).formatted;
-    if (!same(was, look2) && !isNew(old, who)) {
-      if (same(track2?.was, look2)) track2 = null;
+    if (!same2(was, look2) && !isNew(old, who)) {
+      if (same2(track2?.was, look2)) track2 = null;
       else if (track2?.author !== who.author) track2 = { ...who, was: track2?.was ?? was };
     }
     setTrack(tr, pos, { ...endsOf(old), ...track2 && { formatted: track2 } });
@@ -14735,10 +14968,10 @@
     clip: null
     // { text, sheet, range, cut }: cells copied in Calc, held in Rust for a paste
   };
-  function tableAt(row2, col2, sheet = calc.sheet) {
+  function tableAt(row2, col2, sheet2 = calc.sheet) {
     if (!store.overview) return null;
     return store.overview.tables.find(
-      (t) => t.sheet === sheet && row2 >= t.header_row && row2 <= t.header_row + t.rows && col2 >= t.left_col && col2 < t.left_col + t.columns.length
+      (t) => t.sheet === sheet2 && row2 >= t.header_row && row2 <= t.header_row + t.rows && col2 >= t.left_col && col2 < t.left_col + t.columns.length
     ) || null;
   }
   function mergeAt(row2, col2) {
@@ -14860,15 +15093,15 @@
       names.length ? names.map((n) => navItem(n.name, n.refers_to, false, () => goTo(n.name))) : h("div", { class: "muted" }, "Select cells and type a name in the name box.")
     );
   }
-  function sheetMenu(sheet, x, y) {
+  function sheetMenu(sheet2, x, y) {
     popMenu(
       [
-        ["Rename…", () => renameSheet(sheet)],
-        ["Duplicate", () => change("calc_duplicate_sheet", { sheet })],
-        ["Move up", () => change("calc_move_sheet", { sheet, by: -1 })],
-        ["Move down", () => change("calc_move_sheet", { sheet, by: 1 })],
-        ["Tab colour…", () => sheetColor(sheet)],
-        ["Delete…", () => deleteSheet(sheet)]
+        ["Rename…", () => renameSheet(sheet2)],
+        ["Duplicate", () => change("calc_duplicate_sheet", { sheet: sheet2 })],
+        ["Move up", () => change("calc_move_sheet", { sheet: sheet2, by: -1 })],
+        ["Move down", () => change("calc_move_sheet", { sheet: sheet2, by: 1 })],
+        ["Tab colour…", () => sheetColor(sheet2)],
+        ["Delete…", () => deleteSheet(sheet2)]
       ],
       x,
       y,
@@ -15422,14 +15655,14 @@
       editCell(calc.sel.row, calc.sel.col, k);
     }
   }
-  async function setCellFromPages(sheet, row2, col2, input) {
-    return change("calc_set_cell", { sheet, row: row2, col: col2, input });
+  async function setCellFromPages(sheet2, row2, col2, input) {
+    return change("calc_set_cell", { sheet: sheet2, row: row2, col: col2, input });
   }
   async function tableEditFromPages(table2, edit, row2, col2) {
     return change("calc_table_edit", { table: table2, edit, row: row2, col: col2 });
   }
-  async function mergeFromPages(sheet, range, how) {
-    return change("calc_merge", { sheet, range, change: how });
+  async function mergeFromPages(sheet2, range, how) {
+    return change("calc_merge", { sheet: sheet2, range, change: how });
   }
   async function calcUndo() {
     await change("calc_undo");
@@ -15580,21 +15813,21 @@
       async (v) => Boolean(await change("calc_resize_table", { table: t.name, rows: v.rows, columns: v.columns }))
     );
   }
-  async function renameSheet(sheet = calc.sheet) {
-    if (!sheet) return;
-    const intro = await impactLines("sheet", sheet);
-    dialog("Rename sheet", intro, [{ id: "name", label: "New name", value: sheet }], "Rename", async (v) => {
-      const wasCurrent = calc.sheet === sheet;
-      const r = await change("calc_rename_sheet", { sheet, name: v.name });
+  async function renameSheet(sheet2 = calc.sheet) {
+    if (!sheet2) return;
+    const intro = await impactLines("sheet", sheet2);
+    dialog("Rename sheet", intro, [{ id: "name", label: "New name", value: sheet2 }], "Rename", async (v) => {
+      const wasCurrent = calc.sheet === sheet2;
+      const r = await change("calc_rename_sheet", { sheet: sheet2, name: v.name });
       if (r && wasCurrent) selectSheet(v.name);
       return Boolean(r);
     });
   }
-  async function deleteSheet(sheet = calc.sheet) {
-    if (!sheet) return;
-    const intro = await impactLines("sheet", sheet);
+  async function deleteSheet(sheet2 = calc.sheet) {
+    if (!sheet2) return;
+    const intro = await impactLines("sheet", sheet2);
     intro.push(h("p", null, "Tables on the sheet go with it. Undo brings it all back."));
-    dialog(`Delete ${sheet}`, intro, [], "Delete sheet", async () => Boolean(await change("calc_delete_sheet", { sheet })), true);
+    dialog(`Delete ${sheet2}`, intro, [], "Delete sheet", async () => Boolean(await change("calc_delete_sheet", { sheet: sheet2 })), true);
   }
   function colorDialog(title, current5, noneLabel, apply2) {
     const modal = $("modal-calc");
@@ -15625,10 +15858,10 @@
     show(modal, true);
     (panel.querySelector(".swatch.active") || panel.querySelector(".swatch")).focus();
   }
-  function sheetColor(sheet = calc.sheet) {
-    if (!sheet) return;
-    const current5 = store.overview.sheets.find((s) => s.name === sheet)?.color || "";
-    colorDialog("Tab colour", current5, "No colour", (c) => change("calc_set_sheet_color", { sheet, color: c }));
+  function sheetColor(sheet2 = calc.sheet) {
+    if (!sheet2) return;
+    const current5 = store.overview.sheets.find((s) => s.name === sheet2)?.color || "";
+    colorDialog("Tab colour", current5, "No colour", (c) => change("calc_set_sheet_color", { sheet: sheet2, color: c }));
   }
   function clearCells() {
     if (needSel()) change("calc_clear", { sheet: calc.sheet, range: selRange() });
@@ -15994,8 +16227,8 @@
       if (!items2.length) return;
       e.preventDefault();
       const at = items2.indexOf(document.activeElement);
-      const next = at < 0 ? 0 : (at + (e.key === "ArrowDown" ? 1 : items2.length - 1)) % items2.length;
-      items2[next].focus();
+      const next2 = at < 0 ? 0 : (at + (e.key === "ArrowDown" ? 1 : items2.length - 1)) % items2.length;
+      items2[next2].focus();
     };
     const outside = (e) => {
       if (!menu.contains(e.target) && e.target !== button5 && !button5.contains(e.target)) closeFunctionMenu();
@@ -16161,12 +16394,12 @@
       emit("show-workspace", "calc");
       await loadOverview();
       const t = store.overview.tables.find((x) => x.name.toLowerCase() === String(name).toLowerCase());
-      const sheet = t ? t.sheet : store.overview.sheets.find((s) => s.name === name)?.name;
-      if (!sheet) {
+      const sheet2 = t ? t.sheet : store.overview.sheets.find((s) => s.name === name)?.name;
+      if (!sheet2) {
         toast(`There is no table or sheet named ${name}.`, "error");
         return;
       }
-      calc.sheet = sheet;
+      calc.sheet = sheet2;
       calc.top = t ? Math.max(1, t.header_row - 1) : 1;
       calc.left = t ? Math.max(1, t.left_col - 1) : 1;
       renderNavigator();
@@ -16504,11 +16737,11 @@
     }
     return rules;
   }
-  function applyElement(look2, el, sheet) {
+  function applyElement(look2, el, sheet2) {
     const tag = el.localName;
     const classes = (el.getAttribute("class") || "").split(/\s+/).filter(Boolean).slice(0, 8);
     for (const key of [tag, ...classes.map((c) => `.${c}`), ...classes.map((c) => `${tag}.${c}`)]) {
-      const rule = sheet.get(key);
+      const rule = sheet2.get(key);
       if (rule) applyStyle(look2, rule);
     }
     const own = el.getAttribute("style");
@@ -16614,10 +16847,10 @@
     const parsed = new DOMParser().parseFromString(String(html), "text/html");
     const doc3 = document.implementation.createHTMLDocument("");
     const body = doc3.createElement("div");
-    const sheet = readSheet(Array.from(parsed.querySelectorAll("style"), (s) => s.textContent).join("\n"));
-    const paste = { doc: doc3, sheet, keep, embeds, fonts, tables: [], pictures: [], cells: 0, left: { web: 0, other: 0, tables: 0 } };
+    const sheet2 = readSheet(Array.from(parsed.querySelectorAll("style"), (s) => s.textContent).join("\n"));
+    const paste = { doc: doc3, sheet: sheet2, keep, embeds, fonts, tables: [], pictures: [], cells: 0, left: { web: 0, other: 0, tables: 0 } };
     wordLists(parsed.body);
-    walk(parsed.body, body, applyElement({}, parsed.body, sheet), { paste });
+    walk(parsed.body, body, applyElement({}, parsed.body, sheet2), { paste });
     return { body, tables: paste.tables, pictures: paste.pictures, left: paste.left };
   }
   function toHtml(body) {
@@ -16746,7 +16979,7 @@
     }
     out.appendChild(node);
   }
-  function lookOf2(node, outer, { sheet }) {
+  function lookOf2(node, outer, { sheet: sheet2 }) {
     const tag = node.localName;
     const look2 = { ...outer, ...TAG_LOOK[tag] };
     const aligned = (node.getAttribute("align") || "").toLowerCase();
@@ -16756,7 +16989,7 @@
       if (/^[A-Za-z0-9 ]{1,64}$/.test(node.getAttribute("face") || "")) look2.font = node.getAttribute("face");
     }
     const highlight = outer.highlight;
-    applyElement(look2, node, sheet);
+    applyElement(look2, node, sheet2);
     if (PARAGRAPHS.has(tag) || HEADINGS.has(tag) || tag === "table" || tag === "body") look2.highlight = highlight;
     return look2;
   }
@@ -16817,7 +17050,7 @@
       if (!first.parentNode || !at(first)) continue;
       let open3 = [];
       for (let p = first; at(p); ) {
-        const next = p.nextElementSibling;
+        const next2 = p.nextElementSibling;
         const level = Number(at(p)[1]);
         const mark4 = Array.from(p.querySelectorAll('span[style*="mso-list"]')).find((s) => /mso-list:\s*ignore/i.test(s.getAttribute("style")));
         const tag = /^\(?[0-9A-Za-z\u09e6-\u09ef]{1,5}[.)]/.test(squeeze(mark4?.textContent || "")) ? "ol" : "ul";
@@ -16834,7 +17067,7 @@
         li.append(...p.childNodes);
         open3.at(-1)[1].appendChild(li);
         p.remove();
-        p = next;
+        p = next2;
       }
     }
   }
@@ -16927,12 +17160,12 @@
     collect(cell, base2);
     const value2 = { text: squeeze(runs.map((r) => r[0]).join("")), look: {} };
     if (!paste.keep) return value2;
-    const shown = runs.filter((r) => squeeze(r[0]));
-    if (shown.length && shown.every((r) => r[1].bold)) value2.look.bold = true;
-    if (shown.length && shown.every((r) => r[1].italic)) value2.look.italic = true;
-    const textColor2 = shown[0]?.[1].color;
-    if (textColor2 && textColor2 !== "#000000" && shown.every((r) => r[1].color === textColor2)) value2.look.color = textColor2;
-    const align = shown.length ? shown[0][1].align : base2.align;
+    const shown2 = runs.filter((r) => squeeze(r[0]));
+    if (shown2.length && shown2.every((r) => r[1].bold)) value2.look.bold = true;
+    if (shown2.length && shown2.every((r) => r[1].italic)) value2.look.italic = true;
+    const textColor2 = shown2[0]?.[1].color;
+    if (textColor2 && textColor2 !== "#000000" && shown2.every((r) => r[1].color === textColor2)) value2.look.color = textColor2;
+    const align = shown2.length ? shown2[0][1].align : base2.align;
     if (["left", "center", "right"].includes(align)) value2.look.align = align;
     const fill2 = {};
     for (const el of [cell.parentNode, cell]) applyElement(fill2, el, paste.sheet);
@@ -17052,14 +17285,14 @@
     const start2 = attrs || { reference: "", style: "line", color: null };
     const preview = h("div", { id: "spark-preview", class: "spark-preview", "aria-live": "polite" });
     const values = () => toAttrs({ reference: $("cd-reference").value, style: $("cd-style").value, color: $("cd-color").value });
-    let shown = 0;
+    let shown2 = 0;
     const check = async () => {
-      shown += 1;
-      const mine = shown;
+      shown2 += 1;
+      const mine = shown2;
       const now = values();
       const r = now.reference ? await call("draw_sparklines", { sparklines: [toAst(now)] }) : null;
       const svg2 = r?.kind === "sparklines" ? r.svgs[0] : null;
-      if (mine === shown) {
+      if (mine === shown2) {
         preview.classList.toggle("error", Boolean(now.reference) && !svg2);
         if (svg2) fill(preview, h("img", { src: svgUrl(svg2), alt: "Preview", onload: (e) => URL.revokeObjectURL(e.target.src) }));
         else fill(preview, r?.message || (now.reference ? "This is not one row or column with at least two numbers." : "Pick a column, or type a range such as Summary!B2:M2."));
@@ -17322,9 +17555,9 @@
     const [list2, title, levels] = ["list", "title", "levels"].map((id) => document.getElementById(`cd-${id}`));
     let own = contentsTitle({ list: list2.value }, look());
     const pick2 = () => {
-      const next = contentsTitle({ list: list2.value }, look());
-      if (title.value === own) title.value = next;
-      own = next;
+      const next2 = contentsTitle({ list: list2.value }, look());
+      if (title.value === own) title.value = next2;
+      own = next2;
       levels.disabled = list2.value !== "headings";
     };
     list2.addEventListener("change", pick2);
@@ -17622,56 +17855,6 @@
       );
     }
     return pictures2.get(asset);
-  }
-
-  // src/fontlist.js
-  var NOTES = {
-    never: "its licence does not allow PDFs",
-    pdf_only: "kept out of the .dgd file by its licence"
-  };
-  function fontGroups(answer, current5) {
-    const bundled = answer && answer.families || [];
-    const installed = answer && answer.installed || [];
-    const groups = [
-      {
-        label: "Bundled with DocuGrid",
-        options: bundled.map((f) => ({ value: f, label: f, disabled: false, title: "Bundled: works on every PC" }))
-      }
-    ];
-    if (installed.length) {
-      groups.push({
-        label: "On this PC",
-        options: installed.map((f) => {
-          const note = NOTES[f.embedding];
-          const bangla = f.bangla ? "" : "Bangla text uses Noto Sans Bengali";
-          return {
-            value: f.family,
-            label: f.embedding === "never" ? `${f.family} (not allowed in PDF)` : f.family,
-            disabled: f.embedding === "never",
-            title: [note, bangla].filter(Boolean).join("; ") || "Installed on this PC"
-          };
-        })
-      });
-    }
-    const known2 = /* @__PURE__ */ new Set([...bundled, ...installed.map((f) => f.family)]);
-    if (current5 && !known2.has(current5)) {
-      groups.push({
-        label: "In this document",
-        options: [
-          {
-            value: current5,
-            label: `${current5} (not on this PC)`,
-            disabled: false,
-            title: "The PDF uses the copy kept in the file, or Noto Sans if there is none"
-          }
-        ]
-      });
-    }
-    return groups;
-  }
-  function cssFontList(font) {
-    const noto = '"Noto Sans", "Noto Sans Bengali", "Noto Naskh Arabic", sans-serif';
-    return font ? `"${font}", ${noto}` : noto;
   }
 
   // src/pagelook.js
@@ -18055,9 +18238,9 @@
     return {
       dom,
       contentDOM: body,
-      update(next) {
-        if (next.type !== node.type) return false;
-        s.node = next;
+      update(next2) {
+        if (next2.type !== node.type) return false;
+        s.node = next2;
         paint2(s);
         return true;
       },
@@ -18083,7 +18266,7 @@
     const head2 = h("div", { class: "page-gap-head" });
     const fillEl = h("div", { class: "page-gap-fill" });
     const prev = pageNumbers(pageMap, brk.page - 1);
-    const next = pageNumbers(pageMap, brk.page);
+    const next2 = pageNumbers(pageMap, brk.page);
     const dom = h(
       "div",
       { class: "page-gap", contenteditable: "false", "aria-hidden": "true", "data-page": String(brk.page) },
@@ -18118,7 +18301,7 @@
       const above = brk.page - 1;
       const kind = runningPages(look2, above, !!pages2 && above === pages2.first);
       running(f, runningOf(look2, "footer", kind), { ...ctx, ...prev });
-      running(hd, runningOf(look2, "header", runningPages(look2, brk.page, false)), { ...ctx, ...next });
+      running(hd, runningOf(look2, "header", runningPages(look2, brk.page, false)), { ...ctx, ...next2 });
       foot.append(f);
       head2.append(hd);
     }
@@ -18301,17 +18484,17 @@
     const start2 = (c) => at(spanOf(c, merges).row, spanOf(c, merges).col);
     if (key === "Enter") {
       const from = spanOf(cell, merges);
-      const next2 = at(shift2 ? from.row - 1 : from.row + from.rows, cell.col);
-      return next2 && start2(next2);
+      const next3 = at(shift2 ? from.row - 1 : from.row + from.rows, cell.col);
+      return next3 && start2(next3);
     }
     if (key !== "Tab") return null;
     const step2 = (c) => {
       if (shift2) return c.col > 0 ? at(c.row, c.col - 1) : at(c.row - 1, columns - 1);
       return c.col < columns - 1 ? at(c.row, c.col + 1) : at(c.row + 1, 0);
     };
-    let next = step2(cell);
-    while (next && (start2(next).row !== next.row || start2(next).col !== next.col)) next = step2(next);
-    return next;
+    let next2 = step2(cell);
+    while (next2 && (start2(next2).row !== next2.row || start2(next2).col !== next2.col)) next2 = step2(next2);
+    return next2;
   }
   function cellOf(caret) {
     const cell = caret && caret.slot && caret.slot.cell;
@@ -18900,16 +19083,19 @@
   function applyStyle2(value2) {
     const b = currentBlock(view.state);
     if (!b) return;
-    const inline2 = b.node.type === schema.nodes.list ? null : b.node.content;
-    if (!b.node.isTextblock && !inline2) return;
+    const kept = { ...keptAttrs(b.node), format: withoutStyle(b.node.attrs.format) };
+    if (!b.node.isTextblock) {
+      if (b.node.attrs.format?.style) setBlockAttrs({ format: kept.format });
+      return;
+    }
     let type;
     let attrs;
     if (value2.startsWith("h")) {
       type = schema.nodes.heading;
-      attrs = { ...keptAttrs(b.node), level: Number(value2.slice(1)) };
+      attrs = { ...kept, level: Number(value2.slice(1)) };
     } else {
       type = schema.nodes.paragraph;
-      attrs = { ...keptAttrs(b.node), style: value2, align: b.node.attrs.align || "start" };
+      attrs = { ...kept, style: value2, align: b.node.attrs.align || "start" };
     }
     view.dispatch(view.state.tr.setNodeMarkup(b.pos, type, attrs));
     view.focus();
@@ -19036,7 +19222,7 @@
     const { state } = view;
     const { from, to } = state.selection;
     let tr = state.tr;
-    for (const name of ["bold", "italic", "underline", "strike", "color", "highlight", "font", "size", "script", "small_caps", "letter_spacing"]) tr = tr.removeMark(from, to, schema.marks[name]);
+    for (const name of ["own_style", "bold", "italic", "underline", "strike", "color", "highlight", "font", "size", "script", "small_caps", "letter_spacing"]) tr = tr.removeMark(from, to, schema.marks[name]);
     view.dispatch(tr);
     view.focus();
   }
@@ -19063,19 +19249,21 @@
     letterSpacing: (tenths) => applyMark("letter_spacing", tenths ? { value: tenths } : null),
     clear: clearFormatting,
     style: applyStyle2,
+    /** The report's own style for words, by its id; null for none. */
+    wordStyle: (id) => applyMark("own_style", id ? { id } : null),
     font: (v) => applyMark("font", v ? { value: v } : null),
     size: (v) => applyMark("size", v ? { value: Number(v) } : null),
     align: (v) => {
       const b = currentBlock(view.state);
-      if (b && b.node.type === schema.nodes.paragraph) setBlockAttrs({ align: v });
+      if (b && b.node.type === schema.nodes.paragraph) setBlockAttrs(alignAttrs(v, b.node.attrs.format, store.state?.styles));
     },
     list: toggleList,
     dir: () => {
       const b = currentBlock(view.state);
       if (!b) return;
-      const next = { auto: "ltr", ltr: "rtl", rtl: "auto" }[b.node.attrs.dir || "auto"];
-      setBlockAttrs({ dir: next });
-      toast(`Text direction: ${next === "auto" ? "automatic" : next.toUpperCase()}`);
+      const next2 = { auto: "ltr", ltr: "rtl", rtl: "auto" }[b.node.attrs.dir || "auto"];
+      setBlockAttrs({ dir: next2 });
+      toast(`Text direction: ${next2 === "auto" ? "automatic" : next2.toUpperCase()}`);
     },
     lang: (v) => setBlockAttrs({ lang: v || null }),
     pageBreak: () => insertBlockAfter(schema.nodes.page_break.create()),
@@ -19107,9 +19295,9 @@
         toast(kind.why);
         return;
       }
-      const next = !spansColumns(b.node);
-      setBlockAttrs({ span: next === kind.byDefault ? null : next });
-      toast(next ? "This block now spans the columns" : "This block now flows in the columns");
+      const next2 = !spansColumns(b.node);
+      setBlockAttrs({ span: next2 === kind.byDefault ? null : next2 });
+      toast(next2 ? "This block now spans the columns" : "This block now flows in the columns");
     },
     /** A symbol, with the look of the text round it. */
     symbol: (text2) => insertRunner(() => {
@@ -19147,11 +19335,11 @@
       const at = blockPosById(id);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
       if (!node || node.type !== schema.nodes.table_ref) return null;
-      const next = { layout: node.attrs.layout, lines: node.attrs.lines, ...change2 };
-      if (next.layout !== node.attrs.layout || next.lines !== node.attrs.lines) {
-        view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next }));
+      const next2 = { layout: node.attrs.layout, lines: node.attrs.lines, ...change2 };
+      if (next2.layout !== node.attrs.layout || next2.lines !== node.attrs.lines) {
+        view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next2 }));
       }
-      return next;
+      return next2;
     },
     /** A picture's or chart's block: `{ kind: 'image' | 'chart', width, place }`
      * (a picture's percent of the column or null, a chart's preset; 'left',
@@ -19164,14 +19352,14 @@
       if (!node) return null;
       const kind = node.type === schema.nodes.image ? "image" : node.type === schema.nodes.chart_ref ? "chart" : null;
       if (!kind) return null;
-      const next = { width: node.attrs.width, place: node.attrs.place, ...change2 };
-      if (next.width !== node.attrs.width || next.place !== node.attrs.place) {
-        const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next });
+      const next2 = { width: node.attrs.width, place: node.attrs.place, ...change2 };
+      if (next2.width !== node.attrs.width || next2.place !== node.attrs.place) {
+        const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next2 });
         const what = kind === "image" ? "picture" : "chart";
-        tr.setMeta("label", next.place !== node.attrs.place ? `Place ${what}` : `Resize ${what}`);
+        tr.setMeta("label", next2.place !== node.attrs.place ? `Place ${what}` : `Resize ${what}`);
         view.dispatch(tr);
       }
-      return { kind, ...next };
+      return { kind, ...next2 };
     },
     newTable: () => emit("new-doc-table"),
     /** Selects a block by ID and scrolls to it; false if it is not there. */
@@ -19978,14 +20166,17 @@
     const b = currentBlock(v.state);
     const style = $("fmt-style");
     if (b) {
-      if (b.node.type === schema.nodes.heading) style.value = `h${b.node.attrs.level}`;
+      const own = paragraphStyle(b.node.attrs.format, store.state?.styles) && `own:${b.node.attrs.format.style}`;
+      if (own) style.value = own;
+      else if (b.node.type === schema.nodes.heading) style.value = `h${b.node.attrs.level}`;
       else if (b.node.type === schema.nodes.paragraph) style.value = b.node.attrs.style;
       $("fmt-dir").textContent = { auto: "⇄ Auto", ltr: "⇄ LTR", rtl: "⇄ RTL" }[b.node.attrs.dir || "auto"];
       $("fmt-lang").value = b.node.attrs.lang || "";
     }
     const marks = v.state.storedMarks || v.state.selection.$from.marks();
+    const look2 = shownMarks(lookOfMarks(marks), b?.node.attrs.format, store.state?.styles);
     for (const name of ["bold", "italic", "underline", "strike"]) {
-      $(`fmt-${name}`).classList.toggle("btn-active", marks.some((m) => m.type.name === name));
+      $(`fmt-${name}`).classList.toggle("btn-active", look2[name] === true);
     }
     const script = marks.find((m) => m.type === schema.marks.script)?.attrs.value;
     $("fmt-superscript").classList.toggle("btn-active", script === "super");
@@ -20083,8 +20274,8 @@
       if (linked) run2 = run2 ? { from: run2.from, to: offset + child.nodeSize } : { from: offset, to: offset + child.nodeSize };
       else run2 = null;
       if (run2 && at >= run2.from && at <= run2.to) {
-        const next = $pos.parent.childAfter(run2.to).node;
-        if (!next || !next.isText || !mark4.isInSet(next.marks)) found2 = run2;
+        const next2 = $pos.parent.childAfter(run2.to).node;
+        if (!next2 || !next2.isText || !mark4.isInSet(next2.marks)) found2 = run2;
       }
     });
     return found2 ? { from: $pos.start() + found2.from, to: $pos.start() + found2.to } : null;
@@ -20218,8 +20409,8 @@
     $("pt-open").onclick = () => {
       show(pop, false);
       const table2 = ref.includes("[") ? ref.slice(0, ref.indexOf("[")) : null;
-      const sheet = ref.includes("!") ? ref.slice(0, ref.indexOf("!")).replace(/^'|'$/g, "") : null;
-      emit("open-table", table2 || sheet);
+      const sheet2 = ref.includes("!") ? ref.slice(0, ref.indexOf("!")).replace(/^'|'$/g, "") : null;
+      emit("open-table", table2 || sheet2);
     };
     placeNear(pop, anchor.getBoundingClientRect());
     hideOnOutsideClick(pop);
@@ -20741,7 +20932,7 @@
     }
     $("fmt-style").addEventListener("change", (e) => {
       const v = e.target.value;
-      format2(() => editorCommands.style(v));
+      if (!v.includes(":")) format2(() => editorCommands.style(v));
     });
     $("fmt-font").addEventListener("change", (e) => {
       const v = e.target.value;
@@ -21058,15 +21249,15 @@
     };
     while (i2 < n) {
       const c = text2[i2];
-      const next = text2[i2 + 1];
+      const next2 = text2[i2 + 1];
       if (/\s/.test(c)) {
         let j = i2 + 1;
         while (j < n && /\s/.test(text2[j])) j += 1;
         push("ws", j);
-      } else if (c === "-" && next === "-") {
+      } else if (c === "-" && next2 === "-") {
         const j = text2.indexOf("\n", i2);
         push("comment", j < 0 ? n : j, j < 0);
-      } else if (c === "/" && next === "*") {
+      } else if (c === "/" && next2 === "*") {
         const j = text2.indexOf("*/", i2 + 2);
         push("comment", j < 0 ? n : j + 2, j < 0);
       } else if (c === "'" || c === '"') {
@@ -21085,7 +21276,7 @@
           j += 1;
         }
         push(c === "'" ? "str" : "ident", j, open3);
-      } else if (/[0-9]/.test(c) || c === "." && /[0-9]/.test(next || "")) {
+      } else if (/[0-9]/.test(c) || c === "." && /[0-9]/.test(next2 || "")) {
         let j = i2 + 1;
         while (j < n && /[0-9._eE]/.test(text2[j])) {
           if ((text2[j] === "e" || text2[j] === "E") && (text2[j + 1] === "-" || text2[j + 1] === "+")) j += 1;
@@ -21096,7 +21287,7 @@
         let j = i2 + 1;
         while (j < n && /[A-Za-z0-9_$\u0080-￿]/.test(text2[j])) j += 1;
         push("word", j);
-      } else if ((c === "$" || c === "?") && /[0-9A-Za-z_]/.test(next || "")) {
+      } else if ((c === "$" || c === "?") && /[0-9A-Za-z_]/.test(next2 || "")) {
         let j = i2 + 1;
         while (j < n && /[0-9A-Za-z_]/.test(text2[j])) j += 1;
         push("param", j);
@@ -21492,9 +21683,9 @@
   }
   function suggestPair(left, right) {
     const lower = new Map(right.map((c) => [c.toLowerCase(), c]));
-    const same2 = left.filter((c) => lower.has(c.toLowerCase()));
+    const same3 = left.filter((c) => lower.has(c.toLowerCase()));
     const idLike = (c) => /(id|code|key|no)$/i.test(c);
-    const pick2 = same2.find(idLike) || same2[0];
+    const pick2 = same3.find(idLike) || same3[0];
     return pick2 ? [pick2, lower.get(pick2.toLowerCase())] : [left[0] || "", right[0] || ""];
   }
   function checkText(r, many, one, oneColumn) {
@@ -22206,8 +22397,8 @@
         const step2 = { op: "pivot", rows: chosenCols("sf-cols"), pivot_column: $("sf-pcol").value, values, function: fn };
         if (fn !== "count") step2.column = $("sf-col").value;
         if (old && old.measures && old.measures.length) {
-          const same2 = old.values.length === values.length && old.values.every((v, i2) => JSON.stringify(v.value) === JSON.stringify(values[i2].value));
-          if (same2) {
+          const same3 = old.values.length === values.length && old.values.every((v, i2) => JSON.stringify(v.value) === JSON.stringify(values[i2].value));
+          if (same3) {
             step2.values = old.values;
             step2.measures = old.measures;
           } else toast("The other summaries were dropped because the values changed. Build it again with Pivot table to keep several.");
@@ -23084,8 +23275,8 @@
         return;
       }
       const n = r.total.toLocaleString();
-      const shown = r.rows.length < r.total ? `, first ${r.rows.length.toLocaleString()} shown` : "";
-      status.textContent = `${n} row${r.total === 1 ? "" : "s"}${shown} · ${r.millis.toLocaleString()} ms${part ? " · selected part only" : ""}`;
+      const shown2 = r.rows.length < r.total ? `, first ${r.rows.length.toLocaleString()} shown` : "";
+      status.textContent = `${n} row${r.total === 1 ? "" : "s"}${shown2} · ${r.millis.toLocaleString()} ms${part ? " · selected part only" : ""}`;
       fill(
         result,
         h(
@@ -24819,9 +25010,9 @@
   }
   function showPaper() {
     if ($("live-pages").firstChild) return;
-    const sheet = h("div", { class: "live-page live-paper" });
-    sizeSheet(sheet, A4);
-    fill($("live-pages"), sheet);
+    const sheet2 = h("div", { class: "live-page live-paper" });
+    sizeSheet(sheet2, A4);
+    fill($("live-pages"), sheet2);
   }
   function showStart() {
     const list2 = $("live-pages").querySelector(".start-recent");
@@ -24936,18 +25127,18 @@
   }
   async function placeAgain() {
     const { anchor, focus } = live;
-    const same2 = anchor === focus;
+    const same3 = anchor === focus;
     clearCaret();
     if (!focus || !focus.at) return;
     live.focus = focus;
     const spot = (at) => at && { page: at.page, x: at.x, y: (at.top + at.bottom) / 2 };
     const [newFocus, newAnchor] = await Promise.all([
       caretAt(spot(focus.at)),
-      same2 || !anchor || !anchor.at ? null : caretAt(spot(anchor.at))
+      same3 || !anchor || !anchor.at ? null : caretAt(spot(anchor.at))
     ]);
     if (live.focus !== focus) return;
     live.focus = newFocus;
-    live.anchor = same2 ? newFocus : newAnchor || newFocus;
+    live.anchor = same3 ? newFocus : newAnchor || newFocus;
     if (!newFocus) {
       live.anchor = null;
       return;
@@ -25513,14 +25704,14 @@
     }
     const token = ++live.placeToken;
     live.placing = true;
-    const same2 = sel.anchor.block === sel.head.block && JSON.stringify(sel.anchor.slot) === JSON.stringify(sel.head.slot) && sel.anchor.offset === sel.head.offset;
-    const [h2, a] = await Promise.all([call("live_place", sel.head), same2 ? null : call("live_place", sel.anchor)]);
+    const same3 = sel.anchor.block === sel.head.block && JSON.stringify(sel.anchor.slot) === JSON.stringify(sel.head.slot) && sel.anchor.offset === sel.head.offset;
+    const [h2, a] = await Promise.all([call("live_place", sel.head), same3 ? null : call("live_place", sel.anchor)]);
     if (token === live.placeToken) live.placing = false;
     if (token !== live.placeToken || !live.follow) return;
     const head2 = h2.kind === "live_caret" ? h2.caret : null;
     if (!head2) return;
     live.focus = head2;
-    live.anchor = same2 ? head2 : a && a.kind === "live_caret" && a.caret || head2;
+    live.anchor = same3 ? head2 : a && a.kind === "live_caret" && a.caret || head2;
     drawCaret(head2.at);
     revealCaret();
     if (live.anchor !== head2) await select();
@@ -25597,8 +25788,8 @@
   async function stepCell(cell, key, shift2) {
     const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
     if (info.kind !== "live_cell") return;
-    const next = cellStep(cell, key, shift2, info);
-    if (next) await placeCell({ block: cell.block, ...next });
+    const next2 = cellStep(cell, key, shift2, info);
+    if (next2) await placeCell({ block: cell.block, ...next2 });
     else if (addsRow(cell, key, shift2, info)) await tableEdit(cell, info, "row_below", { row: info.rows + 1, col: 0 });
   }
   async function placeCell(cell) {
@@ -25666,15 +25857,15 @@
     const value2 = open3.box.value;
     closeCellBox();
     if (step2) focusPages();
-    const next = step2 && cellStep(open3.cell, step2.key, step2.shift, open3.info);
-    if (step2 && !next && addsRow(open3.cell, step2.key, step2.shift, open3.info)) {
+    const next2 = step2 && cellStep(open3.cell, step2.key, step2.shift, open3.info);
+    if (step2 && !next2 && addsRow(open3.cell, step2.key, step2.shift, open3.info)) {
       live.keys = live.keys.then(async () => {
         await commitCell(open3, value2, null);
         await tableEdit(open3.cell, open3.info, "row_below", { row: open3.info.rows + 1, col: 0 });
       });
       return;
     }
-    const target = !step2 ? null : next ? { block: open3.cell.block, ...next } : open3.cell;
+    const target = !step2 ? null : next2 ? { block: open3.cell.block, ...next2 } : open3.cell;
     live.keys = live.keys.then(() => commitCell(open3, value2, target));
   }
   async function commitCell(open3, value2, target) {
@@ -25977,7 +26168,7 @@
       "select",
       { class: "mini-select", "aria-label": "Insert the date", title: "Puts the date in: the PDF prints the day it is made" },
       h("option", { value: "" }, "Date…"),
-      dateChoices(/* @__PURE__ */ new Date()).map(([token, shown]) => h("option", { value: token }, shown))
+      dateChoices(/* @__PURE__ */ new Date()).map(([token, shown2]) => h("option", { value: token }, shown2))
     );
     dates.addEventListener("change", () => {
       if (dates.value) putIn(dates.value);
@@ -26191,13 +26382,13 @@
     const info = editorCommands.figure(d.from.block);
     if (!info) return;
     const percent2 = widthPercent(width, figureColumn(d.from.block));
-    const next = info.kind === "chart" ? chartWidthFor(percent2, info.width) : percent2;
-    if (next === info.width) {
+    const next2 = info.kind === "chart" ? chartWidthFor(percent2, info.width) : percent2;
+    if (next2 === info.width) {
       drawFigure();
       if (info.kind === "chart") toast("A chart is half or full width: drag past three quarters of the column for full width.");
       return;
     }
-    changeFigure(d.from.block, { width: next });
+    changeFigure(d.from.block, { width: next2 });
   }
   function figureKey(e) {
     const f = live.figure;
@@ -26374,10 +26565,10 @@
     point: (clientX, clientY) => pointAt2(clientX, clientY),
     /** Brings a box on a page on screen. */
     show({ page: page3, left, right, top, bottom }) {
-      const sheet = live.pages[page3]?.el.getBoundingClientRect();
-      if (!sheet) return;
+      const sheet2 = live.pages[page3]?.el.getBoundingClientRect();
+      if (!sheet2) return;
       const s = scale();
-      bringIntoView({ left: sheet.left + left * s, right: sheet.left + right * s, top: sheet.top + top * s, bottom: sheet.top + bottom * s }, $("page-editor").clientHeight / 4);
+      bringIntoView({ left: sheet2.left + left * s, right: sheet2.left + right * s, top: sheet2.top + top * s, bottom: sheet2.top + bottom * s }, $("page-editor").clientHeight / 4);
     }
   };
   var pagesText = {
@@ -26665,10 +26856,10 @@
   }
   var sameText2 = (a, b) => a.block === b.block && a.footnote === b.footnote && JSON.stringify(a.slot) === JSON.stringify(b.slot);
   function afterReplace(places, i2, old, withText) {
-    let next = i2;
+    let next2 = i2;
     const end = old.start + withText.length;
-    while (next < places.length && sameText2(places[next], old) && places[next].start < end) next += 1;
-    return places.length ? next % places.length : -1;
+    while (next2 < places.length && sameText2(places[next2], old) && places[next2].start < end) next2 += 1;
+    return places.length ? next2 % places.length : -1;
   }
   function foundLabel(i2, total) {
     if (!total) return "No matches";
@@ -27278,8 +27469,8 @@
     const [here, ...others] = reportProof.blocksFrom(from);
     if (!here) return null;
     const first = await issuesIn([here]);
-    const next = nextInBlock(reportFind.spots(first.map((i2) => i2.at)), first.map(keyOf), from, lastKey);
-    if (next >= 0) return first[next];
+    const next2 = nextInBlock(reportFind.spots(first.map((i2) => i2.at)), first.map(keyOf), from, lastKey);
+    if (next2 >= 0) return first[next2];
     for (let many = FIRST_BLOCKS; others.length; many *= 2) {
       const [issue] = await issuesIn(others.splice(0, many));
       if (issue) return issue;
@@ -27516,10 +27707,10 @@
     }
     const parts = [];
     eachText(doc3, from, to, (node, pos, a, b) => parts.push({ node, pos, a, b, text: words(node, a, b) }));
-    const next = nextCase(parts.map((p) => p.text).join("\n"));
-    if (!next) return false;
+    const next2 = nextCase(parts.map((p) => p.text).join("\n"));
+    if (!next2) return false;
     for (const { node, pos, a, b, text: text2 } of parts) {
-      const units = caseUnits(text2, how || next);
+      const units = caseUnits(text2, how || next2);
       node.forEach((child, offset) => {
         const start2 = Math.max(a, offset);
         const end = Math.min(b, offset + child.nodeSize);
@@ -27739,7 +27930,11 @@
     formatSelection(() => {
       const view2 = editorView();
       const { tr } = view2.state;
-      for (const { node, pos } of selectedBlocks()) tr.setNodeAttribute(pos, "format", change2(node.attrs.format));
+      const styles = store.state?.styles;
+      for (const { node, pos } of selectedBlocks()) {
+        const { format: format3 } = node.attrs;
+        tr.setNodeAttribute(pos, "format", formatToShow(change2(shownFormat(format3, styles)), format3, styles));
+      }
       if (tr.docChanged) view2.dispatch(tr.setMeta("label", "Paragraph spacing"));
     });
   }
@@ -27773,16 +27968,11 @@
     });
     return { node: h("div", null, list2, more), rows };
   }
-  async function openParagraph() {
-    const node = await blockHere();
-    if (!node) return;
-    const { attrs, type } = node;
-    const { inputs, pick: pick2, number, length, tick, color: color2, read } = formFields("pf", formFromFormat(attrs.format));
+  function paragraphForm(format3, { rtl = false, isParagraph = true } = {}) {
+    const { inputs, pick: pick2, number, length, tick, color: color2, read } = formFields("pf", formFromFormat(format3));
     const unit = windowUnit();
     const u = unitName(unit);
-    const rtl = isRtl(attrs);
-    const tabs = tabEditor(attrs.format, rtl);
-    const isParagraph = type === schema.nodes.paragraph;
+    const tabs = tabEditor(format3, rtl);
     const [start2, end] = rtl ? ["Right", "Left"] : ["Left", "Right"];
     const by = length("by", `By (${u})`);
     const firstLine = row(pick2("special", "First line", FIRST_LINES), by);
@@ -27817,13 +28007,20 @@
     inputs.special.addEventListener("change", follow3);
     follow3();
     show(firstLine, isParagraph);
-    dialog("Paragraph", form, [], "Apply", () => {
-      const { format: format3, error } = formatFromForm({ ...read(), tabs: isParagraph ? tabs.rows() : tabRows(attrs.format) }, unit);
+    return { node: form, read: () => formatFromForm({ ...read(), tabs: isParagraph ? tabs.rows() : tabRows(format3) }, unit) };
+  }
+  async function openParagraph() {
+    const node = await blockHere();
+    if (!node) return;
+    const shown2 = shownFormat(node.attrs.format, store.state?.styles);
+    const form = paragraphForm(shown2, { rtl: isRtl(node.attrs), isParagraph: node.type === schema.nodes.paragraph });
+    dialog("Paragraph", form.node, [], "Apply", () => {
+      const { format: format3, error } = form.read();
       if (error) {
         toast(error, "error");
         return false;
       }
-      const change2 = formatChange(attrs.format, format3);
+      const change2 = formatChange(shown2, format3);
       changeFormat((f) => withFormat(f, change2));
       return true;
     });
@@ -27832,7 +28029,7 @@
     const box = e.currentTarget.getBoundingClientRect();
     const node = await blockHere();
     if (!node) return;
-    const { format: format3 } = node.attrs;
+    const format3 = shownFormat(node.attrs.format, store.state?.styles);
     const now = format3?.line_percent ?? 100;
     const lines = LINE_SPACINGS.map((p) => [
       `${p === now ? "✓ " : ""}${(p / 100).toFixed(p % 10 ? 2 : 1)} lines`,
@@ -27869,6 +28066,219 @@
       $(id).addEventListener("mousedown", (e) => e.preventDefault());
       $(id).addEventListener("click", run2);
     }
+  }
+
+  // src/ownstyles.js
+  var KINDS5 = { paragraph: "Paragraphs", character: "Words" };
+  var stylesNow = () => store.state?.styles ?? {};
+  function uncover(tr, node, pos, text2) {
+    const words2 = [];
+    node.descendants((n) => n.isText && words2.push(n));
+    const set2 = styleText(text2);
+    const keys2 = { small_caps: "small_caps", size: "size_half_pt", letter_spacing: "letter_spacing_tenths_pt" };
+    for (const mark4 of words2[0]?.marks ?? []) {
+      const key = keys2[mark4.type.name] ?? mark4.type.name;
+      if (set2[key] !== void 0 && words2.every((w) => mark4.isInSet(w.marks))) tr.removeMark(pos, pos + node.nodeSize, mark4.type);
+    }
+  }
+  function giveParagraphs(id) {
+    const style = stylesNow()[id];
+    const view2 = editorView();
+    const { tr } = view2.state;
+    for (const { node, pos } of selectedBlocks()) {
+      const starts = shownFormat(node.attrs.format, stylesNow())?.page_break_before;
+      const format3 = cleanFormat({ style: id, page_break_before: starts && !style.format?.page_break_before });
+      if (node.type === schema.nodes.list) tr.setNodeAttribute(pos, "format", format3);
+      else tr.setNodeMarkup(pos, schema.nodes.paragraph, { ...keptAttrs(node), format: format3 });
+      uncover(tr, node, pos, style.text);
+    }
+    if (tr.docChanged) view2.dispatch(tr.setMeta("label", "Style"));
+    view2.focus();
+  }
+  function giveWords(id) {
+    const has = lookHere(editorView()).marks.some((m) => m.type === schema.marks.own_style && m.attrs.id === id);
+    editorCommands.wordStyle(has ? null : id);
+  }
+  function giveStyle(id) {
+    const style = stylesNow()[id];
+    if (!style) return;
+    if (pagesText.inCell()) {
+      toast("A table cell’s text is set out in Tables & Calc.");
+      return;
+    }
+    formatSelection(() => style.kind === "paragraph" ? giveParagraphs(id) : giveWords(id));
+  }
+  function lookAsStyle(kind) {
+    const { marks } = lookHere(editorView());
+    const node = selectedBlocks()[0]?.node;
+    const look2 = lookOfMarks(marks);
+    if (kind === "character") return { kind, text: styleText(marksOver({ ...look2, style: void 0 }, stylesNow()[look2.style]?.text)) };
+    const format3 = shownFormat(node?.attrs.format, stylesNow());
+    const own = stylesNow()[node?.attrs.format?.style];
+    const apart = node?.attrs.format?.not_from_style?.includes("align");
+    const align = node?.attrs.align && node.attrs.align !== "start" ? node.attrs.align : !apart && own?.align || "start";
+    return { kind, text: styleText(shownMarks(look2, node?.attrs.format, stylesNow())), align, ...format3 && { format: format3 } };
+  }
+  function fillBox() {
+    const box = $("fmt-style");
+    const now = box.value;
+    for (const group2 of box.querySelectorAll("optgroup")) group2.remove();
+    for (const [kind, prefix, label2] of [["paragraph", "own:", "My styles"], ["character", "word:", "My styles for words"]]) {
+      const styles = stylesByName(stylesNow(), kind);
+      if (styles.length) box.append(h("optgroup", { label: label2 }, styles.map(([id, s]) => h("option", { value: prefix + id }, s.name))));
+    }
+    box.value = now;
+    if (box.selectedIndex < 0) box.value = "normal";
+  }
+  var sheet = null;
+  var shown = "";
+  function followStyles() {
+    const next2 = JSON.stringify(stylesNow());
+    if (next2 === shown) return;
+    shown = next2;
+    fillBox();
+    if (!sheet && "adoptedStyleSheets" in document) {
+      sheet = new CSSStyleSheet();
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    }
+    sheet?.replaceSync(stylesCss(stylesNow()));
+  }
+  async function send(cmd, args) {
+    const r = await callInOrder(cmd, args);
+    if (r.kind !== "document") {
+      toast(r.message || "The styles could not be changed.", "error");
+      return false;
+    }
+    setState(r.state);
+    emit("theme-changed");
+    return true;
+  }
+  function uses(id) {
+    let count3 = 0;
+    editorView().state.doc.descendants((node) => {
+      if (node.attrs.format?.style === id || node.marks.some((m) => m.type === schema.marks.own_style && m.attrs.id === id)) count3 += 1;
+    });
+    return count3;
+  }
+  var next = (open3) => window.setTimeout(open3, 0);
+  function openStyle(id, from) {
+    const words2 = from.kind === "character";
+    const { inputs, text: text2, pick: pick2, number, color: color2, tick, read } = formFields("os", formFromStyle(from));
+    const fonts = fontGroups(store.fonts, from.text?.font).flatMap((g) => g.options.map((o) => [o.value, o.label]));
+    const paragraph = words2 ? null : paragraphForm(from.format);
+    const give = h("input", { id: "os-give", type: "checkbox", checked: true });
+    const form = h(
+      "div",
+      { class: "page-setup own-style" },
+      text2("name", "Name"),
+      heading("Letters"),
+      row(pick2("font", "Font", [["", "The report’s font"], ...fonts]), number("size", "Size (pt)"), number("spacing", "Between letters (pt)")),
+      row(tick("colored", "A colour of its own"), color2("color", "Text colour")),
+      row(tick("highlighted", "Highlighted"), color2("highlight", "Highlight colour")),
+      ticks(tick("bold", "Bold"), tick("italic", "Italic"), tick("underline", "Underlined"), tick("strike", "Struck through"), tick("small_caps", "Small capitals")),
+      !words2 && row(pick2("align", "Alignment", ALIGNS)),
+      !words2 && h("details", { class: "own-style-format", open: from.format ? true : null }, h("summary", null, "Spacing, indents, borders and page flow"), paragraph.node),
+      !id && h("label", { class: "check-row" }, give, words2 ? " Give it to the selected words" : " Give it to the selected paragraphs"),
+      id && h(
+        "button",
+        {
+          class: "btn-subtle",
+          type: "button",
+          title: "Fill this in from the text at the cursor",
+          onclick: () => openStyle(id, { ...lookAsStyle(from.kind), name: inputs.name.value })
+        },
+        "Take the look of the selected text"
+      )
+    );
+    inputs.name.maxLength = 80;
+    inputs.size.placeholder = "Usual";
+    inputs.spacing.placeholder = "Usual";
+    for (const [on2, of] of [["colored", "color"], ["highlighted", "highlight"]]) {
+      const follow3 = () => inputs[of].disabled = !inputs[on2].checked;
+      inputs[on2].addEventListener("change", follow3);
+      follow3();
+    }
+    dialog(id ? "Change a style" : `New style for ${words2 ? "words" : "paragraphs"}`, form, [], id ? "Save" : "Make it", async () => {
+      const spaced = paragraph?.read() ?? {};
+      const { style, error } = spaced.error ? spaced : styleFromForm(read(), from, spaced.format);
+      if (error) {
+        toast(error, "error");
+        return false;
+      }
+      if (!await send("save_style", { ...id && { id }, style })) return false;
+      if (id) {
+        next(openStyles);
+      } else {
+        const made = stylesByName(stylesNow(), style.kind).find(([, s]) => s.name === style.name);
+        if (made && give.checked) giveStyle(made[0]);
+        next(focusDocument);
+      }
+      return true;
+    });
+    inputs.name.focus();
+  }
+  function askRemove(id, style) {
+    const n = uses(id);
+    const used = n ? `${n === 1 ? "One text uses" : `${n} texts use`} it, and will look as without it.` : "No text uses it.";
+    dialog(
+      `Delete the style ${style.name}?`,
+      `${used} Undo brings it back.`,
+      [],
+      "Delete",
+      async () => {
+        if (!await send("remove_style", { id })) return false;
+        next(openStyles);
+        return true;
+      },
+      true
+    );
+  }
+  function openStyles() {
+    const button5 = (words2, run2, tip2) => h("button", { class: "btn-subtle", type: "button", title: tip2 ?? null, onclick: run2 }, words2);
+    const close6 = () => show($("modal-calc"), false);
+    const line = ([id, style]) => h(
+      "div",
+      { class: "own-style-row", dataset: { style: id } },
+      h("span", { class: "own-style-name" }, style.name),
+      button5("Use", () => {
+        close6();
+        giveStyle(id);
+        focusDocument();
+      }, style.kind === "paragraph" ? "Give it to the selected paragraphs" : "Give it to the selected words"),
+      button5("Change…", () => openStyle(id, style)),
+      button5("Delete…", () => askRemove(id, style))
+    );
+    const group2 = (kind) => {
+      const styles = stylesByName(stylesNow(), kind);
+      return [
+        heading(KINDS5[kind]),
+        styles.map(line),
+        !styles.length && h("p", { class: "muted" }, "None yet."),
+        button5(kind === "paragraph" ? "New style for paragraphs…" : "New style for words…", () => openStyle(null, { ...lookAsStyle(kind), name: "" }), "Starts with the look of the text at the cursor")
+      ];
+    };
+    const list2 = h(
+      "div",
+      { class: "page-setup own-styles" },
+      h("p", { class: "muted" }, "A style is a look with a name. Pick one from the style box; when you change it here, all the text that uses it changes too."),
+      group2("paragraph"),
+      group2("character")
+    );
+    dialog("Styles", list2, [], "Close", () => {
+      next(focusDocument);
+      return true;
+    });
+  }
+  function initOwnStyles() {
+    on("state", followStyles);
+    $("fmt-style").addEventListener("change", (e) => {
+      const [kind, id] = e.target.value.split(":");
+      if (!id) return;
+      if (kind === "word") fillBox();
+      giveStyle(id);
+    });
+    $("fmt-styles").addEventListener("mousedown", (e) => e.preventDefault());
+    $("fmt-styles").addEventListener("click", openStyles);
   }
 
   // src/pagesetupmodel.js
@@ -28128,7 +28538,7 @@
   var CORNER_PX = 22;
   var ACROSS = { from: "left", size: "width", client: "clientX", sides: ["left", "right"], pageSize: (page3) => page3.w };
   var DOWN = { from: "top", size: "height", client: "clientY", sides: ["top", "bottom"], pageSize: (page3) => page3.h };
-  var KINDS5 = ["start", "center", "end", "decimal"];
+  var KINDS6 = ["start", "center", "end", "decimal"];
   var mark2 = (align, rtl) => ({ start: rtl ? "┘" : "└", center: "┴", end: rtl ? "└" : "┘", decimal: "┴·" })[align];
   var ruler = {
     /** View > Ruler, kept with the user's writing settings. */
@@ -28211,8 +28621,9 @@
   }
   function drawParagraph(node) {
     const rtl = isRtl(node.attrs);
-    const f = node.attrs.format ?? {};
-    ruler.block = { format: node.attrs.format, rtl, para: node.type.name === "paragraph" };
+    const format3 = shownFormat(node.attrs.format, store.state?.styles);
+    const f = format3 ?? {};
+    ruler.block = { format: format3, rtl, para: node.type.name === "paragraph" };
     if (!ruler.el) ruler.el = build();
     const el = ruler.el;
     const width = layOut(el, ACROSS);
@@ -28242,8 +28653,8 @@
     kind.addEventListener("mousedown", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      ruler.kind = KINDS5[(KINDS5.indexOf(ruler.kind) + 1) % KINDS5.length];
-      const words2 = tabAligns(ruler.block?.rtl)[KINDS5.indexOf(ruler.kind)][1];
+      ruler.kind = KINDS6[(KINDS6.indexOf(ruler.kind) + 1) % KINDS6.length];
+      const words2 = tabAligns(ruler.block?.rtl)[KINDS6.indexOf(ruler.kind)][1];
       kind.textContent = mark2(ruler.kind, ruler.block?.rtl);
       kind.title = `A click on the ruler adds a ${words2.toLowerCase()} stop: click to change it`;
     });
@@ -28374,7 +28785,7 @@
     const mark4 = (name) => look2?.marks.find((m) => m.type.name === name);
     const spacing = Number(mark4("letter_spacing")?.attrs.value ?? 0);
     const ticked = (on2, words2) => on2 ? `✓ ${words2}` : words2;
-    const drop = block3?.type.name === "paragraph" ? block3.attrs.format?.drop_cap_lines ?? 0 : null;
+    const drop = block3?.type.name === "paragraph" ? shownFormat(block3.attrs.format, store.state?.styles)?.drop_cap_lines ?? 0 : null;
     popMenu(
       [
         [ticked(mark4("small_caps"), "Small capitals"), () => onText(() => editorCommands.smallCaps())],
@@ -28832,8 +29243,8 @@
         const depth = stack.length;
         let hasChildren = false;
         if (b.kind === "heading") {
-          const next = s.blocks[i2 + 1];
-          hasChildren = Boolean(next && !(next.kind === "heading" && next.level <= b.level));
+          const next2 = s.blocks[i2 + 1];
+          hasChildren = Boolean(next2 && !(next2.kind === "heading" && next2.level <= b.level));
         }
         rows.push(blockRow(b, depth, hasChildren));
         if (b.kind === "heading") stack.push({ level: b.level, folded: ol.folded.has(b.id) });
@@ -28987,8 +29398,8 @@
     const anyInk = studio.scans.some((x) => x.ink);
     $("sb-save").disabled = studio.busy || !anyInk || tamper && !$("sb-accept").checked;
     $("sb-verify").disabled = studio.busy;
-    const sheet = document.querySelector("#sb-canvas .sb-sheet");
-    if (sheet) sheet.classList.toggle("brushing", $("sb-brush").checked);
+    const sheet2 = document.querySelector("#sb-canvas .sb-sheet");
+    if (sheet2) sheet2.classList.toggle("brushing", $("sb-brush").checked);
   }
   function scanBadges(s) {
     const out = [];
@@ -29093,29 +29504,29 @@
     const ink = studio.view === "ink";
     const baseUrl = base64Url(ink ? s.page_png : s.aligned_png, "image/png");
     urls.push(baseUrl);
-    const sheet = h("div", { class: "sb-sheet", id: "sb-sheet", dataset: { scan: s.scan } });
-    sheet.style.aspectRatio = `${s.page_width_mm} / ${s.page_height_mm}`;
-    sheet.append(h("img", { class: "sb-base", src: baseUrl, alt: ink ? `Page ${s.page} of the PDF with the ink` : `Page ${s.page} as scanned, straightened` }));
+    const sheet2 = h("div", { class: "sb-sheet", id: "sb-sheet", dataset: { scan: s.scan } });
+    sheet2.style.aspectRatio = `${s.page_width_mm} / ${s.page_height_mm}`;
+    sheet2.append(h("img", { class: "sb-base", src: baseUrl, alt: ink ? `Page ${s.page} of the PDF with the ink` : `Page ${s.page} as scanned, straightened` }));
     if (ink && s.ink) {
       const inkUrl = base64Url(s.ink.png, "image/png");
       urls.push(inkUrl);
-      sheet.append(place(h("img", { class: "sb-ink", src: inkUrl, alt: "Ink from the scan" }), s.ink.x_mm, s.ink.y_mm, s.ink.w_mm, s.ink.h_mm, s));
-      sheet.append(place(h("div", { class: "sb-inkbox" }), s.ink.x_mm, s.ink.y_mm, s.ink.w_mm, s.ink.h_mm, s));
+      sheet2.append(place(h("img", { class: "sb-ink", src: inkUrl, alt: "Ink from the scan" }), s.ink.x_mm, s.ink.y_mm, s.ink.w_mm, s.ink.h_mm, s));
+      sheet2.append(place(h("div", { class: "sb-inkbox" }), s.ink.x_mm, s.ink.y_mm, s.ink.w_mm, s.ink.h_mm, s));
     }
     s.findings.forEach((f, i2) => {
       const cls = `sb-box${f.kind === "ink_touches_print" ? " touch" : ""}${i2 === studio.finding ? " active" : ""}`;
-      sheet.append(place(h("div", { class: cls, title: f.text }), f.x_mm, f.y_mm, f.w_mm, f.h_mm, s));
+      sheet2.append(place(h("div", { class: cls, title: f.text }), f.x_mm, f.y_mm, f.w_mm, f.h_mm, s));
     });
-    attachBrush(sheet, s);
+    attachBrush(sheet2, s);
     const caption2 = ink ? `Page ${s.page} of ${studio.pdf ? studio.pdf.file_name : "the PDF"}, with the ink that will be merged${s.edits ? ` (${s.edits} brush stroke${s.edits === 1 ? "" : "s"})` : ""}.` : `${s.file_name}, straightened onto page ${s.page}. Red boxes mark warnings; amber boxes are worth a look.`;
-    fill(canvas, h("div", { class: "sb-sheet-caption" }, caption2), sheet);
+    fill(canvas, h("div", { class: "sb-sheet-caption" }, caption2), sheet2);
     sync();
   }
-  function attachBrush(sheet, s) {
+  function attachBrush(sheet2, s) {
     let points = null;
     let svg2 = null;
     const toMm2 = (e) => {
-      const r = sheet.getBoundingClientRect();
+      const r = sheet2.getBoundingClientRect();
       return [(e.clientX - r.left) / r.width * s.page_width_mm, (e.clientY - r.top) / r.height * s.page_height_mm];
     };
     const radius = () => Number($("sb-brush-size").value) || 1.5;
@@ -29126,19 +29537,19 @@
       c.setAttribute("r", String(radius()));
       svg2.append(c);
     };
-    sheet.addEventListener("pointerdown", (e) => {
+    sheet2.addEventListener("pointerdown", (e) => {
       if (!$("sb-brush").checked || studio.busy || e.button !== 0) return;
       e.preventDefault();
-      sheet.setPointerCapture(e.pointerId);
+      sheet2.setPointerCapture(e.pointerId);
       svg2 = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       svg2.setAttribute("class", "sb-stroke");
       svg2.setAttribute("viewBox", `0 0 ${s.page_width_mm} ${s.page_height_mm}`);
       svg2.setAttribute("preserveAspectRatio", "none");
-      sheet.append(svg2);
+      sheet2.append(svg2);
       points = [toMm2(e)];
       dot(points[0]);
     });
-    sheet.addEventListener("pointermove", (e) => {
+    sheet2.addEventListener("pointermove", (e) => {
       if (!points) return;
       const p = toMm2(e);
       const q = points[points.length - 1];
@@ -29155,8 +29566,8 @@
       const r = await call("signback_erase", { scan: s.scan, strokes: [stroke] });
       applyInk(r);
     };
-    sheet.addEventListener("pointerup", end);
-    sheet.addEventListener("pointercancel", end);
+    sheet2.addEventListener("pointerup", end);
+    sheet2.addEventListener("pointercancel", end);
   }
   function applyInk(r) {
     if (r.kind !== "signback_ink") {
@@ -29503,10 +29914,10 @@
     }
   }
   function targets() {
-    const shown = shownList();
+    const shown2 = shownList();
     const words2 = reportComments.words();
     const blocks = reportComments.blocks();
-    const out = shown.map(({ id, block: block3 }) => {
+    const out = shown2.map(({ id, block: block3 }) => {
       const mine = words2.filter((w) => w.ids.includes(id));
       return mine.length ? { id, from: mine[0].from, spots: mine } : { id, from: blocks.get(block3) ?? null, block: block3 };
     });
@@ -29572,7 +29983,7 @@
     h("div", { class: "comment-head" }, h("strong", { dir: "auto" }, author), h("span", { class: "muted" }, said(created, /* @__PURE__ */ new Date()))),
     h("div", { class: "comment-text", dir: "auto" }, text2)
   ];
-  function openForm(id, label2, text2, send) {
+  function openForm(id, label2, text2, send2) {
     const box = h("textarea", { rows: 3, dir: "auto", "aria-label": label2 });
     box.value = text2;
     const name = userName() ? null : h("input", { type: "text", maxlength: "80", placeholder: "Your name, shown on your comments", "aria-label": "Your name" });
@@ -29585,7 +29996,7 @@
         name.focus();
         return;
       }
-      send(box.value.trim());
+      send2(box.value.trim());
       closeForm();
       focusDocument();
     };
@@ -29613,7 +30024,7 @@
   }
   var signed = (text2) => ({ author: userName(), text: text2, created: stamp(/* @__PURE__ */ new Date()) });
   function actions(c) {
-    const change2 = (next, label2) => reportComments.change({ ...c, ...next }, label2);
+    const change2 = (next2, label2) => reportComments.change({ ...c, ...next2 }, label2);
     return h(
       "div",
       { class: "comment-actions" },
@@ -30165,18 +30576,18 @@
   }
 
   // src/pagedesign.js
-  var PARTS = ["watermark", "background", "border"];
+  var PARTS2 = ["watermark", "background", "border"];
   function pictureField(label2, input) {
-    const shown = h("img", { class: "pd-picture", alt: "" });
+    const shown2 = h("img", { class: "pd-picture", alt: "" });
     const choose2 = h("button", { type: "button", class: "btn-subtle btn-xs" });
     const remove2 = h("button", { type: "button", class: "btn-subtle btn-xs" }, "Remove");
     const draw6 = async () => {
       choose2.textContent = input.value ? "Change…" : "Choose…";
       show(remove2, Boolean(input.value));
-      show(shown, Boolean(input.value));
+      show(shown2, Boolean(input.value));
       const asset = input.value;
       const url = asset && await assetUrl(asset);
-      if (url && input.value === asset) shown.src = url;
+      if (url && input.value === asset) shown2.src = url;
     };
     const put2 = (asset) => {
       input.value = asset;
@@ -30190,7 +30601,7 @@
     });
     remove2.addEventListener("click", () => put2(""));
     draw6();
-    return h("div", { class: "field" }, h("span", { class: "panel-label" }, label2), h("div", { class: "pd-pick" }, input, shown, choose2, remove2));
+    return h("div", { class: "field" }, h("span", { class: "panel-label" }, label2), h("div", { class: "pd-pick" }, input, shown2, choose2, remove2));
   }
   function designForm(values, mirrored) {
     const f = formFields("pd", values);
@@ -30247,9 +30658,9 @@
     const target = setupTarget();
     if (!target) return;
     const { section, look: look2, looks, used } = target;
-    const same2 = sameEverywhere(Object.values(looks).map((l) => l.setup));
+    const same3 = sameEverywhere(Object.values(looks).map((l) => l.setup));
     const values = formFromDesign(look2.setup);
-    for (const part of PARTS) values[`all-${part}`] = same2[part];
+    for (const part of PARTS2) values[`all-${part}`] = same3[part];
     const form = designForm(values, look2.setup.mirror_margins);
     const intro = h("p", { class: "muted" }, `Drawn behind the text of ${used} on ${look2.label}.`);
     dialog("Page design", h("div", null, intro, form.node), [], "Apply", () => {
@@ -30259,7 +30670,7 @@
         toast(error, "error");
         return false;
       }
-      const chosen = (everywhere) => Object.fromEntries(PARTS.filter((p) => read[`all-${p}`] === everywhere).map((p) => [p, design[p]]));
+      const chosen = (everywhere) => Object.fromEntries(PARTS2.filter((p) => read[`all-${p}`] === everywhere).map((p) => [p, design[p]]));
       return sendSetup({ master_page: section.master_page, setup: chosen(false), all_pages: chosen(true) });
     });
   }
@@ -42725,17 +43136,17 @@
   }
   function drawPage(id) {
     const p = GUIDE.pages[id];
-    const next = nextPage(id);
+    const next2 = nextPage(id);
     fill(
       $("help-body"),
       h("div", { class: "help-chapter" }, chapterOf(id)),
       h("h1", null, p.title),
       p.blocks.map(block2),
-      next ? h(
+      next2 ? h(
         "div",
         { class: "help-next" },
         h("span", { class: "muted" }, "Next: "),
-        h("a", { href: "#", class: "help-link", onclick: (e) => (e.preventDefault(), go(next)) }, GUIDE.pages[next].title)
+        h("a", { href: "#", class: "help-link", onclick: (e) => (e.preventDefault(), go(next2)) }, GUIDE.pages[next2].title)
       ) : null
     );
     $("help-body").scrollTop = 0;
@@ -42905,7 +43316,7 @@
             name: "Font",
             pri: 3,
             rows: [
-              ["fmt-style", "fmt-font", "fmt-size"],
+              ["fmt-style", "fmt-styles", "fmt-font", "fmt-size"],
               ["fmt-bold", "fmt-italic", "fmt-underline", "fmt-strike", "fmt-superscript", "fmt-subscript", "fmt-color", "fmt-highlight", "fmt-case", "fmt-characters", "fmt-clear"]
             ]
           },
@@ -44268,12 +44679,12 @@
     return [...words2.values()];
   }
   function detailCommands(title, details, values) {
-    const next = { author: values.author.trim(), subject: values.subject.trim(), keywords: keywordsFrom(values.keywords) };
+    const next2 = { author: values.author.trim(), subject: values.subject.trim(), keywords: keywordsFrom(values.keywords) };
     const commands = [];
     const named2 = values.title.trim() || "Untitled report";
     if (named2 !== title) commands.push({ op: "set_title", title: named2 });
-    const same2 = next.author === details.author && next.subject === details.subject && next.keywords.join() === details.keywords.join();
-    if (!same2) commands.push({ op: "set_details", details: next });
+    const same3 = next2.author === details.author && next2.subject === details.subject && next2.keywords.join() === details.keywords.join();
+    if (!same3) commands.push({ op: "set_details", details: next2 });
     return commands;
   }
   var fullDetails = (d) => ({ author: "", subject: "", keywords: [], ...d });
@@ -44324,14 +44735,14 @@
   var active = () => thumbs.open && editorMode() === "pages";
   function makeThumb(i2) {
     const img = h("img", { class: "thumb-img", alt: "", draggable: "false" });
-    const sheet = h("div", { class: "thumb-sheet" }, img);
+    const sheet2 = h("div", { class: "thumb-sheet" }, img);
     const el = h(
       "div",
       { class: "thumb", role: "option", "data-page": String(i2), "aria-label": `Page ${i2 + 1}`, "aria-selected": "false", tabindex: "-1", onclick: () => jump(i2) },
-      sheet,
+      sheet2,
       h("div", { class: "thumb-number", "aria-hidden": "true" }, String(i2 + 1))
     );
-    return { el, sheet, img, url: null };
+    return { el, sheet: sheet2, img, url: null };
   }
   function draw5() {
     window.clearTimeout(thumbs.timer);
@@ -44944,6 +45355,7 @@
     initAutoCorrect();
     initQuickEdit();
     initParagraph();
+    initOwnStyles();
     initUnits();
     initRuler();
     initCharacters();

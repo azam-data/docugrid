@@ -8,6 +8,7 @@ import { $, h, show } from './dom.js';
 import { pagesRuler, pagesText } from './pageedit.js';
 import { sendSetup } from './pagesetup.js';
 import { draggedMargin, marginKey } from './pagesetupmodel.js';
+import { shownFormat } from './ownstylesmodel.js';
 import { changeFormat, isRtl, openParagraph, spacedBlock } from './paragraph.js';
 import { addTab, moveTab, removeTab, rulerPlace, tabAligns } from './paragraphmodel.js';
 import { on, store } from './store.js';
@@ -124,8 +125,9 @@ function layOut(el, axis) {
 /** The ruler over the page, with the indents and stops of paragraph `node`. */
 function drawParagraph(node) {
   const rtl = isRtl(node.attrs);
-  const f = node.attrs.format ?? {};
-  ruler.block = { format: node.attrs.format, rtl, para: node.type.name === 'paragraph' };
+  const format = shownFormat(node.attrs.format, store.state?.styles);
+  const f = format ?? {};
+  ruler.block = { format, rtl, para: node.type.name === 'paragraph' };
   if (!ruler.el) ruler.el = build();
   const el = ruler.el;
   const width = layOut(el, ACROSS);

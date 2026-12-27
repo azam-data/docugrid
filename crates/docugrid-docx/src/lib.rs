@@ -24,6 +24,7 @@
 mod changes;
 mod comments;
 mod omml;
+mod own_styles;
 mod page_look;
 mod tables;
 
@@ -311,6 +312,8 @@ struct Writer<'a> {
     images: BTreeMap<String, Picture>,
     comments: Comments,
     changes: Changes,
+    /// What the block being written has from a style of the report's own.
+    paragraph: own_styles::ParagraphLook,
     footnotes: Vec<String>,
     endnotes: Vec<String>,
     /// Ordered flag of each list instance (`w:num`), in order.
@@ -366,6 +369,7 @@ impl<'a> Writer<'a> {
             images: BTreeMap::new(),
             comments: Comments::new(input.document),
             changes: Changes::default(),
+            paragraph: own_styles::ParagraphLook::default(),
             footnotes: Vec::new(),
             endnotes: Vec::new(),
             lists: Vec::new(),
@@ -488,9 +492,13 @@ impl<'a> Writer<'a> {
 
     /// What goes in a run's `w:rPr`.
     fn run_props(&self, text: &str, marks: &Marks, lang: Option<Lang>) -> String {
+        let words = own_styles::Words::of(marks, &self.paragraph, &self.input.theme.styles);
+        let marks = &words.direct;
         let mut p = String::new();
         if marks.link.is_some() {
             p.push_str("<w:rStyle w:val=\"Hyperlink\"/>");
+        } else if let Some(id) = &words.style {
+            let _ = write!(p, "<w:rStyle w:val=\"{}\"/>", own_styles::word_id(id));
         }
         let cs_font = if text.chars().any(is_arabic) || lang == Some(Lang::Ar) {
             Some("Noto Naskh Arabic")
@@ -499,10 +507,13 @@ impl<'a> Writer<'a> {
         } else {
             None
         };
-        let family = marks
-            .font
-            .as_deref()
-            .filter(|f| docugrid_typeset::fonts::FAMILIES.contains(f));
+        // A font for the letters of another script comes with the font of the
+        // rest, which a style may give.
+        let family = match cs_font {
+            Some(_) => words.font.as_deref(),
+            None => marks.font.as_deref(),
+        }
+        .filter(|f| docugrid_typeset::fonts::FAMILIES.contains(f));
         if family.is_some() || cs_font.is_some() {
             let latin = family.unwrap_or("Noto Sans");
             let cs = cs_font.or(family).unwrap_or("Noto Sans");
@@ -511,17 +522,19 @@ impl<'a> Writer<'a> {
                 "<w:rFonts w:ascii=\"{latin}\" w:hAnsi=\"{latin}\" w:cs=\"{cs}\"/>"
             );
         }
-        if marks.bold {
-            p.push_str("<w:b/><w:bCs/>");
-        }
-        if marks.italic {
-            p.push_str("<w:i/><w:iCs/>");
-        }
-        if marks.small_caps {
-            p.push_str("<w:smallCaps/>");
-        }
-        if marks.strike {
-            p.push_str("<w:strike/>");
+        for (on, off, names) in [
+            (marks.bold, words.off.bold, &["b", "bCs"][..]),
+            (marks.italic, words.off.italic, &["i", "iCs"]),
+            (marks.small_caps, words.off.small_caps, &["smallCaps"]),
+            (marks.strike, words.off.strike, &["strike"]),
+        ] {
+            for name in names {
+                if on {
+                    let _ = write!(p, "<w:{name}/>");
+                } else if off {
+                    let _ = write!(p, "<w:{name} w:val=\"0\"/>");
+                }
+            }
         }
         if let Some(c) = &marks.color {
             let _ = write!(p, "<w:color w:val=\"{}\"/>", hex(c.as_str()));
@@ -534,6 +547,8 @@ impl<'a> Writer<'a> {
         }
         if marks.underline {
             p.push_str("<w:u w:val=\"single\"/>");
+        } else if words.off.underline {
+            p.push_str("<w:u w:val=\"none\"/>");
         }
         if let Some(h) = &marks.highlight {
             let _ = write!(
@@ -691,8 +706,11 @@ impl<'a> Writer<'a> {
                 } => {
                     // Word has no comments in notes.
                     let comments = std::mem::take(&mut self.comments);
+                    // Nor the look of the paragraph that the note is on.
+                    let paragraph = std::mem::take(&mut self.paragraph);
                     let inner = self.inlines(inlines, lang);
                     self.comments = comments;
+                    self.paragraph = paragraph;
                     let (notes, kind, style) = if *endnote {
                         (&mut self.endnotes, "endnote", "Endnote")
                     } else {
@@ -773,6 +791,15 @@ impl<'a> Writer<'a> {
 
     /// The properties of a paragraph or heading, and the name of its style.
     fn text_props(&self, block: &Block) -> (String, Option<String>) {
+        let styles = &self.input.theme.styles;
+        let own_style = own_styles::word_style(block, styles);
+        if own_style.is_some() && own_styles::is_only_styled(block) {
+            let props = Self::para_props(own_style.as_deref(), block, None, "", "");
+            return (props, own_style);
+        }
+        let mut styled = block.clone();
+        styled.take_style_format(styles);
+        let block = &styled;
         let (style, inset, jc) = match &block.content {
             BlockContent::Heading { level, .. } => {
                 (Some(format!("Heading{}", (*level).clamp(1, 3))), 0, "")
@@ -794,6 +821,7 @@ impl<'a> Writer<'a> {
             _ => (None, 0, ""),
         };
         let own = Own::inset(inset);
+        let style = own_style.or(style);
         let layout = format!("{}{jc}", self.layout_props(block, own));
         let props = Self::para_props(style.as_deref(), block, Some(own), "", &layout);
         (props, style)
@@ -1284,16 +1312,28 @@ impl<'a> Writer<'a> {
     }
 
     fn block(&mut self, block: &Block, out: &mut String) -> Result<(), DocxError> {
+        self.paragraph = own_styles::ParagraphLook::of(block, &self.input.theme.styles);
+        let done = self.block_text(block, out);
+        self.paragraph = own_styles::ParagraphLook::default();
+        done
+    }
+
+    fn block_text(&mut self, block: &Block, out: &mut String) -> Result<(), DocxError> {
         match &block.content {
             BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
                 let (props, style) = self.text_p_pr(block);
-                let rest = self.drop_cap(block, inlines, style.as_deref(), out);
+                let mut styled = block.clone();
+                styled.take_style_format(&self.input.theme.styles);
+                let rest = self.drop_cap(&styled, inlines, style.as_deref(), out);
                 let inlines = rest.as_deref().unwrap_or(inlines);
                 let (bs, be) = self.bookmark(&block.id);
                 let body = self.inlines(inlines, block.lang);
                 let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
             }
             BlockContent::List { ordered, items } => {
+                let mut styled = block.clone();
+                styled.take_style_format(&self.input.theme.styles);
+                let block = &styled;
                 self.lists.push(*ordered);
                 let num = self.lists.len();
                 let was = block.track.formatted.as_deref().map(|c| {
@@ -2261,7 +2301,10 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
         ("docProps/app.xml".into(), app.as_bytes().to_vec()),
         ("word/document.xml".into(), doc.into_bytes()),
         ("word/_rels/document.xml.rels".into(), rels.into_bytes()),
-        ("word/styles.xml".into(), styles(w.input.theme).into_bytes()),
+        (
+            "word/styles.xml".into(),
+            w.with_own_styles(styles(w.input.theme)).into_bytes(),
+        ),
         (
             "word/numbering.xml".into(),
             numbering(&w.lists).into_bytes(),

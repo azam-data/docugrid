@@ -180,7 +180,7 @@ fn unknown_fields_are_rejected_everywhere() {
     v["sections"][0]["blocks"][1]["content"]["onclick"] = json!("x");
     assert!(matches!(reparse(v), Err(AstError::Schema(_))));
     let mut v = sample_json();
-    v["sections"][0]["blocks"][1]["content"]["inlines"][0]["marks"]["style"] = json!("x");
+    v["sections"][0]["blocks"][1]["content"]["inlines"][0]["marks"]["css"] = json!("x");
     assert!(matches!(reparse(v), Err(AstError::Schema(_))));
     let mut v = sample_json();
     v["sections"][0]["blocks"][0]["content"]["type"] = json!("raw_typst");

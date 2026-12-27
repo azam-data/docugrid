@@ -187,12 +187,13 @@ fn check_inlines(
 }
 
 /// Checks a text's marks, but for its changes.
-fn check_marks(ctx: &mut Ctx<'_>, at: &str, marks: &Marks) -> Result<(), AstError> {
+/// The font, size and letter spacing of words or of a style.
+pub(crate) fn check_text_look(at: &str, marks: &Marks) -> Result<(), AstError> {
     if let Some(font) = &marks.font
         && !is_font_name(font)
     {
         return Err(invalid(
-            format!("{at}.marks.font"),
+            format!("{at}.font"),
             "font name has disallowed characters",
         ));
     }
@@ -200,7 +201,7 @@ fn check_marks(ctx: &mut Ctx<'_>, at: &str, marks: &Marks) -> Result<(), AstErro
         && !(2..=1638).contains(&size)
     {
         return Err(invalid(
-            format!("{at}.marks.size_half_pt"),
+            format!("{at}.size_half_pt"),
             "font size out of range",
         ));
     }
@@ -209,10 +210,15 @@ fn check_marks(ctx: &mut Ctx<'_>, at: &str, marks: &Marks) -> Result<(), AstErro
             .contains(&spacing)
     {
         return Err(invalid(
-            format!("{at}.marks.letter_spacing_tenths_pt"),
+            format!("{at}.letter_spacing_tenths_pt"),
             "letter spacing must be -5 to 20 pt",
         ));
     }
+    Ok(())
+}
+
+fn check_marks(ctx: &mut Ctx<'_>, at: &str, marks: &Marks) -> Result<(), AstError> {
+    check_text_look(&format!("{at}.marks"), marks)?;
     if let Some(index) = &marks.index {
         check_index_term(ctx, &format!("{at}.marks.index"), index)?;
     }
@@ -400,6 +406,19 @@ pub(crate) fn check_format(at: &str, block: &Block) -> Result<(), AstError> {
             "spacing and indents are for paragraphs, headings and lists",
         ));
     }
+    if !matches!(block.content, BlockContent::Paragraph { .. }) {
+        if !f.tabs.is_empty() {
+            return Err(invalid(at, "tab stops are for paragraphs"));
+        }
+        if f.drop_cap_lines.is_some() {
+            return Err(invalid(at, "a large first letter is for paragraphs"));
+        }
+    }
+    check_format_values(at, f)
+}
+
+/// Spacing and indents within their limits, of a block or a style.
+pub(crate) fn check_format_values(at: &str, f: &ParagraphFormat) -> Result<(), AstError> {
     if [f.space_before_pt, f.space_after_pt]
         .into_iter()
         .flatten()
@@ -420,9 +439,6 @@ pub(crate) fn check_format(at: &str, block: &Block) -> Result<(), AstError> {
         return Err(invalid(at, "the first line's indent must be -50 to 50 mm"));
     }
     if !f.tabs.is_empty() {
-        if !matches!(block.content, BlockContent::Paragraph { .. }) {
-            return Err(invalid(at, "tab stops are for paragraphs"));
-        }
         if f.tabs.len() > ParagraphFormat::MAX_TABS {
             return Err(invalid(at, "a paragraph has at most 20 tab stops"));
         }
@@ -446,9 +462,6 @@ pub(crate) fn check_format(at: &str, block: &Block) -> Result<(), AstError> {
         }
     }
     if let Some(lines) = f.drop_cap_lines {
-        if !matches!(block.content, BlockContent::Paragraph { .. }) {
-            return Err(invalid(at, "a large first letter is for paragraphs"));
-        }
         if !(ParagraphFormat::MIN_DROP_CAP_LINES..=ParagraphFormat::MAX_DROP_CAP_LINES)
             .contains(&lines)
         {

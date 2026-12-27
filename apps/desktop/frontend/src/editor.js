@@ -8,7 +8,7 @@ import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlockAs, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { schema, isSafeLink, keptAttrs, listOf, trackAttrs, COLOR_RE } from './schema.js';
-import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
+import { blockToNode, docToNode, snapshot, diff, collectPills, lookOfMarks, newBlockId, newSectionId, nodesToInlines } from './ast.js';
 import { applyLook, spansIn } from './celllook.js';
 import { isDeleted, isGone, liveText, passGone, tracked, untracked, withoutDeleted } from './trackmodel.js';
 import { trackingBy } from './tracking.js';
@@ -21,6 +21,7 @@ import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { columnList } from './columnlist.js';
 import { openSparkline, sparklineView } from './sparklines.js';
+import { alignAttrs, paragraphStyle, shownMarks, withoutStyle } from './ownstylesmodel.js';
 import { indexView, openIndexTerm } from './indexing.js';
 import { contentsView, crossRefView, noteView, openContents, openCrossRef, openNote } from './notes.js';
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
@@ -489,16 +490,20 @@ function setBlockAttrs(attrs) {
 function applyStyle(value) {
   const b = currentBlock(view.state);
   if (!b) return;
-  const inline = b.node.type === schema.nodes.list ? null : b.node.content;
-  if (!b.node.isTextblock && !inline) return;
+  // Out of a style of the report's own: a list only loses that.
+  const kept = { ...keptAttrs(b.node), format: withoutStyle(b.node.attrs.format) };
+  if (!b.node.isTextblock) {
+    if (b.node.attrs.format?.style) setBlockAttrs({ format: kept.format });
+    return;
+  }
   let type;
   let attrs;
   if (value.startsWith('h')) {
     type = schema.nodes.heading;
-    attrs = { ...keptAttrs(b.node), level: Number(value.slice(1)) };
+    attrs = { ...kept, level: Number(value.slice(1)) };
   } else {
     type = schema.nodes.paragraph;
-    attrs = { ...keptAttrs(b.node), style: value, align: b.node.attrs.align || 'start' };
+    attrs = { ...kept, style: value, align: b.node.attrs.align || 'start' };
   }
   view.dispatch(view.state.tr.setNodeMarkup(b.pos, type, attrs));
   view.focus();
@@ -654,7 +659,7 @@ function clearFormatting() {
   const { state } = view;
   const { from, to } = state.selection;
   let tr = state.tr;
-  for (const name of ['bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size', 'script', 'small_caps', 'letter_spacing']) tr = tr.removeMark(from, to, schema.marks[name]);
+  for (const name of ['own_style', 'bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size', 'script', 'small_caps', 'letter_spacing']) tr = tr.removeMark(from, to, schema.marks[name]);
   view.dispatch(tr);
   view.focus();
 }
@@ -686,11 +691,13 @@ export const editorCommands = {
   letterSpacing: (tenths) => applyMark('letter_spacing', tenths ? { value: tenths } : null),
   clear: clearFormatting,
   style: applyStyle,
+  /** The report's own style for words, by its id; null for none. */
+  wordStyle: (id) => applyMark('own_style', id ? { id } : null),
   font: (v) => applyMark('font', v ? { value: v } : null),
   size: (v) => applyMark('size', v ? { value: Number(v) } : null),
   align: (v) => {
     const b = currentBlock(view.state);
-    if (b && b.node.type === schema.nodes.paragraph) setBlockAttrs({ align: v });
+    if (b && b.node.type === schema.nodes.paragraph) setBlockAttrs(alignAttrs(v, b.node.attrs.format, store.state?.styles));
   },
   list: toggleList,
   dir: () => {
@@ -1755,14 +1762,17 @@ function updateFormatStrip(v) {
   const b = currentBlock(v.state);
   const style = $('fmt-style');
   if (b) {
-    if (b.node.type === schema.nodes.heading) style.value = `h${b.node.attrs.level}`;
+    const own = paragraphStyle(b.node.attrs.format, store.state?.styles) && `own:${b.node.attrs.format.style}`;
+    if (own) style.value = own;
+    else if (b.node.type === schema.nodes.heading) style.value = `h${b.node.attrs.level}`;
     else if (b.node.type === schema.nodes.paragraph) style.value = b.node.attrs.style;
     $('fmt-dir').textContent = { auto: '⇄ Auto', ltr: '⇄ LTR', rtl: '⇄ RTL' }[b.node.attrs.dir || 'auto'];
     $('fmt-lang').value = b.node.attrs.lang || '';
   }
   const marks = v.state.storedMarks || v.state.selection.$from.marks();
+  const look = shownMarks(lookOfMarks(marks), b?.node.attrs.format, store.state?.styles);
   for (const name of ['bold', 'italic', 'underline', 'strike']) {
-    $(`fmt-${name}`).classList.toggle('btn-active', marks.some((m) => m.type.name === name));
+    $(`fmt-${name}`).classList.toggle('btn-active', look[name] === true);
   }
   const script = marks.find((m) => m.type === schema.marks.script)?.attrs.value;
   $('fmt-superscript').classList.toggle('btn-active', script === 'super');
@@ -2634,7 +2644,8 @@ export function initEditor() {
   }
   $('fmt-style').addEventListener('change', (e) => {
     const v = e.target.value;
-    format(() => editorCommands.style(v));
+    // The report's own styles are `ownstyles.js`'s.
+    if (!v.includes(':')) format(() => editorCommands.style(v));
   });
   $('fmt-font').addEventListener('change', (e) => {
     const v = e.target.value;

@@ -573,3 +573,75 @@ fn long_words_break_with_a_hyphen_unless_a_paragraph_says_not() {
     let plain = lines(document(&blocks, Value::Null), 0);
     assert_eq!(broken(&plain, "Hy", "No"), 0, "off by default");
 }
+
+#[test]
+fn a_style_looks_as_its_parts_set_one_by_one() {
+    // Phase 12 session 3. The same lines whether a paragraph's look comes
+    // from a style or is set on it and its words.
+    let format = json!({"space_before_pt": 20, "space_after_pt": 14, "line_percent": 150,
+        "indent_start_tenths_mm": 100, "first_line_tenths_mm": 50,
+        "border": {"start": true, "padding_tenths_mm": 20}});
+    let look = json!({"bold": true, "color": "#7A1F3D"});
+    let theme: Theme = {
+        let mut v = serde_json::to_value(Theme::default()).unwrap();
+        v["styles"] = json!({
+            "key": {"name": "Key", "align": "end", "format": format, "text": look},
+            "big": {"name": "Big", "text": {"size_half_pt": 42}},
+            "term": {"name": "Term", "kind": "character", "text": {"size_half_pt": 30}},
+        });
+        Theme::from_json(&serde_json::to_vec(&v).unwrap()).unwrap()
+    };
+    let text =
+        |id: &str, marks: Value| json!({"type": "text", "text": words(id, 2), "marks": marks});
+    let block = |id: &str, format: Value, align: &str, inlines: Value| {
+        json!({"id": id, "format": format, "content":
+            {"type": "paragraph", "align": align, "inlines": inlines}})
+    };
+    let page = |key: Value, align: &str, plain: Value, term: Value| {
+        document(
+            &[
+                paragraph("Aa", &json!({}), json!({})),
+                block(
+                    "Bb",
+                    key,
+                    align,
+                    json!([text("Bb", plain), text("Term", term)]),
+                ),
+                paragraph("Cc", &json!({}), json!({})),
+            ],
+            Value::Null,
+        )
+    };
+    let styled = page(
+        json!({"style": "key"}),
+        "start",
+        json!({}),
+        json!({"style": "term"}),
+    );
+    let direct = page(
+        format.clone(),
+        "end",
+        look.clone(),
+        json!({"bold": true, "color": "#7A1F3D", "size_half_pt": 30}),
+    );
+    let shape = |lines: Vec<Line>| -> Vec<(i64, i64, String)> {
+        let round = |v: f64| (v * 100.0).round() as i64;
+        lines
+            .into_iter()
+            .map(|l| (round(l.x), round(l.y), l.text))
+            .collect()
+    };
+    let (theme_a, theme_b) = (theme.clone(), theme.clone());
+    let a = with_stack(move || shape(lines_in(styled, theme_a, 6_000)));
+    let b = with_stack(move || shape(lines_in(direct, theme_b, 6_000)));
+    assert!(a.len() > 6, "{a:?}");
+    assert_eq!(a, b);
+
+    // The lines of large text are as far apart, by its size, as the report's.
+    let big = document(
+        &[paragraph("Dd", &json!({"style": "big"}), json!({}))],
+        Value::Null,
+    );
+    let lines = with_stack(move || lines_in(big, theme, 6_000));
+    assert!(near(lines[1].y - lines[0].y, 2.0 * LINE_MM), "{lines:?}");
+}

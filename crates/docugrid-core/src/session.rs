@@ -960,6 +960,8 @@ impl<H: Host> Session<H> {
             Request::Fonts => reply(self.fonts()),
             Request::SetDocumentFont { font } => reply(self.set_document_font(font)?),
             Request::SetHyphenation { on } => reply(self.set_hyphenation(on)?),
+            Request::SaveStyle { id, style } => reply(self.save_style(id, style)?),
+            Request::RemoveStyle { id } => reply(self.remove_style(&id)?),
             Request::SetRunning {
                 master_page,
                 part,
@@ -1456,6 +1458,7 @@ impl<H: Host> Session<H> {
                 .map(|(k, m)| (k.clone(), PageLook::from(m)))
                 .collect(),
             type_look: TypeLook::from(&doc.theme.typography),
+            styles: doc.theme.styles.clone(),
             endnotes_at: doc.document().endnotes_at,
             details: doc.document().details.clone(),
             comments: doc.document().comments.len(),

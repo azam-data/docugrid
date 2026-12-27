@@ -326,6 +326,9 @@ fn name_of(content: &BlockContent) -> &'static str {
 /// How words look that looked as `was` before.
 fn word_looks(now: &Marks, was: &Marks) -> Vec<String> {
     let mut out = Vec::new();
+    if now.style != was.style {
+        out.push("style".into());
+    }
     for (now, was, name) in [
         (now.bold, was.bold, "bold"),
         (now.italic, was.italic, "italic"),
@@ -424,6 +427,7 @@ fn block_looks(block: &Block, change: &LookChange) -> Vec<String> {
     }
     let (now, was) = (&block.format, &was.format);
     for (same, name) in [
+        (now.style == was.style, "style"),
         (
             (now.space_before_pt, now.space_after_pt) == (was.space_before_pt, was.space_after_pt),
             "space above or below",

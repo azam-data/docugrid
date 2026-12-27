@@ -10,7 +10,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{AstError, BlockTrack, FormatChange, ParagraphFormat, Track};
+use crate::{AstError, BlockTrack, FormatChange, ParagraphFormat, StyleId, Track};
 
 /// Schema version written by this build.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -825,6 +825,10 @@ pub struct ListItem {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Marks {
+    /// The style for words of the report's own that they follow (Phase 12;
+    /// the theme's `styles`). One that isn't there says nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<StyleId>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub bold: bool,
     #[serde(default, skip_serializing_if = "is_false")]

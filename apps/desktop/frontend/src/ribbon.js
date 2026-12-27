@@ -105,7 +105,7 @@ const PANELS = {
           name: 'Font',
           pri: 3,
           rows: [
-            ['fmt-style', 'fmt-font', 'fmt-size'],
+            ['fmt-style', 'fmt-styles', 'fmt-font', 'fmt-size'],
             ['fmt-bold', 'fmt-italic', 'fmt-underline', 'fmt-strike', 'fmt-superscript', 'fmt-subscript', 'fmt-color', 'fmt-highlight', 'fmt-case', 'fmt-characters', 'fmt-clear'],
           ],
         },

@@ -127,7 +127,7 @@ impl Ctx<'_> {
     }
 
     /// `s` (the text's markup) with the marks that Typst has as they are.
-    fn marked(&mut self, mut s: String, marks: &Marks) -> String {
+    pub(super) fn marked(&mut self, mut s: String, marks: &Marks) -> String {
         let mut args = Vec::new();
         if marks.bold {
             args.push("weight: \"bold\"".to_string());

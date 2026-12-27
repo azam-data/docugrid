@@ -129,6 +129,7 @@ names or formulas) and a chart's `title` and `name`.
 ```json
 "theme": {
   "typography": { ... },
+  "styles": { "key-message": { ... } },
   "master_pages": { "letter": { ... }, "body": { ... } }
 }
 ```
@@ -160,6 +161,37 @@ Every key is optional; the default is shown.
 | `tables_title` | `"List of Tables"` | title of the list of tables |
 | `figures_title` | `"List of Figures"` | title of the list of figures |
 | `font` | Noto Sans | a font name. DocuGrid ships Noto Sans, Noto Sans Bengali and Noto Naskh Arabic; any other font is used only on PCs that have it |
+
+### styles
+
+Named looks of the report's own, optional, at most 100: people pick them from
+the style box, and text that uses one follows it when it is changed. Each has
+an id (its key: 1 to 64 letters, digits, `_` or `-`) and:
+
+| Key | Allowed | What it is |
+|---|---|---|
+| `name` | 1 to 80 characters | What people see. No two styles may have the same name. |
+| `kind` | `"paragraph"` (the usual), `"character"` | For whole paragraphs, headings and lists, or for words. |
+| `text` | an object: the keys of `marks` below, without `style`, `link` and `index` | How its words look. |
+| `align` | `"start"`, `"center"`, `"end"`, `"justify"` | Paragraph styles only. |
+| `format` | an object: the keys of a block's `format` below, without `style` and `not_from_style` | Spacing, indents, borders, shading and page flow. Paragraph styles only. |
+
+```json
+"styles": {
+  "key-message": {
+    "name": "Key message",
+    "text": {"bold": true, "size_half_pt": 26, "color": "#0B3D6B"},
+    "format": {"space_before_pt": 12, "keep_together": true,
+               "border": {"start": true, "width_tenths_pt": 30, "color": "#0B3D6B", "padding_tenths_mm": 30}}
+  },
+  "term": {"name": "Term", "kind": "character", "text": {"italic": true, "color": "#7A1F3D"}}
+}
+```
+
+A paragraph uses one with `"format": {"style": "key-message"}`, words with
+`"marks": {"style": "term"}`. What the paragraph or the words set themselves
+goes over the style. `bold`, `italic`, `underline`, `strike` and `small_caps`
+turn it over: `"bold": true` on words in a bold style makes them not bold.
 
 ### master_pages
 
@@ -293,6 +325,8 @@ Besides `content`, a block may have:
 
 | Key | Allowed | What it is |
 |---|---|---|
+| `style` | an id of the theme's `styles` | The paragraph style it follows: what is left out below comes from it. |
+| `not_from_style` | a list of `"align"`, `"space_before"`, `"space_after"`, `"line_spacing"`, `"indents"`, `"tabs"`, `"page_flow"`, `"border"`, `"shading"`, `"line_numbers"`, `"hyphenation"`, `"drop_cap"` | Parts that stay as given here though the style sets them. Rarely needed. |
 | `space_before_pt`, `space_after_pt` | 0 to 200 | Space above and below in points. Between two blocks the larger of the two holds. For a list, around the whole list. |
 | `line_percent` | 70 to 400 | Line spacing: `100` is single, `150` is 1.5 lines. |
 | `indent_start_tenths_mm`, `indent_end_tenths_mm` | 0 to 1000 | Indents in tenths of a mm (`100` is 10 mm): of the side the text starts at (left; right for Arabic), and of the other. |
@@ -339,6 +373,7 @@ The kinds of `content`:
 
 | Key | Allowed |
 |---|---|
+| `style` | an id of the theme's `styles`, of kind `"character"` |
 | `bold`, `italic`, `underline`, `strike` | `true` or `false` |
 | `color` | `#RRGGBB` text colour |
 | `highlight` | `#RRGGBB` background |

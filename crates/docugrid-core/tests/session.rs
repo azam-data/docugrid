@@ -3941,6 +3941,57 @@ fn line_numbers_and_hyphenation_are_undo_steps() {
     );
 }
 
+#[test]
+fn own_styles_are_made_changed_and_taken_away() {
+    // Phase 12 session 3.
+    let mut s = session();
+    let styles = |r: &Value| r["state"]["styles"].clone();
+    let key = json!({"name":" Key message ","text":{"bold":true}});
+    let made = call(&mut s, &json!({"cmd":"save_style","style":key}));
+    assert_eq!(kind(&made), "document", "{made}");
+    assert_eq!(
+        styles(&made),
+        json!({"key-message":{"name":"Key message","kind":"paragraph","text":{"bold":true}}})
+    );
+    let again = call(
+        &mut s,
+        &json!({"cmd":"save_style","style":{"name":"KEY MESSAGE"}}),
+    );
+    assert_eq!(kind(&again), "error", "{again}");
+    let named = call(
+        &mut s,
+        &json!({"cmd":"save_style","id":"key-message","style":{"name":"Summary","align":"center"}}),
+    );
+    assert_eq!(styles(&named)["key-message"]["name"], "Summary", "{named}");
+    let kind_changed =
+        json!({"cmd":"save_style","id":"key-message","style":{"name":"S","kind":"character"}});
+    assert_eq!(kind(&call(&mut s, &kind_changed)), "error");
+
+    let mut block = paragraph("p-own", json!([{"type":"text","text":"Up"}]));
+    block["format"] = json!({"style":"key-message"});
+    let section = made["document"]["sections"][0]["id"].clone();
+    let put = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Style","commands":[
+            {"op":"insert_block","section":section,"index":0,"block":block}]}),
+    );
+    assert_eq!(kind(&put), "edited", "{put}");
+    let gone = call(&mut s, &json!({"cmd":"remove_style","id":"key-message"}));
+    assert_eq!(styles(&gone), json!({}), "{gone}");
+    // Text still names the style that was deleted, so a new one of its name
+    // gets another id.
+    let new = call(
+        &mut s,
+        &json!({"cmd":"save_style","style":{"name":"Key message"}}),
+    );
+    assert!(styles(&new).get("key-message-2").is_some(), "{new}");
+    for _ in 0..2 {
+        call(&mut s, &json!({"cmd":"undo"}));
+    }
+    let back = call(&mut s, &json!({"cmd":"state"}));
+    assert_eq!(back["styles"]["key-message"]["name"], "Summary", "{back}");
+}
+
 fn versions(answer: &Value) -> Vec<(String, String)> {
     let word = |v: &Value| v.as_str().unwrap().to_owned();
     let list = answer["versions"].as_array().unwrap();

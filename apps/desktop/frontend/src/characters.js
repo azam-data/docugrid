@@ -6,9 +6,11 @@ import { LETTER_SPACINGS, MAX_SPACING, MIN_SPACING, spacingFrom } from './charac
 import { $, popMenu, toast } from './dom.js';
 import { editorCommands, editorView, formatSelection } from './editor.js';
 import { focusDocument, pagesText } from './pageedit.js';
+import { shownFormat } from './ownstylesmodel.js';
 import { changeFormat, spacedBlock } from './paragraph.js';
 import { DROP_CAPS, withFormat } from './paragraphmodel.js';
 import { lookHere } from './quickdoc.js';
+import { store } from './store.js';
 
 function onText(command) {
   if (pagesText.inCell()) toast('A table cell’s text and look are changed in Tables & Calc.');
@@ -42,7 +44,7 @@ async function charactersMenu(e) {
   const mark = (name) => look?.marks.find((m) => m.type.name === name);
   const spacing = Number(mark('letter_spacing')?.attrs.value ?? 0);
   const ticked = (on, words) => (on ? `✓ ${words}` : words);
-  const drop = block?.type.name === 'paragraph' ? (block.attrs.format?.drop_cap_lines ?? 0) : null;
+  const drop = block?.type.name === 'paragraph' ? (shownFormat(block.attrs.format, store.state?.styles)?.drop_cap_lines ?? 0) : null;
   popMenu(
     [
       [ticked(mark('small_caps'), 'Small capitals'), () => onText(() => editorCommands.smallCaps())],

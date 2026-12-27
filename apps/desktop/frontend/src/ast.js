@@ -12,6 +12,7 @@ export const newSectionId = () => `s${randomHex(12)}`;
 function marksFrom(m) {
   if (!m) return [];
   const out = [];
+  if (m.style) out.push(schema.marks.own_style.create({ id: m.style }));
   if (m.bold) out.push(schema.marks.bold.create());
   if (m.italic) out.push(schema.marks.italic.create());
   if (m.underline) out.push(schema.marks.underline.create());
@@ -127,6 +128,9 @@ function marksTo(marks) {
   const m = {};
   for (const mk of marks) {
     switch (mk.type.name) {
+      case 'own_style':
+        m.style = mk.attrs.id;
+        break;
       case 'bold':
       case 'italic':
       case 'underline':

@@ -90,6 +90,13 @@ fn instructions(grants: &Grants) -> String {
          no_line_numbers, no_hyphenation, drop_cap_lines 2 to 6 (a large first letter); an empty paragraph with a bottom border alone is a divider \
          line); the edit command set_block_format sets it alone, and what it leaves out is automatic. \
          set_hyphenation {on} breaks long English words with a hyphen in the whole report. \
+         Own styles: save_style {style: {name, kind paragraph|character, text: marks, align, format}} adds a named \
+         look, with id it changes that one, name included; remove_style {id} deletes it; styles in the state \
+         lists them by id. A paragraph, heading or list uses one with format {\"style\":id}, words with marks \
+         {\"style\":id}, and a change to the style changes them all. What the format or marks set themselves goes \
+         over the style; bold, italic, underline, strike and small_caps turn over what it says; not_from_style \
+         [align, space_before, space_after, line_spacing, indents, tabs, page_flow, border, shading, line_numbers, \
+         hyphenation, drop_cap] keeps those parts as the paragraph has them, automatic too. \
          Tables: a table block has lines all|rows|header|none (the table's own light lines); calc_format \
          sets a range's look, {\"type\":\"border\",\"value\":{\"edges\":\"all\"|\"outside\"|\"inside\"|\"top\"|\
          \"bottom\"|\"left\"|\"right\",\"line\":{\"style\":\"thin\"|\"medium\"|\"thick\"|\"dashed\"|\"dotted\"|\

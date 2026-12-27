@@ -17,7 +17,9 @@ mod pivot;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use docugrid_ast::{Block, BlockContent, Document, Inline, ListItem, SCHEMA_VERSION};
+use docugrid_ast::{
+    Block, BlockContent, Document, Inline, ListItem, SCHEMA_VERSION, StyleKind, Styles,
+};
 use docugrid_media::{Asset, ImportOptions};
 use docugrid_typeset::fonts::FAMILIES;
 use docugrid_typeset::theme::{MasterPage, RunningPart, Theme};
@@ -658,6 +660,29 @@ fn check_fonts(at: String, b: &Block, report: &mut Report) {
     }
 }
 
+/// The styles that block `at` names must be in the theme: a paragraph's among
+/// those for paragraphs, its words' among those for words.
+fn check_styles(at: &str, block: &Block, styles: &Styles, report: &mut Report) {
+    let own = block.format.style.as_ref();
+    block.each_style(&mut |id| {
+        let kind = if own.is_some_and(|own| std::ptr::eq(own, id)) {
+            StyleKind::Paragraph
+        } else {
+            StyleKind::Character
+        };
+        if styles.get(id).is_none_or(|s| s.kind != kind) {
+            let kind = match kind {
+                StyleKind::Paragraph => "paragraph",
+                StyleKind::Character => "character",
+            };
+            report.error(
+                at,
+                format!("uses the {kind} style \"{id}\", which isn't in the theme's \"styles\""),
+            );
+        }
+    });
+}
+
 /// Checks the parsed document against the theme and the template's rules.
 fn check_document(
     doc: &mut Document,
@@ -702,13 +727,22 @@ fn check_document(
                 ),
                 _ => {}
             }
+            check_styles(&at, b, &theme.styles, report);
             check_fonts(at, b, report);
         }
     }
     for (ti, t) in doc.saved_texts.iter().enumerate() {
         for (bi, b) in t.blocks.iter().enumerate() {
             let at = format!("document.saved_texts[{ti}].blocks[{bi}]");
+            check_styles(&at, b, &theme.styles, report);
             check_fonts(at, b, report);
+        }
+    }
+    for (id, style) in &theme.styles {
+        if let Some(font) = &style.text.font
+            && !FAMILIES.contains(&font.as_str())
+        {
+            report.warn(format!("theme.styles.{id}.text.font"), unbundled_font(font));
         }
     }
     if let Some(font) = &theme.typography.font

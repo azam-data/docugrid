@@ -5,7 +5,7 @@
 //! refused. No answer ever carries a file-system path: files are shown by
 //! file name only, and the user picks files in native dialogs.
 
-use docugrid_ast::{Command, Document, Fate, SavedText, Sparkline};
+use docugrid_ast::{Command, Document, Fate, OwnStyle, SavedText, Sparkline, StyleId, Styles};
 use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
@@ -677,6 +677,16 @@ pub enum Request {
     /// Break long English words at the end of a line with a hyphen, in the
     /// whole report (Phase WP), or only in justified text (`false`).
     SetHyphenation { on: bool },
+    /// Change the report's own style `id`, name included, or without `id`
+    /// add a new one (Phase 12). The text that uses it follows. The styles
+    /// are in the state, by the ids that the text names them by.
+    SaveStyle {
+        #[serde(default)]
+        id: Option<StyleId>,
+        style: OwnStyle,
+    },
+    /// Take a style away; text that uses it looks as without it.
+    RemoveStyle { id: StyleId },
     /// Replace a Master Page's running header or footer (Phase 10 part 3:
     /// edited in place on the pages). Every section on that Master Page
     /// shows it. `pages` says which of its pages (Phase WP): the first page
@@ -1959,6 +1969,8 @@ pub struct DocState {
     /// The theme's text sizes and colours, so the editor's sheets use the
     /// PDF's type.
     pub type_look: TypeLook,
+    /// The report's own styles (Phase 12), by the ids the text names.
+    pub styles: Styles,
     /// Where the endnotes are printed (Phase WP).
     pub endnotes_at: docugrid_ast::EndnotePlace,
     /// Author, subject and keywords (Phase WP).

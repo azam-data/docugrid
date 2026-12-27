@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use docugrid_ast::AssetRef;
+use docugrid_ast::{AssetRef, AstError, Styles};
 use serde::{Deserialize, Serialize};
 
 mod look;
@@ -58,6 +58,10 @@ pub struct Theme {
     /// Body text and heading styles.
     #[serde(default)]
     pub typography: Typography,
+    /// The report's own styles for paragraphs and words, by the ids that the
+    /// text names them by (Phase 12).
+    #[serde(default, skip_serializing_if = "Styles::is_empty")]
+    pub styles: Styles,
     /// Master Pages by name (the names sections use).
     pub master_pages: BTreeMap<String, MasterPage>,
 }
@@ -871,6 +875,7 @@ impl Default for Theme {
             },
         );
         Self {
+            styles: Styles::new(),
             typography: Typography::default(),
             master_pages,
         }
@@ -965,6 +970,11 @@ impl Theme {
                 ));
             }
         }
+        docugrid_ast::validate_styles(&self.styles).map_err(|e| match e {
+            AstError::Invalid { at, reason } => bad(at, reason),
+            AstError::Limit(reason) => bad("styles", reason),
+            _ => bad("styles", "not valid"),
+        })?;
         if self.master_pages.is_empty() || self.master_pages.len() > MAX_MASTER_PAGES {
             return Err(bad("master_pages", "1 to 64 Master Pages"));
         }

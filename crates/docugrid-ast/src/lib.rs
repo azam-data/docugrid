@@ -28,6 +28,7 @@ mod history;
 mod index;
 mod model;
 mod review;
+mod style;
 mod track;
 mod validate;
 
@@ -51,6 +52,9 @@ pub use model::{
     endnote_number, image_width_mm,
 };
 pub use review::{ReviewChange, ReviewPlace};
+pub use style::{
+    FormatPart, MAX_STYLES, OwnStyle, StyleId, StyleKind, Styles, styled_blocks, validate_styles,
+};
 pub use track::{
     BlockLook, BlockTrack, Change, ChangeKind, FormatChange, JoinedText, LookChange, PendingChange,
     StyledAs, Track,

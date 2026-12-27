@@ -2,7 +2,8 @@
 // so every edit can be expressed as AST commands for Rust to check and apply.
 import { isSpacing } from './charactermodel.js';
 import { isTerm, termLabel } from './indexmodel.js';
-import { formatCss, readFormat } from './paragraphmodel.js';
+import { ownFormatCss } from './ownstylesmodel.js';
+import { isStyleId, readFormat } from './paragraphmodel.js';
 import { Schema } from 'prosemirror-model';
 
 export const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -67,8 +68,9 @@ function domAttrs(node, extra) {
   if (node.attrs.format) {
     if (node.attrs.format.drop_cap_lines) a['data-drop-cap'] = '';
     a['data-format'] = JSON.stringify(node.attrs.format);
+    if (node.attrs.format.style) a['data-own-style'] = node.attrs.format.style;
     // ProseMirror sets it as a property, which the CSP allows.
-    a.style = formatCss(node.attrs.format, ['callout', 'quote'].includes(node.attrs.style) ? STYLE_INSET : 0);
+    a.style = ownFormatCss(node.attrs.format, ['callout', 'quote'].includes(node.attrs.style) ? STYLE_INSET : 0);
   }
   return { ...a, ...extra };
 }
@@ -343,6 +345,13 @@ export const schema = new Schema({
     },
   },
   marks: {
+    // A style of the report's own for words (Phase 12), round what is set on
+    // the words themselves.
+    own_style: {
+      attrs: { id: {} },
+      toDOM: ({ attrs }) => ['span', { 'data-own-style': attrs.id }, 0],
+      parseDOM: [{ tag: 'span[data-own-style]', getAttrs: (dom) => isStyleId(dom.dataset.ownStyle) && { id: dom.dataset.ownStyle } }],
+    },
     bold: {
       toDOM: () => ['strong', 0],
       parseDOM: [{ tag: 'strong' }, { tag: 'b' }],

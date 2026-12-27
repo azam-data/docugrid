@@ -1240,6 +1240,10 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .page-setup .ps-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0 10px; align-items: end; }
 .page-setup .ps-heading { margin: 14px 0 0; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12px; font-weight: 600; }
 .page-setup .ps-ticks { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.own-style-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px; align-items: center; padding: 3px 0; }
+.own-style-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.own-style-format { margin: 12px 0; }
+.own-style-format > summary { cursor: pointer; font-size: 12px; font-weight: 600; }
 .pd-pick { display: flex; align-items: center; gap: 6px; min-height: 28px; }
 .pd-picture { max-width: 60px; max-height: 28px; object-fit: contain; }
 .name-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

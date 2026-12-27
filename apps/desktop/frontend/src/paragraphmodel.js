@@ -93,6 +93,11 @@ export const FIRST_LINES = [
   ['hanging', 'Hanging (the others further in)'],
 ];
 
+/** The id of a style of the report's own (Phase 12), and the parts of a
+ * format that a paragraph can keep apart from its style (`FormatPart`). */
+export const isStyleId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
+const FORMAT_PARTS = ['align', 'space_before', 'space_after', 'line_spacing', 'indents', 'tabs', 'page_flow', 'border', 'shading', 'line_numbers', 'hyphenation', 'drop_cap'];
+
 const whole = (v, low, high) => Number.isInteger(v) && v >= low && v <= high;
 
 /** `format` as the app core would keep it: what is unknown, out of its
@@ -100,6 +105,11 @@ const whole = (v, low, high) => Number.isInteger(v) && v >= low && v <= high;
 export function cleanFormat(format) {
   if (!format || typeof format !== 'object') return null;
   const out = {};
+  if (isStyleId(format.style)) {
+    out.style = format.style;
+    const apart = FORMAT_PARTS.filter((p) => Array.isArray(format.not_from_style) && format.not_from_style.includes(p));
+    if (apart.length) out.not_from_style = apart;
+  }
   for (const id of ['space_before_pt', 'space_after_pt']) if (whole(format[id], 0, MAX_SPACE_PT)) out[id] = format[id];
   if (whole(format.line_percent, MIN_LINE, MAX_LINE)) out.line_percent = format.line_percent;
   for (const id of ['indent_start_tenths_mm', 'indent_end_tenths_mm']) if (whole(format[id], 1, MAX_INDENT_MM * 10)) out[id] = format[id];

@@ -14,6 +14,7 @@ import { findStep, initFind, openFind } from './find.js';
 import { initStatusBar } from './statusbar.js';
 import { initProofing, nextIssue } from './proofing.js';
 import { initQuickEdit, toCase } from './quickedit.js';
+import { initOwnStyles } from './ownstyles.js';
 import { initParagraph } from './paragraph.js';
 import { initRuler } from './ruler.js';
 import { initUnits } from './units.js';
@@ -606,6 +607,7 @@ async function start() {
   initAutoCorrect();
   initQuickEdit();
   initParagraph();
+  initOwnStyles();
   initUnits();
   initRuler();
   initCharacters();

@@ -14,7 +14,7 @@ use crate::{
 
 /// Calls `f` with each text of the block that comments can be on: a
 /// paragraph's, a heading's or a list's, not a caption or a note.
-fn each_text<'a>(block: &'a Block, f: &mut impl FnMut(&'a [Inline])) {
+pub(crate) fn each_text<'a>(block: &'a Block, f: &mut impl FnMut(&'a [Inline])) {
     fn items<'a>(list: &'a [ListItem], f: &mut impl FnMut(&'a [Inline])) {
         for item in list {
             f(&item.inlines);
