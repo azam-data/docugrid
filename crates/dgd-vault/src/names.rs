@@ -26,6 +26,9 @@ pub enum PartKind {
     DataQueries,
     /// `charts.json`: chart specifications, keyed by chart id.
     Charts,
+    /// `setting_rows.json`: each document's own rows of the Data views that read
+    /// its settings (Phase MD).
+    SettingRows,
     /// `agent_log.json`: what agents did to the file through the `dgd`
     /// command-line tool (part 6-3).
     AgentLog,
@@ -71,6 +74,7 @@ impl PartKind {
                 | Self::Theme
                 | Self::DataQueries
                 | Self::Charts
+                | Self::SettingRows
                 | Self::AgentLog
                 | Self::VersionList
         )
@@ -90,6 +94,7 @@ pub fn classify(name: &str) -> Option<PartKind> {
         "theme.json" => return Some(PartKind::Theme),
         "data_queries.json" => return Some(PartKind::DataQueries),
         "charts.json" => return Some(PartKind::Charts),
+        "setting_rows.json" => return Some(PartKind::SettingRows),
         "agent_log.json" => return Some(PartKind::AgentLog),
         "versions.json" => return Some(PartKind::VersionList),
         "bibliography.bib" => return Some(PartKind::Bibliography),

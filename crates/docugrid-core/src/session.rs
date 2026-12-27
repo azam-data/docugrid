@@ -61,6 +61,8 @@ mod proof_ops;
 mod safety_ops;
 #[path = "saved_ops.rs"]
 mod saved_ops;
+#[path = "settings_ops.rs"]
+mod settings_ops;
 #[path = "signback_ops.rs"]
 mod signback_ops;
 #[path = "sql_ops.rs"]
@@ -76,6 +78,7 @@ use docugrid_typeset::pcfonts::{self, DocFonts, Embedding, Font, InstalledFamily
 
 use crate::agent_log::{AgentLog, AgentOutcome};
 use crate::data::ResolvedData;
+use crate::docsettings::calc_values;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
     ColumnSummary, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
@@ -240,6 +243,8 @@ struct OpenDoc {
     samples: Option<Samples>,
     /// The file's documents beside the open one (Phase MD).
     documents: documents_ops::Documents,
+    /// Each document's rows of the views that read its settings.
+    setting_rows: settings_ops::SettingRows,
 }
 
 /// A document with one empty paragraph, so the editor has somewhere to type.
@@ -294,6 +299,7 @@ impl OpenDoc {
             versions: versions_ops::Versions::default(),
             samples: None,
             documents: documents_ops::Documents::default(),
+            setting_rows: settings_ops::SettingRows::default(),
         })
     }
 
@@ -323,6 +329,7 @@ impl OpenDoc {
             None => AgentLog::default(),
         };
         let versions = versions_ops::Versions::read(&package)?;
+        let setting_rows = settings_ops::SettingRows::read(&package)?;
         let mut assets = AssetStore::new();
         let names: Vec<String> = package
             .part_names()
@@ -343,6 +350,7 @@ impl OpenDoc {
             }
         }
         let mut calc = calc;
+        calc.set_settings(calc_values(&package.document().settings));
         calc.evaluate();
         Ok(Self {
             history: History::new(DEFAULT_HISTORY_LIMIT),
@@ -370,6 +378,7 @@ impl OpenDoc {
             versions,
             samples: None,
             documents: documents_ops::Documents::default(),
+            setting_rows,
             package,
         })
     }
@@ -439,6 +448,23 @@ pub(crate) fn views_using_link(q: &DataQueries, id: &Id) -> Vec<String> {
 
 /// Drops the links of tables that are gone. A link that a remaining table
 /// still reads through is not dropped silently: the change is refused.
+/// The views whose rows may differ with the queries `new`: those with other
+/// steps or another input, and those that read a source that changed.
+fn changed_views(old: &DataQueries, new: &DataQueries) -> std::collections::BTreeSet<Id> {
+    let same = |p: &Pipeline| {
+        let reads_same = |i: &PipelineInput| match i {
+            PipelineInput::Source(id) => old.source(id) == new.source(id),
+            PipelineInput::Pipeline(_) => true,
+        };
+        old.pipeline(&p.id)
+            .is_some_and(|o| (&o.input, &o.steps, &o.off) == (&p.input, &p.steps, &p.off))
+            && p.inputs().all(reads_same)
+            && old.relationships == new.relationships
+    };
+    let changed = new.pipelines.iter().filter(|p| !same(p));
+    changed.map(|p| p.id.clone()).collect()
+}
+
 fn drop_dangling_links(old: &DataQueries, q: &mut DataQueries) -> Result<()> {
     let gone: Vec<docugrid_pipeline::Relationship> = q
         .relationships
@@ -531,7 +557,13 @@ pub struct Session<H: Host> {
     writing: Writing,
     /// The spellchecker and the words ignored until the app closes.
     speller: proof_ops::Speller,
+    /// Stands in for the data engine.
+    #[cfg(test)]
+    test_engine: Option<TestEngine>,
 }
+
+#[cfg(test)]
+type TestEngine = Box<dyn Fn(&DataQueries, &Id) -> Result<Rows> + Send>;
 
 impl<H: Host> std::fmt::Debug for Session<H> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -560,6 +592,8 @@ impl<H: Host> Session<H> {
             None => without_worker(config.layout_in_app),
         };
         Ok(Self {
+            #[cfg(test)]
+            test_engine: None,
             runner,
             live,
             figures: Arc::default(),
@@ -689,6 +723,9 @@ impl<H: Host> Session<H> {
             Request::SwitchDocument { id } => reply(self.switch_document(&id)?),
             Request::AddDocument { title, group } => {
                 reply(self.add_document(&title, group.as_deref())?)
+            }
+            Request::SetDocumentSetting { name, value } => {
+                reply(self.set_document_setting(&name, value)?)
             }
             Request::OpenDocument => reply(self.open_document()?),
             Request::RecentFiles => reply(self.recent_answer()),
@@ -1334,6 +1371,7 @@ impl<H: Host> Session<H> {
             Request::TrustApprove { source } => {
                 let id = Id::new(&source).map_err(|e| e.to_string())?;
                 self.doc.trust.approve(&id).map_err(|e| e.to_string())?;
+                self.doc.setting_rows.recheck();
                 reply(Response::State(self.state()))
             }
             Request::TrustApproveAll => {
@@ -1343,6 +1381,7 @@ impl<H: Host> Session<H> {
                         .approve(&f.source)
                         .map_err(|e| e.to_string())?;
                 }
+                self.doc.setting_rows.recheck();
                 reply(Response::State(self.state()))
             }
             Request::RefreshAll => reply(self.refresh_all()?),
@@ -1434,6 +1473,7 @@ impl<H: Host> Session<H> {
     // ----- document state -------------------------------------------------
 
     fn state(&mut self) -> DocState {
+        self.settle_settings();
         let broken = self.broken();
         let samples = match self.doc.samples.take() {
             Some(known) => known,
@@ -1480,6 +1520,8 @@ impl<H: Host> Session<H> {
             styles: doc.theme.styles.clone(),
             endnotes_at: doc.document().endnotes_at,
             details: doc.document().details.clone(),
+            settings: doc.document().settings.clone(),
+            missing_settings: doc.missing_settings(),
             comments: doc.document().comments.len(),
             track_changes: doc.document().track_changes,
             change_authors: change_ops::authors(doc.document()),
@@ -1509,6 +1551,7 @@ impl<H: Host> Session<H> {
                 .into_iter()
                 .map(|r| format!("sparkline {r}")),
         );
+        out.extend(self.doc.setting_rows.problems().iter().cloned());
         // As it is exported: with its tracked changes made.
         let doc = self.doc.document().accepted();
         for id in doc.broken_references() {
@@ -1747,6 +1790,9 @@ impl<H: Host> Session<H> {
         };
         self.doc.queries.view_mark = mark;
         let kept_fonts = self.kept_fonts();
+        self.settle_settings();
+        // Tables that read each other in a loop are said at the next refresh.
+        let setting_views = self.setting_views().unwrap_or_default();
         let d = &mut self.doc;
         // Fonts kept in the file: only those it still names.
         let stale: Vec<String> = d
@@ -1787,6 +1833,15 @@ impl<H: Host> Session<H> {
             d.package
                 .set_part("charts.json", json)
                 .map_err(|e| e.to_string())?;
+        }
+        match d.setting_rows_part(&setting_views)? {
+            None => {
+                d.package.remove_part(settings_ops::SETTING_ROWS_PART);
+            }
+            Some(json) => d
+                .package
+                .set_part(settings_ops::SETTING_ROWS_PART, json)
+                .map_err(|e| e.to_string())?,
         }
         if d.queries.sources.is_empty() && d.queries.pipelines.is_empty() {
             d.package.remove_part("data_queries.json");
@@ -2173,6 +2228,9 @@ impl<H: Host> Session<H> {
         signback_marks: bool,
         changes: bool,
     ) -> Result<Step> {
+        if let Some(blocked) = self.lacks_numbers() {
+            return Ok(blocked);
+        }
         let mut input = self.snapshot(false, false);
         let notes = self
             .changes_note(changes)
@@ -2254,7 +2312,18 @@ impl<H: Host> Session<H> {
         )))
     }
 
+    /// Refuses an export while a table or chart may show the numbers of
+    /// other settings than the document's.
+    fn lacks_numbers(&mut self) -> Option<Step> {
+        self.settle_settings();
+        let problems = self.doc.setting_rows.problems().to_vec();
+        (!problems.is_empty()).then(|| Step::Reply(Response::ExportBlocked { problems }))
+    }
+
     fn export_docx(&mut self, changes: bool) -> Result<Step> {
+        if let Some(blocked) = self.lacks_numbers() {
+            return Ok(blocked);
+        }
         let mut input = self.snapshot(false, false);
         let note = self.changes_note(false).filter(|_| !changes);
         let notes: Vec<String> = note.into_iter().chain(self.samples_note()).collect();
@@ -2363,10 +2432,15 @@ impl<H: Host> Session<H> {
     }
 
     fn after_calc_change(&mut self) {
+        self.recalculate();
+        self.doc.changes.mark();
+    }
+
+    /// Works out Calc again, and the charts that read its tables.
+    fn recalculate(&mut self) {
         self.doc.calc.evaluate();
         self.doc.samples = None;
         self.refresh_bound_charts();
-        self.doc.changes.mark();
     }
 
     fn referenced_by(&self, table: &str) -> Vec<String> {
@@ -2441,43 +2515,63 @@ impl<H: Host> Session<H> {
                     .unwrap_or(0))
             }
             Some(view) => {
-                let rows = self.view_rows(view)?;
+                let rows = self.chart_rows(view)?;
                 fill_from_rows(&rows, b, spec)
             }
         }
     }
 
     /// A Data view's rows for a chart, up to the chart point limit.
-    fn view_rows(&mut self, view: &str) -> Result<Rows> {
+    fn chart_rows(&mut self, view: &str) -> Result<Rows> {
         let id = Id::new(view).map_err(|e| e.to_string())?;
         if self.doc.queries.pipeline(&id).is_none() {
             return Err("there is no such Data view".into());
         }
-        self.check_trust(&id)?;
-        let queries = self.doc.queries.clone();
-        let w = self.engine()?;
-        match w.request(&WorkerRequest::Materialize {
+        let rows = self
+            .view_rows(&id, docugrid_charts::MAX_DATA_POINTS as u64)?
+            .map_err(|(rows, limit)| {
+                format!(
+                    "this view has {rows} rows and a chart takes at most {limit}; add a Group step to summarise it first"
+                )
+            })?;
+        self.keep_rows(&id, &rows);
+        Ok(rows)
+    }
+
+    /// A Data view's rows, worked out by the data engine with the settings
+    /// that count now; how many there are and the limit when that is over
+    /// `max_rows`.
+    fn view_rows(
+        &mut self,
+        view: &Id,
+        max_rows: u64,
+    ) -> Result<std::result::Result<Rows, (u64, u64)>> {
+        self.check_trust(view)?;
+        let queries = self.doc.queries_with_settings();
+        #[cfg(test)]
+        if let Some(answer) = &self.test_engine {
+            return answer(&queries, view).map(Ok);
+        }
+        match self.engine()?.request(&WorkerRequest::Materialize {
             queries,
-            pipeline: id,
-            max_rows: docugrid_charts::MAX_DATA_POINTS as u64,
+            pipeline: view.clone(),
+            max_rows,
         }) {
-            Ok(WorkerResponse::Rows(r)) => Ok(r),
-            Ok(WorkerResponse::TooManyRows { rows, limit }) => Err(format!(
-                "this view has {rows} rows and a chart takes at most {limit}; add a Group step to summarise it first"
-            )),
+            Ok(WorkerResponse::Rows(rows)) => Ok(Ok(rows)),
+            Ok(WorkerResponse::TooManyRows { rows, limit }) => Ok(Err((rows, limit))),
             other => Err(worker_error(other)),
         }
     }
 
-    /// Refreshes charts that read Data views (all of them, or the ones
-    /// reading `only`). Returns problems by chart.
-    fn refresh_view_charts(&mut self, only: Option<&str>) -> Vec<String> {
+    /// Refreshes charts whose Data view is one that `which` picks. Returns
+    /// problems by chart.
+    fn refresh_view_charts(&mut self, which: impl Fn(&str) -> bool) -> Vec<String> {
         let bindings: Vec<(String, ChartBinding)> = self
             .doc
             .charts
             .bindings
             .iter()
-            .filter(|(_, b)| b.view.is_some() && (only.is_none() || b.view.as_deref() == only))
+            .filter(|(_, b)| b.view.as_deref().is_some_and(&which))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let mut problems = Vec::new();
@@ -2665,7 +2759,9 @@ impl<H: Host> Session<H> {
         q.validate(&PipelineLimits::default())
             .map_err(|e| e.to_string())?;
         let sources_changed = q.sources != self.doc.queries.sources;
+        let changed = changed_views(&self.doc.queries, &q);
         self.doc.queries = q;
+        self.forget_rows(&changed);
         self.doc.trust.sync(&self.doc.queries);
         if sources_changed {
             self.sources_version += 1;
@@ -2959,21 +3055,12 @@ impl<H: Host> Session<H> {
 
     fn send_to_calc(&mut self, pipeline: &str, table: &str) -> Result<Response> {
         let id = Id::new(pipeline).map_err(|e| e.to_string())?;
-        self.check_trust(&id)?;
         self.check_no_loop(&id, table)?;
-        let queries = self.doc.queries.clone();
-        let w = self.engine()?;
-        let rows = match w.request(&WorkerRequest::Materialize {
-            queries,
-            pipeline: id.clone(),
-            max_rows: SEND_TO_CALC_MAX_ROWS,
-        }) {
-            Ok(WorkerResponse::Rows(r)) => r,
-            Ok(WorkerResponse::TooManyRows { rows, limit }) => {
-                return Ok(Response::TooManyRows { rows, limit });
-            }
-            other => return Err(worker_error(other)),
+        let rows = match self.view_rows(&id, SEND_TO_CALC_MAX_ROWS)? {
+            Ok(rows) => rows,
+            Err((rows, limit)) => return Ok(Response::TooManyRows { rows, limit }),
         };
+        self.keep_rows(&id, &rows);
         let n = rows.rows.len() as u64;
         self.load_table(table, &id, rows)?;
         self.after_calc_change();
@@ -3036,9 +3123,14 @@ impl<H: Host> Session<H> {
                 names.join(", ")
             ));
         }
-        let fed = self.refresh_order()?;
+        // The views that read a document's settings come after the others,
+        // once for each document.
+        let own: Vec<String> = self.setting_views()?.iter().map(Id::to_string).collect();
         let mut problems = Vec::new();
-        for (table, pipeline) in fed {
+        for (table, pipeline) in self.refresh_order()? {
+            if own.contains(&pipeline) {
+                continue;
+            }
             match self.send_to_calc(&pipeline, &table) {
                 Ok(Response::TooManyRows { rows, limit }) => {
                     problems.push(format!(
@@ -3050,7 +3142,8 @@ impl<H: Host> Session<H> {
             }
         }
         self.after_calc_change();
-        problems.extend(self.refresh_view_charts(None));
+        problems.extend(self.refresh_view_charts(|view| !own.iter().any(|v| v == view)));
+        problems.extend(self.refresh_setting_rows());
         if problems.is_empty() {
             Ok(Response::State(self.state()))
         } else {

@@ -18,6 +18,7 @@
 pub mod agent_log;
 mod calcdoc;
 mod data;
+mod docsettings;
 mod host;
 pub mod ipc;
 mod layout;

@@ -29,6 +29,9 @@ pub(super) struct CalcStep {
     doc_link: Option<DocLink>,
     /// The rename that it was: the other documents follow it both ways.
     renamed: Option<Renamed>,
+    /// Which rows of views that read document settings the copy has
+    /// (`SettingRows::placings`).
+    placings: u64,
 }
 
 /// A step in the undo steps of one of the file's documents.
@@ -145,7 +148,22 @@ impl<H: Host> Session<H> {
             charts: self.doc.charts.clone(),
             doc_link: None,
             renamed: None,
+            placings: self.doc.setting_rows.placings(),
         }
+    }
+
+    /// Puts the workbook and the charts back as `step` has them. Its rows
+    /// may be of another document: the next look at the state sees to them.
+    fn restore_step(&mut self, step: &CalcStep) -> Result<()> {
+        self.doc
+            .calc
+            .restore(&step.calc)
+            .map_err(|e| e.to_string())?;
+        self.doc.charts = step.charts.clone();
+        if step.placings != self.doc.setting_rows.placings() {
+            self.doc.setting_rows.misplaced();
+        }
+        Ok(())
     }
 
     /// The open document's last step, as the one made with a Calc step.
@@ -353,11 +371,7 @@ impl<H: Host> Session<H> {
         let mut redo = self.calc_step(&step.label);
         redo.doc_link.clone_from(&step.doc_link);
         redo.renamed.clone_from(&step.renamed);
-        self.doc
-            .calc
-            .restore(&step.calc)
-            .map_err(|e| e.to_string())?;
-        self.doc.charts = step.charts;
+        self.restore_step(&step)?;
         let mut doc_changed = step.doc_link.is_some();
         if doc_changed {
             let doc = self.doc.package.document_mut();
@@ -388,11 +402,7 @@ impl<H: Host> Session<H> {
             return Ok(self.calc_changed(false, None));
         };
         let mut undo = self.calc_step(&step.label);
-        self.doc
-            .calc
-            .restore(&step.calc)
-            .map_err(|e| e.to_string())?;
-        self.doc.charts = step.charts;
+        self.restore_step(&step)?;
         let mut doc_changed = step.doc_link.is_some();
         if let Some(link) = &step.doc_link {
             let doc = self.doc.package.document_mut();

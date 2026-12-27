@@ -697,6 +697,14 @@ fn list_of(open: &str, ids: &[&str]) -> Value {
     json!({"open": open, "groups": [{"name": "Reports", "documents": documents}]})
 }
 
+/// A document that shows its setting `name`.
+fn with_setting(name: &str, value: &str) -> Vec<u8> {
+    let pill = json!({"type": "data_pill", "reference": format!("Settings[{name}]")});
+    let mut doc = doc_value("Settings", json!([para("p1", json!([pill]))]));
+    doc["settings"] = json!([{"name": name, "value": {"type": "text", "value": value}}]);
+    doc.to_string().into_bytes()
+}
+
 fn several_documents(v: &mut Vec<Case>) {
     const G: &str = "Several documents";
     let two = list_of("a", &["a", "b"]);
@@ -712,6 +720,7 @@ fn several_documents(v: &mut Vec<Case>) {
     let many: Vec<&str> = many.iter().map(String::as_str).collect();
     let mut named = two.clone();
     named["groups"][0]["documents"][1]["name"] = json!("x\u{202e}\n<script>");
+    let rows = json!({"b": {"settings": [], "views": {"v": {"columns": ["A"], "types": [], "rows": [[1, 2]]}}}});
     let mut run = two.clone();
     run["run_on_open"] = json!("calc.exe");
     let cases = [
@@ -770,6 +779,23 @@ fn several_documents(v: &mut Vec<Case>) {
             listed_file(&two, &[("a", plain_doc()), ("b", hostile)], Vec::new()),
         ),
         (
+            "settings-ragged-rows",
+            "Kept rows of a document that are not a table",
+            listed_file(
+                &two,
+                &both,
+                vec![Entry::deflated(
+                    b"setting_rows.json",
+                    rows.to_string().as_bytes(),
+                )],
+            ),
+        ),
+        (
+            "settings-hostile-name",
+            "A document setting whose name would end the reference to it",
+            with_parts(with_setting("A]+Sheet1!B[2", "x"), Vec::new()),
+        ),
+        (
             "documents-old-manifest",
             "A list of documents in a file that says it has one document",
             with_parts(
@@ -786,6 +812,14 @@ fn several_documents(v: &mut Vec<Case>) {
         v.push(refused(G, id, what, bytes));
     }
     let markup = "<script>alert(1)</script>";
+    let formula = "\"&HYPERLINK(\"https://example.com\")&\"";
+    v.push(case(
+        G,
+        "settings-formula-text",
+        "A document setting with the text of a formula, shown as text",
+        with_parts(with_setting("Period", formula), Vec::new()),
+        Expect::Opens(rendered(Some(formula))),
+    ));
     let shown = doc_value("Shown", json!([para("p1", json!([text(markup)]))]));
     v.push(case(
         G,

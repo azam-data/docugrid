@@ -228,6 +228,10 @@ pub struct Document {
     /// Who wrote the report and what it is about (Phase WP).
     #[serde(default, skip_serializing_if = "DocumentDetails::is_empty")]
     pub details: DocumentDetails,
+    /// The named values that the file's shared data reads to give this
+    /// document its own numbers (Phase MD).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings: Vec<crate::Setting>,
     /// Marks of the tables whose figures came with a template as samples
     /// (Phase 12): the first [`SAMPLE_MARK_CHARS`] hex digits of the BLAKE3
     /// hash of a table's values. A table that no longer gives its mark has
@@ -1116,6 +1120,7 @@ impl Document {
             endnotes_at: EndnotePlace::Report,
             track_changes: false,
             details: DocumentDetails::default(),
+            settings: Vec::new(),
             sample_data: Vec::new(),
         })
     }

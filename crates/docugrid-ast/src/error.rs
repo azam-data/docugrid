@@ -13,6 +13,9 @@ pub enum AstError {
     /// `sections[2].blocks[5].inlines[0].marks.color`.
     #[error("invalid value at {at}: {reason}")]
     Invalid { at: String, reason: &'static str },
+    /// A document setting is not acceptable.
+    #[error("document settings: {0}")]
+    Setting(String),
     /// A size or count limit was exceeded.
     #[error("document exceeds a limit: {0}")]
     Limit(&'static str),

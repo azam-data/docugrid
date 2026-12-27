@@ -30,6 +30,7 @@ mod index;
 mod list;
 mod model;
 mod review;
+mod settings;
 mod style;
 mod track;
 mod validate;
@@ -56,6 +57,7 @@ pub use model::{
     endnote_number, image_width_mm,
 };
 pub use review::{ReviewChange, ReviewPlace};
+pub use settings::{SETTINGS_TABLE, Setting, SettingValue, date_parts, setting};
 pub use style::{
     FormatPart, MAX_STYLES, OwnStyle, StyleId, StyleKind, Styles, styled_blocks, validate_styles,
 };

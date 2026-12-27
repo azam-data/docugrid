@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use docugrid_ast::Setting;
 use docugrid_calc::{
     CalcError, CalcWorkbook, CellInput, CellLook, CellRange, FormatChange, MergeChange, TableSpec,
 };
@@ -18,6 +19,7 @@ pub use super::pivot::TemplatePivot;
 use super::pivot::{Made, Source};
 use super::{Report, is_name, replace_places};
 use crate::calcdoc::add_table_sheet;
+use crate::docsettings::calc_values;
 use crate::ipc::SeriesColumn;
 use crate::samples;
 use crate::session::{empty_queries, fill_from_table, new_spec};
@@ -354,8 +356,9 @@ impl TemplateData {
     }
 
     /// Makes the workbook, the charts and the Data panel's views. `None`
-    /// when something was wrong; the report says what.
-    pub(crate) fn build(&self, report: &mut Report) -> Option<ReportData> {
+    /// when something was wrong; the report says what. Formulas and pivot
+    /// tables read `settings`.
+    pub(crate) fn build(&self, settings: &[Setting], report: &mut Report) -> Option<ReportData> {
         let before = report.errors.len();
         let mut made = ReportData {
             calc: CalcWorkbook::new(),
@@ -363,12 +366,13 @@ impl TemplateData {
             queries: empty_queries(),
             samples: Vec::new(),
         };
+        made.calc.set_settings(calc_values(settings));
         self.make_tables(&mut made.calc, report);
         if report.errors.len() > before {
             return None;
         }
         made.calc.evaluate();
-        self.make_pivots(&mut made, report);
+        self.make_pivots(&mut made, settings, report);
         self.make_figures(&mut made.calc, report);
         if !self.tables.is_empty()
             && let Some(blank) = CalcWorkbook::new().sheet_names().first()
@@ -434,7 +438,7 @@ impl TemplateData {
 
     /// Each pivot table: a view in the Data panel on the table it reads, and
     /// a Calc table with its result, which a refresh fills again.
-    fn make_pivots(&self, made: &mut ReportData, report: &mut Report) {
+    fn make_pivots(&self, made: &mut ReportData, settings: &[Setting], report: &mut Report) {
         let mut inputs: BTreeMap<String, Id> = BTreeMap::new();
         for (i, (name, p)) in self.pivots.iter().enumerate() {
             let at = format!("pivots.{name}");
@@ -445,7 +449,7 @@ impl TemplateData {
                 if !self.tables.keys().any(|t| t.eq_ignore_ascii_case(&p.from)) {
                     return Err("must read one of \"tables\", not another pivot table".into());
                 }
-                let result = p.make(&source)?;
+                let result = p.make(&source, settings)?;
                 let key = p.from.to_lowercase();
                 let input = match inputs.get(&key) {
                     Some(id) => id.clone(),

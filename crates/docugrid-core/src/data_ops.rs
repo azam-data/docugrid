@@ -17,7 +17,7 @@ use super::{
 use crate::ipc::SqlTableView;
 use dgd_dataworker::client::ClientError;
 use docugrid_pipeline::sql::{
-    Checked, DEFAULT_SQL_TIMEOUT_SECS, SQL_TIMEOUT_RANGE, check_sql, owned, sql_names,
+    Checked, DEFAULT_SQL_TIMEOUT_SECS, SQL_TIMEOUT_RANGE, check_read, check_sql, owned, sql_names,
 };
 
 /// Most columns Summarise columns covers.
@@ -29,11 +29,20 @@ pub(super) const MAX_DISTINCT: u64 = 50;
 /// Hidden column the join summary adds; DocuGrid never shows it.
 const MATCH_COLUMN: &str = "__dg_match";
 
+/// What a view is built on ([`Session::behind`]).
+#[derive(Default)]
+pub(super) struct Behind {
+    /// Views, itself among them.
+    pub views: BTreeSet<Id>,
+    /// Calc tables, by lower-case name.
+    pub tables: BTreeSet<String>,
+}
+
 impl<H: Host> Session<H> {
     /// A copy of the queries where pipeline `id` runs only its first `upto`
     /// steps (all of them when `None`).
     pub(super) fn queries_upto(&self, id: &Id, upto: Option<usize>) -> Result<DataQueries> {
-        let mut q = self.doc.queries.clone();
+        let mut q = self.doc.queries_with_settings();
         let p = q
             .pipelines
             .iter_mut()
@@ -89,45 +98,48 @@ impl<H: Host> Session<H> {
             .collect()
     }
 
-    /// Calc tables pipeline `id` reads, directly or through other
-    /// pipelines and through the pipelines that fill the tables it reads.
-    pub(super) fn tables_read_by(&self, id: &Id) -> BTreeSet<String> {
-        let mut tables = BTreeSet::new();
-        let mut seen = BTreeSet::new();
+    /// What the view `id` is built on, directly or through other views, the
+    /// saved SQL views it reads and the views that fill the Calc tables it
+    /// reads.
+    pub(super) fn behind(&self, id: &Id) -> Behind {
+        let q = &self.doc.queries;
+        let mut out = Behind::default();
         let mut todo = vec![id.clone()];
-        while let Some(p) = todo.pop() {
-            if !seen.insert(p.clone()) {
+        while let Some(view) = todo.pop() {
+            if !out.views.insert(view.clone()) {
                 continue;
             }
-            let Some(pl) = self.doc.queries.pipeline(&p) else {
-                continue;
-            };
-            for input in pl.inputs() {
-                match input {
-                    PipelineInput::Pipeline(q) => todo.push(q.clone()),
-                    PipelineInput::Source(s) => {
-                        let Some(src) = self.doc.queries.source(s) else {
-                            continue;
-                        };
-                        if let SourceKind::CalcTable { table } = &src.kind {
-                            let key = table.to_lowercase();
-                            if tables.insert(key) {
-                                let fed = self
-                                    .doc
-                                    .calc
-                                    .table(table)
-                                    .and_then(|t| t.source.clone())
-                                    .and_then(|f| Id::new(&f).ok());
-                                if let Some(f) = fed {
-                                    todo.push(f);
-                                }
-                            }
-                        }
+            for input in q.pipeline(&view).into_iter().flat_map(Pipeline::inputs) {
+                let source = match input {
+                    PipelineInput::Pipeline(view) => {
+                        todo.push(view.clone());
+                        continue;
                     }
+                    PipelineInput::Source(source) => q.source(source),
+                };
+                match source.map(|s| &s.kind) {
+                    Some(SourceKind::CalcTable { table }) => {
+                        out.tables.insert(table.to_lowercase());
+                        let table = self.doc.calc.table(table);
+                        let fed = table.and_then(|t| Id::new(t.source.as_deref()?).ok());
+                        todo.extend(fed);
+                    }
+                    Some(SourceKind::SqlView { sql }) => {
+                        let names = sql_names(q).into_iter().collect();
+                        let read = check_read(sql, &names).ok();
+                        let tables = read.into_iter().flat_map(|r| r.tables);
+                        todo.extend(tables.filter_map(|t| names.get(&t).cloned()));
+                    }
+                    _ => {}
                 }
             }
         }
-        tables
+        out
+    }
+
+    /// Calc tables the view `id` reads, by lower-case name.
+    pub(super) fn tables_read_by(&self, id: &Id) -> BTreeSet<String> {
+        self.behind(id).tables
     }
 
     /// Refuses a Send to Calc that would make a table read itself.
@@ -203,7 +215,7 @@ impl<H: Host> Session<H> {
             self.check_trust(&names[t])?;
         }
         let limit = limit.clamp(1, super::MAX_PREVIEW_ROWS);
-        let queries = self.doc.queries.clone();
+        let queries = self.doc.queries_with_settings();
         let r = self.engine()?.request_within(
             &WorkerRequest::Sql {
                 queries,
@@ -467,7 +479,7 @@ impl<H: Host> Session<H> {
         p.name = Some(name);
         p.pivot = pivot;
         self.set_queries(q)?;
-        let problems = self.refresh_view_charts(Some(view));
+        let problems = self.refresh_view_charts(|v| v == view);
         if !problems.is_empty() {
             return Err(format!("The pivot was saved, but {}", problems.join("; ")));
         }

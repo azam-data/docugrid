@@ -9,6 +9,7 @@ use crate::model::{
     ListItem, Marks, SAMPLE_MARK_CHARS, SCHEMA_VERSION, SavedText, Section, SectionColumns, Source,
     Sparkline,
 };
+use crate::settings::validate_settings;
 use crate::{AstError, BlockTrack, ParagraphBorder, ParagraphFormat, Track};
 
 /// Most keywords of a report.
@@ -652,6 +653,7 @@ impl Document {
         }
         check_short(&mut ctx, "title", &self.title, true)?;
         check_details(&mut ctx, &self.details)?;
+        validate_settings(&self.settings)?;
         if self.sections.is_empty() {
             return Err(AstError::LastSection);
         }

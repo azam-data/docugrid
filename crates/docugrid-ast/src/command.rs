@@ -6,8 +6,9 @@ use crate::model::{
     Block, BlockId, CitationStyle, Comment, CommentId, Document, DocumentDetails, EndnotePlace,
     SavedText, Section, SectionColumns, SectionId, Source, SourceId,
 };
+use crate::settings::validate_settings;
 use crate::validate::{self, Limits, is_object_name};
-use crate::{AstError, ParagraphFormat, accept_blocks};
+use crate::{AstError, ParagraphFormat, Setting, accept_blocks};
 
 /// One edit. Serialisable so the UI (Phase 4) can send commands over typed
 /// IPC; every field is validated again here, so a compromised renderer cannot
@@ -116,6 +117,10 @@ pub enum Command {
     /// Author, subject and keywords, all three at once (Phase WP).
     SetDetails {
         details: DocumentDetails,
+    },
+    /// All of the document's settings (Phase MD).
+    SetSettings {
+        settings: Vec<Setting>,
     },
 }
 
@@ -430,6 +435,11 @@ impl Command {
                 validate::validate_details(&details)?;
                 let old = std::mem::replace(&mut doc.details, details);
                 Ok(vec![Command::SetDetails { details: old }])
+            }
+            Command::SetSettings { settings } => {
+                validate_settings(&settings)?;
+                let old = std::mem::replace(&mut doc.settings, settings);
+                Ok(vec![Command::SetSettings { settings: old }])
             }
         }
     }

@@ -36,6 +36,7 @@ import { initSafety, openRecovery, tellRecovered, autosaveOn, toggleAutosave } f
 import { initSampleFigures } from './samplefigures.js';
 import { initTemplates, openTemplates } from './templates.js';
 import { openDetails } from './details.js';
+import { openSettings } from './settings.js';
 import { initThumbs } from './thumbs.js';
 import { initComments, newComment } from './comments.js';
 import { initReview } from './review.js';
@@ -199,6 +200,7 @@ function fileMenu(button) {
   popMenu(
     [
       ['Document details…', openDetails, 'Title, author, subject and keywords, for the PDF and the Word copy'],
+      ['Document settings…', openSettings, 'Values such as the period, that views, formulas and live values read to give this document its own numbers'],
       [`${autosaveOn() ? '✓ ' : ''}Autosave`, toggleAutosave, 'Save reports that have a file by themselves, every few minutes'],
       ['Version history…', openVersions, 'Earlier versions kept in the file: compare them, or go back to one'],
       ['Recovered reports…', () => openRecovery(), 'Unsaved changes kept from when DocuGrid closed unexpectedly'],

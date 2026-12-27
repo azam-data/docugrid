@@ -13241,11 +13241,11 @@
     }
     return cleanFormat(out);
   }
-  function formatToShow(shown2, format3, styles) {
+  function formatToShow(shown3, format3, styles) {
     const style = paragraphStyle(format3, styles);
-    if (!style) return cleanFormat(shown2);
+    if (!style) return cleanFormat(shown3);
     const base2 = cleanFormat(style.format) ?? {};
-    const want = cleanFormat(shown2) ?? {};
+    const want = cleanFormat(shown3) ?? {};
     const out = { style: format3.style };
     const apart = format3.not_from_style?.includes("align") ? ["align"] : [];
     for (const [part, keys2] of Object.entries(PARTS)) {
@@ -17358,12 +17358,12 @@
     collect(cell, base2);
     const value2 = { text: squeeze(runs.map((r) => r[0]).join("")), look: {} };
     if (!paste.keep) return value2;
-    const shown2 = runs.filter((r) => squeeze(r[0]));
-    if (shown2.length && shown2.every((r) => r[1].bold)) value2.look.bold = true;
-    if (shown2.length && shown2.every((r) => r[1].italic)) value2.look.italic = true;
-    const textColor2 = shown2[0]?.[1].color;
-    if (textColor2 && textColor2 !== "#000000" && shown2.every((r) => r[1].color === textColor2)) value2.look.color = textColor2;
-    const align = shown2.length ? shown2[0][1].align : base2.align;
+    const shown3 = runs.filter((r) => squeeze(r[0]));
+    if (shown3.length && shown3.every((r) => r[1].bold)) value2.look.bold = true;
+    if (shown3.length && shown3.every((r) => r[1].italic)) value2.look.italic = true;
+    const textColor2 = shown3[0]?.[1].color;
+    if (textColor2 && textColor2 !== "#000000" && shown3.every((r) => r[1].color === textColor2)) value2.look.color = textColor2;
+    const align = shown3.length ? shown3[0][1].align : base2.align;
     if (["left", "center", "right"].includes(align)) value2.look.align = align;
     const fill2 = {};
     for (const el of [cell.parentNode, cell]) applyElement(fill2, el, paste.sheet);
@@ -17483,14 +17483,14 @@
     const start2 = attrs || { reference: "", style: "line", color: null };
     const preview = h("div", { id: "spark-preview", class: "spark-preview", "aria-live": "polite" });
     const values = () => toAttrs({ reference: $("cd-reference").value, style: $("cd-style").value, color: $("cd-color").value });
-    let shown2 = 0;
+    let shown3 = 0;
     const check = async () => {
-      shown2 += 1;
-      const mine = shown2;
+      shown3 += 1;
+      const mine = shown3;
       const now = values();
       const r = now.reference ? await call("draw_sparklines", { sparklines: [toAst(now)] }) : null;
       const svg2 = r?.kind === "sparklines" ? r.svgs[0] : null;
-      if (mine === shown2) {
+      if (mine === shown3) {
         preview.classList.toggle("error", Boolean(now.reference) && !svg2);
         if (svg2) fill(preview, h("img", { src: svgUrl(svg2), alt: "Preview", onload: (e) => URL.revokeObjectURL(e.target.src) }));
         else fill(preview, r?.message || (now.reference ? "This is not one row or column with at least two numbers." : "Pick a column, or type a range such as Summary!B2:M2."));
@@ -20685,6 +20685,11 @@
       if (e.key === "Escape") finish(false);
     };
   }
+  function insertLiveValue(reference) {
+    store.pills.delete(reference);
+    insertInline(schema.nodes.data_pill.create({ reference }));
+    schedulePills(0);
+  }
   async function openValuePicker(edit = null) {
     const pop = $("popover-value");
     const input = $("val-ref");
@@ -20697,9 +20702,10 @@
     const ov = await call("calc_overview");
     if (ov.kind === "calc_overview") {
       store.overview = ov;
+      const settings2 = store.state.settings.map((s) => s.name);
       fill(
         list2,
-        columnList(ov.tables, (reference) => {
+        columnList([...settings2.length ? [{ name: "Settings", columns: settings2 }] : [], ...ov.tables], (reference) => {
           input.value = reference;
           check();
         })
@@ -20726,7 +20732,7 @@
       store.pills.delete(ref);
       const node = edit ? view.state.doc.nodeAt(edit.pos) : null;
       if (node && node.type === schema.nodes.data_pill) view.dispatch(view.state.tr.setNodeMarkup(edit.pos, null, { reference: ref }));
-      else if (!edit) insertInline(schema.nodes.data_pill.create({ reference: ref }));
+      else if (!edit) insertLiveValue(ref);
       schedulePills(0);
     };
     $("val-insert").onclick = insert2;
@@ -21877,6 +21883,41 @@
     };
   }
 
+  // src/settingsmodel.js
+  var SETTING_TYPES = { text: "Text", number: "Number", date: "Date" };
+  var settingReference = (name) => `Settings[${name}]`;
+  var sameSettings = (a, b) => JSON.stringify(a || []) === JSON.stringify(b || []);
+  function settingRows(settings2, missing) {
+    return [
+      ...settings2.map((s) => ({ name: s.name, type: s.value.type, text: String(s.value.value), missing: false })),
+      ...missing.map((name) => ({ name, type: "text", text: "", missing: true }))
+    ];
+  }
+  function settingsFrom(rows) {
+    const settings2 = [];
+    for (const row2 of rows) {
+      const name = row2.name.trim();
+      const text2 = row2.text.trim();
+      if (!name && !text2) continue;
+      if (row2.missing && !text2) continue;
+      if (!name) return { problem: `Give the setting with the value ${text2} a name.` };
+      if (settings2.some((s) => s.name.toLowerCase() === name.toLowerCase())) return { problem: `Two settings are named ${name}.` };
+      let value2 = text2;
+      if (row2.type === "number") {
+        value2 = Number(text2.replaceAll(",", ""));
+        if (!text2 || !Number.isFinite(value2)) return { problem: `${name} needs a number, such as 1250.5.` };
+      }
+      if (row2.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(text2)) return { problem: `Pick a date for ${name}.` };
+      settings2.push({ name, value: { type: row2.type, value: value2 } });
+    }
+    return { settings: settings2 };
+  }
+  function settingNames(state, used = "") {
+    const names = [...(state?.settings || []).map((s) => s.name), ...state?.missing_settings || []];
+    if (used && !names.some((n) => n.toLowerCase() === used.toLowerCase())) names.push(used);
+    return names;
+  }
+
   // src/relations.js
   function ancestors(view2, id) {
     const out = [];
@@ -22035,6 +22076,7 @@
     if (t === "true" || t === "false") return t === "true";
     return String(text2);
   }
+  var settingValue = (name) => ({ kind: "setting", name });
   var literal = (text2) => ({ kind: "literal", value: value(text2) });
   var valueText = (v) => v === null ? "" : v && typeof v === "object" ? v.date : String(v);
   var FUNCTION_LABELS = {
@@ -22058,6 +22100,8 @@
         return `[${e.name}]`;
       case "literal":
         return e.value && typeof e.value === "object" ? e.value.date : JSON.stringify(e.value);
+      case "setting":
+        return `setting ${e.name}`;
       case "binary":
         return `${exprText(e.left)} ${{ add: "+", sub: "−", mul: "×", div: "÷" }[e.op]} ${exprText(e.right)}`;
       case "negate":
@@ -22304,6 +22348,17 @@
   function choice(id, entries, chosen, label2) {
     return h("select", { id, "aria-label": label2 }, Object.entries(entries).map(([v, l]) => option(v, l, v === chosen)));
   }
+  function settingSelect(id, chosen, other, picked2) {
+    const names = settingNames(store.state, chosen);
+    if (!names.length) return null;
+    const is = (name) => name.toLowerCase() === chosen.toLowerCase();
+    return h(
+      "select",
+      { id, "aria-label": "Compare with", title: "A document setting gives each document of the file its own rows", onchange: (e) => picked2(e.target.value) },
+      option("", `Compare with ${other}`, !chosen),
+      names.map((name) => option(name, `Setting: ${name}`, is(name)))
+    );
+  }
   function textBox(id, placeholder, v = "", type = "text") {
     const el = h("input", { id, type, placeholder, "aria-label": placeholder });
     el.value = v;
@@ -22337,14 +22392,21 @@
         let column = "";
         let op = "eq";
         let v = "";
+        const setting = c?.right?.kind === "setting" ? c.right.name : "";
         if (c && c.kind === "compare" && c.left.kind === "column") [column, op, v] = [c.left.name, c.op, valueText(c.right.value ?? "")];
         else if (c && c.kind === "text" && c.expr.kind === "column") [column, op, v] = [c.expr.name, c.op, c.text];
         else if (c && c.kind === "is_null" && c.expr.kind === "column") [column, op] = [c.expr.name, c.null ? "empty" : "not_empty"];
-        return [
-          columnSelect("sf-col", false, column),
-          choice("sf-op", { ...CMP, ...TEXT_OPS, empty: "is empty", not_empty: "is not empty" }, op, "Test"),
-          textBox("sf-value", "Value, or a pattern such as ^BR-\\d+", v)
-        ];
+        const test = choice("sf-op", { ...CMP, ...TEXT_OPS, empty: "is empty", not_empty: "is not empty" }, op, "Test");
+        const typed2 = textBox("sf-value", "Value, or a pattern such as ^BR-\\d+", v);
+        const settings2 = settingSelect("sf-setting", setting, "the value typed here", () => match());
+        const match = () => {
+          if (!settings2) return;
+          show(settings2, test.value in CMP);
+          show(typed2, !(test.value in CMP && settings2.value));
+        };
+        test.addEventListener("change", match);
+        match();
+        return [columnSelect("sf-col", false, column), test, typed2, settings2];
       },
       build: () => {
         const c = col($("sf-col").value);
@@ -22352,7 +22414,8 @@
         const v = $("sf-value").value;
         if (op === "empty" || op === "not_empty") return { op: "filter", condition: { kind: "is_null", expr: c, null: op === "empty" } };
         if (TEXT_OPS[op]) return { op: "filter", condition: { kind: "text", expr: c, op, text: v, case_sensitive: false } };
-        return { op: "filter", condition: { kind: "compare", left: c, op, right: literal(v) } };
+        const setting = $("sf-setting")?.value;
+        return { op: "filter", condition: { kind: "compare", left: c, op, right: setting ? settingValue(setting) : literal(v) } };
       }
     },
     select: {
@@ -22960,6 +23023,13 @@
       if (key === "filters") {
         if (!item2.values) row2.append(h("div", { class: "muted" }, "Listing values…"));
         else {
+          const pick2 = settingSelect(null, item2.setting || "", "the values ticked", (name) => {
+            item2.setting = name;
+            draw6();
+          });
+          if (pick2) row2.append(pick2);
+        }
+        if (item2.values && !item2.setting) {
           row2.append(
             h(
               "div",
@@ -23050,7 +23120,7 @@
       pb.values = saved.values.filter((v) => !v.column || has(v.column)).map((v) => ({ column: v.column || null, fn: v.function }));
       totals.value = saved.totals || "grand";
       for (const f of saved.filters.filter((x) => has(x.column))) {
-        const item2 = { column: f.column, values: null, ticked: /* @__PURE__ */ new Set(), more: false };
+        const item2 = { column: f.column, values: null, ticked: /* @__PURE__ */ new Set(), more: false, setting: f.setting };
         pb.filters.push(item2);
         const r = await call("data_distinct", { pipeline: pb.source, column: f.column, steps: linkSteps([f.column]) });
         if (r.kind !== "values") continue;
@@ -23098,6 +23168,10 @@
       }
       const steps = linkSteps([...rows, ...cols, ...pb.filters.map((f) => f.column), ...pb.values.map((v) => v.column).filter(Boolean)]);
       for (const f of pb.filters) {
+        if (f.setting) {
+          steps.push({ op: "filter", condition: { kind: "compare", left: col(f.column), op: "eq", right: settingValue(f.setting) } });
+          continue;
+        }
         if (!f.values) {
           toast(`The values of ${f.column} are still loading.`, "error");
           return;
@@ -23155,7 +23229,7 @@
       }
       if (rows.length && (cols.length || totals.value === "none")) steps.push({ op: "sort", by: rows.map((c) => ({ column: c, descending: false })) });
       const pivot = {
-        filters: pb.filters.map((f) => ({ column: f.column, keep: f.ticked.size === f.values.length && !f.more ? [] : [...f.ticked].map((k) => JSON.parse(k)) })),
+        filters: pb.filters.map((f) => f.setting ? { column: f.column, setting: f.setting } : { column: f.column, keep: f.ticked.size === f.values.length && !f.more ? [] : [...f.ticked].map((k) => JSON.parse(k)) }),
         rows,
         columns: cols,
         values: pb.values.map((v) => v.column ? { column: v.column, function: v.fn } : { function: v.fn }),
@@ -23523,8 +23597,8 @@
         return;
       }
       const n = r.total.toLocaleString();
-      const shown2 = r.rows.length < r.total ? `, first ${r.rows.length.toLocaleString()} shown` : "";
-      status.textContent = `${n} row${r.total === 1 ? "" : "s"}${shown2} · ${r.millis.toLocaleString()} ms${part ? " · selected part only" : ""}`;
+      const shown3 = r.rows.length < r.total ? `, first ${r.rows.length.toLocaleString()} shown` : "";
+      status.textContent = `${n} row${r.total === 1 ? "" : "s"}${shown3} · ${r.millis.toLocaleString()} ms${part ? " · selected part only" : ""}`;
       fill(
         result,
         h(
@@ -23686,11 +23760,13 @@
     "ROW_NUMBER",
     "PERCENT_OF_TOTAL",
     "PREVIOUS",
-    "NEXT"
+    "NEXT",
+    "SETTING"
   ];
   var STEP_EXAMPLES = [
     "FILTER Amount > 100 AND Branch IN ('Dhaka', 'Khulna');",
     "FILTER CONTAINS(Name, 'ltd') OR Code IS NULL;",
+    "FILTER Period = SETTING('Period');",
     "SELECT Branch, Amount;   DROP Notes;   RENAME Amt AS Amount;",
     "ADD COLUMN Tax = Amount * 0.15;   ADD COLUMN Size = CASE WHEN Amount > 1000 THEN 'big' ELSE 'small' END;",
     "ADD COLUMN Running = RUNNING_TOTAL(Amount) OVER (PARTITION BY Branch ORDER BY Date);",
@@ -26423,7 +26499,7 @@
       "select",
       { class: "mini-select", "aria-label": "Insert the date", title: "Puts the date in: the PDF prints the day it is made" },
       h("option", { value: "" }, "Date…"),
-      dateChoices(/* @__PURE__ */ new Date()).map(([token, shown2]) => h("option", { value: token }, shown2))
+      dateChoices(/* @__PURE__ */ new Date()).map(([token, shown3]) => h("option", { value: token }, shown3))
     );
     dates.addEventListener("change", () => {
       if (dates.value) putIn(dates.value);
@@ -28267,15 +28343,15 @@
   async function openParagraph() {
     const node = await blockHere();
     if (!node) return;
-    const shown2 = shownFormat(node.attrs.format, store.state?.styles);
-    const form = paragraphForm(shown2, { rtl: isRtl(node.attrs), isParagraph: node.type === schema.nodes.paragraph });
+    const shown3 = shownFormat(node.attrs.format, store.state?.styles);
+    const form = paragraphForm(shown3, { rtl: isRtl(node.attrs), isParagraph: node.type === schema.nodes.paragraph });
     dialog("Paragraph", form.node, [], "Apply", () => {
       const { format: format3, error } = form.read();
       if (error) {
         toast(error, "error");
         return false;
       }
-      const change2 = formatChange(shown2, format3);
+      const change2 = formatChange(shown3, format3);
       changeFormat((f) => withFormat(f, change2));
       return true;
     });
@@ -30237,10 +30313,10 @@
     }
   }
   function targets() {
-    const shown2 = shownList();
+    const shown3 = shownList();
     const words2 = reportComments.words();
     const blocks = reportComments.blocks();
-    const out = shown2.map(({ id, block: block3 }) => {
+    const out = shown3.map(({ id, block: block3 }) => {
       const mine = words2.filter((w) => w.ids.includes(id));
       return mine.length ? { id, from: mine[0].from, spots: mine } : { id, from: blocks.get(block3) ?? null, block: block3 };
     });
@@ -30901,16 +30977,16 @@
   // src/pagedesign.js
   var PARTS2 = ["watermark", "background", "border"];
   function pictureField(label2, input) {
-    const shown2 = h("img", { class: "pd-picture", alt: "" });
+    const shown3 = h("img", { class: "pd-picture", alt: "" });
     const choose2 = h("button", { type: "button", class: "btn-subtle btn-xs" });
     const remove2 = h("button", { type: "button", class: "btn-subtle btn-xs" }, "Remove");
     const draw6 = async () => {
       choose2.textContent = input.value ? "Change…" : "Choose…";
       show(remove2, Boolean(input.value));
-      show(shown2, Boolean(input.value));
+      show(shown3, Boolean(input.value));
       const asset = input.value;
       const url = asset && await assetUrl(asset);
-      if (url && input.value === asset) shown2.src = url;
+      if (url && input.value === asset) shown3.src = url;
     };
     const put2 = (asset) => {
       input.value = asset;
@@ -30924,7 +31000,7 @@
     });
     remove2.addEventListener("click", () => put2(""));
     draw6();
-    return h("div", { class: "field" }, h("span", { class: "panel-label" }, label2), h("div", { class: "pd-pick" }, input, shown2, choose2, remove2));
+    return h("div", { class: "field" }, h("span", { class: "panel-label" }, label2), h("div", { class: "pd-pick" }, input, shown3, choose2, remove2));
   }
   function designForm(values, mirrored) {
     const f = formFields("pd", values);
@@ -45579,6 +45655,86 @@
     });
   }
 
+  // src/settings.js
+  var INTRO = [
+    "Each document in the file has settings of its own, such as its period. Views, formulas and live values that read a setting then show this document’s numbers.",
+    "In the text and in Calc, write Settings[Period]. In a Filter rows step or a pivot table’s filter, pick the setting in place of a value."
+  ];
+  function openSettings() {
+    if (!store.state) return;
+    const before = store.state.settings;
+    const rows = settingRows(before, store.state.missing_settings);
+    if (!rows.length) rows.push({ name: "Period", type: "text", text: "", missing: true });
+    const list2 = h("div", { class: "settings-list" });
+    const line = (row2) => {
+      const value2 = h("input", {
+        type: row2.type === "date" ? "date" : "text",
+        "aria-label": `Value of ${row2.name || "the new setting"}`,
+        placeholder: row2.missing ? "Not set in this document" : "Value",
+        oninput: (e) => row2.text = e.target.value
+      });
+      value2.value = row2.text;
+      const name = h("input", { "aria-label": "Name", placeholder: "Name", maxlength: 60, oninput: (e) => row2.name = e.target.value });
+      name.value = row2.name;
+      const type = h(
+        "select",
+        {
+          "aria-label": `Kind of ${row2.name || "the new setting"}`,
+          onchange: (e) => {
+            row2.type = e.target.value;
+            draw6();
+          }
+        },
+        Object.entries(SETTING_TYPES).map(([id, label2]) => h("option", { value: id, selected: id === row2.type }, label2))
+      );
+      const known2 = before.some((s) => s.name === row2.name);
+      const insert2 = h("button", { class: "btn-subtle", type: "button", disabled: !known2, title: known2 ? `Put ${row2.name} in the text, at the cursor` : "Save the setting first" }, "Insert");
+      insert2.onclick = () => {
+        show($("modal-calc"), false);
+        insertLiveValue(settingReference(row2.name));
+      };
+      const remove2 = h("button", { class: "icon-btn", type: "button", title: "Remove", "aria-label": `Remove ${row2.name}` }, "✕");
+      remove2.onclick = () => {
+        rows.splice(rows.indexOf(row2), 1);
+        draw6();
+      };
+      return [name, type, value2, insert2, remove2];
+    };
+    const draw6 = () => fill(list2, rows.flatMap(line));
+    draw6();
+    const add = h("button", { class: "btn-subtle", type: "button" }, "+ Add a setting");
+    add.onclick = () => {
+      rows.push({ name: "", type: "text", text: "", missing: false });
+      draw6();
+      list2.children[list2.children.length - 5].focus();
+    };
+    const body = h("div", null, INTRO.map((text2) => h("p", { class: "muted" }, text2)), list2, add);
+    dialog("Document settings", body, [], "Save settings", async () => {
+      const { settings: settings2, problem } = settingsFrom(rows);
+      if (problem) {
+        toast(problem, "error");
+        return false;
+      }
+      if (sameSettings(settings2, before)) return true;
+      const r = await callInOrder("edit", { label: "Document settings", commands: [{ op: "set_settings", settings: settings2 }] });
+      if (r.kind === "error") {
+        toast(r.message, "error");
+        return false;
+      }
+      absorb(r);
+      await reloadDocument();
+      emit("document-changed");
+      return true;
+    });
+  }
+  var shown2 = null;
+  on("state", (state) => {
+    const now = JSON.stringify([state.document, state.settings]);
+    const changed = shown2 !== null && shown2 !== now;
+    shown2 = now;
+    if (changed) emit("calc-changed", "settings");
+  });
+
   // src/thumbs.js
   var DRAW_AFTER_MS = 700;
   var thumbs = {
@@ -45849,6 +46005,7 @@
     popMenu(
       [
         ["Document details…", openDetails, "Title, author, subject and keywords, for the PDF and the Word copy"],
+        ["Document settings…", openSettings, "Values such as the period, that views, formulas and live values read to give this document its own numbers"],
         [`${autosaveOn() ? "✓ " : ""}Autosave`, toggleAutosave, "Save reports that have a file by themselves, every few minutes"],
         ["Version history…", openVersions, "Earlier versions kept in the file: compare them, or go back to one"],
         ["Recovered reports…", () => openRecovery(), "Unsaved changes kept from when DocuGrid closed unexpectedly"]

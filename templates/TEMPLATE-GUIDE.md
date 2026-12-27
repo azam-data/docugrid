@@ -296,6 +296,8 @@ fields.
 - `details`: `{"author": "", "subject": "", "keywords": ["", ""]}`, written to
   the properties of the PDF and the Word copy, not on the pages. May be left
   out, as may each of the three.
+- `settings`: named values, such as the period, that the data reads (see
+  [Document settings](#document-settings)). May be left out.
 
 ### A section
 
@@ -525,6 +527,22 @@ named `Sum of Balance`, `Average of Balance`, `Distinct count of Branch`, `Min o
 …`, `Max of …`, `Median of …`, `Count of …` or `Count`. With `columns`, one
 column for each value found, named after it (`Jan`), and with several `values`
 `Jan · Sum of Balance`. Charts name those columns.
+
+### Document settings
+
+`"settings"` in `document` holds values that give a document its own numbers:
+a user changes the period in one place, and the tables follow.
+
+```json
+"settings": [ { "name": "Period", "value": { "type": "text", "value": "{{period}}" } } ]
+```
+
+`name`: letters, digits, spaces, `_` and `.`, at most 60. `value`: a `type`
+(`"text"`, `"number"` or `"date"`) and a `value`: a text of at most 255
+characters, which may have fields, a number, or a date as `"2026-12-31"`.
+Live values and formulas read one as `Settings[Period]`. A pivot table keeps
+the rows of one with `"filters": [{"column": "Period", "setting": "Period"}]`,
+in place of `keep`.
 
 ### charts
 

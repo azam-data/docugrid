@@ -228,6 +228,7 @@ fn check_content(name: &str, kind: PartKind, data: &[u8]) -> Result<(), VaultErr
         | PartKind::Theme
         | PartKind::DataQueries
         | PartKind::Charts
+        | PartKind::SettingRows
         | PartKind::AgentLog
         | PartKind::VersionList => {
             serde_json::from_slice::<serde::de::IgnoredAny>(data)
@@ -494,6 +495,7 @@ impl Package {
                 | PartKind::Version
                 | PartKind::VersionList
                 | PartKind::AgentLog
+                | PartKind::SettingRows
         )
     }
 

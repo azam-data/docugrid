@@ -6,12 +6,16 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
+use docugrid_ast::{Setting, setting};
 use docugrid_calc::{CalcValue, CellInput};
 use docugrid_pipeline::{
-    Aggregate, AggregateColumn, ColumnName, Condition, Expr, Function, GroupTotals, PivotFilter,
-    PivotLayout, PivotMeasure, PivotSummary, PivotValue, SortKey, Step, Value, is_iso_date,
+    Aggregate, AggregateColumn, ColumnName, CompareOp, Condition, Expr, Function, GroupTotals,
+    PivotFilter, PivotLayout, PivotMeasure, PivotSummary, PivotValue, SortKey, Step, Value,
+    is_iso_date,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::docsettings::step_value;
 
 /// Between the parts of a column name made of several values.
 const JOINT: &str = " · ";
@@ -32,7 +36,8 @@ pub struct TemplatePivot {
     /// What is summed, counted and so on; a count of the rows when left out.
     #[serde(default)]
     pub values: Vec<PivotSummary>,
-    /// Which rows it reads: a column and the values to keep.
+    /// Which rows it reads: a column and the values to keep, or the document
+    /// setting whose value to keep.
     #[serde(default)]
     pub filters: Vec<PivotFilter>,
     /// Total rows, when `columns` is empty.
@@ -66,11 +71,12 @@ impl TemplatePivot {
         }
     }
 
-    /// Its steps and result for `source`.
+    /// Its steps, and its result for `source` in a document with these
+    /// `settings`.
     ///
     /// # Errors
     /// What can't be done, in plain words.
-    pub(super) fn make(&self, source: &Source) -> Result<Made, String> {
+    pub(super) fn make(&self, source: &Source, settings: &[Setting]) -> Result<Made, String> {
         if self.rows.is_empty() && self.columns.is_empty() && self.values.is_empty() {
             return Err("needs at least one column in \"rows\", \"columns\" or \"values\"".into());
         }
@@ -95,6 +101,24 @@ impl TemplatePivot {
         let mut kept: Vec<&Vec<CalcValue>> = source.rows.iter().collect();
         for f in &self.filters {
             let at = source.column(&f.column)?;
+            if let Some(name) = &f.setting {
+                let set = setting(settings, name.as_str()).ok_or_else(|| {
+                    format!(
+                        "keeps the setting \"{}\", which isn't in \"document.settings\"",
+                        name.as_str()
+                    )
+                })?;
+                let wanted = step_value(&set.value);
+                kept.retain(|r| is_value(&wanted, &r[at]));
+                steps.push(Step::Filter {
+                    condition: Condition::Compare {
+                        left: column_expr(&f.column),
+                        op: CompareOp::Eq,
+                        right: Expr::Setting { name: name.clone() },
+                    },
+                });
+                continue;
+            }
             if f.keep.is_empty() {
                 continue;
             }

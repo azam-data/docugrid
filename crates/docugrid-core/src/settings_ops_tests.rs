@@ -1,0 +1,348 @@
+//! Each document's own numbers, with a stand-in for the data engine that
+//! knows one table and filter steps on its period.
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use dgd_dataworker::duck::Cell;
+use docugrid_pipeline::{Condition, Expr, Step, Value};
+use serde_json::{Value as Json, json};
+
+use super::*;
+use crate::host::FileKind;
+use crate::session::SessionConfig;
+
+const SALES: [(&str, &str, i64); 4] = [
+    ("Q3", "Dhaka", 10),
+    ("Q3", "Khulna", 20),
+    ("Q4", "Dhaka", 30),
+    ("Q5", "Dhaka", 50),
+];
+
+struct OneFile(PathBuf);
+
+impl Host for OneFile {
+    fn pick_open(&mut self, _: FileKind) -> Option<PathBuf> {
+        Some(self.0.clone())
+    }
+    fn pick_save(&mut self, _: FileKind, _: &str) -> Option<PathBuf> {
+        Some(self.0.clone())
+    }
+    fn open_link(&mut self, _: &str) -> std::result::Result<(), String> {
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Engine {
+    runs: AtomicUsize,
+    broken: AtomicBool,
+}
+
+impl Engine {
+    fn rows(&self, queries: &DataQueries, view: &Id) -> Result<Rows> {
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        if self.broken.load(Ordering::SeqCst) {
+            return Err("the data engine stopped".into());
+        }
+        let mut rows = SALES.to_vec();
+        for step in &queries.pipeline(view).unwrap().steps {
+            let Step::Filter {
+                condition: Condition::Compare { right, .. },
+            } = step
+            else {
+                continue;
+            };
+            match right {
+                Expr::Literal {
+                    value: Value::Text(period),
+                } => rows.retain(|r| r.0 == period),
+                Expr::Setting { name } => {
+                    return Err(format!("no setting named {}", name.as_str()));
+                }
+                _ => {}
+            }
+        }
+        let text = |s: &str| Cell::Text(s.into());
+        Ok(Rows {
+            columns: vec!["Branch".into(), "Amount".into()],
+            types: vec!["VARCHAR".into(), "BIGINT".into()],
+            rows: rows
+                .iter()
+                .map(|r| vec![text(r.1), Cell::Int(r.2)])
+                .collect(),
+        })
+    }
+}
+
+/// A session, its data engine and the ids of what is in it.
+struct Bench {
+    s: Session<OneFile>,
+    engine: Arc<Engine>,
+    dir: tempfile::TempDir,
+}
+
+fn session(file: PathBuf, engine: &Arc<Engine>) -> Session<OneFile> {
+    let config = SessionConfig {
+        crash_guard: false,
+        ..SessionConfig::default()
+    };
+    let mut s = Session::new(OneFile(file), config).unwrap();
+    let engine = Arc::clone(engine);
+    s.test_engine = Some(Box::new(move |q, v| engine.rows(q, v)));
+    s
+}
+
+fn period_filter(right: &Json) -> Json {
+    let period = json!({"kind":"column","name":"Period"});
+    json!([{"op":"filter","condition":{"kind":"compare","left":period,"op":"eq","right":right}}])
+}
+
+impl Bench {
+    /// A document whose period is Q3, with the view `Now` of that period's
+    /// sales in the Calc table `Sales` and a chart of them, and a Calc cell
+    /// with their total.
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Arc::new(Engine::default());
+        let s = session(dir.path().join("Reports.dgd"), &engine);
+        let mut b = Self { s, engine, dir };
+        b.ok(
+            json!({"cmd":"data_paste","name":"All","text":"Period\tBranch\tAmount\nQ3\tDhaka\t10"}),
+        );
+        b.set("Period", "Q3");
+        let steps = period_filter(&json!({"kind":"setting","name":"period"}));
+        b.ok(json!({"cmd":"data_add_view","input":b.source(),"name":"Now","steps":steps}));
+        let view = b.view();
+        b.ok(json!({"cmd":"data_send_to_calc","pipeline":view,"table":"Sales"}));
+        let total = "=SUM(Sales[Amount])&\" in \"&Settings[Period]";
+        b.ok(json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":1,"col":1,"input":total}));
+        let spec = json!({"kind":"bar","title":"Sales","categories":["a"],"series":[{"name":"Amount","values":[1]}]});
+        b.ok(json!({"cmd":"chart_save","spec":spec,"binding":
+            {"table":"","view":view,"category_column":"Branch","series_columns":["Amount"]}}));
+        b
+    }
+
+    fn call(&mut self, request: Json) -> Json {
+        serde_json::from_str(&self.s.call(&request.to_string())).unwrap()
+    }
+
+    fn ok(&mut self, request: Json) -> Json {
+        let answer = self.call(request);
+        assert_ne!(answer["kind"], "error", "{answer}");
+        answer
+    }
+
+    fn view_at(&self, i: usize) -> String {
+        self.s.doc.queries.pipelines[i].id.to_string()
+    }
+
+    fn source(&self) -> String {
+        self.view_at(0)
+    }
+
+    fn view(&self) -> String {
+        self.view_at(1)
+    }
+
+    fn set(&mut self, name: &str, value: &str) -> Json {
+        self.ok(
+            json!({"cmd":"set_document_setting","name":name,"value":{"type":"text","value":value}}),
+        )
+    }
+
+    fn add_document(&mut self, title: &str) -> String {
+        let r = self.ok(json!({"cmd":"add_document","title":title}));
+        r["state"]["document"].as_str().unwrap().to_owned()
+    }
+
+    fn open(&mut self, id: &str) -> Json {
+        self.ok(json!({"cmd":"switch_document","id":id}))
+    }
+
+    fn total(&mut self) -> String {
+        let r = self.ok(json!({"cmd":"resolve_pills","references":["Sheet1!A1"]}));
+        r["values"][0].as_str().unwrap_or("#REF!").to_owned()
+    }
+
+    fn chart(&self) -> Vec<Option<f64>> {
+        let spec = self.s.doc.charts.charts.values().next().unwrap();
+        spec.series[0].values.clone()
+    }
+
+    fn runs(&self) -> usize {
+        self.engine.runs.swap(0, Ordering::SeqCst)
+    }
+}
+
+#[test]
+fn each_document_has_its_own_numbers() {
+    let mut b = Bench::new();
+    assert_eq!(b.total(), "30 in Q3");
+    assert_eq!(b.chart(), [Some(10.0), Some(20.0)]);
+
+    // A new document starts with the settings of the one it is added from.
+    let first = b.s.doc.package.open_id().to_string();
+    b.runs();
+    let second = b.add_document("Fourth quarter");
+    assert_eq!((b.total().as_str(), b.runs()), ("30 in Q3", 0));
+    let r = b.set("PERIOD", "Q4");
+    assert_eq!(r["state"]["settings"].as_array().unwrap().len(), 1);
+    assert_eq!((b.total().as_str(), b.runs()), ("30 in Q4", 1));
+    assert_eq!(b.chart(), [Some(30.0)]);
+
+    // Going from one to the other works nothing out, and shows its own.
+    for (id, total, bars) in [(&first, "30 in Q3", 2), (&second, "30 in Q4", 1)] {
+        let r = b.open(id);
+        assert_eq!(r["state"]["broken"], json!([]));
+        assert_eq!((b.total().as_str(), b.chart().len()), (total, bars));
+    }
+    assert_eq!(b.runs(), 0);
+
+    // Undo is the document's own, and takes the numbers with it.
+    let r = b.ok(json!({"cmd":"undo"}));
+    assert_eq!(r["state"]["settings"][0]["value"]["value"], "Q3");
+    assert_eq!(b.total(), "30 in Q3");
+    b.ok(json!({"cmd":"redo"}));
+
+    // All of it is in the file: no data engine is needed to read it.
+    b.ok(json!({"cmd":"save"}));
+    let engine = Arc::new(Engine::default());
+    engine.broken.store(true, Ordering::SeqCst);
+    b.s = session(b.dir.path().join("Reports.dgd"), &engine);
+    b.engine = engine;
+    let r = b.ok(json!({"cmd":"open_document"}));
+    assert_eq!(r["state"]["broken"], json!([]));
+    assert_eq!(b.total(), "30 in Q4");
+    let r = b.open(&first);
+    assert_eq!(
+        (&r["state"]["broken"], &r["state"]["dirty"]),
+        (&json!([]), &json!(false))
+    );
+    assert_eq!((b.total().as_str(), b.runs()), ("30 in Q3", 0));
+}
+
+#[test]
+fn numbers_of_other_settings_are_never_exported() {
+    let mut b = Bench::new();
+    b.engine.broken.store(true, Ordering::SeqCst);
+    let r = b.set("Period", "Q4");
+    let broken = r["state"]["broken"].to_string();
+    assert!(broken.contains("Now: the data engine stopped"), "{broken}");
+    for request in [
+        json!({"cmd":"export_pdf","preset":"digital","layers":false}),
+        json!({"cmd":"export_docx"}),
+    ] {
+        assert_eq!(b.ok(request)["kind"], "export_blocked");
+    }
+    // Refreshing the data puts it right.
+    b.engine.broken.store(false, Ordering::SeqCst);
+    b.ok(json!({"cmd":"refresh_all"}));
+    let r = b.ok(json!({"cmd":"state"}));
+    assert_eq!(r["broken"], json!([]));
+    assert_eq!(b.total(), "30 in Q4");
+
+    // A setting that a view reads and the document hasn't is named.
+    let r = b.ok(json!({"cmd":"set_document_setting","name":"Period"}));
+    assert_eq!(
+        r["state"]["missing_settings"].to_string().to_lowercase(),
+        "[\"period\"]"
+    );
+    assert!(
+        r["state"]["broken"]
+            .to_string()
+            .contains("no setting named period")
+    );
+    let gone = b.call(json!({"cmd":"set_document_setting","name":"Period"}));
+    assert_eq!(gone["kind"], "error");
+}
+
+#[test]
+fn a_refresh_works_out_every_document() {
+    let mut b = Bench::new();
+    let first = b.s.doc.package.open_id().to_string();
+    b.add_document("Fifth quarter");
+    b.set("Period", "Q5");
+    b.runs();
+    b.ok(json!({"cmd":"refresh_all"}));
+    assert_eq!((b.runs(), b.total().as_str()), (2, "50 in Q5"));
+
+    // One that fails keeps the numbers there were, and says which document.
+    b.engine.broken.store(true, Ordering::SeqCst);
+    let r = b.call(json!({"cmd":"refresh_all"}));
+    let why = r["message"].as_str().unwrap();
+    assert!(
+        why.contains("Untitled report: Now: the data engine stopped"),
+        "{why}"
+    );
+    assert_eq!(b.ok(json!({"cmd":"state"}))["broken"], json!([]));
+    assert_eq!(b.total(), "50 in Q5");
+
+    // New steps: the other document's rows are worked out when it is opened.
+    b.engine.broken.store(false, Ordering::SeqCst);
+    let mut steps = period_filter(&json!({"kind":"setting","name":"Period"}));
+    let limit = json!({"op":"limit","count":10});
+    steps.as_array_mut().unwrap().push(limit);
+    let view = b.view();
+    b.ok(json!({"cmd":"data_set_steps","pipeline":view,"steps":steps}));
+    b.runs();
+    b.open(&first);
+    assert_eq!((b.runs(), b.total().as_str()), (1, "30 in Q3"));
+}
+
+#[test]
+fn an_undo_in_calc_keeps_the_open_documents_numbers() {
+    let mut b = Bench::new();
+    let first = b.s.doc.package.open_id().to_string();
+    let cell = json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":3,"col":3,"input":"note"});
+    b.ok(cell);
+    b.add_document("Fourth quarter");
+    b.set("Period", "Q4");
+    b.ok(json!({"cmd":"calc_undo"}));
+    assert_eq!((b.total().as_str(), b.chart().len()), ("30 in Q4", 1));
+    b.ok(json!({"cmd":"calc_redo"}));
+    assert_eq!((b.total().as_str(), b.chart().len()), ("30 in Q4", 1));
+    b.open(&first);
+    assert_eq!((b.total().as_str(), b.chart().len()), ("30 in Q3", 2));
+}
+
+#[test]
+fn a_view_that_no_longer_reads_a_setting_is_shared() {
+    let mut b = Bench::new();
+    let view = b.view();
+    let fixed = period_filter(&json!({"kind":"literal","value":"Q5"}));
+    b.ok(json!({"cmd":"data_set_steps","pipeline":view,"steps":fixed}));
+    b.ok(json!({"cmd":"refresh_all"}));
+    b.runs();
+    b.set("Period", "Q4");
+    assert_eq!((b.runs(), b.total().as_str()), (0, "50 in Q4"));
+    b.ok(json!({"cmd":"save"}));
+    assert!(b.s.doc.package.part(SETTING_ROWS_PART).is_none());
+}
+
+#[test]
+fn damaged_rows_are_refused() {
+    let read = |json: &str| {
+        let mut package = Package::new(Document::new("T").unwrap());
+        package
+            .set_part(SETTING_ROWS_PART, json.as_bytes().to_vec())
+            .unwrap();
+        SettingRows::read(&package)
+    };
+    let part = |rows: &str| {
+        format!(
+            r#"{{"main":{{"settings":[],"views":{{"v":{{"columns":["A"],"types":[],"rows":{rows}}}}}}}}}"#
+        )
+    };
+    assert_eq!(read(&part("[[1],[null]]")).unwrap().kept.len(), 1);
+    for bad in [
+        part("[[1,2]]"),
+        part("[[]]"),
+        "[]".into(),
+        r#"{"MAIN!":{}}"#.into(),
+    ] {
+        assert!(read(&bad).is_err(), "{bad}");
+    }
+}

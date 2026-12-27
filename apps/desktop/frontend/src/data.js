@@ -6,6 +6,7 @@ import { promptText } from './editor.js';
 import { detectedType, sampleValues, pickedSteps } from './pickcols.js';
 import { sqlEditor } from './sqledit.js';
 import { formatSql, remember, tablesIn } from './sqltext.js';
+import { settingNames } from './settingsmodel.js';
 import { checkText, relatedNames, relatedSteps, suggestPair, usableLinks } from './relations.js';
 
 const data = {
@@ -100,6 +101,7 @@ function value(text) {
   if (t === 'true' || t === 'false') return t === 'true';
   return String(text);
 }
+const settingValue = (name) => ({ kind: 'setting', name });
 const literal = (text) => ({ kind: 'literal', value: value(text) });
 const valueText = (v) => (v === null ? '' : v && typeof v === 'object' ? v.date : String(v));
 
@@ -125,6 +127,8 @@ function exprText(e) {
       return `[${e.name}]`;
     case 'literal':
       return e.value && typeof e.value === 'object' ? e.value.date : JSON.stringify(e.value);
+    case 'setting':
+      return `setting ${e.name}`;
     case 'binary':
       return `${exprText(e.left)} ${{ add: '+', sub: '−', mul: '×', div: '÷' }[e.op]} ${exprText(e.right)}`;
     case 'negate':
@@ -393,6 +397,20 @@ function choice(id, entries, chosen, label) {
   return h('select', { id, 'aria-label': label }, Object.entries(entries).map(([v, l]) => option(v, l, v === chosen)));
 }
 
+/** A list to compare with a document setting in place of `other`; nothing
+ * while no document has one. `picked` is told of the choice. */
+function settingSelect(id, chosen, other, picked) {
+  const names = settingNames(store.state, chosen);
+  if (!names.length) return null;
+  const is = (name) => name.toLowerCase() === chosen.toLowerCase();
+  return h(
+    'select',
+    { id, 'aria-label': 'Compare with', title: 'A document setting gives each document of the file its own rows', onchange: (e) => picked(e.target.value) },
+    option('', `Compare with ${other}`, !chosen),
+    names.map((name) => option(name, `Setting: ${name}`, is(name))),
+  );
+}
+
 function textBox(id, placeholder, v = '', type = 'text') {
   const el = h('input', { id, type, placeholder, 'aria-label': placeholder });
   el.value = v;
@@ -435,14 +453,22 @@ const STEP_FORMS = {
       let column = '';
       let op = 'eq';
       let v = '';
+      const setting = c?.right?.kind === 'setting' ? c.right.name : '';
       if (c && c.kind === 'compare' && c.left.kind === 'column') [column, op, v] = [c.left.name, c.op, valueText(c.right.value ?? '')];
       else if (c && c.kind === 'text' && c.expr.kind === 'column') [column, op, v] = [c.expr.name, c.op, c.text];
       else if (c && c.kind === 'is_null' && c.expr.kind === 'column') [column, op] = [c.expr.name, c.null ? 'empty' : 'not_empty'];
-      return [
-        columnSelect('sf-col', false, column),
-        choice('sf-op', { ...CMP, ...TEXT_OPS, empty: 'is empty', not_empty: 'is not empty' }, op, 'Test'),
-        textBox('sf-value', 'Value, or a pattern such as ^BR-\\d+', v),
-      ];
+      const test = choice('sf-op', { ...CMP, ...TEXT_OPS, empty: 'is empty', not_empty: 'is not empty' }, op, 'Test');
+      const typed = textBox('sf-value', 'Value, or a pattern such as ^BR-\\d+', v);
+      const settings = settingSelect('sf-setting', setting, 'the value typed here', () => match());
+      // A setting takes the place of the typed value, in a comparison only.
+      const match = () => {
+        if (!settings) return;
+        show(settings, test.value in CMP);
+        show(typed, !(test.value in CMP && settings.value));
+      };
+      test.addEventListener('change', match);
+      match();
+      return [columnSelect('sf-col', false, column), test, typed, settings];
     },
     build: () => {
       const c = col($('sf-col').value);
@@ -450,7 +476,8 @@ const STEP_FORMS = {
       const v = $('sf-value').value;
       if (op === 'empty' || op === 'not_empty') return { op: 'filter', condition: { kind: 'is_null', expr: c, null: op === 'empty' } };
       if (TEXT_OPS[op]) return { op: 'filter', condition: { kind: 'text', expr: c, op, text: v, case_sensitive: false } };
-      return { op: 'filter', condition: { kind: 'compare', left: c, op, right: literal(v) } };
+      const setting = $('sf-setting')?.value;
+      return { op: 'filter', condition: { kind: 'compare', left: c, op, right: setting ? settingValue(setting) : literal(v) } };
     },
   },
   select: {
@@ -1118,6 +1145,13 @@ async function pivotBuilder(edit = null) {
     if (key === 'filters') {
       if (!item.values) row.append(h('div', { class: 'muted' }, 'Listing values…'));
       else {
+        const pick = settingSelect(null, item.setting || '', 'the values ticked', (name) => {
+          item.setting = name;
+          draw();
+        });
+        if (pick) row.append(pick);
+      }
+      if (item.values && !item.setting) {
         row.append(
           h(
             'div',
@@ -1215,7 +1249,7 @@ async function pivotBuilder(edit = null) {
     pb.values = saved.values.filter((v) => !v.column || has(v.column)).map((v) => ({ column: v.column || null, fn: v.function }));
     totals.value = saved.totals || 'grand';
     for (const f of saved.filters.filter((x) => has(x.column))) {
-      const item = { column: f.column, values: null, ticked: new Set(), more: false };
+      const item = { column: f.column, values: null, ticked: new Set(), more: false, setting: f.setting };
       pb.filters.push(item);
       const r = await call('data_distinct', { pipeline: pb.source, column: f.column, steps: linkSteps([f.column]) });
       if (r.kind !== 'values') continue;
@@ -1266,6 +1300,10 @@ async function pivotBuilder(edit = null) {
     // Linked tables' fields first, so every later step can read them.
     const steps = linkSteps([...rows, ...cols, ...pb.filters.map((f) => f.column), ...pb.values.map((v) => v.column).filter(Boolean)]);
     for (const f of pb.filters) {
+      if (f.setting) {
+        steps.push({ op: 'filter', condition: { kind: 'compare', left: col(f.column), op: 'eq', right: settingValue(f.setting) } });
+        continue;
+      }
       if (!f.values) {
         toast(`The values of ${f.column} are still loading.`, 'error');
         return;
@@ -1324,7 +1362,7 @@ async function pivotBuilder(edit = null) {
     if (rows.length && (cols.length || totals.value === 'none')) steps.push({ op: 'sort', by: rows.map((c) => ({ column: c, descending: false })) });
     // Kept with the view so Edit pivot can open it again.
     const pivot = {
-      filters: pb.filters.map((f) => ({ column: f.column, keep: f.ticked.size === f.values.length && !f.more ? [] : [...f.ticked].map((k) => JSON.parse(k)) })),
+      filters: pb.filters.map((f) => (f.setting ? { column: f.column, setting: f.setting } : { column: f.column, keep: f.ticked.size === f.values.length && !f.more ? [] : [...f.ticked].map((k) => JSON.parse(k)) })),
       rows,
       columns: cols,
       values: pb.values.map((v) => (v.column ? { column: v.column, function: v.fn } : { function: v.fn })),
@@ -1801,11 +1839,12 @@ const STEP_FUNCTIONS = [
   'ABS', 'ROUND', 'FLOOR', 'CEIL', 'UPPER', 'LOWER', 'TRIM', 'LENGTH', 'CONCAT', 'COALESCE', 'YEAR', 'MONTH', 'DAY',
   'TO_NUMBER', 'TO_TEXT', 'TO_DATE', 'QUARTER', 'MONTH_END', 'MONTH_NAME', 'WEEKDAY_NAME', 'EXTRACT_PATTERN',
   'CONTAINS', 'STARTS_WITH', 'ENDS_WITH', 'MATCHES', 'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'MEDIAN',
-  'RUNNING_TOTAL', 'RANK', 'ROW_NUMBER', 'PERCENT_OF_TOTAL', 'PREVIOUS', 'NEXT',
+  'RUNNING_TOTAL', 'RANK', 'ROW_NUMBER', 'PERCENT_OF_TOTAL', 'PREVIOUS', 'NEXT', 'SETTING',
 ];
 const STEP_EXAMPLES = [
   "FILTER Amount > 100 AND Branch IN ('Dhaka', 'Khulna');",
   "FILTER CONTAINS(Name, 'ltd') OR Code IS NULL;",
+  "FILTER Period = SETTING('Period');",
   'SELECT Branch, Amount;   DROP Notes;   RENAME Amt AS Amount;',
   "ADD COLUMN Tax = Amount * 0.15;   ADD COLUMN Size = CASE WHEN Amount > 1000 THEN 'big' ELSE 'small' END;",
   'ADD COLUMN Running = RUNNING_TOTAL(Amount) OVER (PARTITION BY Branch ORDER BY Date);',

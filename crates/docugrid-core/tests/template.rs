@@ -593,6 +593,38 @@ fn sample_figures_are_named_until_they_are_replaced_or_kept() {
 }
 
 #[test]
+fn a_pivot_table_and_a_figure_read_a_setting_filled_in_by_a_field() {
+    let mut t = figures();
+    t["fields"].as_array_mut().expect("fields").push(json!(
+        { "name": "month", "label": "Month", "example": "Jan" }));
+    t["document"]["settings"] =
+        json!([{ "name": "Month", "value": { "type": "text", "value": "{{month}}" } }]);
+    t["pivots"]["ByRegion"]["filters"] = json!([{ "column": "Month", "setting": "month" }]);
+    t["figures"]["total"]["formula"] =
+        json!("=SUMIFS(Deposits[Balance], Deposits[Month], Settings[Month])");
+    let (report, built) = check(&t);
+    assert!(report.ok(), "{}", messages(&report));
+    let mut built = built.expect("built");
+    let values = [("target", "1000"), ("month", "Feb")];
+    let values = values.map(|(k, v)| (k.to_owned(), v.to_owned()));
+    template::fill(&mut built, &BTreeMap::from(values)).expect("filled");
+    let mut s = session(Vec::new());
+    s.start_from_template(built).expect("a report");
+    let ask = json!({"cmd":"resolve_pills","references":["total", "Settings[Month]"]});
+    assert_eq!(call(&mut s, &ask)["values"], json!(["160.0", "Feb"]));
+    let rows = cells(&mut s, "ByRegion");
+    assert_eq!(rows[1], ["North", "110", "1"]);
+
+    t["document"]["settings"] = json!([]);
+    let (report, _) = check(&t);
+    assert!(
+        messages(&report).contains("document.settings"),
+        "{}",
+        messages(&report)
+    );
+}
+
+#[test]
 fn a_value_filled_in_is_never_a_formula() {
     let mut s = report_of_figures("=1+1");
     assert_eq!(cells(&mut s, "Limits")[1][1], "=1+1");

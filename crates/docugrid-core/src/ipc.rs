@@ -279,6 +279,18 @@ pub enum Request {
         #[serde(default)]
         group: Option<String>,
     },
+    /// Set a setting of the open document, or take it away without a
+    /// `value` (Phase MD). Settings are named values, such as the period,
+    /// that give each document of the file its own numbers: a live value and
+    /// a Calc formula read one as `Settings[Period]`, a step of a Data view
+    /// as `{"kind": "setting", "name": "Period"}`. The tables and charts of
+    /// those views follow at once. `state` has the settings. Answers like
+    /// `document`.
+    SetDocumentSetting {
+        name: String,
+        #[serde(default)]
+        value: Option<docugrid_ast::SettingValue>,
+    },
     /// Pick a `.dgd` file and open it.
     OpenDocument,
     /// The reports opened or saved lately, newest first (Phase 11).
@@ -2017,6 +2029,11 @@ pub struct DocState {
     pub endnotes_at: docugrid_ast::EndnotePlace,
     /// Author, subject and keywords (Phase WP).
     pub details: docugrid_ast::DocumentDetails,
+    /// The open document's settings (Phase MD).
+    pub settings: Vec<docugrid_ast::Setting>,
+    /// Settings that a Data view, a Calc formula or another document of the
+    /// file has and this one hasn't.
+    pub missing_settings: Vec<String>,
     /// How many comments it has, resolved ones too (Phase TC).
     pub comments: usize,
     /// Changes to its text are tracked (Phase TC).

@@ -1668,3 +1668,7 @@ body.editor-window .sql-result.sql-result-short { max-height: calc(34vh - 60px);
 }
 .symbol.wide { font-size: 11.5px; padding: 0 8px; }
 .symbol:hover { background: var(--bg-hover); }
+
+/* Document settings (Phase MD) */
+.settings-list { display: grid; grid-template-columns: minmax(0, 3fr) auto minmax(0, 4fr) auto auto; gap: 6px; align-items: center; margin: 10px 0; }
+.settings-list input, .settings-list select { min-width: 0; }

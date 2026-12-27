@@ -17,6 +17,7 @@ mod ast;
 mod compile;
 mod error;
 mod names;
+mod settings;
 mod source;
 pub mod sql;
 pub mod steptext;

@@ -49,6 +49,13 @@ fn instructions(grants: &Grants) -> String {
          quarterly report: documents lists them in their groups, add_document {title, group} adds an empty one and \
          opens it, switch_document {id} opens another. Edits, undo, previews and exports are of the open one; \
          save writes them all. \
+         Each document has settings of its own, named values such as its period, so that the same data gives each \
+         one its own numbers: set_document_setting {name: \"Period\", value: {type: \"text\"|\"number\"|\"date\", \
+         value: \"Q4 2026\"}} sets one (dates are YYYY-MM-DD; without value it is removed), and state lists them, with \
+         missing_settings that something reads and the document hasn't. A data pill and a Calc formula read one as \
+         Settings[Period]; a filter step of a Data view as {\"op\":\"filter\",\"condition\":{\"kind\":\"compare\",\
+         \"left\":{\"kind\":\"column\",\"name\":\"Period\"},\"op\":\"eq\",\"right\":{\"kind\":\"setting\",\
+         \"name\":\"Period\"}}}. Tables and charts of such a view are worked out for each document. \
          Change it with edit (undo and redo work); text goes in as given, so send curly quotes and \
          dashes where you want them (AutoCorrect is only for typing). \
          find and replace work on its whole text, and \

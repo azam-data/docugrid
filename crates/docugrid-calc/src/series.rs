@@ -30,6 +30,7 @@ impl CalcWorkbook {
             nowhere,
             |name: &str| self.table(name),
             self.tables(),
+            &crate::SettingValues::default(),
         )
         .ok()?;
         let place = self.locate("", cells.trim_start_matches('='))?;

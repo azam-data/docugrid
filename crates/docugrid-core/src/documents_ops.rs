@@ -185,6 +185,8 @@ impl<H: Host> Session<H> {
     /// Adds an empty document to `group` and opens it.
     pub(super) fn add_document(&mut self, title: &str, group: Option<&str>) -> Result<Response> {
         let mut document = blank_document(title.trim())?;
+        // The shared views and formulas may read them.
+        document.settings.clone_from(&self.doc.document().settings);
         let pages = &self.doc.theme.master_pages;
         for section in &mut document.sections {
             if !pages.contains_key(&section.master_page)
