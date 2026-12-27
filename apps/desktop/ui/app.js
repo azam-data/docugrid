@@ -30268,6 +30268,20 @@
     sync();
   }
 
+  // src/exportmodel.js
+  var THIS_DOCUMENT = "";
+  function exportChoices(groups) {
+    const filled = groups.filter((g) => g.documents.length);
+    const count3 = (n) => n === 1 ? "1 document" : `${n} documents`;
+    return [[THIS_DOCUMENT, "The open document"], ...filled.map((g) => [g.name, `${g.name} (${count3(g.documents.length)})`])];
+  }
+  var keptChoice = (groups, choice2) => exportChoices(groups).some(([value2]) => value2 === choice2) ? choice2 : THIS_DOCUMENT;
+  function groupRequest({ name, title, runOn, cover, contents }) {
+    if (name === THIS_DOCUMENT) return void 0;
+    return { name, title: title.trim() || null, numbers: runOn ? "run_on" : "restart", cover, contents };
+  }
+  var contentsNote = (runOn) => runOn ? "It lists the documents and their main headings." : "It lists the documents, with the pages counted from the first page of the PDF. A Word file has links in place of page numbers.";
+
   // src/publish.js
   var urls2 = [];
   function renderProblems() {
@@ -30291,12 +30305,46 @@
     const on2 = $("chk-layers").checked;
     for (const c of document.querySelectorAll("#publish-layers input[data-layer]")) c.disabled = !on2;
   }
-  var hasChanges2 = () => Boolean(store.state?.change_authors?.length);
+  var isGroup = () => $("select-export-what").value !== THIS_DOCUMENT;
+  var hasChanges2 = () => Boolean(store.state?.change_authors?.length) || isGroup();
   var shownChanges = (box) => hasChanges2() && $(box).checked;
   function syncPreset() {
     const shop = $("select-pdf-preset").value === "print_shop";
     show($("print-shop-note"), shop);
     $("chk-signback-marks").disabled = shop;
+  }
+  var groupChoice = () => groupRequest({
+    name: $("select-export-what").value,
+    title: $("inp-group-title").value,
+    runOn: $("select-group-numbers").value === "run_on",
+    cover: $("chk-group-cover").checked,
+    contents: $("chk-group-contents").checked
+  });
+  function syncGroup() {
+    show($("publish-group"), isGroup());
+    show($("publish-changes"), hasChanges2());
+    $("inp-group-title").placeholder = $("select-export-what").value;
+    $("group-contents-note").textContent = contentsNote($("select-group-numbers").value === "run_on");
+    $("publish-pages-of").textContent = isGroup() ? "The open document’s. The group is laid out when you export it." : "";
+  }
+  async function listGroups(pick2 = $("select-export-what").value) {
+    const several = store.state?.documents > 1;
+    show($("publish-what"), several);
+    const r = several ? await callInOrder("documents") : { groups: [] };
+    const groups = r.groups ?? [];
+    const chosen = keptChoice(groups, pick2);
+    fill(
+      $("select-export-what"),
+      exportChoices(groups).map(([value2, label2]) => h("option", { value: value2 }, label2))
+    );
+    $("select-export-what").value = chosen;
+    syncGroup();
+  }
+  async function publishGroup(name) {
+    emit("show-workspace", "publish");
+    subtab("pdf");
+    await listGroups(name);
+    $("select-export-what").focus();
   }
   async function renderPages() {
     const canvas = $("pdf-preview-canvas");
@@ -30325,7 +30373,7 @@
     const preset = $("select-pdf-preset").value;
     const layers = $("chk-layers").checked;
     const signback_marks = $("chk-signback-marks").checked;
-    const r = await callInOrder("export_pdf", { preset, layers, hidden_layers: hiddenLayers(), signback_marks, changes: shownChanges("chk-pdf-changes") });
+    const r = await callInOrder("export_pdf", { preset, layers, hidden_layers: hiddenLayers(), signback_marks, changes: shownChanges("chk-pdf-changes"), group: groupChoice() });
     btn.disabled = false;
     if (r.kind === "exported") {
       status.textContent = `Saved ${r.file_name} (${r.pages} pages, PDF/A-2a and PDF/UA-1).`;
@@ -30347,7 +30395,7 @@
     status.textContent = "Checking the report…";
     fill($("publish-warnings"));
     await settled();
-    const r = await callInOrder("export_docx", { changes: shownChanges("chk-docx-changes") });
+    const r = await callInOrder("export_docx", { changes: shownChanges("chk-docx-changes"), group: groupChoice() });
     btn.disabled = false;
     if (r.kind === "exported_docx") {
       status.textContent = `Saved ${r.file_name} (Word copy for editing).`;
@@ -30372,6 +30420,7 @@
     on("workspace", (name) => {
       if (name !== "publish") return;
       show($("publish-changes"), hasChanges2());
+      listGroups();
       renderProblems();
       renderPages();
     });
@@ -30379,6 +30428,12 @@
       show($("publish-changes"), hasChanges2());
       if (store.workspace === "publish") renderProblems();
     });
+    on("document-loaded", () => {
+      if (!(store.state?.documents > 1)) listGroups(THIS_DOCUMENT);
+    });
+    on("export-group", publishGroup);
+    $("select-export-what").addEventListener("change", syncGroup);
+    $("select-group-numbers").addEventListener("change", syncGroup);
     on("quick-export", exportPdf);
     $("btn-export").addEventListener("click", exportPdf);
     $("btn-export-docx").addEventListener("click", exportDocx);
@@ -46099,6 +46154,8 @@
         ["Rename…", () => askGroupName("Rename group", name, "Rename", (v) => change2("rename_group", { name, to: v.name }))],
         ["Move up", at > 0 ? moveTo(at - 1) : null],
         ["Move down", at < panel.groups.length - 1 ? moveTo(at + 1) : null],
+        null,
+        ["Export as one file…", group2.documents.length ? () => emit("export-group", name) : null, "All its documents in one PDF or Word file"],
         null,
         [
           "Delete",

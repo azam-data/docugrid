@@ -122,11 +122,18 @@ fn make(
         run_on,
     };
     let made = render_group_with(&LocalRunner, &group, &options()).unwrap();
-    if let Ok(dir) = std::env::var("DOCUGRID_PDF_OUT") {
-        let name = if run_on { "run-on.pdf" } else { "restart.pdf" };
-        std::fs::write(std::path::Path::new(&dir).join(name), &made.pdf).unwrap();
-    }
+    let own = if front.is_some() { "-contents" } else { "" };
+    keep(if run_on { "run-on" } else { "restart" }, own, &made);
     made
+}
+
+/// Writes the PDF to the folder `DOCUGRID_PDF_OUT`, if it is set: CI has
+/// veraPDF check them.
+fn keep(name: &str, more: &str, made: &RenderedDocument) {
+    if let Ok(dir) = std::env::var("DOCUGRID_PDF_OUT") {
+        let file = std::path::Path::new(&dir).join(format!("group-{name}{more}.pdf"));
+        std::fs::write(file, &made.pdf).unwrap();
+    }
 }
 
 struct Pdf(lopdf::Document);
@@ -363,6 +370,7 @@ fn layers_and_figures_of_every_document() {
         input,
     };
     let (one, two) = (render(&[member]), render(&[member, member]));
+    keep("report", "", &two);
     assert_eq!(two.pages, one.pages * 2);
     let figures = |made: &RenderedDocument| -> Vec<usize> {
         let layers = docugrid_typeset::read_layers(&made.pdf).unwrap();

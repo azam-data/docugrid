@@ -143,7 +143,12 @@ fn instructions(grants: &Grants) -> String {
          from add_image). An image or chart block's place is left, center or right. \
          Check it with document, preview (the first pages) or page_map \
          (where each block lands); live_layout, then live_svgs, draws any pages. \
-         Then save or save_as, and export_pdf or export_docx. \
+         Then save or save_as, and export_pdf or export_docx. They export the open document; with \
+         group {name, title, numbers restart|run_on, cover, contents}, all optional, they make one file of \
+         the documents of a group (without a name, of the open document's), each with its own settings and \
+         look: page, heading, table and figure numbers start again in each (restart) or run on, cover and \
+         contents (true) add a cover with the title and a contents list of the group, and problems name \
+         the document they are in. \
          Tools that open or write a file take \"file\": a full path inside these folders:\n",
     );
     let mut any = false;

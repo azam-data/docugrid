@@ -445,6 +445,23 @@
           <div id="publish-tab-pdf" class="panes-row">
             <aside class="side-panel publish-controls">
               <div class="panel-header"><span>Export</span></div>
+              <div class="panel-section hidden" id="publish-what">
+                <label class="panel-label" for="select-export-what">What to export</label>
+                <select id="select-export-what"></select>
+                <div id="publish-group" class="hidden">
+                  <div class="muted">The documents of the group in one file, in the order of the Documents panel, each with its own look and numbers. The PDF is one file to sign and check.</div>
+                  <label class="panel-label" for="inp-group-title">Title of the file</label>
+                  <input id="inp-group-title" type="text" maxlength="200" dir="auto">
+                  <label class="panel-label" for="select-group-numbers">Page, heading, table and figure numbers</label>
+                  <select id="select-group-numbers">
+                    <option value="restart">Start again in each document</option>
+                    <option value="run_on">Run on through the group</option>
+                  </select>
+                  <label class="check-row"><input id="chk-group-cover" type="checkbox"> Add a cover with the title</label>
+                  <label class="check-row"><input id="chk-group-contents" type="checkbox"> Add a contents list for the group</label>
+                  <div id="group-contents-note" class="muted"></div>
+                </div>
+              </div>
               <div class="panel-section">
                 <label class="panel-label" for="select-pdf-preset">Export preset</label>
                 <select id="select-pdf-preset">
@@ -491,6 +508,7 @@
             <div class="publish-canvas">
               <div class="publish-canvas-bar">
                 <span class="panel-label">Pages</span>
+                <span id="publish-pages-of" class="muted"></span>
                 <button id="btn-publish-refresh" class="btn-subtle btn-xs" type="button">Redraw</button>
               </div>
               <div id="pdf-preview-canvas" class="preview-pages"></div>
