@@ -28,7 +28,8 @@ styles, list formats and the report's look, 5 sessions).
    values and sparklines; sample figures. (Done.)
 2. **12-1b:** the list of templates with previews; fields of more than one line.
    (Done.)
-3. **12-2a** and 4. **12-2b:** own styles, Headings 4 to 6, list formats.
+3. **12-2a:** own styles for paragraphs and words. (Done.)
+4. **12-2b:** Headings 4 to 6 and list formats, with the styles' last ends (below).
 5. **12-3:** the report's look; the phase's end.
 
 ## Templates with data (session 1)
@@ -103,7 +104,49 @@ styles, list formats and the report's look, 5 sessions).
   test server. Not run: e2e (`templates.spec.mjs` has a new test), the Windows
   app; nobody has looked at the list or the pictures on a screen yet.
 
-## For session 3 (own styles, Headings 4 to 6, list formats)
+## Own styles (session 3)
+
+- **The model:** `docugrid-ast/src/style.rs`. `OwnStyle { name, kind, text:
+  Marks, align, format: ParagraphFormat }`, kept in the theme (`Theme::styles`,
+  by id; left out when empty), so templates carry them. Text names one in
+  `ParagraphFormat::style` or `Marks::style`, so all that carries a format or marks
+  (edits, tracked changes, the painter, Enter) carries the style too. The id
+  stays when the name changes. A name with no style behind it says nothing:
+  deleting a style leaves the text alone, and a new style never gets an id that
+  text still names.
+- **How they add up:** a paragraph takes from its style each `FormatPart` it
+  doesn't set itself; `not_from_style` lists parts it keeps apart though they are
+  automatic. Bold, italic, underline, strike and small caps turn over (as in
+  Word); other marks come over the style's. A link keeps a link's colour.
+  `styled_blocks(blocks, &styles)` works it all out. **Phase MD:** it takes the
+  styles as a map, so a document can put its own over the file's.
+- **PDF and pages:** `Ctx::section` lays out `styled_blocks`; `style_text` gives
+  live values and the like the style's look; `spacing.rs` sets lines apart by the
+  style's size. **Word:** `docugrid-docx/src/own_styles.rs`: real Word styles
+  (`Own-<id>`); headings, lists and paragraphs whose own parts clash with the
+  style have the look written out.
+- **App:** `ownstylesmodel.js` (the same rules, unit tested; change it with
+  `style.rs`), `ownstyles.js` (the window, giving a style, the style box's groups
+  `own:` and `word:`), a style sheet made in code for the classic editor.
+  `changeFormat` in `paragraph.js` works on the format as it shows and keeps only
+  what differs from the style; read `shownFormat`, not `attrs.format`, to show one.
+- **Agents:** `save_style { id?, style }`, `remove_style { id }` (theme undo steps),
+  `styles` in the state; in the MCP text and `TEMPLATE-GUIDE.md`. A template that
+  names a style it doesn't have is refused.
+- **Known limits:** a heading's number and a list's numbers and bullets keep
+  the report's look in the PDF; built-in styles can't be changed here (session 5's
+  window does their fonts and colours); no style builds on another; a style's
+  highlight shows in the classic editor on words only; the bundled fonts have no
+  italics, so italic shows only with a PC font (as before); saved texts bring
+  their style's name, not the style, to another report.
+- **Checked on the cloud machine:** ast, typeset, docx, core and cli tests (four
+  known failures: the data engine), 223 unit tests, `npm run check`, clippy, the window in
+  jsdom in both editors, a sample as a PDF and as a Word copy through LibreOffice
+  (the same look). Not run: e2e (`ownstyles.spec.mjs` is new), the Windows app,
+  real Word, and the typing speed: a key now copies the section's blocks when it
+  uses styles, so measure a long report with styles at the end of the phase.
+
+## For session 4 (Headings 4 to 6, list formats)
 
 - **Headings stop at 3 in:** `docugrid-ast/src/validate.rs` (a heading's level,
   a contents list's levels), `heading_size_pt: [f64; 3]` in `Typography`
@@ -115,8 +158,11 @@ styles, list formats and the report's look, 5 sessions).
 - **Lists** are `BlockContent::List { ordered, items }` in
   `docugrid-ast/src/model.rs`; drawn in `compile.rs`, read back in
   `readback.rs`, exported in `docugrid-docx/src/lib.rs`.
-- **Own styles** can build on `Marks` (characters) and a block's `format`
-  (Phase WP); the theme has its own undo steps (`theme_ops.rs`). Where they are
-  kept, the theme or the document, is still to be chosen: templates carry both.
+- **List formats** (1, a, i, 1.1, bullets of your choice, start at a number,
+  continue the list above) must also be in `StyledAs::List` (`track.rs`: the look
+  before a tracked change), in the Word copy's `numbering`, in `validate.rs` and in the
+  classic editor's lists. If a style is to carry a list format, put it in `ParagraphFormat` as a
+  `FormatPart`; else leave it on the list.
+- **Heading and list numbers in a style** (the limit above) can go with this.
 - Both `Document` and `Theme` refuse keys they don't know, so new ones must be
   optional and left out when unused.

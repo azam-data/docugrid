@@ -632,8 +632,8 @@ fn a_style_looks_as_its_parts_set_one_by_one() {
             .collect()
     };
     let (theme_a, theme_b) = (theme.clone(), theme.clone());
-    let a = with_stack(move || shape(lines_in(styled, theme_a, 6_000)));
-    let b = with_stack(move || shape(lines_in(direct, theme_b, 6_000)));
+    let a = shape(lines_in(styled, theme_a, 0));
+    let b = shape(lines_in(direct, theme_b, 0));
     assert!(a.len() > 6, "{a:?}");
     assert_eq!(a, b);
 
@@ -642,6 +642,6 @@ fn a_style_looks_as_its_parts_set_one_by_one() {
         &[paragraph("Dd", &json!({"style": "big"}), json!({}))],
         Value::Null,
     );
-    let lines = with_stack(move || lines_in(big, theme, 6_000));
+    let lines = lines_in(big, theme, 0);
     assert!(near(lines[1].y - lines[0].y, 2.0 * LINE_MM), "{lines:?}");
 }

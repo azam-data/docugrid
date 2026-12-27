@@ -57,3 +57,39 @@ the numbers of the items that fail.
     click **All templates**, and the picture should be there. Delete the copy after.
 19. **From elsewhere:** click **Open a template file…** and pick a template in
     another folder. Its fields should come up.
+
+## Your own styles (session 3)
+
+20. **Make one:** put the cursor in a paragraph and click **Styles…** on the Home
+    tab, then **New style for paragraphs…**. Name it Key message, give it size 15,
+    bold, a colour, and under **Spacing, indents, borders and page flow** 10 mm at
+    the left, a line at the left and shading. Click **Make it**. The paragraph on
+    the page should look so at once, and the style box should say Key message.
+21. **Use it:** select two other paragraphs and pick **Key message** under **My
+    styles** in the style box. Both should change.
+22. **Change it:** in **Styles…**, click **Change…** beside it and pick another
+    colour. All three should follow. `Ctrl+Z` should take it back in one step.
+23. **Turn over:** select one word in such a paragraph and press `Ctrl+B`. It
+    should stop being bold, and the **B** button should go off for it.
+24. **Over the style:** in one of the paragraphs click **Less indent**. Only that one should
+    move, and it should keep the rest of the style, also when you change the
+    style's colour.
+25. **Out of it:** pick **Normal** in the style box. The paragraph should look as
+    plain text again.
+26. **For words:** select a word, click **Styles…**, **New style for words…**, name
+    it Term with a colour of its own. Give it to another word from **My styles for
+    words** in the box. Picking it again on the same word should take it off.
+27. **From the text:** format a paragraph by hand, open **Styles…**, **Change…**,
+    then **Take the look of the selected text**. The form should fill in from the
+    paragraph. **Save** should give that look to all the text in the style.
+28. **A list and a heading:** give the style to a list (it should stay a list) and to
+    a heading (it should become a paragraph).
+29. **Delete:** click **Delete…** beside a style. The question should say how many
+    texts use it. After it they should look as plain text; `Ctrl+Z` should bring
+    the style and the looks back.
+30. **PDF and Word:** export both. They should look the same as the pages. In
+    Word, the style should be in the **Styles** list under its name, and changing it there
+    should change its paragraphs.
+31. **Classic editor:** switch to it under **View**. The styles should show there too.
+32. **Save and open:** save, close and open the report. The styles should still be
+    there. A report without styles should still open in the version before this one.

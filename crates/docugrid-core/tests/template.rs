@@ -211,6 +211,35 @@ fn theme_mistakes_name_their_master_page() {
 }
 
 #[test]
+fn own_styles_come_with_the_template_and_must_be_there() {
+    // Phase 12 session 3.
+    let mut t = letter();
+    t["theme"]["styles"] = json!({
+        "key": {"name": "Key", "text": {"bold": true, "font": "Georgia"}},
+        "term": {"name": "Term", "kind": "character", "text": {"italic": true}},
+    });
+    let block = |style: &str, words: &str| {
+        json!({"format": {"style": style}, "content": {"type": "paragraph", "inlines": [
+            {"type": "text", "text": "Hello", "marks": {"style": words}}]}})
+    };
+    t["document"]["sections"][0]["blocks"] = json!([block("key", "term")]);
+    let (r, built) = check(&t);
+    let built = built.expect(&messages(&r));
+    assert_eq!(built.theme.styles.len(), 2);
+    let warned = r
+        .warnings
+        .iter()
+        .any(|w| w.at == "theme.styles.key.text.font");
+    assert!(warned, "Georgia isn't on every PC");
+
+    t["document"]["sections"][0]["blocks"] = json!([block("term", "gone")]);
+    let (r, _) = check(&t);
+    let all = messages(&r);
+    assert!(all.contains("paragraph style \"term\""), "{all}");
+    assert!(all.contains("character style \"gone\""), "{all}");
+}
+
+#[test]
 fn bad_json_and_wrong_format_are_explained() {
     let (report, _) = template::check(b"{ \"format\": ", &mut images);
     assert!(

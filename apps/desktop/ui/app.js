@@ -20170,6 +20170,7 @@
       if (own) style.value = own;
       else if (b.node.type === schema.nodes.heading) style.value = `h${b.node.attrs.level}`;
       else if (b.node.type === schema.nodes.paragraph) style.value = b.node.attrs.style;
+      else style.value = "normal";
       $("fmt-dir").textContent = { auto: "⇄ Auto", ltr: "⇄ LTR", rtl: "⇄ RTL" }[b.node.attrs.dir || "auto"];
       $("fmt-lang").value = b.node.attrs.lang || "";
     }
