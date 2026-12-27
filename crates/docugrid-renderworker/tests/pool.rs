@@ -238,6 +238,7 @@ fn the_page_editor_keeps_its_layout_in_a_worker() {
         pool.live(
             Some(doc(markup)),
             LiveCall::Update {
+                document: docugrid_typeset::LiveDocument::default(),
                 text: TextMap::default(),
             },
             LIMIT,

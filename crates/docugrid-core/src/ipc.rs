@@ -279,6 +279,43 @@ pub enum Request {
         #[serde(default)]
         group: Option<String>,
     },
+    /// Add a copy of a document after it, and open the copy: its text,
+    /// comments, settings and details. Answers like `document`.
+    DuplicateDocument { id: String },
+    /// Call a document `name` in the list; without one it goes by its title.
+    /// This and the commands below answer like `documents`.
+    RenameDocument {
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Move a document to the group named `group` (made if there is none):
+    /// to place `at` in it, 0 first and counted without the document, or
+    /// to its end.
+    MoveDocument {
+        id: String,
+        group: String,
+        #[serde(default)]
+        at: Option<usize>,
+    },
+    /// Delete a document, with its undo steps and versions.
+    /// `restore_deleted` brings it back until the file is closed. When it
+    /// was the open one, the next is opened and the answer is like
+    /// `document`. The last document can't be deleted.
+    DeleteDocument { id: String },
+    /// Add an empty group of documents.
+    AddGroup { name: String },
+    /// Rename a group.
+    RenameGroup { name: String, to: String },
+    /// Move a group to place `at` in the list, 0 first and counted without
+    /// it.
+    MoveGroup { name: String, at: usize },
+    /// Delete a group with the documents in it, as `delete_document` does
+    /// one.
+    DeleteGroup { name: String },
+    /// Bring back what the last `delete_document` or `delete_group` deleted,
+    /// where it was; the one before it with the next.
+    RestoreDeleted,
     /// Set a setting of the open document, or take it away without a
     /// `value` (Phase MD). Settings are named values, such as the period,
     /// that give each document of the file its own numbers: a live value and
@@ -351,10 +388,16 @@ pub enum Request {
     },
     /// Make a new, unsaved report from the template `template_open`
     /// checked, filling in its fields by name. A field with `multiline` takes
-    /// several lines, with a line feed between them.
+    /// several lines, with a line feed between them. With `add_to`, a
+    /// group's name, it becomes a document of the open file in that group
+    /// instead (made if there is none): its tables, key figures, charts and
+    /// pages join the file's, or are shared where the file has the same;
+    /// under another name where it has others by that name.
     TemplateCreate {
         #[serde(default)]
         values: BTreeMap<String, String>,
+        #[serde(default)]
+        add_to: Option<String>,
     },
     /// The figures in these tables, which came with a template as samples,
     /// are to stay: they are no longer in the state's
@@ -1547,6 +1590,9 @@ pub enum Response {
     /// The documents in the open file, group after group.
     Documents {
         groups: Vec<GroupView>,
+        /// The document or group that `restore_deleted` would bring back.
+        deleted: Option<String>,
+        state: DocState,
     },
     /// The versions in the report's file, newest first.
     Versions {
@@ -1994,6 +2040,9 @@ impl Response {
 pub struct DocState {
     /// The `id` of the open document (Phase MD).
     pub document: String,
+    /// Its name in the list of documents: its title, unless it was given
+    /// another.
+    pub document_name: String,
     /// How many documents the file has.
     pub documents: usize,
     pub title: String,

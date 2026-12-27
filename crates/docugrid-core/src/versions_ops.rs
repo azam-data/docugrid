@@ -24,6 +24,7 @@ use docugrid_ast::{
     compare_lists, compare_texts,
 };
 use docugrid_calc::CellRange;
+use docugrid_media::AssetStore;
 use docugrid_typeset::DocumentData;
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +77,10 @@ impl Version {
     }
 }
 
+/// The versions of deleted documents, with their parts of the package.
+#[derive(Debug, Default)]
+pub(super) struct TakenVersions(Vec<(Version, Vec<u8>)>);
+
 /// The versions in the file, oldest first.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -122,6 +127,63 @@ impl Versions {
         self.version = LIST_VERSION;
         let json = serde_json::to_vec(self).map_err(|e| e.to_string())?;
         package.set_part(LIST, json).map_err(|e| e.to_string())
+    }
+
+    /// Takes the versions of `documents` out of the list and `package`.
+    pub(super) fn take(
+        &mut self,
+        package: &mut Package,
+        documents: &[DocumentId],
+    ) -> Result<TakenVersions> {
+        let (taken, kept) = std::mem::take(&mut self.versions)
+            .into_iter()
+            .partition(|v| documents.contains(&v.document));
+        self.versions = kept;
+        let taken: Vec<Version> = taken;
+        if taken.is_empty() {
+            return Ok(TakenVersions::default());
+        }
+        let with_bytes = |v: Version| {
+            let bytes = package.part(&v.part())?.to_vec();
+            Some((v, bytes))
+        };
+        let taken = TakenVersions(taken.into_iter().filter_map(with_bytes).collect());
+        self.write(package)?;
+        Ok(taken)
+    }
+
+    /// Puts back what [`Versions::take`] took, as far as the list has room:
+    /// the newest first. A save since then may have dropped the pictures
+    /// and fonts that only they use: the pictures are still in `assets`, and
+    /// a font that is gone is looked for on this PC.
+    pub(super) fn put_back(
+        &mut self,
+        package: &mut Package,
+        assets: &AssetStore,
+        taken: TakenVersions,
+    ) -> Result<()> {
+        if taken.0.is_empty() {
+            return Ok(());
+        }
+        for (mut version, bytes) in taken.0.into_iter().rev() {
+            if self.versions.len() >= MAX_VERSIONS
+                || self.versions.iter().any(|v| v.at == version.at)
+            {
+                continue;
+            }
+            let mut there = |part: &String| {
+                let picture = part.strip_prefix("assets/").and_then(|n| assets.get(n));
+                package.part(part).is_some()
+                    || picture.is_some_and(|p| package.set_part(part, p.to_vec()).is_ok())
+            };
+            version.shared.retain(&mut there);
+            package
+                .set_part(&version.part(), bytes)
+                .map_err(|e| e.to_string())?;
+            self.versions.push(version);
+        }
+        self.versions.sort_by_key(|v| v.at);
+        self.write(package)
     }
 
     /// Whether a version uses the picture or font kept as `part`.
@@ -361,6 +423,7 @@ impl<H: Host> Session<H> {
             }
         }
         doc.versions = std::mem::take(&mut old.versions);
+        doc.documents = old.documents.before_going_back();
         doc.agent_log = std::mem::take(&mut old.agent_log);
         doc.pasted = std::mem::take(&mut old.pasted);
         doc.path = old.path.take();

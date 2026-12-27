@@ -3,7 +3,7 @@
 //! them. Written in the template as plain lists; made here into the
 //! report's workbook, charts and Data panel views.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use docugrid_ast::Setting;
 use docugrid_calc::{
@@ -164,6 +164,9 @@ pub struct TemplateData {
     pub pivots: BTreeMap<String, TemplatePivot>,
     /// Charts by ID.
     pub charts: BTreeMap<String, TemplateChart>,
+    /// The tables, pivot tables and figures that the open file has already
+    /// ([`TemplateData::fit`]): the document reads the file's.
+    pub(super) shared: BTreeSet<String>,
 }
 
 /// The data parts as a report has them.
@@ -177,7 +180,17 @@ pub(crate) struct ReportData {
     pub samples: Vec<String>,
 }
 
-fn is_formula(text: &str) -> bool {
+/// Whether `view` stands right on the Calc table `table`.
+pub(super) fn reads_table(queries: &DataQueries, view: &Pipeline, table: &str) -> bool {
+    let PipelineInput::Source(source) = &view.input else {
+        return false;
+    };
+    queries.source(source).is_some_and(
+        |s| matches!(&s.kind, SourceKind::CalcTable { table: t } if t.eq_ignore_ascii_case(table)),
+    )
+}
+
+pub(super) fn is_formula(text: &str) -> bool {
     text.trim_start().starts_with('=')
 }
 
@@ -359,31 +372,44 @@ impl TemplateData {
     /// when something was wrong; the report says what. Formulas and pivot
     /// tables read `settings`.
     pub(crate) fn build(&self, settings: &[Setting], report: &mut Report) -> Option<ReportData> {
-        let before = report.errors.len();
         let mut made = ReportData {
             calc: CalcWorkbook::new(),
             charts: ChartSet::default(),
             queries: empty_queries(),
             samples: Vec::new(),
         };
-        made.calc.set_settings(calc_values(settings));
-        self.make_tables(&mut made.calc, report);
-        if report.errors.len() > before {
-            return None;
-        }
-        made.calc.evaluate();
-        self.make_pivots(&mut made, settings, report);
-        self.make_figures(&mut made.calc, report);
+        self.build_onto(&mut made, settings, report).then_some(())?;
         if !self.tables.is_empty()
             && let Some(blank) = CalcWorkbook::new().sheet_names().first()
         {
             // The empty sheet every workbook starts with.
             let _ = made.calc.delete_sheet(blank);
+            made.calc.evaluate();
+        }
+        Some(made)
+    }
+
+    /// Adds them to what `made` has: all but those the file has already.
+    /// False when something was wrong; `made` is then half done.
+    pub(crate) fn build_onto(
+        &self,
+        made: &mut ReportData,
+        settings: &[Setting],
+        report: &mut Report,
+    ) -> bool {
+        let before = report.errors.len();
+        made.calc.set_settings(calc_values(settings));
+        self.make_tables(&mut made.calc, report);
+        if report.errors.len() > before {
+            return false;
         }
         made.calc.evaluate();
-        self.make_charts(&mut made, report);
+        self.make_pivots(made, settings, report);
+        self.make_figures(&mut made.calc, report);
+        made.calc.evaluate();
+        self.make_charts(made, report);
         let is_sample = |name: &str| {
-            let mut tables = self.tables.iter();
+            let mut tables = self.new_tables();
             tables.any(|(n, t)| n.eq_ignore_ascii_case(name) && t.sample && !t.rows.is_empty())
         };
         let pivots = self.pivots.iter().filter(|(_, p)| is_sample(&p.from));
@@ -391,17 +417,25 @@ impl TemplateData {
         for name in tables.chain(pivots.map(|(name, _)| name)) {
             made.samples.extend(samples::mark(&made.calc, name));
         }
-        (report.errors.len() == before).then_some(made)
+        report.errors.len() == before
+    }
+
+    fn is_new<T>(&self, part: &(&String, &T)) -> bool {
+        !self.shared.contains(part.0)
+    }
+
+    fn new_tables(&self) -> impl Iterator<Item = (&String, &TemplateTable)> {
+        self.tables.iter().filter(|t| self.is_new(t))
     }
 
     fn make_tables(&self, calc: &mut CalcWorkbook, report: &mut Report) {
-        for (name, t) in &self.tables {
+        for (name, t) in self.new_tables() {
             if let Err(e) = t.make(calc, name) {
                 report.error(format!("tables.{name}"), e.to_string());
             }
         }
         // Formulas last: they may name any of the tables.
-        for (name, t) in &self.tables {
+        for (name, t) in self.new_tables() {
             let Some(sheet) = calc.table(name).map(|t| t.sheet.clone()) else {
                 continue;
             };
@@ -420,16 +454,20 @@ impl TemplateData {
     }
 
     fn make_figures(&self, calc: &mut CalcWorkbook, report: &mut Report) {
-        if self.figures.is_empty() {
+        let mut figures = self.figures.iter().filter(|f| self.is_new(f)).peekable();
+        if figures.peek().is_none() {
             return;
         }
-        if let Err(e) = calc.add_sheet(FIGURES_SHEET) {
-            report.error("figures", e.to_string());
-            return;
-        }
-        for (i, (name, f)) in self.figures.iter().enumerate() {
+        let sheet = match add_table_sheet(calc, FIGURES_SHEET) {
+            Ok(sheet) => sheet,
+            Err(e) => {
+                report.error("figures", e.to_string());
+                return;
+            }
+        };
+        for (i, (name, f)) in figures.enumerate() {
             let row = calc_row(i) - 1;
-            let made = f.make(calc, name, row);
+            let made = f.make(calc, name, &sheet, row);
             if let Err(e) = made {
                 report.error(format!("figures.{name}"), e.to_string());
             }
@@ -440,7 +478,7 @@ impl TemplateData {
     /// a Calc table with its result, which a refresh fills again.
     fn make_pivots(&self, made: &mut ReportData, settings: &[Setting], report: &mut Report) {
         let mut inputs: BTreeMap<String, Id> = BTreeMap::new();
-        for (i, (name, p)) in self.pivots.iter().enumerate() {
+        for (name, p) in self.pivots.iter().filter(|p| self.is_new(p)) {
             let at = format!("pivots.{name}");
             let result = (|| -> Result<(), String> {
                 let source = source_rows(&made.calc, &p.from).ok_or_else(|| {
@@ -454,12 +492,12 @@ impl TemplateData {
                 let input = match inputs.get(&key) {
                     Some(id) => id.clone(),
                     None => {
-                        let id = add_source(made, &p.from, inputs.len() + 1)?;
+                        let id = add_source(made, &p.from)?;
                         inputs.insert(key, id.clone());
                         id
                     }
                 };
-                let view = id(&format!("pivot{}", i + 1))?;
+                let view = made.queries.next_id("pivot")?;
                 add_pivot(made, name, p, input, &view, result)
             })();
             if let Err(e) = result {
@@ -613,20 +651,22 @@ fn range_in(
 }
 
 impl TemplateFigure {
-    fn make(&self, calc: &mut CalcWorkbook, name: &str, row: i32) -> Result<(), CalcError> {
+    fn make(
+        &self,
+        calc: &mut CalcWorkbook,
+        name: &str,
+        sheet: &str,
+        row: i32,
+    ) -> Result<(), CalcError> {
         let label = self.label.clone().unwrap_or_else(|| name.to_owned());
-        calc.set_cell(FIGURES_SHEET, row, 1, CellInput::Text(label))?;
+        calc.set_cell(sheet, row, 1, CellInput::Text(label))?;
         let formula = CellInput::Formula(self.formula.trim().to_owned());
-        calc.set_cell(FIGURES_SHEET, row, 2, formula)?;
+        calc.set_cell(sheet, row, 2, formula)?;
         if let Some(format) = &self.format {
             let cell = CellRange::cell(row, 2);
-            calc.format_range(
-                FIGURES_SHEET,
-                cell,
-                &FormatChange::NumberFormat(format.clone()),
-            )?;
+            calc.format_range(sheet, cell, &FormatChange::NumberFormat(format.clone()))?;
         }
-        calc.define_name(name, None, &format!("'{FIGURES_SHEET}'!$B${row}"))
+        calc.define_name(name, None, &format!("'{sheet}'!$B${row}"))
     }
 }
 
@@ -659,10 +699,6 @@ impl TemplateChart {
     }
 }
 
-fn id(text: &str) -> Result<Id, String> {
-    Id::new(text).map_err(|e| e.to_string())
-}
-
 /// The values of a table, for a pivot table to read.
 fn source_rows(calc: &CalcWorkbook, table: &str) -> Option<Source> {
     let t = calc.table(table)?;
@@ -680,13 +716,23 @@ fn source_rows(calc: &CalcWorkbook, table: &str) -> Option<Source> {
     })
 }
 
-/// A Calc table as a source in the Data panel; answers its view.
-fn add_source(made: &mut ReportData, table: &str, n: usize) -> Result<Id, String> {
+/// A Calc table as a source in the Data panel, unless it is one; answers
+/// its view.
+fn add_source(made: &mut ReportData, table: &str) -> Result<Id, String> {
+    if let Some(view) = made
+        .queries
+        .pipelines
+        .iter()
+        .find(|p| p.steps.is_empty() && reads_table(&made.queries, p, table))
+    {
+        return Ok(view.id.clone());
+    }
     let table = made
         .calc
         .table(table)
         .map_or_else(|| table.to_owned(), |t| t.name.clone());
-    let (source, view) = (id(&format!("src{n}"))?, id(&format!("view{n}"))?);
+    let source = made.queries.next_id("src")?;
+    let view = made.queries.next_id("view")?;
     made.queries.sources.push(DataSource {
         id: source.clone(),
         display_name: format!("Calc: {table}"),

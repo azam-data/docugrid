@@ -47,7 +47,10 @@ fn instructions(grants: &Grants) -> String {
          One file is open at a time; new_document starts one, open_document opens one. \
          A file can hold several documents that share its tables, charts and look, such as a monthly and a \
          quarterly report: documents lists them in their groups, add_document {title, group} adds an empty one and \
-         opens it, switch_document {id} opens another. Edits, undo, previews and exports are of the open one; \
+         opens it, duplicate_document {id} adds a copy, switch_document {id} opens another. rename_document {id, \
+         name}, move_document {id, group, at}, add_group, rename_group {name, to} and move_group {name, at} \
+         arrange them; delete_document {id} and delete_group {name} can be taken back with restore_deleted until \
+         the file is closed. Edits, undo, previews and exports are of the open one; \
          save writes them all. \
          Each document has settings of its own, named values such as its period, so that the same data gives each \
          one its own numbers: set_document_setting {name: \"Period\", value: {type: \"text\"|\"number\"|\"date\", \
@@ -87,7 +90,7 @@ fn instructions(grants: &Grants) -> String {
          {accept, ids} accepts or rejects those, or all of them without ids. \
          Templates: templates lists them; template_open {id} (or file, for one of your own) checks one and says \
          which fields it asks for; template_create {values: {field: text}} then makes a new report from it in \
-         place of the open one. \
+         place of the open one, or with add_to: a group's name, a document of the open file. \
          Sample figures: a report made from a template can have some (sample_tables and sample_pivots in the \
          state). Put the real figures in those tables with calc_set_cells, then refresh_all; keep_sample_figures \
          {tables} says that some are right as they are. \

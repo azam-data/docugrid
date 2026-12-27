@@ -2571,7 +2571,9 @@ export function initPageEditor() {
     startCaret();
     // The list of recent reports is made again: it may have changed.
     $('live-pages').querySelector('.start-recent')?.remove();
-    later();
+    // At once: until then the pages are those of the document before.
+    window.clearTimeout(live.timer);
+    relayout();
   });
   // A page, header or font changed: a step of the report's own undo.
   on('theme-changed', () => {

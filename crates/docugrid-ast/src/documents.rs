@@ -82,6 +82,16 @@ pub struct DocumentEntry {
     pub name: Option<String>,
 }
 
+/// Documents taken out of the list ([`DocumentList::remove`],
+/// [`DocumentList::remove_group`]) and where they stood, to put them back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removed {
+    group: String,
+    group_at: usize,
+    /// Each with its place in the group.
+    documents: Vec<(usize, DocumentEntry)>,
+}
+
 impl DocumentGroup {
     /// Whether this is the group called `name`.
     #[must_use]
@@ -142,6 +152,38 @@ impl DocumentList {
         self.entries().find(|e| e.id == *id)
     }
 
+    /// Where a document is: the place of its group and its place in it.
+    #[must_use]
+    pub fn place(&self, id: &DocumentId) -> Option<(usize, usize)> {
+        self.groups.iter().enumerate().find_map(|(g, group)| {
+            let at = group.documents.iter().position(|d| d.id == *id)?;
+            Some((g, at))
+        })
+    }
+
+    fn place_of(&self, id: &DocumentId) -> Result<(usize, usize), AstError> {
+        self.place(id)
+            .ok_or_else(|| AstError::BadList("that document is not in it".into()))
+    }
+
+    fn group_place(&self, name: &str) -> Result<usize, AstError> {
+        let place = self.groups.iter().position(|g| g.is_called(name));
+        place.ok_or_else(|| AstError::BadList(format!("there is no group named {}", name.trim())))
+    }
+
+    /// Does `change` if the list is a good one after it; else nothing has
+    /// changed.
+    fn change<T>(
+        &mut self,
+        change: impl FnOnce(&mut Self) -> Result<T, AstError>,
+    ) -> Result<T, AstError> {
+        let mut next = self.clone();
+        let out = change(&mut next)?;
+        next.validate()?;
+        *self = next;
+        Ok(out)
+    }
+
     /// Puts a document at the end of the group called `group`, which is made
     /// if there is none; without one, of the open document's group.
     ///
@@ -149,24 +191,150 @@ impl DocumentList {
     /// [`AstError`] for a bad name, an id that is there already or a full
     /// list; nothing has changed then.
     pub fn add(&mut self, entry: DocumentEntry, group: Option<&str>) -> Result<(), AstError> {
-        let mut next = self.clone();
-        let place = match group {
-            Some(name) => next.groups.iter().position(|g| g.is_called(name)),
-            None => next
-                .groups
-                .iter()
-                .position(|g| g.documents.iter().any(|d| d.id == next.open)),
+        self.change(|next| {
+            let own = next.place(&next.open).map(|(g, _)| g);
+            next.put(entry, group, own, usize::MAX);
+            Ok(())
+        })
+    }
+
+    /// Puts `entry` in the group called `name`, made if there is none, or
+    /// without a name in the group at `own`; at place `at` or at its end.
+    fn put(&mut self, entry: DocumentEntry, name: Option<&str>, own: Option<usize>, at: usize) {
+        let place = match name {
+            Some(name) => self.groups.iter().position(|g| g.is_called(name)),
+            None => own,
         };
-        match place.and_then(|at| next.groups.get_mut(at)) {
-            Some(group) => group.documents.push(entry),
-            None => next.groups.push(DocumentGroup {
-                name: group.unwrap_or(Self::DEFAULT_GROUP).trim().to_owned(),
+        match place.and_then(|g| self.groups.get_mut(g)) {
+            Some(group) => group.documents.insert(at.min(group.documents.len()), entry),
+            None => self.groups.push(DocumentGroup {
+                name: name.unwrap_or(Self::DEFAULT_GROUP).trim().to_owned(),
                 documents: vec![entry],
             }),
         }
-        next.validate()?;
-        *self = next;
-        Ok(())
+    }
+
+    /// Calls a document `name`, or by its title again.
+    ///
+    /// # Errors
+    /// [`AstError`] for a bad name or a document that isn't in the list;
+    /// nothing has changed then, as with every change below.
+    pub fn rename(&mut self, id: &DocumentId, name: Option<String>) -> Result<(), AstError> {
+        self.change(|next| {
+            let (g, d) = next.place_of(id)?;
+            next.groups[g].documents[d].name = name;
+            Ok(())
+        })
+    }
+
+    /// Moves a document to the group called `group`, made if there is none:
+    /// to place `at` there, counted without it, or to the end.
+    ///
+    /// # Errors
+    /// As for [`DocumentList::rename`].
+    pub fn move_to(
+        &mut self,
+        id: &DocumentId,
+        group: &str,
+        at: Option<usize>,
+    ) -> Result<(), AstError> {
+        self.change(|next| {
+            let (g, d) = next.place_of(id)?;
+            let entry = next.groups[g].documents.remove(d);
+            next.put(entry, Some(group), None, at.unwrap_or(usize::MAX));
+            Ok(())
+        })
+    }
+
+    /// Adds an empty group at the end.
+    ///
+    /// # Errors
+    /// [`AstError`] for a bad name or one that a group has.
+    pub fn add_group(&mut self, name: &str) -> Result<(), AstError> {
+        self.change(|next| {
+            next.groups.push(DocumentGroup {
+                name: name.trim().to_owned(),
+                documents: Vec::new(),
+            });
+            Ok(())
+        })
+    }
+
+    /// # Errors
+    /// [`AstError`] for no such group, a bad name or one that another has.
+    pub fn rename_group(&mut self, name: &str, to: &str) -> Result<(), AstError> {
+        self.change(|next| {
+            let g = next.group_place(name)?;
+            to.trim().clone_into(&mut next.groups[g].name);
+            Ok(())
+        })
+    }
+
+    /// Moves a group to place `at` among the groups, counted without it.
+    ///
+    /// # Errors
+    /// [`AstError`] for no such group.
+    pub fn move_group(&mut self, name: &str, at: usize) -> Result<(), AstError> {
+        self.change(|next| {
+            let g = next.group_place(name)?;
+            let group = next.groups.remove(g);
+            next.groups.insert(at.min(next.groups.len()), group);
+            Ok(())
+        })
+    }
+
+    /// Takes a document out of the list.
+    ///
+    /// # Errors
+    /// [`AstError`] if it is the open one or isn't in the list.
+    pub fn remove(&mut self, id: &DocumentId) -> Result<Removed, AstError> {
+        self.change(|next| {
+            let (g, d) = next.place_of(id)?;
+            let group = &mut next.groups[g];
+            Ok(Removed {
+                documents: vec![(d, group.documents.remove(d))],
+                group: group.name.clone(),
+                group_at: g,
+            })
+        })
+    }
+
+    /// Takes a group out of the list, with its documents.
+    ///
+    /// # Errors
+    /// [`AstError`] if the open document is in it or there is no such group.
+    pub fn remove_group(&mut self, name: &str) -> Result<Removed, AstError> {
+        self.change(|next| {
+            let g = next.group_place(name)?;
+            let group = next.groups.remove(g);
+            Ok(Removed {
+                group: group.name,
+                group_at: g,
+                documents: group.documents.into_iter().enumerate().collect(),
+            })
+        })
+    }
+
+    /// Puts back what was taken out, in its place as far as that is still
+    /// there.
+    ///
+    /// # Errors
+    /// [`AstError`] when the list has become too long for it.
+    pub fn put_back(&mut self, removed: Removed) -> Result<(), AstError> {
+        self.change(|next| {
+            if next.group_place(&removed.group).is_err() {
+                let group = DocumentGroup {
+                    name: removed.group.clone(),
+                    documents: Vec::new(),
+                };
+                let at = removed.group_at.min(next.groups.len());
+                next.groups.insert(at, group);
+            }
+            for (at, entry) in removed.documents {
+                next.put(entry, Some(&removed.group), None, at);
+            }
+            Ok(())
+        })
     }
 
     /// Parses and checks `documents.json`.
@@ -248,6 +416,49 @@ mod tests {
         assert!(list.add(entry("a", None), None).is_err());
         assert!(list.add(entry("d", Some("two\nlines")), None).is_err());
         assert!(list.add(entry("d", None), Some("  ")).is_err());
+        assert_eq!(list, before);
+    }
+
+    fn shape(list: &DocumentList) -> String {
+        let group = |g: &DocumentGroup| {
+            let ids: Vec<&str> = g.documents.iter().map(|d| d.id.as_str()).collect();
+            format!("{}: {}", g.name, ids.join(" "))
+        };
+        list.groups.iter().map(group).collect::<Vec<_>>().join("; ")
+    }
+
+    #[test]
+    fn documents_and_groups_are_moved_renamed_and_put_back() {
+        let id = |s: &str| DocumentId::new(s).unwrap();
+        let mut list = DocumentList::single();
+        for name in ["a", "b"] {
+            list.add(entry(name, None), None).unwrap();
+        }
+        list.move_to(&id("b"), "documents", Some(0)).unwrap();
+        list.move_to(&id("a"), " Memos ", None).unwrap();
+        assert_eq!(shape(&list), "Documents: b main; Memos: a");
+        list.rename(&id("a"), Some("October".into())).unwrap();
+        list.add_group("Empty").unwrap();
+        list.move_group("empty", 0).unwrap();
+        list.rename_group("MEMOS", "Board memos").unwrap();
+        let all = "Empty: ; Documents: b main; Board memos: a";
+        assert_eq!(shape(&list), all);
+
+        let before = list.clone();
+        assert!(list.rename_group("Empty", "documents").is_err());
+        assert!(list.rename(&id("a"), Some(" ".into())).is_err());
+        assert!(list.move_to(&id("x"), "Empty", None).is_err());
+        assert!(list.move_group("None", 0).is_err());
+        // Not the open one.
+        assert!(list.remove(&id("main")).is_err());
+        assert!(list.remove_group("Documents").is_err());
+        assert_eq!(list, before);
+
+        let one = list.remove(&id("b")).unwrap();
+        let group = list.remove_group("Board memos").unwrap();
+        assert_eq!(shape(&list), "Empty: ; Documents: main");
+        list.put_back(group).unwrap();
+        list.put_back(one).unwrap();
         assert_eq!(list, before);
     }
 

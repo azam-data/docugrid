@@ -1,6 +1,8 @@
 //! Calc editing requests (Phase 4b-2): one undo step per change, renames
 //! carried into the document as one joint step, and the impact check.
 
+use std::collections::BTreeMap;
+
 use docugrid_ast::{DocumentId, Transaction};
 use docugrid_calc::{
     CalcSnapshot, CalcWorkbook, CellLook, CellRange, MergeChange, Rename, structref,
@@ -103,6 +105,14 @@ impl CalcHistory {
             self.undo.remove(0);
         }
     }
+    /// Steps made together with an edit of one of `documents`, which are
+    /// gone, are Calc's alone from now on.
+    pub(super) fn unlink(&mut self, documents: &BTreeMap<DocumentId, docugrid_ast::Document>) {
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.doc_link
+                .take_if(|link| documents.contains_key(&link.document));
+        }
+    }
     /// Whether the next document redo belongs to the next Calc redo.
     pub(super) fn redo_links(&self, open: &DocumentId, label: Option<&str>) -> bool {
         label.is_some_and(|label| {
@@ -166,6 +176,17 @@ impl<H: Host> Session<H> {
         Ok(())
     }
 
+    /// Puts Calc back as it was before `step`, which came to nothing.
+    pub(super) fn take_back(&mut self, step: &CalcStep) {
+        let _ = self.doc.calc.restore(&step.calc);
+    }
+
+    /// Keeps `step`, taken before a change that has been made.
+    pub(super) fn add_calc_step(&mut self, step: CalcStep) {
+        self.doc.calc_history.push(step);
+        self.after_calc_change();
+    }
+
     /// The open document's last step, as the one made with a Calc step.
     fn doc_link(&self, label: &str) -> DocLink {
         DocLink {
@@ -180,6 +201,12 @@ impl<H: Host> Session<H> {
     fn check_open(&self, link: &DocLink, verb: &str) -> Result<()> {
         if link.document == *self.doc.package.open_id() {
             return Ok(());
+        }
+        if self.doc.documents.was_deleted(&link.document) {
+            return Err(format!(
+                "\"{}\" also changed a document that was deleted; bring it back to {verb} it",
+                link.label
+            ));
         }
         Err(format!(
             "\"{}\" also changed the document {}; open that document to {verb} it",

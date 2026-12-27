@@ -59,7 +59,7 @@ pub use live::{
     HiddenEnd, HiddenKind, HiddenMark, Hit, LiveLayout, MarkBox, Moved, SelectionBox, Update,
     trim_cache,
 };
-pub use livehost::{LiveCall, LiveCaret, LiveHost, LiveReply, LiveRunner, LocalLive};
+pub use livehost::{LiveCall, LiveCaret, LiveDocument, LiveHost, LiveReply, LiveRunner, LocalLive};
 pub use outline::{outline_text, rasterize_svg};
 pub use readback::{TaggedBlock, extract_tagged_text};
 pub use sparkline::{DrawnSparkline, WIDTH_EM as SPARKLINE_WIDTH_EM, draw_sparkline};

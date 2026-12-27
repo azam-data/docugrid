@@ -292,6 +292,13 @@ impl LiveLayout {
         }
     }
 
+    /// Stops the check under way, if any.
+    pub fn stop_check(&mut self) {
+        if let Some(check) = self.check.take() {
+            check.cancel.cancel();
+        }
+    }
+
     /// Lays the document out again with `markup` in place of the markup
     /// before, and `text` (the map from the same compile, see
     /// [`crate::prepare_live`]) in place of its map. The layout and map
@@ -306,9 +313,7 @@ impl LiveLayout {
     /// [`TypesetError::Compile`] when the markup does not compile.
     pub fn update(&mut self, markup: &str, text: TextMap) -> Result<Update, TypesetError> {
         // A check started on the markup before is out of date.
-        if let Some(check) = self.check.take() {
-            check.cancel.cancel();
-        }
+        self.stop_check();
         let files = split::split(markup, text.section_starts());
         self.world.edit_parts(
             &files.main,

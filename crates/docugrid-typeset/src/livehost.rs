@@ -27,13 +27,25 @@ use crate::live::{
 };
 use crate::textmap::{Caret, TextMap, TextPos};
 
+/// Which document a layout is of (Phase MD): `file` is a number that no
+/// other file opened meanwhile has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LiveDocument {
+    pub file: u64,
+    pub id: String,
+}
+
 /// One thing asked of a live layout.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum LiveCall {
     /// Lay the document out again, with the [`Prepared`] document sent
     /// with the call and its map of the text.
-    Update { text: TextMap },
+    Update {
+        document: LiveDocument,
+        text: TextMap,
+    },
     /// When typing pauses (Phase 8 part 4): start laying the document out
     /// again from nothing on a thread of its own, unless that runs
     /// already. Answers [`LiveReply::Checking`] while it runs; once it
@@ -132,14 +144,64 @@ pub struct LiveCaret {
 /// layout (a fresh worker, after the last one was stopped).
 pub const NOT_LAID_OUT: &str = "the pages are not laid out yet";
 
-/// Holds one live layout and answers calls about it.
+/// Most documents besides the one on show whose layouts are kept, and the
+/// most pages they may have together: going back to one of these takes no
+/// time, and long reports don't fill the memory.
+const KEPT_LAYOUTS: usize = 3;
+const KEPT_PAGES: usize = 200;
+
+/// A document's layout, for as long as its files and fonts stay the same.
+#[derive(Debug)]
+struct Kept {
+    document: LiveDocument,
+    world: String,
+    layout: LiveLayout,
+}
+
+/// Holds the live layout of the document on show and answers calls about
+/// it; beside it, those of the file's documents that were on show last
+/// (Phase MD).
 #[derive(Debug, Default)]
 pub struct LiveHost {
-    world: Option<String>,
-    layout: Option<LiveLayout>,
+    shown: Option<Kept>,
+    /// The latest first.
+    others: Vec<Kept>,
 }
 
 impl LiveHost {
+    /// Makes `document` the one on show; true when another was. Its own
+    /// layout is taken up again if it is still there.
+    fn show(&mut self, document: LiveDocument, prepared: Prepared, world: String) -> bool {
+        let same = self.shown.as_ref().is_some_and(|k| k.document == document);
+        if !same && let Some(mut left) = self.shown.take() {
+            left.layout.stop_check();
+            self.others.insert(0, left);
+            self.others.retain(|k| k.document.file == document.file);
+            let back = self.others.iter().position(|k| k.document == document);
+            self.shown = back.map(|at| self.others.remove(at));
+            let mut pages = 0;
+            self.others.truncate(KEPT_LAYOUTS);
+            self.others.retain(|k| {
+                pages += k.layout.document().map_or(0, |d| d.pages().len());
+                pages <= KEPT_PAGES
+            });
+        }
+        if self.shown.as_ref().is_none_or(|k| k.world != world) {
+            self.shown = Some(Kept {
+                document,
+                world,
+                layout: LiveLayout::new(prepared),
+            });
+        }
+        !same
+    }
+
+    /// Lets go of the layouts of documents that aren't on show, when memory
+    /// runs short.
+    pub fn drop_others(&mut self) {
+        self.others.clear();
+    }
+
     /// Answers `call`. An update needs the document, with a name for its
     /// files and fonts (`world`): while that stays the same, the layout
     /// before is kept and Typst reuses whatever the edit did not change.
@@ -154,28 +216,31 @@ impl LiveHost {
         document: Option<(Prepared, String)>,
         call: LiveCall,
     ) -> Result<LiveReply, TypesetError> {
-        if let LiveCall::Update { text } = call {
+        if let LiveCall::Update { document: of, text } = call {
             let (prepared, world) =
                 document.ok_or_else(|| compile_error("no document to lay out"))?;
             let markup = prepared.markup.clone();
-            let layout = match self.layout.take() {
-                Some(layout) if self.world.as_deref() == Some(world.as_str()) => layout,
-                _ => LiveLayout::new(prepared),
-            };
-            let layout = self.layout.insert(layout);
-            self.world = Some(world);
+            let another = self.show(of, prepared, world);
+            let layout = &mut self
+                .shown
+                .as_mut()
+                .ok_or_else(|| compile_error(NOT_LAID_OUT))?
+                .layout;
             let update = layout.update(&markup, text)?;
             return Ok(LiveReply::Laid {
                 pages: update.pages,
-                changed: update.changed,
+                // The pages drawn so far are another document's.
+                changed: if another {
+                    (0..update.pages).collect()
+                } else {
+                    update.changed
+                },
                 sizes: layout.page_sizes(),
             });
         }
         if matches!(call, LiveCall::Recheck) {
-            let layout = self
-                .layout
-                .as_mut()
-                .ok_or_else(|| compile_error(NOT_LAID_OUT))?;
+            let shown = self.shown.as_mut();
+            let layout = &mut shown.ok_or_else(|| compile_error(NOT_LAID_OUT))?.layout;
             layout.start_check()?;
             let Some(update) = layout.finish_check(false) else {
                 return Ok(LiveReply::Checking);
@@ -188,8 +253,9 @@ impl LiveHost {
             });
         }
         let layout = self
-            .layout
+            .shown
             .as_ref()
+            .map(|k| &k.layout)
             .filter(|l| l.document().is_some())
             .ok_or_else(|| compile_error(NOT_LAID_OUT))?;
         Ok(match call {

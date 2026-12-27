@@ -7,6 +7,8 @@
 //! such as `COPY ... TO`, `ATTACH`, `INSTALL`, `LOAD` or `SET` cannot be
 //! expressed at all.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::PipelineError;
@@ -870,6 +872,22 @@ impl Default for Limits {
 pub const MAX_LIMIT_ROWS: u64 = 10_000_000;
 
 impl DataQueries {
+    /// The first of `prefix1`, `prefix2`… that no source or view has as its
+    /// ID.
+    ///
+    /// # Errors
+    /// There are too many.
+    pub fn next_id(&self, prefix: &str) -> Result<Id, String> {
+        let sources = self.sources.iter().map(|s| s.id.as_str());
+        let views = self.pipelines.iter().map(|p| p.id.as_str());
+        let taken: BTreeSet<&str> = sources.chain(views).collect();
+        let next = (1..10_000)
+            .map(|n| format!("{prefix}{n}"))
+            .find(|id| !taken.contains(id.as_str()))
+            .ok_or("too many data sources")?;
+        Id::new(&next).map_err(|e| e.to_string())
+    }
+
     /// Parses and validates `data_queries.json`.
     pub fn from_json(bytes: &[u8], limits: &Limits) -> Result<Self, PipelineError> {
         if bytes.len() > limits.max_json_bytes {

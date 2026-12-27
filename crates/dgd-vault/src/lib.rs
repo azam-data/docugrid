@@ -32,7 +32,7 @@ pub use error::VaultError;
 pub use names::{MAX_SNAPSHOT_NAME, PartKind, classify};
 pub use package::{
     Credentials, Expect, LISTED_FORMAT_VERSION, Manifest, Opened, PACKAGE_FORMAT_VERSION, Package,
-    Protection, VaultLimits, open,
+    Protection, TakenDocuments, VaultLimits, open,
 };
 pub use save::{
     DRAFT_EXTENSION, DraftHold, DraftId, DraftInfo, RecoveryStore, read_limited, save, write_atomic,

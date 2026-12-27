@@ -10,8 +10,8 @@ use docugrid_media::AssetStore;
 use docugrid_typeset::job::STACK_SIZE;
 use docugrid_typeset::livehost::NOT_LAID_OUT;
 use docugrid_typeset::{
-    CaretMove, ExportPreset, FigureCache, Input, LiveCall, LivePrepared, LiveReply, LiveRunner,
-    LocalLive, NoData, Slot, TextPos, Theme, TypesetError, prepare_live,
+    CaretMove, ExportPreset, FigureCache, Input, LiveCall, LiveDocument, LivePrepared, LiveReply,
+    LiveRunner, LocalLive, NoData, Slot, TextPos, Theme, TypesetError, prepare_live,
 };
 use serde_json::json;
 
@@ -51,8 +51,19 @@ fn prepared(words: &str) -> LivePrepared {
 }
 
 fn update(live: &LocalLive, words: &str) -> (usize, Vec<usize>, Vec<(f64, f64)>) {
+    update_of(live, LiveDocument::default(), words)
+}
+
+fn update_of(
+    live: &LocalLive,
+    document: LiveDocument,
+    words: &str,
+) -> (usize, Vec<usize>, Vec<(f64, f64)>) {
     let p = prepared(words);
-    let call = LiveCall::Update { text: p.text };
+    let call = LiveCall::Update {
+        document,
+        text: p.text,
+    };
     match live.live(Some(p.prepared), call, TIMEOUT).unwrap() {
         LiveReply::Laid {
             pages,
@@ -74,6 +85,7 @@ fn questions_before_the_first_layout_are_refused() {
     let r = live.live(
         None,
         LiveCall::Update {
+            document: LiveDocument::default(),
             text: docugrid_typeset::TextMap::default(),
         },
         TIMEOUT,
@@ -84,6 +96,26 @@ fn questions_before_the_first_layout_are_refused() {
         matches!(&r, Err(TypesetError::Compile(m)) if m == &[NOT_LAID_OUT.to_owned()]),
         "{r:?}"
     );
+}
+
+/// Each document of a file has a layout of its own: another one on show has
+/// all its pages drawn, and a file opened next starts afresh.
+#[test]
+fn every_document_is_drawn_whole_when_it_comes_on_show() {
+    let live = LocalLive::default();
+    let of = |file, id: &str| LiveDocument {
+        file,
+        id: id.into(),
+    };
+    let (pages, changed, _) = update_of(&live, of(1, "a"), "October");
+    let all: Vec<usize> = (0..pages).collect();
+    assert_eq!(changed, all);
+    assert!(update_of(&live, of(1, "a"), "October").1.is_empty());
+    assert_eq!(update_of(&live, of(1, "b"), "October").1, all);
+    // Back again: the layout is the one left, the pages are drawn again.
+    assert_eq!(update_of(&live, of(1, "a"), "October").1, all);
+    assert!(update_of(&live, of(1, "a"), "October").1.is_empty());
+    assert_eq!(update_of(&live, of(2, "a"), "October").1, all);
 }
 
 #[test]
@@ -263,7 +295,10 @@ fn calls_and_replies_travel_as_json() {
     assert!(json.contains("\"line_end\""), "{json}");
     assert_eq!(serde_json::from_str::<LiveCall>(&json).unwrap(), call);
     let p = prepared("Hi");
-    let call = LiveCall::Update { text: p.text };
+    let call = LiveCall::Update {
+        document: LiveDocument::default(),
+        text: p.text,
+    };
     let back: LiveCall = serde_json::from_str(&serde_json::to_string(&call).unwrap()).unwrap();
     assert_eq!(back, call);
 }
@@ -292,7 +327,10 @@ fn laid_out(blocks: serde_json::Value) -> LocalLive {
         .join()
         .unwrap();
     let live = LocalLive::default();
-    let call = LiveCall::Update { text: p.text };
+    let call = LiveCall::Update {
+        document: LiveDocument::default(),
+        text: p.text,
+    };
     assert!(matches!(
         live.live(Some(p.prepared), call, TIMEOUT).unwrap(),
         LiveReply::Laid { .. }

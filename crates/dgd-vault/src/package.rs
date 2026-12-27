@@ -1,11 +1,11 @@
 //! The `.dgd` package: manifest, Canonical AST and optional parts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dgd_crypto::{Keyfile, MasterKey, OpenLimits, Passphrase, SealedKind};
 use docugrid_ast::{
-    AssetRef, Block, BlockContent, Document, DocumentEntry, DocumentId, DocumentList,
-    SCHEMA_VERSION,
+    AssetRef, AstError, Block, BlockContent, Document, DocumentEntry, DocumentId, DocumentList,
+    Removed, SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -304,6 +304,13 @@ fn image_assets(blocks: &[Block], out: &mut Vec<AssetRef>) {
     }
 }
 
+/// Documents taken out of a package, to put back or to forget.
+#[derive(Debug)]
+pub struct TakenDocuments {
+    place: Removed,
+    pub documents: BTreeMap<DocumentId, Document>,
+}
+
 impl Package {
     /// A package holding just a document.
     #[must_use]
@@ -395,6 +402,68 @@ impl Package {
         self.list.add(entry, group)?;
         self.others.insert(id.clone(), document);
         Ok(id)
+    }
+
+    /// Changes the names, the groups and the order of the documents; not
+    /// which there are, nor which is open.
+    ///
+    /// # Errors
+    /// [`VaultError`] if `change` fails or does more than that; the list is
+    /// then as it was.
+    pub fn arrange(
+        &mut self,
+        change: impl FnOnce(&mut DocumentList) -> Result<(), AstError>,
+    ) -> Result<(), VaultError> {
+        let mut next = self.list.clone();
+        change(&mut next)?;
+        next.validate()?;
+        let ids = |list: &DocumentList| -> BTreeSet<DocumentId> {
+            list.entries().map(|e| e.id.clone()).collect()
+        };
+        if next.open != self.list.open || ids(&next) != ids(&self.list) {
+            return Err(bad_part(LIST, "documents were added or lost"));
+        }
+        self.list = next;
+        Ok(())
+    }
+
+    /// Takes a document out of the package; not the open one.
+    ///
+    /// # Errors
+    /// [`VaultError`] if it is the open one or there is no such document.
+    pub fn take_document(&mut self, id: &DocumentId) -> Result<TakenDocuments, VaultError> {
+        let place = self.list.remove(id)?;
+        Ok(self.taken(place))
+    }
+
+    /// Takes a group and its documents out of the package.
+    ///
+    /// # Errors
+    /// [`VaultError`] if the open document is in it or there is no such
+    /// group.
+    pub fn take_group(&mut self, name: &str) -> Result<TakenDocuments, VaultError> {
+        let place = self.list.remove_group(name)?;
+        Ok(self.taken(place))
+    }
+
+    /// The documents that the list doesn't have any more.
+    fn taken(&mut self, place: Removed) -> TakenDocuments {
+        let list = &self.list;
+        let (kept, documents) = std::mem::take(&mut self.others)
+            .into_iter()
+            .partition(|(id, _)| list.entry(id).is_some());
+        self.others = kept;
+        TakenDocuments { place, documents }
+    }
+
+    /// Puts back what was taken out, where it was.
+    ///
+    /// # Errors
+    /// [`VaultError`] when the file has too many documents for it by now.
+    pub fn put_back(&mut self, taken: &TakenDocuments) -> Result<(), VaultError> {
+        self.list.put_back(taken.place.clone())?;
+        self.others.extend(taken.documents.clone());
+        Ok(())
     }
 
     /// Adds an image and returns its content-addressed reference.

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use dgd_dataworker::client::{Worker, WorkerOptions};
@@ -194,8 +195,10 @@ impl std::fmt::Debug for Step {
     }
 }
 
-/// The open document.
+/// The open file.
 struct OpenDoc {
+    /// Tells it from the files opened before, for the layouts kept.
+    number: u64,
     package: Package,
     history: History,
     theme: Theme,
@@ -247,6 +250,12 @@ struct OpenDoc {
     setting_rows: settings_ops::SettingRows,
 }
 
+/// A number for a file being opened that none had before.
+fn next_file_number() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 /// A document with one empty paragraph, so the editor has somewhere to type.
 fn blank_document(title: &str) -> Result<Document> {
     let mut document = Document::new(title).map_err(|e| e.to_string())?;
@@ -273,6 +282,7 @@ impl OpenDoc {
         let document = blank_document("Untitled report")?;
         let queries = empty_queries();
         Ok(Self {
+            number: next_file_number(),
             package: Package::new(document),
             history: History::new(DEFAULT_HISTORY_LIMIT),
             theme: Theme::default(),
@@ -353,6 +363,7 @@ impl OpenDoc {
         calc.set_settings(calc_values(&package.document().settings));
         calc.evaluate();
         Ok(Self {
+            number: next_file_number(),
             history: History::new(DEFAULT_HISTORY_LIMIT),
             trust: TrustGate::for_document(&queries),
             theme,
@@ -724,6 +735,23 @@ impl<H: Host> Session<H> {
             Request::AddDocument { title, group } => {
                 reply(self.add_document(&title, group.as_deref())?)
             }
+            Request::DuplicateDocument { id } => reply(self.duplicate_document(&id)?),
+            Request::RenameDocument { id, name } => {
+                reply(self.rename_document(&id, name.as_deref())?)
+            }
+            Request::MoveDocument { id, group, at } => reply(self.move_document(&id, &group, at)?),
+            Request::DeleteDocument { id } => reply(self.delete_document(&id)?),
+            Request::AddGroup { name } => {
+                reply(self.arrange_documents(|list| list.add_group(&name))?)
+            }
+            Request::RenameGroup { name, to } => {
+                reply(self.arrange_documents(|list| list.rename_group(&name, &to))?)
+            }
+            Request::MoveGroup { name, at } => {
+                reply(self.arrange_documents(|list| list.move_group(&name, at))?)
+            }
+            Request::DeleteGroup { name } => reply(self.delete_group(&name)?),
+            Request::RestoreDeleted => reply(self.restore_deleted()?),
             Request::SetDocumentSetting { name, value } => {
                 reply(self.set_document_setting(&name, value)?)
             }
@@ -748,7 +776,9 @@ impl<H: Host> Session<H> {
             Request::Templates => reply(self.templates()),
             Request::TemplatePreview { id } => self.template_preview(&id),
             Request::TemplateOpen { id } => reply(self.template_open(id.as_deref())?),
-            Request::TemplateCreate { values } => reply(self.template_create(&values)?),
+            Request::TemplateCreate { values, add_to } => {
+                reply(self.template_create(&values, add_to.as_deref())?)
+            }
             Request::KeepSampleFigures { tables } => reply(self.keep_sample_figures(&tables)?),
             Request::Unlock {
                 passphrase,
@@ -1485,6 +1515,7 @@ impl<H: Host> Session<H> {
         let theme_redo = doc.theme_history.redo_label(&doc.history);
         DocState {
             document: doc.package.open_id().to_string(),
+            document_name: doc.document_label(doc.package.open_id()),
             documents: doc.package.list().entries().count(),
             title: doc.document().title.clone(),
             file_name: doc.path.as_deref().map(file_name),
@@ -2771,22 +2802,7 @@ impl<H: Host> Session<H> {
     }
 
     pub(super) fn next_data_id(&self, prefix: &str) -> Result<Id> {
-        let taken = |s: &str| {
-            self.doc.queries.sources.iter().any(|x| x.id.as_str() == s)
-                || self
-                    .doc
-                    .queries
-                    .pipelines
-                    .iter()
-                    .any(|x| x.id.as_str() == s)
-        };
-        for n in 1..10_000 {
-            let candidate = format!("{prefix}{n}");
-            if !taken(&candidate) {
-                return Id::new(&candidate).map_err(|e| e.to_string());
-            }
-        }
-        Err("too many data sources".into())
+        self.doc.queries.next_id(prefix)
     }
 
     fn add_source(&mut self, display_name: String, kind: SourceKind) -> Result<(Id, Id)> {

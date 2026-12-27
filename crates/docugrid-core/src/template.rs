@@ -12,6 +12,7 @@
 //! with where it is, so the writer (or the model) can fix them all in one go.
 
 pub mod data;
+mod fit;
 pub mod library;
 mod pivot;
 
@@ -28,7 +29,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::session::block_references;
-use data::{ReportData, TemplateChart, TemplateData, TemplateFigure, TemplatePivot, TemplateTable};
+pub(crate) use data::ReportData;
+pub(crate) use fit::FileData;
+
+use data::{TemplateChart, TemplateData, TemplateFigure, TemplatePivot, TemplateTable};
 
 /// The `format` every template names.
 pub const FORMAT: &str = "docugrid-template";
@@ -251,6 +255,18 @@ impl Built {
         let mut report = Report::default();
         let made = self.data.build(&self.document.settings, &mut report);
         made.ok_or_else(|| report.to_text().trim_end().to_owned())
+    }
+
+    /// Adds them to what the open file has ([`Built::fit`]).
+    ///
+    /// # Errors
+    /// As for [`Built::report_data`]; `made` is then half done.
+    pub(crate) fn report_data_onto(&self, made: &mut ReportData) -> Result<(), String> {
+        let mut report = Report::default();
+        self.data
+            .build_onto(made, &self.document.settings, &mut report)
+            .then_some(())
+            .ok_or_else(|| report.to_text().trim_end().to_owned())
     }
 }
 
@@ -1099,6 +1115,7 @@ pub fn check(
         figures: file.figures,
         pivots: file.pivots,
         charts: file.charts,
+        shared: BTreeSet::new(),
     };
     check_document(
         &mut document,

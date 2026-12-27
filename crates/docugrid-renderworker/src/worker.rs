@@ -101,10 +101,13 @@ impl Worker {
                 // the whole cache took milliseconds a call on long
                 // reports, Phase 8 part 5). Drop the whole cache when the
                 // worker nears its memory cap (part 4).
-                docugrid_typeset::trim_cache(
+                // The layouts of documents that aren't on show go with it.
+                if docugrid_typeset::trim_cache(
                     dgd_sandbox::own_memory_bytes(),
                     crate::client::LIVE_MEMORY_BYTES,
-                );
+                ) {
+                    self.live.drop_others();
+                }
                 match out {
                     Ok(LiveReply::Svgs(pages)) => (
                         Response::Live(LiveReply::Svgs(Vec::new())),

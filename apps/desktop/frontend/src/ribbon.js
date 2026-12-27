@@ -330,6 +330,7 @@ const PANELS = {
         pri: 2,
         items: [
           { adopt: 'btn-split-preview', label: 'Page preview', icon: '◫', tip: 'Show the real pages beside the editor (Ctrl+P)' },
+          { adopt: 'btn-documents', label: 'Documents', icon: '❏', tip: 'Show or hide the documents of this file: add, open, rename, move or delete them' },
           { label: 'Outline', icon: '☰', tip: 'Show or hide the outline of sections and blocks', run: press('fmt-outline') },
           { adopt: 'btn-thumbs', label: 'Thumbnails', icon: '☷', tip: 'Show or hide every page small, to see the whole layout and jump to a page' },
         ],

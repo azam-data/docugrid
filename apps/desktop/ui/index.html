@@ -166,6 +166,7 @@
               <button id="btn-view-classic" class="btn-subtle" type="button" aria-pressed="false" title="The editor of earlier versions, for typing">Classic editor</button>
               <button id="btn-view-ruler" class="btn-subtle" type="button" aria-pressed="true" title="Show or hide the rulers: the page’s margins, and the paragraph’s indents and tab stops">Ruler</button>
               <button id="btn-two-pages" class="btn-subtle" type="button" aria-pressed="false">Two pages</button>
+              <button id="btn-documents" class="btn-subtle" type="button" aria-pressed="false">Documents</button>
               <button id="btn-thumbs" class="btn-subtle" type="button" aria-pressed="false">Thumbnails</button>
               <button id="btn-track" class="btn-subtle" type="button" aria-pressed="false">Track changes</button>
               <button id="btn-comments" class="btn-subtle" type="button" aria-pressed="false">Show comments</button>
@@ -177,6 +178,19 @@
             </div>
           </div>
           <div class="panes-row">
+            <!-- Phase MD: the documents of the file, in their groups. -->
+            <aside id="documents-panel" class="side-panel documents-panel hidden" aria-label="Documents">
+              <div class="panel-header">
+                <span>Documents</span>
+                <button id="btn-document-new" class="btn-subtle ol-head-btn" type="button" aria-haspopup="menu" title="Add a document or a group to this file">+ New ▾</button>
+                <button id="documents-close" class="btn-subtle btn-xs" type="button" aria-label="Close the documents list">✕</button>
+              </div>
+              <div id="document-list" class="document-list" role="tree" aria-label="Documents in this file"></div>
+              <div id="documents-deleted" class="documents-deleted hidden" role="status">
+                <span id="documents-deleted-name" dir="auto"></span>
+                <button id="documents-restore" class="btn-subtle btn-xs" type="button" title="Put it back where it was, with its text, comments and versions">Bring it back</button>
+              </div>
+            </aside>
             <aside id="doc-outline" class="side-panel outline-panel" aria-label="Outline">
               <div class="panel-header">
                 <span>Outline</span>
@@ -771,6 +785,7 @@
       <div class="modal-header"><strong id="tpl-title">New from template</strong></div>
       <div class="modal-body">
         <p id="tpl-description" class="muted"></p>
+        <p id="tpl-shared" class="muted hidden">Its tables, charts and page designs are added to this file, or shared where the file has the same ones. Fonts and styles stay this file’s own.</p>
         <div id="tpl-list" class="tpl-list" role="group" aria-label="Templates"></div>
         <div id="tpl-fields" class="tpl-fields hidden"></div>
         <ul id="tpl-problems" class="tpl-problems hidden"></ul>
