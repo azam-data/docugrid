@@ -210,3 +210,11 @@ styles, list formats and the report's look, 5 sessions).
   check`, clippy, the window and the keys in jsdom in both editors, a sample as a PDF
   and as a Word copy through LibreOffice. The rest (e2e, Windows) is in the pull
   request's checks.
+- **Memory of long reports:** the Windows check of a 1,056-page report came to 521 MB
+  against its limit of 520 (it had crept from 513 to 520 over the phases before). The
+  app's side is about 10 MB lower now: a picture is no longer copied three times while
+  it is made smaller (`docugrid-media`), the markup is freed once the worker has it
+  (`run_once` in `client.rs`), and the check's own JSON tree, which the app never has,
+  is freed before the report is read (`tests/support/report.rs`; about 5 of the 10). To
+  measure it on Linux, set `MALLOC_MMAP_THRESHOLD_=524288` for `benchcheck`. The render
+  worker, about 447 MB, is most of it: joining the pieces is its highest point.

@@ -370,27 +370,36 @@ impl RenderPool {
         })
     }
 
+    /// Runs `job` on `conn`. `prepared` is taken once the worker has it, so
+    /// that a long report's markup isn't kept beside the PDF that comes
+    /// back; it is still there after [`CallError::Full`].
     fn run_once(
         &self,
         conn: &mut Conn,
-        prepared: &Prepared,
+        prepared: &mut Option<Prepared>,
         job: &Job,
         timeout: Duration,
     ) -> Result<Response, CallError> {
-        let sending = self.data_for(conn, prepared)?;
-        let mut blobs: Vec<&[u8]> = vec![prepared.markup.as_bytes()];
+        let Some(p) = prepared.as_ref() else {
+            return Err(CallError::Gone("the report was sent before".into()));
+        };
+        let sending = self.data_for(conn, p)?;
+        let mut blobs: Vec<&[u8]> = vec![p.markup.as_bytes()];
         blobs.extend(sending.new.iter().map(|(_, b)| *b));
         let req = Request::Run {
             job: job.clone(),
             new_data: sending.hashes(),
             files: sending.files.clone(),
             fonts: sending.fonts.clone(),
-            figures: prepared.figures.clone(),
-            chunks: prepared.chunks.clone(),
+            figures: p.figures.clone(),
+            chunks: p.chunks.clone(),
         };
-        let (resp, out) = conn.call(&req, &blobs, timeout)?;
-        // The worker keeps what it was sent, even if the job failed.
+        conn.send(&req, &blobs)?;
+        // The worker keeps what it was sent, even if the job fails.
         sending.sent(conn);
+        drop(req);
+        *prepared = None;
+        let (resp, out) = conn.answer(timeout)?;
         conn.last_blobs = out;
         Ok(resp)
     }
@@ -459,14 +468,15 @@ impl Runner for RenderPool {
     ) -> Result<JobOutput, TypesetError> {
         let deadline = Instant::now() + timeout;
         let mut conn = self.take()?;
-        let mut result = self.run_once(&mut conn, &prepared, job, timeout);
+        let mut prepared = Some(prepared);
+        let mut result = self.run_once(&mut conn, &mut prepared, job, timeout);
         if matches!(result, Err(CallError::Full)) {
             // This worker holds too much old data: replace it.
             drop(conn);
             self.give_back(None);
             conn = self.take()?;
             let left = deadline.saturating_duration_since(Instant::now());
-            result = self.run_once(&mut conn, &prepared, job, left);
+            result = self.run_once(&mut conn, &mut prepared, job, left);
         }
         match result {
             Ok(resp) => {
@@ -755,14 +765,22 @@ impl Conn {
         blobs: &[&[u8]],
         timeout: Duration,
     ) -> Result<(Response, Vec<Vec<u8>>), CallError> {
+        self.send(req, blobs)?;
+        self.answer(timeout)
+    }
+
+    fn send(&mut self, req: &Request, blobs: &[&[u8]]) -> Result<(), CallError> {
         let mut w = std::io::BufWriter::new(&mut self.stdin);
         write_message(&mut w, req, blobs)
             .and_then(|()| {
                 use std::io::Write;
                 w.flush().map_err(FrameError::Io)
             })
-            .map_err(|e| CallError::Gone(format!("cannot send: {e}")))?;
-        drop(w);
+            .map_err(|e| CallError::Gone(format!("cannot send: {e}")))
+    }
+
+    /// The worker's answer to what was sent last.
+    fn answer(&mut self, timeout: Duration) -> Result<(Response, Vec<Vec<u8>>), CallError> {
         match self.rx.recv_timeout(timeout) {
             Ok(Ok(m)) => Ok(m),
             Ok(Err(e)) => Err(CallError::Gone(e.to_string())),
