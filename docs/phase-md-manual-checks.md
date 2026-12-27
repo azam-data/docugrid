@@ -42,3 +42,41 @@ with its settings.
 15. Remove the setting: the list of problems names the views that read it, and the PDF
     export is refused until it is back. The window shows it as not set in this document.
 16. Save, close and open the report: the same numbers, without a refresh.
+
+## The Documents panel (session 3)
+
+17. Open a report with a few pages. **View** › **Documents** shows the panel left of the outline, with one
+    group and the report in it. **File** › **Documents in this file** does the same.
+18. **+ New** › **Empty document…**: title `October`, group **New group…**. The new document opens, and the top
+    bar shows its name after the file's.
+19. Right-click **New group** › **Rename…**: `Monthly report`.
+20. Type a line in October. Click the first report: it comes back at once, with the cursor where it was.
+    Click October: the line is there. Undo works on the open document only.
+21. **Duplicate** October. The copy opens, called `October (copy)`. Press `F2` on it in the list and
+    call it `November`. Change its text: October stays as it was.
+22. Drag November onto the first group, then between two documents: a line shows where it will go. `Esc`
+    during a drag stops it. **Alt+Shift+Up** and **Down** move the document that has the focus.
+23. Move a group up and down from its menu. Fold it with a click on its name.
+24. **Move to group…** offers the groups there are.
+25. Delete November: it goes without a question, and the foot of the panel offers **Bring it back**. Press it:
+    November is where it was, and its undo still works.
+26. Delete a document, save, then bring it back and save again. Close and open the file: it is there.
+27. Delete the group with the open document in it: the next document opens. Bring it back.
+28. With one document left, **Delete** is greyed.
+29. Keep a version of October (**File** › **Version history…**). The other document's list doesn't show it. Delete
+    October and bring it back: the version is there.
+30. Set Period to `Oct` in October and to `Nov` in November (**Document settings…** in each one's menu). A table
+    made from a view that reads it (items 12 and 13) shows each one's own numbers when you go from one to the other.
+31. **+ New** › **From a template…** › Quarterly report. It joins the file, with its tables in Tables & Calc and its
+    cover, contents and pages; its fonts are your report's.
+32. Add the same template again. No second set of tables comes with it; a changed figure in Deposits shows in
+    both reports.
+33. Add the Formal letter to the same file: its page has its own logo and margins, and the reports
+    beside it haven't changed.
+34. In Tables & Calc, Undo after item 33 or 31 takes the template's tables away, and Redo brings them back.
+    **Refresh** gives the same pivot numbers.
+35. Save, close and open the file: the panel opens by itself, with the document that was open last.
+36. In a report of 100 pages or more with a short second document, go from one to the other: the second shows
+    at once, the long one within a few seconds, and typing in either is as fast as before.
+37. Drag a block in the **outline** to another place. If nothing moves, tell me: it is an older feature that may never
+    have worked on Windows.

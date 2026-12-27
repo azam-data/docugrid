@@ -12,7 +12,7 @@ import { openSettings } from './settings.js';
 import { openTemplates } from './templates.js';
 import { deletedNote, dropPlace, freeGroupName, placeOf, stepPlace } from './documentsmodel.js';
 
-const NEW_GROUP = '\n'; // no group can be called this
+const NEW_GROUP = ''; // no group can be called this
 
 const panel = {
   open: false,
@@ -20,8 +20,8 @@ const panel = {
   /** What the last delete took away, while it can come back. */
   deleted: null,
   folded: new Set(),
-  /** The document being dragged. */
-  dragged: null,
+  /** A drag has just ended: its click is no click. */
+  dragged: false,
   /** Where the cursor was in each document when it was left. */
   cursors: new Map(),
   /** What the list was last drawn for. */
@@ -236,10 +236,9 @@ function documentRow(doc) {
       'aria-level': '2',
       'aria-selected': String(doc.open),
       tabindex: doc.open ? '0' : '-1',
-      draggable: 'true',
-      title: doc.name,
+      title: `${doc.name}\nClick to open. Drag to move. Right-click for more.`,
       'data-document': doc.id,
-      onclick: () => openDocument(doc.id),
+      onclick: () => !panel.dragged && openDocument(doc.id),
     },
     h('span', { class: 'ol-label', dir: 'auto' }, doc.name),
     moreButton(documentMenu, doc, doc.name),
@@ -338,53 +337,58 @@ function onKey(e) {
 
 // ---------------------------------------------------------------- dragging
 
-const below = (e, row) => {
-  const box = row.getBoundingClientRect();
-  return e.clientY > box.top + box.height / 2;
-};
+// With the mouse alone: in the Windows app the web view's own drag and drop
+// is taken up by files dropped on the window.
+
+/** How far the mouse goes before a press is a drag (CSS pixels). */
+const DRAG_FROM = 5;
 
 function clearDrop() {
   for (const r of rows()) r.classList.remove('drop-above', 'drop-below', 'drop-in');
 }
 
-/** Where the dragged document would go from here: { row, mark, to }. */
-function dropAt(e) {
-  const row = e.target.closest?.('.ol-row');
-  if (!row || !panel.dragged) return null;
+/** Where document `id` would go from here: { row, mark, to }. */
+function dropAt(id, x, y) {
+  const row = document.elementFromPoint(x, y)?.closest('#document-list .ol-row');
+  if (!row) return null;
   if (row.dataset.group !== undefined) return { row, mark: 'drop-in', to: { group: row.dataset.group } };
-  const under = below(e, row);
-  const to = dropPlace(panel.groups, panel.dragged, row.dataset.document, under);
-  return to && { row, mark: under ? 'drop-below' : 'drop-above', to };
+  const box = row.getBoundingClientRect();
+  const below = y > box.top + box.height / 2;
+  const to = dropPlace(panel.groups, id, row.dataset.document, below);
+  return to && { row, mark: below ? 'drop-below' : 'drop-above', to };
 }
 
-function initDragging(list) {
-  list.addEventListener('dragstart', (e) => {
-    const id = e.target.closest?.('.doc-row')?.dataset.document;
-    if (!id) return;
-    panel.dragged = id;
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', '');
-  });
-  list.addEventListener('dragover', (e) => {
+function startDrag(e) {
+  const id = e.button === 0 && !e.target.closest('.doc-more') && e.target.closest('.doc-row')?.dataset.document;
+  if (!id) return;
+  let dragging = false;
+  let drop = null;
+  const onMove = (m) => {
+    dragging ||= Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > DRAG_FROM;
+    if (!dragging) return;
+    m.preventDefault();
     clearDrop();
-    const drop = dropAt(e);
-    if (!drop) return;
-    e.preventDefault();
-    drop.row.classList.add(drop.mark);
-  });
-  list.addEventListener('dragleave', clearDrop);
-  list.addEventListener('drop', (e) => {
-    const drop = dropAt(e);
-    const id = panel.dragged;
+    drop = dropAt(id, m.clientX, m.clientY);
+    drop?.row.classList.add(drop.mark);
+  };
+  const stop = () => {
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+    document.removeEventListener('keydown', onEscape, true);
     clearDrop();
-    if (!drop) return;
-    e.preventDefault();
-    change('move_document', { id, ...drop.to });
-  });
-  list.addEventListener('dragend', () => {
-    panel.dragged = null;
-    clearDrop();
-  });
+  };
+  const onUp = () => {
+    stop();
+    if (!dragging) return;
+    // The click that ends a drag opens nothing.
+    panel.dragged = true;
+    window.setTimeout(() => (panel.dragged = false), 0);
+    if (drop) change('move_document', { id, ...drop.to });
+  };
+  const onEscape = (k) => k.key === 'Escape' && stop();
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', onUp);
+  document.addEventListener('keydown', onEscape, true);
 }
 
 // ---------------------------------------------------------------- start
@@ -418,5 +422,5 @@ export function initDocuments() {
   $('btn-document-new').addEventListener('click', (e) => newMenu(e.currentTarget));
   $('documents-restore').addEventListener('click', () => change('restore_deleted'));
   $('document-list').addEventListener('keydown', onKey);
-  initDragging($('document-list'));
+  $('document-list').addEventListener('mousedown', startDrag);
 }

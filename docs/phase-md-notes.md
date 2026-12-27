@@ -31,7 +31,7 @@ phases before; their lines marked **Phase MD** are for this one.
 
 1. **MD-1:** the file format. (Done.)
 2. **MD-2:** document settings that live values, tables, charts and pivots read. (Done.)
-3. **MD-3:** the Documents panel.
+3. **MD-3:** the Documents panel. (Done.)
 4. **MD-4:** style changes for each document.
 5. and 6. **MD-5:** export and print a group; printing from the app.
 7. **MD-6:** mail merge; the phase's end.
@@ -74,8 +74,7 @@ phases before; their lines marked **Phase MD** are for this one.
   last save are laid out to see which faces they use; for the others, what is kept of
   their families stays.
 - **Agents:** `documents`, `switch_document { id }`, `add_document { title, group? }`; the
-  state has `document` (the open id) and `documents` (how many). In the MCP text. The app
-  itself doesn't send them yet, so there is no Help text: it comes with the panel.
+  state has `document` (the open id) and `documents` (how many). In the MCP text.
 
 ## Document settings (session 2)
 
@@ -109,29 +108,67 @@ phases before; their lines marked **Phase MD** are for this one.
 - **Templates** may have `document.settings`, with fields in a text, and pivot filters that
   read them (in TEMPLATE-GUIDE.md).
 
+## The Documents panel (session 3)
+
+- **The list's changes** are in `DocumentList` (`rename`, `move_to`, `add_group`, `rename_group`,
+  `move_group`, `remove`, `remove_group`, `put_back`): each does all or nothing. `Package::arrange`
+  runs those that add or lose no document; `take_document`, `take_group` and `put_back` are the
+  rest. The session's side is in `documents_ops.rs`. These answer `documents` (the list, `deleted`
+  and the state), or `document` when another one was opened by it.
+- **Commands:** `duplicate_document`, `rename_document`, `move_document`, `delete_document`,
+  `add_group`, `rename_group`, `move_group`, `delete_group`, `restore_deleted`, and
+  `template_create { add_to }`. All in the MCP text. State has `document_name`.
+- **Deleting asks nothing, because it can be taken back** (`restore_deleted`, the last one
+  first, 20 at most) until the file is closed, also after a save. `Deleted` keeps the text, undo steps
+  and versions; Calc's renames go into it too. A Calc step made together with one of its edits
+  waits for it to come back. The other changes of the list have no undo.
+- **A template into the open file** (`template/fit.rs`): a table with the same columns, a pivot
+  with the same layout and a key figure with the same formula are shared; anything else by a taken name
+  is renamed (`Deposits_2`) in the template's data and text first. Charts are always the
+  document's own. Its page designs join the theme (`join_look`), under a new name if the file has
+  another by that name; its own styles only where the file has none by that id; **fonts, sizes and
+  colours stay the file's**. The data is one step of Calc's undo.
+- **Layouts:** `LiveCall::Update` names the document (`LiveDocument`: a number for the opened file
+  and the document's id). `LiveHost` keeps the layout of the one on show and of the last three
+  others of the file, 200 pages together at most, and drops those first when memory runs short. An
+  update for another document than the last one answers with every page as changed.
+- **The app:** `documents.js` (panel, menus, keys, dragging), `documentsmodel.js`. The panel is left of
+  the outline; View › Documents or File › Documents in this file shows it, and it opens by itself for a
+  file with several documents. A switch goes through `open-answer` like an opened file, with
+  the cursor put back where it was. `openTemplates(group, made)` adds to the file.
+  Dragging uses mouse events: the web view on Windows gives HTML drag and drop to files dropped
+  on the window. **The outline's own drag (`outline.js`) uses the HTML kind and may not work in the
+  Windows app; nobody has checked.**
+
 ### For the next sessions
 
-- **MD-3, settings:** the panel can open the window with `openSettings()` or take its list
-  over (`settingRows`, `settingsFrom`); it is of the open document. A deleted document's kept
-  rows are left out at the next save (only listed documents are written). A duplicate needs
-  nothing: `SettingRows::of` takes the rows of a document with the same settings.
-  Renaming a setting isn't written: it would go through every document, formula and step, as
-  `rename_in_documents` does.
+- **MD-4, where the look is read:** the file has one `Theme` (`OpenDoc::theme`, `theme.json`), used by
+  `snapshot`, `kept_fonts`, `used_faces`, the state's `styles`, `type_look`, `page_looks`
+  and `master_pages`, and the Word export. Per-document changes belong in `Document` (then undo,
+  versions, duplicates and the file part follow by themselves, as with `settings`), and one function
+  that gives the theme with them put on top, used in all those places. `snapshot` is called with the
+  package switched for a moment in `used_faces`, so it should read them from `document()`.
+- **MD-4, theme undo:** `ThemeHistory` holds whole themes; `Elsewhere` forgets a document's theme steps
+  when the theme changed meanwhile. Changes kept in the document need none of that.
+- **MD-4, templates:** `join_look` could put the template's fonts, sizes and colours in the
+  document as its own changes, in place of leaving them out. The window's note (`tpl-shared` in
+  `index.html`), the `template_create` text in `ipc.rs` and `TEMPLATE-GUIDE.md` say or imply what happens now.
 - **MD-5 and MD-6:** `work_out(id, false)` puts a document's numbers in Calc and the charts
   without opening it; end with the open one. For mail merge, set the settings from the row's
   cells and call it for each row, but don't keep the rows. A number is shown plain (`1250000`):
   mail merge may want the cell's own format, for example by filling a text.
-- **MD-3:** rename, move, duplicate and delete are not written; add them to `DocumentList`
-  and `Package` beside `add`. Decide whether they can be undone (adding can't). Deleting
-  must drop the document's versions (`Versions::read` does so on opening), its entry in
-  `Documents::elsewhere` and `edited`, and Calc steps linked to it. A duplicate can keep
-  its block ids: they are unique within a document only. `chart_list` has the blocks of the
-  open document; `chart_delete` refuses a chart that another one shows.
 - **MD-5:** a combined export must give block ids that two documents share new names, and
   start list numbers and citations afresh in each document.
 
+- **A renamed setting** isn't written: it would go through every document, formula and step, as
+  `rename_in_documents` does.
+
 ### Known limits
 
+- "New group…" in the windows makes a group called New group, to rename after.
+- A document can't be copied from one file to another.
+- Deleting a document leaves the tables and charts that only it used.
+- The panel keeps no place of its own between files: it opens for a file with several documents.
 - Broken references are listed for the open document only; so are find, spelling and the
   word count.
 - Standard texts and sources are each document's own.
@@ -150,3 +187,8 @@ phases before; their lines marked **Phase MD** are for this one.
   stand-in for the data engine (`settings_ops_tests.rs`). The test with the real one,
   `views_read_the_settings_of_the_open_document`, is the fifth that fails on the cloud
   machine for want of it: its first real run is session 7's checks.
+- **Session 3, on the cloud machine:** the same tests (the same six failures: five need the data
+  engine, one the font test beside another), the render worker's, clippy, the red-team cases `documents`,
+  and the panel with jsdom. Not run: the Windows app, e2e, memory with several long
+  documents. A pivot that reads a setting, in a template added to a file, needs the engine
+  too: item 34 of the manual checks.

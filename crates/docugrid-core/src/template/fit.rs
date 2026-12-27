@@ -3,7 +3,7 @@
 //! shared, so that a second report from one template reads the same tables;
 //! what the file has another of by that name gets a name of its own.
 
-use docugrid_ast::{Block, BlockContent, Document};
+use docugrid_ast::BlockContent;
 use docugrid_calc::structref::{Rename, rename_refs};
 use docugrid_calc::{CalcWorkbook, TableGeometry};
 use docugrid_charts::ChartSet;
@@ -12,7 +12,7 @@ use docugrid_typeset::theme::{MasterPage, Theme};
 
 use super::Built;
 use super::data::{TemplateCell, TemplateData, TemplateTable, is_formula, reads_table};
-use crate::calcdoc::rename_block;
+use crate::calcdoc::{document_blocks, rename_block};
 
 /// The data of the open file.
 pub(crate) struct FileData<'a> {
@@ -31,12 +31,6 @@ fn free_name(name: &str, free: impl Fn(&str) -> bool) -> String {
         }
         n += 1;
     }
-}
-
-fn blocks(document: &mut Document) -> impl Iterator<Item = &mut Block> {
-    let texts = document.saved_texts.iter_mut().flat_map(|t| &mut t.blocks);
-    let sections = document.sections.iter_mut().flat_map(|s| &mut s.blocks);
-    sections.chain(texts)
 }
 
 impl Built {
@@ -140,7 +134,7 @@ impl Built {
             Rename::Table { old, new } if t.eq_ignore_ascii_case(old) => Some(new.to_owned()),
             _ => None,
         };
-        for block in blocks(&mut self.document) {
+        for block in document_blocks(&mut self.document) {
             if let Some(renamed) = rename_block(block, &mut |r| rename_refs(r, rename), &table) {
                 *block = renamed;
             }
@@ -154,7 +148,7 @@ impl Built {
         if let Some(made) = self.data.charts.remove(old) {
             self.data.charts.insert(new.clone(), made);
         }
-        for block in blocks(&mut self.document) {
+        for block in document_blocks(&mut self.document) {
             if let BlockContent::Chart { chart, .. } = &mut block.content
                 && chart == old
             {

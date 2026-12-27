@@ -22,7 +22,7 @@ use docugrid_typeset::Theme;
 use super::{
     OpenDoc, Result, Session, blank_document, theme_ops::ThemeHistory, versions_ops::TakenVersions,
 };
-use crate::calcdoc;
+use crate::calcdoc::{self, document_blocks};
 use crate::host::Host;
 use crate::ipc::{DocumentView, GroupView, Response};
 
@@ -271,13 +271,6 @@ impl OpenDoc {
         self.changes.mark();
         Ok(())
     }
-}
-
-/// The blocks of a document's text and of its standard texts.
-fn document_blocks(document: &mut Document) -> impl Iterator<Item = &mut Block> {
-    let texts = document.saved_texts.iter_mut().flat_map(|t| &mut t.blocks);
-    let sections = document.sections.iter_mut().flat_map(|s| &mut s.blocks);
-    sections.chain(texts)
 }
 
 /// `block` with a renamed table, sheet or named cell as it is called now;
