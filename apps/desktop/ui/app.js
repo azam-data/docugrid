@@ -28241,7 +28241,7 @@
   var ownStyle = (state, id) => styleParts(state?.own_look?.styles?.[id]);
   var firstScope = (own) => own.length ? "document" : "file";
   function scopeNote(scope, own) {
-    if (scope === "file") return own.length ? `This document keeps its own ${own.join(", ")}.` : "All documents of the file change, but for what one has set itself.";
+    if (scope === "file") return own.length ? `This document keeps its own ${own.join(", ")}.` : "All documents of the file change, except where one has a look of its own.";
     return own.length ? `This document’s own: ${own.join(", ")}. The rest follows the file.` : "Only what you change here is this document’s own. The rest follows the file.";
   }
   var scopeName = (state, scope) => scope === "file" ? `The whole file (${state.documents === 1 ? "1 document" : `${state.documents} documents`})` : `Only this document: ${state.document_name}`;
@@ -28685,7 +28685,7 @@
     const used = n ? `${n === 1 ? "One text uses" : `${n} texts use`} it, and will look as without it.` : "No text uses it.";
     dialog(
       `Delete the style ${style.name}?`,
-      `${used}${store.state.documents > 1 ? " It goes from the whole file: other documents may use it too." : ""} Undo brings it back.`,
+      `${used}${store.state.documents > 1 ? " That is in this document: the style goes from the whole file, and others may use it too." : ""} Undo brings it back.`,
       [],
       "Delete",
       async () => {
@@ -28880,7 +28880,7 @@
   }
 
   // src/pagesetup.js
-  function pageForm(values, used, newName) {
+  function pageForm(values, place3, newName) {
     const unit = windowUnit();
     const u = unitName(unit);
     const { inputs, pick: pick2, text: text2, number, length, tick, read } = formFields("ps", values);
@@ -28893,7 +28893,7 @@
       { class: "page-setup" },
       row(
         pick2("apply", "Change", [
-          ["page", `${values.name}, for ${used} on it`],
+          ["page", `For ${place3}`],
           ["new", "A new master page, for this section only"]
         ]),
         text2("name", "Master page name")
@@ -28950,7 +28950,8 @@
       if (s.attrs.master_page === section.master_page) sections += 1;
     });
     const used = sections === 1 ? "the one section" : `all ${sections} sections`;
-    return { section, look: look2, looks, used };
+    const place3 = `${used} on ${look2.label}${store.state.documents > 1 ? ", in the file’s other documents too" : ""}`;
+    return { section, look: look2, looks, place: place3 };
   }
   async function sendSetup(request) {
     const r = await callInOrder("set_page_setup", request);
@@ -28967,9 +28968,9 @@
   function openPageSetup() {
     const target = setupTarget();
     if (!target) return;
-    const { section, look: look2, looks, used } = target;
+    const { section, look: look2, looks, place: place3 } = target;
     const names = Object.values(looks).map((l) => l.label);
-    const form = pageForm({ ...formFromSetup(look2.setup), apply: "page" }, used, copyName(look2.label, names));
+    const form = pageForm({ ...formFromSetup(look2.setup), apply: "page" }, place3, copyName(look2.label, names));
     dialog("Page setup", form.node, [], "Apply", () => {
       const values = form.read();
       const { setup, error } = setupFromForm(values, windowUnit());
@@ -28989,7 +28990,7 @@
   async function toggleHyphenation(button5) {
     const scope = await askScope(button5);
     if (!scope) return;
-    const on2 = !(store.state && store.state.type_look && store.state.type_look.hyphenate);
+    const on2 = !lookIn(scope).type_look.hyphenate;
     if (!await changeTheme("set_hyphenation", { on: on2, scope }, "Hyphenation could not be changed.")) return;
     toast(on2 ? `Long words are hyphenated now, in the whole ${scope === "file" ? "report" : "document"}.` : "Hyphenation is off: only justified text is hyphenated.");
     window.setTimeout(focusDocument, 0);
@@ -31193,12 +31194,12 @@
   function openPageDesign() {
     const target = setupTarget();
     if (!target) return;
-    const { section, look: look2, looks, used } = target;
+    const { section, look: look2, looks, place: place3 } = target;
     const same3 = sameEverywhere(Object.values(looks).map((l) => l.setup));
     const values = formFromDesign(look2.setup);
     for (const part of PARTS2) values[`all-${part}`] = same3[part];
     const form = designForm(values, look2.setup.mirror_margins);
-    const intro = h("p", { class: "muted" }, `Drawn behind the text of ${used} on ${look2.label}.`);
+    const intro = h("p", { class: "muted" }, `Drawn behind the text of ${place3}.`);
     dialog("Page design", h("div", null, intro, form.node), [], "Apply", () => {
       const read = form.read();
       const { design, error } = designFromForm(read);

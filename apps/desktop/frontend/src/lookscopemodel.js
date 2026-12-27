@@ -36,7 +36,7 @@ export const firstScope = (own) => (own.length ? 'document' : 'file');
 /** The line under the choice: what the document has of its own (`own`, in
  * words), and what that means for a change in `scope`. */
 export function scopeNote(scope, own) {
-  if (scope === 'file') return own.length ? `This document keeps its own ${own.join(', ')}.` : 'All documents of the file change, but for what one has set itself.';
+  if (scope === 'file') return own.length ? `This document keeps its own ${own.join(', ')}.` : 'All documents of the file change, except where one has a look of its own.';
   return own.length ? `This document’s own: ${own.join(', ')}. The rest follows the file.` : 'Only what you change here is this document’s own. The rest follows the file.';
 }
 

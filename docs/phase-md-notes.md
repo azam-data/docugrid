@@ -32,7 +32,7 @@ phases before; their lines marked **Phase MD** are for this one.
 1. **MD-1:** the file format. (Done.)
 2. **MD-2:** document settings that live values, tables, charts and pivots read. (Done.)
 3. **MD-3:** the Documents panel. (Done.)
-4. **MD-4:** style changes for each document.
+4. **MD-4:** style changes for each document. (Done.)
 5. and 6. **MD-5:** export and print a group; printing from the app.
 7. **MD-6:** mail merge; the phase's end.
 
@@ -140,31 +140,53 @@ phases before; their lines marked **Phase MD** are for this one.
   on the window. **The outline's own drag (`outline.js`) uses the HTML kind and may not work in the
   Windows app; nobody has checked.**
 
+## A document's own look (session 4)
+
+- **The model:** `Document::look` (`docugrid-ast/src/ownlook.rs`): `DocumentLook { type: TypeChange,
+  styles: { id: StyleChange } }`, only what differs from the theme, so undo, versions, duplicates and the file
+  part follow by themselves. The edit command `set_look` puts the whole of it. A part that the file sets
+  and the document has automatic is named (`not_from_file` for words, the format's `not_from_style` for
+  the rest). `InParts` is the one place that knows the parts of a look; `ParagraphFormat::over` uses it too.
+- **Putting it on top:** `Theme::with_look` (`docugrid-typeset/src/theme/ownlook.rs`), and in the session
+  `OpenDoc::theme_of(document)`. **`OpenDoc::theme` is the file's alone: whatever lays out or shows a document
+  asks `theme_of`.** The Word copy, the preview and the kept fonts get it that way. Master pages are not in it.
+  Headings 4 to 6 follow the document's Heading 3 where the file's follow the file's.
+- **Requests:** `scope: "file"` (the usual) or `"document"` on `set_report_look`, `set_document_font`,
+  `set_hyphenation` and `save_style`, which take the whole look wanted; the session keeps the difference
+  (`changes_from`, `StyleChange::between`). `follow_file_look { style? }` goes back. `set_report_look` now has
+  `font` and `hyphenate`. In the state, `type_look` and `styles` are with the changes on top, `own_look` has the
+  changes and `file_look` the look without them (both left out when there are none). In the MCP text.
+- **The app:** `lookscope.js` (the choice at the top of a window, `scopeChoice`; a menu for the Font and
+  Hyphenation buttons, `askScope`) and `lookscopemodel.js`. A file with one document and no changes of its own
+  isn't asked. A window starts at the document when that has changes there, else at the file; going to the other
+  takes along only what was changed in the window (`carry`, `carryStyle`). Page setup says that other
+  documents have the same master page. The Hyphenation button did nothing since Phase 12 (a missing import): mended.
+- **Decisions:** a new style, a style's name and deleting one are for the whole file. A new document, also from a
+  template, starts with the file's look (the template's own fonts, sizes and colours are still left out).
+
 ### For the next sessions
 
-- **MD-4, where the look is read:** the file has one `Theme` (`OpenDoc::theme`, `theme.json`), used by
-  `snapshot`, `kept_fonts`, `used_faces`, the state's `styles`, `type_look`, `page_looks`
-  and `master_pages`, and the Word export. Per-document changes belong in `Document` (then undo,
-  versions, duplicates and the file part follow by themselves, as with `settings`), and one function
-  that gives the theme with them put on top, used in all those places. `snapshot` is called with the
-  package switched for a moment in `used_faces`, so it should read them from `document()`.
-- **MD-4, theme undo:** `ThemeHistory` holds whole themes; `Elsewhere` forgets a document's theme steps
-  when the theme changed meanwhile. Changes kept in the document need none of that.
-- **MD-4, templates:** `join_look` could put the template's fonts, sizes and colours in the
-  document as its own changes, in place of leaving them out. The window's note (`tpl-shared` in
-  `index.html`), the `template_create` text in `ipc.rs` and `TEMPLATE-GUIDE.md` say or imply what happens now.
 - **MD-5 and MD-6:** `work_out(id, false)` puts a document's numbers in Calc and the charts
   without opening it; end with the open one. For mail merge, set the settings from the row's
   cells and call it for each row, but don't keep the rows. A number is shown plain (`1250000`):
   mail merge may want the cell's own format, for example by filling a text.
 - **MD-5:** a combined export must give block ids that two documents share new names, and
   start list numbers and citations afresh in each document.
+- **MD-5, looks:** each document of the group has its own `theme_of(document)`. The typesetter and the Word export
+  take one theme for all they are given. For a PDF, lay out each document with its own and join them. In Word,
+  styles are by name for the whole file: a style or heading that two documents show differently needs an id and name
+  of its own for each look (`own_styles.rs`), or its look written out. `snapshot` reads the open document; `used_faces`
+  shows how to take another one's (switch the package for a moment).
 
 - **A renamed setting** isn't written: it would go through every document, formula and step, as
   `rename_in_documents` does.
 
 ### Known limits
 
+- A document can't change line spacing of the whole text, table and figure words, or master pages for itself: for
+  other pages it takes a copy of the master page.
+- A file with a document that has a look of its own can't be opened by an older DocuGrid ("unknown field `look`").
+- "No text uses it" in the window that deletes a style counts the open document only.
 - "New group…" in the windows makes a group called New group, to rename after.
 - A document can't be copied from one file to another.
 - Deleting a document leaves the tables and charts that only it used.
@@ -192,3 +214,8 @@ phases before; their lines marked **Phase MD** are for this one.
   and the panel with jsdom. Not run: the Windows app, e2e, memory with several long
   documents. A pivot that reads a setting, in a template added to a file, needs the engine
   too: item 34 of the manual checks.
+- **Session 4, on the cloud machine:** the same tests (the same six failures), typeset's, clippy, the red-team cases
+  `documents`, `look` and `settings`, 248 unit tests, the windows with jsdom in both editors, and a Word copy whose
+  styles were read (not opened). Not run: the Windows app, e2e, typing speed (a key copies the theme as before, and
+  puts the changes on top when there are any). The disk filled up at 60 GB of builds: test programs take 1 GB each, so
+  delete those in `target/debug/deps` between packages.

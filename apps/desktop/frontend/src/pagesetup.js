@@ -8,14 +8,14 @@ import { callInOrder } from './ipc.js';
 import { focusDocument, pagesText } from './pageedit.js';
 import { formFields, heading, row, ticks } from './pageform.js';
 import { copyName, formFromSetup, LINE_NUMBERS, LISTS, NUMBERINGS, ORIENTATIONS, PAPERS, roomText, setupFromForm, SIDES, textArea } from './pagesetupmodel.js';
-import { askScope } from './lookscope.js';
+import { askScope, lookIn } from './lookscope.js';
 import { emit, setState, store } from './store.js';
 import { changeTheme } from './themechange.js';
 import { windowUnit } from './units.js';
 import { unitName } from './unitsmodel.js';
 
 /** The form for `values`: `node` to show, and `read` to get them back. */
-function pageForm(values, used, newName) {
+function pageForm(values, place, newName) {
   const unit = windowUnit();
   const u = unitName(unit);
   const { inputs, pick, text, number, length, tick, read } = formFields('ps', values);
@@ -28,7 +28,7 @@ function pageForm(values, used, newName) {
     { class: 'page-setup' },
     row(
       pick('apply', 'Change', [
-        ['page', `${values.name}, for ${used} on it`],
+        ['page', `For ${place}`],
         ['new', 'A new master page, for this section only'],
       ]),
       text('name', 'Master page name'),
@@ -90,7 +90,9 @@ export function setupTarget() {
     if (s.attrs.master_page === section.master_page) sections += 1;
   });
   const used = sections === 1 ? 'the one section' : `all ${sections} sections`;
-  return { section, look, looks, used };
+  // The documents of a file share its master pages.
+  const place = `${used} on ${look.label}${store.state.documents > 1 ? ', in the file’s other documents too' : ''}`;
+  return { section, look, looks, place };
 }
 
 /** Sends a `set_page_setup` request and shows the pages it made; false when
@@ -113,9 +115,9 @@ export async function sendSetup(request) {
 export function openPageSetup() {
   const target = setupTarget();
   if (!target) return;
-  const { section, look, looks, used } = target;
+  const { section, look, looks, place } = target;
   const names = Object.values(looks).map((l) => l.label);
-  const form = pageForm({ ...formFromSetup(look.setup), apply: 'page' }, used, copyName(look.label, names));
+  const form = pageForm({ ...formFromSetup(look.setup), apply: 'page' }, place, copyName(look.label, names));
   dialog('Page setup', form.node, [], 'Apply', () => {
     const values = form.read();
     const { setup, error } = setupFromForm(values, windowUnit());
@@ -137,7 +139,7 @@ export function openPageSetup() {
 export async function toggleHyphenation(button) {
   const scope = await askScope(button);
   if (!scope) return;
-  const on = !(store.state && store.state.type_look && store.state.type_look.hyphenate);
+  const on = !lookIn(scope).type_look.hyphenate;
   if (!(await changeTheme('set_hyphenation', { on, scope }, 'Hyphenation could not be changed.'))) return;
   toast(on ? `Long words are hyphenated now, in the whole ${scope === 'file' ? 'report' : 'document'}.` : 'Hyphenation is off: only justified text is hyphenated.');
   window.setTimeout(focusDocument, 0);

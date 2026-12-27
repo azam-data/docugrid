@@ -80,3 +80,24 @@ with its settings.
     at once, the long one within a few seconds, and typing in either is as fast as before.
 37. Drag a block in the **outline** to another place. If nothing moves, tell me: it is an older feature that may never
     have worked on Windows.
+
+## A look of its own for each document (session 4)
+
+38. In a file with one document, **Layout** › **Report look** asks nothing about where the change goes.
+39. Add a second document, October. **Report look** now starts with **Change it for**: the whole file, or only
+    this document. Make the text 13 points for October alone: only October changes. The other document stays as it was.
+40. Open the window again in October: it starts at **Only this document** and says that the text size is its own.
+41. In the other document, change the heading colour for the whole file. October's headings change too, and its text
+    stays at 13 points.
+42. In October, **Back to the file's look**: the text is as in the other document. **Undo** brings the 13 points back.
+43. Home › **Styles…**: make a style called Key, bold, and use it in both documents. In October, **Change…** ›
+    **Only this document**, take bold off and make it green. The other document's Key stays bold. The list says
+    **changed here** in October.
+44. Change Key's space above for the whole file, from the other document. October's Key gets it, and stays green.
+45. In that window, change the size, then go from **The whole file** to **Only this document**: the size you typed
+    stays, and the rest shows as October has it.
+46. Pick another **Document font** in the ribbon: a small menu asks what it is for. `Esc` leaves the font as it was.
+    **Layout** › **Hyphenation** asks the same.
+47. Export October to PDF and to Word: both have October's sizes, colours and styles. Open the Word copy in Word.
+48. Duplicate October: the copy has the same look. Save, close and open the file: all looks are as you left them.
+49. **Layout** › **Page setup** says that the change is for the file's other documents too.

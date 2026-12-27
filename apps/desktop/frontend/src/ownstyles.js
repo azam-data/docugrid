@@ -225,7 +225,7 @@ function askRemove(id, style) {
   const used = n ? `${n === 1 ? 'One text uses' : `${n} texts use`} it, and will look as without it.` : 'No text uses it.';
   dialog(
     `Delete the style ${style.name}?`,
-    `${used}${store.state.documents > 1 ? ' It goes from the whole file: other documents may use it too.' : ''} Undo brings it back.`,
+    `${used}${store.state.documents > 1 ? ' That is in this document: the style goes from the whole file, and others may use it too.' : ''} Undo brings it back.`,
     [],
     'Delete',
     async () => {

@@ -96,12 +96,12 @@ function designForm(values, mirrored) {
 export function openPageDesign() {
   const target = setupTarget();
   if (!target) return;
-  const { section, look, looks, used } = target;
+  const { section, look, looks, place } = target;
   const same = sameEverywhere(Object.values(looks).map((l) => l.setup));
   const values = formFromDesign(look.setup);
   for (const part of PARTS) values[`all-${part}`] = same[part];
   const form = designForm(values, look.setup.mirror_margins);
-  const intro = h('p', { class: 'muted' }, `Drawn behind the text of ${used} on ${look.label}.`);
+  const intro = h('p', { class: 'muted' }, `Drawn behind the text of ${place}.`);
   dialog('Page design', h('div', null, intro, form.node), [], 'Apply', () => {
     const read = form.read();
     const { design, error } = designFromForm(read);
