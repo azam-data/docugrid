@@ -101,3 +101,28 @@ with its settings.
 47. Export October to PDF and to Word: both have October's sizes, colours and styles. Open the Word copy in Word.
 48. Duplicate October: the copy has the same look. Save, close and open the file: all looks are as you left them.
 49. **Layout** › **Page setup** says that the change is for the file's other documents too.
+
+## A group as one file (session 5)
+
+50. In a file with one document, **Publish** has no **What to export**. Add a second document with a heading, a table
+    and a footnote: the list is there, with the open document chosen.
+51. In the Documents panel, open a group's menu and pick **Export as one file…**: Publish opens with that group chosen.
+52. Type a title, tick the cover and the contents list, leave the numbers at **Start again in each document** and export
+    the PDF. The file has the cover, the list and all the documents in the panel's order. Each document's pages, tables
+    and figures start at 1, and "page of pages" counts its own pages.
+53. The numbers in the group's contents list are the pages of the PDF as your PDF reader counts them. Click an entry: it
+    goes there. The bookmarks have each document, with its headings under it.
+54. Export again with **Run on through the group**: page, table, figure and heading numbers go on from one document to the
+    next, and the contents list has the headings too, with the numbers printed on the pages.
+55. Give the two documents another period (items 12 and 13), and one of them larger text (item 39). In the group's PDF each
+    has its own numbers and size. The open document is as it was before the export.
+56. Break a reference in the document that isn't open and export the group: it is stopped, and the message names that
+    document.
+57. Print two pages of the group's PDF from your PDF reader, sign and scan them, and check them in the **Sign-Back
+    Studio** with that one PDF: pages from two documents go together, and the signed copy verifies.
+58. Export the group as a Word copy, both ways. In Word, answer Yes when it asks to update the fields: the group's list
+    has the documents, and each document's own list only its own headings. Page, table, figure and footnote numbers are as
+    in the PDF; look at the first footnote of the second document above all.
+59. In that file, the second document with its larger text has styles such as "heading 1 (2)". Change one: only that
+    document changes.
+60. A group of ten or more documents, or two of 100 pages each, exports without an error. Tell me how long it takes.

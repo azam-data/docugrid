@@ -399,6 +399,10 @@ fn the_guide_covers_every_key_and_value() {
         "at",
         "body",
         "sample_data",
+        // Only in a document's own `look`, which a template leaves out.
+        "letter_spacing",
+        "not_from_file",
+        "size",
     ];
     let missing: Vec<&String> = words
         .iter()

@@ -33,7 +33,8 @@ phases before; their lines marked **Phase MD** are for this one.
 2. **MD-2:** document settings that live values, tables, charts and pivots read. (Done.)
 3. **MD-3:** the Documents panel. (Done.)
 4. **MD-4:** style changes for each document. (Done.)
-5. and 6. **MD-5:** export and print a group; printing from the app.
+5. **MD-5, first half:** a group as one PDF or Word file. (Done.)
+6. **MD-5, second half:** printing from the app, for a document and a group.
 7. **MD-6:** mail merge; the phase's end.
 
 ## The file format (session 1)
@@ -164,25 +165,73 @@ phases before; their lines marked **Phase MD** are for this one.
 - **Decisions:** a new style, a style's name and deleting one are for the whole file. A new document, also from a
   template, starts with the file's look (the template's own fonts, sizes and colours are still left out).
 
-### For the next sessions
+## A group as one file (session 5)
 
-- **MD-5 and MD-6:** `work_out(id, false)` puts a document's numbers in Calc and the charts
-  without opening it; end with the open one. For mail merge, set the settings from the row's
-  cells and call it for each row, but don't keep the rows. A number is shown plain (`1250000`):
-  mail merge may want the cell's own format, for example by filling a text.
-- **MD-5:** a combined export must give block ids that two documents share new names, and
-  start list numbers and citations afresh in each document.
-- **MD-5, looks:** each document of the group has its own `theme_of(document)`. The typesetter and the Word export
-  take one theme for all they are given. For a PDF, lay out each document with its own and join them. In Word,
-  styles are by name for the whole file: a style or heading that two documents show differently needs an id and name
-  of its own for each look (`own_styles.rs`), or its look written out. `snapshot` reads the open document; `used_faces`
-  shows how to take another one's (switch the package for a moment).
+- **The request:** `group` on `export_pdf` and `export_docx` (`GroupExport`: `name`, `title`, `numbers` `restart` or
+  `run_on`, `cover`, `contents`, all optional). In the MCP text. The answers are those of a document.
+- **The session's side** is `docugrid-core/src/export_ops.rs`, where both exports of a document now are too. `bundle`
+  checks and copies all that is needed (`Bundle`) before asking where to save: for each document it calls `work_out(id,
+  false)`, opens it in the package for a moment and takes a `snapshot`, then puts the open one's numbers back. The
+  pictures are copied once for all (`Arc<AssetStore>`). Problems name their document. The group's own pages (`front`) are
+  a document made on the spot, on the file's `cover` and `front-matter` master pages.
+- **The PDF** (`docugrid-typeset/src/group.rs`): each document is a job of its own (`Job::Part`), so one layout at a time is
+  in memory; then `Job::Join` joins the PDFs (`merge::join_group`) and adds the layers and sign-back marks. So the group is
+  one PDF with one mark and one SHA-256, and the sign-back studio needed no change. `Around` says what a document needs to
+  know of the others: the numbers it goes on from, the page count, left or right page, the group's contents. When that
+  changes after a later document is laid out, only the documents concerned are laid out again.
+- **Shared ids:** nothing is renamed in the documents. The join gives each document's destinations and structure ids an
+  ending (`.doc1`); in Word the bookmarks have the document's place in their names (`dg1x5`).
+- **Word** (`docugrid-docx/src/group.rs`): one `Writer` a document, each going on in the parts of the one before
+  (`next`). Restarts are Word's own (`w:start`, `SEQ … \r 1`, `numRestart`), a document's lists keep to its bookmark
+  (`TOC \b`), and "page of pages" is the number of the document's last page. A second look gets a second set of styles,
+  "heading 1 (2)" (`looks.rs`).
+- **The app:** Publish › What to export (only for a file with several documents), and Export as one file… in a group's
+  menu. `exportmodel.js`.
+- **Decisions:** with numbers that start again, the group's contents list gives the page in the PDF, and in Word links
+  without page numbers; it lists documents only. With numbers that run on it lists their headings of levels 1 and 2 too, and
+  "restart page numbers" of the master pages is left out. A document's own contents list always shows that document alone.
+  Documents are called as in the panel. Endnotes stay at each document's end and always start again.
+- **CI:** the Linux job has veraPDF check four group PDFs (`DOCUGRID_PDF_OUT`). It has not run yet.
+
+### For session 6 (printing)
+
+- **What to print:** `Session::bundle(Target::Pdf, changes, group)` gives a document or a group, checked; `bundle.make(...)`
+  gives its PDF, with the preset `Print` and layers off. Print the pages of that PDF, so paper and PDF are the same.
+- **The dialog:** Windows' own is `PrintDlgExW` (Win32, common dialogs): printer, pages and copies, and a "current page"
+  choice. It needs the window's handle and gives a device context (`PD_RETURNDC`). Then `StartDocW`, and for each page
+  `StartPage`, the picture with `StretchDIBits`, `EndPage`; `EndDoc` at the end, `AbortDoc` on Cancel or an error.
+  `GetDeviceCaps` has the paper's size, the unprintable edge and the resolution.
+- **The packages, both listed already:** `windows-sys` 0.61 (more features in `apps/desktop/Cargo.toml`: probably
+  `Win32_UI_Controls_Dialogs`, `Win32_Graphics_Gdi`, `Win32_Storage_Xps`, `Win32_System_Memory`; not checked here, as the
+  package isn't fetched on Linux), and `hayro` 0.7 through `signback_core::Exported::render(page, dpi)`, which draws a page
+  of our own PDF as the sign-back studio does. Draw in bands or at 300 dpi at most: an A4 page at 600 dpi is about 140 MB.
+- **Where:** the dialog and the device context belong to the app (`apps/desktop/src`), behind a new call of `Host`; the
+  harness and the CLI answer that there is no printer. For agents: people only, as other windows are (`policy.rs`).
+  The unsafe calls go in one file of their own, as in `viewkey.rs`.
+- Each page may have a paper size and direction of its own: ask for it with `ResetDCW` between pages, and centre or shrink a
+  page that does not fit. The corner marks are 7 mm from the edge, which office printers can print.
+
+### For session 7
+
+- `work_out(id, false)` puts a document's numbers in Calc and the charts without opening it; end with the open one. For
+  mail merge, set the settings from the row's cells and call it for each row, but don't keep the rows. The combined PDF is
+  a `Bundle` with a member a row: give `render_group_with` its members one by one rather than all at once if memory
+  asks for it. A number is shown plain (`1250000`): mail merge may want the cell's own format, for example by filling a
+  text.
+- The guide needs a page on documents and groups, with exporting one (`docs/guide/export-pdf.md`, `the-screen.md`).
+
 
 - **A renamed setting** isn't written: it would go through every document, formula and step, as
   `rename_in_documents` does.
 
 ### Known limits
 
+- A group's PDF has the fonts of each document once for each, so many short documents make a larger file than one long one.
+- In the Word file of a group, a contents list is filled when Word updates its fields. LibreOffice shows the first
+  footnote of a later document as 0; by the format's rules Word starts at 1 (nobody has looked in Word itself).
+- Word hyphenates and mirrors margins for the whole file: when one document of a group needs it, all get it.
+- The pages in Publish are the open document's, also with a group chosen.
+- The group's cover has the title alone. For a cover of one's own, a document with it can come first in the group.
 - A document can't change line spacing of the whole text, table and figure words, or master pages for itself: for
   other pages it takes a copy of the master page.
 - A file with a document that has a look of its own can't be opened by an older DocuGrid ("unknown field `look`").
@@ -219,3 +268,7 @@ phases before; their lines marked **Phase MD** are for this one.
   styles were read (not opened). Not run: the Windows app, e2e, typing speed (a key copies the theme as before, and
   puts the changes on top when there are any). The disk filled up at 60 GB of builds: test programs take 1 GB each, so
   delete those in `target/debug/deps` between packages.
+- **Session 5, on the cloud machine:** typeset's group and pieces tests, docx, core and cli (the same six failures),
+  the render worker's, clippy, the red-team cases `documents`, 250 unit tests, Publish with jsdom to a PDF and a Word file,
+  and the Word file opened in LibreOffice. Not run: the Windows app, e2e, veraPDF, memory with several long documents. The
+  template guide's test, which runs only when core is tested together with the cli, had failed since session 4: mended.
