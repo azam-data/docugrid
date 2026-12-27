@@ -70,3 +70,10 @@ styles, list formats and the report's look, 5 sessions).
   document's texts, and a plain space in titles, headers, cells and charts. The
   dialog is `modal-template` in `index.html`, `templateFields` in `main.js`.
   Shipped templates are in `templates/`, beside the program in the zip.
+- **Checked on the cloud machine:** calc, ast, core (but the tests that need the
+  data engine, now four, and the font test that fails beside another), cli, typeset and docx
+  tests, 216 unit tests, `npm run check`, clippy; the quarterly report made with
+  `dgd template new`, as a PDF (looked at) and a Word copy (not opened). Not run:
+  `a_refresh_gives_the_pivots_of_a_template_again` past its refresh (it compares
+  `pivot.rs` with the real data engine: watch it in the phase's CI), e2e, the
+  bar in a browser, the Windows app. Typing does nothing new.
