@@ -3,6 +3,24 @@
 //! delete, and to carry a rename into the document.
 
 use docugrid_ast::{Block, BlockContent, Inline, ListItem, SavedText, Sparkline};
+use docugrid_calc::{CalcError, CalcWorkbook};
+
+/// Adds a sheet for a table to stand on by itself, named after it (with a
+/// number when a sheet has that name). Answers the sheet's name.
+pub(crate) fn add_table_sheet(calc: &mut CalcWorkbook, table: &str) -> Result<String, CalcError> {
+    let mut sheet: String = table.chars().take(31).collect();
+    let mut n = 2;
+    while calc
+        .sheet_names()
+        .iter()
+        .any(|s| s.eq_ignore_ascii_case(&sheet))
+    {
+        sheet = format!("{}{n}", table.chars().take(28).collect::<String>());
+        n += 1;
+    }
+    calc.add_sheet(&sheet)?;
+    Ok(sheet)
+}
 
 /// Every reference a block uses: Data Pills and `{{...}}` in equations.
 pub(crate) fn block_refs(b: &Block) -> Vec<String> {

@@ -7302,7 +7302,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "What a template can't hold yet"
+       "v": "Put your own figures in"
       }
      ]
     },
@@ -7311,31 +7311,71 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "Tables, charts and live values need data, so add them after the report is made, from "
+       "v": "A template can come with tables, charts and live values, filled with sample figures. A bar at the top names the tables that still have them."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Show"
+       },
+       {
+        "t": "text",
+        "v": " on the bar. The first of those tables opens in "
+       },
+       {
+        "t": "bold",
+        "v": "Tables & Calc"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Type your figures over the samples, or paste them in. The charts and the values in the text follow."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "If the template has pivot tables, click "
+       },
+       {
+        "t": "bold",
+        "v": "Refresh All Data"
+       },
+       {
+        "t": "text",
+        "v": " at the top to work them out again."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "If a table is right as it is, click "
       },
       {
        "t": "bold",
-       "v": "Tables & Calc"
+       "v": "Keep these figures"
       },
       {
        "t": "text",
-       "v": ", "
-      },
-      {
-       "t": "bold",
-       "v": "Charts"
-      },
-      {
-       "t": "text",
-       "v": " and the "
-      },
-      {
-       "t": "bold",
-       "v": "Data Panel"
-      },
-      {
-       "t": "text",
-       "v": ". Headers and footers hold text, not pictures, and pictures are centred."
+       "v": ". An exported PDF or Word file also tells you while sample figures are left."
       }
      ]
     }

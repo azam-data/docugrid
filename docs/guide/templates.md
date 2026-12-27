@@ -30,6 +30,12 @@ It says "The template is fine.", or lists each problem and where it is. Paste th
 
 > Tip: Keep each template in its own folder, with its pictures next to it.
 
-## What a template can't hold yet
+## Put your own figures in
 
-Tables, charts and live values need data, so add them after the report is made, from **Tables & Calc**, **Charts** and the **Data Panel**. Headers and footers hold text, not pictures, and pictures are centred.
+A template can come with tables, charts and live values, filled with sample figures. A bar at the top names the tables that still have them.
+
+1. Click **Show** on the bar. The first of those tables opens in **Tables & Calc**.
+2. Type your figures over the samples, or paste them in. The charts and the values in the text follow.
+3. If the template has pivot tables, click **Refresh All Data** at the top to work them out again.
+
+If a table is right as it is, click **Keep these figures**. An exported PDF or Word file also tells you while sample figures are left.

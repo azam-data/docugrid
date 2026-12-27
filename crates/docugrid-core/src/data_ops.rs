@@ -4,7 +4,6 @@
 
 use std::collections::BTreeSet;
 
-use docugrid_calc::CalcValue;
 use docugrid_pipeline::{
     Aggregate, AggregateColumn, Cardinality, ColumnName, CompareOp, Condition, DataQueries, Expr,
     Id, Input as PipelineInput, JoinColumn, Pipeline, PivotLayout, Relationship, SortKey,
@@ -70,32 +69,7 @@ impl<H: Host> Session<H> {
     /// A Calc table's values as tab-separated text with a header row, the
     /// way pasted data travels to the data engine.
     pub(super) fn calc_table_text(&self, table: &str) -> Option<String> {
-        let t = self.doc.calc.table(table)?;
-        let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-        let mut out = t
-            .columns
-            .iter()
-            .map(|c| clean(c))
-            .collect::<Vec<_>>()
-            .join("\t");
-        out.push('\n');
-        for r in 0..t.rows {
-            let row = t.header_row + 1 + r;
-            let cells: Vec<String> = (0..t.columns.len())
-                .map(|c| {
-                    let col = t.left_col + i32::try_from(c).unwrap_or(0);
-                    match self.doc.calc.value(&t.sheet, row, col) {
-                        Ok(CalcValue::Number(n)) => n.to_string(),
-                        Ok(CalcValue::Text(s)) => clean(&s),
-                        Ok(CalcValue::Bool(b)) => if b { "TRUE" } else { "FALSE" }.to_owned(),
-                        _ => String::new(),
-                    }
-                })
-                .collect();
-            out.push_str(&cells.join("\t"));
-            out.push('\n');
-        }
-        Some(out)
+        crate::samples::table_text(&self.doc.calc, table)
     }
 
     /// Every Calc-table source's text now, to compare with what the data

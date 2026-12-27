@@ -6,12 +6,15 @@ use std::collections::HashSet;
 use crate::model::is_color;
 use crate::model::{
     Block, BlockContent, Comment, ContentsList, Document, DocumentDetails, IndexTerm, Inline,
-    ListItem, Marks, SCHEMA_VERSION, SavedText, Section, SectionColumns, Source, Sparkline,
+    ListItem, Marks, SAMPLE_MARK_CHARS, SCHEMA_VERSION, SavedText, Section, SectionColumns, Source, Sparkline,
 };
 use crate::{AstError, BlockTrack, ParagraphBorder, ParagraphFormat, Track};
 
 /// Most keywords of a report.
 const MAX_KEYWORDS: usize = 50;
+
+/// Most tables with sample figures.
+const MAX_SAMPLE_MARKS: usize = 256;
 
 /// Size and count limits for one document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -678,6 +681,12 @@ impl Document {
         }
         if self.sources.len() > limits.max_sources {
             return Err(AstError::Limit("too many sources"));
+        }
+        let is_mark = |m: &String| {
+            m.len() == SAMPLE_MARK_CHARS && m.bytes().all(|b| b.is_ascii_hexdigit())
+        };
+        if self.sample_data.len() > MAX_SAMPLE_MARKS || !self.sample_data.iter().all(is_mark) {
+            return Err(invalid("sample_data", "bad marks of sample figures"));
         }
         let mut source_ids = HashSet::new();
         for (i, s) in self.sources.iter().enumerate() {

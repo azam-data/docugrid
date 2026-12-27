@@ -81,6 +81,7 @@ use crate::ipc::{
 };
 use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
+use crate::samples;
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
 use safety_ops::{Changes, Draft, Stamp};
@@ -374,7 +375,7 @@ impl OpenDoc {
     }
 }
 
-fn empty_queries() -> DataQueries {
+pub(crate) fn empty_queries() -> DataQueries {
     DataQueries {
         version: DATA_QUERIES_VERSION,
         sources: Vec::new(),
@@ -573,10 +574,18 @@ impl<H: Host> Session<H> {
     /// (part 6-6), as File > New does for a blank one.
     ///
     /// # Errors
-    /// A picture can't be added to the file.
+    /// A picture can't be added to the file, or the values filled in don't
+    /// fit the template's tables and charts.
     pub fn start_from_template(&mut self, built: crate::template::Built) -> Result<()> {
+        let data = built.report_data()?;
         let mut doc = OpenDoc::new()?;
-        doc.package = Package::new(built.document);
+        let mut document = built.document;
+        document.sample_data = data.samples;
+        doc.package = Package::new(document);
+        doc.calc = data.calc;
+        doc.charts = data.charts;
+        doc.trust = TrustGate::for_document(&data.queries);
+        doc.queries = data.queries;
         for asset in built.assets {
             doc.package
                 .add_asset(asset.format.ext(), asset.bytes.clone())
@@ -704,6 +713,7 @@ impl<H: Host> Session<H> {
             }
             Request::TemplateOpen => reply(self.template_open()),
             Request::TemplateCreate { values } => reply(self.template_create(&values)?),
+            Request::KeepSampleFigures { tables } => reply(self.keep_sample_figures(&tables)?),
             Request::Unlock {
                 passphrase,
                 keyfile,
@@ -1424,6 +1434,7 @@ impl<H: Host> Session<H> {
     fn state(&mut self) -> DocState {
         let broken = self.broken();
         let doc = &self.doc;
+        let samples = samples::tables(doc.document(), &doc.calc);
         let theme_undo = doc.theme_history.undo_label(&doc.history);
         let theme_redo = doc.theme_history.redo_label(&doc.history);
         DocState {
@@ -1464,6 +1475,8 @@ impl<H: Host> Session<H> {
             track_changes: doc.document().track_changes,
             change_authors: change_ops::authors(doc.document()),
             locked_file: self.locked.as_ref().map(|l| l.from.name()),
+            sample_tables: samples.typed,
+            sample_pivots: samples.pivots,
         }
     }
 
@@ -1798,6 +1811,7 @@ impl<H: Host> Session<H> {
         for n in stale {
             d.package.remove_part(&n);
         }
+        samples::tidy(d.package.document_mut(), &d.calc);
         let xlsx = d.calc.to_xlsx().map_err(|e| e.to_string())?;
         d.package
             .set_part("model.xlsx", xlsx)
@@ -2083,6 +2097,24 @@ impl<H: Host> Session<H> {
         any.then(|| note.to_owned())
     }
 
+    /// What an export says about sample figures that are still there.
+    fn samples_note(&self) -> Option<String> {
+        samples::note(samples::tables(self.doc.document(), &self.doc.calc))
+    }
+
+    /// The figures in these tables are the writer's own: no reminder of
+    /// them any more.
+    fn keep_sample_figures(&mut self, tables: &[String]) -> Result<Response> {
+        for table in tables {
+            let mark = samples::mark(&self.doc.calc, table)
+                .ok_or_else(|| format!("there is no table named {table}"))?;
+            let document = self.doc.package.document_mut();
+            document.sample_data.retain(|m| *m != mark);
+        }
+        self.doc.changes.mark();
+        Ok(Response::State(self.state()))
+    }
+
     fn export(
         &mut self,
         preset: Preset,
@@ -2092,7 +2124,8 @@ impl<H: Host> Session<H> {
         changes: bool,
     ) -> Result<Step> {
         let mut input = self.snapshot(false, false);
-        let note = self.changes_note(changes);
+        let notes = self.changes_note(changes).into_iter().chain(self.samples_note());
+        let notes: Vec<String> = notes.collect();
         // Headings out of order would stop the PDF/UA check with Typst's
         // own words; say it in plain words first.
         let headings = input.document.heading_order_problems();
@@ -2156,7 +2189,7 @@ impl<H: Host> Session<H> {
                     Ok(()) => Response::Exported {
                         file_name: file_name(&path),
                         pages: out.pages,
-                        warnings: out.warnings.into_iter().chain(note).collect(),
+                        warnings: out.warnings.into_iter().chain(notes).collect(),
                     },
                     Err(e) => Response::error(scrub_paths(
                         &format!("could not write the PDF: {e}"),
@@ -2171,6 +2204,7 @@ impl<H: Host> Session<H> {
     fn export_docx(&mut self, changes: bool) -> Result<Step> {
         let mut input = self.snapshot(false, false);
         let note = self.changes_note(false).filter(|_| !changes);
+        let notes: Vec<String> = note.into_iter().chain(self.samples_note()).collect();
         if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
             return Ok(Step::Reply(match e {
                 CompileError::BrokenReferences(list) => Response::ExportBlocked { problems: list },
@@ -2191,7 +2225,7 @@ impl<H: Host> Session<H> {
                 Ok(out) => match write_atomic(&path, &out.bytes) {
                     Ok(()) => Response::ExportedDocx {
                         file_name: file_name(&path),
-                        warnings: out.warnings.into_iter().chain(note).collect(),
+                        warnings: out.warnings.into_iter().chain(notes).collect(),
                     },
                     Err(e) => Response::error(scrub_paths(
                         &format!("could not write the Word file: {e}"),
@@ -2272,8 +2306,8 @@ impl<H: Host> Session<H> {
                 problems: problems.into_iter().map(|p| p.message).collect(),
             });
         }
-        self.pending_template = None;
         self.start_from_template(built)?;
+        self.pending_template = None;
         Ok(self.document_response())
     }
 
@@ -2981,20 +3015,7 @@ impl<H: Host> Session<H> {
                     calc.drop_table(table).map_err(|e| e.to_string())?;
                     s
                 }
-                None => {
-                    let mut sheet: String = table.chars().take(31).collect();
-                    let mut n = 2;
-                    while calc
-                        .sheet_names()
-                        .iter()
-                        .any(|s| s.eq_ignore_ascii_case(&sheet))
-                    {
-                        sheet = format!("{}{n}", table.chars().take(28).collect::<String>());
-                        n += 1;
-                    }
-                    calc.add_sheet(&sheet).map_err(|e| e.to_string())?;
-                    sheet
-                }
+                None => crate::calcdoc::add_table_sheet(calc, table).map_err(|e| e.to_string())?,
             };
             calc.create_table(
                 TableSpec {
@@ -3259,7 +3280,7 @@ fn total_rows(calc: &CalcWorkbook, table: &str) -> Result<Vec<bool>> {
 }
 
 /// Fills a chart's categories and series from its bound table.
-fn fill_from_table(calc: &CalcWorkbook, b: &ChartBinding, spec: &mut ChartSpec) -> Result<()> {
+pub(crate) fn fill_from_table(calc: &CalcWorkbook, b: &ChartBinding, spec: &mut ChartSpec) -> Result<()> {
     let t = calc
         .table(&b.table)
         .ok_or_else(|| format!("there is no table named {}", b.table))?;
@@ -3307,7 +3328,7 @@ fn fill_from_table(calc: &CalcWorkbook, b: &ChartBinding, spec: &mut ChartSpec) 
 }
 
 /// An empty chart spec with one series per value column.
-fn new_spec(kind: docugrid_charts::ChartKind, series: &[SeriesColumn]) -> Result<ChartSpec> {
+pub(crate) fn new_spec(kind: docugrid_charts::ChartKind, series: &[SeriesColumn]) -> Result<ChartSpec> {
     if series.is_empty() {
         return Err("pick at least one value column".into());
     }
@@ -3407,7 +3428,7 @@ fn used_assets(doc: &Document) -> std::collections::BTreeSet<String> {
 
 /// What a block's text takes from Calc: its kind, for people, and the
 /// reference.
-fn block_references(b: &Block) -> Vec<(&'static str, String)> {
+pub(crate) fn block_references(b: &Block) -> Vec<(&'static str, String)> {
     type Found = Vec<(&'static str, String)>;
     fn walk(list: &[Inline], out: &mut Found) {
         for i in list {

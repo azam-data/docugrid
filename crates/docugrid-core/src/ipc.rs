@@ -320,6 +320,12 @@ pub enum Request {
         #[serde(default)]
         values: BTreeMap<String, String>,
     },
+    /// The figures in these tables, which came with a template as samples,
+    /// are to stay: they are no longer in the state's
+    /// `sample_tables` and `sample_pivots`.
+    KeepSampleFigures {
+        tables: Vec<String>,
+    },
     /// Unlock the protected file chosen by `open_document`.
     Unlock {
         passphrase: String,
@@ -1954,6 +1960,12 @@ pub struct DocState {
     pub change_authors: Vec<ChangeAuthor>,
     /// A protected file is waiting for its passphrase.
     pub locked_file: Option<String>,
+    /// Calc tables that still have the sample figures of the template the
+    /// report was made from (Phase 12).
+    pub sample_tables: Vec<String>,
+    /// Tables with a pivot table's result that is still that of the sample
+    /// figures: `refresh_all` works them out again.
+    pub sample_pivots: Vec<String>,
 }
 
 /// Someone whose tracked changes a report has.

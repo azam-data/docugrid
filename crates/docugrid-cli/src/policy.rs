@@ -107,6 +107,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
             "template_create",
             Policy::PeopleOnly("agents make documents from templates with dgd template new"),
         ),
+        Request::KeepSampleFigures { .. } => ("keep_sample_figures", Policy::Change),
         Request::Unlock { .. } => (
             "unlock",
             Policy::PeopleOnly("passphrases and keyfiles are for people"),
@@ -318,6 +319,7 @@ pub const COMMANDS: &[(&str, Policy)] = &[
         "template_create",
         Policy::PeopleOnly("agents make documents from templates with dgd template new"),
     ),
+    ("keep_sample_figures", Policy::Change),
     (
         "unlock",
         Policy::PeopleOnly("passphrases and keyfiles are for people"),

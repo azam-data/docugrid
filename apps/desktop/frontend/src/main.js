@@ -31,6 +31,7 @@ import { initHelp } from './help.js';
 import { initRecent } from './recent.js';
 import { initVersions, openVersions } from './versions.js';
 import { initSafety, openRecovery, tellRecovered, autosaveOn, toggleAutosave } from './safety.js';
+import { initSampleFigures } from './samplefigures.js';
 import { openDetails } from './details.js';
 import { initThumbs } from './thumbs.js';
 import { initComments, newComment } from './comments.js';
@@ -678,6 +679,7 @@ async function start() {
   initSymbols();
   initHidden();
   initRecent();
+  initSampleFigures();
   initSafety();
   initVersions();
   initUserName();

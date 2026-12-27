@@ -226,7 +226,16 @@ pub struct Document {
     /// Who wrote the report and what it is about (Phase WP).
     #[serde(default, skip_serializing_if = "DocumentDetails::is_empty")]
     pub details: DocumentDetails,
+    /// Marks of the tables whose figures came with a template as samples
+    /// (Phase 12): the first [`SAMPLE_MARK_CHARS`] hex digits of the BLAKE3
+    /// hash of a table's values. A table that no longer gives its mark has
+    /// been filled in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sample_data: Vec<String>,
 }
+
+/// Length of a mark in [`Document::sample_data`].
+pub const SAMPLE_MARK_CHARS: usize = 32;
 
 /// What the file says about the report beside its title: written to the
 /// properties of the PDF and of the Word copy, never on the pages.
@@ -1079,6 +1088,7 @@ impl Document {
             endnotes_at: EndnotePlace::Report,
             track_changes: false,
             details: DocumentDetails::default(),
+            sample_data: Vec::new(),
         })
     }
 

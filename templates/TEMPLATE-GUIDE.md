@@ -15,6 +15,7 @@ template that works. It is also the full reference for writing one by hand.
 - [Pictures](#pictures)
 - [The theme: page designs and text styles](#the-theme-page-designs-and-text-styles)
 - [The document: sections, blocks and text](#the-document-sections-blocks-and-text)
+- [Tables, key figures, pivot tables and charts](#tables-key-figures-pivot-tables-and-charts)
 - [What a template can't hold yet](#what-a-template-cant-hold-yet)
 - [Checking a template and making a document](#checking-a-template-and-making-a-document)
 - [Rules for the AI model](#rules-for-the-ai-model)
@@ -48,6 +49,10 @@ One JSON file, plus the pictures it uses in the same folder:
   "description": "A one-page letter on the company letterhead.",
   "fields": [ ... ],
   "images": { "logo": "logo.png" },
+  "tables": { ... },
+  "figures": { ... },
+  "pivots": { ... },
+  "charts": { ... },
   "theme": { ... },
   "document": { ... }
 }
@@ -61,6 +66,7 @@ One JSON file, plus the pictures it uses in the same folder:
 | `description` | no | Up to 300 characters on what it is for. |
 | `fields` | no | Places to fill in. See [Fields](#fields). |
 | `images` | no | Pictures by key. See [Pictures](#pictures). |
+| `tables`, `figures`, `pivots`, `charts` | no | Tables with sample figures, what is worked out from them, and charts of them. See [Tables, key figures, pivot tables and charts](#tables-key-figures-pivot-tables-and-charts). |
 | `theme` | no | Page designs and text styles. Leave it out for DocuGrid's own. |
 | `document` | yes | The starting text. See [The document](#the-document-sections-blocks-and-text). |
 
@@ -72,8 +78,9 @@ exactly as written here.
 ## Fields
 
 A field is a place filled in when a document is made. Write `{{name}}`
-in any text: paragraphs, headings, lists, captions, the document title, and
-the theme's headers, footers and watermark.
+in any text: paragraphs, headings, lists, captions, the document title, the
+theme's headers, footers and watermark, the cells of a table (not its column
+names or formulas) and a chart's `title` and `name`.
 
 ```json
 "fields": [
@@ -301,7 +308,9 @@ The kinds of `content`:
 | `heading` | `level`: 1, 2 or 3; `inlines` | The first heading must be level 1, and a level may not be skipped (2 after 1, 3 after 2). |
 | `list` | `ordered`: `true` (1, 2, 3) or `false` (bullets); `items` | Each item is `{"inlines": [...], "children": [...]}`; `children` are sub-items. |
 | `equation` | `latex` | A display equation in LaTeX, such as `"\\frac{a}{b} \\times 100"` (backslashes doubled in JSON). |
-| `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop`; `place` | `place`: `"left"`, `"center"` (the usual) or `"right"`. `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. |
+| `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop`; `width`; `place` | `place`: `"left"`, `"center"` (the usual) or `"right"`. `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. `width`: 10 to 100, percent of the text's width. |
+| `table` | `table`: a key of `tables` or `pivots`; `caption`: inlines; `lines`: `"all"` (the usual), `"rows"`, `"header"` or `"none"`; `layout`: `"fit_margin"` (the usual), `"auto_landscape"` or `"repeat_header"` | Shows a table. `lines` are its own light lines: round every cell, between the rows, or only above and below the column names. `"auto_landscape"` turns the page for a wide table; `"repeat_header"` repeats the column names on each page. |
+| `chart` | `chart`: a key of `charts`; `caption`: inlines; `width`: `"full_margin"` (the usual), `"half"` or `"auto_landscape"`; `place`, as for `image` | Shows a chart. |
 | `page_break` | none | Starts a new page. |
 | `bibliography` | `all`: `true` or `false` | The list of the works cited, made from `sources`; `true` lists every source. |
 | `index` | none | The words marked with `index` (see `marks` below), in order, with their page numbers. |
@@ -314,6 +323,8 @@ The kinds of `content`:
 |---|---|---|
 | `text` | `text`; `marks` (optional) | The text itself. |
 | `line_break` | none | A new line in the same paragraph. |
+| `data_pill` | `reference` | A live value: a key of `figures`, such as `"total_deposits"`, or one cell, such as `"Deposits!B5"`. It follows when the figures change. In `latex` write it as `{{total_deposits}}`. |
+| `sparkline` | `reference`; `style`: `"line"` (the usual) or `"bars"`; `color` (optional) | A small chart in the line of text, of a column such as `"Deposits[Balance]"`: at least two numbers. |
 | `math` | `latex` | Math inside a line. |
 | `footnote` | `inlines`; `endnote`: `true` (optional) | A footnote, or with `endnote` a note printed at the end (see `endnotes_at`), numbered i, ii, iii. It can't hold another note. |
 | `cross_ref` | `target`: a block `id` | "see Table 3"; the block must have that id. |
@@ -366,11 +377,129 @@ then.
   `"other"`), `authors` (people as `"Rahman, Azam"`), `year`, `container` (the
   journal, book or website it is in), `publisher` and `url` (https:// only).
 
+## Tables, key figures, pivot tables and charts
+
+A template can hold tables with **sample figures**. Whoever makes a report
+from it types or pastes the real figures over them in **Tables & Calc**, and
+the charts, the pivot tables (with **Refresh All Data**) and the live values in
+the text follow. Until then DocuGrid says at the top of the window which tables
+still have the samples, and so does an exported file's message.
+
+```json
+"tables": {
+  "Deposits": {
+    "columns": [
+      { "name": "Branch" },
+      { "name": "Region" },
+      { "name": "Balance", "format": "#,##0" },
+      { "name": "Share", "format": "0.0%", "align": "right" }
+    ],
+    "rows": [
+      ["Motijheel", "Dhaka", 4515, "=[@Balance]/SUM(Deposits[Balance])"],
+      ["Agrabad", "Chattogram", 2870, "=[@Balance]/SUM(Deposits[Balance])"]
+    ],
+    "looks": [ { "range": "A1:D1", "look": { "bold": true, "fill": "#EEF3F8" } } ]
+  }
+},
+"figures": {
+  "total_deposits": { "label": "Total deposits", "formula": "=SUM(Deposits[Balance])", "format": "#,##0" }
+},
+"pivots": {
+  "ByRegion": { "from": "Deposits", "rows": ["Region"], "values": [ { "column": "Balance", "function": "sum" } ], "totals": "grand" }
+},
+"charts": {
+  "by_branch": { "kind": "bar", "title": "Deposits by branch", "table": "Deposits", "category": "Branch", "series": [ { "column": "Balance" } ] }
+}
+```
+
+They show in the report only where a block or a live value names them: a
+`table` or `chart` block, a `data_pill` or a `sparkline` (see
+[The document](#the-document-sections-blocks-and-text)). Up to 64 tables, 64
+pivot tables, 64 charts and 256 key figures.
+
+### tables
+
+Each key is the table's name: an English letter, then letters, digits, `_` or
+`.`, at most 64, and not like a cell's name (`Q1` won't do, `Quarter1` will).
+
+| Key | Needed | What it is |
+|---|---|---|
+| `columns` | yes | the columns, from the left: `name` (needed, each once), `format` (a number format as in Excel, such as `"#,##0.00"`, `"0.0%"` or `"dd mmm yyyy"`) and `align` (`"left"`, `"center"` or `"right"`; numbers go right by themselves) |
+| `rows` | yes | the rows, each with one value for every column: a number (`1250.5`, without quotes or commas), a text, `true`, `false`, or `null` for an empty cell. A text that starts with `=` is a formula |
+| `looks` | no | how some of the cells look, see below |
+| `merges` | no | cells made into one, such as `["A2:A4"]` |
+| `sample` | no | `false` when the values are to stay as they are, such as a rating scale: no reminder to replace them. Default `true` |
+
+- **Formulas** are written as in Excel. `[@Balance]` is the value in the same
+  row, `Deposits[Balance]` a whole column (`[@[This quarter]]` and
+  `Deposits[This quarter]` for a name with a space). Cells can be named too:
+  the table stands on a sheet of its own, named after it, from cell A1, so row
+  1 has the column names and row 2 is the first row of values.
+- Leave a total out of the table and make it a key figure instead: it stays
+  right when rows are added.
+- A cell with one field and nothing else, such as `"{{target}}"`, holds a number
+  when a number is filled in.
+
+**looks**: each has a `range` inside the table (`"A1:D1"` is the column names),
+a `look` and, if it isn't the column's, a `format`. In `look`, all optional:
+`bold` and `italic` (`true`), `fill` and `color` (`#RRGGBB`: behind the text,
+and of the text), `align` (`"left"`, `"center"`, `"right"`), `valign` (`"top"`,
+`"middle"`, `"bottom"`) and `borders`: any of `top`, `bottom`, `left` and
+`right`, each `{"style": "thin", "color": "#0B3D6B"}` with the style `"thin"`,
+`"medium"`, `"thick"`, `"dashed"`, `"dotted"` or `"double"`. They are the
+borders of every cell in the range.
+
+### figures
+
+Key figures: one value each, for the text. The key is what a `data_pill` names;
+it follows the same rule as a field's name. `formula` (needed) starts with `=`
+and can read any table or pivot table; `format` is a number format, `label` says
+what it is, beside it on the sheet **Key figures**.
+
+### pivots
+
+A pivot table sums up a table. The key names the table with its result, which
+blocks, charts and key figures use like any other; the rule for table names
+holds, and no table may have the same name.
+
+| Key | Needed | What it is |
+|---|---|---|
+| `from` | yes | a key of `tables` |
+| `rows` | no | columns whose values become the rows, such as `["Region"]` |
+| `columns` | no | columns whose values become columns, such as `["Month"]` |
+| `values` | no | what is worked out: a list of `{"column": "Balance", "function": "sum"}`. `function`: `"sum"`, `"average"`, `"count"`, `"count_distinct"`, `"min"`, `"max"` or `"median"`. `count` needs no `column`; it is also what you get when `values` is left out |
+| `filters` | no | which rows it reads: `[{"column": "Region", "keep": ["Dhaka", "Sylhet"]}]`. A date is `{"date": "2026-03-31"}` |
+| `totals` | no | with no `columns`: `"none"` (the usual), `"grand"` (a last row, Total) or `"subtotals"` (one for each group too) |
+
+It needs at least one of `rows`, `columns` and `values`. The result has the
+`rows` columns first. Then, with no `columns`, one column for each of `values`,
+named `Sum of Balance`, `Average of Balance`, `Distinct count of Branch`, `Min of
+…`, `Max of …`, `Median of …`, `Count of …` or `Count`. With `columns`, one
+column for each value found, named after it (`Jan`), and with several `values`
+`Jan · Sum of Balance`. Charts name those columns.
+
+### charts
+
+The key is what a `chart` block names: 1 to 64 letters, digits, `_` or `-`.
+
+| Key | Needed | What it is |
+|---|---|---|
+| `kind` | yes | `"bar"`, `"horizontal_bar"`, `"stacked_bar"`, `"line"`, `"dual_axis_combo"` (bars on the left axis, lines on the right), `"waterfall"`, `"pie"`, `"donut"` or `"heatmap"`. (`"scatter"` can't be in a template yet) |
+| `table` | yes | a key of `tables` or `pivots` |
+| `category` | no | the column with the names along the axis, or of the slices |
+| `series` | yes | the columns drawn: `[{"column": "Balance"}]`; `"right_axis": true` for the lines of a `dual_axis_combo`. One only for `waterfall`, `pie` and `donut` |
+| `title` | no | drawn above it |
+| `name` | no | its name in the **Charts** panel; the title if left out |
+| `skip_totals` | no | `true` leaves out the rows that say Total |
+| `data_labels` | no | `true` writes the values on it |
+| `totals` | no | for a `waterfall`: which bars are running totals, counted from 0, such as `[0, 5]` |
+| `palette` | no | its colours in order, as `#RRGGBB` |
+
 ## What a template can't hold yet
 
-- **Tables, charts, live values and sparklines** (`table`, `chart`,
-  `data_pill` and `sparkline`): they need data, which comes later in Tables
-  & Calc, Charts and the Data Panel. Put a heading or a short note where they go, or use a field.
+Scatter charts, tables linked to a file on the PC, and pivot tables that read
+two linked tables. Add them after the report is made, from **Charts** and the
+**Data Panel**.
 
 ## Checking a template and making a document
 
@@ -410,8 +539,9 @@ Paste these with your request.
 >    pictures if I haven't given them.
 > 7. Every `{{name}}` you use is listed in `fields`, and every field is
 >    used. Field names are lower-case with `_`.
-> 8. No tables, charts or `data_pill`s. Where a table or chart belongs,
->    write a heading and a short note saying what goes there.
+> 8. Where a table or chart belongs, put one in with a few rows of made-up
+>    sample figures, plainly round ones. Write numbers without quotes, and use
+>    a `data_pill` with a key of `figures` for every figure in the text.
 > 9. Leave out `id`s unless a `cross_ref` or `#link` needs one.
 > 10. Keep placeholder text short and helpful, such as "Write the details
 >     here."
@@ -428,4 +558,4 @@ pass the check, so they are a good starting point to copy.
 | `letterhead` | One Master Page with a footer line, a logo and a contact line, and an empty paragraph to type in. No fields. |
 | `formal-letter` | Fields (required and optional), a logo, right-aligned date, line breaks inside a paragraph, a signature block. |
 | `internal-memo` | A header and "Page 1 of 2" footer, headings, a numbered list and a callout. |
-| `quarterly-report` | Three Master Pages: a cover with the document title, a contents page (lower-case Roman page numbers, `table_of_contents`), and the body with numbered headings, a header and a footer. |
+| `quarterly-report` | A table with sample figures and formulas, key figures in the text, a pivot table and a chart of it. Three Master Pages: a cover with the document title, a contents page (lower-case Roman page numbers, `table_of_contents`), and the body with numbered headings, a header and a footer. |

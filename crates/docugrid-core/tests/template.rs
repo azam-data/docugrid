@@ -350,8 +350,8 @@ fn the_guide_covers_every_key_and_value() {
     let mut words = std::collections::BTreeSet::new();
     walk(&template::schema(), &mut words);
     assert!(words.len() > 60, "{words:?}");
-    // Review comments and tracked changes, and the parts of tables, charts and sparklines, which
-    // templates can't hold yet.
+    // Review comments and tracked changes, which a template has no use for,
+    // and what DocuGrid writes itself.
     let skip = [
         "comments",
         "replies",
@@ -365,22 +365,9 @@ fn the_guide_covers_every_key_and_value() {
         "deleted",
         "formatted",
         "was",
-        "as",
         "at",
-        "layout",
-        "lines",
-        "all",
-        "rows",
-        "width",
-        "reference",
-        "bars",
-        "fit_margin",
-        "auto_landscape",
-        "repeat_header",
-        "full_margin",
-        "half",
-        "replies",
         "body",
+        "sample_data",
     ];
     let missing: Vec<&String> = words
         .iter()
@@ -388,6 +375,219 @@ fn the_guide_covers_every_key_and_value() {
         .filter(|w| !guide.contains(&format!("`{w}`")) && !guide.contains(&format!("\"{w}\"")))
         .collect();
     assert!(missing.is_empty(), "the guide doesn't mention: {missing:?}");
+}
+
+/// A template with every data part: two tables, key figures, a pivot table
+/// and charts, all shown.
+fn figures() -> Value {
+    let text = |t: &str| json!({ "type": "text", "text": t });
+    json!({
+        "format": "docugrid-template",
+        "version": 1,
+        "name": "Figures",
+        "fields": [
+            { "name": "period", "label": "Period", "example": "Q4" },
+            { "name": "target", "label": "Target", "example": "1,000" }
+        ],
+        "tables": {
+            "Deposits": {
+                "columns": [
+                    { "name": "Region" },
+                    { "name": "Month" },
+                    { "name": "Balance", "format": "#,##0.0", "align": "right" }
+                ],
+                "rows": [
+                    ["North", "Jan", 100.5],
+                    ["South", "Jan", 200],
+                    ["North", "Feb", 110],
+                    ["South", "Feb", null],
+                    ["South", "Feb", 50]
+                ],
+                "looks": [{ "range": "A1:C1", "look": { "bold": true, "fill": "#EEF3F8" } }]
+            },
+            "Limits": {
+                "columns": [{ "name": "What" }, { "name": "Value" }],
+                "rows": [["Target for {{period}}", "{{target}}"], ["Reached", "=SUM(Deposits[Balance])/B2"]],
+                "sample": false
+            }
+        },
+        "figures": {
+            "total": { "formula": "=SUM(Deposits[Balance])", "format": "#,##0.0" }
+        },
+        "pivots": {
+            "ByMonth": { "from": "Deposits", "rows": ["Region"], "columns": ["Month"],
+                         "values": [{ "column": "Balance", "function": "sum" }] },
+            "ByRegion": { "from": "Deposits", "rows": ["Region"], "totals": "grand",
+                          "values": [{ "column": "Balance", "function": "average" }, { "function": "count" }] }
+        },
+        "charts": {
+            "months": { "kind": "bar", "table": "ByMonth", "category": "Region",
+                        "title": "Balances, {{period}}",
+                        "series": [{ "column": "Jan" }, { "column": "Feb" }] }
+        },
+        "document": { "sections": [ { "master_page": "report-body", "blocks": [
+            { "content": { "type": "paragraph", "inlines": [
+                text("Total "), { "type": "data_pill", "reference": "total" },
+                { "type": "sparkline", "reference": "Deposits[Balance]" },
+                text(", reached "), { "type": "data_pill", "reference": "Limits!B3" } ] } },
+            { "content": { "type": "equation", "latex": "x = {{total}}" } },
+            { "content": { "type": "table", "table": "deposits" } },
+            { "content": { "type": "table", "table": "ByRegion" } },
+            { "content": { "type": "chart", "chart": "months" } }
+        ] } ] }
+    })
+}
+
+/// The rows of a Calc table on a sheet of its own, as shown.
+fn cells(s: &mut docugrid_core::Session<Picks>, sheet: &str) -> Vec<Vec<String>> {
+    let ask = json!({ "cmd": "calc_cells", "sheet": sheet, "top": 1, "left": 1, "rows": 8, "cols": 4 });
+    let r: Value = serde_json::from_str(&s.call(&ask.to_string())).expect("json");
+    let rows = r["cells"].as_array().unwrap_or_else(|| panic!("{r}"));
+    let shown = |c: &Value| c["text"].as_str().unwrap_or_default().to_owned();
+    let mut rows: Vec<Vec<String>> = rows
+        .iter()
+        .map(|row| row.as_array().expect("a row").iter().map(shown).collect())
+        .collect();
+    for row in &mut rows {
+        while row.last().is_some_and(String::is_empty) {
+            row.pop();
+        }
+    }
+    while rows.last().is_some_and(Vec::is_empty) {
+        rows.pop();
+    }
+    rows
+}
+
+fn session(picks: Vec<std::path::PathBuf>) -> docugrid_core::Session<Picks> {
+    docugrid_core::Session::new(Picks(picks), docugrid_core::SessionConfig::default())
+        .expect("session")
+}
+
+/// A report made from [`figures`], with the target filled in.
+fn report_of_figures(target: &str) -> docugrid_core::Session<Picks> {
+    let (report, built) = check(&figures());
+    assert!(
+        report.ok() && report.warnings.is_empty(),
+        "{}",
+        messages(&report)
+    );
+    let mut built = built.expect("built");
+    let values = BTreeMap::from([("target".to_owned(), target.to_owned())]);
+    template::fill(&mut built, &values).expect("filled");
+    let mut s = session(Vec::new());
+    s.start_from_template(built).expect("a report");
+    s
+}
+
+fn call(s: &mut docugrid_core::Session<Picks>, ask: &Value) -> Value {
+    serde_json::from_str(&s.call(&ask.to_string())).expect("json")
+}
+
+#[test]
+fn tables_figures_pivots_and_charts_are_made_with_the_report() {
+    let mut s = report_of_figures("921");
+    assert_eq!(
+        cells(&mut s, "Limits"),
+        [
+            vec!["What", "Value"],
+            vec!["Target for [Period]", "921"],
+            vec!["Reached", "0.5"]
+        ]
+    );
+    assert_eq!(
+        cells(&mut s, "ByMonth"),
+        [
+            vec!["Region", "Jan", "Feb"],
+            vec!["North", "100.5", "110"],
+            vec!["South", "200", "50"]
+        ]
+    );
+    let by_region = cells(&mut s, "ByRegion");
+    assert_eq!(by_region[0], ["Region", "Average of Balance", "Count"]);
+    assert_eq!(by_region[2], ["South", "125", "3"]);
+    assert_eq!(by_region[3], ["Total", "115.125", "5"]);
+    let charts = call(&mut s, &json!({ "cmd": "chart_list" }));
+    assert_eq!(charts["charts"][0]["title"], "Balances, [Period]", "{charts}");
+    assert_eq!(charts["charts"][0]["live"], true);
+    // Edit pivot finds its layout, on a view of the table it reads.
+    let data = call(&mut s, &json!({ "cmd": "data_state" }));
+    let text = data.to_string();
+    assert!(text.contains("Calc: Deposits") && text.contains("\"pivot\":{"), "{text}");
+    let state = call(&mut s, &json!({ "cmd": "state" }));
+    assert_eq!(state["broken"], json!([]), "{state}");
+    assert_eq!(state["trust_pending"], json!([]), "{state}");
+}
+
+#[test]
+fn sample_figures_are_named_until_they_are_replaced_or_kept() {
+    let mut s = report_of_figures("1000");
+    let named = |s: &mut docugrid_core::Session<Picks>| {
+        call(s, &json!({ "cmd": "state" }))["sample_tables"].clone()
+    };
+    assert_eq!(named(&mut s), json!(["Deposits"]));
+    let r = call(
+        &mut s,
+        &json!({ "cmd": "calc_set_cell", "sheet": "Deposits", "row": 2, "col": 3, "input": "99" }),
+    );
+    assert_ne!(r["kind"], "error", "{r}");
+    assert_eq!(named(&mut s), json!([]));
+    // The pivot tables wait for a refresh.
+    let state = call(&mut s, &json!({ "cmd": "state" }));
+    assert_eq!(state["sample_pivots"], json!(["ByMonth", "ByRegion"]));
+    // The live value follows.
+    let doc = call(&mut s, &json!({ "cmd": "resolve_pills", "references": ["total"] }));
+    assert!(doc.to_string().contains("459.0"), "{doc}");
+    call(&mut s, &json!({ "cmd": "calc_undo" }));
+    assert_eq!(named(&mut s), json!(["Deposits"]));
+    call(&mut s, &json!({ "cmd": "keep_sample_figures", "tables": ["Deposits"] }));
+    assert_eq!(named(&mut s), json!([]));
+}
+
+#[test]
+fn a_value_filled_in_is_never_a_formula() {
+    let mut s = report_of_figures("=1+1");
+    assert_eq!(cells(&mut s, "Limits")[1][1], "=1+1");
+}
+
+#[test]
+fn mistakes_in_the_data_parts_say_where_they_are() {
+    let mut t = figures();
+    t["tables"]["Deposits"]["rows"][1] = json!(["South", 200]);
+    let (report, built) = check(&t);
+    assert!(built.is_none());
+    assert!(
+        messages(&report).contains("tables.Deposits.rows[1]: has 2 values, but the table has 3"),
+        "{}",
+        messages(&report)
+    );
+
+    let mut t = figures();
+    t["tables"]["Deposits"]["looks"][0]["range"] = json!("A1:D1");
+    t["tables"]["Deposits"]["columns"][0]["name"] = json!("Area");
+    let text = messages(&check(&t).0);
+    assert!(text.contains("isn't a range inside the table, which is A1:C6"), "{text}");
+
+    let mut t = figures();
+    t["figures"]["total"]["formula"] = json!("SUM(Deposits[Balance])");
+    t["pivots"]["ByRegion"]["values"][0]["column"] = json!("Month");
+    t["charts"]["months"]["series"][1]["column"] = json!("Mar");
+    t["document"]["sections"][0]["blocks"][3]["content"]["table"] = json!("Loans");
+    let text = messages(&check(&t).0);
+    for want in [
+        "figures.total: \"formula\" must start with =",
+        "pivots.ByRegion: can't work out the average of \"Month\"",
+        "charts.months: ",
+        "shows the table \"Loans\"",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+
+    let mut t = figures();
+    t["document"]["sections"][0]["blocks"][0]["content"]["inlines"][1]["reference"] =
+        json!("Deposits[Balance]");
+    let text = messages(&check(&t).0);
+    assert!(text.contains("the live value \"Deposits[Balance]\" doesn't give one value"), "{text}");
 }
 
 struct Picks(Vec<std::path::PathBuf>);

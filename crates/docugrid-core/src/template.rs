@@ -5,10 +5,14 @@
 //! A template is data, never code. It holds the theme (`theme.json`: Master
 //! Pages and text styles), the document (`document.json`), the pictures it
 //! uses (files next to the template, by name) and its fields: `{{name}}`
-//! places that are filled in when a report is made from it.
+//! places that are filled in when a report is made from it. Its tables,
+//! key figures, pivot tables and charts are in [`data`].
 //!
 //! [`check`] finds every problem it can and explains each one in plain words
 //! with where it is, so the writer (or the model) can fix them all in one go.
+
+pub mod data;
+mod pivot;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +22,11 @@ use docugrid_typeset::fonts::FAMILIES;
 use docugrid_typeset::theme::{MasterPage, RunningPart, Theme};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::session::block_references;
+use data::{
+    ReportData, TemplateChart, TemplateData, TemplateFigure, TemplatePivot, TemplateTable,
+};
 
 /// The `format` every template names.
 pub const FORMAT: &str = "docugrid-template";
@@ -56,6 +65,20 @@ pub struct TemplateFile {
     /// `{"logo": "logo.png"}`.
     #[serde(default)]
     pub images: BTreeMap<String, String>,
+    /// Tables with sample figures, by name: what a table block names in
+    /// `table`.
+    #[serde(default)]
+    pub tables: BTreeMap<String, TemplateTable>,
+    /// Figures worked out from the tables, by name: what a live value
+    /// (`data_pill`) names in `reference`.
+    #[serde(default)]
+    pub figures: BTreeMap<String, TemplateFigure>,
+    /// Pivot tables, by the name of the table with their result.
+    #[serde(default)]
+    pub pivots: BTreeMap<String, TemplatePivot>,
+    /// Charts, by key: what a chart block names in `chart`.
+    #[serde(default)]
+    pub charts: BTreeMap<String, TemplateChart>,
     /// Page designs and text styles (`theme.json`). Leave it out for
     /// DocuGrid's own; leave out `master_pages` to keep DocuGrid's four
     /// (`cover`, `front-matter`, `report-body`, `wide-landscape`).
@@ -158,6 +181,20 @@ pub struct Built {
     pub theme: Theme,
     /// Its pictures, imported.
     pub assets: Vec<Asset>,
+    /// Its tables, key figures, pivot tables and charts.
+    pub data: TemplateData,
+}
+
+impl Built {
+    /// The workbook, charts and Data panel views of the report.
+    ///
+    /// # Errors
+    /// The values filled in don't fit: a chart of a text, say.
+    pub(crate) fn report_data(&self) -> Result<ReportData, String> {
+        let mut report = Report::default();
+        let made = self.data.build(&mut report);
+        made.ok_or_else(|| report.to_text().trim_end().to_owned())
+    }
 }
 
 /// Turns serde's wording into plainer words.
@@ -534,22 +571,8 @@ fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Vec<(String, &'
     out
 }
 
-/// Checks what a block's text uses: no live values, and the fonts.
-fn check_words(at: String, b: &Block, report: &mut Report) {
-    let mut found = Vec::new();
-    find_inline_kinds(&b.content, &mut found);
-    if found.contains(&"data_pill") {
-        report.error(
-            at.clone(),
-            "a template can't hold a live value (data_pill), because it needs data. Use a field, e.g. {{total_deposits}}",
-        );
-    }
-    if found.contains(&"sparkline") {
-        report.error(
-            at.clone(),
-            "a template can't hold a sparkline, because it needs data",
-        );
-    }
+/// Checks the fonts a block's text uses.
+fn check_fonts(at: String, b: &Block, report: &mut Report) {
     if let Some(font) = font_names(&b.content)
         .into_iter()
         .find(|f| !FAMILIES.contains(&f.as_str()))
@@ -559,7 +582,13 @@ fn check_words(at: String, b: &Block, report: &mut Report) {
 }
 
 /// Checks the parsed document against the theme and the template's rules.
-fn check_document(doc: &mut Document, theme: &mut Theme, fields: &[Field], report: &mut Report) {
+fn check_document(
+    doc: &mut Document,
+    theme: &mut Theme,
+    data: &mut TemplateData,
+    fields: &[Field],
+    report: &mut Report,
+) {
     if let Err(e) = doc.validate() {
         report.error("document", e.to_string());
     }
@@ -581,27 +610,28 @@ fn check_document(doc: &mut Document, theme: &mut Theme, fields: &[Field], repor
         for (bi, b) in s.blocks.iter().enumerate() {
             let at = format!("document.sections[{si}].blocks[{bi}]");
             match &b.content {
-                BlockContent::Table { .. } => report.error(
+                BlockContent::Table { table, .. } if !data.has_table(table) => report.error(
                     at.clone(),
-                    "a template can't hold a table yet, because tables need data. Put a heading or a note where it goes; the table is added from Tables & Calc",
+                    format!("shows the table \"{table}\", which isn't in \"tables\" or \"pivots\""),
                 ),
-                BlockContent::Chart { .. } => report.error(
-                    at.clone(),
-                    "a template can't hold a chart yet, because charts need data. Put a heading or a note where it goes; the chart is added from Charts",
-                ),
+                BlockContent::Chart { chart, .. } if !data.charts.contains_key(chart) => report
+                    .error(
+                        at.clone(),
+                        format!("shows the chart \"{chart}\", which isn't in \"charts\""),
+                    ),
                 BlockContent::Image { alt, .. } if alt.trim().is_empty() => report.error(
                     at.clone(),
                     "a picture needs \"alt\": a few words saying what it shows, for readers who can't see it",
                 ),
                 _ => {}
             }
-            check_words(at, b, report);
+            check_fonts(at, b, report);
         }
     }
     for (ti, t) in doc.saved_texts.iter().enumerate() {
         for (bi, b) in t.blocks.iter().enumerate() {
             let at = format!("document.saved_texts[{ti}].blocks[{bi}]");
-            check_words(at, b, report);
+            check_fonts(at, b, report);
         }
     }
     if let Some(font) = &theme.typography.font
@@ -612,7 +642,8 @@ fn check_document(doc: &mut Document, theme: &mut Theme, fields: &[Field], repor
     // Fields: every {{name}} declared, every field used.
     let declared: BTreeSet<&str> = fields.iter().map(|f| f.name.as_str()).collect();
     let mut used = BTreeSet::new();
-    for (at, text) in texts_mut(doc, theme) {
+    let texts = texts_mut(doc, theme).into_iter().chain(data.texts_mut());
+    for (at, text) in texts {
         match places(text) {
             Ok(names) => {
                 for n in names {
@@ -648,31 +679,58 @@ fn unbundled_font(font: &str) -> String {
     )
 }
 
-fn find_inline_kinds(content: &BlockContent, out: &mut Vec<&'static str>) {
-    fn walk(list: &[Inline], out: &mut Vec<&'static str>) {
-        for i in list {
-            match i {
-                Inline::DataPill { .. } => out.push("data_pill"),
-                Inline::Sparkline(_) => out.push("sparkline"),
-                Inline::Footnote { inlines, .. } => walk(inlines, out),
+/// Makes the data parts as a report would have them, with the fields'
+/// examples filled in, and checks every live value and sparkline of the
+/// document against them.
+fn check_data(doc: &Document, data: &TemplateData, fields: &[Field], report: &mut Report) {
+    data.check(report);
+    let examples = fields
+        .iter()
+        .map(|f| (f.name.clone(), f.example.clone()))
+        .collect();
+    let mut filled = data.clone();
+    filled.fill(&examples);
+    let Some(mut made) = filled.build(report) else {
+        return;
+    };
+    let mut used = Vec::new();
+    let sections = doc.sections.iter().enumerate();
+    let sections = sections.map(|(i, s)| (format!("document.sections[{i}]"), &s.blocks));
+    let saved = doc.saved_texts.iter().enumerate();
+    let saved = saved.map(|(i, t)| (format!("document.saved_texts[{i}]"), &t.blocks));
+    for (at, blocks) in sections.chain(saved) {
+        for (bi, b) in blocks.iter().enumerate() {
+            let at = format!("{at}.blocks[{bi}]");
+            match &b.content {
+                BlockContent::Table { table: name, .. }
+                | BlockContent::Chart { chart: name, .. } => used.push(name.clone()),
                 _ => {}
+            }
+            let found = block_references(b);
+            let is_series = |r: &str| found.iter().any(|(k, x)| *k == "Sparkline" && x.trim() == r);
+            for r in crate::calcdoc::block_refs(b) {
+                let problem = if is_series(&r) {
+                    made.calc.series(&r).is_none().then(|| {
+                        format!("the sparkline \"{r}\" isn't one row or column with at least two numbers. Name a table's column, e.g. \"Deposits[Balance]\"")
+                    })
+                } else {
+                    made.calc.resolve_references(&[&r])[0].is_none().then(|| {
+                        format!("the live value \"{r}\" doesn't give one value. Name one of \"figures\", or one cell such as \"Deposits!B5\"")
+                    })
+                };
+                match problem {
+                    Some(p) if data.has_open_cells() => report.warn(
+                        at.clone(),
+                        format!("{p}. It may once the fields in the tables are filled in; give those fields an \"example\" to be sure"),
+                    ),
+                    Some(p) => report.error(at.clone(), p),
+                    None => {}
+                }
+                used.push(r);
             }
         }
     }
-    fn items(list: &[ListItem], out: &mut Vec<&'static str>) {
-        for i in list {
-            walk(&i.inlines, out);
-            items(&i.children, out);
-        }
-    }
-    match content {
-        BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
-            walk(inlines, out)
-        }
-        BlockContent::List { items: l, .. } => items(l, out),
-        BlockContent::Image { caption, .. } => walk(caption, out),
-        _ => {}
-    }
+    data.warn_unused(&used, report);
 }
 
 fn font_names(content: &BlockContent) -> Vec<String> {
@@ -898,7 +956,20 @@ pub fn check(
     let (Some(mut document), Some(mut theme)) = (document, theme) else {
         return (report, None);
     };
-    check_document(&mut document, &mut theme, &file.fields, &mut report);
+    let mut data = TemplateData {
+        tables: file.tables,
+        figures: file.figures,
+        pivots: file.pivots,
+        charts: file.charts,
+    };
+    check_document(
+        &mut document,
+        &mut theme,
+        &mut data,
+        &file.fields,
+        &mut report,
+    );
+    check_data(&document, &data, &file.fields, &mut report);
     if !report.ok() {
         return (report, None);
     }
@@ -909,6 +980,7 @@ pub fn check(
         document,
         theme,
         assets,
+        data,
     };
     (report, Some(built))
 }
@@ -960,23 +1032,25 @@ pub fn fill(built: &mut Built, values: &BTreeMap<String, String>) -> Result<(), 
         return Err(problems);
     }
     for (_, text) in texts_mut(&mut built.document, &mut built.theme) {
-        if !text.contains("{{") {
-            continue;
-        }
-        let mut out = String::with_capacity(text.len());
-        let mut rest = text.as_str();
-        while let Some(start) = rest.find("{{") {
-            out.push_str(&rest[..start]);
-            let after = &rest[start + 2..];
-            let end = after.find("}}").unwrap_or(after.len());
-            let name = after[..end].trim();
-            out.push_str(text_for.get(name).map_or("", String::as_str));
-            rest = after.get(end + 2..).unwrap_or("");
-        }
-        out.push_str(rest);
-        *text = out;
+        *text = replace_places(text, &text_for);
     }
+    built.data.fill(&text_for);
     Ok(())
+}
+
+/// `text` with each `{{name}}` replaced by its value.
+fn replace_places(text: &str, values: &BTreeMap<String, String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let end = after.find("}}").unwrap_or(after.len());
+        out.push_str(values.get(after[..end].trim()).map_or("", String::as_str));
+        rest = after.get(end + 2..).unwrap_or("");
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The template format as a JSON Schema.

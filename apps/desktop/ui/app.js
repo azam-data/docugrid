@@ -12794,8 +12794,8 @@
   var rounded = (value2, digits2) => Number(value2.toFixed(digits2));
   var fromMm = (mm3, unit) => rounded(mm3 / MM_IN[unit], 3);
   var toMm = (value2, unit) => rounded(value2 * MM_IN[unit], 2);
-  function typedMm(typed, mm3, unit) {
-    const text2 = String(typed).trim();
+  function typedMm(typed2, mm3, unit) {
+    const text2 = String(typed2).trim();
     if (text2 === "") return NaN;
     return Number.isFinite(mm3) && Number(text2) === fromMm(mm3, unit) ? mm3 : toMm(Number(text2), unit);
   }
@@ -13499,8 +13499,8 @@
     return { reference, ...style === "bars" ? { style } : {}, ...color2 ? { color: color2 } : {} };
   }
   function toAttrs({ reference, style, color: color2 }) {
-    const named = color2 && color2.toUpperCase() !== DEFAULT_COLOR ? color2 : null;
-    return { reference: String(reference || "").trim(), style: style === "bars" ? "bars" : "line", color: named };
+    const named2 = color2 && color2.toUpperCase() !== DEFAULT_COLOR ? color2 : null;
+    return { reference: String(reference || "").trim(), style: style === "bars" ? "bars" : "line", color: named2 };
   }
 
   // src/ast.js
@@ -17267,21 +17267,21 @@
   }
   var GROUPS2 = [["heading", "Headings"], ["table", "Tables"], ["figure", "Figures"], ["equation", "Equations"]];
   function openCrossRef(blocks, target, put2) {
-    const all = crossRefTargets(blocks, look());
-    if (!all.length) {
+    const all2 = crossRefTargets(blocks, look());
+    if (!all2.length) {
       toast("There is no heading, table, figure or equation to refer to yet.");
       return;
     }
     const kind = h("select", { id: "cr-kind" });
     const list2 = h("select", { id: "cr-target", size: 10 });
-    const there = GROUPS2.filter(([k]) => all.some((t) => t.kind === k));
+    const there = GROUPS2.filter(([k]) => all2.some((t) => t.kind === k));
     kind.append(...there.map(([value2, label2]) => h("option", { value: value2 }, label2)));
     const draw6 = () => {
-      const mine = all.filter((t) => t.kind === kind.value);
+      const mine = all2.filter((t) => t.kind === kind.value);
       list2.replaceChildren(...mine.map((t) => h("option", { value: t.id }, t.line)));
       list2.value = mine.some((t) => t.id === target) ? target : mine[0].id;
     };
-    kind.value = all.find((t) => t.id === target)?.kind ?? there[0][0];
+    kind.value = all2.find((t) => t.id === target)?.kind ?? there[0][0];
     kind.onchange = draw6;
     draw6();
     const body = h(
@@ -19036,11 +19036,11 @@
     const { from, to, empty: empty2, $from } = selection;
     const has = (marks) => marks.some((m) => m.type === schema.marks.script && m.attrs.value === value2);
     if (empty2) return has(storedMarks || $from.marks());
-    let all = true;
+    let all2 = true;
     doc3.nodesBetween(from, to, (node) => {
-      if (node.isText && !has(node.marks)) all = false;
+      if (node.isText && !has(node.marks)) all2 = false;
     });
-    return all;
+    return all2;
   }
   var toggleScript = (value2) => applyMark("script", hasScript(view.state, value2) ? null : { value: value2 });
   var editorCommands = {
@@ -20872,12 +20872,12 @@
       const v = row2[i2];
       if (v !== null && v !== void 0 && v !== "") seen.add(v);
     }
-    const all = [...seen];
-    for (let k = all.length - 1; k > 0; k--) {
+    const all2 = [...seen];
+    for (let k = all2.length - 1; k > 0; k--) {
       const j = Math.floor(random() * (k + 1));
-      [all[k], all[j]] = [all[j], all[k]];
+      [all2[k], all2[j]] = [all2[j], all2[k]];
     }
-    return all.slice(0, n);
+    return all2.slice(0, n);
   }
   function pickedSteps(cols) {
     const steps = [];
@@ -23528,7 +23528,7 @@
         return row2;
       })
     );
-    const all = (on2) => {
+    const all2 = (on2) => {
       for (const [i2, b] of boxes.entries()) {
         b.checked = on2;
         cols[i2].keep = on2;
@@ -23539,8 +23539,8 @@
     const bar4 = h(
       "div",
       { class: "pick-bar" },
-      h("button", { id: "dd-pick-all", class: "btn-subtle btn-xs", type: "button", onclick: () => all(true) }, "Include All"),
-      h("button", { id: "dd-pick-none", class: "btn-subtle btn-xs", type: "button", onclick: () => all(false) }, "Exclude All"),
+      h("button", { id: "dd-pick-all", class: "btn-subtle btn-xs", type: "button", onclick: () => all2(true) }, "Include All"),
+      h("button", { id: "dd-pick-none", class: "btn-subtle btn-xs", type: "button", onclick: () => all2(false) }, "Exclude All"),
       status
     );
     count3();
@@ -23815,9 +23815,9 @@
       )
     );
   }
-  var viewLabel = (p, all) => {
+  var viewLabel = (p, all2) => {
     if (p.name) return p.name;
-    const s = all.sources.find((x) => x.id === p.input);
+    const s = all2.sources.find((x) => x.id === p.input);
     return s ? s.display_name : p.id;
   };
   async function loadSources(pick) {
@@ -26678,10 +26678,10 @@
     const list2 = parts.length ? `${parts.join(", ")} and ${last}` : last;
     return `Also in ${list2}, which Replace leaves alone.`;
   }
-  function countLabels(pages2, all, part) {
+  function countLabels(pages2, all2, part) {
     const of = (key, one, many) => {
-      if (!all) return "";
-      return part ? `${num(part[key])} of ${some(all[key], one, many)}` : some(all[key], one, many);
+      if (!all2) return "";
+      return part ? `${num(part[key])} of ${some(all2[key], one, many)}` : some(all2[key], one, many);
     };
     return {
       pages: pages2 ? some(pages2, "page", "pages") : "",
@@ -26718,10 +26718,10 @@
     reportFind.mark(pages2 ? [] : bar.places, bar.current, go2);
   }
   function paint3(left = null) {
-    const typed = $("find-text").value !== "";
-    $("find-count").textContent = typed ? foundLabel(bar.current, bar.total) : "";
-    $("find-count").classList.toggle("none", typed && !bar.total);
-    if (left || !typed) {
+    const typed2 = $("find-text").value !== "";
+    $("find-count").textContent = typed2 ? foundLabel(bar.current, bar.total) : "";
+    $("find-count").classList.toggle("none", typed2 && !bar.total);
+    if (left || !typed2) {
       const note = left ? leftNote(left) : "";
       $("find-left").textContent = note;
       show($("find-left"), note !== "");
@@ -26779,12 +26779,12 @@
     return goTo3(stepFrom(from, bar.places.length, back2));
   }
   var startOfSelection = async () => editorMode() === "pages" ? pagesFind.start() : reportFind.start();
-  async function replace2(all) {
+  async function replace2(all2) {
     const old = bar.places[bar.current];
-    if (!all && !old) return;
+    if (!all2 && !old) return;
     const q = query();
     const withText = $("find-with").value;
-    const r = await callInOrder("replace", { ...q, with: withText, at: all ? null : old });
+    const r = await callInOrder("replace", { ...q, with: withText, at: all2 ? null : old });
     if (r.kind !== "replaced") {
       toast(r.message || "The text could not be replaced.", "error");
       return;
@@ -26794,9 +26794,9 @@
       await reloadDocument();
       pagesFind.changed();
     }
-    if (all) toast(r.count === 1 ? "Replaced 1 match. Undo brings it back." : `Replaced ${r.count.toLocaleString("en")} matches. One Undo brings them all back.`);
+    if (all2) toast(r.count === 1 ? "Replaced 1 match. Undo brings it back." : `Replaced ${r.count.toLocaleString("en")} matches. One Undo brings them all back.`);
     const at = bar.current;
-    await search((places) => all || !r.count ? nearest(places) : afterReplace(places, at, old, withText), true);
+    await search((places) => all2 || !r.count ? nearest(places) : afterReplace(places, at, old, withText), true);
   }
   async function openFind(replacing = false) {
     if (store.workspace !== "document") emit("show-workspace", "document");
@@ -26891,12 +26891,12 @@
     paint4();
   }
   function initStatusBar() {
-    const all = () => {
+    const all2 = () => {
       window.clearTimeout(bar2.allTimer);
       bar2.allTimer = window.setTimeout(countAll, COUNT_AFTER_MS);
     };
-    on("document-changed", all);
-    on("calc-changed", all);
+    on("document-changed", all2);
+    on("calc-changed", all2);
     on("selection-changed", () => {
       window.clearTimeout(bar2.partTimer);
       bar2.partTimer = window.setTimeout(countPart, SELECT_AFTER_MS);
@@ -26931,14 +26931,14 @@
   };
   function ownReplacement(text2, replacements) {
     let best = null;
-    for (const { typed, put: put2 } of replacements) {
-      const start2 = text2.length - typed.length;
+    for (const { typed: typed2, put: put2 } of replacements) {
+      const start2 = text2.length - typed2.length;
       if (start2 < 0 || best && start2 >= best[0]) continue;
       const prev = text2[start2 - 1];
       if (prev !== void 0 && !OPENS.test(prev) && !/[“”‘’"'\ufffc]/.test(prev)) continue;
       const found2 = text2.slice(start2);
-      if (found2 === typed) best = [start2, put2];
-      else if (typed === typed.toLowerCase() && found2 === capital(typed)) best = [start2, capital(put2)];
+      if (found2 === typed2) best = [start2, put2];
+      else if (typed2 === typed2.toLowerCase() && found2 === capital(typed2)) best = [start2, capital(put2)];
     }
     return best;
   }
@@ -26966,22 +26966,22 @@
     if (quotes && QUOTES[last]) changes2.push({ start: end, end: text2.length, put: curly(before, last, arabic) });
     return changes2;
   }
-  var replacementLines = (replacements) => replacements.map(({ typed, put: put2 }) => `${typed} = ${put2}`).join("\n");
+  var replacementLines = (replacements) => replacements.map(({ typed: typed2, put: put2 }) => `${typed2} = ${put2}`).join("\n");
   function replacementsFrom(text2) {
     const replacements = [];
     for (const line of text2.split("\n").filter((l) => l.trim())) {
-      const [, typed, put2] = line.match(/^\s*([^=]*?)\s*=\s*(.*?)\s*$/) || [];
-      if (!typed || !put2) return { bad: line.trim() };
-      replacements.push({ typed, put: put2 });
+      const [, typed2, put2] = line.match(/^\s*([^=]*?)\s*=\s*(.*?)\s*$/) || [];
+      if (!typed2 || !put2) return { bad: line.trim() };
+      replacements.push({ typed: typed2, put: put2 });
     }
     return { replacements };
   }
 
   // src/autocorrect.js
   var settings = { quotes: false, dashes: false, replacements: [] };
-  function correct(typed) {
+  function correct(typed2) {
     const { text: text2, arabic } = reportTyping.before(LOOK_BACK);
-    const seen = typed === "\n" ? `${text2}
+    const seen = typed2 === "\n" ? `${text2}
 ` : text2;
     const changes2 = corrections(seen, settings, arabic);
     if (!changes2.length) return;
@@ -27483,8 +27483,8 @@
       if (put2.takeAfter) cutTo += 1;
       const inline2 = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
       const space = (s, beside) => s ? [schema.text(s, beside.isText ? beside.marks : [])] : [];
-      const all = [...space(put2.lead, inline2.firstChild), ...inline2.content, ...space(put2.trail, inline2.lastChild)];
-      slice = new Slice(Fragment.from(all), 0, 0);
+      const all2 = [...space(put2.lead, inline2.firstChild), ...inline2.content, ...space(put2.trail, inline2.lastChild)];
+      slice = new Slice(Fragment.from(all2), 0, 0);
     }
     slice = withoutDeleted(slice);
     if (!slice.size) return false;
@@ -30150,8 +30150,8 @@
     };
     return Object.fromEntries(
       Object.entries(has).map(([part, drawn2]) => {
-        const all = setups.map((s) => JSON.stringify(s[part]));
-        return [part, setups.length > 0 && drawn2(setups[0][part]) && all.every((v) => v === all[0])];
+        const all2 = setups.map((s) => JSON.stringify(s[part]));
+        return [part, setups.length > 0 && drawn2(setups[0][part]) && all2.every((v) => v === all2[0])];
       })
     );
   }
@@ -37560,7 +37560,7 @@
             "c": [
               {
                 "t": "text",
-                "v": "What a template can't hold yet"
+                "v": "Put your own figures in"
               }
             ]
           },
@@ -37569,31 +37569,71 @@
             "c": [
               {
                 "t": "text",
-                "v": "Tables, charts and live values need data, so add them after the report is made, from "
+                "v": "A template can come with tables, charts and live values, filled with sample figures. A bar at the top names the tables that still have them."
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Show"
+                },
+                {
+                  "t": "text",
+                  "v": " on the bar. The first of those tables opens in "
+                },
+                {
+                  "t": "bold",
+                  "v": "Tables & Calc"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Type your figures over the samples, or paste them in. The charts and the values in the text follow."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "If the template has pivot tables, click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Refresh All Data"
+                },
+                {
+                  "t": "text",
+                  "v": " at the top to work them out again."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "If a table is right as it is, click "
               },
               {
                 "t": "bold",
-                "v": "Tables & Calc"
+                "v": "Keep these figures"
               },
               {
                 "t": "text",
-                "v": ", "
-              },
-              {
-                "t": "bold",
-                "v": "Charts"
-              },
-              {
-                "t": "text",
-                "v": " and the "
-              },
-              {
-                "t": "bold",
-                "v": "Data Panel"
-              },
-              {
-                "t": "text",
-                "v": ". Headers and footers hold text, not pictures, and pictures are centred."
+                "v": ". An exported PDF or Word file also tells you while sample figures are left."
               }
             ]
           }
@@ -42667,9 +42707,9 @@
     }
   }
   function nextPage(id) {
-    const all = GUIDE.chapters.flatMap((c) => c.pages);
-    const i2 = all.indexOf(id);
-    return i2 >= 0 && i2 + 1 < all.length ? all[i2 + 1] : null;
+    const all2 = GUIDE.chapters.flatMap((c) => c.pages);
+    const i2 = all2.indexOf(id);
+    return i2 >= 0 && i2 + 1 < all2.length ? all2[i2 + 1] : null;
   }
   function chapterOf(id) {
     const c = GUIDE.chapters.find((ch) => ch.pages.includes(id));
@@ -43914,7 +43954,7 @@
     await settled();
     const body = h("div", { class: "recovery-list" });
     const name = h("input", { id: "version-name", type: "text", maxlength: "100", placeholder: "Name, such as “Sent to the board”", "aria-label": "Name of the version" });
-    const all = h("div");
+    const all2 = h("div");
     const redraw = async (cmd, args = {}) => {
       const r = await callInOrder(cmd, args);
       if (r.kind === "error") {
@@ -43923,7 +43963,7 @@
       }
       absorb(r);
       fill(body, r.versions.length ? r.versions.map((v) => versionRow(v, r.versions, redraw)) : h("p", { class: "muted" }, "No versions yet."));
-      fill(all, r.versions.length > 1 ? sureButton("Delete all versions", "Delete all for good?", () => redraw("drop_versions")) : null);
+      fill(all2, r.versions.length > 1 ? sureButton("Delete all versions", "Delete all for good?", () => redraw("drop_versions")) : null);
       return true;
     };
     const keep = async () => {
@@ -43952,7 +43992,7 @@
       h("div", { class: "version-keep" }, name, h("button", { class: "btn-primary", type: "button", onclick: keep }, "Keep this version")),
       h("label", { class: "check-row" }, saving, " Also keep one when I save, up to one an hour"),
       body,
-      all
+      all2
     );
     if (await redraw("versions")) dialog("Version history", intro, [], "Close", () => true);
   }
@@ -44060,6 +44100,35 @@
     }
   }
 
+  // src/samplesmodel.js
+  function named(tables) {
+    if (tables.length > 3) return `${tables.slice(0, 2).join(", ")} and ${tables.length - 2} more tables`;
+    if (tables.length < 2) return tables.join("");
+    return `${tables.slice(0, -1).join(", ")} and ${tables[tables.length - 1]}`;
+  }
+  function samplesText(typed2, pivots2 = []) {
+    if (!typed2.length) return `${named(pivots2)} still ${pivots2.length === 1 ? "shows" : "show"} the template's sample figures. Click Refresh All Data to work ${pivots2.length === 1 ? "it" : "them"} out again.`;
+    const then = pivots2.length ? ", then click Refresh All Data" : "";
+    return `The figures in ${named(typed2)} are the template's samples. Type or paste your own over them${then}; the charts and values that read them follow.`;
+  }
+
+  // src/samplefigures.js
+  var typed = () => store.state && store.state.sample_tables || [];
+  var pivots = () => store.state && store.state.sample_pivots || [];
+  var all = () => [...typed(), ...pivots()];
+  function initSampleFigures() {
+    on("state", () => {
+      show($("samples-banner"), all().length > 0);
+      $("samples-banner-text").textContent = samplesText(typed(), pivots());
+    });
+    $("btn-samples-show").addEventListener("click", () => emit("open-table", all()[0]));
+    $("btn-samples-keep").addEventListener("click", async () => {
+      const r = await callInOrder("keep_sample_figures", { tables: all() });
+      if (r.kind === "error") toast(r.message, "error");
+      else absorb(r);
+    });
+  }
+
   // src/detailsmodel.js
   function keywordsFrom(text2) {
     const words2 = /* @__PURE__ */ new Map();
@@ -44072,8 +44141,8 @@
   function detailCommands(title, details, values) {
     const next = { author: values.author.trim(), subject: values.subject.trim(), keywords: keywordsFrom(values.keywords) };
     const commands = [];
-    const named = values.title.trim() || "Untitled report";
-    if (named !== title) commands.push({ op: "set_title", title: named });
+    const named2 = values.title.trim() || "Untitled report";
+    if (named2 !== title) commands.push({ op: "set_title", title: named2 });
     const same2 = next.author === details.author && next.subject === details.subject && next.keywords.join() === details.keywords.join();
     if (!same2) commands.push({ op: "set_details", details: next });
     return commands;
@@ -44810,6 +44879,7 @@
     initSymbols();
     initHidden();
     initRecent();
+    initSampleFigures();
     initSafety();
     initVersions();
     initUserName();

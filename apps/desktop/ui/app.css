@@ -207,6 +207,7 @@ select:focus, input:focus { border-color: var(--accent); }
   background: var(--bg-surface); border: 1px solid var(--amber-border);
   color: var(--amber-text); font-weight: 600; padding: 3px 10px;
 }
+.banner-buttons { display: flex; gap: 6px; flex-shrink: 0; }
 
 .app-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 
