@@ -3946,7 +3946,7 @@ fn the_report_look_changes_what_it_is_given() {
     // Phase 12 session 5.
     let mut s = session();
     call(&mut s, &json!({"cmd":"new_document"}));
-    let look = |s: &mut _| call(s, &json!({"cmd":"state"}))["state"]["type_look"].clone();
+    let look = |s: &mut _| call(s, &json!({"cmd":"state"}))["type_look"].clone();
     let before = look(&mut s);
     let set = call(
         &mut s,

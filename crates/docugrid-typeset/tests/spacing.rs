@@ -770,7 +770,10 @@ fn headings_stand_where_they_are_aligned() {
     assert!(near(line("start").x, LEFT_MM) && near(line("justify").x, LEFT_MM));
     assert!(near(line("end").right, LEFT_MM + WIDTH_MM), "{found:?}");
     for text in ["center", "styled"] {
-        assert!(near(middle(line(text)), LEFT_MM + WIDTH_MM / 2.0), "{found:?}");
+        assert!(
+            near(middle(line(text)), LEFT_MM + WIDTH_MM / 2.0),
+            "{found:?}"
+        );
     }
 }
 

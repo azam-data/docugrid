@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use docugrid_ast::{
-    AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
+    Align, AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
     Document, History, Inline, Lang, Link, ListItem, Marks, ParagraphBorder, ParagraphFormat,
     SavedText, Section, SectionId, TabStop, Track, Transaction,
 };
