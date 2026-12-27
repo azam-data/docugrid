@@ -137,6 +137,8 @@ pub enum Response {
         /// Layers that received content.
         layers: BTreeSet<Layer>,
     },
+    /// A document of a group: its PDF (blob 0), before the group is joined.
+    Part(docugrid_typeset::group::PartInfo),
     /// Preview pages, one SVG per blob.
     Preview {
         /// Pages in the whole document.

@@ -30,11 +30,8 @@ use docugrid_pipeline::{
     Limits as PipelineLimits, Pipeline, Source, SourceKind, TrustGate,
 };
 use docugrid_renderworker::client::{PoolOptions, RenderPool};
-use docugrid_typeset::{
-    CompileError, Conformance, DocumentOptions, Input, Layer, LayerOptions, RenderOptions, Theme,
-    TypesetError,
-};
 use docugrid_typeset::{FigureCache, LiveCall, LiveRunner, Runner};
+use docugrid_typeset::{Input, Layer, Theme, TypesetError};
 
 #[path = "calc_ops.rs"]
 mod calc_ops;
@@ -48,6 +45,8 @@ mod cite_ops;
 mod data_ops;
 #[path = "documents_ops.rs"]
 mod documents_ops;
+#[path = "export_ops.rs"]
+mod export_ops;
 #[path = "find_ops.rs"]
 mod find_ops;
 #[path = "hidden_ops.rs"]
@@ -83,15 +82,16 @@ use crate::docsettings::calc_values;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
     ColumnSummary, DataView, DocState, FileFormat, FileLook, ImageView, LinkedFileView, LookScope,
-    MAX_PREVIEW_ROWS, MAX_REQUEST_BYTES, PageLook, PdfLayer, PipelineView, Preset,
-    RelationshipView, Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView,
-    SeriesColumn, SheetView, SourceView, TableView, TypeLook,
+    MAX_PREVIEW_ROWS, MAX_REQUEST_BYTES, PageLook, PdfLayer, PipelineView, RelationshipView,
+    Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView,
+    SourceView, TableView, TypeLook,
 };
 use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
 use crate::samples::{self, Samples};
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
+use export_ops::PdfLook;
 use safety_ops::{Changes, Draft, Stamp};
 
 /// Longest a file's spreadsheet may take to load and calculate when it is
@@ -260,21 +260,29 @@ fn next_file_number() -> u64 {
 fn blank_document(title: &str) -> Result<Document> {
     let mut document = Document::new(title).map_err(|e| e.to_string())?;
     if let Some(section) = document.sections.first_mut() {
-        section.blocks.push(Block {
-            id: docugrid_ast::BlockId::generate().map_err(|e| e.to_string())?,
-            dir: docugrid_ast::Direction::Auto,
-            lang: None,
-            span: None,
-            format: Default::default(),
-            track: Default::default(),
-            content: BlockContent::Paragraph {
+        section.blocks.push(plain_block(
+            docugrid_ast::BlockId::generate().map_err(|e| e.to_string())?,
+            BlockContent::Paragraph {
                 style: docugrid_ast::ParagraphStyle::Normal,
                 align: docugrid_ast::Align::Start,
                 inlines: Vec::new(),
             },
-        });
+        ));
     }
     Ok(document)
+}
+
+/// A block with nothing set but what is in it.
+fn plain_block(id: docugrid_ast::BlockId, content: BlockContent) -> Block {
+    Block {
+        id,
+        dir: docugrid_ast::Direction::Auto,
+        lang: None,
+        span: None,
+        format: Default::default(),
+        track: Default::default(),
+        content,
+    }
 }
 
 impl OpenDoc {
@@ -997,8 +1005,17 @@ impl<H: Host> Session<H> {
                 hidden_layers,
                 signback_marks,
                 changes,
-            } => self.export(preset, layers, &hidden_layers, signback_marks, changes),
-            Request::ExportDocx { changes } => self.export_docx(changes),
+                group,
+            } => {
+                let look = PdfLook {
+                    preset,
+                    layers,
+                    hidden: hidden_layers,
+                    signback_marks,
+                };
+                self.export_pdf(&look, changes, group.as_ref())
+            }
+            Request::ExportDocx { changes, group } => self.export_docx(changes, group.as_ref()),
             Request::SignbackOpenPdf => reply(self.signback_open_pdf()?),
             Request::SignbackAddScan { page } => self.signback_add_scan(page),
             Request::SignbackErase { scan, strokes } => reply(self.signback_erase(scan, strokes)?),
@@ -2173,7 +2190,7 @@ impl<H: Host> Session<H> {
             },
             theme: self.doc.theme_of(document).into_owned(),
             charts: self.doc.charts.clone(),
-            assets: self.doc.assets.clone(),
+            assets: Arc::new(self.doc.assets.clone()),
             data: if lenient { data.lenient() } else { data },
         }
     }
@@ -2223,17 +2240,6 @@ impl<H: Host> Session<H> {
         }))
     }
 
-    /// What an export says about the report's tracked changes, if it has any.
-    fn changes_note(&self, shown: bool) -> Option<String> {
-        let note = if shown {
-            "it shows the report's tracked changes and who made them"
-        } else {
-            "it shows the text with all tracked changes made; they are still marked in the report"
-        };
-        let any = self.doc.document().has_changes();
-        any.then(|| note.to_owned())
-    }
-
     /// What an export says about sample figures that are still there.
     fn samples_note(&self) -> Option<String> {
         samples::note(self.sample_tables())
@@ -2259,148 +2265,6 @@ impl<H: Host> Session<H> {
         self.doc.samples = None;
         self.doc.changes.mark();
         Ok(Response::State(self.state()))
-    }
-
-    fn export(
-        &mut self,
-        preset: Preset,
-        layers: bool,
-        hidden: &[PdfLayer],
-        signback_marks: bool,
-        changes: bool,
-    ) -> Result<Step> {
-        if let Some(blocked) = self.lacks_numbers() {
-            return Ok(blocked);
-        }
-        let mut input = self.snapshot(false, false);
-        let notes = self
-            .changes_note(changes)
-            .into_iter()
-            .chain(self.samples_note());
-        let notes: Vec<String> = notes.collect();
-        // Headings out of order would stop the PDF/UA check with Typst's
-        // own words; say it in plain words first.
-        let headings = input.document.heading_order_problems();
-        if !headings.is_empty() {
-            return Ok(Step::Reply(Response::ExportBlocked { problems: headings }));
-        }
-        // Check before asking where to save.
-        if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
-            return Ok(Step::Reply(match e {
-                CompileError::BrokenReferences(list) => Response::ExportBlocked { problems: list },
-                other => Response::ExportBlocked {
-                    problems: vec![other.to_string()],
-                },
-            }));
-        }
-        if changes && self.doc.document().has_changes() {
-            // All is there that the final text needs; what was taken out may
-            // show something that is gone.
-            input = self.snapshot(true, true);
-            let headings = input.document.heading_order_problems();
-            if !headings.is_empty() {
-                let problems = headings.into_iter();
-                return Ok(Step::Reply(Response::ExportBlocked {
-                    problems: problems
-                        .map(|p| format!("with the tracked changes shown: {p}"))
-                        .collect(),
-                }));
-            }
-        }
-        let suggested = format!("{}.pdf", safe_file_stem(&input.document.title));
-        let Some(path) = self.host.pick_save(FileKind::Pdf, &suggested) else {
-            return Ok(Step::Reply(Response::Cancelled));
-        };
-        let preset = match preset {
-            Preset::Print => ExportPreset::Print,
-            Preset::Digital => ExportPreset::Digital,
-            Preset::PrintShop => ExportPreset::PrintShop,
-        };
-        let options = DocumentOptions {
-            pdf: RenderOptions {
-                conformance: Conformance::PdfA2aAndUa1,
-                created: pdf_date_now(),
-            },
-            timeout: self.config.export_timeout,
-            layers: LayerOptions {
-                enabled: layers,
-                hidden: typeset_layers(hidden),
-                // Marks at the corners of the paper have no place in a
-                // printed book.
-                signback_marks: signback_marks && preset != ExportPreset::PrintShop,
-            },
-        };
-        let runner = Arc::clone(&self.runner);
-        Ok(Step::Later(Box::new(
-            move || match docugrid_typeset::render_document_with(
-                &*runner,
-                input.input(preset),
-                &options,
-            ) {
-                Ok(out) => match write_atomic(&path, &out.pdf) {
-                    Ok(()) => Response::Exported {
-                        file_name: file_name(&path),
-                        pages: out.pages,
-                        warnings: out.warnings.into_iter().chain(notes).collect(),
-                    },
-                    Err(e) => Response::error(scrub_paths(
-                        &format!("could not write the PDF: {e}"),
-                        [path.as_path()],
-                    )),
-                },
-                Err(e) => Response::error(typeset_message(&e)),
-            },
-        )))
-    }
-
-    /// Refuses an export while a table or chart may show the numbers of
-    /// other settings than the document's.
-    fn lacks_numbers(&mut self) -> Option<Step> {
-        self.settle_settings();
-        let problems = self.doc.setting_rows.problems().to_vec();
-        (!problems.is_empty()).then(|| Step::Reply(Response::ExportBlocked { problems }))
-    }
-
-    fn export_docx(&mut self, changes: bool) -> Result<Step> {
-        if let Some(blocked) = self.lacks_numbers() {
-            return Ok(blocked);
-        }
-        let mut input = self.snapshot(false, false);
-        let note = self.changes_note(false).filter(|_| !changes);
-        let notes: Vec<String> = note.into_iter().chain(self.samples_note()).collect();
-        if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
-            return Ok(Step::Reply(match e {
-                CompileError::BrokenReferences(list) => Response::ExportBlocked { problems: list },
-                other => Response::ExportBlocked {
-                    problems: vec![other.to_string()],
-                },
-            }));
-        }
-        if changes && self.doc.document().has_changes() {
-            input = self.snapshot(true, true);
-        }
-        let suggested = format!("{}.docx", safe_file_stem(&input.document.title));
-        let Some(path) = self.host.pick_save(FileKind::Docx, &suggested) else {
-            return Ok(Step::Reply(Response::Cancelled));
-        };
-        Ok(Step::Later(Box::new(move || {
-            match docugrid_docx::export(input.input(ExportPreset::Print)) {
-                Ok(out) => match write_atomic(&path, &out.bytes) {
-                    Ok(()) => Response::ExportedDocx {
-                        file_name: file_name(&path),
-                        warnings: out.warnings.into_iter().chain(notes).collect(),
-                    },
-                    Err(e) => Response::error(scrub_paths(
-                        &format!("could not write the Word file: {e}"),
-                        [path.as_path()],
-                    )),
-                },
-                Err(docugrid_docx::DocxError::Broken(list)) => {
-                    Response::ExportBlocked { problems: list }
-                }
-                Err(e) => Response::error(e.to_string()),
-            }
-        })))
     }
 
     fn insert_image(&mut self) -> Result<Response> {
@@ -3190,7 +3054,8 @@ struct RenderInput {
     document: Document,
     theme: Theme,
     charts: ChartSet,
-    assets: AssetStore,
+    /// Shared by the documents of a group.
+    assets: Arc<AssetStore>,
     data: ResolvedData,
 }
 

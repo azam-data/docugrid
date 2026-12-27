@@ -313,7 +313,7 @@ impl<H: Host> Session<H> {
     /// Puts the rows of document `id` in Calc and the charts: those kept,
     /// and worked out where there are none or, `afresh`, all of them.
     /// Returns what went wrong.
-    fn work_out(&mut self, id: &DocumentId, afresh: bool) -> Vec<String> {
+    pub(super) fn work_out(&mut self, id: &DocumentId, afresh: bool) -> Vec<String> {
         self.read_settings_of(id);
         let views = match self.setting_views() {
             Ok(views) => views,

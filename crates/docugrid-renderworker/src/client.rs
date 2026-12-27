@@ -481,7 +481,10 @@ impl Runner for RenderPool {
         match result {
             Ok(resp) => {
                 let blobs = std::mem::take(&mut conn.last_blobs);
-                self.give_back(Some(conn));
+                // A group's PDFs are no use to the next job: the worker that
+                // got them goes.
+                let keep = !matches!(job, Job::Join { .. });
+                self.give_back(keep.then_some(conn));
                 to_output(job, resp, blobs)
             }
             Err(CallError::Timeout) => {
@@ -593,7 +596,7 @@ impl Drop for RenderPool {
 }
 
 fn failed(job: &Job, message: String) -> TypesetError {
-    if matches!(job, Job::Pdf { .. }) {
+    if job.is_export() {
         TypesetError::Export(vec![message])
     } else {
         TypesetError::Compile(vec![message])
@@ -613,7 +616,7 @@ fn to_output(job: &Job, resp: Response, blobs: Vec<Vec<u8>>) -> Result<JobOutput
             });
         }
         (
-            Job::Pdf { .. },
+            Job::Pdf { .. } | Job::Join { .. },
             Response::Pdf {
                 pages,
                 warnings,
@@ -635,6 +638,10 @@ fn to_output(job: &Job, resp: Response, blobs: Vec<Vec<u8>>) -> Result<JobOutput
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|_| wrong())?;
             JobOutput::Preview { pages, page_count }
+        }
+        (Job::Part { .. }, Response::Part(part)) => {
+            let [pdf]: [Vec<u8>; 1] = blobs.try_into().map_err(|_| wrong())?;
+            JobOutput::Part { pdf, part }
         }
         (Job::PageMap, Response::PageMap(map)) => JobOutput::PageMap(map),
         (Job::UsedFonts, Response::UsedFonts(list)) => JobOutput::UsedFonts(list),

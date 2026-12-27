@@ -138,7 +138,12 @@ impl Worker {
                     // An export is a one-off: start it with nothing kept from
                     // the previews, so their layouts don't sit in memory next
                     // to the export's (about half the peak of a long report).
-                    let export = matches!(job, Job::Pdf { .. });
+                    let export = job.is_export();
+                    if matches!(job, Job::Join { .. }) {
+                        // The last job of this worker: it needs what it was
+                        // sent once.
+                        self.cache.clear();
+                    }
                     if export {
                         typst::comemo::evict(0);
                     }
@@ -234,6 +239,7 @@ fn answer(job: &Job, out: Result<JobOutput, TypesetError>) -> Answer {
             Response::Preview { page_count },
             pages.into_iter().map(String::into_bytes).collect(),
         ),
+        Ok(JobOutput::Part { pdf, part }) => (Response::Part(part), vec![pdf]),
         Ok(JobOutput::PageMap(map)) => (Response::PageMap(map), Vec::new()),
         Ok(JobOutput::UsedFonts(list)) => (Response::UsedFonts(list), Vec::new()),
         Err(e) => {
@@ -241,7 +247,7 @@ fn answer(job: &Job, out: Result<JobOutput, TypesetError>) -> Answer {
                 TypesetError::Compile(m) => (ErrorKind::Compile, m),
                 TypesetError::Export(m) => (ErrorKind::Export, m),
                 other => (
-                    if matches!(job, Job::Pdf { .. }) {
+                    if job.is_export() {
                         ErrorKind::Export
                     } else {
                         ErrorKind::Compile

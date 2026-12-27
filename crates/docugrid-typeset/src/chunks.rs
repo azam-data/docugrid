@@ -26,6 +26,9 @@
 //!
 //! A section is cut only between blocks, never in columns: after a page
 //! break (exact), or before a heading, which then starts a new page.
+//!
+//! A document of a group ([`crate::group`]) goes this way too, short or
+//! long: [`Around`] says what its pages need to know of the other documents.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -121,6 +124,35 @@ pub enum ElemKind {
     /// A paragraph, list or page break that a link goes to, or words the
     /// index lists (Phase 11).
     Anchor,
+}
+
+/// What the pages of one document of a group ([`crate::group`]) need to know
+/// of what lies around it. The default is a document by itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Around {
+    /// The numbers it goes on from.
+    pub start: Counters,
+    /// Whether an odd number of pages comes before it (for facing pages).
+    pub odd_before: bool,
+    /// The page count to print, when it isn't the document's own.
+    pub total: Option<i64>,
+    /// What its contents list shows beside its own headings.
+    pub listed: Vec<Listed>,
+}
+
+/// An entry of a contents list for something in another document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Listed {
+    /// Where its link goes, for `dgd-goto:`.
+    pub id: String,
+    pub level: u8,
+    pub text: String,
+    /// Its number, as shown.
+    pub num: Option<String>,
+    /// Its page, as shown.
+    pub page: String,
 }
 
 /// A place a piece may start.
@@ -261,6 +293,44 @@ pub(crate) fn plan(compiled: &Compiled) -> Option<ChunkPlan> {
     })
 }
 
+/// The plan that lays `compiled` out in one piece.
+pub(crate) fn plan_whole(compiled: &Compiled) -> ChunkPlan {
+    let head = compiled
+        .spans
+        .first()
+        .map_or((0, 0), |s| (s.start, s.head_end));
+    let mut outlines = [false; 3];
+    for &(_, list) in compiled.spans.iter().flat_map(|s| &s.outlines) {
+        outlines[list as usize] = true;
+    }
+    ChunkPlan {
+        body_start: compiled.markup.len() - compiled.body_len,
+        pieces: vec![Piece {
+            head,
+            rest: (head.1, compiled.body_len),
+            weak_break: None,
+            outlines,
+        }],
+        elems: compiled
+            .elems
+            .iter()
+            .map(|e| Elem {
+                id: e.id.clone(),
+                piece: 0,
+                kind: e.kind.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// Whether `id` can stand in the markup and in a link.
+fn is_plain_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_:.".contains(&b))
+}
+
 impl ChunkPlan {
     /// Checks the offsets against `markup` (the plan crosses into the render
     /// worker).
@@ -284,29 +354,28 @@ impl ChunkPlan {
                 return Err(bad());
             }
         }
-        if self.elems.iter().any(|e| {
-            e.piece >= self.pieces.len()
-                || e.id.is_empty()
-                || !e
-                    .id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-_:.".contains(&b))
-        }) {
+        if self
+            .elems
+            .iter()
+            .any(|e| e.piece >= self.pieces.len() || !is_plain_id(&e.id))
+        {
             return Err(bad());
         }
         Ok(())
     }
 }
 
-/// Counters where a piece ends.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Carry {
-    page: i64,
-    heading: Vec<i64>,
-    table: i64,
-    image: i64,
-    eq: i64,
-    note: i64,
+/// The numbers where a piece ends: of its last page, heading, table, figure,
+/// equation and footnote.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Counters {
+    pub page: i64,
+    pub heading: Vec<i64>,
+    pub table: i64,
+    pub image: i64,
+    pub eq: i64,
+    pub note: i64,
 }
 
 /// Where a block landed in its piece.
@@ -328,7 +397,9 @@ pub(crate) struct Landed {
 /// What a laid-out piece reports.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PieceInfo {
-    carry: Carry,
+    pub carry: Counters,
+    /// The number of its first page, as shown.
+    pub first: String,
     pub pages: usize,
     pub landed: BTreeMap<String, Landed>,
 }
@@ -382,7 +453,10 @@ fn piece_markup(
     plan: &ChunkPlan,
     k: usize,
     infos: &[Option<PieceInfo>],
+    around: &Around,
 ) -> (String, bool) {
+    // A document in one piece lists its own headings and figures itself.
+    let whole = plan.pieces.len() == 1;
     let body = &markup[plan.body_start..];
     let prologue = &markup[..plan.body_start];
     let piece = &plan.pieces[k];
@@ -449,7 +523,7 @@ fn piece_markup(
     // Contents lists: a stand-in for every heading or figure, and its page.
     let mut phantoms = String::new();
     let mut pages = BTreeMap::new();
-    for e in &plan.elems {
+    for e in plan.elems.iter().filter(|_| !whole) {
         let (want, call) = match &e.kind {
             ElemKind::Heading { level, text: t } if piece.outlines[0] => (
                 true,
@@ -495,6 +569,21 @@ fn piece_markup(
         pages.insert(e.id.as_str(), shown);
     }
 
+    for e in around.listed.iter().filter(|_| piece.outlines[0]) {
+        let num = e
+            .num
+            .as_ref()
+            .map_or_else(|| "none".to_string(), |n| format!("(..n) => {}", lit(n)));
+        let _ = writeln!(
+            phantoms,
+            "#heading(level: {}, numbering: {num}, outlined: true, bookmarked: false)[{}] <dgp:{}>",
+            e.level,
+            text(&e.text),
+            e.id
+        );
+        pages.insert(&e.id, e.page.clone());
+    }
+
     // The index: the pages of the places in other pieces.
     for call in text_of.split("#dg-ix(").skip(1) {
         let ids = call.split_once(')').map_or(call, |(ids, _)| ids);
@@ -517,7 +606,13 @@ fn piece_markup(
     }
 
     // The page count.
-    let total = if text_of.contains("#dg-page-count();") {
+    let total = if !text_of.contains(PAGE_COUNT) {
+        "none".to_string()
+    } else if let Some(n) = around.total {
+        n.to_string()
+    } else if whole {
+        "none".to_string()
+    } else {
         let all: Option<Vec<&PieceInfo>> = infos.iter().map(Option::as_ref).collect();
         match all.and_then(|a| a.last().map(|l| l.carry.page)) {
             Some(n) => n.to_string(),
@@ -526,8 +621,6 @@ fn piece_markup(
                 "0".to_string()
             }
         }
-    } else {
-        "none".to_string()
     };
 
     let dict = |items: Vec<String>| {
@@ -544,16 +637,20 @@ fn piece_markup(
     // Whether a page is a left or a right one goes by the pages before the
     // piece: only odd or even is told, so that one page more or less in an
     // earlier piece does not lay out again a piece that shows no difference.
-    let facing = text_of.contains("dg-before") || text_of.contains("dg-pick(");
-    let before = if facing && k > 0 {
+    let before = if tells_facing(&text_of) {
         let pages: Option<usize> = infos[..k].iter().map(|i| i.as_ref().map(|i| i.pages)).sum();
         complete &= pages.is_some();
-        pages.unwrap_or(0) % 2
+        (pages.unwrap_or(0) + usize::from(around.odd_before)) % 2
     } else {
         0
     };
+    let unlisted = if whole {
+        "#let dg-hx = (:)\n#let dg-fx = (:)\n"
+    } else {
+        "#let dg-hx = (outlined: false, bookmarked: true)\n#let dg-fx = (outlined: false)\n"
+    };
     let defaults = format!(
-        "#let dg-hx = (outlined: false, bookmarked: true)\n#let dg-fx = (outlined: false)\n#let dg-ph = {}\n#let dg-far = {}\n#let dg-total = {total}\n#let dg-before = {before}\n",
+        "{unlisted}#let dg-ph = {}\n#let dg-far = {}\n#let dg-total = {total}\n#let dg-before = {before}\n",
         dict(
             pages
                 .iter()
@@ -569,18 +666,19 @@ fn piece_markup(
         let _ = writeln!(inject, "#place(hide(pdf.artifact[\n{phantoms}]))");
     }
     let carry = if k == 0 {
-        Some(Carry::default())
+        Some(around.start.clone())
     } else {
         infos[k - 1].as_ref().map(|i| i.carry.clone())
     };
     let carry = carry.unwrap_or_else(|| {
         complete = false;
-        Carry::default()
+        Counters::default()
     });
-    if k > 0 {
+    let goes_on = k > 0 || carry != Counters::default();
+    if goes_on {
         let _ = writeln!(inject, "#counter(page).update({})", carry.page + 1);
     }
-    if k > 0 || !phantoms.is_empty() {
+    if goes_on || !phantoms.is_empty() {
         let heading = if carry.heading.is_empty() {
             "0".to_string()
         } else {
@@ -609,7 +707,7 @@ fn piece_markup(
     inject.push_str(INFO_FN);
     let _ = writeln!(
         inject,
-        "#context [#metadata((page: counter(page).final().first(), heading: counter(heading).final(), table: counter(figure.where(kind: table)).final().first(), image: counter(figure.where(kind: image)).final().first(), eq: counter(math.equation).final().first(), note: counter(footnote).final().first(), items: ({}).map(dg-info))) <dg-ci>]",
+        "#context [#metadata((first: numbering(if here().page-numbering() == none {{ \"1\" }} else {{ here().page-numbering() }}, ..counter(page).get()), page: counter(page).final().first(), heading: counter(heading).final(), table: counter(figure.where(kind: table)).final().first(), image: counter(figure.where(kind: image)).final().first(), eq: counter(math.equation).final().first(), note: counter(footnote).final().first(), items: ({}).map(dg-info))) <dg-ci>]",
         if own.is_empty() {
             String::new()
         } else {
@@ -632,6 +730,22 @@ fn piece_markup(
         None => out.push_str(&body[piece.rest.0..piece.rest.1]),
     }
     (out, complete)
+}
+
+/// The markup that prints the page count.
+const PAGE_COUNT: &str = "#dg-page-count();";
+
+/// Whether `markup` goes by left and right pages.
+fn tells_facing(markup: &str) -> bool {
+    markup.contains("dg-before") || markup.contains("dg-pick(")
+}
+
+/// Whether the pages of `prepared` show the page count, and whether they go
+/// by left and right pages: only then does [`Around`] need to say so.
+pub(crate) fn needs(prepared: &Prepared) -> (bool, bool) {
+    let start = prepared.chunks.as_ref().map_or(0, |c| c.body_start);
+    let body = prepared.markup.get(start..).unwrap_or_default();
+    (body.contains(PAGE_COUNT), tells_facing(body))
 }
 
 /// Reads the `<dg-ci>` report of a laid-out piece.
@@ -660,7 +774,7 @@ fn read_info(document: &PagedDocument) -> Result<PieceInfo, TypesetError> {
             .collect(),
         _ => Vec::new(),
     };
-    let carry = Carry {
+    let carry = Counters {
         page: int("page"),
         heading,
         table: int("table"),
@@ -709,6 +823,7 @@ fn read_info(document: &PagedDocument) -> Result<PieceInfo, TypesetError> {
     }
     Ok(PieceInfo {
         carry,
+        first: d.get("first").ok().and_then(s).unwrap_or_default(),
         pages: document.pages().len(),
         landed,
     })
@@ -737,6 +852,16 @@ pub(crate) fn run(
         ..
     } = prepared;
     plan.check(&markup)?;
+    let alone = Around::default();
+    let around = match job {
+        Job::Part { around, .. } => around,
+        _ => &alone,
+    };
+    if around.listed.iter().any(|e| !is_plain_id(&e.id)) {
+        return Err(TypesetError::Compile(vec![
+            "the group's contents do not fit the document".into(),
+        ]));
+    }
     let mut world = SandboxWorld::for_document(String::new(), files, fonts, cancel);
     let n = plan.pieces.len();
     let mut used: Vec<Option<String>> = vec![None; n];
@@ -746,7 +871,7 @@ pub(crate) fn run(
         let last = sweep + 1 == MAX_SWEEPS;
         let mut changed = false;
         for k in 0..n {
-            let (text, complete) = piece_markup(&markup, plan, k, &infos);
+            let (text, complete) = piece_markup(&markup, plan, k, &infos, around);
             if used[k].as_deref() == Some(text.as_str()) && outs[k].is_some() {
                 continue;
             }
@@ -770,7 +895,7 @@ pub(crate) fn run(
                 .sum();
             outs[k] = if complete || last {
                 Some(match job {
-                    Job::Pdf { pdf, .. } => {
+                    Job::Pdf { pdf, .. } | Job::Part { pdf, .. } => {
                         let start = k
                             .checked_sub(1)
                             .and_then(|p| infos[p].as_ref())
@@ -793,6 +918,7 @@ pub(crate) fn run(
                         )
                     }
                     Job::PageMap => Out::Map(crate::read_page_map(&document), warnings),
+                    Job::Join { .. } => Out::Fonts(Vec::new()),
                     Job::UsedFonts => {
                         let mut seen = std::collections::HashSet::new();
                         let mut found = Vec::new();
@@ -835,12 +961,27 @@ pub(crate) fn run(
         .map(|o| o.ok_or_else(|| TypesetError::Compile(vec!["a piece was not laid out".into()])))
         .collect::<Result<_, _>>()?;
     let total: usize = infos.iter().map(|i| i.pages).sum();
+    let raws = |outs: Vec<Out>| -> Vec<Vec<u8>> {
+        outs.into_iter()
+            .filter_map(|o| if let Out::Pdf(p) = o { Some(p) } else { None })
+            .collect()
+    };
     match job {
+        Job::Part { .. } => {
+            let part = crate::group::part_info(plan, &infos);
+            let mut raws = raws(outs);
+            let pdf = if raws.len() == 1 {
+                raws.remove(0)
+            } else {
+                crate::compact::save(crate::merge::merge(raws, plan, &infos)?)?
+            };
+            Ok(JobOutput::Part { pdf, part })
+        }
+        Job::Join { .. } => Err(TypesetError::Export(vec![
+            "a group is joined from finished documents".into(),
+        ])),
         Job::Pdf { layers, .. } => {
-            let raws: Vec<Vec<u8>> = outs
-                .into_iter()
-                .filter_map(|o| if let Out::Pdf(p) = o { Some(p) } else { None })
-                .collect();
+            let raws = raws(outs);
             let document = crate::merge::merge(raws, plan, &infos)?;
             let (pdf, report) = crate::finish(document, &figures, layers)?;
             Ok(JobOutput::Pdf {

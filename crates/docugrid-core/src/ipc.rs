@@ -700,6 +700,10 @@ pub enum Request {
         /// the final text, with all of them made).
         #[serde(default)]
         changes: bool,
+        /// Export the documents of a group as one PDF, with one sign-back
+        /// mark and one hash (default: the open document).
+        #[serde(default)]
+        group: Option<GroupExport>,
     },
     /// Export an editable Word copy (asks where).
     ExportDocx {
@@ -707,6 +711,10 @@ pub enum Request {
         /// text, with all of them made).
         #[serde(default)]
         changes: bool,
+        /// Export the documents of a group as one Word file (default: the
+        /// open document).
+        #[serde(default)]
+        group: Option<GroupExport>,
     },
     /// Sign-back Review Studio, step 1: pick the exported PDF that was
     /// printed and signed. Clears any scans from an earlier PDF.
@@ -1254,6 +1262,42 @@ pub enum Preset {
     /// For a print shop: 300 DPI, JPEG quality 92, 3 mm of bleed round the
     /// page and crop marks. It has no sign-back marks.
     PrintShop,
+}
+
+/// How the documents of a group are put in one file (Phase MD).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GroupExport {
+    /// The group's name (default: the group of the open document).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The title of the file and its cover (default: the group's name).
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Whether page, heading, table and figure numbers start again in each
+    /// document.
+    #[serde(default)]
+    pub numbers: GroupNumbers,
+    /// Put a cover with the title in front.
+    #[serde(default)]
+    pub cover: bool,
+    /// Put a contents list of the documents in front; with numbers that run
+    /// on, their headings are in it too.
+    #[serde(default)]
+    pub contents: bool,
+}
+
+/// The numbers of the pages, headings, tables and figures of a group.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum GroupNumbers {
+    /// They start again in each document.
+    #[default]
+    Restart,
+    /// They run on through the group.
+    RunOn,
 }
 
 /// A place on the page editor's pages: the piece of text (`run`, in

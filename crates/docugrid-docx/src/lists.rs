@@ -163,7 +163,9 @@ impl Writer<'_> {
             && let Some(above) = self
                 .lists
                 .iter()
+                .skip(self.lists_before)
                 .rposition(|l| l.levels[0] == list.levels[0])
+                .map(|n| n + self.lists_before)
             && self.lists[above].looks_as(&list)
         {
             return above + 1;

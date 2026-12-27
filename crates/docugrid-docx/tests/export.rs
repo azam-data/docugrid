@@ -1308,3 +1308,127 @@ fn list_formats_and_small_headings_are_words_own() {
     assert!(xml.contains("<w:pStyle w:val=\"Heading6\"/>"));
     assert!(part("word/styles.xml").contains("w:styleId=\"Heading6\""));
 }
+
+/// Phase MD: the documents of a group in one Word file, with numbers that
+/// start again in each or run on, names of their own, and the styles of a
+/// second look.
+#[test]
+fn a_group_is_one_word_file() {
+    use docugrid_typeset::{Group, Member};
+    let document = |title: &str| {
+        docugrid_ast::Document::from_json(
+            &serde_json::to_vec(&serde_json::json!({
+                "schema_version": 1, "title": title,
+                "comments": [{"id": "c1", "block": "p", "author": "Rahim", "created": "2026-01-01T10:00:00Z", "text": title}],
+                "sections": [{"id": "s", "master_page": "report-body", "blocks": [
+                {"id": "list", "content": {"type": "contents"}},
+                {"id": "h", "content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": title}]}},
+                {"id": "p", "content": {"type": "paragraph", "inlines": [
+                    {"type": "cross_ref", "target": "pic"},
+                    {"type": "footnote", "inlines": [{"type": "text", "text": "A note"}]}]}},
+                {"id": "l", "content": {"type": "list", "ordered": true, "items": [{"inlines": [{"type": "text", "text": "One"}]}]}},
+                {"id": "pic", "content": {"type": "chart", "chart": "deposits", "caption": [{"type": "text", "text": "Trend"}]}}
+            ]}]}))
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let front = docugrid_ast::Document::from_json(
+        br#"{"schema_version": 1, "title": "Pack", "sections": [{"id": "s", "master_page": "report-body", "blocks": [
+            {"id": "all", "content": {"type": "contents"}}]}]}"#,
+    )
+    .unwrap();
+    let (a, b) = (document("Dhaka"), document("Khulna"));
+    let (store, _) = assets();
+    let (data, charts, theme) = (fixture(), charts(), Theme::default());
+    let mut large = Theme::default();
+    large.typography.body_size_pt += 2.0;
+    let input = |document, theme| Input {
+        document,
+        theme,
+        data: &data,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Print,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    };
+    let members = [
+        Member {
+            title: "Dhaka",
+            input: input(&a, &theme),
+        },
+        Member {
+            title: "Khulna",
+            input: input(&b, &large),
+        },
+    ];
+    let make = |run_on| {
+        let out = docugrid_docx::export_group(&Group {
+            title: "Pack",
+            front: Some(input(&front, &theme)),
+            members: &members,
+            run_on,
+        })
+        .unwrap();
+        if let Ok(dir) = std::env::var("DOCUGRID_DOCX_OUT") {
+            let name = format!("group-{run_on}.docx");
+            std::fs::write(std::path::Path::new(&dir).join(name), &out.bytes).unwrap();
+        }
+        let files = unzip(&out.bytes);
+        for (name, bytes) in &files {
+            if name.ends_with(".xml") || name.ends_with(".rels") {
+                let text = std::str::from_utf8(bytes).unwrap();
+                roxmltree::Document::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            }
+        }
+        files
+    };
+    let part = |files: &BTreeMap<String, Vec<u8>>, name: &str| {
+        String::from_utf8(files[name].clone()).unwrap()
+    };
+
+    let files = make(false);
+    let text = part(&files, "word/document.xml");
+    // Every bookmark has a name and a number of its own.
+    for what in ["<w:bookmarkStart w:id=\"", "w:name=\""] {
+        let all: Vec<&str> = text
+            .split(what)
+            .skip(1)
+            .map(|t| t.split('"').next().unwrap())
+            .collect();
+        let once: std::collections::BTreeSet<&str> = all.iter().copied().collect();
+        assert_eq!(all.len(), once.len(), "{all:?}");
+    }
+    // The group's list names the documents; a document's goes by its own.
+    assert!(text.contains("TOC \\f d \\n \\h \\z"));
+    assert!(text.contains("TC \"Khulna\" \\f d \\l 1"));
+    for n in [1, 2] {
+        assert!(text.contains(&format!("TOC \\o \"1-3\" \\h \\z \\u \\b dgdoc{n} ")));
+    }
+    // Pages, figures and notes start again.
+    assert_eq!(text.matches(" w:start=\"1\"/>").count(), 3);
+    assert_eq!(text.matches("SEQ Figure \\r 1 ").count(), 2);
+    assert_eq!(text.matches("<w:footnotePr>").count(), 2);
+    // Each document has its own list, and its own comment.
+    assert!(text.contains("<w:numId w:val=\"2\"/>"));
+    assert!(text.contains("<w:commentReference w:id=\"1\"/>"));
+    assert_eq!(
+        part(&files, "word/comments.xml")
+            .matches("<w:comment ")
+            .count(),
+        2
+    );
+    // The second document's look has styles of its own.
+    assert!(text.contains("<w:pStyle w:val=\"Heading1\"/>"));
+    assert!(text.contains("<w:pStyle w:val=\"Heading1-look2\"/>"));
+    let styles = part(&files, "word/styles.xml");
+    assert!(styles.contains("w:styleId=\"Heading1-look2\"><w:name w:val=\"heading 1 (2)\"/>"));
+    let notes = part(&files, "word/footnotes.xml");
+    assert!(notes.contains("\"FootnoteText\"") && notes.contains("\"FootnoteText-look2\""));
+
+    let files = make(true);
+    let text = part(&files, "word/document.xml");
+    assert!(text.contains("TOC \\f d \\o \"1-2\" \\h \\z \\u"));
+    assert!(!text.contains("w:start=\"1\"") && !text.contains("\\r 1 "));
+    assert!(text.contains("<w:t>2</w:t>") && !text.contains("<w:footnotePr>"));
+}

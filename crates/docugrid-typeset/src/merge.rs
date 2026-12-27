@@ -17,20 +17,26 @@
 //!
 //! Each piece embeds the fonts it uses, so a font used across pieces is in
 //! the file more than once (only the glyphs each piece draws).
+//!
+//! The documents of a group ([`crate::group`]) are joined the same way
+//! ([`join_group`]). Two of them may have blocks with the same id, so each
+//! one's destinations get names of their own; its bookmarks go under one with
+//! its title.
 
 use std::collections::{BTreeMap, HashMap};
 
 use lopdf::{Dictionary, Document, Object, ObjectId, StringFormat};
 
 use crate::TypesetError;
-use crate::chunks::{ChunkPlan, ElemKind, Landed, PieceInfo};
+use crate::chunks::{ChunkPlan, ElemKind, PieceInfo};
+use crate::group::{JoinPart, goal};
 
 const GOTO: &[u8] = b"dgd-goto:";
 const PHANTOM: &[u8] = b"dgp:";
 const MAX_DEPTH: usize = 64;
 
 fn fail(what: impl std::fmt::Display) -> TypesetError {
-    TypesetError::Export(vec![format!("could not join the report's pieces: {what}")])
+    TypesetError::Export(vec![format!("could not join the pages: {what}")])
 }
 
 /// What one piece's catalogue holds that the join needs.
@@ -196,9 +202,17 @@ fn walk_outline(
     }
 }
 
-/// Moves structure-parent keys by `by` and renames element IDs in one
-/// piece's objects.
-fn shift(object: &mut Object, by: i64, suffix: &[u8], depth: usize) {
+/// What a piece's names get at their end, so that none clash.
+struct Rename {
+    /// The IDs of the structure's elements.
+    ids: Vec<u8>,
+    /// The destinations; the pieces of one report share theirs.
+    dests: Vec<u8>,
+}
+
+/// Moves structure-parent keys by `by` and renames element IDs and
+/// destinations in one piece's objects.
+fn shift(object: &mut Object, by: i64, names: &Rename, depth: usize) {
     if depth > MAX_DEPTH {
         return;
     }
@@ -207,7 +221,7 @@ fn shift(object: &mut Object, by: i64, suffix: &[u8], depth: usize) {
         Object::Stream(s) => &mut s.dict,
         Object::Array(a) => {
             for o in a {
-                shift(o, by, suffix, depth + 1);
+                shift(o, by, names, depth + 1);
             }
             return;
         }
@@ -218,22 +232,30 @@ fn shift(object: &mut Object, by: i64, suffix: &[u8], depth: usize) {
             *n += by;
         }
     }
-    if !suffix.is_empty() {
+    if !names.dests.is_empty() {
+        // A link, a bookmark (`Dest`) and an action (`D`) name where they go.
+        for key in [b"Dest".as_slice(), b"D".as_slice()] {
+            if let Ok(Object::String(name, _)) = dict.get_mut(key) {
+                name.extend_from_slice(&names.dests);
+            }
+        }
+    }
+    if !names.ids.is_empty() {
         let is_elem = dict.has(b"S") && dict.has(b"P");
         if is_elem && let Ok(Object::String(id, _)) = dict.get_mut(b"ID") {
-            id.extend_from_slice(suffix);
+            id.extend_from_slice(&names.ids);
         }
         if let Ok(Object::Array(headers)) = dict.get_mut(b"Headers") {
             for h in headers {
                 if let Object::String(s, _) = h {
-                    s.extend_from_slice(suffix);
+                    s.extend_from_slice(&names.ids);
                 }
             }
         }
     }
     for (_, v) in dict.iter_mut() {
         if matches!(v, Object::Dictionary(_) | Object::Array(_)) {
-            shift(v, by, suffix, depth + 1);
+            shift(v, by, names, depth + 1);
         }
     }
 }
@@ -256,12 +278,139 @@ fn name_array(entries: Vec<(Vec<u8>, Object)>) -> Object {
     Object::Array(out)
 }
 
+/// PDFs joined into one, but for its bookmarks and the links between them.
+struct Joined {
+    pdf: Document,
+    pages: Vec<ObjectId>,
+    /// How many of them each file had.
+    counts: Vec<usize>,
+    /// The bookmarks of each file, with how deep they were.
+    outlines: Vec<Vec<(ObjectId, usize)>>,
+}
+
+impl Joined {
+    /// Page `page`, from 1, of file `k`.
+    fn page(&self, k: usize, page: usize) -> Option<ObjectId> {
+        let before: usize = self.counts.get(..k)?.iter().sum();
+        self.pages.get(before + page.checked_sub(1)?).copied()
+    }
+}
+
 /// Joins the pieces' PDFs (Typst's own output, in order).
 pub(crate) fn merge(
     raws: Vec<Vec<u8>>,
     plan: &ChunkPlan,
     infos: &[PieceInfo],
 ) -> Result<Document, TypesetError> {
+    let mut joined = join(raws, |k| Rename {
+        ids: format!(".{k}").into_bytes(),
+        dests: Vec::new(),
+    })?;
+    // Bookmarks: the pieces' items in order, nested by heading level.
+    let mut items: Vec<(ObjectId, usize)> = Vec::new();
+    for (k, piece_items) in std::mem::take(&mut joined.outlines).into_iter().enumerate() {
+        let levels: Vec<usize> = plan
+            .elems
+            .iter()
+            .filter(|e| e.piece == k)
+            .filter_map(|e| match e.kind {
+                ElemKind::Heading { level, .. } => Some(usize::from(level)),
+                _ => None,
+            })
+            .collect();
+        if levels.len() == piece_items.len() {
+            items.extend(piece_items.iter().zip(levels).map(|((id, _), l)| (*id, l)));
+        } else {
+            items.extend(piece_items.iter().map(|(id, d)| (*id, d + 1)));
+        }
+    }
+    set_outline(&mut joined.pdf, &items)?;
+
+    // Links to other pieces.
+    let mut goals = HashMap::new();
+    for e in &plan.elems {
+        let Some(l) = infos.get(e.piece).and_then(|i| i.landed.get(&e.id)) else {
+            continue;
+        };
+        let Some(page) = joined.page(e.piece, l.page) else {
+            continue;
+        };
+        goals.insert(
+            e.id.as_bytes().to_vec(),
+            Goal {
+                page,
+                x: l.x,
+                y: l.y,
+                alt: l.alt(&e.kind),
+            },
+        );
+    }
+    resolve_links(&mut joined.pdf, &goals);
+    joined.pdf.prune_objects();
+    Ok(joined.pdf)
+}
+
+/// Joins the PDFs of the documents of a group, called `title`.
+pub(crate) fn join_group(
+    pdfs: Vec<Vec<u8>>,
+    title: &str,
+    parts: &[JoinPart],
+) -> Result<Document, TypesetError> {
+    let mut joined = join(pdfs, |k| Rename {
+        ids: format!(".doc{k}").into_bytes(),
+        dests: format!(".doc{k}").into_bytes(),
+    })?;
+    let mut items = Vec::new();
+    let mut goals = HashMap::new();
+    let own = parts.iter().filter(|p| p.title.is_none()).count();
+    let outlines = std::mem::take(&mut joined.outlines);
+    for (k, (part, outline)) in parts.iter().zip(outlines).enumerate() {
+        let Some(title) = &part.title else {
+            continue;
+        };
+        let first = joined
+            .page(k, 1)
+            .ok_or_else(|| fail("a document without pages"))?;
+        let top = Object::Real(page_height(&joined.pdf, first).unwrap_or(A4_HEIGHT));
+        let item = joined.pdf.add_object(Dictionary::from_iter([
+            ("Title", words(title)),
+            ("Dest", place(first, Object::Real(0.0), top)),
+        ]));
+        items.push((item, 0));
+        items.extend(outline.into_iter().map(|(id, depth)| (id, depth + 1)));
+        goals.insert(
+            goal(k - own, None).into_bytes(),
+            Goal {
+                page: first,
+                x: 0.0,
+                y: 0.0,
+                alt: title.clone(),
+            },
+        );
+        for h in &part.headings {
+            if let Some(page) = joined.page(k, h.page) {
+                goals.insert(
+                    goal(k - own, Some(&h.id)).into_bytes(),
+                    Goal {
+                        page,
+                        x: f64::from(h.x) / 10.0,
+                        y: f64::from(h.y) / 10.0,
+                        alt: h.alt.clone(),
+                    },
+                );
+            }
+        }
+    }
+    set_outline(&mut joined.pdf, &items)?;
+    resolve_links(&mut joined.pdf, &goals);
+    set_title(&mut joined.pdf, title)?;
+    joined.pdf.prune_objects();
+    Ok(joined.pdf)
+}
+
+/// Joins PDF files, in order. The names of the `k`th one get the ends that
+/// `rename` gives; those of the first stay.
+fn join(raws: Vec<Vec<u8>>, rename: impl Fn(usize) -> Rename) -> Result<Joined, TypesetError> {
     // Each piece's bytes are dropped as soon as it is read.
     let mut raws = raws.into_iter();
     let first = raws.next().ok_or_else(|| fail("no pieces"))?;
@@ -278,9 +427,9 @@ pub(crate) fn merge(
         drop(raw);
         piece.renumber_objects_with(base.max_id + 1);
         let by = next_key;
-        let suffix = format!(".{k}").into_bytes();
+        let names = rename(k);
         for object in piece.objects.values_mut() {
-            shift(object, by, &suffix, 0);
+            shift(object, by, &names, 0);
         }
         let mut p = read_parts(&piece)?;
         page_counts.push(p.pages.len());
@@ -290,10 +439,11 @@ pub(crate) fn merge(
             .extend(p.parent_nums.into_iter().map(|(n, v)| (n + by, v)));
         next_key += p.next_key;
         all.ids.extend(p.ids.into_iter().map(|(mut n, v)| {
-            n.extend_from_slice(&suffix);
+            n.extend_from_slice(&names.ids);
             (n, v)
         }));
-        for (name, v) in p.dests {
+        for (mut name, v) in p.dests {
+            name.extend_from_slice(&names.dests);
             if !all.dests.iter().any(|(n, _)| *n == name) {
                 all.dests.push((name, v));
             }
@@ -402,26 +552,6 @@ pub(crate) fn merge(
         None
     };
 
-    // Bookmarks: the pieces' items in order, nested by heading level.
-    let mut items: Vec<(ObjectId, usize)> = Vec::new();
-    for (k, piece_items) in outlines.into_iter().enumerate() {
-        let levels: Vec<usize> = plan
-            .elems
-            .iter()
-            .filter(|e| e.piece == k)
-            .filter_map(|e| match e.kind {
-                ElemKind::Heading { level, .. } => Some(usize::from(level)),
-                _ => None,
-            })
-            .collect();
-        if levels.len() == piece_items.len() {
-            items.extend(piece_items.iter().zip(levels).map(|((id, _), l)| (*id, l)));
-        } else {
-            items.extend(piece_items.iter().map(|(id, d)| (*id, d + 1)));
-        }
-    }
-    let outline_root = rebuild_outline(&mut base, &items)?;
-
     {
         let catalog = base.catalog_mut().map_err(fail)?;
         if let Some(tree) = dest_tree {
@@ -435,19 +565,75 @@ pub(crate) fn merge(
         if let Some(l) = labels_obj {
             catalog.set("PageLabels", Object::Reference(l));
         }
-        match outline_root {
-            Some(o) => catalog.set("Outlines", Object::Reference(o)),
-            None => {
-                catalog.remove(b"Outlines");
-            }
+    }
+    Ok(Joined {
+        pdf: base,
+        pages: all.pages,
+        counts: page_counts,
+        outlines,
+    })
+}
+
+/// Makes `items` the bookmarks of `doc`, each with how deep it is.
+fn set_outline(doc: &mut Document, items: &[(ObjectId, usize)]) -> Result<(), TypesetError> {
+    let root = rebuild_outline(doc, items)?;
+    let catalog = doc.catalog_mut().map_err(fail)?;
+    match root {
+        Some(root) => catalog.set("Outlines", Object::Reference(root)),
+        None => {
+            catalog.remove(b"Outlines");
         }
     }
+    Ok(())
+}
 
-    // Links to other pieces.
-    resolve_links(&mut base, &all.pages, &page_counts, plan, infos);
+/// `text` as a PDF has the words it shows by itself.
+fn words(text: &str) -> Object {
+    if text.is_ascii() {
+        return Object::string_literal(text);
+    }
+    let mut bytes = vec![0xFE, 0xFF];
+    bytes.extend(text.encode_utf16().flat_map(u16::to_be_bytes));
+    Object::String(bytes, StringFormat::Literal)
+}
 
-    base.prune_objects();
-    Ok(base)
+/// Gives `doc` another title, where the file says it: PDF/A wants both
+/// places to say the same.
+fn set_title(doc: &mut Document, title: &str) -> Result<(), TypesetError> {
+    let info = doc.trailer.get(b"Info").and_then(Object::as_reference);
+    if let Ok(info) = info {
+        let info = doc.get_dictionary_mut(info).map_err(fail)?;
+        info.set("Title", words(title));
+    }
+    let metadata = doc
+        .catalog()
+        .and_then(|c| c.get(b"Metadata"))
+        .and_then(Object::as_reference);
+    let Ok(metadata) = metadata else {
+        return Ok(());
+    };
+    let stream = doc
+        .get_object_mut(metadata)
+        .and_then(Object::as_stream_mut)
+        .map_err(fail)?;
+    let xmp = std::str::from_utf8(&stream.content).map_err(fail)?;
+    let escaped = title
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let renamed = xmp.split_once("<dc:title>").and_then(|(before, rest)| {
+        let (old, after) = rest.split_once("</dc:title>")?;
+        let from = old.find("<rdf:li")?;
+        let from = from + old[from..].find('>')? + 1;
+        let to = old.find("</rdf:li>")?;
+        let (start, end) = (old.get(..from)?, old.get(to..)?);
+        Some(format!(
+            "{before}<dc:title>{start}{escaped}{end}</dc:title>{after}"
+        ))
+    });
+    let renamed = renamed.ok_or_else(|| fail("the file does not say its title"))?;
+    stream.set_plain_content(renamed.into_bytes());
+    Ok(())
 }
 
 fn rebuild_outline(
@@ -532,44 +718,47 @@ fn rebuild_outline(
     Ok(Some(root))
 }
 
-/// Turns `dgd-goto:<id>` links into links to the block's page and place.
-fn resolve_links(
-    doc: &mut Document,
-    pages: &[ObjectId],
-    page_counts: &[usize],
-    plan: &ChunkPlan,
-    infos: &[PieceInfo],
-) {
-    let mut starts = Vec::with_capacity(page_counts.len());
-    let mut at = 0;
-    for c in page_counts {
-        starts.push(at);
-        at += c;
-    }
-    let mut target: HashMap<Vec<u8>, (ObjectId, &Landed, &ElemKind)> = HashMap::new();
-    for e in &plan.elems {
-        let Some(l) = infos.get(e.piece).and_then(|i| i.landed.get(&e.id)) else {
-            continue;
-        };
-        let Some(&page) = starts.get(e.piece).and_then(|s| pages.get(s + l.page - 1)) else {
-            continue;
-        };
-        target.insert(e.id.as_bytes().to_vec(), (page, l, &e.kind));
-    }
-    let heights: HashMap<ObjectId, f64> = target
+/// Where a link to a place in another file goes.
+struct Goal {
+    page: ObjectId,
+    /// Points from the page's left and top.
+    x: f64,
+    y: f64,
+    /// What the link is called.
+    alt: String,
+}
+
+/// The height of a page that does not say its own, in points.
+const A4_HEIGHT: f64 = 842.0;
+
+fn page_height(doc: &Document, page: ObjectId) -> Option<f64> {
+    let mb = doc.get_dictionary(page).ok()?.get(b"MediaBox").ok()?;
+    let mb = doc.dereference(mb).ok()?.1.as_array().ok()?;
+    let num = |o: &Object| {
+        o.as_float()
+            .ok()
+            .map(f64::from)
+            .or_else(|| o.as_i64().ok().map(|i| i as f64))
+    };
+    Some(num(mb.get(3)?)? - num(mb.get(1)?)?)
+}
+
+/// A place on a page, as a link has it.
+fn place(page: ObjectId, x: Object, y: Object) -> Object {
+    Object::Array(vec![
+        Object::Reference(page),
+        Object::Name(b"XYZ".to_vec()),
+        x,
+        y,
+        Object::Integer(0),
+    ])
+}
+
+/// Turns `dgd-goto:<id>` links into links to the page and place of `goals`.
+fn resolve_links(doc: &mut Document, goals: &HashMap<Vec<u8>, Goal>) {
+    let heights: HashMap<ObjectId, f64> = goals
         .values()
-        .map(|(p, _, _)| *p)
-        .filter_map(|p| {
-            let mb = doc.get_dictionary(p).ok()?.get(b"MediaBox").ok()?;
-            let mb = doc.dereference(mb).ok()?.1.as_array().ok()?;
-            let num = |o: &Object| {
-                o.as_float()
-                    .ok()
-                    .map(f64::from)
-                    .or_else(|| o.as_i64().ok().map(|i| i as f64))
-            };
-            Some((p, num(mb.get(3)?)? - num(mb.get(1)?)?))
-        })
+        .filter_map(|g| Some((g.page, page_height(doc, g.page)?)))
         .collect();
     let goto_id = |o: &Object| -> Option<Vec<u8>> {
         let s = o.as_str().ok()?;
@@ -586,22 +775,17 @@ fn resolve_links(
             .and_then(|a| a.get(b"URI").ok())
             .and_then(goto_id);
         if let Some(id) = link_id {
-            match target.get(&id) {
-                Some((page, l, kind)) => {
-                    let h = heights.get(page).copied().unwrap_or(842.0);
+            match goals.get(&id) {
+                Some(goal) => {
+                    let h = heights.get(&goal.page).copied().unwrap_or(A4_HEIGHT);
                     d.remove(b"A");
+                    // 10pt above the block, as Typst places its own links.
+                    let y = h - (goal.y - 10.0).max(0.0);
                     d.set(
                         "Dest",
-                        Object::Array(vec![
-                            Object::Reference(*page),
-                            Object::Name(b"XYZ".to_vec()),
-                            Object::Real(l.x),
-                            // 10pt above the block, as Typst places its own links.
-                            Object::Real(h - (l.y - 10.0).max(0.0)),
-                            Object::Integer(0),
-                        ]),
+                        place(goal.page, Object::Real(goal.x), Object::Real(y)),
                     );
-                    d.set("Contents", Object::string_literal(l.alt(kind)));
+                    d.set("Contents", words(&goal.alt));
                 }
                 None => {
                     // Its target was not laid out: keep the text, drop the link.
@@ -611,10 +795,8 @@ fn resolve_links(
             }
         }
         if let Some(id) = d.get(b"Alt").ok().and_then(goto_id) {
-            let alt = target
-                .get(&id)
-                .map_or_else(|| "Link".to_string(), |(_, l, kind)| l.alt(kind));
-            d.set("Alt", Object::string_literal(alt));
+            let alt = goals.get(&id).map_or("Link", |g| &g.alt);
+            d.set("Alt", words(alt));
         }
     }
 }

@@ -18,6 +18,7 @@ pub mod compile;
 pub mod data;
 pub mod figcache;
 pub mod fonts;
+pub mod group;
 pub mod job;
 pub mod layers;
 pub mod live;
@@ -52,6 +53,7 @@ pub use data::{
 };
 pub use docugrid_media::ExportPreset;
 pub use figcache::FigureCache;
+pub use group::{Group, Member, render_group_with};
 pub use job::{Job, JobOutput, LocalRunner, Prepared, Runner, run_job};
 pub use layers::{Layer, LayerOptions, LayerSummary, read_layers};
 pub use live::{
@@ -478,7 +480,32 @@ pub fn prepare(
     } else {
         compile(input)?
     };
-    Ok(into_prepared(compiled, extra_fonts, hidden, true))
+    Ok(into_prepared(
+        compiled,
+        extra_fonts,
+        hidden,
+        Pieces::WhenLong,
+    ))
+}
+
+/// Compiles `input` as a document of a group ([`group`]).
+fn prepare_part(input: Input<'_>) -> Result<(Prepared, Vec<String>), TypesetError> {
+    let extra_fonts = input.fonts.fonts.clone();
+    Ok(into_prepared(
+        compile(input)?,
+        extra_fonts,
+        None,
+        Pieces::Always,
+    ))
+}
+
+/// When a document gets a piece-by-piece plan ([`chunks`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pieces {
+    Never,
+    WhenLong,
+    /// Also a plan of one piece.
+    Always,
 }
 
 /// A document compiled for typing on the pages (see [`prepare_live`]).
@@ -504,7 +531,7 @@ pub fn prepare_live(
     let extra_fonts = input.fonts.fonts.clone();
     let mut compiled = compile::compile_live(input, cache)?;
     let text = std::mem::take(&mut compiled.text);
-    let (prepared, warnings) = into_prepared(compiled, extra_fonts, None, false);
+    let (prepared, warnings) = into_prepared(compiled, extra_fonts, None, Pieces::Never);
     Ok(LivePrepared {
         prepared,
         text,
@@ -513,18 +540,20 @@ pub fn prepare_live(
 }
 
 /// The markup of `compiled` with the preview's hide rules (`hidden`), its
-/// files and fonts, and its piece-by-piece plan when `chunked`.
+/// files and fonts, and its piece-by-piece plan as `pieces` says.
 fn into_prepared(
     compiled: Compiled,
     extra_fonts: Vec<typst::text::Font>,
     hidden: Option<&BTreeSet<Layer>>,
-    chunked: bool,
+    pieces: Pieces,
 ) -> (Prepared, Vec<String>) {
-    let mut chunks = if chunked {
-        chunks::plan(&compiled)
-    } else {
-        None
+    let mut chunks = match pieces {
+        Pieces::Never => None,
+        _ => chunks::plan(&compiled),
     };
+    if pieces == Pieces::Always {
+        chunks = chunks.or_else(|| Some(chunks::plan_whole(&compiled)));
+    }
     let body_len = compiled.body_len;
     let Compiled {
         mut markup,

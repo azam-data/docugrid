@@ -63,6 +63,35 @@ pub enum Job {
     PageMap,
     /// The font faces the laid-out document draws text with.
     UsedFonts,
+    /// One document of a group ([`crate::group`]), before the group is
+    /// joined.
+    Part {
+        /// Standards and timestamp.
+        pdf: RenderOptions,
+        /// What it needs to know of the documents around it.
+        around: crate::chunks::Around,
+    },
+    /// The group's PDF from those of its documents, which are the files of
+    /// the [`Prepared`] document ([`crate::group::part_file`]).
+    Join {
+        /// The group's title.
+        title: String,
+        /// The documents, in order.
+        parts: Vec<crate::group::JoinPart>,
+        /// PDF layers.
+        layers: LayerOptions,
+    },
+}
+
+impl Job {
+    /// Whether it writes a PDF: a job of its own that keeps nothing.
+    #[must_use]
+    pub fn is_export(&self) -> bool {
+        matches!(
+            self,
+            Self::Pdf { .. } | Self::Part { .. } | Self::Join { .. }
+        )
+    }
 }
 
 /// The result of a [`Job`].
@@ -92,6 +121,13 @@ pub enum JobOutput {
     /// is the bundled fonts ([`crate::fonts::bundled_fonts`]) followed by
     /// [`Prepared::fonts`].
     UsedFonts(Vec<usize>),
+    /// From [`Job::Part`].
+    Part {
+        /// The PDF file, without layers and marks.
+        pdf: Vec<u8>,
+        /// What the others need to know of it.
+        part: crate::group::PartInfo,
+    },
 }
 
 /// Runs layout jobs somewhere.
@@ -158,6 +194,14 @@ pub fn run_job(
     job: &Job,
     cancel: Cancel,
 ) -> Result<JobOutput, TypesetError> {
+    if let Job::Join {
+        title,
+        parts,
+        layers,
+    } = job
+    {
+        return crate::group::join(prepared, title, parts, layers);
+    }
     if let Some(plan) = prepared.chunks.take() {
         return crate::chunks::run(prepared, &plan, job, cancel);
     }
@@ -170,6 +214,9 @@ pub fn run_job(
     } = prepared;
     let world = SandboxWorld::for_document(markup, files, fonts, cancel);
     match job {
+        Job::Part { .. } | Job::Join { .. } => Err(TypesetError::Compile(vec![
+            "a document of a group needs a layout plan".into(),
+        ])),
         Job::Pdf { pdf, layers } => {
             let (pdf, pages, report) = crate::compile_and_export(&world, pdf, &figures, layers)?;
             Ok(JobOutput::Pdf {
