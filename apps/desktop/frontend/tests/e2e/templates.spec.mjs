@@ -1,5 +1,6 @@
 // Part 6-6b: New from template asks for the fields and opens the report;
-// a template with problems lists every one.
+// a template with problems lists every one. Phase 12: the list of templates
+// with their first pages, and fields of several lines.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +12,7 @@ const memo = path.resolve(here, '../../../../../templates/internal-memo/internal
 test('a report is made from a template with its fields filled in', async ({ page, app }) => {
   await app.pick('open', memo);
   await page.click('#btn-from-template');
-  await expect(page.locator('#modal-template')).toBeVisible();
+  await page.click('#tpl-browse');
   await expect(page.locator('#tpl-title')).toHaveText('Internal memo');
   await expect(page.locator('#tpl-fields input')).toHaveCount(5);
   await expect(page.locator('#tpl-fields label.tpl-required')).toHaveCount(4);
@@ -34,6 +35,26 @@ test('a report is made from a template with its fields filled in', async ({ page
   expect(doc.sections[0].master_page).toBe('memo');
 });
 
+test('a template is picked from the list, with an address of several lines', async ({ page, app }) => {
+  await page.click('#btn-from-template');
+  await expect(page.locator('.tpl-card')).toHaveCount(4);
+  await expect(page.locator('.tpl-page img')).toHaveCount(4);
+  await page.click('.tpl-card:has-text("Internal memo")');
+  await expect(page.locator('#tpl-title')).toHaveText('Internal memo');
+  await page.click('#tpl-back');
+  await page.click('.tpl-card:has-text("Formal letter")');
+  await page.fill('#tpl-f-date', '27 December 2026');
+  await page.fill('#tpl-f-recipient_name', 'Ms Farhana Rahman');
+  await page.fill('#tpl-f-recipient_address', 'House 12, Road 5\nDhaka 1212');
+  await page.fill('#tpl-f-subject', 'Renewal');
+  await page.fill('#tpl-f-sender_name', 'Abul Hasan');
+  await page.click('#tpl-make');
+  await expect(page.locator('#modal-template')).toBeHidden();
+  const doc = await coreDocument(app);
+  const kinds = doc.sections[0].blocks[2].content.inlines.slice(-3).map((i) => i.text || i.type);
+  expect(kinds).toEqual(['House 12, Road 5', 'line_break', 'Dhaka 1212']);
+});
+
 test('a template with mistakes lists every one and makes nothing', async ({ page, app }) => {
   const bad = path.join(app.scratch, 'bad.json');
   writeFileSync(
@@ -54,6 +75,7 @@ test('a template with mistakes lists every one and makes nothing', async ({ page
   );
   await app.pick('open', bad);
   await page.click('#btn-from-template');
+  await page.click('#tpl-browse');
   await expect(page.locator('#tpl-title')).toHaveText('bad.json: fix these first');
   await expect(page.locator('#tpl-problems li')).toHaveCount(1);
   await expect(page.locator('#tpl-problems')).toContainText('uses a value DocuGrid doesn\'t know: "paragraf"');

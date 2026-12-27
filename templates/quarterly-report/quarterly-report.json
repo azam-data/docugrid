@@ -11,6 +11,46 @@
     { "name": "classification", "label": "Classification", "example": "Internal" }
   ],
   "images": { "logo": "logo.svg" },
+  "tables": {
+    "Deposits": {
+      "columns": [
+        { "name": "Region" },
+        { "name": "Branch" },
+        { "name": "Last quarter", "format": "#,##0" },
+        { "name": "This quarter", "format": "#,##0" },
+        { "name": "Change", "format": "0.0%" }
+      ],
+      "rows": [
+        [ "Dhaka", "Motijheel", 4200, 4515, "=[@[This quarter]]/[@[Last quarter]]-1" ],
+        [ "Dhaka", "Gulshan", 3850, 4040, "=[@[This quarter]]/[@[Last quarter]]-1" ],
+        [ "Chattogram", "Agrabad", 2900, 2870, "=[@[This quarter]]/[@[Last quarter]]-1" ],
+        [ "Chattogram", "Khatunganj", 2150, 2310, "=[@[This quarter]]/[@[Last quarter]]-1" ],
+        [ "Sylhet", "Zindabazar", 1600, 1725, "=[@[This quarter]]/[@[Last quarter]]-1" ]
+      ]
+    }
+  },
+  "figures": {
+    "deposits_now": { "label": "Deposits, this quarter", "formula": "=SUM(Deposits[This quarter])", "format": "#,##0" },
+    "deposits_change": { "label": "Change on last quarter", "formula": "=SUM(Deposits[This quarter])/SUM(Deposits[Last quarter])-1", "format": "0.0%" }
+  },
+  "pivots": {
+    "ByRegion": {
+      "from": "Deposits",
+      "rows": [ "Region" ],
+      "values": [ { "column": "Last quarter", "function": "sum" }, { "column": "This quarter", "function": "sum" } ],
+      "totals": "grand"
+    }
+  },
+  "charts": {
+    "by_region": {
+      "kind": "bar",
+      "title": "Deposits by region, BDT million",
+      "table": "ByRegion",
+      "category": "Region",
+      "series": [ { "column": "Sum of Last quarter" }, { "column": "Sum of This quarter" } ],
+      "skip_totals": true
+    }
+  },
   "theme": {
     "typography": { "body_size_pt": 10.5, "number_headings": true, "heading_color": "#0B3D6B", "contents_title": "Contents" },
     "master_pages": {
@@ -69,9 +109,11 @@
           { "content": { "type": "heading", "level": 1, "inlines": [ { "type": "text", "text": "Summary" } ] } },
           { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "Three or four sentences: the main result of the quarter, what changed, and what you ask the reader to decide." } ] } },
           { "content": { "type": "heading", "level": 1, "inlines": [ { "type": "text", "text": "Results" } ] } },
-          { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "The main figures. Add tables from Tables & Calc and charts from Charts here." } ] } },
+          { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "Deposits stood at BDT " }, { "type": "data_pill", "reference": "deposits_now" }, { "type": "text", "text": " million at the end of the quarter, a change of " }, { "type": "data_pill", "reference": "deposits_change" }, { "type": "text", "text": " on the last." } ] } },
+          { "content": { "type": "table", "table": "Deposits", "lines": "rows", "caption": [ { "type": "text", "text": "Deposits by branch, BDT million" } ] } },
           { "content": { "type": "heading", "level": 2, "inlines": [ { "type": "text", "text": "Compared with last quarter" } ] } },
           { "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "What went up, what went down, and why." } ] } },
+          { "content": { "type": "chart", "chart": "by_region", "caption": [ { "type": "text", "text": "Deposits by region" } ] } },
           { "content": { "type": "heading", "level": 1, "inlines": [ { "type": "text", "text": "Risks" } ] } },
           { "content": { "type": "list", "ordered": false, "items": [
             { "inlines": [ { "type": "text", "text": "First risk and how it is managed." } ] },

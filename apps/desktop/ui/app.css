@@ -207,6 +207,7 @@ select:focus, input:focus { border-color: var(--accent); }
   background: var(--bg-surface); border: 1px solid var(--amber-border);
   color: var(--amber-text); font-weight: 600; padding: 3px 10px;
 }
+.banner-buttons { display: flex; gap: 6px; flex-shrink: 0; }
 
 .app-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 
@@ -976,7 +977,7 @@ textarea { font-family: var(--font-mono); resize: vertical; }
   font-size: var(--dg-body-size, 10.5pt); line-height: var(--dg-line-height, 1.364);
   color: var(--dg-text-color, #1F2328);
   display: flex; flex-direction: column; align-items: safe center; gap: 34px;
-  counter-reset: dg-h1 dg-h2 dg-h3;
+  counter-reset: dg-h1 dg-h2 dg-h3 dg-h4 dg-h5 dg-h6;
 }
 /* One sheet per section, at the Master Page's paper size and margins (set
    from DocState.page_looks by sheets.js). */
@@ -1023,20 +1024,31 @@ textarea { font-family: var(--font-mono); resize: vertical; }
 .pm-editor .align-center { text-align: center; }
 .pm-editor .align-end { text-align: end; }
 .pm-editor .align-justify { text-align: justify; }
-.pm-editor h1, .pm-editor h2, .pm-editor h3 { color: var(--dg-heading-color, #0B3D6B); font-weight: 700; line-height: 1.25; }
-.pm-editor h1 { font-size: var(--dg-h1-size, 17pt); margin: 1.1em 0 0.6em; }
-.pm-editor h2 { font-size: var(--dg-h2-size, 13.5pt); margin: 1.1em 0 0.6em; }
-.pm-editor h3 { font-size: var(--dg-h3-size, 11.5pt); margin: 1.1em 0 0.6em; }
-.sheet-body > h1:first-child, .sheet-body > h2:first-child, .sheet-body > h3:first-child { margin-top: 0; }
+.pm-editor :is(h1, h2, h3, h4, h5, h6) { color: var(--dg-heading-color, #0B3D6B); font-weight: 700; line-height: 1.25; margin: 1.1em 0 0.6em; }
+.pm-editor h1 { font-size: var(--dg-h1-size, 17pt); }
+.pm-editor h2 { font-size: var(--dg-h2-size, 13.5pt); }
+.pm-editor h3 { font-size: var(--dg-h3-size, 11.5pt); }
+.pm-editor h4 { font-size: var(--dg-h4-size, 11pt); }
+.pm-editor h5 { font-size: var(--dg-h5-size, 10.5pt); }
+.pm-editor h6 { font-size: var(--dg-h6-size, 10pt); }
+.sheet-body > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
 /* Heading numbers as the PDF prints them (1, 1.1, 1.1.1), when the theme
    numbers headings. */
-.pm-editor.numbered-headings h1 { counter-increment: dg-h1; counter-reset: dg-h2 dg-h3; }
-.pm-editor.numbered-headings h2 { counter-increment: dg-h2; counter-reset: dg-h3; }
-.pm-editor.numbered-headings h3 { counter-increment: dg-h3; }
+.pm-editor.numbered-headings h1 { counter-increment: dg-h1; counter-reset: dg-h2 dg-h3 dg-h4 dg-h5 dg-h6; }
+.pm-editor.numbered-headings h2 { counter-increment: dg-h2; counter-reset: dg-h3 dg-h4 dg-h5 dg-h6; }
+.pm-editor.numbered-headings h3 { counter-increment: dg-h3; counter-reset: dg-h4 dg-h5 dg-h6; }
+.pm-editor.numbered-headings h4 { counter-increment: dg-h4; counter-reset: dg-h5 dg-h6; }
+.pm-editor.numbered-headings h5 { counter-increment: dg-h5; counter-reset: dg-h6; }
+.pm-editor.numbered-headings h6 { counter-increment: dg-h6; }
 .pm-editor.numbered-headings h1::before { content: counter(dg-h1) "  "; }
 .pm-editor.numbered-headings h2::before { content: counter(dg-h1) "." counter(dg-h2) "  "; }
 .pm-editor.numbered-headings h3::before { content: counter(dg-h1) "." counter(dg-h2) "." counter(dg-h3) "  "; }
+.pm-editor.numbered-headings h4::before { content: counter(dg-h1) "." counter(dg-h2) "." counter(dg-h3) "." counter(dg-h4) "  "; }
+.pm-editor.numbered-headings h5::before { content: counter(dg-h1) "." counter(dg-h2) "." counter(dg-h3) "." counter(dg-h4) "." counter(dg-h5) "  "; }
+.pm-editor.numbered-headings h6::before { content: counter(dg-h1) "." counter(dg-h2) "." counter(dg-h3) "." counter(dg-h4) "." counter(dg-h5) "." counter(dg-h6) "  "; }
 .pm-editor ul, .pm-editor ol { margin: 0 0 10px 22px; }
+/* The numbers and bullets the pages show (`listPlugin` in editor.js). */
+.pm-editor li[data-marker]::marker { content: attr(data-marker) "  "; }
 .pm-editor [lang="bn"] { font-family: "Noto Sans Bengali", "Noto Sans", sans-serif; }
 .pm-editor [lang="ar"] { font-family: "Noto Naskh Arabic", "Noto Sans", sans-serif; }
 .pm-editor .ProseMirror-selectednode { outline: 2px solid var(--accent-border); }
@@ -1239,6 +1251,22 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .page-setup .ps-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0 10px; align-items: end; }
 .page-setup .ps-heading { margin: 14px 0 0; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12px; font-weight: 600; }
 .page-setup .ps-ticks { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.own-style-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px; align-items: center; padding: 3px 0; }
+.own-style-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.own-style-format { margin: 12px 0; }
+.own-style-format > summary { cursor: pointer; font-size: 12px; font-weight: 600; }
+/* Report look: ready-made looks and a sample. */
+.look-ready { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.look-sample {
+  max-height: 170px; overflow: hidden; padding: 10px 14px; background: #FFF; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font: var(--dg-body-size, 10.5pt) / 1.3 var(--dg-font, var(--font-sans)); color: var(--dg-text-color, #1F2328); white-space: pre-wrap;
+}
+.look-sample p { margin: 0 0 6px; }
+.look-sample :is(.look-h1, .look-h2) { color: var(--dg-heading-color, #0B3D6B); font-weight: 700; margin-bottom: 4px; }
+.look-h1 { font-size: var(--dg-h1-size, 17pt); }
+.look-h2 { font-size: var(--dg-h2-size, 13.5pt); }
+.look-link { color: var(--dg-link-color, #0B5CAD); }
+.look-callout { padding: 5px 9px; background: var(--dg-callout-fill, #EEF3F8); }
 .pd-pick { display: flex; align-items: center; gap: 6px; min-height: 28px; }
 .pd-picture { max-width: 60px; max-height: 28px; object-fit: contain; }
 .name-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -1571,9 +1599,20 @@ body.editor-window .sql-result.sql-result-short { max-height: calc(34vh - 60px);
   user-select: text;
 }
 
-/* New from template (part 6-6). */
+/* New from template (part 6-6; the list with previews, Phase 12). */
+.modal-card.tpl-wide { width: 760px; }
+.tpl-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; max-height: 60vh; overflow: auto; padding: 2px; }
+.tpl-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 8px; text-align: start; white-space: normal; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); }
+.tpl-card:hover { border-color: var(--accent); }
+.tpl-page { height: 180px; display: flex; align-items: center; justify-content: center; background: var(--bg-panel); border-radius: var(--radius-sm); }
+.tpl-page img { max-width: 92%; max-height: 172px; background: #FFF; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+.tpl-no-page { padding: 8px; font-size: 11px; text-align: center; color: var(--text-muted); }
+.tpl-name { font-size: 12.5px; font-weight: 600; }
+.tpl-about { font-size: 11px; font-weight: 400; color: var(--text-secondary); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .tpl-fields { display: grid; grid-template-columns: max-content 1fr; gap: 6px 10px; align-items: center; margin-top: 8px; }
 .tpl-fields label { font-size: 12px; }
+.tpl-fields label:has(+ textarea) { align-self: start; padding-top: 7px; }
+.tpl-fields textarea { font-family: inherit; }
 .tpl-fields .tpl-required::after { content: " *"; color: var(--danger, #B91C1C); }
 .tpl-problems { margin: 8px 0 0; padding-left: 18px; max-height: 260px; overflow: auto; font-size: 12px; }
 .tpl-problems li { margin-bottom: 4px; }

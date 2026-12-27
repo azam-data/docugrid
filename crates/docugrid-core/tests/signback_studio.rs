@@ -58,6 +58,7 @@ fn session() -> Session<FakeHost> {
         recovery_dir: None,
         dictionaries: None,
         writing_file: None,
+        templates: None,
     };
     Session::new(FakeHost::default(), config).unwrap()
 }

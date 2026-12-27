@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use docugrid_core::template::{self, Report};
+use docugrid_core::template::{self, Built, Report, library};
 use docugrid_core::{FileKind, Host, Session, SessionConfig};
 
 /// Help for `dgd template`.
@@ -13,56 +13,56 @@ pub const HELP: &str = "\
 dgd template: templates for letterheads, letters, memos and reports.
 
 USAGE
+  dgd template list [--json]
+      The templates in the folder \"templates\" beside the program: their
+      names, files and what they are for.
   dgd template check FILE [--json]   (also: validate)
       Checks a template and explains every problem in plain words, with
       where it is. Pictures are read from FILE's folder. Exit code 0 when
       a report can be made from it, 1 when not.
   dgd template new FILE --out REPORT.dgd [--set NAME=VALUE]... [--replace]
       Makes a new report from a template, filling in its fields. A field
-      left out shows its label in square brackets. Won't write over an
-      existing file unless --replace is given.
+      left out shows its label in square brackets. For a field of several
+      lines, give --set once for each line. Won't write over an existing
+      file unless --replace is given.
   dgd template schema
       The template format as a JSON Schema.
 ";
 
-/// Reads a picture next to the template.
-fn image_reader(dir: PathBuf) -> impl FnMut(&str) -> Result<Vec<u8>, String> {
-    move |name: &str| {
-        let path = dir.join(name);
-        let meta =
-            std::fs::symlink_metadata(&path).map_err(|_| "there is no such file".to_owned())?;
-        if !meta.is_file() {
-            return Err("it isn't a plain file".into());
-        }
-        if meta.len() > template::MAX_IMAGE_BYTES as u64 {
-            return Err(format!(
-                "it is larger than {} MB",
-                template::MAX_IMAGE_BYTES / (1024 * 1024)
-            ));
-        }
-        std::fs::read(&path).map_err(|e| e.to_string())
-    }
+/// Reads and checks the template in `file`.
+fn load(file: &str) -> Result<(Report, Option<Built>), String> {
+    library::load(Path::new(file)).map_err(|e| format!("can't read {file}: {e}"))
 }
 
-fn read_template(file: &str) -> Result<(Vec<u8>, PathBuf), String> {
-    let path = Path::new(file);
-    let meta = std::fs::metadata(path).map_err(|e| format!("can't read {file}: {e}"))?;
-    if meta.len() > template::MAX_TEMPLATE_BYTES as u64 {
-        return Err(format!(
-            "{file} is larger than {} MB",
-            template::MAX_TEMPLATE_BYTES / (1024 * 1024)
-        ));
-    }
-    let bytes = std::fs::read(path).map_err(|e| format!("can't read {file}: {e}"))?;
-    let dir = path
-        .parent()
-        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-    let dir = if dir.as_os_str().is_empty() {
-        PathBuf::from(".")
+/// The templates in `dir`: each file, with the template's name and what it
+/// is for.
+fn print_list(dir: Option<&Path>, json: bool, out: &mut dyn Write) -> Result<(), String> {
+    let found = dir.map(library::list).unwrap_or_default();
+    let text = if json {
+        let list: Vec<_> = found
+            .iter()
+            .map(|t| {
+                serde_json::json!({
+                    "id": t.id,
+                    "file": t.path,
+                    "name": t.name,
+                    "description": t.description,
+                })
+            })
+            .collect();
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(&list).unwrap_or_default()
+        )
+    } else if found.is_empty() {
+        "There are no templates beside the program.\n".to_owned()
     } else {
-        dir
+        let line = |t: &library::Listed| {
+            format!("{}\n  {}\n  {}\n", t.name, t.path.display(), t.description)
+        };
+        found.iter().map(line).collect()
     };
-    Ok((bytes, dir))
+    out.write_all(text.as_bytes()).map_err(|e| e.to_string())
 }
 
 fn print_report(report: &Report, json: bool, out: &mut dyn Write) -> Result<(), String> {
@@ -115,6 +115,15 @@ impl Host for SaveTo {
 /// Bad arguments, or files that can't be read or written.
 pub fn main(args: &[String], config: SessionConfig, out: &mut dyn Write) -> Result<bool, String> {
     match args.first().map(String::as_str) {
+        Some("list") => {
+            let json = match &args[1..] {
+                [] => false,
+                [a] if a == "--json" => true,
+                _ => return Err("dgd template list takes only --json".into()),
+            };
+            print_list(config.templates.as_deref(), json, out)?;
+            Ok(true)
+        }
         Some("check" | "validate") => {
             let mut file = None;
             let mut json = false;
@@ -129,8 +138,7 @@ pub fn main(args: &[String], config: SessionConfig, out: &mut dyn Write) -> Resu
                 }
             }
             let file = file.ok_or("dgd template check needs a FILE")?;
-            let (bytes, dir) = read_template(&file)?;
-            let (report, _) = template::check(&bytes, &mut image_reader(dir));
+            let (report, _) = load(&file)?;
             print_report(&report, json, out)?;
             Ok(report.ok())
         }
@@ -147,7 +155,14 @@ pub fn main(args: &[String], config: SessionConfig, out: &mut dyn Write) -> Resu
                     "--set" => {
                         let pair = it.next().ok_or("--set needs NAME=VALUE")?;
                         let (k, v) = pair.split_once('=').ok_or("--set needs NAME=VALUE")?;
-                        values.insert(k.to_owned(), v.to_owned());
+                        // Named again: one more line of the same value.
+                        values
+                            .entry(k.to_owned())
+                            .and_modify(|lines: &mut String| {
+                                lines.push('\n');
+                                lines.push_str(v);
+                            })
+                            .or_insert_with(|| v.to_owned());
                     }
                     s if s.starts_with("--") => {
                         return Err(format!("unknown option {s}; see dgd template --help"));
@@ -167,8 +182,7 @@ pub fn main(args: &[String], config: SessionConfig, out: &mut dyn Write) -> Resu
                     target.display()
                 ));
             }
-            let (bytes, dir) = read_template(&file)?;
-            let (report, built) = template::check(&bytes, &mut image_reader(dir));
+            let (report, built) = load(&file)?;
             let Some(mut built) = built else {
                 print_report(&report, false, out)?;
                 return Ok(false);

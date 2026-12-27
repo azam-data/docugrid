@@ -49,7 +49,7 @@ impl Typography {
                 2 => (1.44, 1.2),
                 _ => (1.44, 1.0),
             };
-            let size = self.heading_size_pt[usize::from((*level).clamp(1, 3)) - 1] / scale;
+            let size = self.heading_size_pt.of(*level) / scale;
             return (
                 (above * size - line).max(0.0),
                 (0.75 * size - line).max(0.0),
@@ -97,7 +97,7 @@ impl Ctx<'_> {
             || above.map_or(0.0, |b| typo.own_space_pt(&b.content).1),
             f64::from,
         );
-        let lines = typo.leading_at(line.unwrap_or(100)) * typo.body_size_pt;
+        let lines = typo.leading_at(line.unwrap_or(100)) * self.text_size_pt(block);
         format!("#v({}pt, weak: true)\n", num(before.max(after) + lines))
     }
 
@@ -109,7 +109,9 @@ impl Ctx<'_> {
         let pitch = typo.leading_at(lines) + CAP_HEIGHT_EM;
         Some(DropLetter {
             len: drop.len,
-            height_em: f64::from(drop.lines - 1) * pitch + CAP_HEIGHT_EM,
+            height_em: (f64::from(drop.lines - 1) * pitch + CAP_HEIGHT_EM)
+                * self.text_size_pt(block)
+                / typo.body_size_pt,
             rtl: block.is_rtl(),
         })
     }
@@ -122,11 +124,8 @@ impl Ctx<'_> {
         if align == Align::Justify {
             args.push("justify: true".to_owned());
         }
-        if let Some(p) = block.format.line_percent {
-            args.push(format!(
-                "leading: {}em",
-                num(self.input.theme.typography.leading_at(p))
-            ));
+        if let Some(leading) = self.leading(block) {
+            args.push(format!("leading: {leading}"));
         }
         // A large first letter stands at the edge, the lines beside it.
         let drop = block.drop_cap();
@@ -153,22 +152,41 @@ impl Ctx<'_> {
             None if args.is_empty() => inner,
             None => format!("#par({})[{inner}]", args.join(", ")),
         };
-        match align {
-            Align::Start | Align::Justify => inner,
-            Align::Center => format!("#align(center)[{inner}]"),
-            Align::End => format!("#align(end)[{inner}]"),
-        }
+        aligned(align, inner)
     }
 
     /// The line spacing of a heading or a list, with everything in it.
     pub(super) fn line_spacing(&self, block: &Block, inner: String) -> String {
-        match block.format.line_percent {
-            Some(p) => format!(
-                "#[#set par(leading: {}em)\n{inner}]",
-                num(self.input.theme.typography.leading_at(p))
-            ),
+        match self.leading(block) {
+            Some(leading) => format!("#[#set par(leading: {leading})\n{inner}]"),
             None => inner,
         }
+    }
+
+    /// The size of a paragraph's or list's words when they set none
+    /// themselves: its style's, or the report's own.
+    fn text_size_pt(&self, block: &Block) -> f64 {
+        let theme = &self.input.theme;
+        match block.style_text(&theme.styles).and_then(|t| t.size_half_pt) {
+            Some(half) if !matches!(block.content, BlockContent::Heading { .. }) => {
+                f64::from(half) / 2.0
+            }
+            _ => theme.typography.body_size_pt,
+        }
+    }
+
+    /// The space between a block's lines, where Typst's own isn't right: its
+    /// line spacing, by the size of its style's words.
+    fn leading(&self, block: &Block) -> Option<String> {
+        let typo = &self.input.theme.typography;
+        let size = self.text_size_pt(block);
+        #[allow(clippy::float_cmp)] // the same number, not worked out
+        if size != typo.body_size_pt {
+            let percent = block.format.line_percent.unwrap_or(100);
+            return Some(format!("{}pt", num(typo.leading_at(percent) * size)));
+        }
+        let percent = block.format.line_percent?;
+        Some(format!("{}em", num(typo.leading_at(percent))))
     }
 
     /// `inner` between the block's indents.
@@ -379,6 +397,24 @@ impl Ctx<'_> {
             self.column_mm
         };
         block.format.indents(&block.content, width)
+    }
+}
+
+/// `inner` standing at the middle or the end of its lines. Text that is
+/// justified is a matter of its paragraph (`par`).
+fn aligned(align: Align, inner: String) -> String {
+    match align {
+        Align::Start | Align::Justify => inner,
+        Align::Center => format!("#align(center)[{inner}]"),
+        Align::End => format!("#align(end)[{inner}]"),
+    }
+}
+
+/// As [`aligned`], for a heading.
+pub(super) fn aligned_heading(align: Align, heading: String) -> String {
+    match align {
+        Align::Justify => format!("#[#set par(justify: true)\n{heading}]"),
+        _ => aligned(align, heading),
     }
 }
 

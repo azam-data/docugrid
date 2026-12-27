@@ -3,7 +3,7 @@
 //! document, so its undo steps are kept here, each placed after the
 //! document step it followed: `undo` and `redo` walk both in order.
 
-use docugrid_ast::{AssetRef, Command, History, SectionId, Transaction};
+use docugrid_ast::{AssetRef, Command, History, OwnStyle, SectionId, StyleId, Transaction};
 use docugrid_typeset::Theme;
 use docugrid_typeset::theme::{
     MAX_MASTER_PAGES, MasterPage, Running, RunningPair, RunningPart, ThemeError,
@@ -11,7 +11,7 @@ use docugrid_typeset::theme::{
 
 use super::{Result, Session};
 use crate::host::Host;
-use crate::ipc::{PageSetup, Response, RunningPages, RunningPlace};
+use crate::ipc::{PageSetup, ReportLook, Response, RunningPages, RunningPlace};
 
 /// Most theme changes that can be undone.
 const THEME_UNDO_DEPTH: usize = 100;
@@ -72,6 +72,8 @@ impl ThemeHistory {
     }
 }
 
+const NO_SUCH_STYLE: &str = "That style is no longer in the report.";
+
 impl<H: Host> Session<H> {
     /// Sets the document font (body text and headings). `None`: Noto Sans.
     pub(super) fn set_document_font(&mut self, font: Option<String>) -> Result<Response> {
@@ -87,6 +89,67 @@ impl<H: Host> Session<H> {
         let mut theme = self.doc.theme.clone();
         theme.typography.hyphenate = on;
         self.change_theme("Hyphenation", theme, None)?;
+        Ok(self.document_response())
+    }
+
+    /// Changes the sizes and colours of the report's text and headings, and
+    /// whether headings are numbered (Phase 12). One undo step.
+    pub(super) fn set_report_look(&mut self, look: ReportLook) -> Result<Response> {
+        let mut theme = self.doc.theme.clone();
+        look.apply_to(&mut theme.typography);
+        theme.validate().map_err(|e| e.to_string())?;
+        self.change_theme("Report look", theme, None)?;
+        Ok(self.document_response())
+    }
+
+    /// Changes the report's own style `id`, or adds a new one (Phase 12).
+    pub(super) fn save_style(
+        &mut self,
+        id: Option<StyleId>,
+        mut style: OwnStyle,
+    ) -> Result<Response> {
+        style.name = style.name.trim().to_owned();
+        let mut theme = self.doc.theme.clone();
+        let (id, label) = match id {
+            Some(id) => {
+                let old = theme.styles.get(&id).ok_or(NO_SUCH_STYLE)?;
+                if old.kind != style.kind {
+                    return Err("A style for paragraphs can't become one for words, or the other way round. Make a new one.".into());
+                }
+                (id, "Change a style")
+            }
+            None => {
+                // Not one that text still names from a style taken away.
+                let named = self.doc.document().named_styles();
+                let id = StyleId::from_name(&style.name, |id| {
+                    theme.styles.contains_key(id) || named.contains(id)
+                });
+                (id, "New style")
+            }
+        };
+        let name = style.name.to_lowercase();
+        if theme
+            .styles
+            .iter()
+            .any(|(other, s)| *other != id && s.name.to_lowercase() == name)
+        {
+            return Err(format!(
+                "There is already a style called {}. Give this one another name.",
+                style.name
+            ));
+        }
+        theme.styles.insert(id, style);
+        docugrid_ast::validate_styles(&theme.styles).map_err(|e| e.to_string())?;
+        self.change_theme(label, theme, None)?;
+        Ok(self.document_response())
+    }
+
+    /// Takes a style away. The text goes on naming it, which says nothing,
+    /// so undo brings back everything it did.
+    pub(super) fn remove_style(&mut self, id: &StyleId) -> Result<Response> {
+        let mut theme = self.doc.theme.clone();
+        theme.styles.remove(id).ok_or(NO_SUCH_STYLE)?;
+        self.change_theme("Delete a style", theme, None)?;
         Ok(self.document_response())
     }
 

@@ -644,6 +644,7 @@ mod tests {
             endnotes_at: crate::EndnotePlace::Report,
             track_changes: false,
             details: crate::DocumentDetails::default(),
+            sample_data: Vec::new(),
         }
     }
 
@@ -775,6 +776,7 @@ mod tests {
             ]),
             BlockContent::List {
                 ordered: false,
+                look: crate::ListLook::default(),
                 items: vec![ListItem {
                     inlines: vec![Inline::text("one")],
                     children: vec![ListItem {

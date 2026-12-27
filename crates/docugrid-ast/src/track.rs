@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Align, Block, BlockContent, BlockId, Direction, Document, Inline, ListItem, Marks,
+    Align, Block, BlockContent, BlockId, Direction, Document, Inline, ListItem, ListLook, Marks,
     ParagraphFormat, ParagraphStyle,
 };
 
@@ -134,12 +134,14 @@ impl BlockLook {
                 align: *align,
                 inlines: Vec::new(),
             },
-            StyledAs::Heading { level } => BlockContent::Heading {
+            StyledAs::Heading { level, align } => BlockContent::Heading {
                 level: *level,
+                align: *align,
                 inlines: Vec::new(),
             },
-            StyledAs::List { ordered } => BlockContent::List {
+            StyledAs::List { ordered, look } => BlockContent::List {
                 ordered: *ordered,
+                look: look.clone(),
                 items: vec![ListItem {
                     inlines: Vec::new(),
                     children: Vec::new(),
@@ -171,9 +173,13 @@ pub enum StyledAs {
     },
     Heading {
         level: u8,
+        #[serde(default, skip_serializing_if = "Align::is_start")]
+        align: Align,
     },
     List {
         ordered: bool,
+        #[serde(default, skip_serializing_if = "ListLook::is_auto")]
+        look: ListLook,
     },
 }
 

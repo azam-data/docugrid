@@ -23,6 +23,7 @@ import { savedTextMenu } from './savedtext.js';
 import { openSources } from './citations.js';
 import { openPageDesign } from './pagedesign.js';
 import { openPageSetup, toggleHyphenation } from './pagesetup.js';
+import { openReportLook } from './reportlook.js';
 import { openSymbols } from './symbols.js';
 import { openHelp, contextPage } from './help.js';
 
@@ -105,7 +106,7 @@ const PANELS = {
           name: 'Font',
           pri: 3,
           rows: [
-            ['fmt-style', 'fmt-font', 'fmt-size'],
+            ['fmt-style', 'fmt-styles', 'fmt-font', 'fmt-size'],
             ['fmt-bold', 'fmt-italic', 'fmt-underline', 'fmt-strike', 'fmt-superscript', 'fmt-subscript', 'fmt-color', 'fmt-highlight', 'fmt-case', 'fmt-characters', 'fmt-clear'],
           ],
         },
@@ -113,7 +114,7 @@ const PANELS = {
           name: 'Paragraph',
           pri: 2,
           rows: [
-            ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]', 'fmt-indent-less', 'fmt-indent-more', 'fmt-spacing'],
+            ['[data-align="start"]', '[data-align="center"]', '[data-align="end"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]', 'fmt-list', 'fmt-indent-less', 'fmt-indent-more', 'fmt-spacing'],
             ['fmt-dir', 'fmt-lang', 'fmt-hidden'],
           ],
         },
@@ -227,6 +228,11 @@ const PANELS = {
             { label: 'Page break', icon: '⤓', tip: 'Page break (Ctrl+Enter)', run: press('ins-break'), keepFocus: true },
             { label: 'Hyphenation', icon: 'a-', tip: 'Break long English words at the end of a line with a hyphen, in the whole report, or not', run: () => toggleHyphenation() },
           ],
+        },
+        {
+          name: 'Look',
+          pri: 3,
+          items: [{ label: 'Report look', icon: '🎨', tip: 'Sizes and colours of the text and headings, and heading numbers, for the whole report, with ready-made looks', run: () => openReportLook() }],
         },
         {
           name: 'Document font',

@@ -129,10 +129,15 @@ pub fn prepare_for_export(
             height: h,
         });
     }
-    let mut img = img.crop_imm(x0, y0, cw, ch);
+    // One copy at a time: a large picture is most of what an export holds.
+    let mut img = if crop.is_none() {
+        img
+    } else {
+        img.crop_imm(x0, y0, cw, ch)
+    };
     if cw > target_w {
         let th = ((f64::from(ch) * f64::from(target_w) / f64::from(cw)).round() as u32).max(1);
-        img = resize_exact(&img, target_w, th)?;
+        img = resize_exact(img, target_w, th)?;
     }
     let asset = match format {
         Format::Jpeg => encode_jpeg(&img, preset.jpeg_quality(), Track::Photo)?,

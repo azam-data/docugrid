@@ -144,7 +144,7 @@ export function lookHere(view) {
   const { parent } = selection.$from;
   const { level, style, align, format } = parent.attrs;
   let block = null;
-  if (parent.type === schema.nodes.heading) block = { type: parent.type, attrs: { level, format } };
+  if (parent.type === schema.nodes.heading) block = { type: parent.type, attrs: { level, align, format } };
   if (parent.type === schema.nodes.paragraph) block = { type: parent.type, attrs: { style, align, format } };
   return { marks: marks.filter((m) => PAINTED.includes(m.type)), block };
 }

@@ -473,6 +473,7 @@ mod tests {
         };
         let list = BlockContent::List {
             ordered: false,
+            look: docugrid_ast::ListLook::default(),
             items: vec![item("a", vec![]), item("b", vec![item("b1", vec![])])],
         };
         let text = |slot| slot_inlines(&list, &slot).map(|l| l.to_vec());

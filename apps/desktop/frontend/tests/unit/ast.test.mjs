@@ -184,7 +184,7 @@ test('list and atom blocks survive a round trip', () => {
 
 test('page columns: span and column breaks survive a round trip', () => {
   const blocks = [
-    { id: 'h1', span: false, content: { type: 'heading', level: 1, inlines: [{ type: 'text', text: 'Flows' }] } },
+    { id: 'h1', span: false, content: { type: 'heading', level: 1, align: 'center', inlines: [{ type: 'text', text: 'Flows' }] } },
     { id: 'p1', span: true, content: { type: 'paragraph', style: 'normal', align: 'start', inlines: [{ type: 'text', text: 'Wide' }] } },
     { id: 'cb', content: { type: 'column_break' } },
     { id: 'p2', content: { type: 'paragraph', style: 'normal', align: 'start', inlines: [] } },

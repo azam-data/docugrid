@@ -26,8 +26,10 @@ mod find;
 mod format;
 mod history;
 mod index;
+mod list;
 mod model;
 mod review;
+mod style;
 mod track;
 mod validate;
 
@@ -42,15 +44,19 @@ pub use format::{
 };
 pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
 pub use index::{IndexItem, IndexPlace, index_items, index_mark_at};
+pub use list::{Counting, ListLook, Marker, Signs};
 pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citation, CitationStyle, Color,
     Comment, CommentId, CommentReply, ContentsList, Crop, Direction, Document, DocumentDetails,
     DropCap, EndnotePlace, IndexTerm, Inline, Lang, Link, ListItem, Marks, ParagraphStyle,
-    Placement, SCHEMA_VERSION, SavedText, Script, Section, SectionColumns, SectionId, Source,
-    SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines, endnote_number,
-    image_width_mm,
+    Placement, SAMPLE_MARK_CHARS, SCHEMA_VERSION, SavedText, Script, Section, SectionColumns,
+    SectionId, Source, SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines,
+    endnote_number, image_width_mm,
 };
 pub use review::{ReviewChange, ReviewPlace};
+pub use style::{
+    FormatPart, MAX_STYLES, OwnStyle, StyleId, StyleKind, Styles, styled_blocks, validate_styles,
+};
 pub use track::{
     BlockLook, BlockTrack, Change, ChangeKind, FormatChange, JoinedText, LookChange, PendingChange,
     StyledAs, Track,

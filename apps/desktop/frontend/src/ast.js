@@ -1,5 +1,6 @@
 // AST (Rust) <-> editor document, and editor changes -> AST commands.
 import { toAst } from './sparklinemodel.js';
+import { cleanLook } from './listlook.js';
 import { cleanFormat } from './paragraphmodel.js';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
 import { randomHex } from './dom.js';
@@ -12,6 +13,7 @@ export const newSectionId = () => `s${randomHex(12)}`;
 function marksFrom(m) {
   if (!m) return [];
   const out = [];
+  if (m.style) out.push(schema.marks.own_style.create({ id: m.style }));
   if (m.bold) out.push(schema.marks.bold.create());
   if (m.italic) out.push(schema.marks.italic.create());
   if (m.underline) out.push(schema.marks.underline.create());
@@ -86,9 +88,9 @@ export function blockToNode(b) {
     case 'paragraph':
       return schema.nodes.paragraph.create({ ...text, style: c.style || 'normal', align: c.align || 'start' }, inlinesToNodes(c.inlines));
     case 'heading':
-      return schema.nodes.heading.create({ ...text, level: c.level }, inlinesToNodes(c.inlines));
+      return schema.nodes.heading.create({ ...text, level: c.level, align: c.align || 'start' }, inlinesToNodes(c.inlines));
     case 'list':
-      return schema.nodes.list.create({ ...text, ordered: c.ordered }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
+      return schema.nodes.list.create({ ...text, ordered: c.ordered, look: cleanLook(c.look, c.ordered) }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
     case 'table':
       return schema.nodes.table_ref.create({ ...base, table: c.table, layout: c.layout || 'fit_margin', lines: c.lines || 'all', caption: c.caption || [] });
     case 'chart':
@@ -127,6 +129,9 @@ function marksTo(marks) {
   const m = {};
   for (const mk of marks) {
     switch (mk.type.name) {
+      case 'own_style':
+        m.style = mk.attrs.id;
+        break;
       case 'bold':
       case 'italic':
       case 'underline':
@@ -240,8 +245,8 @@ function itemsTo(listNode) {
 
 const STYLED = {
   paragraph: ({ style, align }) => ({ type: 'paragraph', style, align }),
-  heading: ({ level }) => ({ type: 'heading', level }),
-  list: ({ ordered }) => ({ type: 'list', ordered }),
+  heading: ({ level, align }) => ({ type: 'heading', level, ...(align !== 'start' && { align }) }),
+  list: ({ ordered, look }) => ({ type: 'list', ordered, ...(look && { look }) }),
 };
 
 /** How a paragraph, heading or list looks, as the AST keeps it with a
@@ -266,10 +271,10 @@ export function nodeToBlock(node) {
       block.content = { type: 'paragraph', style: a.style, align: a.align, inlines: nodesToInlines(node) };
       break;
     case 'heading':
-      block.content = { type: 'heading', level: a.level, inlines: nodesToInlines(node) };
+      block.content = { ...STYLED.heading(a), inlines: nodesToInlines(node) };
       break;
     case 'list':
-      block.content = { type: 'list', ordered: a.ordered, items: itemsTo(node) };
+      block.content = { ...STYLED.list(a), items: itemsTo(node) };
       break;
     case 'table_ref':
       block.content = { type: 'table', table: a.table, layout: a.layout };

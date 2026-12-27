@@ -5,7 +5,7 @@
 //! refused. No answer ever carries a file-system path: files are shown by
 //! file name only, and the user picks files in native dialogs.
 
-use docugrid_ast::{Command, Document, Fate, SavedText, Sparkline};
+use docugrid_ast::{Command, Document, Fate, OwnStyle, SavedText, Sparkline, StyleId, Styles};
 use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
@@ -13,8 +13,8 @@ use docugrid_pipeline::Value as PipelineValue;
 use docugrid_pipeline::{Cardinality, PivotLayout};
 use docugrid_spell::English;
 use docugrid_typeset::theme::{
-    Binding, Generated, LineNumbers, Margins, MasterPage, Numbering, Orientation, PageBackground,
-    PageBorder, Paper, Running, RunningPair, Typography, Watermark,
+    Binding, Generated, HeadingSizes, LineNumbers, Margins, MasterPage, Numbering, Orientation,
+    PageBackground, PageBorder, Paper, Running, RunningPair, Typography, Watermark,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -310,16 +310,30 @@ pub enum Request {
         #[serde(default)]
         to: Option<String>,
     },
-    /// Pick a template and check it (part 6-6): its fields when it is
-    /// fine, or every problem when not. The checked template waits for
-    /// `template_create`.
-    TemplateOpen,
+    /// The templates to pick from: those in the folder `templates` beside
+    /// the program, each with an `id` for the commands below.
+    Templates,
+    /// The first page of a listed template with its fields' examples filled
+    /// in, as an SVG picture. Answers `preview`, or `template_problems`.
+    TemplatePreview { id: String },
+    /// Check a template: its fields when it is fine, or every problem when
+    /// not. `id` is a listed one; without it, a template file is picked. The
+    /// checked template waits for `template_create`.
+    TemplateOpen {
+        #[serde(default)]
+        id: Option<String>,
+    },
     /// Make a new, unsaved report from the template `template_open`
-    /// checked, filling in its fields.
+    /// checked, filling in its fields by name. A field with `multiline` takes
+    /// several lines, with a line feed between them.
     TemplateCreate {
         #[serde(default)]
         values: BTreeMap<String, String>,
     },
+    /// The figures in these tables, which came with a template as samples,
+    /// are to stay: they are no longer in the state's
+    /// `sample_tables` and `sample_pivots`.
+    KeepSampleFigures { tables: Vec<String> },
     /// Unlock the protected file chosen by `open_document`.
     Unlock {
         passphrase: String,
@@ -663,6 +677,20 @@ pub enum Request {
     /// Break long English words at the end of a line with a hyphen, in the
     /// whole report (Phase WP), or only in justified text (`false`).
     SetHyphenation { on: bool },
+    /// Change the report's look: the sizes and colours of its text and
+    /// headings, and whether headings are numbered (Phase 12). What is left
+    /// out stays as it is. `type_look` in the state has them.
+    SetReportLook { look: ReportLook },
+    /// Change the report's own style `id`, name included, or without `id`
+    /// add a new one (Phase 12). The text that uses it follows. The styles
+    /// are in the state, by the ids that the text names them by.
+    SaveStyle {
+        #[serde(default)]
+        id: Option<StyleId>,
+        style: Box<OwnStyle>,
+    },
+    /// Take a style away; text that uses it looks as without it.
+    RemoveStyle { id: StyleId },
     /// Replace a Master Page's running header or footer (Phase 10 part 3:
     /// edited in place on the pages). Every section on that Master Page
     /// shows it. `pages` says which of its pages (Phase WP): the first page
@@ -1441,6 +1469,10 @@ pub enum Response {
         document: Document,
         state: DocState,
     },
+    /// The templates to pick from, by name.
+    Templates {
+        templates: Vec<TemplateView>,
+    },
     /// A checked template's fields, to ask for (part 6-6).
     TemplateFields {
         name: String,
@@ -1941,6 +1973,8 @@ pub struct DocState {
     /// The theme's text sizes and colours, so the editor's sheets use the
     /// PDF's type.
     pub type_look: TypeLook,
+    /// The report's own styles (Phase 12), by the ids the text names.
+    pub styles: Styles,
     /// Where the endnotes are printed (Phase WP).
     pub endnotes_at: docugrid_ast::EndnotePlace,
     /// Author, subject and keywords (Phase WP).
@@ -1954,6 +1988,12 @@ pub struct DocState {
     pub change_authors: Vec<ChangeAuthor>,
     /// A protected file is waiting for its passphrase.
     pub locked_file: Option<String>,
+    /// Calc tables that still have the sample figures of the template the
+    /// report was made from (Phase 12).
+    pub sample_tables: Vec<String>,
+    /// Tables with a pivot table's result that is still that of the sample
+    /// figures: `refresh_all` works them out again.
+    pub sample_pivots: Vec<String>,
 }
 
 /// Someone whose tracked changes a report has.
@@ -2080,11 +2120,47 @@ impl From<&MasterPage> for PageLook {
     }
 }
 
+/// What the Report look window sets of the theme's type; `None` leaves a
+/// part as it is.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ReportLook {
+    /// 6 to 24.
+    pub body_size_pt: Option<f64>,
+    /// Heading 1 to 3, with 4 to 6 following, or all six; each 6 to 48.
+    pub heading_size_pt: Option<HeadingSizes>,
+    /// Colours are `#RRGGBB`.
+    pub text_color: Option<String>,
+    pub heading_color: Option<String>,
+    pub link_color: Option<String>,
+    /// Behind callouts.
+    pub callout_fill: Option<String>,
+    pub number_headings: Option<bool>,
+}
+
+impl ReportLook {
+    pub(crate) fn apply_to(self, t: &mut Typography) {
+        fn set<T>(part: &mut T, value: Option<T>) {
+            if let Some(value) = value {
+                *part = value;
+            }
+        }
+        set(&mut t.body_size_pt, self.body_size_pt);
+        set(&mut t.heading_size_pt, self.heading_size_pt);
+        set(&mut t.text_color, self.text_color);
+        set(&mut t.heading_color, self.heading_color);
+        set(&mut t.link_color, self.link_color);
+        set(&mut t.callout_fill, self.callout_fill);
+        set(&mut t.number_headings, self.number_headings);
+    }
+}
+
 /// The theme's type, for the editor's sheets.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TypeLook {
     pub body_size_pt: f64,
-    pub heading_size_pt: [f64; 3],
+    pub heading_size_pt: [f64; 6],
     pub text_color: String,
     pub heading_color: String,
     pub link_color: String,
@@ -2109,7 +2185,7 @@ impl From<&Typography> for TypeLook {
     fn from(t: &Typography) -> Self {
         Self {
             body_size_pt: t.body_size_pt,
-            heading_size_pt: t.heading_size_pt,
+            heading_size_pt: *t.heading_size_pt.all(),
             text_color: t.text_color.clone(),
             heading_color: t.heading_color.clone(),
             link_color: t.link_color.clone(),
@@ -2477,6 +2553,14 @@ pub struct SecurityView {
     pub agent_last: Option<String>,
 }
 
+/// One template to pick.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TemplateView {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+}
+
 /// One field of a template, to ask for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TemplateFieldView {
@@ -2484,4 +2568,8 @@ pub struct TemplateFieldView {
     pub label: String,
     pub example: String,
     pub required: bool,
+    /// It takes several lines.
+    pub multiline: bool,
+    /// Longest value, in characters.
+    pub max_chars: usize,
 }

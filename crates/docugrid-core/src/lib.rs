@@ -22,6 +22,7 @@ mod host;
 pub mod ipc;
 mod layout;
 mod recent;
+mod samples;
 mod session;
 pub mod template;
 mod util;

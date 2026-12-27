@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use docugrid_ast::{
-    AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
+    Align, AstError, Block, BlockContent, BlockId, Color, Command, Comment, CommentId, Direction,
     Document, History, Inline, Lang, Link, ListItem, Marks, ParagraphBorder, ParagraphFormat,
     SavedText, Section, SectionId, TabStop, Track, Transaction,
 };
@@ -35,6 +35,7 @@ fn sample() -> Document {
         format: Default::default(),
         track: Default::default(),
         content: BlockContent::Heading {
+            align: Align::Start,
             level: 1,
             inlines: vec![Inline::text("Liquidity")],
         },
@@ -104,6 +105,7 @@ fn sample() -> Document {
         track: Default::default(),
         content: BlockContent::List {
             ordered: true,
+            look: docugrid_ast::ListLook::default(),
             items: vec![ListItem {
                 inlines: vec![Inline::text("one")],
                 children: vec![ListItem {
@@ -180,7 +182,7 @@ fn unknown_fields_are_rejected_everywhere() {
     v["sections"][0]["blocks"][1]["content"]["onclick"] = json!("x");
     assert!(matches!(reparse(v), Err(AstError::Schema(_))));
     let mut v = sample_json();
-    v["sections"][0]["blocks"][1]["content"]["inlines"][0]["marks"]["style"] = json!("x");
+    v["sections"][0]["blocks"][1]["content"]["inlines"][0]["marks"]["css"] = json!("x");
     assert!(matches!(reparse(v), Err(AstError::Schema(_))));
     let mut v = sample_json();
     v["sections"][0]["blocks"][0]["content"]["type"] = json!("raw_typst");
@@ -261,7 +263,7 @@ fn colours_fonts_and_references_are_strict() {
 fn structural_rules_are_enforced() {
     // Heading level
     let mut v = sample_json();
-    v["sections"][0]["blocks"][0]["content"]["level"] = json!(4);
+    v["sections"][0]["blocks"][0]["content"]["level"] = json!(7);
     assert!(matches!(reparse(v), Err(AstError::Invalid { .. })));
     // Nested footnote
     let mut v = sample_json();
@@ -442,6 +444,7 @@ fn undo_redo_limit_and_coalescing() {
     for text in ["L", "Li", "Liq"] {
         let mut b = doc.block(&BlockId::new("h1").unwrap()).unwrap().clone();
         b.content = BlockContent::Heading {
+            align: Align::Start,
             level: 1,
             inlines: vec![Inline::text(text)],
         };
@@ -975,8 +978,8 @@ fn endnotes_and_contents_lists_are_checked_and_undo() {
             serde_json::json!({"type": "contents", "list": "tables", "title": ""}),
             true,
         ),
-        (serde_json::json!({"type": "contents", "levels": 3}), true),
-        (serde_json::json!({"type": "contents", "levels": 4}), false),
+        (serde_json::json!({"type": "contents", "levels": 6}), true),
+        (serde_json::json!({"type": "contents", "levels": 7}), false),
         (
             serde_json::json!({"type": "contents", "list": "figures", "levels": 1}),
             false,

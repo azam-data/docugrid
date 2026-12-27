@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::BlockContent;
+use crate::{FormatPart, StyleId};
 
 /// How a paragraph, heading or list is spaced. What is left out is
 /// automatic: as the report spaces that kind of block.
@@ -13,6 +14,16 @@ use crate::model::BlockContent;
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ParagraphFormat {
+    /// The paragraph style of the report's own that it follows (Phase 12;
+    /// the theme's `styles`): what is left out below comes from it. One that
+    /// isn't there says nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<StyleId>,
+    /// The parts that stay as given here though the style sets them, so
+    /// that they can be automatic again: `["indents"]` with no indents has
+    /// none, whatever the style has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_from_style: Vec<FormatPart>,
     /// Space above it in points, 0 to 200. Between two blocks the larger of
     /// the upper one's `space_after_pt` and the lower one's
     /// `space_before_pt` holds.

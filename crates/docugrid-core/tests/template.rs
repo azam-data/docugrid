@@ -100,7 +100,7 @@ fn saved_texts_go_into_the_report_with_their_fields_filled_in() {
     let (report, _) = check(&t);
     let text = messages(&report);
     assert!(
-        text.contains("document.saved_texts[0].blocks[0]: a template can't hold a live value"),
+        text.contains("document.saved_texts[0].blocks[0]: the live value \"T[A]\""),
         "{text}"
     );
     assert!(
@@ -180,8 +180,8 @@ fn document_rules_are_checked_once_the_blocks_read() {
         "a picture needs \"alt\"",
         "uses {{sender}}, but \"fields\" has no field named \"sender\"",
         "has \"{{\" with no \"}}\" after it",
-        "a template can't hold a chart yet",
-        "a template can't hold a live value",
+        "shows the chart \"c1\", which isn't in \"charts\"",
+        "the live value \"Totals[All]\" doesn't give one value",
     ] {
         assert!(text.contains(want), "missing {want:?} in\n{text}");
     }
@@ -208,6 +208,35 @@ fn theme_mistakes_name_their_master_page() {
         text.contains("theme.typography.body_size_pt: must be 6 to 24"),
         "{text}"
     );
+}
+
+#[test]
+fn own_styles_come_with_the_template_and_must_be_there() {
+    // Phase 12 session 3.
+    let mut t = letter();
+    t["theme"]["styles"] = json!({
+        "key": {"name": "Key", "text": {"bold": true, "font": "Georgia"}},
+        "term": {"name": "Term", "kind": "character", "text": {"italic": true}},
+    });
+    let block = |style: &str, words: &str| {
+        json!({"format": {"style": style}, "content": {"type": "paragraph", "inlines": [
+            {"type": "text", "text": "Hello", "marks": {"style": words}}]}})
+    };
+    t["document"]["sections"][0]["blocks"] = json!([block("key", "term")]);
+    let (r, built) = check(&t);
+    let built = built.unwrap_or_else(|| panic!("{}", messages(&r)));
+    assert_eq!(built.theme.styles.len(), 2);
+    let warned = r
+        .warnings
+        .iter()
+        .any(|w| w.at == "theme.styles.key.text.font");
+    assert!(warned, "Georgia isn't on every PC");
+
+    t["document"]["sections"][0]["blocks"] = json!([block("term", "gone")]);
+    let (r, _) = check(&t);
+    let all = messages(&r);
+    assert!(all.contains("paragraph style \"term\""), "{all}");
+    assert!(all.contains("character style \"gone\""), "{all}");
 }
 
 #[test]
@@ -350,8 +379,8 @@ fn the_guide_covers_every_key_and_value() {
     let mut words = std::collections::BTreeSet::new();
     walk(&template::schema(), &mut words);
     assert!(words.len() > 60, "{words:?}");
-    // Review comments and tracked changes, and the parts of tables, charts and sparklines, which
-    // templates can't hold yet.
+    // Review comments and tracked changes, which a template has no use for,
+    // and what DocuGrid writes itself.
     let skip = [
         "comments",
         "replies",
@@ -365,22 +394,11 @@ fn the_guide_covers_every_key_and_value() {
         "deleted",
         "formatted",
         "was",
+        // What the steps of a pivot table are written with.
         "as",
         "at",
-        "layout",
-        "lines",
-        "all",
-        "rows",
-        "width",
-        "reference",
-        "bars",
-        "fit_margin",
-        "auto_landscape",
-        "repeat_header",
-        "full_margin",
-        "half",
-        "replies",
         "body",
+        "sample_data",
     ];
     let missing: Vec<&String> = words
         .iter()
@@ -388,6 +406,242 @@ fn the_guide_covers_every_key_and_value() {
         .filter(|w| !guide.contains(&format!("`{w}`")) && !guide.contains(&format!("\"{w}\"")))
         .collect();
     assert!(missing.is_empty(), "the guide doesn't mention: {missing:?}");
+}
+
+/// A template with every data part: two tables, key figures, a pivot table
+/// and charts, all shown.
+fn figures() -> Value {
+    let text = |t: &str| json!({ "type": "text", "text": t });
+    json!({
+        "format": "docugrid-template",
+        "version": 1,
+        "name": "Figures",
+        "fields": [
+            { "name": "period", "label": "Period", "example": "Q4" },
+            { "name": "target", "label": "Target", "example": "1,000" }
+        ],
+        "tables": {
+            "Deposits": {
+                "columns": [
+                    { "name": "Region" },
+                    { "name": "Month" },
+                    { "name": "Balance", "format": "#,##0.0", "align": "right" }
+                ],
+                "rows": [
+                    ["North", "Jan", 100.5],
+                    ["South", "Jan", 200],
+                    ["North", "Feb", 110],
+                    ["South", "Feb", null],
+                    ["South", "Feb", 50]
+                ],
+                "looks": [{ "range": "A1:C1", "look": { "bold": true, "fill": "#EEF3F8" } }]
+            },
+            "Limits": {
+                "columns": [{ "name": "What" }, { "name": "Value" }],
+                "rows": [["Target for {{period}}", "{{target}}"], ["Reached", "=SUM(Deposits[Balance])/B2"]],
+                "sample": false
+            }
+        },
+        "figures": {
+            "total": { "formula": "=SUM(Deposits[Balance])", "format": "#,##0.0" }
+        },
+        "pivots": {
+            "ByMonth": { "from": "Deposits", "rows": ["Region"], "columns": ["Month"],
+                         "values": [{ "column": "Balance", "function": "sum" }] },
+            "ByRegion": { "from": "Deposits", "rows": ["Region"], "totals": "grand",
+                          "values": [{ "column": "Balance", "function": "average" }, { "function": "count" }] }
+        },
+        "charts": {
+            "months": { "kind": "bar", "table": "ByMonth", "category": "Region",
+                        "title": "Balances, {{period}}",
+                        "series": [{ "column": "Jan" }, { "column": "Feb" }] }
+        },
+        "document": { "sections": [ { "master_page": "report-body", "blocks": [
+            { "content": { "type": "paragraph", "inlines": [
+                text("Total "), { "type": "data_pill", "reference": "total" },
+                { "type": "sparkline", "reference": "Deposits[Balance]" },
+                text(", reached "), { "type": "data_pill", "reference": "Limits!B3" } ] } },
+            { "content": { "type": "equation", "latex": "x = {{total}}" } },
+            { "content": { "type": "table", "table": "deposits" } },
+            { "content": { "type": "table", "table": "ByRegion" } },
+            { "content": { "type": "chart", "chart": "months" } }
+        ] } ] }
+    })
+}
+
+/// The rows of a Calc table on a sheet of its own, as shown.
+fn cells(s: &mut docugrid_core::Session<Picks>, sheet: &str) -> Vec<Vec<String>> {
+    let ask =
+        json!({ "cmd": "calc_cells", "sheet": sheet, "top": 1, "left": 1, "rows": 8, "cols": 4 });
+    let r: Value = serde_json::from_str(&s.call(&ask.to_string())).expect("json");
+    let rows = r["cells"].as_array().unwrap_or_else(|| panic!("{r}"));
+    let shown = |c: &Value| c["text"].as_str().unwrap_or_default().to_owned();
+    let mut rows: Vec<Vec<String>> = rows
+        .iter()
+        .map(|row| row.as_array().expect("a row").iter().map(shown).collect())
+        .collect();
+    for row in &mut rows {
+        while row.last().is_some_and(String::is_empty) {
+            row.pop();
+        }
+    }
+    while rows.last().is_some_and(Vec::is_empty) {
+        rows.pop();
+    }
+    rows
+}
+
+fn session(picks: Vec<std::path::PathBuf>) -> docugrid_core::Session<Picks> {
+    // A failure then says where.
+    let config = docugrid_core::SessionConfig {
+        crash_guard: false,
+        ..Default::default()
+    };
+    docugrid_core::Session::new(Picks(picks), config).expect("session")
+}
+
+/// A report made from [`figures`], with the target filled in.
+fn report_of_figures(target: &str) -> docugrid_core::Session<Picks> {
+    let (report, built) = check(&figures());
+    assert!(
+        report.ok() && report.warnings.is_empty(),
+        "{}",
+        messages(&report)
+    );
+    let mut built = built.expect("built");
+    let values = BTreeMap::from([("target".to_owned(), target.to_owned())]);
+    template::fill(&mut built, &values).expect("filled");
+    let mut s = session(Vec::new());
+    s.start_from_template(built).expect("a report");
+    s
+}
+
+fn call(s: &mut docugrid_core::Session<Picks>, ask: &Value) -> Value {
+    serde_json::from_str(&s.call(&ask.to_string())).expect("json")
+}
+
+#[test]
+fn tables_figures_pivots_and_charts_are_made_with_the_report() {
+    let mut s = report_of_figures("921");
+    assert_eq!(
+        cells(&mut s, "Limits"),
+        [
+            vec!["What", "Value"],
+            vec!["Target for [Period]", "921"],
+            vec!["Reached", "0.5"]
+        ]
+    );
+    assert_eq!(
+        cells(&mut s, "ByMonth"),
+        [
+            vec!["Region", "Jan", "Feb"],
+            vec!["North", "100.5", "110"],
+            vec!["South", "200", "50"]
+        ]
+    );
+    let by_region = cells(&mut s, "ByRegion");
+    assert_eq!(by_region[0], ["Region", "Average of Balance", "Count"]);
+    assert_eq!(by_region[2], ["South", "125", "3"]);
+    assert_eq!(by_region[3], ["Total", "115.125", "5"]);
+    let charts = call(&mut s, &json!({ "cmd": "chart_list" }));
+    assert_eq!(
+        charts["charts"][0]["title"], "Balances, [Period]",
+        "{charts}"
+    );
+    assert_eq!(charts["charts"][0]["live"], true);
+    // Edit pivot finds its layout, on a view of the table it reads.
+    let data = call(&mut s, &json!({ "cmd": "data_state" }));
+    let text = data.to_string();
+    assert!(
+        text.contains("Calc: Deposits") && text.contains("\"pivot\":{"),
+        "{text}"
+    );
+    let state = call(&mut s, &json!({ "cmd": "state" }));
+    assert_eq!(state["broken"], json!([]), "{state}");
+    assert_eq!(state["trust_pending"], json!([]), "{state}");
+}
+
+#[test]
+fn sample_figures_are_named_until_they_are_replaced_or_kept() {
+    let mut s = report_of_figures("1000");
+    let named = |s: &mut docugrid_core::Session<Picks>| {
+        call(s, &json!({ "cmd": "state" }))["sample_tables"].clone()
+    };
+    assert_eq!(named(&mut s), json!(["Deposits"]));
+    let r = call(
+        &mut s,
+        &json!({ "cmd": "calc_set_cell", "sheet": "Deposits", "row": 2, "col": 3, "input": "99" }),
+    );
+    assert_ne!(r["kind"], "error", "{r}");
+    assert_eq!(named(&mut s), json!([]));
+    // The pivot tables wait for a refresh.
+    let state = call(&mut s, &json!({ "cmd": "state" }));
+    assert_eq!(state["sample_pivots"], json!(["ByMonth", "ByRegion"]));
+    // The live value follows.
+    let doc = call(
+        &mut s,
+        &json!({ "cmd": "resolve_pills", "references": ["total"] }),
+    );
+    assert!(doc.to_string().contains("459.0"), "{doc}");
+    call(&mut s, &json!({ "cmd": "calc_undo" }));
+    assert_eq!(named(&mut s), json!(["Deposits"]));
+    call(
+        &mut s,
+        &json!({ "cmd": "keep_sample_figures", "tables": ["Deposits"] }),
+    );
+    assert_eq!(named(&mut s), json!([]));
+}
+
+#[test]
+fn a_value_filled_in_is_never_a_formula() {
+    let mut s = report_of_figures("=1+1");
+    assert_eq!(cells(&mut s, "Limits")[1][1], "=1+1");
+}
+
+#[test]
+fn mistakes_in_the_data_parts_say_where_they_are() {
+    let mut t = figures();
+    t["tables"]["Deposits"]["rows"][1] = json!(["South", 200]);
+    let (report, built) = check(&t);
+    assert!(built.is_none());
+    assert!(
+        messages(&report).contains("tables.Deposits.rows[1]: has 2 values, but the table has 3"),
+        "{}",
+        messages(&report)
+    );
+
+    let mut t = figures();
+    t["tables"]["Deposits"]["looks"][0]["range"] = json!("A1:D1");
+    t["tables"]["Deposits"]["columns"][0]["name"] = json!("Area");
+    let text = messages(&check(&t).0);
+    assert!(
+        text.contains("isn't a range inside the table, which is A1:C6"),
+        "{text}"
+    );
+
+    let mut t = figures();
+    t["figures"]["total"]["formula"] = json!("SUM(Deposits[Balance])");
+    t["pivots"]["ByRegion"]["values"][0]["column"] = json!("Month");
+    t["charts"]["months"]["series"][1]["column"] = json!("Mar");
+    t["document"]["sections"][0]["blocks"][3]["content"]["table"] = json!("Loans");
+    let text = messages(&check(&t).0);
+    for want in [
+        "figures.total: \"formula\" must start with =",
+        "pivots.ByRegion: can't work out the average of \"Month\"",
+        "charts.months: ",
+        "shows the table \"Loans\"",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+
+    let mut t = figures();
+    t["document"]["sections"][0]["blocks"][0]["content"]["inlines"][1]["reference"] =
+        json!("Deposits[Balance]");
+    let text = messages(&check(&t).0);
+    assert!(
+        text.contains("the live value \"Deposits[Balance]\" doesn't give one value"),
+        "{text}"
+    );
 }
 
 struct Picks(Vec<std::path::PathBuf>);
@@ -465,4 +719,139 @@ fn a_header_can_show_a_picture_of_the_template() {
         "{}",
         messages(&report)
     );
+}
+
+#[test]
+fn a_field_of_several_lines_breaks_the_text_and_stays_on_one_line_elsewhere() {
+    let mut t = letter();
+    t["fields"].as_array_mut().expect("fields").push(json!({
+        "name": "address", "label": "Address", "example": "Road 5\nDhaka", "multiline": true
+    }));
+    t["document"]["title"] = json!("To {{address}}");
+    let blocks = t["document"]["sections"][0]["blocks"].as_array_mut();
+    blocks
+        .expect("blocks")
+        .push(json!({ "content": { "type": "paragraph", "inlines": [
+        { "type": "text", "text": "At {{address}}.", "marks": { "bold": true } },
+        { "type": "footnote", "inlines": [{ "type": "text", "text": "{{address}}" }] }
+    ] } }));
+    let (report, built) = check(&t);
+    assert!(report.ok(), "{}", messages(&report));
+    let built = built.expect("built");
+    let filled = |address: &str| {
+        let mut built = built.clone();
+        let values = BTreeMap::from([
+            ("recipient".to_owned(), "Ms Rahman".to_owned()),
+            ("address".to_owned(), address.to_owned()),
+        ]);
+        template::fill(&mut built, &values).map(|()| built)
+    };
+    let made = filled("House 12\r\n\tRoad 5\n\n{{subject}}\n").expect("filled");
+    assert_eq!(made.document.title, "To House 12 Road 5 {{subject}}");
+    made.document.validate().expect("a valid report");
+    let last = made.document.sections[0].blocks.last().expect("block");
+    let bold = |text: &str| json!({ "type": "text", "text": text, "marks": { "bold": true } });
+    let line = json!({ "type": "line_break" });
+    assert_eq!(
+        serde_json::to_value(&last.content).expect("json")["inlines"],
+        json!([
+            bold("At House 12"), line, bold(" Road 5"), line, line, bold("{{subject}}."),
+            { "type": "footnote", "inlines": [
+                { "type": "text", "text": "House 12" }, line,
+                { "type": "text", "text": " Road 5" }, line, line,
+                { "type": "text", "text": "{{subject}}" }
+            ] }
+        ])
+    );
+    // Longer than a field of one line may be.
+    filled(&"y".repeat(template::MAX_VALUE_CHARS + 1)).expect("fits");
+    let long = filled(&"y".repeat(template::MAX_LINES_CHARS + 1)).expect_err("too long");
+    assert!(long[0].message.contains("longer than 2000"), "{long:?}");
+    // A field of one line still refuses a second one.
+    let mut one = built.clone();
+    let values = BTreeMap::from([("recipient".to_owned(), "Ms\nRahman".to_owned())]);
+    let refused = template::fill(&mut one, &values).expect_err("refused");
+    assert!(refused[0].message.contains("takes one line"), "{refused:?}");
+}
+
+/// A session with the templates of `dir` to pick from.
+fn session_with(dir: &std::path::Path) -> docugrid_core::Session<Picks> {
+    let config = docugrid_core::SessionConfig {
+        crash_guard: false,
+        layout_in_app: Some(docugrid_core::layout_in_app()),
+        templates: Some(dir.to_owned()),
+        ..Default::default()
+    };
+    docugrid_core::Session::new(Picks(Vec::new()), config).expect("session")
+}
+
+#[test]
+fn templates_are_listed_with_a_picture_of_each_and_opened_by_id() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+    let mut s = session_with(&root);
+    let r = call(&mut s, &json!({ "cmd": "templates" }));
+    let listed = r["templates"].as_array().expect("templates").clone();
+    let names: Vec<_> = listed.iter().map(|t| t["name"].as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Formal letter",
+            "Internal memo",
+            "Letterhead",
+            "Quarterly report"
+        ]
+        .map(Some)
+    );
+    assert_eq!(listed[1]["id"], "internal-memo/internal-memo.json");
+    let before = call(&mut s, &json!({ "cmd": "document" }));
+    for t in &listed {
+        let r = call(&mut s, &json!({ "cmd": "template_preview", "id": t["id"] }));
+        assert_eq!(r["kind"], "preview", "{r}");
+        let pages = r["pages"].as_array().expect("pages");
+        assert_eq!(pages.len(), 1);
+        assert!(pages[0].as_str().expect("svg").starts_with("<svg"));
+    }
+    // The open report is as it was.
+    let after = call(&mut s, &json!({ "cmd": "document" }));
+    assert_eq!(before, after);
+
+    let r = call(
+        &mut s,
+        &json!({ "cmd": "template_open", "id": listed[0]["id"] }),
+    );
+    let fields = r["fields"].as_array().expect("fields");
+    let address = fields.iter().find(|f| f["name"] == "recipient_address");
+    let address = address.expect("address");
+    assert_eq!(address["multiline"], true);
+    assert_eq!(address["max_chars"], template::MAX_LINES_CHARS);
+    assert_eq!(fields[0]["multiline"], false);
+}
+
+#[test]
+fn the_list_has_loose_and_broken_templates_but_no_other_files() {
+    let dir = tempfile::tempdir().expect("dir");
+    let at = |name: &str| dir.path().join(name);
+    std::fs::create_dir(at("mine")).expect("folder");
+    std::fs::write(at("mine/logo.svg"), LOGO).expect("logo");
+    std::fs::write(at("mine/letter.json"), letter().to_string()).expect("letter");
+    std::fs::write(at("broken.json"), "{ \"format\": ").expect("broken");
+    std::fs::write(at("settings.json"), "{ \"format\": \"other\" }").expect("other");
+    std::fs::write(at("GUIDE.md"), "words").expect("guide");
+    let mut s = session_with(dir.path());
+    let r = call(&mut s, &json!({ "cmd": "templates" }));
+    let listed = r["templates"].as_array().expect("templates").iter();
+    let ids: Vec<_> = listed.map(|t| t["id"].as_str().expect("id")).collect();
+    assert_eq!(ids, ["broken.json", "mine/letter.json"]);
+    let r = call(
+        &mut s,
+        &json!({ "cmd": "template_preview", "id": "broken.json" }),
+    );
+    assert_eq!(r["kind"], "template_problems", "{r}");
+    // Only what is listed can be named.
+    for id in ["settings.json", "../secret.json", "mine/../broken.json"] {
+        let r = call(&mut s, &json!({ "cmd": "template_open", "id": id }));
+        assert_eq!(r["kind"], "error", "{id}: {r}");
+    }
+    let r = call(&mut session(Vec::new()), &json!({ "cmd": "templates" }));
+    assert_eq!(r["templates"], json!([]));
 }

@@ -94,6 +94,7 @@ fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<Fa
         recovery_dir: None,
         dictionaries: dictionaries(),
         writing_file: None,
+        templates: None,
     };
     Session::new(FakeHost::default(), config).unwrap()
 }
@@ -3940,6 +3941,91 @@ fn line_numbers_and_hyphenation_are_undo_steps() {
     );
 }
 
+#[test]
+fn the_report_look_changes_what_it_is_given() {
+    // Phase 12 session 5.
+    let mut s = session();
+    call(&mut s, &json!({"cmd":"new_document"}));
+    let look = |s: &mut _| call(s, &json!({"cmd":"state"}))["type_look"].clone();
+    let before = look(&mut s);
+    let set = call(
+        &mut s,
+        &json!({"cmd":"set_report_look","look":{"body_size_pt":12,"heading_size_pt":[20,15,10],
+            "heading_color":"#14532D","number_headings":false}}),
+    );
+    let now = &set["state"]["type_look"];
+    assert_eq!(now["body_size_pt"], 12.0, "{set}");
+    assert_eq!(
+        now["heading_size_pt"],
+        json!([20.0, 15.0, 10.0, 10.0, 10.0, 10.0])
+    );
+    assert_eq!(now["heading_color"], "#14532D");
+    assert_eq!(now["number_headings"], false);
+    assert_eq!(now["link_color"], before["link_color"]);
+    for bad in [
+        json!({"body_size_pt":40}),
+        json!({"heading_size_pt":[12,11]}),
+        json!({"text_color":"red"}),
+        json!({"font":"Arial"}),
+    ] {
+        let r = call(&mut s, &json!({"cmd":"set_report_look","look":bad}));
+        assert_eq!(r["kind"], "error", "{r}");
+    }
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(look(&mut s), before);
+}
+
+#[test]
+fn own_styles_are_made_changed_and_taken_away() {
+    // Phase 12 session 3.
+    let mut s = session();
+    let styles = |r: &Value| r["state"]["styles"].clone();
+    let key = json!({"name":" Key message ","text":{"bold":true}});
+    let made = call(&mut s, &json!({"cmd":"save_style","style":key}));
+    assert_eq!(kind(&made), "document", "{made}");
+    assert_eq!(
+        styles(&made),
+        json!({"key-message":{"name":"Key message","kind":"paragraph","text":{"bold":true}}})
+    );
+    let again = call(
+        &mut s,
+        &json!({"cmd":"save_style","style":{"name":"KEY MESSAGE"}}),
+    );
+    assert_eq!(kind(&again), "error", "{again}");
+    let named = call(
+        &mut s,
+        &json!({"cmd":"save_style","id":"key-message","style":{"name":"Summary","align":"center"}}),
+    );
+    assert_eq!(styles(&named)["key-message"]["name"], "Summary", "{named}");
+    let kind_changed =
+        json!({"cmd":"save_style","id":"key-message","style":{"name":"S","kind":"character"}});
+    assert_eq!(kind(&call(&mut s, &kind_changed)), "error");
+
+    let mut block = paragraph("p-own", json!([{"type":"text","text":"Up"}]));
+    block["format"] = json!({"style":"key-message"});
+    let section = made["document"]["sections"][0]["id"].clone();
+    let put = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Style","commands":[
+            {"op":"insert_block","section":section,"index":0,"block":block}]}),
+    );
+    assert_eq!(kind(&put), "edited", "{put}");
+    let gone = call(&mut s, &json!({"cmd":"remove_style","id":"key-message"}));
+    assert_eq!(styles(&gone), json!({}), "{gone}");
+    // Text still names the style that was deleted, so a new one of its name
+    // gets another id.
+    let new = call(
+        &mut s,
+        &json!({"cmd":"save_style","style":{"name":"Key message"}}),
+    );
+    assert!(styles(&new).get("key-message-2").is_some(), "{new}");
+    for _ in 0..2 {
+        call(&mut s, &json!({"cmd":"undo"}));
+    }
+    let back = call(&mut s, &json!({"cmd":"state"}));
+    assert_eq!(back["styles"]["key-message"]["name"], "Summary", "{back}");
+}
+
 fn versions(answer: &Value) -> Vec<(String, String)> {
     let word = |v: &Value| v.as_str().unwrap().to_owned();
     let list = answer["versions"].as_array().unwrap();
@@ -4105,4 +4191,84 @@ fn saves_keep_a_version_by_the_hour_when_asked() {
     assert!((1..=2).contains(&versions(&r).len()), "{r}");
     let newest = json!({"cmd":"compare_versions","from":r["versions"][0]["id"]});
     assert_eq!(call(&mut s, &newest)["changes"], json!([]));
+}
+
+/// A template's pivot tables are first worked out without the data engine:
+/// a refresh with it gives the same (Phase 12).
+#[test]
+fn a_refresh_gives_the_pivots_of_a_template_again() {
+    let pivot = |more: Value| {
+        let mut p = json!({ "from": "Sales", "rows": ["Region", "Year"] });
+        p.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        p
+    };
+    let every = json!([
+        { "function": "count" },
+        { "column": "Amount", "function": "sum" },
+        { "column": "Amount", "function": "average" },
+        { "column": "Amount", "function": "median" },
+        { "column": "Amount", "function": "min" },
+        { "column": "Amount", "function": "max" },
+        { "column": "Branch", "function": "count_distinct" }
+    ]);
+    let template = json!({
+        "format": "docugrid-template",
+        "version": 1,
+        "name": "Pivots",
+        "tables": { "Sales": {
+            "columns": [{ "name": "Region" }, { "name": "Branch" }, { "name": "Year" }, { "name": "Month" },
+                        { "name": "Amount" }],
+            "rows": [
+                ["North", "A", 2026, "Jan", 10.5],
+                ["North", "B", 2025, "Jan", 20],
+                ["South", "C", 2026, "Feb", 5],
+                ["South", "C", 2026, "Mar", null],
+                ["North", "A", 2026, "Feb", 7],
+                ["East", "D", 2026, "Jan", 1]
+            ]
+        } },
+        "pivots": {
+            "Plain": pivot(json!({ "values": every })),
+            "Grand": pivot(json!({ "values": every, "totals": "grand" })),
+            "Levels": pivot(json!({ "totals": "subtotals" })),
+            "Months": pivot(json!({ "columns": ["Month"], "values": [{ "column": "Amount", "function": "sum" }] })),
+            "Years": { "from": "Sales", "columns": ["Year", "Month"],
+                       "filters": [{ "column": "Region", "keep": ["North", "South"] }] }
+        },
+        "document": { "sections": [{ "master_page": "report-body", "blocks": [] }] }
+    });
+    let (report, built) = docugrid_core::template::check(
+        template.to_string().as_bytes(),
+        &mut |_| Err("none".into()),
+    );
+    let mut s = session();
+    s.start_from_template(built.unwrap_or_else(|| panic!("{}", report.to_text())))
+        .unwrap();
+    let tables = ["Plain", "Grand", "Levels", "Months", "Years"];
+    let shown = |s: &mut Session<FakeHost>| {
+        tables.map(|t| {
+            let ask = json!({"cmd":"calc_cells","sheet":t,"top":1,"left":1,"rows":12,"cols":10});
+            let r = call(s, &ask);
+            assert_eq!(kind(&r), "calc_cells", "{r}");
+            let rows = r["cells"].as_array().unwrap().iter();
+            let text = |c: &Value| c["text"].as_str().unwrap().to_owned();
+            rows.map(|row| {
+                row.as_array()
+                    .unwrap()
+                    .iter()
+                    .map(text)
+                    .collect::<Vec<_>>()
+                    .join("|")
+            })
+            .collect::<Vec<_>>()
+        })
+    };
+    let first = shown(&mut s);
+    let r = call(&mut s, &json!({"cmd":"refresh_all"}));
+    assert_eq!(kind(&r), "state", "{r}");
+    for ((table, was), now) in tables.iter().zip(first).zip(shown(&mut s)) {
+        assert_eq!(was, now, "{table}");
+    }
 }

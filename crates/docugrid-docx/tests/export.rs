@@ -1138,3 +1138,173 @@ fn tracked_changes_are_words_own() {
     }
     assert!(!settings(&files).contains("trackRevisions"));
 }
+
+#[test]
+fn own_styles_are_words_styles() {
+    // Phase 12 session 3.
+    let text = |t: &str, marks: serde_json::Value| serde_json::json!({"type": "text", "text": t, "marks": marks});
+    let p = |id: &str, format: serde_json::Value, inlines: serde_json::Value| serde_json::json!({"id": id, "format": format, "content": {"type": "paragraph", "inlines": inlines}});
+    let none = serde_json::json!({});
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            p("p1", serde_json::json!({"style": "key"}), serde_json::json!([
+                text("Plain", none.clone()),
+                text("Turned", serde_json::json!({"bold": true})),
+                text("Term", serde_json::json!({"style": "term"})),
+                text("Linked", serde_json::json!({"style": "term", "link": "https://example.com"})),
+            ])),
+            p("p2", serde_json::json!({"style": "key", "space_after_pt": 3}), serde_json::json!([text("Added", none.clone())])),
+            p("p3", serde_json::json!({"style": "key", "indent_end_tenths_mm": 100}), serde_json::json!([text("Other", none.clone())])),
+            {"id": "h", "format": {"style": "key"}, "content": {"type": "heading", "level": 1, "inlines": [text("Head", none.clone())]}},
+            {"id": "h2", "content": {"type": "heading", "level": 2, "align": "end", "inlines": [text("Right", none.clone())]}},
+            {"id": "l", "format": {"style": "key"}, "content": {"type": "list", "ordered": false, "items": [{"inlines": [text("Item", none.clone())]}]}},
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let mut theme = serde_json::to_value(Theme::default()).unwrap();
+    theme["styles"] = serde_json::json!({
+        "key": {"name": "Key & <main>", "align": "center",
+            "text": {"bold": true, "underline": true, "color": "#7A1F3D", "size_half_pt": 30},
+            "format": {"space_before_pt": 12, "indent_start_tenths_mm": 100, "keep_with_next": true}},
+        "term": {"name": "Quote", "kind": "character", "text": {"italic": true, "underline": true}},
+    });
+    let theme = Theme::from_json(&serde_json::to_vec(&theme).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &charts(),
+        assets: &assets().0,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/own-styles.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let part = |name: &str| String::from_utf8(files[name].clone()).unwrap();
+    let (xml, styles) = (part("word/document.xml"), part("word/styles.xml"));
+    roxmltree::Document::parse(&styles).expect("valid XML");
+    let style = |id: &str| {
+        let from = styles
+            .find(&format!("w:styleId=\"{id}\""))
+            .expect("the style");
+        styles[from..from + styles[from..].find("</w:style>").unwrap()].to_owned()
+    };
+    let key = style("Own-key");
+    for want in [
+        "w:val=\"Key &amp; &lt;main&gt;\"",
+        "<w:keepNext/>",
+        "w:before=\"240\"",
+        "w:left=\"567\"",
+        "<w:jc w:val=\"center\"/>",
+        "<w:b/><w:bCs/>",
+        "<w:sz w:val=\"30\"/>",
+        "<w:color w:val=\"7A1F3D\"/>",
+    ] {
+        assert!(key.contains(want), "{want}: {key}");
+    }
+    // Word's own Quote keeps its name.
+    assert!(style("Own-term").contains("w:val=\"Quote (DocuGrid)\""));
+
+    let around = |text: &str, tag: &str, end: &str| {
+        let at = xml.find(&format!(">{text}</w:t>")).expect("the text");
+        let start = xml[..at].rfind(tag).unwrap();
+        let from = &xml[start..at];
+        from[..from.find(end).unwrap_or(0)].to_owned()
+    };
+    let par = |text: &str| around(text, "<w:p>", "</w:pPr>");
+    let run = |text: &str| around(text, "<w:r>", "</w:rPr>");
+    assert_eq!(par("Plain"), "<w:p><w:pPr><w:pStyle w:val=\"Own-key\"/>");
+    assert_eq!(run("Plain"), "");
+    assert_eq!(
+        run("Turned"),
+        "<w:r><w:rPr><w:b w:val=\"0\"/><w:bCs w:val=\"0\"/>"
+    );
+    // Underlined twice over is not underlined, which Word needs told.
+    assert_eq!(
+        run("Term"),
+        "<w:r><w:rPr><w:rStyle w:val=\"Own-term\"/><w:u w:val=\"none\"/>"
+    );
+    assert!(run("Linked").starts_with("<w:r><w:rPr><w:rStyle w:val=\"Hyperlink\"/><w:i/>"));
+    let added = par("Added");
+    assert!(
+        added.contains("Own-key") && added.contains("w:after=\"60\""),
+        "{added}"
+    );
+    // What Word would add to its style is written out in full instead.
+    let other = par("Other");
+    assert!(
+        !other.contains("Own-key") && other.contains("w:left=\"0\" w:right=\"567\""),
+        "{other}"
+    );
+    assert!(run("Other").contains("7A1F3D"));
+    let head = par("Head");
+    assert!(
+        head.contains("Heading1")
+            && head.contains("w:before=\"240\"")
+            && head.contains("<w:jc w:val=\"center\"/>"),
+        "{head}"
+    );
+    assert!(par("Right").contains("<w:pStyle w:val=\"Heading2\"/>"));
+    assert!(par("Right").contains("<w:jc w:val=\"end\"/>"));
+    assert!(run("Item").contains("<w:b/>") && par("Item").contains("ListParagraph"));
+}
+
+#[test]
+fn list_formats_and_small_headings_are_words_own() {
+    // Phase 12 session 4.
+    let words = |t: &str| serde_json::json!([{"type": "text", "text": t}]);
+    let list = |id: &str, format: serde_json::Value, ordered: bool, look: serde_json::Value| {
+        serde_json::json!({"id": id, "format": format, "content": {"type": "list", "ordered": ordered, "look": look,
+            "items": [{"inlines": words(id), "children": [{"inlines": words("under")}]}, {"inlines": words("more")}]}})
+    };
+    let none = serde_json::json!({});
+    let letters = serde_json::json!({"markers": ["(a)", "1.1", "▪"], "start": 3});
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            {"id": "h", "content": {"type": "heading", "level": 6, "inlines": words("Deep")}},
+            list("one", none.clone(), true, letters),
+            list("two", none.clone(), true, none.clone()),
+            list("three", none.clone(), true, serde_json::json!({"continues": true})),
+            list("four", serde_json::json!({"style": "key"}), true, serde_json::json!({"continues": true})),
+        ]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let mut theme = serde_json::to_value(Theme::default()).unwrap();
+    theme["styles"] = serde_json::json!({"key": {"name": "Key", "text": {"bold": true, "underline": true, "color": "#7A1F3D"}}});
+    let theme = Theme::from_json(&serde_json::to_vec(&theme).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &charts(),
+        assets: &assets().0,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("LOOK_DIR") {
+        std::fs::write(format!("{dir}/lists.docx"), &out.bytes).unwrap();
+    }
+    let files = unzip(&out.bytes);
+    let part = |name: &str| String::from_utf8(files[name].clone()).unwrap();
+    let (xml, numbering) = (part("word/document.xml"), part("word/numbering.xml"));
+    roxmltree::Document::parse(&numbering).expect("valid XML");
+    for want in [
+        "<w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"(%1)\"/>",
+        "<w:numFmt w:val=\"decimal\"/><w:isLgl/><w:lvlText w:val=\"%1.%2\"/>",
+        "<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"▪\"/>",
+        "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"3\"/>",
+        "<w:num w:numId=\"2\"><w:abstractNumId w:val=\"2\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/>",
+        // The third goes on as the second; the fourth looks different.
+        "<w:num w:numId=\"3\"><w:abstractNumId w:val=\"3\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"5\"/>",
+        "<w:rPr><w:b/><w:bCs/><w:color w:val=\"7A1F3D\"/></w:rPr></w:lvl>",
+    ] {
+        assert!(numbering.contains(want), "{want}: {numbering}");
+    }
+    assert!(!numbering.contains("w:numId=\"4\""));
+    assert!(xml.contains("<w:pStyle w:val=\"Heading6\"/>"));
+    assert!(part("word/styles.xml").contains("w:styleId=\"Heading6\""));
+}

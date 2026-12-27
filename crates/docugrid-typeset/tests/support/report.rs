@@ -431,5 +431,9 @@ pub fn report(chapters: usize, images: &[String; 3]) -> Document {
         sections.push(json!({"id": format!("s{c}"), "master_page": "report-body", "title": format!("Chapter {}", c + 1), "blocks": blocks}));
     }
     let doc = json!({"schema_version": 1, "title": "Annual Treasury Report 2026", "sections": sections, "comments": []});
-    Document::from_json(&serde_json::to_vec(&doc).unwrap()).expect("valid fixture document")
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    // The app reads a report from its file's bytes: this tree of a long one
+    // (several times its size) must not count as memory that the app needs.
+    drop(doc);
+    Document::from_json(&bytes).expect("valid fixture document")
 }

@@ -6,12 +6,16 @@ use std::collections::HashSet;
 use crate::model::is_color;
 use crate::model::{
     Block, BlockContent, Comment, ContentsList, Document, DocumentDetails, IndexTerm, Inline,
-    ListItem, Marks, SCHEMA_VERSION, SavedText, Section, SectionColumns, Source, Sparkline,
+    ListItem, Marks, SAMPLE_MARK_CHARS, SCHEMA_VERSION, SavedText, Section, SectionColumns, Source,
+    Sparkline,
 };
 use crate::{AstError, BlockTrack, ParagraphBorder, ParagraphFormat, Track};
 
 /// Most keywords of a report.
 const MAX_KEYWORDS: usize = 50;
+
+/// Most tables with sample figures.
+const MAX_SAMPLE_MARKS: usize = 256;
 
 /// Size and count limits for one document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,12 +187,13 @@ fn check_inlines(
 }
 
 /// Checks a text's marks, but for its changes.
-fn check_marks(ctx: &mut Ctx<'_>, at: &str, marks: &Marks) -> Result<(), AstError> {
+/// The font, size and letter spacing of words or of a style.
+pub(crate) fn check_text_look(at: &str, marks: &Marks) -> Result<(), AstError> {
     if let Some(font) = &marks.font
         && !is_font_name(font)
     {
         return Err(invalid(
-            format!("{at}.marks.font"),
+            format!("{at}.font"),
             "font name has disallowed characters",
         ));
     }
@@ -196,7 +201,7 @@ fn check_marks(ctx: &mut Ctx<'_>, at: &str, marks: &Marks) -> Result<(), AstErro
         && !(2..=1638).contains(&size)
     {
         return Err(invalid(
-            format!("{at}.marks.size_half_pt"),
+            format!("{at}.size_half_pt"),
             "font size out of range",
         ));
     }
@@ -205,10 +210,15 @@ fn check_marks(ctx: &mut Ctx<'_>, at: &str, marks: &Marks) -> Result<(), AstErro
             .contains(&spacing)
     {
         return Err(invalid(
-            format!("{at}.marks.letter_spacing_tenths_pt"),
+            format!("{at}.letter_spacing_tenths_pt"),
             "letter spacing must be -5 to 20 pt",
         ));
     }
+    Ok(())
+}
+
+fn check_marks(ctx: &mut Ctx<'_>, at: &str, marks: &Marks) -> Result<(), AstError> {
+    check_text_look(&format!("{at}.marks"), marks)?;
     if let Some(index) = &marks.index {
         check_index_term(ctx, &format!("{at}.marks.index"), index)?;
     }
@@ -302,13 +312,20 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
         BlockContent::Paragraph { inlines, .. } => {
             check_inlines(ctx, &format!("{at}.inlines"), inlines, false, &mut count)?;
         }
-        BlockContent::Heading { level, inlines } => {
-            if !(1..=3).contains(level) {
-                return Err(invalid(format!("{at}.level"), "heading level must be 1-3"));
+        BlockContent::Heading { level, inlines, .. } => {
+            if !(1..=BlockContent::MAX_HEADING_LEVEL).contains(level) {
+                return Err(invalid(format!("{at}.level"), "heading level must be 1-6"));
             }
             check_inlines(ctx, &format!("{at}.inlines"), inlines, false, &mut count)?;
         }
-        BlockContent::List { items, .. } => {
+        BlockContent::List {
+            ordered,
+            look,
+            items,
+        } => {
+            if let Some(problem) = look.problem(*ordered) {
+                return Err(invalid(format!("{at}.look"), problem));
+            }
             if items.is_empty() {
                 return Err(invalid(
                     format!("{at}.items"),
@@ -369,10 +386,13 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
             if let Some(title) = title {
                 check_short(ctx, &format!("{at}.title"), title, true)?;
             }
-            if levels.is_some_and(|n| *list != ContentsList::Headings || !(1..=3).contains(&n)) {
+            if levels.is_some_and(|n| {
+                *list != ContentsList::Headings
+                    || !(1..=BlockContent::MAX_HEADING_LEVEL).contains(&n)
+            }) {
                 return Err(invalid(
                     format!("{at}.levels"),
-                    "levels is 1 to 3, for a list of headings only",
+                    "levels is 1 to 6, for a list of headings only",
                 ));
             }
         }
@@ -396,6 +416,19 @@ pub(crate) fn check_format(at: &str, block: &Block) -> Result<(), AstError> {
             "spacing and indents are for paragraphs, headings and lists",
         ));
     }
+    if !matches!(block.content, BlockContent::Paragraph { .. }) {
+        if !f.tabs.is_empty() {
+            return Err(invalid(at, "tab stops are for paragraphs"));
+        }
+        if f.drop_cap_lines.is_some() {
+            return Err(invalid(at, "a large first letter is for paragraphs"));
+        }
+    }
+    check_format_values(at, f)
+}
+
+/// Spacing and indents within their limits, of a block or a style.
+pub(crate) fn check_format_values(at: &str, f: &ParagraphFormat) -> Result<(), AstError> {
     if [f.space_before_pt, f.space_after_pt]
         .into_iter()
         .flatten()
@@ -416,9 +449,6 @@ pub(crate) fn check_format(at: &str, block: &Block) -> Result<(), AstError> {
         return Err(invalid(at, "the first line's indent must be -50 to 50 mm"));
     }
     if !f.tabs.is_empty() {
-        if !matches!(block.content, BlockContent::Paragraph { .. }) {
-            return Err(invalid(at, "tab stops are for paragraphs"));
-        }
         if f.tabs.len() > ParagraphFormat::MAX_TABS {
             return Err(invalid(at, "a paragraph has at most 20 tab stops"));
         }
@@ -441,15 +471,11 @@ pub(crate) fn check_format(at: &str, block: &Block) -> Result<(), AstError> {
             ));
         }
     }
-    if let Some(lines) = f.drop_cap_lines {
-        if !matches!(block.content, BlockContent::Paragraph { .. }) {
-            return Err(invalid(at, "a large first letter is for paragraphs"));
-        }
-        if !(ParagraphFormat::MIN_DROP_CAP_LINES..=ParagraphFormat::MAX_DROP_CAP_LINES)
+    if let Some(lines) = f.drop_cap_lines
+        && !(ParagraphFormat::MIN_DROP_CAP_LINES..=ParagraphFormat::MAX_DROP_CAP_LINES)
             .contains(&lines)
-        {
-            return Err(invalid(at, "a large first letter is 2 to 6 lines tall"));
-        }
+    {
+        return Err(invalid(at, "a large first letter is 2 to 6 lines tall"));
     }
     if let Some(b) = &f.border {
         if b.is_none() {
@@ -678,6 +704,11 @@ impl Document {
         }
         if self.sources.len() > limits.max_sources {
             return Err(AstError::Limit("too many sources"));
+        }
+        let is_mark =
+            |m: &String| m.len() == SAMPLE_MARK_CHARS && m.bytes().all(|b| b.is_ascii_hexdigit());
+        if self.sample_data.len() > MAX_SAMPLE_MARKS || !self.sample_data.iter().all(is_mark) {
+            return Err(invalid("sample_data", "bad marks of sample figures"));
         }
         let mut source_ids = HashSet::new();
         for (i, s) in self.sources.iter().enumerate() {

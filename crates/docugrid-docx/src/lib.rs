@@ -23,7 +23,9 @@
 
 mod changes;
 mod comments;
+mod lists;
 mod omml;
+mod own_styles;
 mod page_look;
 mod tables;
 
@@ -34,8 +36,8 @@ use std::io::{Cursor, Write as _};
 use docugrid_ast::{
     Align, Block, BlockContent, BlockId, BlockTrack, BorderStyle, Change, ChartWidth, Citations,
     ContentsList, DocumentDetails, EndnotePlace, FormatChange, Indents, IndexTerm, Inline, Lang,
-    ListItem, Marks, ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement, Script, Section,
-    Sparkline, TabAlign, TabLeader, TabStop, TableLayout, TableLines, Track, index_mark_at,
+    Marks, ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement, Script, Section, Sparkline,
+    TabAlign, TabLeader, TabStop, TableLayout, TableLines, Track, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
@@ -120,8 +122,6 @@ const CALLOUT_INSET: i64 = 170;
 /// size.
 const CAP_HEIGHT_EM: f64 = 0.714;
 const LETTER_DESCENT_EM: f64 = 0.293;
-/// The room for a list item's bullet or number, in twips.
-const LIST_HANGING: i64 = 360;
 
 /// What a paragraph's style or list level gives it already: its own indents
 /// need adding to these, as Word's take their place.
@@ -311,10 +311,14 @@ struct Writer<'a> {
     images: BTreeMap<String, Picture>,
     comments: Comments,
     changes: Changes,
+    /// What the block being written has from a style of the report's own.
+    paragraph: own_styles::ParagraphLook,
     footnotes: Vec<String>,
     endnotes: Vec<String>,
-    /// Ordered flag of each list instance (`w:num`), in order.
-    lists: Vec<bool>,
+    /// The lists as Word numbers them, in order.
+    lists: Vec<lists::WordList>,
+    /// The first numbers of the lists that don't start at 1.
+    list_starts: BTreeMap<String, u32>,
     targets: BTreeMap<String, Target>,
     broken: BTreeSet<String>,
     warnings: Vec<String>,
@@ -366,9 +370,16 @@ impl<'a> Writer<'a> {
             images: BTreeMap::new(),
             comments: Comments::new(input.document),
             changes: Changes::default(),
+            paragraph: own_styles::ParagraphLook::default(),
             footnotes: Vec::new(),
             endnotes: Vec::new(),
             lists: Vec::new(),
+            list_starts: input
+                .document
+                .list_starts()
+                .into_iter()
+                .map(|(id, n)| (id.to_string(), n))
+                .collect(),
             targets: BTreeMap::new(),
             broken: BTreeSet::new(),
             warnings: Vec::new(),
@@ -488,9 +499,13 @@ impl<'a> Writer<'a> {
 
     /// What goes in a run's `w:rPr`.
     fn run_props(&self, text: &str, marks: &Marks, lang: Option<Lang>) -> String {
+        let words = own_styles::Words::of(marks, &self.paragraph, &self.input.theme.styles);
+        let marks = &words.direct;
         let mut p = String::new();
         if marks.link.is_some() {
             p.push_str("<w:rStyle w:val=\"Hyperlink\"/>");
+        } else if let Some(id) = &words.style {
+            let _ = write!(p, "<w:rStyle w:val=\"{}\"/>", own_styles::word_id(id));
         }
         let cs_font = if text.chars().any(is_arabic) || lang == Some(Lang::Ar) {
             Some("Noto Naskh Arabic")
@@ -499,10 +514,13 @@ impl<'a> Writer<'a> {
         } else {
             None
         };
-        let family = marks
-            .font
-            .as_deref()
-            .filter(|f| docugrid_typeset::fonts::FAMILIES.contains(f));
+        // A font for the letters of another script comes with the font of the
+        // rest, which a style may give.
+        let family = match cs_font {
+            Some(_) => words.font.as_deref(),
+            None => marks.font.as_deref(),
+        }
+        .filter(|f| docugrid_typeset::fonts::FAMILIES.contains(f));
         if family.is_some() || cs_font.is_some() {
             let latin = family.unwrap_or("Noto Sans");
             let cs = cs_font.or(family).unwrap_or("Noto Sans");
@@ -511,17 +529,19 @@ impl<'a> Writer<'a> {
                 "<w:rFonts w:ascii=\"{latin}\" w:hAnsi=\"{latin}\" w:cs=\"{cs}\"/>"
             );
         }
-        if marks.bold {
-            p.push_str("<w:b/><w:bCs/>");
-        }
-        if marks.italic {
-            p.push_str("<w:i/><w:iCs/>");
-        }
-        if marks.small_caps {
-            p.push_str("<w:smallCaps/>");
-        }
-        if marks.strike {
-            p.push_str("<w:strike/>");
+        for (on, off, names) in [
+            (marks.bold, words.off.bold, &["b", "bCs"][..]),
+            (marks.italic, words.off.italic, &["i", "iCs"]),
+            (marks.small_caps, words.off.small_caps, &["smallCaps"]),
+            (marks.strike, words.off.strike, &["strike"]),
+        ] {
+            for name in names {
+                if on {
+                    let _ = write!(p, "<w:{name}/>");
+                } else if off {
+                    let _ = write!(p, "<w:{name} w:val=\"0\"/>");
+                }
+            }
         }
         if let Some(c) = &marks.color {
             let _ = write!(p, "<w:color w:val=\"{}\"/>", hex(c.as_str()));
@@ -534,6 +554,8 @@ impl<'a> Writer<'a> {
         }
         if marks.underline {
             p.push_str("<w:u w:val=\"single\"/>");
+        } else if words.off.underline {
+            p.push_str("<w:u w:val=\"none\"/>");
         }
         if let Some(h) = &marks.highlight {
             let _ = write!(
@@ -691,8 +713,11 @@ impl<'a> Writer<'a> {
                 } => {
                     // Word has no comments in notes.
                     let comments = std::mem::take(&mut self.comments);
+                    // Nor the look of the paragraph that the note is on.
+                    let paragraph = std::mem::take(&mut self.paragraph);
                     let inner = self.inlines(inlines, lang);
                     self.comments = comments;
+                    self.paragraph = paragraph;
                     let (notes, kind, style) = if *endnote {
                         (&mut self.endnotes, "endnote", "Endnote")
                     } else {
@@ -773,27 +798,36 @@ impl<'a> Writer<'a> {
 
     /// The properties of a paragraph or heading, and the name of its style.
     fn text_props(&self, block: &Block) -> (String, Option<String>) {
+        let styles = &self.input.theme.styles;
+        let own_style = own_styles::word_style(block, styles);
+        if own_style.is_some() && own_styles::is_only_styled(block) {
+            let props = Self::para_props(own_style.as_deref(), block, None, "", "");
+            return (props, own_style);
+        }
+        let mut styled = block.clone();
+        styled.take_style_format(styles);
+        let block = &styled;
         let (style, inset, jc) = match &block.content {
-            BlockContent::Heading { level, .. } => {
-                (Some(format!("Heading{}", (*level).clamp(1, 3))), 0, "")
-            }
+            BlockContent::Heading { level, align, .. } => (
+                Some(format!(
+                    "Heading{}",
+                    (*level).clamp(1, BlockContent::MAX_HEADING_LEVEL)
+                )),
+                0,
+                jc(*align),
+            ),
             BlockContent::Paragraph { style, align, .. } => {
                 let (style, inset) = match style {
                     ParagraphStyle::Normal => (None, 0),
                     ParagraphStyle::Callout => (Some("Callout".into()), CALLOUT_INSET),
                     ParagraphStyle::Quote => (Some("Quote".into()), QUOTE_INSET),
                 };
-                let jc = match align {
-                    Align::Start => "",
-                    Align::Center => "<w:jc w:val=\"center\"/>",
-                    Align::End => "<w:jc w:val=\"end\"/>",
-                    Align::Justify => "<w:jc w:val=\"both\"/>",
-                };
-                (style, inset, jc)
+                (style, inset, jc(*align))
             }
             _ => (None, 0, ""),
         };
         let own = Own::inset(inset);
+        let style = own_style.or(style);
         let layout = format!("{}{jc}", self.layout_props(block, own));
         let props = Self::para_props(style.as_deref(), block, Some(own), "", &layout);
         (props, style)
@@ -976,49 +1010,6 @@ impl<'a> Writer<'a> {
                 "<w:r><w:t xml:space=\"preserve\">: </w:t></w:r>"
             }
         )
-    }
-
-    /// The items of a list; `last` says that nothing of the list comes
-    /// after them. `was` is the list and its number before its look was
-    /// changed.
-    fn list(
-        &mut self,
-        items: &[ListItem],
-        num: usize,
-        level: usize,
-        last: bool,
-        (block, was): (&Block, Option<&(Block, usize)>),
-        out: &mut String,
-    ) {
-        for (i, item) in items.iter().enumerate() {
-            let first = level == 0 && out.is_empty();
-            let (bs, be) = if first {
-                self.bookmark(&block.id)
-            } else {
-                (String::new(), String::new())
-            };
-            let body = self.inlines(&item.inlines, block.lang);
-            let level = level.min(8);
-            let last = last && i + 1 == items.len();
-            let own = Own {
-                first,
-                last: last && item.children.is_empty(),
-                left: list_left(level),
-                right: 0,
-                hanging: LIST_HANGING,
-            };
-            let props = |block: &Block, num: usize| {
-                let number = format!(
-                    "<w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"{num}\"/></w:numPr>"
-                );
-                let layout = self.layout_props(block, own);
-                Self::para_props(Some("ListParagraph"), block, Some(own), &number, &layout)
-            };
-            let before = was.map(|(b, num)| props(b, *num));
-            let props = self.p_pr(&props(block, num), block, before.as_deref(), &item.track);
-            let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
-            self.list(&item.children, num, level + 1, last, (block, was), out);
-        }
     }
 
     fn picture_xml(&mut self, pic: &Picture, width_mm: f64, alt: &str) -> String {
@@ -1284,26 +1275,44 @@ impl<'a> Writer<'a> {
     }
 
     fn block(&mut self, block: &Block, out: &mut String) -> Result<(), DocxError> {
+        self.paragraph = own_styles::ParagraphLook::of(block, &self.input.theme.styles);
+        let done = self.block_text(block, out);
+        self.paragraph = own_styles::ParagraphLook::default();
+        done
+    }
+
+    fn block_text(&mut self, block: &Block, out: &mut String) -> Result<(), DocxError> {
         match &block.content {
             BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
                 let (props, style) = self.text_p_pr(block);
-                let rest = self.drop_cap(block, inlines, style.as_deref(), out);
+                let mut styled = block.clone();
+                styled.take_style_format(&self.input.theme.styles);
+                let rest = self.drop_cap(&styled, inlines, style.as_deref(), out);
                 let inlines = rest.as_deref().unwrap_or(inlines);
                 let (bs, be) = self.bookmark(&block.id);
                 let body = self.inlines(inlines, block.lang);
                 let _ = write!(out, "<w:p>{props}{bs}{body}{be}</w:p>");
             }
-            BlockContent::List { ordered, items } => {
-                self.lists.push(*ordered);
-                let num = self.lists.len();
+            BlockContent::List {
+                ordered,
+                look,
+                items,
+            } => {
+                let mut styled = block.clone();
+                styled.take_style_format(&self.input.theme.styles);
+                let block = &styled;
+                let num = self.list_number(block, *ordered, look);
                 let was = block.track.formatted.as_deref().map(|c| {
                     let was = changes::before(block, c);
-                    let other = match &was.content {
-                        BlockContent::List { ordered: o, .. } if o != ordered => Some(*o),
-                        _ => None,
+                    let num = match &was.content {
+                        BlockContent::List {
+                            ordered: o,
+                            look: l,
+                            ..
+                        } if (o, l) != (ordered, look) => self.list_number(&was, *o, l),
+                        _ => num,
                     };
-                    self.lists.extend(other);
-                    (was, self.lists.len())
+                    (was, num)
                 });
                 let mut s = String::new();
                 self.list(items, num, 0, true, (block, was.as_ref()), &mut s);
@@ -1385,7 +1394,7 @@ impl<'a> Writer<'a> {
         let typo = &self.input.theme.typography;
         let (own, instr) = match list {
             ContentsList::Headings => {
-                let n = levels.unwrap_or(3);
+                let n = levels.unwrap_or(BlockContent::USUAL_CONTENTS_LEVELS);
                 let instr = format!("TOC \\o \"1-{n}\" \\h \\z \\u");
                 (&typo.contents_title, instr)
             }
@@ -1999,6 +2008,16 @@ fn natural_width_mm(bytes: &[u8]) -> Option<f64> {
     }
 }
 
+/// Where a paragraph's lines stand (`w:jc`); nothing at their start.
+fn jc(align: Align) -> &'static str {
+    match align {
+        Align::Start => "",
+        Align::Center => "<w:jc w:val=\"center\"/>",
+        Align::End => "<w:jc w:val=\"end\"/>",
+        Align::Justify => "<w:jc w:val=\"both\"/>",
+    }
+}
+
 /// Word's `w:line` for `percent` of the report's line spacing, in 240ths of
 /// the font's own line height.
 #[allow(clippy::cast_possible_truncation)]
@@ -2007,11 +2026,6 @@ fn word_line(t: &Typography, percent: u16) -> i64 {
     const NOTO_SANS_LINE_EM: f64 = 1.362;
     let line = t.line_pitch_em() / NOTO_SANS_LINE_EM * f64::from(percent) / 100.0;
     (line * 240.0).round() as i64
-}
-
-/// Where the text of a list's items at `level` starts, in twips.
-fn list_left(level: usize) -> i64 {
-    LIST_HANGING * (i64::try_from(level).unwrap_or(0) + 1)
 }
 
 fn styles(theme: &docugrid_typeset::Theme) -> String {
@@ -2029,8 +2043,8 @@ fn styles(theme: &docugrid_typeset::Theme) -> String {
 <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{heading}"/><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr></w:style>
 "#
     );
-    for level in 1..=3usize {
-        let size = half_points(t.heading_size_pt[level - 1]);
+    for level in 1..=BlockContent::MAX_HEADING_LEVEL {
+        let size = half_points(t.heading_size_pt.of(level));
         let _ = writeln!(
             s,
             r#"<w:style w:type="paragraph" w:styleId="Heading{level}"><w:name w:val="heading {level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="{}"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{heading}"/><w:sz w:val="{size}"/><w:szCs w:val="{size}"/></w:rPr></w:style>"#,
@@ -2057,52 +2071,6 @@ fn styles(theme: &docugrid_typeset::Theme) -> String {
 </w:styles>"#,
         small = (body - 2).max(12)
     );
-    s
-}
-
-fn numbering(lists: &[bool]) -> String {
-    let mut s = String::from(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
-    );
-    for (abs, ordered) in [(1, false), (2, true)] {
-        let _ = write!(
-            s,
-            "<w:abstractNum w:abstractNumId=\"{abs}\"><w:multiLevelType w:val=\"hybridMultilevel\"/>"
-        );
-        for lvl in 0..9 {
-            let (fmt, text) = if ordered {
-                let fmt = match lvl % 3 {
-                    0 => "decimal",
-                    1 => "lowerLetter",
-                    _ => "lowerRoman",
-                };
-                (fmt, format!("%{}.", lvl + 1))
-            } else {
-                let bullet = match lvl % 3 {
-                    0 => "•",
-                    1 => "◦",
-                    _ => "▪",
-                };
-                ("bullet", bullet.to_string())
-            };
-            let left = list_left(lvl);
-            let _ = write!(
-                s,
-                "<w:lvl w:ilvl=\"{lvl}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"{fmt}\"/><w:lvlText w:val=\"{text}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{left}\" w:hanging=\"{LIST_HANGING}\"/></w:pPr></w:lvl>"
-            );
-        }
-        s.push_str("</w:abstractNum>");
-    }
-    for (n, ordered) in lists.iter().enumerate() {
-        let id = n + 1;
-        let abs = if *ordered { 2 } else { 1 };
-        let _ = write!(
-            s,
-            "<w:num w:numId=\"{id}\"><w:abstractNumId w:val=\"{abs}\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>"
-        );
-    }
-    s.push_str("</w:numbering>");
     s
 }
 
@@ -2261,10 +2229,13 @@ pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
         ("docProps/app.xml".into(), app.as_bytes().to_vec()),
         ("word/document.xml".into(), doc.into_bytes()),
         ("word/_rels/document.xml.rels".into(), rels.into_bytes()),
-        ("word/styles.xml".into(), styles(w.input.theme).into_bytes()),
+        (
+            "word/styles.xml".into(),
+            w.with_own_styles(styles(w.input.theme)).into_bytes(),
+        ),
         (
             "word/numbering.xml".into(),
-            numbering(&w.lists).into_bytes(),
+            lists::numbering(&w.lists).into_bytes(),
         ),
         ("word/settings.xml".into(), settings.into_bytes()),
     ];

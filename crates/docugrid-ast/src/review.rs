@@ -326,6 +326,9 @@ fn name_of(content: &BlockContent) -> &'static str {
 /// How words look that looked as `was` before.
 fn word_looks(now: &Marks, was: &Marks) -> Vec<String> {
     let mut out = Vec::new();
+    if now.style != was.style {
+        out.push("style".into());
+    }
     for (now, was, name) in [
         (now.bold, was.bold, "bold"),
         (now.italic, was.italic, "italic"),
@@ -378,18 +381,38 @@ fn word_looks(now: &Marks, was: &Marks) -> Vec<String> {
     out
 }
 
+/// What to say of text that stands as `align` and stood otherwise.
+fn new_align(align: Align, old: Align) -> Option<String> {
+    let words = match align {
+        Align::Start => "aligned to its start",
+        Align::Center => "centred",
+        Align::End => "aligned to its end",
+        Align::Justify => "justified",
+    };
+    (align != old).then(|| words.into())
+}
+
 /// How a paragraph, heading or list looks that looked otherwise before.
 fn block_looks(block: &Block, change: &LookChange) -> Vec<String> {
     let was = &change.was;
     let mut out = Vec::new();
     match (&block.content, &was.styled) {
-        (BlockContent::Heading { level, .. }, StyledAs::Heading { level: old }) if level == old => {
+        (BlockContent::Heading { level, align, .. }, was) => {
+            let (old_level, old_align) = match was {
+                StyledAs::Heading { level, align } => (Some(*level), *align),
+                StyledAs::Paragraph { align, .. } => (None, *align),
+                StyledAs::List { .. } => (None, Align::Start),
+            };
+            if Some(*level) != old_level {
+                out.push(format!("heading {level}"));
+            }
+            out.extend(new_align(*align, old_align));
         }
-        (BlockContent::Heading { level, .. }, _) => out.push(format!("heading {level}")),
         (BlockContent::Paragraph { style, align, .. }, was) => {
             let (old_style, old_align) = match was {
                 StyledAs::Paragraph { style, align } => (Some(*style), *align),
-                _ => (None, Align::Start),
+                StyledAs::Heading { align, .. } => (None, *align),
+                StyledAs::List { .. } => (None, Align::Start),
             };
             if Some(*style) != old_style {
                 let style = match style {
@@ -399,18 +422,30 @@ fn block_looks(block: &Block, change: &LookChange) -> Vec<String> {
                 };
                 out.push(style.into());
             }
-            if *align != old_align {
-                let align = match align {
-                    Align::Start => "aligned to its start",
-                    Align::Center => "centred",
-                    Align::End => "aligned to its end",
-                    Align::Justify => "justified",
-                };
-                out.push(align.into());
-            }
+            out.extend(new_align(*align, old_align));
         }
-        (BlockContent::List { ordered, .. }, StyledAs::List { ordered: old }) if ordered != old => {
-            out.push(if *ordered { "numbered" } else { "bullets" }.into());
+        (
+            BlockContent::List { ordered, look, .. },
+            StyledAs::List {
+                ordered: old,
+                look: old_look,
+            },
+        ) => {
+            if ordered != old {
+                out.push(if *ordered { "numbered" } else { "bullets" }.into());
+            } else if look.markers != old_look.markers {
+                out.push(
+                    if *ordered {
+                        "kind of numbers"
+                    } else {
+                        "kind of bullets"
+                    }
+                    .into(),
+                );
+            }
+            if (look.start, look.continues) != (old_look.start, old_look.continues) {
+                out.push("first number".into());
+            }
         }
         _ => {}
     }
@@ -424,6 +459,7 @@ fn block_looks(block: &Block, change: &LookChange) -> Vec<String> {
     }
     let (now, was) = (&block.format, &was.format);
     for (same, name) in [
+        (now.style == was.style, "style"),
         (
             (now.space_before_pt, now.space_after_pt) == (was.space_before_pt, was.space_after_pt),
             "space above or below",

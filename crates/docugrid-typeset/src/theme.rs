@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use docugrid_ast::AssetRef;
+use docugrid_ast::{AssetRef, AstError, Styles};
 use serde::{Deserialize, Serialize};
 
 mod look;
@@ -58,8 +58,77 @@ pub struct Theme {
     /// Body text and heading styles.
     #[serde(default)]
     pub typography: Typography,
+    /// The report's own styles for paragraphs and words, by the ids that the
+    /// text names them by (Phase 12).
+    #[serde(default, skip_serializing_if = "Styles::is_empty")]
+    pub styles: Styles,
     /// Master Pages by name (the names sections use).
     pub master_pages: BTreeMap<String, MasterPage>,
+}
+
+/// Heading sizes in points, for Heading 1 to 6. The file can have the first
+/// three alone (all there were before Phase 12); the rest then follow the
+/// third.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<f64>", into = "Vec<f64>")]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(with = "Vec<f64>")
+)]
+pub struct HeadingSizes([f64; 6]);
+
+impl HeadingSizes {
+    /// Headings 4 to 6 where none are given, unless Heading 3 is smaller.
+    const SMALL: [f64; 3] = [11.0, 10.5, 10.0];
+
+    /// The sizes of Heading 1 to 3, with the rest following.
+    #[must_use]
+    pub fn from_three(first: [f64; 3]) -> Self {
+        let [a, b, c] = first;
+        let [d, e, f] = Self::SMALL.map(|s| s.min(c));
+        Self([a, b, c, d, e, f])
+    }
+
+    #[must_use]
+    pub const fn all(&self) -> &[f64; 6] {
+        &self.0
+    }
+
+    /// The size of a heading of `level` 1 to 6.
+    #[must_use]
+    pub fn of(&self, level: u8) -> f64 {
+        self.0[usize::from(level.clamp(1, 6)) - 1]
+    }
+}
+
+impl Default for HeadingSizes {
+    fn default() -> Self {
+        Self::from_three([17.0, 13.5, 11.5])
+    }
+}
+
+impl TryFrom<Vec<f64>> for HeadingSizes {
+    type Error = String;
+
+    fn try_from(sizes: Vec<f64>) -> Result<Self, String> {
+        match sizes[..] {
+            [a, b, c] => Ok(Self::from_three([a, b, c])),
+            [a, b, c, d, e, f] => Ok(Self([a, b, c, d, e, f])),
+            _ => Err("three sizes, for Heading 1 to 3, or six".into()),
+        }
+    }
+}
+
+impl From<HeadingSizes> for Vec<f64> {
+    /// Three where the rest follow, so an older DocuGrid reads them too.
+    fn from(sizes: HeadingSizes) -> Self {
+        let [a, b, c, ..] = sizes.0;
+        if HeadingSizes::from_three([a, b, c]) == sizes {
+            return vec![a, b, c];
+        }
+        sizes.0.to_vec()
+    }
 }
 
 /// Text styles.
@@ -69,8 +138,8 @@ pub struct Theme {
 pub struct Typography {
     /// Body size in points (6–24).
     pub body_size_pt: f64,
-    /// Heading sizes in points for levels 1–3.
-    pub heading_size_pt: [f64; 3],
+    /// Heading sizes in points for levels 1–6.
+    pub heading_size_pt: HeadingSizes,
     /// Body text colour.
     pub text_color: String,
     /// Heading colour.
@@ -110,7 +179,7 @@ impl Default for Typography {
     fn default() -> Self {
         Self {
             body_size_pt: 10.5,
-            heading_size_pt: [17.0, 13.5, 11.5],
+            heading_size_pt: HeadingSizes::default(),
             text_color: "#1F2328".into(),
             heading_color: "#0B3D6B".into(),
             link_color: "#0B5CAD".into(),
@@ -871,6 +940,7 @@ impl Default for Theme {
             },
         );
         Self {
+            styles: Styles::new(),
             typography: Typography::default(),
             master_pages,
         }
@@ -927,7 +997,11 @@ impl Theme {
         if !(6.0..=24.0).contains(&t.body_size_pt) {
             return Err(bad("typography.body_size_pt", "must be 6 to 24"));
         }
-        if t.heading_size_pt.iter().any(|s| !(6.0..=48.0).contains(s)) {
+        if t.heading_size_pt
+            .all()
+            .iter()
+            .any(|s| !(6.0..=48.0).contains(s))
+        {
             return Err(bad("typography.heading_size_pt", "must be 6 to 48"));
         }
         if !(0.3..=2.0).contains(&t.leading_em) {
@@ -965,6 +1039,11 @@ impl Theme {
                 ));
             }
         }
+        docugrid_ast::validate_styles(&self.styles).map_err(|e| match e {
+            AstError::Invalid { at, reason } => bad(at, reason),
+            AstError::Limit(reason) => bad("styles", reason),
+            _ => bad("styles", "not valid"),
+        })?;
         if self.master_pages.is_empty() || self.master_pages.len() > MAX_MASTER_PAGES {
             return Err(bad("master_pages", "1 to 64 Master Pages"));
         }

@@ -474,7 +474,7 @@ fn a_rejected_look_is_as_it_was() {
         listed(&doc),
         [
             "look:b:body:2 Rana bcbold, not italic",
-            "block:b:body:0 Rana a bheading 2, space above or below",
+            "block:b:body:0 Rana a bheading 2, aligned to its start, space above or below",
             "block:d:body:0 Rana caligned to its start",
             "block:l:0:0 Rana ibullets",
         ]

@@ -8,7 +8,7 @@
     { "name": "recipient_name", "label": "Recipient's name", "example": "Ms Farhana Rahman", "required": true },
     { "name": "recipient_title", "label": "Recipient's job title", "example": "Head of Operations" },
     { "name": "recipient_company", "label": "Recipient's company", "example": "Example Traders Ltd" },
-    { "name": "recipient_address", "label": "Recipient's address", "example": "House 12, Road 5, Dhaka 1212" },
+    { "name": "recipient_address", "label": "Recipient's address", "example": "House 12, Road 5\nDhaka 1212", "multiline": true },
     { "name": "subject", "label": "Subject", "example": "Renewal of the service agreement", "required": true },
     { "name": "salutation", "label": "Greeting name", "example": "Ms Rahman" },
     { "name": "sender_name", "label": "Your name", "example": "Abul Hasan", "required": true },

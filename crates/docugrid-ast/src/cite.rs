@@ -451,6 +451,7 @@ mod tests {
             endnotes_at: crate::EndnotePlace::Report,
             track_changes: false,
             details: crate::DocumentDetails::default(),
+            sample_data: Vec::new(),
         }
     }
 

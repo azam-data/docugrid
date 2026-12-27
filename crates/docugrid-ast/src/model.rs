@@ -10,7 +10,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{AstError, BlockTrack, FormatChange, ParagraphFormat, Track};
+use crate::{AstError, BlockTrack, FormatChange, ListLook, ParagraphFormat, StyleId, Track};
 
 /// Schema version written by this build.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -226,7 +226,16 @@ pub struct Document {
     /// Who wrote the report and what it is about (Phase WP).
     #[serde(default, skip_serializing_if = "DocumentDetails::is_empty")]
     pub details: DocumentDetails,
+    /// Marks of the tables whose figures came with a template as samples
+    /// (Phase 12): the first [`SAMPLE_MARK_CHARS`] hex digits of the BLAKE3
+    /// hash of a table's values. A table that no longer gives its mark has
+    /// been filled in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sample_data: Vec<String>,
 }
+
+/// Length of a mark in [`Document::sample_data`].
+pub const SAMPLE_MARK_CHARS: usize = 32;
 
 /// What the file says about the report beside its title: written to the
 /// properties of the PDF and of the Word copy, never on the pages.
@@ -612,6 +621,15 @@ pub enum Align {
     Justify,
 }
 
+impl Align {
+    /// Whether it is where text stands by itself.
+    #[must_use]
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+    pub fn is_start(&self) -> bool {
+        *self == Self::Start
+    }
+}
+
 /// Table layout policy (blueprint §5.2 Tables & Calc inspector).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -710,12 +728,18 @@ pub enum BlockContent {
         inlines: Vec<Inline>,
     },
     Heading {
-        /// 1–3.
+        /// 1–6 ([`BlockContent::MAX_HEADING_LEVEL`]).
         level: u8,
+        /// Since Phase 12.
+        #[serde(default, skip_serializing_if = "Align::is_start")]
+        align: Align,
         inlines: Vec<Inline>,
     },
     List {
         ordered: bool,
+        /// How its items are marked (Phase 12).
+        #[serde(default, skip_serializing_if = "ListLook::is_auto")]
+        look: ListLook,
         items: Vec<ListItem>,
     },
     /// A calculation table from `model.xlsx`, by name (resolved in Phase 2).
@@ -774,8 +798,8 @@ pub enum BlockContent {
         /// Its title; `None` is the theme's own for that list, empty is none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
-        /// The lowest heading level listed, 1 to 3 (headings only); `None`
-        /// is all.
+        /// The lowest heading level listed, 1 to 6 (headings only); `None`
+        /// is 3.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         levels: Option<u8>,
     },
@@ -794,6 +818,13 @@ pub enum ContentsList {
     Headings,
     Tables,
     Figures,
+}
+
+impl BlockContent {
+    /// Headings are 1 to 6, as in HTML and the levels a PDF can say.
+    pub const MAX_HEADING_LEVEL: u8 = 6;
+    /// The headings that a contents list which doesn't say has.
+    pub const USUAL_CONTENTS_LEVELS: u8 = 3;
 }
 
 /// A list item; nested items form sub-lists.
@@ -816,6 +847,10 @@ pub struct ListItem {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Marks {
+    /// The style for words of the report's own that they follow (Phase 12;
+    /// the theme's `styles`). One that isn't there says nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<StyleId>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub bold: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1079,6 +1114,7 @@ impl Document {
             endnotes_at: EndnotePlace::Report,
             track_changes: false,
             details: DocumentDetails::default(),
+            sample_data: Vec::new(),
         })
     }
 
@@ -1165,7 +1201,7 @@ impl Document {
         let mut last: Option<u8> = None;
         for s in &self.sections {
             for b in &s.blocks {
-                let BlockContent::Heading { level, inlines } = &b.content else {
+                let BlockContent::Heading { level, inlines, .. } = &b.content else {
                     continue;
                 };
                 let level = *level;

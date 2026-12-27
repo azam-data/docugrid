@@ -846,11 +846,17 @@ async function onKeyDown(e) {
     live.keys = live.keys.then(() => formatOnPage(() => editorCommands[mark]()));
     return;
   }
-  // Phase WP: Tab types a tab, which goes to the paragraph's next stop.
-  const tab = e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
-  if (!tab && !isTypingKey(e)) return;
+  // Phase WP: Tab types a tab, which goes to the paragraph's next stop; at
+  // the start of a list item Tab and Shift+Tab move the item in and out.
+  if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey && (!e.shiftKey || live.focus?.slot?.item)) {
+    e.preventDefault();
+    const back = e.shiftKey;
+    live.keys = live.keys.then(() => typeOnPage(back ? 'untab' : 'tab', '\t'));
+    return;
+  }
+  if (!isTypingKey(e)) return;
   e.preventDefault();
-  const key = tab ? '\t' : e.key;
+  const { key } = e;
   const kind = pageEdit(e);
   // Typed keys are never dropped: each waits for the one before it.
   live.keys = live.keys.then(() => (kind ? typeOnPage(kind, key) : typeHere(key)));
@@ -1022,6 +1028,8 @@ function bringIntoView(box, margin) {
 async function typeOnPage(kind, key) {
   const edits = {
     text: () => (pageText.insert(key), true),
+    tab: () => pageText.tab(false),
+    untab: () => pageText.tab(true),
     back: () => pageText.remove(true),
     delete: () => pageText.remove(false),
     enter: () => pageText.split(),
@@ -1029,8 +1037,8 @@ async function typeOnPage(kind, key) {
   };
   // Text from an input method can be more than one letter: if the pages
   // hand over, it goes in at the classic editor's cursor whole.
-  const text = kind === 'text';
-  return editOnPage((caption) => (caption ? captionEdit(caption, kind, key) : edits[kind]()), text ? '' : key, text ? () => pageText.insert(key) : null);
+  const text = kind === 'text' || kind === 'tab';
+  return editOnPage((caption) => (caption ? captionEdit(caption, text ? 'text' : kind, key) : edits[kind]()), text ? '' : key, text ? () => pageText.insert(key) : null);
 }
 
 /** Text that reached the pages' text box rather than as a key (part 4):

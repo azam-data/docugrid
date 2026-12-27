@@ -63,6 +63,8 @@ mod saved_ops;
 mod signback_ops;
 #[path = "sql_ops.rs"]
 mod sql_ops;
+#[path = "template_ops.rs"]
+mod template_ops;
 #[path = "theme_ops.rs"]
 mod theme_ops;
 #[path = "versions_ops.rs"]
@@ -81,6 +83,7 @@ use crate::ipc::{
 };
 use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
+use crate::samples::{self, Samples};
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
 use safety_ops::{Changes, Draft, Stamp};
@@ -135,6 +138,9 @@ pub struct SessionConfig {
     /// The file that keeps the user's own dictionary and writing settings,
     /// in the app's data folder. `None`: they last for the session.
     pub writing_file: Option<PathBuf>,
+    /// The folder with the templates to pick from (Phase 12). `None`: none
+    /// are listed.
+    pub templates: Option<PathBuf>,
 }
 
 impl Default for SessionConfig {
@@ -154,6 +160,7 @@ impl Default for SessionConfig {
             recovery_dir: None,
             dictionaries: None,
             writing_file: None,
+            templates: None,
         }
     }
 }
@@ -226,6 +233,9 @@ struct OpenDoc {
     agent_log: AgentLog,
     /// The earlier versions kept in the file (Phase WP).
     versions: versions_ops::Versions,
+    /// Which tables still have sample figures; `None`: to be looked up
+    /// again, after a Calc change. Edits of the text leave it be.
+    samples: Option<Samples>,
 }
 
 impl OpenDoc {
@@ -273,6 +283,7 @@ impl OpenDoc {
             font_faces: BTreeMap::new(),
             agent_log: AgentLog::default(),
             versions: versions_ops::Versions::default(),
+            samples: None,
         })
     }
 
@@ -347,6 +358,7 @@ impl OpenDoc {
             font_faces: BTreeMap::new(),
             agent_log,
             versions,
+            samples: None,
             package,
         })
     }
@@ -374,7 +386,7 @@ impl OpenDoc {
     }
 }
 
-fn empty_queries() -> DataQueries {
+pub(crate) fn empty_queries() -> DataQueries {
     DataQueries {
         version: DATA_QUERIES_VERSION,
         sources: Vec::new(),
@@ -569,28 +581,6 @@ impl<H: Host> Session<H> {
         &mut self.host
     }
 
-    /// Starts a new, unsaved report from a checked and filled-in template
-    /// (part 6-6), as File > New does for a blank one.
-    ///
-    /// # Errors
-    /// A picture can't be added to the file.
-    pub fn start_from_template(&mut self, built: crate::template::Built) -> Result<()> {
-        let mut doc = OpenDoc::new()?;
-        doc.package = Package::new(built.document);
-        for asset in built.assets {
-            doc.package
-                .add_asset(asset.format.ext(), asset.bytes.clone())
-                .map_err(|e| e.to_string())?;
-            doc.assets.insert(asset);
-        }
-        doc.theme = built.theme;
-        doc.changes.mark();
-        self.doc = doc;
-        self.locked = None;
-        self.stop_engine();
-        Ok(())
-    }
-
     /// Where the open document was opened from or last saved to; `None`
     /// for a new document. For the `dgd` tool, which checks the folder
     /// before a save.
@@ -702,8 +692,11 @@ impl<H: Host> Session<H> {
             Request::CompareVersions { from, to } => {
                 reply(self.compare_versions(&from, to.as_deref())?)
             }
-            Request::TemplateOpen => reply(self.template_open()),
+            Request::Templates => reply(self.templates()),
+            Request::TemplatePreview { id } => self.template_preview(&id),
+            Request::TemplateOpen { id } => reply(self.template_open(id.as_deref())?),
             Request::TemplateCreate { values } => reply(self.template_create(&values)?),
+            Request::KeepSampleFigures { tables } => reply(self.keep_sample_figures(&tables)?),
             Request::Unlock {
                 passphrase,
                 keyfile,
@@ -967,6 +960,9 @@ impl<H: Host> Session<H> {
             Request::Fonts => reply(self.fonts()),
             Request::SetDocumentFont { font } => reply(self.set_document_font(font)?),
             Request::SetHyphenation { on } => reply(self.set_hyphenation(on)?),
+            Request::SetReportLook { look } => reply(self.set_report_look(look)?),
+            Request::SaveStyle { id, style } => reply(self.save_style(id, *style)?),
+            Request::RemoveStyle { id } => reply(self.remove_style(&id)?),
             Request::SetRunning {
                 master_page,
                 part,
@@ -1423,6 +1419,11 @@ impl<H: Host> Session<H> {
 
     fn state(&mut self) -> DocState {
         let broken = self.broken();
+        let samples = match self.doc.samples.take() {
+            Some(known) => known,
+            None => samples::tables(self.doc.document(), &self.doc.calc),
+        };
+        self.doc.samples = Some(samples.clone());
         let doc = &self.doc;
         let theme_undo = doc.theme_history.undo_label(&doc.history);
         let theme_redo = doc.theme_history.redo_label(&doc.history);
@@ -1458,12 +1459,15 @@ impl<H: Host> Session<H> {
                 .map(|(k, m)| (k.clone(), PageLook::from(m)))
                 .collect(),
             type_look: TypeLook::from(&doc.theme.typography),
+            styles: doc.theme.styles.clone(),
             endnotes_at: doc.document().endnotes_at,
             details: doc.document().details.clone(),
             comments: doc.document().comments.len(),
             track_changes: doc.document().track_changes,
             change_authors: change_ops::authors(doc.document()),
             locked_file: self.locked.as_ref().map(|l| l.from.name()),
+            sample_tables: samples.typed,
+            sample_pivots: samples.pivots,
         }
     }
 
@@ -1798,6 +1802,7 @@ impl<H: Host> Session<H> {
         for n in stale {
             d.package.remove_part(&n);
         }
+        samples::tidy(d.package.document_mut(), &d.calc);
         let xlsx = d.calc.to_xlsx().map_err(|e| e.to_string())?;
         d.package
             .set_part("model.xlsx", xlsx)
@@ -2034,6 +2039,11 @@ impl<H: Host> Session<H> {
 
     fn preview(&mut self, max_pages: u32, hidden: &[PdfLayer], changes: bool) -> Step {
         let input = self.snapshot(true, changes);
+        self.preview_of(input, max_pages, hidden)
+    }
+
+    /// The first pages of `input`, as pictures.
+    fn preview_of(&self, input: RenderInput, max_pages: u32, hidden: &[PdfLayer]) -> Step {
         let timeout = self.config.preview_timeout;
         let max = usize::try_from(max_pages.clamp(1, 20)).unwrap_or(3);
         let hidden = typeset_layers(hidden);
@@ -2083,6 +2093,25 @@ impl<H: Host> Session<H> {
         any.then(|| note.to_owned())
     }
 
+    /// What an export says about sample figures that are still there.
+    fn samples_note(&self) -> Option<String> {
+        samples::note(samples::tables(self.doc.document(), &self.doc.calc))
+    }
+
+    /// The figures in these tables are the writer's own: no reminder of
+    /// them any more.
+    fn keep_sample_figures(&mut self, tables: &[String]) -> Result<Response> {
+        for table in tables {
+            let mark = samples::mark(&self.doc.calc, table)
+                .ok_or_else(|| format!("there is no table named {table}"))?;
+            let document = self.doc.package.document_mut();
+            document.sample_data.retain(|m| *m != mark);
+        }
+        self.doc.samples = None;
+        self.doc.changes.mark();
+        Ok(Response::State(self.state()))
+    }
+
     fn export(
         &mut self,
         preset: Preset,
@@ -2092,7 +2121,11 @@ impl<H: Host> Session<H> {
         changes: bool,
     ) -> Result<Step> {
         let mut input = self.snapshot(false, false);
-        let note = self.changes_note(changes);
+        let notes = self
+            .changes_note(changes)
+            .into_iter()
+            .chain(self.samples_note());
+        let notes: Vec<String> = notes.collect();
         // Headings out of order would stop the PDF/UA check with Typst's
         // own words; say it in plain words first.
         let headings = input.document.heading_order_problems();
@@ -2156,7 +2189,7 @@ impl<H: Host> Session<H> {
                     Ok(()) => Response::Exported {
                         file_name: file_name(&path),
                         pages: out.pages,
-                        warnings: out.warnings.into_iter().chain(note).collect(),
+                        warnings: out.warnings.into_iter().chain(notes).collect(),
                     },
                     Err(e) => Response::error(scrub_paths(
                         &format!("could not write the PDF: {e}"),
@@ -2171,6 +2204,7 @@ impl<H: Host> Session<H> {
     fn export_docx(&mut self, changes: bool) -> Result<Step> {
         let mut input = self.snapshot(false, false);
         let note = self.changes_note(false).filter(|_| !changes);
+        let notes: Vec<String> = note.into_iter().chain(self.samples_note()).collect();
         if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
             return Ok(Step::Reply(match e {
                 CompileError::BrokenReferences(list) => Response::ExportBlocked { problems: list },
@@ -2191,7 +2225,7 @@ impl<H: Host> Session<H> {
                 Ok(out) => match write_atomic(&path, &out.bytes) {
                     Ok(()) => Response::ExportedDocx {
                         file_name: file_name(&path),
-                        warnings: out.warnings.into_iter().chain(note).collect(),
+                        warnings: out.warnings.into_iter().chain(notes).collect(),
                     },
                     Err(e) => Response::error(scrub_paths(
                         &format!("could not write the Word file: {e}"),
@@ -2204,77 +2238,6 @@ impl<H: Host> Session<H> {
                 Err(e) => Response::error(e.to_string()),
             }
         })))
-    }
-
-    fn template_open(&mut self) -> Response {
-        self.pending_template = None;
-        let Some(path) = self.host.pick_open(FileKind::Template) else {
-            return Response::Cancelled;
-        };
-        let file_name = path
-            .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let bytes = match read_limited(&path, crate::template::MAX_TEMPLATE_BYTES) {
-            Ok(b) => b,
-            Err(e) => return Response::error(format!("{file_name}: {e}")),
-        };
-        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut read_image = |name: &str| -> std::result::Result<Vec<u8>, String> {
-            let p = dir.join(name);
-            match std::fs::symlink_metadata(&p) {
-                Ok(m) if m.is_file() => {}
-                Ok(_) => return Err("it isn't a plain file".into()),
-                Err(_) => return Err("there is no such file".into()),
-            }
-            read_limited(&p, crate::template::MAX_IMAGE_BYTES).map_err(|e| e.to_string())
-        };
-        let (report, built) = crate::template::check(&bytes, &mut read_image);
-        let Some(built) = built else {
-            return Response::TemplateProblems {
-                file_name,
-                problems: report
-                    .errors
-                    .iter()
-                    .map(|p| format!("{}: {}", p.at, p.message))
-                    .collect(),
-            };
-        };
-        let view = Response::TemplateFields {
-            name: built.name.clone(),
-            description: built.description.clone(),
-            fields: built
-                .fields
-                .iter()
-                .map(|f| crate::ipc::TemplateFieldView {
-                    name: f.name.clone(),
-                    label: f.label.clone(),
-                    example: f.example.clone(),
-                    required: f.required,
-                })
-                .collect(),
-            warnings: report
-                .warnings
-                .iter()
-                .map(|p| format!("{}: {}", p.at, p.message))
-                .collect(),
-        };
-        self.pending_template = Some(built);
-        view
-    }
-
-    fn template_create(&mut self, values: &BTreeMap<String, String>) -> Result<Response> {
-        let Some(mut built) = self.pending_template.clone() else {
-            return Ok(Response::error("Pick a template first."));
-        };
-        if let Err(problems) = crate::template::fill(&mut built, values) {
-            return Ok(Response::TemplateProblems {
-                file_name: built.name,
-                problems: problems.into_iter().map(|p| p.message).collect(),
-            });
-        }
-        self.pending_template = None;
-        self.start_from_template(built)?;
-        Ok(self.document_response())
     }
 
     fn insert_image(&mut self) -> Result<Response> {
@@ -2348,6 +2311,7 @@ impl<H: Host> Session<H> {
 
     fn after_calc_change(&mut self) {
         self.doc.calc.evaluate();
+        self.doc.samples = None;
         self.refresh_bound_charts();
         self.doc.changes.mark();
     }
@@ -2981,20 +2945,7 @@ impl<H: Host> Session<H> {
                     calc.drop_table(table).map_err(|e| e.to_string())?;
                     s
                 }
-                None => {
-                    let mut sheet: String = table.chars().take(31).collect();
-                    let mut n = 2;
-                    while calc
-                        .sheet_names()
-                        .iter()
-                        .any(|s| s.eq_ignore_ascii_case(&sheet))
-                    {
-                        sheet = format!("{}{n}", table.chars().take(28).collect::<String>());
-                        n += 1;
-                    }
-                    calc.add_sheet(&sheet).map_err(|e| e.to_string())?;
-                    sheet
-                }
+                None => crate::calcdoc::add_table_sheet(calc, table).map_err(|e| e.to_string())?,
             };
             calc.create_table(
                 TableSpec {
@@ -3259,7 +3210,11 @@ fn total_rows(calc: &CalcWorkbook, table: &str) -> Result<Vec<bool>> {
 }
 
 /// Fills a chart's categories and series from its bound table.
-fn fill_from_table(calc: &CalcWorkbook, b: &ChartBinding, spec: &mut ChartSpec) -> Result<()> {
+pub(crate) fn fill_from_table(
+    calc: &CalcWorkbook,
+    b: &ChartBinding,
+    spec: &mut ChartSpec,
+) -> Result<()> {
     let t = calc
         .table(&b.table)
         .ok_or_else(|| format!("there is no table named {}", b.table))?;
@@ -3307,7 +3262,10 @@ fn fill_from_table(calc: &CalcWorkbook, b: &ChartBinding, spec: &mut ChartSpec) 
 }
 
 /// An empty chart spec with one series per value column.
-fn new_spec(kind: docugrid_charts::ChartKind, series: &[SeriesColumn]) -> Result<ChartSpec> {
+pub(crate) fn new_spec(
+    kind: docugrid_charts::ChartKind,
+    series: &[SeriesColumn],
+) -> Result<ChartSpec> {
     if series.is_empty() {
         return Err("pick at least one value column".into());
     }
@@ -3407,7 +3365,7 @@ fn used_assets(doc: &Document) -> std::collections::BTreeSet<String> {
 
 /// What a block's text takes from Calc: its kind, for people, and the
 /// reference.
-fn block_references(b: &Block) -> Vec<(&'static str, String)> {
+pub(crate) fn block_references(b: &Block) -> Vec<(&'static str, String)> {
     type Found = Vec<(&'static str, String)>;
     fn walk(list: &[Inline], out: &mut Found) {
         for i in list {

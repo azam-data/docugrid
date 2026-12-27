@@ -573,3 +573,241 @@ fn long_words_break_with_a_hyphen_unless_a_paragraph_says_not() {
     let plain = lines(document(&blocks, Value::Null), 0);
     assert_eq!(broken(&plain, "Hy", "No"), 0, "off by default");
 }
+
+#[test]
+fn a_style_looks_as_its_parts_set_one_by_one() {
+    // Phase 12 session 3. The same lines whether a paragraph's look comes
+    // from a style or is set on it and its words.
+    let format = json!({"space_before_pt": 20, "space_after_pt": 14, "line_percent": 150,
+        "indent_start_tenths_mm": 100, "first_line_tenths_mm": 50,
+        "border": {"start": true, "padding_tenths_mm": 20}});
+    let look = json!({"bold": true, "color": "#7A1F3D"});
+    let theme: Theme = {
+        let mut v = serde_json::to_value(Theme::default()).unwrap();
+        v["styles"] = json!({
+            "key": {"name": "Key", "align": "end", "format": format, "text": look},
+            "big": {"name": "Big", "text": {"size_half_pt": 42}},
+            "term": {"name": "Term", "kind": "character", "text": {"size_half_pt": 30}},
+        });
+        Theme::from_json(&serde_json::to_vec(&v).unwrap()).unwrap()
+    };
+    let text =
+        |id: &str, marks: Value| json!({"type": "text", "text": words(id, 2), "marks": marks});
+    let block = |id: &str, format: Value, align: &str, inlines: Value| {
+        json!({"id": id, "format": format, "content":
+            {"type": "paragraph", "align": align, "inlines": inlines}})
+    };
+    let page = |key: Value, align: &str, plain: Value, term: Value| {
+        document(
+            &[
+                paragraph("Aa", &json!({}), json!({})),
+                block(
+                    "Bb",
+                    key,
+                    align,
+                    json!([text("Bb", plain), text("Term", term)]),
+                ),
+                paragraph("Cc", &json!({}), json!({})),
+            ],
+            Value::Null,
+        )
+    };
+    let styled = page(
+        json!({"style": "key"}),
+        "start",
+        json!({}),
+        json!({"style": "term"}),
+    );
+    let direct = page(
+        format.clone(),
+        "end",
+        look.clone(),
+        json!({"bold": true, "color": "#7A1F3D", "size_half_pt": 30}),
+    );
+    let shape = |lines: Vec<Line>| -> Vec<(i64, i64, String)> {
+        let round = |v: f64| (v * 100.0).round() as i64;
+        lines
+            .into_iter()
+            .map(|l| (round(l.x), round(l.y), l.text))
+            .collect()
+    };
+    let (theme_a, theme_b) = (theme.clone(), theme.clone());
+    let a = shape(lines_in(styled, theme_a, 0));
+    let b = shape(lines_in(direct, theme_b, 0));
+    assert!(a.len() > 6, "{a:?}");
+    assert_eq!(a, b);
+
+    // The lines of large text are as far apart, by its size, as the report's.
+    let big = document(
+        &[paragraph("Dd", &json!({"style": "big"}), json!({}))],
+        Value::Null,
+    );
+    let lines = lines_in(big, theme, 0);
+    assert!(near(lines[1].y - lines[0].y, 2.0 * LINE_MM), "{lines:?}");
+}
+
+/// A numbered list of `items`, each its text and those under it.
+fn list(id: &str, ordered: bool, look: Value, items: Value) -> Value {
+    json!({"id": id, "content": {"type": "list", "ordered": ordered, "look": look, "items": items}})
+}
+
+fn item(text: &str, under: Value) -> Value {
+    json!({"inlines": [{"type": "text", "text": text}], "children": under})
+}
+
+/// What stands before each item, whose texts are `Aa` and so on, and how
+/// wide it is, in mm.
+fn markers(lines: &[Line]) -> Vec<(String, f64)> {
+    let word = |s: &str| s.len() == 2 && s.chars().next().is_some_and(char::is_uppercase);
+    let mut out = Vec::new();
+    let mut before: Option<(String, f64)> = None;
+    for (from, to, text) in lines.iter().flat_map(|l| &l.parts) {
+        if word(text) {
+            out.push(before.take().unwrap_or_default());
+        } else {
+            let (mark, width) = before.get_or_insert_default();
+            mark.push_str(text);
+            *width += to - from;
+        }
+    }
+    out
+}
+
+#[test]
+fn lists_are_marked_as_they_say() {
+    // Phase 12 session 4.
+    let deep =
+        |a: &str, b: &str, c: &str| json!([item(a, json!([item(b, json!([item(c, json!([]))]))]))]);
+    let two = |a: &str, b: &str| json!([item(a, json!([])), item(b, json!([]))]);
+    let blocks = [
+        list("plain", true, json!({}), deep("Aa", "Ab", "Ac")),
+        list("dots", false, json!({}), deep("Ba", "Bb", "Bc")),
+        list(
+            "outline",
+            true,
+            json!({"markers": ["1.1"]}),
+            deep("Ca", "Cb", "Cc"),
+        ),
+        list(
+            "mixed",
+            true,
+            json!({"markers": ["(A)", "i)", "–"], "start": 3}),
+            deep("Da", "Db", "Dc"),
+        ),
+        list("one", true, json!({"markers": ["a)"]}), two("Ea", "Eb")),
+        // A long report is cut into pieces there.
+        json!({"id": "break", "content": {"type": "page_break"}}),
+        list("other", true, json!({}), two("Fa", "Fb")),
+        list(
+            "on",
+            true,
+            json!({"markers": ["a)"], "continues": true}),
+            two("Ga", "Gb"),
+        ),
+    ];
+    let marks: Vec<_> = markers(&lines(document(&blocks, Value::Null), 200))
+        .into_iter()
+        .map(|(mark, _)| mark)
+        .collect();
+    let want = [
+        "1.", "1.", "1.", "•", "‣", "–", "1", "1.1", "1.1.1", "(C)", "i)", "–", "a)", "b)", "1.",
+        "2.", "c)", "d)",
+    ];
+    assert_eq!(marks, want);
+}
+
+#[test]
+fn numbers_and_bullets_take_the_style_of_their_block() {
+    // Phase 12 session 4.
+    let theme: Theme = {
+        let mut v = serde_json::to_value(Theme::default()).unwrap();
+        v["styles"] =
+            json!({"big": {"name": "Big", "text": {"size_half_pt": 42, "color": "#7A1F3D"}}});
+        Theme::from_json(&serde_json::to_vec(&v).unwrap()).unwrap()
+    };
+    let page = |style: Value| {
+        let mut blocks = vec![
+            json!({"id": "h", "content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "Aa"}]}}),
+            list("l", true, json!({}), json!([item("Ba", json!([]))])),
+            list("m", false, json!({}), json!([item("Ca", json!([]))])),
+        ];
+        for b in &mut blocks {
+            b["format"] = style.clone();
+        }
+        markers(&lines_in(document(&blocks, Value::Null), theme.clone(), 0))
+    };
+    let (own, styled) = (page(json!({})), page(json!({"style": "big"})));
+    let texts = |m: &[(String, f64)]| m.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>();
+    assert_eq!(texts(&own), ["1", "1.", "•"]);
+    assert_eq!(texts(&own), texts(&styled));
+    // Twice the body text; the heading is 17 pt by itself.
+    for (n, times) in [(0, 21.0 / 17.0), (1, 2.0), (2, 2.0)] {
+        assert!(near(styled[n].1, own[n].1 * times), "{own:?} {styled:?}");
+    }
+}
+
+#[test]
+fn headings_stand_where_they_are_aligned() {
+    // Phase 12 session 5. The last takes it from its style.
+    let mut blocks: Vec<Value> = ["start", "center", "end", "justify"]
+        .iter()
+        .map(|align| {
+            json!({"id": align, "content": {"type": "heading", "level": 1, "align": align,
+                "inlines": [{"type": "text", "text": align}]}})
+        })
+        .collect();
+    let mut styled = blocks[0].clone();
+    styled["id"] = json!("styled");
+    styled["format"] = json!({"style": "middle"});
+    styled["content"]["inlines"][0]["text"] = json!("styled");
+    blocks.push(styled);
+    let mut theme = serde_json::to_value(Theme::default()).unwrap();
+    theme["styles"] = json!({"middle": {"name": "Middle", "align": "center"}});
+    let theme: Theme = serde_json::from_value(theme).unwrap();
+    let found = lines_in(document(&blocks, Value::Null), theme, 0);
+    let line = |text: &str| found.iter().find(|l| l.text.contains(text)).unwrap();
+    let middle = |l: &Line| f64::midpoint(l.x, l.right);
+    assert!(near(line("start").x, LEFT_MM) && near(line("justify").x, LEFT_MM));
+    assert!(near(line("end").right, LEFT_MM + WIDTH_MM), "{found:?}");
+    for text in ["center", "styled"] {
+        assert!(
+            near(middle(line(text)), LEFT_MM + WIDTH_MM / 2.0),
+            "{found:?}"
+        );
+    }
+}
+
+#[test]
+fn headings_have_six_levels() {
+    // Phase 12 session 4.
+    let blocks: Vec<Value> = (1..=6)
+        .map(|level| {
+            let text = format!("{}a", char::from(b'@' + level));
+            json!({"id": format!("h{level}"), "content": {"type": "heading", "level": level,
+                "inlines": [{"type": "text", "text": text}]}})
+        })
+        .collect();
+    let marks = markers(&lines(document(&blocks, Value::Null), 0));
+    let numbers: Vec<_> = marks.iter().map(|(m, _)| m.as_str()).collect();
+    assert_eq!(
+        numbers,
+        ["1", "1.1", "1.1.1", "1.1.1.1", "1.1.1.1.1", "1.1.1.1.1.1"]
+    );
+
+    // A theme of before has three sizes, and stays so in the file.
+    let mut v = serde_json::to_value(Theme::default()).unwrap();
+    assert_eq!(
+        v["typography"]["heading_size_pt"],
+        json!([17.0, 13.5, 11.5])
+    );
+    let sizes = |v: &Value| {
+        let theme = Theme::from_json(&serde_json::to_vec(v).unwrap()).ok()?;
+        Some(*theme.typography.heading_size_pt.all())
+    };
+    v["typography"]["heading_size_pt"] = json!([14, 12, 10.5]);
+    assert_eq!(sizes(&v), Some([14.0, 12.0, 10.5, 10.5, 10.5, 10.0]));
+    v["typography"]["heading_size_pt"] = json!([14, 12, 11, 10, 9, 8]);
+    assert_eq!(sizes(&v), Some([14.0, 12.0, 11.0, 10.0, 9.0, 8.0]));
+    v["typography"]["heading_size_pt"] = json!([14, 12]);
+    assert_eq!(sizes(&v), None);
+}

@@ -2,7 +2,9 @@
 // so every edit can be expressed as AST commands for Rust to check and apply.
 import { isSpacing } from './charactermodel.js';
 import { isTerm, termLabel } from './indexmodel.js';
-import { formatCss, readFormat } from './paragraphmodel.js';
+import { readLook } from './listlook.js';
+import { ownFormatCss } from './ownstylesmodel.js';
+import { isStyleId, readFormat } from './paragraphmodel.js';
 import { Schema } from 'prosemirror-model';
 
 export const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -38,14 +40,15 @@ const textAttrs = { ...blockAttrs, format: { default: null } };
 /** What a paragraph, heading or list keeps when it becomes another of them. */
 export const keptAttrs = ({ attrs: { id, dir, lang, span, format, track } }) => ({ id, dir, lang, span, format, track });
 
-/** The list that paragraph `node` becomes, with `content` in its one item. */
-export function listOf(node, ordered, content = node.content) {
+/** The list that paragraph `node` becomes, with `content` in its one item,
+ * marked as `look` says (`listlook.js`). */
+export function listOf(node, ordered, content = node.content, look = null) {
   const { nodes } = schema;
   const { track, ...kept } = keptAttrs(node);
   const ends = track && { ...track };
   if (ends) delete ends.formatted;
   const text = nodes.item_text.create({ track: ends && Object.keys(ends).length ? ends : null }, content);
-  return nodes.list.create({ ...kept, ordered }, [nodes.list_item.create(null, [text])]);
+  return nodes.list.create({ ...kept, ordered, look }, [nodes.list_item.create(null, [text])]);
 }
 
 /** The room at the start of a callout or a quote, as in app.css, in px. */
@@ -67,8 +70,9 @@ function domAttrs(node, extra) {
   if (node.attrs.format) {
     if (node.attrs.format.drop_cap_lines) a['data-drop-cap'] = '';
     a['data-format'] = JSON.stringify(node.attrs.format);
+    if (node.attrs.format.style) a['data-own-style'] = node.attrs.format.style;
     // ProseMirror sets it as a property, which the CSP allows.
-    a.style = formatCss(node.attrs.format, ['callout', 'quote'].includes(node.attrs.style) ? STYLE_INSET : 0);
+    a.style = ownFormatCss(node.attrs.format, ['callout', 'quote'].includes(node.attrs.style) ? STYLE_INSET : 0);
   }
   return { ...a, ...extra };
 }
@@ -115,7 +119,11 @@ function oneOf(dom, name, attr, values) {
   return values.includes(v) ? { [attr]: v } : {};
 }
 
+const pastedAlign = (dom) => oneOf(dom, 'data-align', 'align', ['center', 'end', 'justify']);
+
 const pastedFormat = (dom) => readFormat(dom.getAttribute('data-format'));
+
+const pastedList = (dom, ordered) => ({ ordered, look: readLook(dom.getAttribute('data-look'), ordered), format: pastedFormat(dom) });
 
 /** A copied note's attributes; Rust checks its inlines again. */
 function pastedNote(dom) {
@@ -196,7 +204,7 @@ export const schema = new Schema({
       ],
       parseDOM: [
         // The attributes are the paste cleaner's own (paste.js).
-        { tag: 'p', getAttrs: (dom) => ({ ...pastedLook(dom), ...oneOf(dom, 'data-align', 'align', ['center', 'end', 'justify']), ...oneOf(dom, 'data-style', 'style', ['callout', 'quote']) }) },
+        { tag: 'p', getAttrs: (dom) => ({ ...pastedLook(dom), ...pastedAlign(dom), ...oneOf(dom, 'data-style', 'style', ['callout', 'quote']) }) },
         { tag: 'blockquote', getAttrs: () => ({ style: 'quote' }) },
         { tag: 'pre' },
         { tag: 'div', priority: 10 },
@@ -206,18 +214,22 @@ export const schema = new Schema({
       group: 'block',
       content: 'inline*',
       defining: true,
-      attrs: { ...textAttrs, level: { default: 1 } },
-      toDOM: (node) => [`h${node.attrs.level}`, domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level}` }), 0],
-      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedLook(dom), level: Math.min(n, 3) }) })),
+      attrs: { ...textAttrs, level: { default: 1 }, align: { default: 'start' } },
+      toDOM: (node) => [
+        `h${node.attrs.level}`,
+        domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level} align-${node.attrs.align}` }),
+        0,
+      ],
+      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedLook(dom), ...pastedAlign(dom), level: n }) })),
     },
     list: {
       group: 'block',
       content: 'list_item+',
-      attrs: { ...textAttrs, ordered: { default: false } },
-      toDOM: (node) => [node.attrs.ordered ? 'ol' : 'ul', domAttrs(node, { class: 'doc-block doc-list' }), 0],
+      attrs: { ...textAttrs, ordered: { default: false }, look: { default: null } },
+      toDOM: (node) => [node.attrs.ordered ? 'ol' : 'ul', domAttrs(node, { class: 'doc-block doc-list', ...(node.attrs.look && { 'data-look': JSON.stringify(node.attrs.look) }) }), 0],
       parseDOM: [
-        { tag: 'ul', getAttrs: (dom) => ({ ordered: false, format: pastedFormat(dom) }) },
-        { tag: 'ol', getAttrs: (dom) => ({ ordered: true, format: pastedFormat(dom) }) },
+        { tag: 'ul', getAttrs: (dom) => pastedList(dom, false) },
+        { tag: 'ol', getAttrs: (dom) => pastedList(dom, true) },
       ],
     },
     list_item: {
@@ -343,6 +355,13 @@ export const schema = new Schema({
     },
   },
   marks: {
+    // A style of the report's own for words (Phase 12), round what is set on
+    // the words themselves.
+    own_style: {
+      attrs: { id: {} },
+      toDOM: ({ attrs }) => ['span', { 'data-own-style': attrs.id }, 0],
+      parseDOM: [{ tag: 'span[data-own-style]', getAttrs: (dom) => isStyleId(dom.dataset.ownStyle) && { id: dom.dataset.ownStyle } }],
+    },
     bold: {
       toDOM: () => ['strong', 0],
       parseDOM: [{ tag: 'strong' }, { tag: 'b' }],

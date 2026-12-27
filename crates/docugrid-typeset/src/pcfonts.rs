@@ -421,6 +421,7 @@ pub fn wanted_families(
     if let Some(f) = &theme.typography.font {
         out.insert(f.clone());
     }
+    out.extend(theme.styles.values().filter_map(|s| s.text.font.clone()));
     for s in &doc.sections {
         for b in &s.blocks {
             match &b.content {

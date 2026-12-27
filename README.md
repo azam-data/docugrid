@@ -19,7 +19,7 @@ first time: click **More info**, then **Run anyway**.
 
 ## Learn it
 
-- **In the app:** press F1 for the guide (23 pages), or open
+- **In the app:** press F1 for the guide (29 pages), or open
   `DocuGrid User Guide.pdf` in the folder.
 - **Templates:** click **From template** to start a letter, memo or report.
   `templates/TEMPLATE-GUIDE.md` explains how to write your own, by hand or

@@ -740,9 +740,18 @@ impl CalcWorkbook {
                 self.model.get_cell_type(index, row, 1),
                 Ok(CellType::ErrorValue)
             );
-            if !is_error {
-                out[i] = self.model.get_formatted_cell_value(index, row, 1).ok();
+            if is_error {
+                continue;
             }
+            // The engine carries a cell's number format along, but not
+            // through a name: a named cell is shown as it looks itself.
+            let named = Some(references[i].trim())
+                .filter(|r| !r.contains(['!', '[']) && self.named(r).is_ok())
+                .and_then(|r| self.locate("", r));
+            out[i] = match named {
+                Some(l) => self.formatted(&l.sheet, l.range.top, l.range.left).ok(),
+                None => self.model.get_formatted_cell_value(index, row, 1).ok(),
+            };
         }
         let _ = self.model.delete_sheet(index);
         self.model.evaluate();

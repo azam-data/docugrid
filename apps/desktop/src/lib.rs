@@ -289,6 +289,7 @@ pub fn run() {
                 recent_list: data_dir.as_ref().map(|dir| dir.join("recent-files.json")),
                 recovery_dir: data_dir.as_ref().map(|dir| dir.join("recovery")),
                 dictionaries: docugrid_core::default_dictionaries(),
+                templates: docugrid_core::template::library::default_dir(),
                 writing_file: data_dir.map(|dir| dir.join("writing.json")),
                 ..SessionConfig::default()
             };

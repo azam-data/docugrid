@@ -16,6 +16,7 @@ export const GUIDE = {
    "pages": [
     "typing",
     "paragraphs",
+    "styles",
     "checking",
     "reviewing",
     "fonts-languages",
@@ -2454,19 +2455,11 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": ", "
+        "v": " to "
        },
        {
         "t": "bold",
-        "v": "Heading 2"
-       },
-       {
-        "t": "text",
-        "v": ", "
-       },
-       {
-        "t": "bold",
-        "v": "Heading 3:"
+        "v": "Heading 6:"
        },
        {
         "t": "text",
@@ -2516,15 +2509,33 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " for Heading 2, or "
+       "v": " for Heading 2, and so on up to "
       },
       {
        "t": "code",
-       "v": "###"
+       "v": "######"
       },
       {
        "t": "text",
-       "v": " for Heading 3."
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "You can add styles of your own to the box: see "
+      },
+      {
+       "t": "link",
+       "v": "Styles and the look of the whole report",
+       "to": "styles"
+      },
+      {
+       "t": "text",
+       "v": "."
       }
      ]
     },
@@ -2730,6 +2741,64 @@ export const GUIDE = {
         "t": "text",
         "v": " on an empty item to end the list."
        }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Press "
+       },
+       {
+        "t": "code",
+        "v": "Tab"
+       },
+       {
+        "t": "text",
+        "v": " at the start of an item to put it under the one above, and "
+       },
+       {
+        "t": "code",
+        "v": "Shift+Tab"
+       },
+       {
+        "t": "text",
+        "v": " to bring it out again."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "1.a▾"
+       },
+       {
+        "t": "text",
+        "v": " for other marks: a), i., 1.1, dashes, ticks or a sign of your own. They count for the level the cursor is in."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "The same menu has "
+       },
+       {
+        "t": "bold",
+        "v": "Start at…"
+       },
+       {
+        "t": "text",
+        "v": " for the first number, and "
+       },
+       {
+        "t": "bold",
+        "v": "Continue the list above"
+       },
+       {
+        "t": "text",
+        "v": " to go on counting after a paragraph in between."
+       }
       ]
      ]
     },
@@ -2738,7 +2807,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "Line up a paragraph"
+       "v": "Line up a paragraph or heading"
       }
      ]
     },
@@ -2747,7 +2816,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "On the "
+       "v": "Use the four buttons on the "
       },
       {
        "t": "bold",
@@ -2755,39 +2824,39 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " tab, pick "
+       "v": " tab, or the keys: left ("
       },
       {
-       "t": "bold",
-       "v": "Align to start"
-      },
-      {
-       "t": "text",
-       "v": ", "
-      },
-      {
-       "t": "bold",
-       "v": "Centre"
+       "t": "code",
+       "v": "Ctrl+L"
       },
       {
        "t": "text",
-       "v": " or "
+       "v": "), centre ("
       },
       {
-       "t": "bold",
-       "v": "Justify"
-      },
-      {
-       "t": "text",
-       "v": ". "
-      },
-      {
-       "t": "italic",
-       "v": "Start"
+       "t": "code",
+       "v": "Ctrl+E"
       },
       {
        "t": "text",
-       "v": " means left for English, and right for Arabic."
+       "v": "), right ("
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+R"
+      },
+      {
+       "t": "text",
+       "v": ") or justified ("
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+J"
+      },
+      {
+       "t": "text",
+       "v": "), where both edges are straight. In Arabic text, left and right change places."
       }
      ]
     },
@@ -3474,6 +3543,345 @@ export const GUIDE = {
         "v": " the same menu makes the first letter two to six lines tall."
        }
       ]
+     ]
+    }
+   ]
+  },
+  "styles": {
+   "title": "Styles and the look of the whole report",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "There are two ways to change how much of the report looks at once: the "
+      },
+      {
+       "t": "bold",
+       "v": "Report look"
+      },
+      {
+       "t": "text",
+       "v": " for all of it, and styles of your own for the texts you give them to."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Change the look of the whole report"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Layout"
+       },
+       {
+        "t": "text",
+        "v": " › "
+       },
+       {
+        "t": "bold",
+        "v": "Report look"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click a ready-made look, such as "
+       },
+       {
+        "t": "bold",
+        "v": "Green"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "Large print"
+       },
+       {
+        "t": "text",
+        "v": ", or set the sizes and colours yourself. The sample shows what you have."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Apply"
+       },
+       {
+        "t": "text",
+        "v": ". "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+Z"
+       },
+       {
+        "t": "text",
+        "v": " takes it back."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The window sets the size of the text, the sizes of the headings, and the colours of text, headings, links and callouts. Text that has a size or colour of its own keeps it. Headings 4 to 6 follow Heading 3, unless you tick "
+      },
+      {
+       "t": "bold",
+       "v": "Set Headings 4 to 6 too"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Untick "
+      },
+      {
+       "t": "bold",
+       "v": "Number the headings"
+      },
+      {
+       "t": "text",
+       "v": " for headings without 1, 1.1 and 1.1.1. A Word copy never has these numbers."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The font of the whole report is beside it, under "
+      },
+      {
+       "t": "bold",
+       "v": "Document font"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Make a style of your own"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A style is a look with a name. When you change the style, all the text that uses it changes too."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Make one paragraph look right, and leave the cursor in it."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Styles…"
+       },
+       {
+        "t": "text",
+        "v": " on the "
+       },
+       {
+        "t": "bold",
+        "v": "Home"
+       },
+       {
+        "t": "text",
+        "v": " tab, then "
+       },
+       {
+        "t": "bold",
+        "v": "New style for paragraphs…"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Give it a name. The window is filled in with the look of your paragraph: change what you like."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Make it"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "New style for words…"
+      },
+      {
+       "t": "text",
+       "v": " makes one for words inside a paragraph, such as names of products."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Use, change or delete a style"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Use it:"
+       },
+       {
+        "t": "text",
+        "v": " put the cursor in a paragraph, or select words, and pick the style in the style box on the "
+       },
+       {
+        "t": "bold",
+        "v": "Home"
+       },
+       {
+        "t": "text",
+        "v": " tab. Your styles are under the built-in ones."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Change it:"
+       },
+       {
+        "t": "text",
+        "v": " click "
+       },
+       {
+        "t": "bold",
+        "v": "Styles…"
+       },
+       {
+        "t": "text",
+        "v": ", then "
+       },
+       {
+        "t": "bold",
+        "v": "Change…"
+       },
+       {
+        "t": "text",
+        "v": " beside it."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Delete it:"
+       },
+       {
+        "t": "text",
+        "v": " click "
+       },
+       {
+        "t": "bold",
+        "v": "Delete…"
+       },
+       {
+        "t": "text",
+        "v": " beside it. The text stays and looks as it would without the style."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "What you set on a paragraph or on words yourself goes over the style. In a Word copy, your styles are in Word's own list of styles."
+      }
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "text",
+       "v": "Tip: Styles are kept in the report and in templates. Make a template with your styles and every new report starts with them."
+      }
      ]
     }
    ]
@@ -4565,19 +4973,11 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": ", "
+       "v": " to "
       },
       {
        "t": "bold",
-       "v": "H2"
-      },
-      {
-       "t": "text",
-       "v": " or "
-      },
-      {
-       "t": "bold",
-       "v": "H3"
+       "v": "H6"
       },
       {
        "t": "text",
@@ -6549,7 +6949,15 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " for a list of the headings, tables or figures with their page numbers, anywhere in the report. To take it out, put the cursor at the start of the paragraph after it and press "
+       "v": " for a list of the headings, tables or figures with their page numbers, anywhere in the report. Left alone, a list of headings has Heading 1 to 3; pick how far it goes under "
+      },
+      {
+       "t": "bold",
+       "v": "Headings listed"
+      },
+      {
+       "t": "text",
+       "v": ". To take it out, put the cursor at the start of the paragraph after it and press "
       },
       {
        "t": "code",
@@ -7148,13 +7556,21 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " at the top."
+        "v": " at the top. The templates show with a small picture of their first page."
        }
       ],
       [
        {
         "t": "text",
-        "v": "Pick the template's "
+        "v": "Click the one you want. For one kept somewhere else, click "
+       },
+       {
+        "t": "bold",
+        "v": "Open a template file…"
+       },
+       {
+        "t": "text",
+        "v": " and pick its "
        },
        {
         "t": "code",
@@ -7162,15 +7578,7 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " file, for example "
-       },
-       {
-        "t": "code",
-        "v": "templates\\internal-memo\\internal-memo.json"
-       },
-       {
-        "t": "text",
-        "v": "."
+        "v": " file."
        }
       ],
       [
@@ -7254,7 +7662,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " in the templates folder explains every part of a template. It is written so that you can give it to an AI model such as Claude or ChatGPT with your request, for example \"a letter for our branch with our logo, the date, the customer's name and account number\", and get a template back."
+       "v": " in the templates folder explains every part of a template: text, tables, charts, live values, styles and the look. It is written so that you can give it to an AI model such as Claude or ChatGPT with your request, for example \"a letter for our branch with our logo, the date, the customer's name and account number\", and get a template back."
       }
      ]
     },
@@ -7289,6 +7697,23 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To see your template in the list, put its folder in DocuGrid's "
+      },
+      {
+       "t": "bold",
+       "v": "templates"
+      },
+      {
+       "t": "text",
+       "v": " folder. When you move to a new version of DocuGrid, copy your own templates over to the new version's folder."
+      }
+     ]
+    },
+    {
      "t": "tip",
      "c": [
       {
@@ -7302,7 +7727,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "What a template can't hold yet"
+       "v": "Put your own figures in"
       }
      ]
     },
@@ -7311,31 +7736,71 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "Tables, charts and live values need data, so add them after the report is made, from "
+       "v": "A template can come with tables, charts and live values, filled with sample figures. A bar at the top names the tables that still have them."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Show"
+       },
+       {
+        "t": "text",
+        "v": " on the bar. The first of those tables opens in "
+       },
+       {
+        "t": "bold",
+        "v": "Tables & Calc"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Type your figures over the samples, or paste them in. The charts and the values in the text follow."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "If the template has pivot tables, click "
+       },
+       {
+        "t": "bold",
+        "v": "Refresh All Data"
+       },
+       {
+        "t": "text",
+        "v": " at the top to work them out again."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "If a table is right as it is, click "
       },
       {
        "t": "bold",
-       "v": "Tables & Calc"
+       "v": "Keep these figures"
       },
       {
        "t": "text",
-       "v": ", "
-      },
-      {
-       "t": "bold",
-       "v": "Charts"
-      },
-      {
-       "t": "text",
-       "v": " and the "
-      },
-      {
-       "t": "bold",
-       "v": "Data Panel"
-      },
-      {
-       "t": "text",
-       "v": ". Headers and footers hold text, not pictures, and pictures are centred."
+       "v": ". An exported PDF or Word file also tells you while sample figures are left."
       }
      ]
     }

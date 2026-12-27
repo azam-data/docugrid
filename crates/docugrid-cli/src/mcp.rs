@@ -74,6 +74,12 @@ fn instructions(grants: &Grants) -> String {
          track_changes is true (the edit command set_track_changes {on}) mark your own edits so; replace does it by \
          itself. An export shows the text with all of them made. changes lists them with an id each; settle_changes \
          {accept, ids} accepts or rejects those, or all of them without ids. \
+         Templates: templates lists them; template_open {id} (or file, for one of your own) checks one and says \
+         which fields it asks for; template_create {values: {field: text}} then makes a new report from it in \
+         place of the open one. \
+         Sample figures: a report made from a template can have some (sample_tables and sample_pivots in the \
+         state). Put the real figures in those tables with calc_set_cells, then refresh_all; keep_sample_figures \
+         {tables} says that some are right as they are. \
          Characters: marks also take script (super or sub), small_caps and \
          letter_spacing_tenths_pt (-50 to 200). \
          Spacing: a paragraph, heading or list has a format (space_before_pt, space_after_pt, \
@@ -84,6 +90,20 @@ fn instructions(grants: &Grants) -> String {
          no_line_numbers, no_hyphenation, drop_cap_lines 2 to 6 (a large first letter); an empty paragraph with a bottom border alone is a divider \
          line); the edit command set_block_format sets it alone, and what it leaves out is automatic. \
          set_hyphenation {on} breaks long English words with a hyphen in the whole report. \
+         set_report_look {look: {body_size_pt 6 to 24, heading_size_pt [Heading 1, 2, 3] or all six, text_color, \
+         heading_color, link_color, callout_fill, number_headings}} changes the look of the whole report; what is \
+         left out stays, and type_look in the state has what it is now. \
+         Headings have a level 1 to 6 and, as paragraphs, align start|center|end|justify. Lists: a list block has ordered, items [{inlines, children}] and look \
+         {markers, start, continues}, all optional: markers gives each level's as its first item is written \
+         (\"1.\", \"a)\", \"(i)\", \"1.1\" for numbers with those above, or one sign as a bullet), start \
+         is the first number, continues: true goes on from the nearest list above with the same kind of numbers. \
+         Own styles: save_style {style: {name, kind paragraph|character, text: marks, align, format}} adds a named \
+         look, with id it changes that one, name included; remove_style {id} deletes it; styles in the state \
+         lists them by id. A paragraph, heading or list uses one with format {\"style\":id}, words with marks \
+         {\"style\":id}, and a change to the style changes them all. What the format or marks set themselves goes \
+         over the style; bold, italic, underline, strike and small_caps turn over what it says; not_from_style \
+         [align, space_before, space_after, line_spacing, indents, tabs, page_flow, border, shading, line_numbers, \
+         hyphenation, drop_cap] keeps those parts as the paragraph has them, automatic too. \
          Tables: a table block has lines all|rows|header|none (the table's own light lines); calc_format \
          sets a range's look, {\"type\":\"border\",\"value\":{\"edges\":\"all\"|\"outside\"|\"inside\"|\"top\"|\
          \"bottom\"|\"left\"|\"right\",\"line\":{\"style\":\"thin\"|\"medium\"|\"thick\"|\"dashed\"|\"dotted\"|\

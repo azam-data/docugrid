@@ -36,8 +36,12 @@
 //! and sections laid out again a key.
 //!
 //! ```text
-//! typingcheck.exe [--in-process] [--chapters N] [--keys N]
+//! typingcheck.exe [--in-process] [--styled] [--chapters N] [--keys N]
 //! ```
+//!
+//! `--styled` (Phase 12) gives every paragraph a style of the report's own,
+//! centres the headings and puts a list of 40 items in two levels in each
+//! section, which goes on counting from the one before.
 
 #![allow(clippy::print_stdout, clippy::unwrap_used, clippy::expect_used)]
 
@@ -48,13 +52,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use docugrid_ast::{BlockContent, Document, Inline};
+use docugrid_ast::{Align, BlockContent, Document, Inline, StyleId};
 use docugrid_renderworker::client::{PoolOptions, RenderPool, WORKER_FILE_NAME};
 use docugrid_typeset::job::STACK_SIZE;
 use docugrid_typeset::{
     ExportPreset, FigureCache, Input, LiveCall, LiveLayout, LivePrepared, LiveReply, LiveRunner,
-    TextPos,
+    TextPos, Theme,
 };
+use serde_json::json;
 
 /// A key shown within this long (95 keys in 100) keeps up with typing.
 const KEY_TARGET: Duration = Duration::from_millis(100);
@@ -119,12 +124,42 @@ fn type_char(document: &mut Document, block: &str, c: char) {
     text.push(c);
 }
 
+/// The sample report, with styles and lists for `--styled`.
+fn sample(chapters: usize, names: &[String; 3]) -> (Document, Theme) {
+    let mut document = report::report(chapters, names);
+    if !std::env::args().any(|a| a == "--styled") {
+        return (document, Theme::default());
+    }
+    let mut theme = serde_json::to_value(Theme::default()).unwrap();
+    theme["styles"] = json!({"body": {"name": "Body", "align": "justify",
+        "text": {"color": "#223344", "size_half_pt": 22},
+        "format": {"space_after_pt": 8, "line_percent": 110}}});
+    for (n, section) in document.sections.iter_mut().enumerate() {
+        for block in &mut section.blocks {
+            match &mut block.content {
+                BlockContent::Heading { align, .. } => *align = Align::Center,
+                BlockContent::Paragraph { .. } => {
+                    block.format.style = Some(StyleId::new("body").unwrap());
+                }
+                _ => {}
+            }
+        }
+        let words = |i: usize| json!([{"type": "text", "text": format!("Item {i} of the list, with a few words")}]);
+        let items: Vec<_> = (0..20)
+            .map(|i| json!({"inlines": words(i), "children": [{"inlines": words(i)}]}))
+            .collect();
+        let list = json!({"id": format!("styled-list-{n}"), "content": {"type": "list", "ordered": true,
+            "look": {"markers": ["1.", "1.1"], "continues": n > 0}, "items": items}});
+        section.blocks.push(serde_json::from_value(list).unwrap());
+    }
+    (document, serde_json::from_value(theme).unwrap())
+}
+
 fn measure(chapters: usize, keys: usize) -> Result<Report, String> {
     let (assets, names) = report::assets();
     let data = report::fixture();
     let charts = report::charts();
-    let theme = docugrid_typeset::Theme::default();
-    let mut document = report::report(chapters, &names);
+    let (mut document, theme) = sample(chapters, &names);
     let fonts = docugrid_typeset::pcfonts::DocFonts::none();
     let mut cache = FigureCache::new();
     let mut prepare = |document: &Document| {
@@ -266,8 +301,7 @@ fn measure_worker(exe: &Path, chapters: usize, keys: usize) -> Result<Report, St
     let (assets, names) = report::assets();
     let data = report::fixture();
     let charts = report::charts();
-    let theme = docugrid_typeset::Theme::default();
-    let mut document = report::report(chapters, &names);
+    let (mut document, theme) = sample(chapters, &names);
     let fonts = docugrid_typeset::pcfonts::DocFonts::none();
     let mut cache = FigureCache::new();
     let mut prepare = |document: &Document| {

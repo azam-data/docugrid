@@ -91,6 +91,12 @@ test('Ctrl+B, Ctrl+I and Ctrl+U format on the pages', () => {
   assert.equal(formatKey(k('x')), null);
 });
 
+test('Word’s keys align on the pages', () => {
+  const k = (key, more = {}) => formatKey({ key, ctrlKey: true, altKey: false, metaKey: false, shiftKey: false, ...more });
+  assert.deepEqual(['l', 'E', 'r', 'j'].map((key) => k(key)), ['alignStart', 'alignCenter', 'alignEnd', 'alignJustify']);
+  assert.equal(k('E', { shiftKey: true }), null, 'tracks changes');
+});
+
 test('typing in a caption edits its plain text', () => {
   assert.deepEqual(editPlainText('Deposits', 8, 8, 'text', '!'), { text: 'Deposits!', caret: 9 });
   assert.deepEqual(editPlainText('Deposits', 0, 3, 'text', 'X'), { text: 'Xosits', caret: 1 });

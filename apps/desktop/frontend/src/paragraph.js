@@ -8,12 +8,14 @@ import { editorCommands, editorView, formatSelection } from './editor.js';
 import { focusDocument, pagesText } from './pageedit.js';
 import { formFields, heading, row, ticks } from './pageform.js';
 import { BORDER_STYLES, borderEdges, DROP_CAPS, FIRST_LINES, FLOWS, formatChange, formatFromForm, formFromFormat, indentBy, LINE_SPACINGS, spaceToggle, TAB_LEADERS, tabAligns, tabRows, withFormat } from './paragraphmodel.js';
+import { formatToShow, shownFormat } from './ownstylesmodel.js';
 import { schema } from './schema.js';
+import { store } from './store.js';
 import { lengthInput, readLength, windowUnit } from './units.js';
 import { lengthText, unitName } from './unitsmodel.js';
 
 /** The selected blocks that can be spaced, as `{ node, pos }`. */
-function selectedBlocks() {
+export function selectedBlocks() {
   const { doc, selection } = editorView().state;
   const blocks = [];
   doc.nodesBetween(selection.from, selection.to, (node, pos) => {
@@ -24,7 +26,8 @@ function selectedBlocks() {
   return blocks;
 }
 
-/** Gives each selected block the format that `change` makes of its own. */
+/** Gives each selected block the format that `change` makes of the one it
+ * shows; what its style gives it stays the style's. */
 export function changeFormat(change) {
   if (pagesText.inCell()) {
     toast('A table cell’s text is set out in Tables & Calc.');
@@ -33,7 +36,11 @@ export function changeFormat(change) {
   formatSelection(() => {
     const view = editorView();
     const { tr } = view.state;
-    for (const { node, pos } of selectedBlocks()) tr.setNodeAttribute(pos, 'format', change(node.attrs.format));
+    const styles = store.state?.styles;
+    for (const { node, pos } of selectedBlocks()) {
+      const { format } = node.attrs;
+      tr.setNodeAttribute(pos, 'format', formatToShow(change(shownFormat(format, styles)), format, styles));
+    }
     if (tr.docChanged) view.dispatch(tr.setMeta('label', 'Paragraph spacing'));
   });
 }
@@ -79,17 +86,13 @@ function tabEditor(format, rtl) {
   return { node: h('div', null, list, more), rows };
 }
 
-/** The Paragraph window, on the first selected block. */
-export async function openParagraph() {
-  const node = await blockHere();
-  if (!node) return;
-  const { attrs, type } = node;
-  const { inputs, pick, number, length, tick, color, read } = formFields('pf', formFromFormat(attrs.format));
+/** The form of a paragraph's `format`: `{ node, read }`, where `read()` gives
+ * `{ format }` or `{ error }`. */
+export function paragraphForm(format, { rtl = false, isParagraph = true } = {}) {
+  const { inputs, pick, number, length, tick, color, read } = formFields('pf', formFromFormat(format));
   const unit = windowUnit();
   const u = unitName(unit);
-  const rtl = isRtl(attrs);
-  const tabs = tabEditor(attrs.format, rtl);
-  const isParagraph = type === schema.nodes.paragraph;
+  const tabs = tabEditor(format, rtl);
   const [start, end] = rtl ? ['Right', 'Left'] : ['Left', 'Right'];
   const by = length('by', `By (${u})`);
   const firstLine = row(pick('special', 'First line', FIRST_LINES), by);
@@ -124,13 +127,22 @@ export async function openParagraph() {
   inputs.special.addEventListener('change', follow);
   follow();
   show(firstLine, isParagraph);
-  dialog('Paragraph', form, [], 'Apply', () => {
-    const { format, error } = formatFromForm({ ...read(), tabs: isParagraph ? tabs.rows() : tabRows(attrs.format) }, unit);
+  return { node: form, read: () => formatFromForm({ ...read(), tabs: isParagraph ? tabs.rows() : tabRows(format) }, unit) };
+}
+
+/** The Paragraph window, on the first selected block. */
+export async function openParagraph() {
+  const node = await blockHere();
+  if (!node) return;
+  const shown = shownFormat(node.attrs.format, store.state?.styles);
+  const form = paragraphForm(shown, { rtl: isRtl(node.attrs), isParagraph: node.type === schema.nodes.paragraph });
+  dialog('Paragraph', form.node, [], 'Apply', () => {
+    const { format, error } = form.read();
     if (error) {
       toast(error, 'error');
       return false;
     }
-    const change = formatChange(attrs.format, format);
+    const change = formatChange(shown, format);
     changeFormat((f) => withFormat(f, change));
     return true;
   });
@@ -140,7 +152,7 @@ async function spacingMenu(e) {
   const box = e.currentTarget.getBoundingClientRect();
   const node = await blockHere();
   if (!node) return;
-  const { format } = node.attrs;
+  const format = shownFormat(node.attrs.format, store.state?.styles);
   const now = format?.line_percent ?? 100;
   const lines = LINE_SPACINGS.map((p) => [
     `${p === now ? '✓ ' : ''}${(p / 100).toFixed(p % 10 ? 2 : 1)} lines`,

@@ -12,7 +12,7 @@ Click **Insert** › **Cross-reference** and pick what to refer to. The text say
 
 ## Add a contents list
 
-Click **Insert** › **Contents list** for a list of the headings, tables or figures with their page numbers, anywhere in the report. To take it out, put the cursor at the start of the paragraph after it and press `Backspace`.
+Click **Insert** › **Contents list** for a list of the headings, tables or figures with their page numbers, anywhere in the report. Left alone, a list of headings has Heading 1 to 3; pick how far it goes under **Headings listed**. To take it out, put the cursor at the start of the paragraph after it and press `Backspace`.
 
 ## Cite a work
 

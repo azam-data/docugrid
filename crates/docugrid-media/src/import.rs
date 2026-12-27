@@ -57,7 +57,7 @@ pub fn import(bytes: &[u8], options: &ImportOptions) -> Result<Asset, MediaError
                 },
                 Track::Photo if has_alpha(&img) => encode_png(&img, Track::Screenshot),
                 Track::Photo => {
-                    let img = downsample(&img, options.max_photo_px)?;
+                    let img = downsample(img, options.max_photo_px)?;
                     encode_jpeg(&img, options.photo_quality, Track::Photo)
                 }
                 Track::Screenshot => encode_png(&img, Track::Screenshot),
@@ -264,11 +264,11 @@ fn vectorise(img: &DynamicImage, options: &ImportOptions) -> Result<Asset, Media
 }
 
 /// Lanczos3 downsampling so the longest side is at most `max_px`.
-pub(crate) fn downsample(img: &DynamicImage, max_px: u32) -> Result<DynamicImage, MediaError> {
+pub(crate) fn downsample(img: DynamicImage, max_px: u32) -> Result<DynamicImage, MediaError> {
     let (w, h) = (img.width(), img.height());
     let longest = w.max(h);
     if longest <= max_px || max_px == 0 {
-        return Ok(img.clone());
+        return Ok(img);
     }
     let scale = f64::from(max_px) / f64::from(longest);
     let nw = ((f64::from(w) * scale).round() as u32).max(1);
@@ -276,18 +276,23 @@ pub(crate) fn downsample(img: &DynamicImage, max_px: u32) -> Result<DynamicImage
     resize_exact(img, nw, nh)
 }
 
+/// `img` at another size. It is taken, so that its pixels aren't kept beside
+/// the copies that resizing makes.
 pub(crate) fn resize_exact(
-    img: &DynamicImage,
+    img: DynamicImage,
     nw: u32,
     nh: u32,
 ) -> Result<DynamicImage, MediaError> {
-    let rgba = img.to_rgba8();
+    let alpha = img.color().has_alpha();
+    let rgba = img.into_rgba8();
     let (w, h) = rgba.dimensions();
     let src = fr::images::Image::from_vec_u8(w, h, rgba.into_raw(), fr::PixelType::U8x4)
         .map_err(|e| MediaError::Encode(e.to_string()))?;
     let mut dst = fr::images::Image::new(nw, nh, fr::PixelType::U8x4);
-    let opts =
-        fr::ResizeOptions::new().resize_alg(fr::ResizeAlg::Convolution(fr::FilterType::Lanczos3));
+    // Without alpha there is nothing to multiply by, which takes one more copy.
+    let opts = fr::ResizeOptions::new()
+        .resize_alg(fr::ResizeAlg::Convolution(fr::FilterType::Lanczos3))
+        .use_alpha(alpha);
     fr::Resizer::new()
         .resize(&src, &mut dst, &opts)
         .map_err(|e| MediaError::Encode(e.to_string()))?;

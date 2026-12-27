@@ -7,8 +7,10 @@ import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlockAs, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
+import { cleanLook } from './listlook.js';
+import { atItemStart, changeList, flatItems, itemMarkers, moveItemBy } from './listmodel.js';
 import { schema, isSafeLink, keptAttrs, listOf, trackAttrs, COLOR_RE } from './schema.js';
-import { blockToNode, docToNode, snapshot, diff, collectPills, newBlockId, newSectionId, nodesToInlines } from './ast.js';
+import { blockToNode, docToNode, snapshot, diff, collectPills, lookOfMarks, newBlockId, newSectionId, nodesToInlines } from './ast.js';
 import { applyLook, spansIn } from './celllook.js';
 import { isDeleted, isGone, liveText, passGone, tracked, untracked, withoutDeleted } from './trackmodel.js';
 import { trackingBy } from './tracking.js';
@@ -21,6 +23,7 @@ import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { columnList } from './columnlist.js';
 import { openSparkline, sparklineView } from './sparklines.js';
+import { alignAttrs, paragraphStyle, shownAlign, shownMarks, withoutStyle } from './ownstylesmodel.js';
 import { indexView, openIndexTerm } from './indexing.js';
 import { contentsView, crossRefView, noteView, openContents, openCrossRef, openNote } from './notes.js';
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
@@ -486,19 +489,36 @@ function setBlockAttrs(attrs) {
   view.focus();
 }
 
+/** Aligns the selected paragraphs and headings. */
+function alignSelected(align) {
+  const { doc, selection, tr } = view.state;
+  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+    if (node.type === schema.nodes.section) return true;
+    if (node.type.spec.attrs?.align) tr.setNodeMarkup(pos, null, { ...node.attrs, ...alignAttrs(align, node.attrs.format, store.state?.styles) });
+    return false;
+  });
+  if (tr.docChanged) view.dispatch(tr.setMeta('label', 'Alignment'));
+  view.focus();
+}
+
 function applyStyle(value) {
   const b = currentBlock(view.state);
   if (!b) return;
-  const inline = b.node.type === schema.nodes.list ? null : b.node.content;
-  if (!b.node.isTextblock && !inline) return;
+  // Out of a style of the report's own: a list only loses that.
+  const kept = { ...keptAttrs(b.node), format: withoutStyle(b.node.attrs.format) };
+  if (!b.node.isTextblock) {
+    if (b.node.attrs.format?.style) setBlockAttrs({ format: kept.format });
+    return;
+  }
+  const { align } = b.node.attrs;
   let type;
   let attrs;
   if (value.startsWith('h')) {
     type = schema.nodes.heading;
-    attrs = { ...keptAttrs(b.node), level: Number(value.slice(1)) };
+    attrs = { ...kept, level: Number(value.slice(1)), align };
   } else {
     type = schema.nodes.paragraph;
-    attrs = { ...keptAttrs(b.node), style: value, align: b.node.attrs.align || 'start' };
+    attrs = { ...kept, style: value, align };
   }
   view.dispatch(view.state.tr.setNodeMarkup(b.pos, type, attrs));
   view.focus();
@@ -511,13 +531,14 @@ function toggleList(ordered) {
   if (b.node.type === schema.nodes.list) {
     // Turn the list back into paragraphs (first keeps the id).
     if (b.node.attrs.ordered !== ordered) {
-      view.dispatch(state.tr.setNodeMarkup(b.pos, null, { ...b.node.attrs, ordered }));
+      view.dispatch(state.tr.setNodeMarkup(b.pos, null, { ...b.node.attrs, ordered, look: null }));
       return;
     }
     const paras = [];
     const kept = keptAttrs(b.node);
-    b.node.forEach((li, _o, i) => {
-      const own = { ...kept, track: li.firstChild.attrs.track, format: listPart(kept.format, i, b.node.childCount) };
+    const items = flatItems(b.node);
+    items.forEach((li, i) => {
+      const own = { ...kept, track: li.firstChild.attrs.track, format: listPart(kept.format, i, items.length) };
       paras.push(schema.nodes.paragraph.create(i === 0 ? own : { ...own, id: null, span: null }, li.firstChild.content));
     });
     view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));
@@ -537,7 +558,8 @@ function splitListItem(state, dispatch) {
     // Empty item: leave the list with a new paragraph after it.
     const listDepth = $from.depth - 2;
     const list = $from.node(listDepth);
-    if (list.type !== schema.nodes.list) return false;
+    // Under another item: out from under it.
+    if (list.type !== schema.nodes.list) return moveItemBy(false)(state, dispatch);
     if (dispatch) {
       const itemStart = $from.before($from.depth - 1);
       const listEnd = $from.after(listDepth);
@@ -654,7 +676,7 @@ function clearFormatting() {
   const { state } = view;
   const { from, to } = state.selection;
   let tr = state.tr;
-  for (const name of ['bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size', 'script', 'small_caps', 'letter_spacing']) tr = tr.removeMark(from, to, schema.marks[name]);
+  for (const name of ['own_style', 'bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size', 'script', 'small_caps', 'letter_spacing']) tr = tr.removeMark(from, to, schema.marks[name]);
   view.dispatch(tr);
   view.focus();
 }
@@ -686,13 +708,19 @@ export const editorCommands = {
   letterSpacing: (tenths) => applyMark('letter_spacing', tenths ? { value: tenths } : null),
   clear: clearFormatting,
   style: applyStyle,
+  /** The report's own style for words, by its id; null for none. */
+  wordStyle: (id) => applyMark('own_style', id ? { id } : null),
   font: (v) => applyMark('font', v ? { value: v } : null),
   size: (v) => applyMark('size', v ? { value: Number(v) } : null),
-  align: (v) => {
-    const b = currentBlock(view.state);
-    if (b && b.node.type === schema.nodes.paragraph) setBlockAttrs({ align: v });
-  },
+  align: alignSelected,
+  alignStart: () => alignSelected('start'),
+  alignCenter: () => alignSelected('center'),
+  alignEnd: () => alignSelected('end'),
+  alignJustify: () => alignSelected('justify'),
   list: toggleList,
+  /** Changes how the list here is marked (`listlook.js`), or makes one. */
+  changeList: (change) => changeList(change)(view.state, view.dispatch),
+  moveItem: (inwards) => moveItemBy(inwards)(view.state, view.dispatch),
   dir: () => {
     const b = currentBlock(view.state);
     if (!b) return;
@@ -958,6 +986,13 @@ export const pageText = {
     const sel = view.state.selection;
     if (!sel.empty && sel.$from.parent.type === schema.nodes.item_text && !runInText(deleteSelection)) return false;
     return runInText(enter);
+  },
+  /** Tab, or with `back` Shift+Tab: at the start of a list item it moves
+   * the item a level in or out; elsewhere Tab types a tab. */
+  tab(back) {
+    if (atItemStart(view.state)) return runInText(moveItemBy(!back));
+    if (!back) this.insert('\t');
+    return true;
   },
   /** Shift+Enter: a line break in the same paragraph. */
   lineBreak() {
@@ -1377,6 +1412,32 @@ export const reportComments = {
   },
 };
 
+// ---------------------------------------------------------------- lists
+
+const listsOf = (doc) => doc.content.content.flatMap((section) => section.content.content.filter((b) => b.type === schema.nodes.list));
+
+/** What stands before each item (`data-marker`, shown by app.css), as on
+ * the pages. Worked out again only when a list changed. */
+const listPlugin = new Plugin({
+  key: new PluginKey('lists'),
+  state: {
+    init: (_config, { doc }) => ({ lists: listsOf(doc), marks: markLists(doc) }),
+    apply(tr, was) {
+      if (!tr.docChanged) return was;
+      const lists = listsOf(tr.doc);
+      const same = lists.length === was.lists.length && lists.every((l, i) => l === was.lists[i]);
+      return { lists, marks: same ? was.marks.map(tr.mapping, tr.doc) : markLists(tr.doc) };
+    },
+  },
+  props: {
+    decorations(state) {
+      return this.getState(state).marks;
+    },
+  },
+});
+
+const markLists = (doc) => DecorationSet.create(doc, itemMarkers(doc).map(({ pos, size, text }) => Decoration.node(pos, pos + size, { 'data-marker': text })));
+
 // ---------------------------------------------------------------- hidden marks
 
 const hiddenKey = new PluginKey('hidden');
@@ -1541,11 +1602,9 @@ function rectOf(c) {
 function triggerRules() {
   return inputRules({
     rules: [
-      new InputRule(/^#\s$/, (state, match, start, end) => headingRule(state, start, end, 1)),
-      new InputRule(/^##\s$/, (state, match, start, end) => headingRule(state, start, end, 2)),
-      new InputRule(/^###\s$/, (state, match, start, end) => headingRule(state, start, end, 3)),
+      new InputRule(/^(#{1,6})\s$/, (state, match, start, end) => headingRule(state, start, end, match[1].length)),
       new InputRule(/^[-*]\s$/, (state, match, start, end) => listRule(state, start, end, false)),
-      new InputRule(/^1[.)]\s$/, (state, match, start, end) => listRule(state, start, end, true)),
+      new InputRule(/^(1[.)]|\(1\)|[ai]\)|\([ai]\))\s$/, (state, match, start, end) => listRule(state, start, end, true, match[1])),
     ],
   });
 }
@@ -1556,16 +1615,16 @@ function headingRule(state, start, end, level) {
   const tr = state.tr.delete(start, end);
   const pos = $s.before();
   const node = tr.doc.nodeAt(pos);
-  return tr.setNodeMarkup(pos, schema.nodes.heading, { ...keptAttrs(node), level });
+  return tr.setNodeMarkup(pos, schema.nodes.heading, { ...keptAttrs(node), align: node.attrs.align, level });
 }
 
-function listRule(state, start, end, ordered) {
+function listRule(state, start, end, ordered, marker = null) {
   const $s = state.doc.resolve(start);
   if ($s.parent.type !== schema.nodes.paragraph || $s.depth !== 2) return null;
   const para = $s.parent;
   const pos = $s.before();
   const rest = para.content.cut(end - $s.start());
-  const tr = state.tr.replaceWith(pos, pos + para.nodeSize, listOf(para, ordered, rest));
+  const tr = state.tr.replaceWith(pos, pos + para.nodeSize, listOf(para, ordered, rest, cleanLook({ markers: marker && [marker] }, ordered)));
   return tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 3)));
 }
 
@@ -1577,6 +1636,10 @@ function plugins() {
       'Mod-b': toggleMark(schema.marks.bold),
       'Mod-i': toggleMark(schema.marks.italic),
       'Mod-u': toggleMark(schema.marks.underline),
+      'Mod-l': () => (editorCommands.alignStart(), true),
+      'Mod-e': () => (editorCommands.alignCenter(), true),
+      'Mod-r': () => (editorCommands.alignEnd(), true),
+      'Mod-j': () => (editorCommands.alignJustify(), true),
       'Mod-=': () => (editorCommands.subscript(), true),
       'Shift-Mod-=': () => (editorCommands.superscript(), true),
       'Mod-z': () => {
@@ -1624,11 +1687,14 @@ function plugins() {
       Backspace: passGone(-1),
       Delete: passGone(1),
       // Phase WP: a tab in a paragraph goes to its next tab stop.
+      // At the start of a list item, it moves the item in, as in Word.
       Tab: (state, dispatch) => {
+        if (atItemStart(state)) return moveItemBy(true)(state, dispatch) || true;
         if (state.selection.$from.parent.type !== schema.nodes.paragraph) return false;
         if (dispatch) dispatch(state.tr.insertText('\t').scrollIntoView());
         return true;
       },
+      'Shift-Tab': (state, dispatch) => atItemStart(state) && (moveItemBy(false)(state, dispatch) || true),
     }),
     keymap(baseKeymap),
     idPlugin,
@@ -1639,6 +1705,7 @@ function plugins() {
     commentsPlugin,
     draftPlugin,
     hiddenPlugin,
+    listPlugin,
     new Plugin({
       view: () => ({
         update: (v, prev) => {
@@ -1755,14 +1822,20 @@ function updateFormatStrip(v) {
   const b = currentBlock(v.state);
   const style = $('fmt-style');
   if (b) {
-    if (b.node.type === schema.nodes.heading) style.value = `h${b.node.attrs.level}`;
+    const own = paragraphStyle(b.node.attrs.format, store.state?.styles) && `own:${b.node.attrs.format.style}`;
+    if (own) style.value = own;
+    else if (b.node.type === schema.nodes.heading) style.value = `h${b.node.attrs.level}`;
     else if (b.node.type === schema.nodes.paragraph) style.value = b.node.attrs.style;
+    else style.value = 'normal';
     $('fmt-dir').textContent = { auto: '⇄ Auto', ltr: '⇄ LTR', rtl: '⇄ RTL' }[b.node.attrs.dir || 'auto'];
     $('fmt-lang').value = b.node.attrs.lang || '';
   }
+  const align = b?.node.attrs.align && shownAlign(b.node.attrs, store.state?.styles);
+  for (const btn of document.querySelectorAll('[data-align]')) btn.classList.toggle('btn-active', btn.dataset.align === align);
   const marks = v.state.storedMarks || v.state.selection.$from.marks();
+  const look = shownMarks(lookOfMarks(marks), b?.node.attrs.format, store.state?.styles);
   for (const name of ['bold', 'italic', 'underline', 'strike']) {
-    $(`fmt-${name}`).classList.toggle('btn-active', marks.some((m) => m.type.name === name));
+    $(`fmt-${name}`).classList.toggle('btn-active', look[name] === true);
   }
   const script = marks.find((m) => m.type === schema.marks.script)?.attrs.value;
   $('fmt-superscript').classList.toggle('btn-active', script === 'super');
@@ -2634,7 +2707,8 @@ export function initEditor() {
   }
   $('fmt-style').addEventListener('change', (e) => {
     const v = e.target.value;
-    format(() => editorCommands.style(v));
+    // The report's own styles are `ownstyles.js`'s.
+    if (!v.includes(':')) format(() => editorCommands.style(v));
   });
   $('fmt-font').addEventListener('change', (e) => {
     const v = e.target.value;
