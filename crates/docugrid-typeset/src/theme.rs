@@ -16,6 +16,7 @@ use docugrid_ast::{AssetRef, AstError, Styles};
 use serde::{Deserialize, Serialize};
 
 mod look;
+mod ownlook;
 
 pub use look::{
     BAND_MM, BORDER_DISTANCE_MM, BORDER_PT, BackgroundPicture, Band, Edge, LineStyle,

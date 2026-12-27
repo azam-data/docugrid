@@ -450,7 +450,7 @@ impl<H: Host> Session<H> {
         let mut old = open(from)?;
         let mut other = to.map(open).transpose()?;
         let new = other.as_mut().unwrap_or(&mut self.doc);
-        let theme = old.theme.to_json().ok() != new.theme.to_json().ok();
+        let theme = old.theme_of(old.document()) != new.theme_of(new.document());
         let (cells, more_cells) = changed_cells(&old, new);
         Ok(Response::Compared {
             changes: changed_blocks(&passages(&mut old), &passages(new)),

@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::comments::each_text;
 use crate::model::{Align, Block, BlockContent, Document, Inline, Marks};
+use crate::ownlook::InParts;
 use crate::track::each_text_mut;
 use crate::validate::{check_format_values, check_text_look};
 use crate::{AstError, ParagraphFormat};
@@ -256,46 +257,53 @@ impl ParagraphFormat {
         style_of(styles, self.style.as_ref(), StyleKind::Paragraph)
     }
 
-    fn sets(&self, part: FormatPart, itself: bool) -> bool {
-        itself || self.not_from_style.contains(&part)
-    }
-
     /// This format with what it doesn't set taken from its style's `base`.
     #[must_use]
     pub fn over(&self, base: &Self) -> Self {
-        let pick = |part, itself| if self.sets(part, itself) { self } else { base };
-        let flow = pick(FormatPart::PageFlow, self.has_flow());
-        let indents = pick(
-            FormatPart::Indents,
-            self.indent_start_tenths_mm != 0
-                || self.indent_end_tenths_mm != 0
-                || self.first_line_tenths_mm != 0,
-        );
-        Self {
-            style: self.style.clone(),
-            not_from_style: self.not_from_style.clone(),
-            space_before_pt: pick(FormatPart::SpaceBefore, self.space_before_pt.is_some())
-                .space_before_pt,
-            space_after_pt: pick(FormatPart::SpaceAfter, self.space_after_pt.is_some())
-                .space_after_pt,
-            line_percent: pick(FormatPart::LineSpacing, self.line_percent.is_some()).line_percent,
-            indent_start_tenths_mm: indents.indent_start_tenths_mm,
-            indent_end_tenths_mm: indents.indent_end_tenths_mm,
-            first_line_tenths_mm: indents.first_line_tenths_mm,
-            tabs: pick(FormatPart::Tabs, !self.tabs.is_empty()).tabs.clone(),
-            keep_with_next: flow.keep_with_next,
-            keep_together: flow.keep_together,
-            page_break_before: flow.page_break_before,
-            allow_lone_lines: flow.allow_lone_lines,
-            border: pick(FormatPart::Border, self.border.is_some())
-                .border
-                .clone(),
-            shading: pick(FormatPart::Shading, self.shading.is_some())
-                .shading
-                .clone(),
-            no_line_numbers: pick(FormatPart::LineNumbers, self.no_line_numbers).no_line_numbers,
-            no_hyphenation: pick(FormatPart::Hyphenation, self.no_hyphenation).no_hyphenation,
-            drop_cap_lines: pick(FormatPart::DropCap, self.drop_cap_lines.is_some()).drop_cap_lines,
+        self.over_base(base, &self.not_from_style)
+    }
+}
+
+impl InParts for ParagraphFormat {
+    type Part = FormatPart;
+    /// All but [`FormatPart::Align`], which a format doesn't hold.
+    const PARTS: &'static [FormatPart] = &[
+        FormatPart::SpaceBefore,
+        FormatPart::SpaceAfter,
+        FormatPart::LineSpacing,
+        FormatPart::Indents,
+        FormatPart::Tabs,
+        FormatPart::PageFlow,
+        FormatPart::Border,
+        FormatPart::Shading,
+        FormatPart::LineNumbers,
+        FormatPart::Hyphenation,
+        FormatPart::DropCap,
+    ];
+
+    fn copy_part(&mut self, part: FormatPart, from: &Self) {
+        match part {
+            FormatPart::Align => {}
+            FormatPart::SpaceBefore => self.space_before_pt = from.space_before_pt,
+            FormatPart::SpaceAfter => self.space_after_pt = from.space_after_pt,
+            FormatPart::LineSpacing => self.line_percent = from.line_percent,
+            FormatPart::Indents => {
+                self.indent_start_tenths_mm = from.indent_start_tenths_mm;
+                self.indent_end_tenths_mm = from.indent_end_tenths_mm;
+                self.first_line_tenths_mm = from.first_line_tenths_mm;
+            }
+            FormatPart::Tabs => self.tabs.clone_from(&from.tabs),
+            FormatPart::PageFlow => {
+                self.keep_with_next = from.keep_with_next;
+                self.keep_together = from.keep_together;
+                self.page_break_before = from.page_break_before;
+                self.allow_lone_lines = from.allow_lone_lines;
+            }
+            FormatPart::Border => self.border.clone_from(&from.border),
+            FormatPart::Shading => self.shading.clone_from(&from.shading),
+            FormatPart::LineNumbers => self.no_line_numbers = from.no_line_numbers,
+            FormatPart::Hyphenation => self.no_hyphenation = from.no_hyphenation,
+            FormatPart::DropCap => self.drop_cap_lines = from.drop_cap_lines,
         }
     }
 }
@@ -368,7 +376,8 @@ impl Block {
         let mut format = self.format.over(&style.format);
         if let BlockContent::Paragraph { align, .. } | BlockContent::Heading { align, .. } =
             &mut self.content
-            && !format.sets(FormatPart::Align, *align != Align::Start)
+            && *align == Align::Start
+            && !format.not_from_style.contains(&FormatPart::Align)
         {
             *align = style.align;
         }
@@ -443,10 +452,11 @@ impl Block {
 }
 
 impl Document {
-    /// The styles that its text and saved texts name, there or not.
+    /// The styles that its text and saved texts name and its look changes,
+    /// there or not.
     #[must_use]
     pub fn named_styles(&self) -> BTreeSet<&StyleId> {
-        let mut out = BTreeSet::new();
+        let mut out: BTreeSet<_> = self.look.styles.keys().collect();
         let saved = self.saved_texts.iter().flat_map(|t| &t.blocks);
         for block in self.sections.iter().flat_map(|s| &s.blocks).chain(saved) {
             block.each_style(&mut |id| {

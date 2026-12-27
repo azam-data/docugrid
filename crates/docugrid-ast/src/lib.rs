@@ -29,6 +29,7 @@ mod history;
 mod index;
 mod list;
 mod model;
+mod ownlook;
 mod review;
 mod settings;
 mod style;
@@ -56,6 +57,7 @@ pub use model::{
     SectionId, Source, SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines,
     endnote_number, image_width_mm,
 };
+pub use ownlook::{DocumentLook, StyleChange, TextPart, TypeChange};
 pub use review::{ReviewChange, ReviewPlace};
 pub use settings::{SETTINGS_TABLE, Setting, SettingValue, date_parts, setting};
 pub use style::{

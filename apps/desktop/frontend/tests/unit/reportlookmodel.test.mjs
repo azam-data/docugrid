@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formFromLook, formFromReady, lookFromForm, READY_LOOKS, sixSizes } from '../../src/reportlookmodel.js';
 
-const type = { body_size_pt: 10.5, heading_size_pt: [17, 13.5, 11.5, 11, 10.5, 10], text_color: '#1F2328', heading_color: '#0B3D6B', link_color: '#0B5CAD', callout_fill: '#EEF3F8', number_headings: true };
+const type = { body_size_pt: 10.5, heading_size_pt: [17, 13.5, 11.5, 11, 10.5, 10], text_color: '#1F2328', heading_color: '#0B3D6B', link_color: '#0B5CAD', callout_fill: '#EEF3F8', number_headings: true, font: '', hyphenate: false };
 
 test('Headings 4 to 6 follow Heading 3 until they have sizes of their own', () => {
   assert.deepEqual(sixSizes([14, 12, 10.2]), [14, 12, 10.2, 10.2, 10.2, 10]);
@@ -23,7 +23,7 @@ test('a size out of range is refused in words', () => {
 
 test('every ready-made look can be applied, the first being DocuGrid’s own', () => {
   const { small, ...own } = formFromReady(READY_LOOKS[0]);
-  assert.deepEqual({ ...own, small, numbers: true }, formFromLook(type));
+  assert.deepEqual({ ...own, small, numbers: true, font: '', hyphenate: false }, formFromLook(type));
   for (const ready of READY_LOOKS) {
     const { look } = lookFromForm({ ...formFromReady(ready), numbers: false });
     assert.equal(look.number_headings, false);

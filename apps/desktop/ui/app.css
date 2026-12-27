@@ -1272,6 +1272,10 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .own-style-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .own-style-format { margin: 12px 0; }
 .own-style-format > summary { cursor: pointer; font-size: 12px; font-weight: 600; }
+/* What a change to the look is for: the whole file or this document. */
+.look-scope { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
+.look-scope > legend { padding: 0 4px; font-size: 12px; font-weight: 600; }
+.look-scope > p { margin: 4px 0 6px; }
 /* Report look: ready-made looks and a sample. */
 .look-ready { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .look-sample {

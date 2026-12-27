@@ -13322,6 +13322,48 @@
     }
     return { style };
   }
+  var PART_WORDS = {
+    bold: "bold",
+    italic: "italic",
+    underline: "underline",
+    strike: "strike-through",
+    small_caps: "small capitals",
+    color: "text colour",
+    highlight: "highlight",
+    font: "font",
+    size: "size",
+    script: "raised or lowered text",
+    letter_spacing: "letter spacing",
+    align: "alignment",
+    space_before: "space above",
+    space_after: "space below",
+    line_spacing: "line spacing",
+    indents: "indents",
+    tabs: "tab stops",
+    page_flow: "page flow",
+    border: "border",
+    shading: "shading",
+    line_numbers: "line numbers",
+    hyphenation: "hyphenation",
+    drop_cap: "large first letter"
+  };
+  function styleParts(change3) {
+    if (!change3) return [];
+    const { text: text2 = {}, not_from_file = [], align, format: format3 = {} } = change3;
+    const parts = /* @__PURE__ */ new Set([...Object.keys(text2).map((k) => ({ size_half_pt: "size", letter_spacing_tenths_pt: "letter_spacing" })[k] ?? k), ...not_from_file, ...format3.not_from_style ?? []]);
+    if (align) parts.add("align");
+    for (const [part, keys2] of Object.entries(PARTS)) if (keys2.some((k) => format3[k] !== void 0)) parts.add(part);
+    return Object.keys(PART_WORDS).filter((p) => parts.has(p)).map((p) => PART_WORDS[p]);
+  }
+  function carryStyle(now, before, next2) {
+    const over = (a, b, c, groups) => Object.assign({}, ...groups.map((keys2) => pickKeys(keys2.every((k) => same(a?.[k], b?.[k])) ? c : a, keys2)));
+    return {
+      ...next2,
+      text: over(now.text, before.text, next2.text, TEXT_KEYS.map((k) => [k])),
+      align: same(now.align ?? "start", before.align ?? "start") ? next2.align : now.align ?? "start",
+      format: over(now.format, before.format, next2.format, Object.values(PARTS))
+    };
+  }
   function textCss(text2, words2) {
     const t = text2 ?? {};
     const css = [];
@@ -25628,9 +25670,9 @@
     if (live.drag) endResize();
     live.dragging = false;
     window.clearInterval(live.scrollTimer);
-    const { press: press2, carry } = live;
+    const { press: press2, carry: carry2 } = live;
     live.press = null;
-    if (carry) endCarry(e);
+    if (carry2) endCarry(e);
     else if (press2) {
       press2.then(async () => {
         while (live.tracking) await pause();
@@ -25644,9 +25686,9 @@
     return live.shade.some((b) => b.page === page3 && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom);
   }
   function carryTo(e) {
-    const { carry } = live;
-    carry.on = carry.on || Math.hypot(e.clientX - carry.x, e.clientY - carry.y) >= DRAG_FROM;
-    if (!carry.on) return;
+    const { carry: carry2 } = live;
+    carry2.on = carry2.on || Math.hypot(e.clientX - carry2.x, e.clientY - carry2.y) >= DRAG_FROM;
+    if (!carry2.on) return;
     $("page-editor").classList.add("carrying");
     $("page-editor").classList.toggle("copying", e.ctrlKey);
     live.point = pointAt2(e.clientX, e.clientY);
@@ -25669,9 +25711,9 @@
     $("page-editor").classList.remove("carrying", "copying", "over-shade");
   }
   async function endCarry(e) {
-    const { carry } = live;
+    const { carry: carry2 } = live;
     const { clientX, clientY, ctrlKey: copy2 } = e;
-    if (!carry.on) {
+    if (!carry2.on) {
       dropCarry();
       const point = pointAt2(clientX, clientY);
       live.click = point ? caretAt(point) : null;
@@ -25685,10 +25727,10 @@
       emit("mouse-selected");
       return;
     }
-    while (live.tracking && live.carry === carry) await pause();
-    if (live.carry !== carry) return;
+    while (live.tracking && live.carry === carry2) await pause();
+    if (live.carry !== carry2) return;
     dropCarry();
-    if (carry.hit) live.keys = live.keys.then(() => dropOnPage(carry.hit, copy2));
+    if (carry2.hit) live.keys = live.keys.then(() => dropOnPage(carry2.hit, copy2));
   }
   async function dropOnPage(hit, copy2) {
     await caughtUp();
@@ -28181,6 +28223,82 @@
     });
   }
 
+  // src/lookscopemodel.js
+  var sharesLook = (state) => state?.documents > 1 || Boolean(state?.own_look);
+  var lookOf3 = (state, scope) => scope === "file" && state.file_look || state;
+  var TYPE_WORDS = {
+    font: "font",
+    hyphenate: "hyphenation",
+    body_size_pt: "text size",
+    heading_size_pt: "heading sizes",
+    text_color: "text colour",
+    heading_color: "heading colour",
+    link_color: "link colour",
+    callout_fill: "callout colour",
+    number_headings: "heading numbers"
+  };
+  var ownType = (state) => Object.keys(state?.own_look?.type ?? {}).map((k) => TYPE_WORDS[k]);
+  var ownStyle = (state, id) => styleParts(state?.own_look?.styles?.[id]);
+  var firstScope = (own) => own.length ? "document" : "file";
+  function scopeNote(scope, own) {
+    if (scope === "file") return own.length ? `This document keeps its own ${own.join(", ")}.` : "All documents of the file change, but for what one has set itself.";
+    return own.length ? `This document’s own: ${own.join(", ")}. The rest follows the file.` : "Only what you change here is this document’s own. The rest follows the file.";
+  }
+  var scopeName = (state, scope) => scope === "file" ? `The whole file (${state.documents === 1 ? "1 document" : `${state.documents} documents`})` : `Only this document: ${state.document_name}`;
+  var carry = (now, before, next2) => Object.fromEntries(Object.entries(next2).map(([k, v]) => [k, Object.is(now[k], before[k]) ? v : now[k]]));
+
+  // src/themechange.js
+  async function changeTheme(cmd, args, sorry) {
+    const r = await callInOrder(cmd, args);
+    if (r.kind !== "document") {
+      toast(r.message || sorry, "error");
+      return false;
+    }
+    setState(r.state);
+    emit("theme-changed");
+    return true;
+  }
+
+  // src/lookscope.js
+  var SCOPES = ["file", "document"];
+  function scopeChoice({ scope, own, pick: pick2, style, follow: follow3 }) {
+    if (!sharesLook(store.state)) return null;
+    const note = h("p", { class: "muted", role: "status" }, scopeNote(scope, own));
+    const radio = (value2) => {
+      const input = h("input", { type: "radio", name: "look-scope", id: `look-scope-${value2}`, value: value2, checked: value2 === scope });
+      input.addEventListener("change", () => {
+        if (pick2(value2) === false) {
+          node.querySelector(`#look-scope-${scope}`).checked = true;
+          return;
+        }
+        scope = value2;
+        note.textContent = scopeNote(scope, own);
+      });
+      return h("label", { class: "check-row" }, input, " ", scopeName(store.state, value2));
+    };
+    const back2 = async () => {
+      if (await changeTheme("follow_file_look", style ? { style } : {}, "The look could not be changed.")) follow3();
+    };
+    const node = h(
+      "fieldset",
+      { class: "look-scope" },
+      h("legend", null, "Change it for"),
+      SCOPES.map(radio),
+      note,
+      own.length > 0 && h("button", { class: "btn-subtle", type: "button", title: "Takes this document’s own changes away. Undo brings them back.", onclick: back2 }, "Back to the file’s look")
+    );
+    return node;
+  }
+  function askScope(el) {
+    if (!sharesLook(store.state)) return Promise.resolve("file");
+    const { left, bottom } = el.getBoundingClientRect();
+    return new Promise((resolve) => {
+      const items2 = SCOPES.map((scope) => [scopeName(store.state, scope), () => resolve(scope)]);
+      popMenu(["Change it for", ...items2], left, bottom, "What the change is for", () => queueMicrotask(() => resolve(null)));
+    });
+  }
+  var lookIn = (scope) => lookOf3(store.state, scope);
+
   // src/units.js
   var picked = "auto";
   var rulerUnit = () => picked === "auto" ? "cm" : picked;
@@ -28400,18 +28518,6 @@
     }
   }
 
-  // src/themechange.js
-  async function changeTheme2(cmd, args, sorry) {
-    const r = await callInOrder(cmd, args);
-    if (r.kind !== "document") {
-      toast(r.message || sorry, "error");
-      return false;
-    }
-    setState(r.state);
-    emit("theme-changed");
-    return true;
-  }
-
   // src/ownstyles.js
   var KINDS5 = { paragraph: "Paragraphs", character: "Words" };
   var stylesNow = () => store.state?.styles ?? {};
@@ -28485,7 +28591,7 @@
     }
     sheet?.replaceSync(stylesCss(stylesNow()));
   }
-  var send = (cmd, args) => changeTheme2(cmd, args, "The styles could not be changed.");
+  var send = (cmd, args) => changeTheme(cmd, args, "The styles could not be changed.");
   function uses(id) {
     let count3 = 0;
     editorView().state.doc.descendants((node) => {
@@ -28494,15 +28600,38 @@
     return count3;
   }
   var next = (open3) => window.setTimeout(open3, 0);
-  function openStyle(id, from) {
+  function openStyle(id, from, scope = "file") {
+    const here = scope === "document";
     const words2 = from.kind === "character";
     const { inputs, text: text2, pick: pick2, number, color: color2, tick, read } = formFields("os", formFromStyle(from));
     const fonts = fontGroups(store.fonts, from.text?.font).flatMap((g) => g.options.map((o) => [o.value, o.label]));
     const paragraph = words2 ? null : paragraphForm(from.format);
     const give = h("input", { id: "os-give", type: "checkbox", checked: true });
+    const readStyle = () => {
+      const spaced = paragraph?.read() ?? {};
+      return spaced.error ? spaced : styleFromForm(read(), from, spaced.format);
+    };
+    const choice2 = id && scopeChoice({
+      scope,
+      own: ownStyle(store.state, id),
+      style: id,
+      pick: (other) => {
+        const { style, error } = readStyle();
+        if (error) {
+          toast(error, "error");
+          return false;
+        }
+        openStyle(id, carryStyle(style, lookIn(scope).styles[id], lookIn(other).styles[id]), other);
+        $(`look-scope-${other}`).focus();
+        return true;
+      },
+      follow: () => openStyle(id, stylesNow()[id], "document")
+    });
     const form = h(
       "div",
       { class: "page-setup own-style" },
+      choice2,
+      !id && sharesLook(store.state) && h("p", { class: "muted" }, "A new style is for all documents of the file. One document can change how it looks there afterwards."),
       text2("name", "Name"),
       heading("Letters"),
       row(pick2("font", "Font", [["", "The report’s font"], ...fonts]), number("size", "Size (pt)"), number("spacing", "Between letters (pt)")),
@@ -28518,12 +28647,14 @@
           class: "btn-subtle",
           type: "button",
           title: "Fill this in from the text at the cursor",
-          onclick: () => openStyle(id, { ...lookAsStyle(from.kind), name: inputs.name.value })
+          onclick: () => openStyle(id, { ...lookAsStyle(from.kind), name: inputs.name.value }, scope)
         },
         "Take the look of the selected text"
       )
     );
     inputs.name.maxLength = 80;
+    inputs.name.disabled = here;
+    if (here) inputs.name.title = "A style has the same name in the whole file";
     inputs.size.placeholder = "Usual";
     inputs.spacing.placeholder = "Usual";
     for (const [on2, of] of [["colored", "color"], ["highlighted", "highlight"]]) {
@@ -28532,13 +28663,12 @@
       follow3();
     }
     dialog(id ? "Change a style" : `New style for ${words2 ? "words" : "paragraphs"}`, form, [], id ? "Save" : "Make it", async () => {
-      const spaced = paragraph?.read() ?? {};
-      const { style, error } = spaced.error ? spaced : styleFromForm(read(), from, spaced.format);
+      const { style, error } = readStyle();
       if (error) {
         toast(error, "error");
         return false;
       }
-      if (!await send("save_style", { ...id && { id }, style })) return false;
+      if (!await send("save_style", { ...id && { id }, style, scope })) return false;
       if (id) {
         next(openStyles);
       } else {
@@ -28548,14 +28678,14 @@
       }
       return true;
     });
-    inputs.name.focus();
+    (here ? inputs.font : inputs.name).focus();
   }
   function askRemove(id, style) {
     const n = uses(id);
     const used = n ? `${n === 1 ? "One text uses" : `${n} texts use`} it, and will look as without it.` : "No text uses it.";
     dialog(
       `Delete the style ${style.name}?`,
-      `${used} Undo brings it back.`,
+      `${used}${store.state.documents > 1 ? " It goes from the whole file: other documents may use it too." : ""} Undo brings it back.`,
       [],
       "Delete",
       async () => {
@@ -28569,16 +28699,20 @@
   function openStyles() {
     const button5 = (words2, run2, tip2) => h("button", { class: "btn-subtle", type: "button", title: tip2 ?? null, onclick: run2 }, words2);
     const close6 = () => show($("modal-calc"), false);
+    const own = (id) => ownStyle(store.state, id).join(", ");
     const line = ([id, style]) => h(
       "div",
       { class: "own-style-row", dataset: { style: id } },
-      h("span", { class: "own-style-name" }, style.name),
+      h("span", { class: "own-style-name" }, style.name, own(id) && h("span", { class: "muted", title: `This document’s own: ${own(id)}` }, " · changed here")),
       button5("Use", () => {
         close6();
         giveStyle(id);
         focusDocument();
       }, style.kind === "paragraph" ? "Give it to the selected paragraphs" : "Give it to the selected words"),
-      button5("Change…", () => openStyle(id, style)),
+      button5("Change…", () => {
+        const scope = firstScope(ownStyle(store.state, id));
+        openStyle(id, lookIn(scope).styles[id], scope);
+      }),
       button5("Delete…", () => askRemove(id, style))
     );
     const group2 = (kind) => {
@@ -28852,10 +28986,12 @@
       });
     });
   }
-  async function toggleHyphenation() {
+  async function toggleHyphenation(button5) {
+    const scope = await askScope(button5);
+    if (!scope) return;
     const on2 = !(store.state && store.state.type_look && store.state.type_look.hyphenate);
-    if (!await changeTheme("set_hyphenation", { on: on2 }, "Hyphenation could not be changed.")) return;
-    toast(on2 ? "Long words are hyphenated now, in the whole report." : "Hyphenation is off: only justified text is hyphenated.");
+    if (!await changeTheme("set_hyphenation", { on: on2, scope }, "Hyphenation could not be changed.")) return;
+    toast(on2 ? `Long words are hyphenated now, in the whole ${scope === "file" ? "report" : "document"}.` : "Hyphenation is off: only justified text is hyphenated.");
     window.setTimeout(focusDocument, 0);
   }
 
@@ -31101,7 +31237,7 @@
       form.small ||= size !== form[`h${i2 + 1}`];
       form[`h${i2 + 1}`] = size;
     });
-    return { ...form, numbers: look2.number_headings };
+    return { ...form, numbers: look2.number_headings, font: look2.font ?? "", hyphenate: look2.hyphenate };
   }
   var within3 = (size, least, most) => size >= least && size <= most;
   function lookFromForm(values) {
@@ -31116,7 +31252,9 @@
         heading_color: values.heading.toUpperCase(),
         link_color: values.link.toUpperCase(),
         callout_fill: values.callout.toUpperCase(),
-        number_headings: values.numbers
+        number_headings: values.numbers,
+        font: values.font,
+        hyphenate: values.hyphenate
       }
     };
   }
@@ -31139,10 +31277,16 @@
     };
     return { node, draw: draw7 };
   }
+  var asRead = (values) => ({ ...values, text: values.text.toLowerCase(), heading: values.heading.toLowerCase(), link: values.link.toLowerCase(), callout: values.callout.toLowerCase() });
   function openReportLook() {
-    const type = store.state?.type_look;
-    if (!type) return;
-    const { inputs, number, color: color2, tick, read } = formFields("rl", formFromLook(type));
+    if (!store.state?.type_look) return;
+    const own = ownType(store.state);
+    let scope = firstScope(own);
+    const type = lookIn(scope).type_look;
+    let before = formFromLook(type);
+    const { inputs, number, color: color2, tick, pick: pick2, read } = formFields("rl", before);
+    const known2 = [store.state.type_look.font, lookIn("file").type_look.font].flatMap((f) => fontGroups(store.fonts, f)).flatMap((g) => g.options);
+    const fonts = [...new Map(known2.map((o) => [o.value, o.label]))];
     const sample = lookSample(type);
     const small = row(number("h4", "Heading 4"), number("h5", "Heading 5"), number("h6", "Heading 6"));
     const follow3 = () => {
@@ -31150,19 +31294,34 @@
       const { look: look2 } = lookFromForm(read());
       if (look2) sample.draw(look2);
     };
-    const start2 = (ready) => {
-      for (const [id, value2] of Object.entries(formFromReady(ready))) {
+    const put2 = (values) => {
+      for (const [id, value2] of Object.entries(values)) {
         if (inputs[id].type === "checkbox") inputs[id].checked = value2;
         else inputs[id].value = inputs[id].type === "color" ? value2.toLowerCase() : value2;
       }
       follow3();
     };
+    const choice2 = scopeChoice({
+      scope,
+      own,
+      pick: (other) => {
+        scope = other;
+        const next2 = asRead(formFromLook(lookIn(scope).type_look));
+        put2(carry(read(), before, next2));
+        before = next2;
+      },
+      follow: openReportLook
+    });
     const form = h(
       "div",
       { class: "page-setup report-look", oninput: follow3 },
-      h("p", { class: "muted" }, "This is the look of the whole report. Text with a size, colour or style of its own keeps it."),
-      h("div", { class: "look-ready", role: "group", "aria-label": "Ready-made looks" }, READY_LOOKS.map((r) => h("button", { class: "btn-subtle", type: "button", onclick: () => start2(r) }, r.name))),
+      choice2,
+      h("p", { class: "muted" }, `This is the look of the whole ${choice2 ? "document" : "report"}. Text with a size, colour or style of its own keeps it.`),
+      h("div", { class: "look-ready", role: "group", "aria-label": "Ready-made looks" }, READY_LOOKS.map((r) => h("button", { class: "btn-subtle", type: "button", onclick: () => put2(formFromReady(r)) }, r.name))),
       sample.node,
+      heading("Font"),
+      row(pick2("font", "Document font", [["", "Noto Sans"], ...fonts])),
+      tick("hyphenate", "Break long English words at the end of a line with a hyphen"),
       heading("Sizes (points)"),
       row(number("body", "Text"), number("h1", "Heading 1"), number("h2", "Heading 2"), number("h3", "Heading 3")),
       tick("small", "Set Headings 4 to 6 too"),
@@ -31172,6 +31331,7 @@
       heading("Headings"),
       tick("numbers", "Number the headings: 1, 1.1, 1.1.1")
     );
+    before = asRead(before);
     follow3();
     dialog("Report look", form, [], "Apply", async () => {
       const { look: look2, error } = lookFromForm(read());
@@ -31179,7 +31339,7 @@
         toast(error, "error");
         return false;
       }
-      if (!await changeTheme2("set_report_look", { look: look2 }, "The look could not be changed.")) return false;
+      if (!await changeTheme("set_report_look", { look: look2, scope }, "The look could not be changed.")) return false;
       window.setTimeout(focusDocument, 0);
       return true;
     });
@@ -44371,13 +44531,13 @@
               { label: "Page setup", icon: "▭", tip: "Paper, margins, binding, page numbers and contents lists for this section’s master page, or a new master page made from it", run: () => openPageSetup() },
               { label: "Page design", icon: "▨", tip: "Watermark, page background and page border for this section’s master page, or for every page of the report", run: () => openPageDesign() },
               { label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)", run: press("ins-break"), keepFocus: true },
-              { label: "Hyphenation", icon: "a-", tip: "Break long English words at the end of a line with a hyphen, in the whole report, or not", run: () => toggleHyphenation() }
+              { label: "Hyphenation", icon: "a-", tip: "Break long English words at the end of a line with a hyphen, in the whole report, or not", run: (e) => toggleHyphenation(e.currentTarget) }
             ]
           },
           {
             name: "Look",
             pri: 3,
-            items: [{ label: "Report look", icon: "🎨", tip: "Sizes and colours of the text and headings, and heading numbers, for the whole report, with ready-made looks", run: () => openReportLook() }]
+            items: [{ label: "Report look", icon: "🎨", tip: "Font, sizes and colours of the text and headings, and heading numbers, for the whole file or for this document alone, with ready-made looks", run: () => openReportLook() }]
           },
           {
             name: "Document font",
@@ -46819,11 +46979,10 @@ Click to open. Drag to move. Right-click for more.`,
       fit();
     }
     $("doc-font").addEventListener("change", async (e) => {
-      const r = await callInOrder("set_document_font", { font: e.target.value || null });
-      if (r.kind === "document") {
-        setState(r.state);
-        emit("theme-changed");
-      } else if (r.kind === "error") toast(r.message, "error");
+      const font = e.target.value || null;
+      const scope = await askScope(e.target);
+      const done = scope && await changeTheme("set_document_font", { font, scope }, "The font could not be changed.");
+      if (!done) fillFonts();
     });
     handleDocumentAnswer(await call("document"));
     openRecovery(false);

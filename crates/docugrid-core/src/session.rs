@@ -82,10 +82,10 @@ use crate::data::ResolvedData;
 use crate::docsettings::calc_values;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
-    ColumnSummary, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
-    MAX_REQUEST_BYTES, PageLook, PdfLayer, PipelineView, Preset, RelationshipView, Request,
-    Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView, SourceView,
-    TableView, TypeLook,
+    ColumnSummary, DataView, DocState, FileFormat, FileLook, ImageView, LinkedFileView, LookScope,
+    MAX_PREVIEW_ROWS, MAX_REQUEST_BYTES, PageLook, PdfLayer, PipelineView, Preset,
+    RelationshipView, Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView,
+    SeriesColumn, SheetView, SourceView, TableView, TypeLook,
 };
 use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
@@ -1041,11 +1041,15 @@ impl<H: Host> Session<H> {
                 })
             }
             Request::Fonts => reply(self.fonts()),
-            Request::SetDocumentFont { font } => reply(self.set_document_font(font)?),
-            Request::SetHyphenation { on } => reply(self.set_hyphenation(on)?),
-            Request::SetReportLook { look } => reply(self.set_report_look(look)?),
-            Request::SaveStyle { id, style } => reply(self.save_style(id, *style)?),
+            Request::SetDocumentFont { font, scope } => reply(self.set_document_font(font, scope)?),
+            Request::SetHyphenation { on, scope } => reply(self.set_hyphenation(on, scope)?),
+            Request::SetReportLook { look, scope } => reply(self.set_report_look(look, scope)?),
+            Request::SaveStyle { id, style, scope } => reply(match scope {
+                LookScope::File => self.save_style(id, *style)?,
+                LookScope::Document => self.change_style_here(id, &style)?,
+            }),
             Request::RemoveStyle { id } => reply(self.remove_style(&id)?),
+            Request::FollowFileLook { style } => reply(self.follow_file_look(style.as_ref())?),
             Request::SetRunning {
                 master_page,
                 part,
@@ -1513,6 +1517,8 @@ impl<H: Host> Session<H> {
         let doc = &self.doc;
         let theme_undo = doc.theme_history.undo_label(&doc.history);
         let theme_redo = doc.theme_history.redo_label(&doc.history);
+        let look = doc.theme_of(doc.document());
+        let own_look = doc.document().look.clone();
         DocState {
             document: doc.package.open_id().to_string(),
             document_name: doc.document_label(doc.package.open_id()),
@@ -1547,8 +1553,13 @@ impl<H: Host> Session<H> {
                 .iter()
                 .map(|(k, m)| (k.clone(), PageLook::from(m)))
                 .collect(),
-            type_look: TypeLook::from(&doc.theme.typography),
-            styles: doc.theme.styles.clone(),
+            type_look: TypeLook::from(&look.typography),
+            styles: look.styles.clone(),
+            file_look: (!own_look.is_empty()).then(|| FileLook {
+                type_look: TypeLook::from(&doc.theme.typography),
+                styles: doc.theme.styles.clone(),
+            }),
+            own_look,
             endnotes_at: doc.document().endnotes_at,
             details: doc.document().details.clone(),
             settings: doc.document().settings.clone(),
@@ -2018,7 +2029,7 @@ impl<H: Host> Session<H> {
 
     /// The non-bundled fonts the document names, for the sandbox.
     fn doc_fonts(&mut self) -> DocFonts {
-        let wanted = pcfonts::wanted_families(self.doc.document(), &self.doc.theme);
+        let wanted = self.doc.wanted_families(self.doc.document());
         let mut out = DocFonts::default();
         for family in wanted {
             let faces = match self.doc.font_faces.get(&family) {
@@ -2046,10 +2057,9 @@ impl<H: Host> Session<H> {
     /// already kept of its families stay, and a family of which nothing is
     /// kept is kept whole, rather than lose a face.
     fn kept_fonts(&mut self) -> BTreeMap<String, Vec<u8>> {
-        let theme = &self.doc.theme;
         let families = self.doc.package.documents();
         let families: Vec<(docugrid_ast::DocumentId, _)> = families
-            .map(|(id, d)| (id.clone(), pcfonts::wanted_families(d, theme)))
+            .map(|(id, d)| (id.clone(), self.doc.wanted_families(d)))
             .collect();
         let mut wanted = std::collections::BTreeSet::new();
         let mut unknown = std::collections::BTreeSet::new();
@@ -2130,7 +2140,7 @@ impl<H: Host> Session<H> {
     fn used_faces(&mut self, id: &docugrid_ast::DocumentId) -> Option<Vec<[u8; 32]>> {
         let open = self.doc.package.open_id().clone();
         self.doc.package.switch_to(id);
-        let wanted = pcfonts::wanted_families(self.doc.document(), &self.doc.theme);
+        let wanted = self.doc.wanted_families(self.doc.document());
         let input = self.snapshot(true, true);
         self.doc.package.switch_to(&open);
         let fonts = docugrid_typeset::used_fonts_with(
@@ -2161,7 +2171,7 @@ impl<H: Host> Session<H> {
             } else {
                 document.accepted()
             },
-            theme: self.doc.theme.clone(),
+            theme: self.doc.theme_of(document).into_owned(),
             charts: self.doc.charts.clone(),
             assets: self.doc.assets.clone(),
             data: if lenient { data.lenient() } else { data },

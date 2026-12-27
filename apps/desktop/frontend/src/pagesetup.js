@@ -8,7 +8,9 @@ import { callInOrder } from './ipc.js';
 import { focusDocument, pagesText } from './pageedit.js';
 import { formFields, heading, row, ticks } from './pageform.js';
 import { copyName, formFromSetup, LINE_NUMBERS, LISTS, NUMBERINGS, ORIENTATIONS, PAPERS, roomText, setupFromForm, SIDES, textArea } from './pagesetupmodel.js';
+import { askScope } from './lookscope.js';
 import { emit, setState, store } from './store.js';
+import { changeTheme } from './themechange.js';
 import { windowUnit } from './units.js';
 import { unitName } from './unitsmodel.js';
 
@@ -132,9 +134,11 @@ export function openPageSetup() {
 }
 
 /** Turns hyphenation of the report's long English words on or off. */
-export async function toggleHyphenation() {
+export async function toggleHyphenation(button) {
+  const scope = await askScope(button);
+  if (!scope) return;
   const on = !(store.state && store.state.type_look && store.state.type_look.hyphenate);
-  if (!(await changeTheme('set_hyphenation', { on }, 'Hyphenation could not be changed.'))) return;
-  toast(on ? 'Long words are hyphenated now, in the whole report.' : 'Hyphenation is off: only justified text is hyphenated.');
+  if (!(await changeTheme('set_hyphenation', { on, scope }, 'Hyphenation could not be changed.'))) return;
+  toast(on ? `Long words are hyphenated now, in the whole ${scope === 'file' ? 'report' : 'document'}.` : 'Hyphenation is off: only justified text is hyphenated.');
   window.setTimeout(focusDocument, 0);
 }

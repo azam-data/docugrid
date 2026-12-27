@@ -105,8 +105,8 @@ fn instructions(grants: &Grants) -> String {
          line); the edit command set_block_format sets it alone, and what it leaves out is automatic. \
          set_hyphenation {on} breaks long English words with a hyphen in the whole report. \
          set_report_look {look: {body_size_pt 6 to 24, heading_size_pt [Heading 1, 2, 3] or all six, text_color, \
-         heading_color, link_color, callout_fill, number_headings}} changes the look of the whole report; what is \
-         left out stays, and type_look in the state has what it is now. \
+         heading_color, link_color, callout_fill, number_headings, font, hyphenate}} changes the look of the whole \
+         report; what is left out stays, and type_look in the state has what it is now. \
          Headings have a level 1 to 6 and, as paragraphs, align start|center|end|justify. Lists: a list block has ordered, items [{inlines, children}] and look \
          {markers, start, continues}, all optional: markers gives each level's as its first item is written \
          (\"1.\", \"a)\", \"(i)\", \"1.1\" for numbers with those above, or one sign as a bullet), start \
@@ -118,6 +118,12 @@ fn instructions(grants: &Grants) -> String {
          over the style; bold, italic, underline, strike and small_caps turn over what it says; not_from_style \
          [align, space_before, space_after, line_spacing, indents, tabs, page_flow, border, shading, line_numbers, \
          hyphenation, drop_cap] keeps those parts as the paragraph has them, automatic too. \
+         The documents of a file share this look and these styles. scope: \"document\" with set_report_look, \
+         set_document_font, set_hyphenation or save_style (id, and the whole style as it should look) changes it \
+         for the open document alone, which keeps only what differs and follows the file in the rest; without \
+         scope it is for the whole file. The state has the document's changes in own_look and the file's own look \
+         in file_look; follow_file_look {style: id} takes back those to a style, and without style those to the \
+         report's look. \
          Tables: a table block has lines all|rows|header|none (the table's own light lines); calc_format \
          sets a range's look, {\"type\":\"border\",\"value\":{\"edges\":\"all\"|\"outside\"|\"inside\"|\"top\"|\
          \"bottom\"|\"left\"|\"right\",\"line\":{\"style\":\"thin\"|\"medium\"|\"thick\"|\"dashed\"|\"dotted\"|\

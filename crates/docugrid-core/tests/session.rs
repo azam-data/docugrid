@@ -4013,7 +4013,8 @@ fn the_report_look_changes_what_it_is_given() {
         json!({"body_size_pt":40}),
         json!({"heading_size_pt":[12,11]}),
         json!({"text_color":"red"}),
-        json!({"font":"Arial"}),
+        json!({"font":"a;b"}),
+        json!({"leading_em":1}),
     ] {
         let r = call(&mut s, &json!({"cmd":"set_report_look","look":bad}));
         assert_eq!(r["kind"], "error", "{r}");
@@ -4607,4 +4608,156 @@ fn a_refresh_gives_the_pivots_of_a_template_again() {
     for ((table, was), now) in tables.iter().zip(first).zip(shown(&mut s)) {
         assert_eq!(was, now, "{table}");
     }
+}
+
+/// A document's own changes to the look go over the file's, which still
+/// reaches the rest of it (Phase MD).
+#[test]
+fn a_document_changes_the_look_for_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_in(dir.path());
+    let ok = |s: &mut _, request: Value| {
+        let r = call(s, &request);
+        assert_ne!(kind(&r), "error", "{r}");
+        r
+    };
+    let style = |look: Value| {
+        let mut style = json!({"name":"Key"});
+        style
+            .as_object_mut()
+            .unwrap()
+            .extend(look.as_object().unwrap().clone());
+        style
+    };
+    let house = style(json!({"text":{"bold":true},"format":{"space_before_pt":12}}));
+    ok(&mut s, json!({"cmd":"save_style","style":house}));
+    let first = call(&mut s, &json!({"cmd":"state"}))["document"].clone();
+    let r = ok(&mut s, json!({"cmd":"add_document","title":"Memo"}));
+    let memo = r["state"]["document"].clone();
+    assert_eq!(
+        r["state"].get("own_look").or(r["state"].get("file_look")),
+        None
+    );
+
+    let mut block = paragraph("p-own", json!([{"type":"text","text":"Up"}]));
+    block["format"] = json!({"style":"key"});
+    let section = first_section(&mut s);
+    ok(
+        &mut s,
+        json!({"cmd":"edit","label":"Style","commands":[
+        {"op":"insert_block","section":section,"index":0,"block":block}]}),
+    );
+    let picture = |s: &mut _| ok(s, json!({"cmd":"preview","max_pages":1}))["pages"].clone();
+    let before = picture(&mut s);
+    let look = json!({"body_size_pt":12,"heading_size_pt":[17,13.5,9]});
+    ok(
+        &mut s,
+        json!({"cmd":"set_report_look","look":look,"scope":"document"}),
+    );
+    let own = style(json!({"text":{"color":"#112233"},"format":{"space_before_pt":12}}));
+    let r = ok(
+        &mut s,
+        json!({"cmd":"save_style","id":"key","style":own,"scope":"document"}),
+    );
+    assert_eq!(
+        r["state"]["own_look"],
+        json!({"type":{"body_size_pt":12.0,"heading_size_pt":[null,null,9.0,null,null,null]},
+            "styles":{"key":{"text":{"color":"#112233"},"not_from_file":["bold"]}}})
+    );
+    assert_eq!(
+        r["state"]["file_look"]["styles"]["key"]["text"],
+        json!({"bold":true})
+    );
+    assert_ne!(picture(&mut s), before);
+
+    // The other document has the file's look, and changes it for both.
+    let r = go_to(&mut s, &first);
+    assert_eq!(r["state"]["type_look"]["body_size_pt"], 10.5);
+    assert_eq!(r["state"]["styles"]["key"]["text"], json!({"bold":true}));
+    let look = json!({"body_size_pt":11,"heading_color":"#14532D"});
+    ok(&mut s, json!({"cmd":"set_report_look","look":look}));
+    let house = style(json!({"text":{"bold":true,"italic":true},"format":{"space_before_pt":20}}));
+    ok(&mut s, json!({"cmd":"save_style","id":"key","style":house}));
+    let r = go_to(&mut s, &memo);
+    let type_look = &r["state"]["type_look"];
+    assert_eq!(
+        (
+            &type_look["body_size_pt"],
+            &type_look["heading_color"],
+            &type_look["heading_size_pt"][5]
+        ),
+        (&json!(12.0), &json!("#14532D"), &json!(9.0))
+    );
+    assert_eq!(
+        r["state"]["styles"]["key"],
+        json!({"name":"Key","kind":"paragraph","text":{"italic":true,"color":"#112233"},"format":{"space_before_pt":20}})
+    );
+
+    // Its undo is the document's own, whatever happened to the file's look.
+    let r = ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(
+        r["state"]["styles"]["key"]["text"],
+        json!({"bold":true,"italic":true})
+    );
+    ok(&mut s, json!({"cmd":"redo"}));
+
+    for (refused, why) in [
+        (
+            json!({"cmd":"save_style","style":own,"scope":"document"}),
+            "whole file",
+        ),
+        (
+            json!({"cmd":"save_style","id":"key","style":{"name":"Other"},"scope":"document"}),
+            "same name",
+        ),
+        (
+            json!({"cmd":"save_style","id":"gone","style":own,"scope":"document"}),
+            "no longer",
+        ),
+        (
+            json!({"cmd":"set_report_look","look":{"body_size_pt":40},"scope":"document"}),
+            "6 to 24",
+        ),
+    ] {
+        let r = call(&mut s, &refused);
+        assert!(r["message"].as_str().unwrap().contains(why), "{r}");
+    }
+
+    // A copy has the changes too, and so has the file when it is opened again.
+    let r = ok(&mut s, json!({"cmd":"duplicate_document","id":memo}));
+    let copy = r["state"]["document"].clone();
+    let r = go_to(&mut s, &copy);
+    assert_eq!(r["state"]["own_look"]["type"]["body_size_pt"], 12.0, "{r}");
+    let path = dir.path().join("Look.dgd");
+    s.host_mut().save.push_back(path.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let mut s = session_in(dir.path());
+    s.host_mut().open.push_back(path);
+    ok(&mut s, json!({"cmd":"open_document"}));
+    go_to(&mut s, &memo);
+
+    // Back to the file's look, part by part.
+    let r = ok(&mut s, json!({"cmd":"follow_file_look","style":"key"}));
+    assert_eq!(r["state"]["own_look"].get("styles"), None);
+    ok(&mut s, json!({"cmd":"set_document_font","font":"Lora"}));
+    let r = ok(
+        &mut s,
+        json!({"cmd":"set_document_font","font":null,"scope":"document"}),
+    );
+    assert_eq!(r["state"]["own_look"]["type"]["font"], "Noto Sans");
+    assert_eq!(r["state"]["type_look"]["font"], json!(null));
+    let r = ok(&mut s, json!({"cmd":"follow_file_look"}));
+    assert_eq!(
+        r["state"].get("own_look").or(r["state"].get("file_look")),
+        None
+    );
+    assert_eq!(r["state"]["type_look"]["font"], "Lora");
+
+    // Set as the file has it, a style is no change.
+    let house = r["state"]["styles"]["key"].clone();
+    let r = ok(
+        &mut s,
+        json!({"cmd":"save_style","id":"key","style":house,"scope":"document"}),
+    );
+    assert_eq!(r["state"].get("own_look"), None);
 }

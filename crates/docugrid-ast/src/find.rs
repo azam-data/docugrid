@@ -645,6 +645,7 @@ mod tests {
             track_changes: false,
             details: crate::DocumentDetails::default(),
             settings: Vec::new(),
+            look: crate::DocumentLook::default(),
             sample_data: Vec::new(),
         }
     }

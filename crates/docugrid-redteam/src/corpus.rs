@@ -705,6 +705,13 @@ fn with_setting(name: &str, value: &str) -> Vec<u8> {
     doc.to_string().into_bytes()
 }
 
+/// A document with these changes to the file's look.
+fn with_look(look: &Value) -> Vec<u8> {
+    let mut doc = doc_value("Look", json!([para("p1", json!([text("x")]))]));
+    doc["look"] = look.clone();
+    with_parts(doc.to_string().into_bytes(), Vec::new())
+}
+
 fn several_documents(v: &mut Vec<Case>) {
     const G: &str = "Several documents";
     let two = list_of("a", &["a", "b"]);
@@ -794,6 +801,21 @@ fn several_documents(v: &mut Vec<Case>) {
             "settings-hostile-name",
             "A document setting whose name would end the reference to it",
             with_parts(with_setting("A]+Sheet1!B[2", "x"), Vec::new()),
+        ),
+        (
+            "look-hostile-font",
+            "A document's own font whose name would end the markup around it",
+            with_look(&json!({"type": {"font": "x\"); #read(\"C:/secret"}})),
+        ),
+        (
+            "look-style-link",
+            "A document's change to a style that brings a script link",
+            with_look(&json!({"styles": {"key": {"text": {"link": "javascript:alert(1)"}}}})),
+        ),
+        (
+            "look-huge-size",
+            "A document's own heading of a million points",
+            with_look(&json!({"type": {"heading_size_pt": [1e6, null, null, null, null, null]}})),
         ),
         (
             "documents-old-manifest",

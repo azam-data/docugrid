@@ -232,6 +232,10 @@ pub struct Document {
     /// document its own numbers (Phase MD).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<crate::Setting>,
+    /// What it changes of the look that the file's documents share (Phase
+    /// MD).
+    #[serde(default, skip_serializing_if = "crate::DocumentLook::is_empty")]
+    pub look: crate::DocumentLook,
     /// Marks of the tables whose figures came with a template as samples
     /// (Phase 12): the first [`SAMPLE_MARK_CHARS`] hex digits of the BLAKE3
     /// hash of a table's values. A table that no longer gives its mark has
@@ -1121,6 +1125,7 @@ impl Document {
             track_changes: false,
             details: DocumentDetails::default(),
             settings: Vec::new(),
+            look: crate::DocumentLook::default(),
             sample_data: Vec::new(),
         })
     }

@@ -654,6 +654,7 @@ impl Document {
         check_short(&mut ctx, "title", &self.title, true)?;
         check_details(&mut ctx, &self.details)?;
         validate_settings(&self.settings)?;
+        self.look.validate()?;
         if self.sections.is_empty() {
             return Err(AstError::LastSection);
         }

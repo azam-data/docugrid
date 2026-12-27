@@ -298,6 +298,8 @@ fields.
   out, as may each of the three.
 - `settings`: named values, such as the period, that the data reads (see
   [Document settings](#document-settings)). May be left out.
+- `look`: what this one document of a file changes of the theme for itself. A
+  template has a theme of its own, so leave it out and put the look there.
 
 ### A section
 

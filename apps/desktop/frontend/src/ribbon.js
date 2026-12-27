@@ -226,13 +226,13 @@ const PANELS = {
             { label: 'Page setup', icon: '▭', tip: 'Paper, margins, binding, page numbers and contents lists for this section’s master page, or a new master page made from it', run: () => openPageSetup() },
             { label: 'Page design', icon: '▨', tip: 'Watermark, page background and page border for this section’s master page, or for every page of the report', run: () => openPageDesign() },
             { label: 'Page break', icon: '⤓', tip: 'Page break (Ctrl+Enter)', run: press('ins-break'), keepFocus: true },
-            { label: 'Hyphenation', icon: 'a-', tip: 'Break long English words at the end of a line with a hyphen, in the whole report, or not', run: () => toggleHyphenation() },
+            { label: 'Hyphenation', icon: 'a-', tip: 'Break long English words at the end of a line with a hyphen, in the whole report, or not', run: (e) => toggleHyphenation(e.currentTarget) },
           ],
         },
         {
           name: 'Look',
           pri: 3,
-          items: [{ label: 'Report look', icon: '🎨', tip: 'Sizes and colours of the text and headings, and heading numbers, for the whole report, with ready-made looks', run: () => openReportLook() }],
+          items: [{ label: 'Report look', icon: '🎨', tip: 'Font, sizes and colours of the text and headings, and heading numbers, for the whole file or for this document alone, with ready-made looks', run: () => openReportLook() }],
         },
         {
           name: 'Document font',

@@ -37,6 +37,8 @@ import { initSampleFigures } from './samplefigures.js';
 import { initTemplates, openTemplates } from './templates.js';
 import { openDetails } from './details.js';
 import { openSettings } from './settings.js';
+import { askScope } from './lookscope.js';
+import { changeTheme } from './themechange.js';
 import { initDocuments, showDocuments } from './documents.js';
 import { fileTitle } from './documentsmodel.js';
 import { initThumbs } from './thumbs.js';
@@ -650,11 +652,10 @@ async function start() {
     fitRibbon();
   }
   $('doc-font').addEventListener('change', async (e) => {
-    const r = await callInOrder('set_document_font', { font: e.target.value || null });
-    if (r.kind === 'document') {
-      setState(r.state);
-      emit('theme-changed');
-    } else if (r.kind === 'error') toast(r.message, 'error');
+    const font = e.target.value || null;
+    const scope = await askScope(e.target);
+    const done = scope && (await changeTheme('set_document_font', { font, scope }, 'The font could not be changed.'));
+    if (!done) fillFonts();
   });
   handleDocumentAnswer(await call('document'));
   openRecovery(false);

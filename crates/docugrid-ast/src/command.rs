@@ -8,7 +8,7 @@ use crate::model::{
 };
 use crate::settings::validate_settings;
 use crate::validate::{self, Limits, is_object_name};
-use crate::{AstError, ParagraphFormat, Setting, accept_blocks};
+use crate::{AstError, DocumentLook, ParagraphFormat, Setting, accept_blocks};
 
 /// One edit. Serialisable so the UI (Phase 4) can send commands over typed
 /// IPC; every field is validated again here, so a compromised renderer cannot
@@ -121,6 +121,10 @@ pub enum Command {
     /// All of the document's settings (Phase MD).
     SetSettings {
         settings: Vec<Setting>,
+    },
+    /// All that the document changes of the file's look (Phase MD).
+    SetLook {
+        look: Box<DocumentLook>,
     },
 }
 
@@ -440,6 +444,11 @@ impl Command {
                 validate_settings(&settings)?;
                 let old = std::mem::replace(&mut doc.settings, settings);
                 Ok(vec![Command::SetSettings { settings: old }])
+            }
+            Command::SetLook { mut look } => {
+                look.validate()?;
+                std::mem::swap(&mut doc.look, &mut look);
+                Ok(vec![Command::SetLook { look }])
             }
         }
     }

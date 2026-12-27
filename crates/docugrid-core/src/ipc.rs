@@ -5,7 +5,9 @@
 //! refused. No answer ever carries a file-system path: files are shown by
 //! file name only, and the user picks files in native dialogs.
 
-use docugrid_ast::{Command, Document, Fate, OwnStyle, SavedText, Sparkline, StyleId, Styles};
+use docugrid_ast::{
+    Command, Document, DocumentLook, Fate, OwnStyle, SavedText, Sparkline, StyleId, Styles,
+};
 use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
@@ -742,24 +744,46 @@ pub enum Request {
     Fonts,
     /// Set the document font for body text and headings (`None` or empty:
     /// Noto Sans).
-    SetDocumentFont { font: Option<String> },
+    SetDocumentFont {
+        font: Option<String>,
+        #[serde(default)]
+        scope: LookScope,
+    },
     /// Break long English words at the end of a line with a hyphen, in the
     /// whole report (Phase WP), or only in justified text (`false`).
-    SetHyphenation { on: bool },
-    /// Change the report's look: the sizes and colours of its text and
+    SetHyphenation {
+        on: bool,
+        #[serde(default)]
+        scope: LookScope,
+    },
+    /// Change the report's look: the font, sizes and colours of its text and
     /// headings, and whether headings are numbered (Phase 12). What is left
     /// out stays as it is. `type_look` in the state has them.
-    SetReportLook { look: ReportLook },
+    SetReportLook {
+        look: ReportLook,
+        #[serde(default)]
+        scope: LookScope,
+    },
     /// Change the report's own style `id`, name included, or without `id`
     /// add a new one (Phase 12). The text that uses it follows. The styles
-    /// are in the state, by the ids that the text names them by.
+    /// are in the state, by the ids that the text names them by. For the
+    /// open document alone, `style` is how the file's style `id` looks in
+    /// it; its name and kind are the file's.
     SaveStyle {
         #[serde(default)]
         id: Option<StyleId>,
         style: Box<OwnStyle>,
+        #[serde(default)]
+        scope: LookScope,
     },
     /// Take a style away; text that uses it looks as without it.
     RemoveStyle { id: StyleId },
+    /// Take back what the open document changes of the file's look (Phase
+    /// MD): of the style `style`, or without it of the report's look.
+    FollowFileLook {
+        #[serde(default)]
+        style: Option<StyleId>,
+    },
     /// Replace a Master Page's running header or footer (Phase 10 part 3:
     /// edited in place on the pages). Every section on that Master Page
     /// shows it. `pages` says which of its pages (Phase WP): the first page
@@ -2074,6 +2098,13 @@ pub struct DocState {
     pub type_look: TypeLook,
     /// The report's own styles (Phase 12), by the ids the text names.
     pub styles: Styles,
+    /// What the open document changes of the look that the file's documents
+    /// share (Phase MD); `type_look` and `styles` have it on top.
+    #[serde(skip_serializing_if = "DocumentLook::is_empty")]
+    pub own_look: DocumentLook,
+    /// The file's look without those changes, when there are any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_look: Option<FileLook>,
     /// Where the endnotes are printed (Phase WP).
     pub endnotes_at: docugrid_ast::EndnotePlace,
     /// Author, subject and keywords (Phase WP).
@@ -2224,6 +2255,25 @@ impl From<&MasterPage> for PageLook {
     }
 }
 
+/// What a change to the look is for (Phase MD).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum LookScope {
+    /// All documents of the file, but for what each changes itself.
+    #[default]
+    File,
+    /// The open document alone.
+    Document,
+}
+
+/// The look that the documents of a file share.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FileLook {
+    pub type_look: TypeLook,
+    pub styles: Styles,
+}
+
 /// What the Report look window sets of the theme's type; `None` leaves a
 /// part as it is.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -2241,6 +2291,10 @@ pub struct ReportLook {
     /// Behind callouts.
     pub callout_fill: Option<String>,
     pub number_headings: Option<bool>,
+    /// The document font; empty for Noto Sans.
+    pub font: Option<String>,
+    /// Breaks long English words with a hyphen.
+    pub hyphenate: Option<bool>,
 }
 
 impl ReportLook {
@@ -2257,6 +2311,10 @@ impl ReportLook {
         set(&mut t.link_color, self.link_color);
         set(&mut t.callout_fill, self.callout_fill);
         set(&mut t.number_headings, self.number_headings);
+        set(&mut t.hyphenate, self.hyphenate);
+        if let Some(font) = self.font {
+            t.font = (!font.is_empty()).then_some(font);
+        }
     }
 }
 
