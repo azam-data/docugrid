@@ -1,6 +1,6 @@
 //! One open document and everything around it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -2046,7 +2046,10 @@ impl<H: Host> Session<H> {
 
     /// The non-bundled fonts the document names, for the sandbox.
     fn doc_fonts(&mut self) -> DocFonts {
-        let wanted = self.doc.wanted_families(self.doc.document());
+        self.fonts_of(self.doc.wanted_families(self.doc.document()))
+    }
+
+    fn fonts_of(&mut self, wanted: BTreeSet<String>) -> DocFonts {
         let mut out = DocFonts::default();
         for family in wanted {
             let faces = match self.doc.font_faces.get(&family) {

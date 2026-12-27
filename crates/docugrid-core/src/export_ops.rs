@@ -14,13 +14,15 @@ use dgd_vault::write_atomic;
 use docugrid_ast::{
     BlockContent, BlockId, ContentsList, Document, DocumentDetails, DocumentId, Section,
 };
-use docugrid_media::ExportPreset;
+use docugrid_charts::ChartSet;
+use docugrid_media::{AssetStore, ExportPreset};
 use docugrid_typeset::theme::{Theme, names};
 use docugrid_typeset::{
     CompileError, Conformance, DocumentOptions, Group, LayerOptions, Member, RenderOptions,
 };
 
 use super::{RenderInput, Result, Session, Step, safe_file_stem, typeset_layers, typeset_message};
+use crate::data::ResolvedData;
 use crate::host::{FileKind, Host};
 use crate::ipc::{GroupExport, GroupNumbers, PdfLayer, Preset, Response};
 use crate::util::{file_name, pdf_date_now, scrub_paths};
@@ -293,8 +295,9 @@ impl<H: Host> Session<H> {
                 }
             }
         }
+        let assets = Arc::clone(&members[0].1.assets);
         Ok(Bundle {
-            front: self.front(&title, group, details)?,
+            front: self.front(&title, group, details, assets)?,
             title,
             members,
             group: Some(group.numbers),
@@ -309,17 +312,24 @@ impl<H: Host> Session<H> {
         title: &str,
         group: &GroupExport,
         details: DocumentDetails,
+        assets: Arc<AssetStore>,
     ) -> Result<Option<RenderInput>> {
         if !group.cover && !group.contents {
             return Ok(None);
         }
-        let mut input = self.snapshot(true, false);
-        input.theme = self.doc.theme.clone();
         let mut document =
             front_document(title, group.cover, group.contents).map_err(|e| e.to_string())?;
         document.details = details;
-        set_front_pages(&mut input.theme);
-        input.document = document;
+        let mut theme = self.doc.theme.clone();
+        set_front_pages(&mut theme);
+        let input = RenderInput {
+            fonts: self.fonts_of(self.doc.wanted_families(&document)),
+            data: ResolvedData::from_workbook(&document, &mut self.doc.calc),
+            charts: ChartSet::default(),
+            assets,
+            document,
+            theme,
+        };
         Ok(Some(input))
     }
 
