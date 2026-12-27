@@ -312,7 +312,7 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
         BlockContent::Paragraph { inlines, .. } => {
             check_inlines(ctx, &format!("{at}.inlines"), inlines, false, &mut count)?;
         }
-        BlockContent::Heading { level, inlines } => {
+        BlockContent::Heading { level, inlines, .. } => {
             if !(1..=BlockContent::MAX_HEADING_LEVEL).contains(level) {
                 return Err(invalid(format!("{at}.level"), "heading level must be 1-6"));
             }

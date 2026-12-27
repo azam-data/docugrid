@@ -30,7 +30,7 @@ styles, list formats and the report's look, 5 sessions).
    (Done.)
 3. **12-2a:** own styles for paragraphs and words. (Done.)
 4. **12-2b:** Headings 4 to 6 and list formats, with the styles' last ends. (Done.)
-5. **12-3:** the report's look; the phase's end.
+5. **12-3:** the report's look and alignment; the phase's end. (Done.)
 
 ## Templates with data (session 1)
 
@@ -184,18 +184,20 @@ styles, list formats and the report's look, 5 sessions).
   (`lists.spec.mjs` is new), the Windows app, real Word, typing speed (the list
   plugin looks through the blocks on each key).
 
-## For session 5 (12-3, then the phase's end)
+## The report's look and alignment (session 5)
 
-- **The report's look:** `Typography` in `theme.rs` has it all; `TypeLook` in `ipc.rs`
-  gives it to the UI, `theme_ops.rs` has the theme's undo steps (`save_style` is
-  a model for a command that sets it), and `pagelook.js` and the `--dg-` variables in
-  app.css show it in the classic editor. Heading sizes are six now: the window can
-  show three and let 4 to 6 follow (`HeadingSizes::from_three`).
-- **Numbered headings** on or off does nothing in the Word copy, which has none.
-- **Align right, and headings centred or right:** headings have no `align`;
-  `BlockContent::Heading`, `StyledAs::Heading`, `FormatPart::Align` in `style.rs` (now
-  for paragraphs only) and `[data-align]` in index.html are the places.
-- **The end:** guide pages for all five sessions (`docs/guide`: templates, own
-  styles, Headings 4 to 6, list formats and Tab, the look), then `npm run build`; the
-  typing speed on 33 and 108 pages, also with own styles and long lists; the zip under
-  85 MB; the one pull request with the full checks; merge.
+- **The look:** `set_report_look { look }` (a theme undo step; `ReportLook` in
+  `ipc.rs`: what is left out stays) and `type_look` in the state. UI:
+  `reportlook.js` (Layout > Report look), `reportlookmodel.js` (the ready-made
+  looks, the form; its `sixSizes` is `HeadingSizes::from_three`: change both).
+  `changeTheme` in `themechange.js` sends any change to the theme. A ready-made
+  look leaves the font and the heading numbers alone. **Phase MD:** each document
+  will want a look of its own over the file's.
+- **Alignment:** `BlockContent::Heading` and `StyledAs::Heading` have `align` (left
+  out at the start, so a report without one opens in an older DocuGrid);
+  `FormatPart::Align` is for headings too. `alignSelected` in `editor.js` does all
+  the selected paragraphs and headings (it was the first alone); a heading keeps its
+  place when its level changes. Keys: Ctrl+L, E, R and J, in `formatKey`
+  (`pagemath.js`) and the classic editor's keymap. Ctrl+R never loads the window again.
+- **Known limits:** the Word copy has no heading numbers; the look has no line
+  spacing (a template can set `leading_em`); lists and captions can't be aligned.

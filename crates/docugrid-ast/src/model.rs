@@ -621,6 +621,15 @@ pub enum Align {
     Justify,
 }
 
+impl Align {
+    /// Whether it is where text stands by itself.
+    #[must_use]
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+    pub fn is_start(&self) -> bool {
+        *self == Self::Start
+    }
+}
+
 /// Table layout policy (blueprint §5.2 Tables & Calc inspector).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -721,6 +730,9 @@ pub enum BlockContent {
     Heading {
         /// 1–6 ([`BlockContent::MAX_HEADING_LEVEL`]).
         level: u8,
+        /// Since Phase 12.
+        #[serde(default, skip_serializing_if = "Align::is_start")]
+        align: Align,
         inlines: Vec<Inline>,
     },
     List {
@@ -1189,7 +1201,7 @@ impl Document {
         let mut last: Option<u8> = None;
         for s in &self.sections {
             for b in &s.blocks {
-                let BlockContent::Heading { level, inlines } = &b.content else {
+                let BlockContent::Heading { level, inlines, .. } = &b.content else {
                     continue;
                 };
                 let level = *level;

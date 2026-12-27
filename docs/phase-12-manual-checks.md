@@ -3,6 +3,10 @@
 To run after the phase's last session, on the app from that build. Tell us
 the numbers of the items that fail.
 
+**If time is short**, do these first: 1 to 6 (a template with data), 13 (the list's
+pictures), 30 and 43 (Word itself, which we can't run), 46 to 52 (the look and
+alignment) and 53 (typing speed).
+
 ## Templates with tables, charts and live values (session 1)
 
 1. **Make one:** click **From template** and pick **Quarterly report**. Fill in the title and the
@@ -127,3 +131,29 @@ the numbers of the items that fail.
     should keep its letters and its first one.
 45. **Old reports:** open one made before this version. Its lists should look as they
     did.
+
+## The report's look and alignment (session 5)
+
+46. **The look:** click **Layout > Report look**. Click each ready-made look: the sample
+    should change at once. Pick **Green** and click **Apply**: headings, links and
+    callouts on the pages should be green, and one `Ctrl+Z` should take it all back.
+47. **Your own sizes:** set **Text** to 12 and **Heading 1** to 20, tick **Set Headings 4
+    to 6 too** and change one. The pages should follow. Type 60 for a heading: it should be
+    refused in words.
+48. **Heading numbers:** untick **Number the headings**. The numbers should go from the
+    pages, the contents list and the PDF. Tick it again.
+49. **Align right:** the four buttons on **Home > Paragraph** should show lines at the
+    left, middle, right and both edges, and the one that fits the cursor's paragraph
+    should be lit.
+50. **Keys:** in a paragraph press `Ctrl+E`, `Ctrl+R`, `Ctrl+J`, then `Ctrl+L`. Do
+    the same with several paragraphs selected, and in the classic editor. `Ctrl+R` must
+    never load the window again, also with the cursor in a box or window.
+51. **Headings:** centre a heading and put another at the right. Click and type in
+    them: the cursor should be where you click. A heading over two lines should be
+    centred on both.
+52. **PDF and Word:** export both with the look and the headings changed. They should
+    look as the pages do. (Word has no heading numbers.)
+53. **Typing speed:** in your longest report, type a few lines on a page near the end. It
+    should feel as quick as in the version before.
+54. **The guide:** press `F1` and open **Styles and the look of the whole report**. Do what it
+    says once.

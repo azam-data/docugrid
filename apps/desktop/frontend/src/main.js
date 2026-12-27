@@ -488,6 +488,10 @@ function shortcuts(e) {
   } else if (k === 'm' && e.altKey && !e.shiftKey && !e.getModifierState('AltGraph') && store.workspace === 'document') {
     e.preventDefault();
     newComment();
+  } else if (k === 'r') {
+    // Align right in the text; anywhere else it must not load the window
+    // again.
+    e.preventDefault();
   } else if (k === 'e' && e.shiftKey && !e.altKey && store.workspace === 'document') {
     e.preventDefault();
     toggleTracking();

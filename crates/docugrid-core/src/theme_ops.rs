@@ -11,7 +11,7 @@ use docugrid_typeset::theme::{
 
 use super::{Result, Session};
 use crate::host::Host;
-use crate::ipc::{PageSetup, Response, RunningPages, RunningPlace};
+use crate::ipc::{PageSetup, ReportLook, Response, RunningPages, RunningPlace};
 
 /// Most theme changes that can be undone.
 const THEME_UNDO_DEPTH: usize = 100;
@@ -89,6 +89,16 @@ impl<H: Host> Session<H> {
         let mut theme = self.doc.theme.clone();
         theme.typography.hyphenate = on;
         self.change_theme("Hyphenation", theme, None)?;
+        Ok(self.document_response())
+    }
+
+    /// Changes the sizes and colours of the report's text and headings, and
+    /// whether headings are numbered (Phase 12). One undo step.
+    pub(super) fn set_report_look(&mut self, look: ReportLook) -> Result<Response> {
+        let mut theme = self.doc.theme.clone();
+        look.apply_to(&mut theme.typography);
+        theme.validate().map_err(|e| e.to_string())?;
+        self.change_theme("Report look", theme, None)?;
         Ok(self.document_response())
     }
 

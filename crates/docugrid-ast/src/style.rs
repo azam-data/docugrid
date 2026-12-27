@@ -134,17 +134,12 @@ pub struct OwnStyle {
     #[serde(default, skip_serializing_if = "Marks::is_plain")]
     pub text: Marks,
     /// Paragraph styles only.
-    #[serde(default, skip_serializing_if = "is_start")]
+    #[serde(default, skip_serializing_if = "Align::is_start")]
     pub align: Align,
     /// Spacing, indents, borders and page flow, without a style of its own.
     /// Paragraph styles only.
     #[serde(default, skip_serializing_if = "ParagraphFormat::is_auto")]
     pub format: ParagraphFormat,
-}
-
-#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
-fn is_start(a: &Align) -> bool {
-    *a == Align::Start
 }
 
 /// A part of a paragraph's look that comes from its style as a whole, or
@@ -371,11 +366,14 @@ impl Block {
             return;
         };
         let mut format = self.format.over(&style.format);
-        if let BlockContent::Paragraph { align, .. } = &mut self.content {
+        if let BlockContent::Paragraph { align, .. } | BlockContent::Heading { align, .. } =
+            &mut self.content
+        {
             if !format.sets(FormatPart::Align, *align != Align::Start) {
                 *align = style.align;
             }
-        } else {
+        }
+        if !matches!(self.content, BlockContent::Paragraph { .. }) {
             format.tabs.clear();
             format.drop_cap_lines = None;
         }

@@ -30,11 +30,13 @@ A few things can't be done on the pages yet, such as changing a contents list. F
 The style box on the **Home** tab sets what a paragraph is:
 
 - **Normal:** ordinary text.
-- **Heading 1**, **Heading 2**, **Heading 3:** titles for the parts of your report, from biggest to smallest. Use them in order: Heading 2 sits under Heading 1.
+- **Heading 1** to **Heading 6:** titles for the parts of your report, from biggest to smallest. Use them in order: Heading 2 sits under Heading 1.
 - **Callout:** a highlighted note that stands out from the text.
 - **Quote:** words quoted from someone else.
 
-Typing shortcuts work too. At the start of an empty line, type `#` and a space for Heading 1, `##` for Heading 2, or `###` for Heading 3.
+Typing shortcuts work too. At the start of an empty line, type `#` and a space for Heading 1, `##` for Heading 2, and so on up to `######`.
+
+You can add styles of your own to the box: see [Styles and the look of the whole report](styles.md).
 
 > **Start with Heading 1.** The first heading in the report must be Heading 1, or the PDF cannot be made. After that, do not skip a level: a Heading 3 goes under a Heading 2. Use headings, not just big bold text: headings make the outline and the PDF's bookmarks, and screen readers use them to find their way.
 
@@ -50,10 +52,13 @@ Typing shortcuts work too. At the start of an empty line, type `#` and a space f
 
 - Type `-` and a space for a bullet list, or `1.` and a space for a numbered list. Or click the list buttons on the **Home** tab.
 - Press `Enter` for the next item. Press `Enter` on an empty item to end the list.
+- Press `Tab` at the start of an item to put it under the one above, and `Shift+Tab` to bring it out again.
+- Click **1.a▾** for other marks: a), i., 1.1, dashes, ticks or a sign of your own. They count for the level the cursor is in.
+- The same menu has **Start at…** for the first number, and **Continue the list above** to go on counting after a paragraph in between.
 
-## Line up a paragraph
+## Line up a paragraph or heading
 
-On the **Home** tab, pick **Align to start**, **Centre** or **Justify**. *Start* means left for English, and right for Arabic.
+Use the four buttons on the **Home** tab, or the keys: left (`Ctrl+L`), centre (`Ctrl+E`), right (`Ctrl+R`) or justified (`Ctrl+J`), where both edges are straight. In Arabic text, left and right change places.
 
 Line spacing, indents, tab stops and borders are in [Spacing, tabs and borders of a paragraph](paragraphs.md).
 

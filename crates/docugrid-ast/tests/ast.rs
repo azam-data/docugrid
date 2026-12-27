@@ -35,6 +35,7 @@ fn sample() -> Document {
         format: Default::default(),
         track: Default::default(),
         content: BlockContent::Heading {
+            align: Align::Start,
             level: 1,
             inlines: vec![Inline::text("Liquidity")],
         },
@@ -443,6 +444,7 @@ fn undo_redo_limit_and_coalescing() {
     for text in ["L", "Li", "Liq"] {
         let mut b = doc.block(&BlockId::new("h1").unwrap()).unwrap().clone();
         b.content = BlockContent::Heading {
+            align: Align::Start,
             level: 1,
             inlines: vec![Inline::text(text)],
         };

@@ -381,18 +381,38 @@ fn word_looks(now: &Marks, was: &Marks) -> Vec<String> {
     out
 }
 
+/// What to say of text that stands as `align` and stood otherwise.
+fn new_align(align: Align, old: Align) -> Option<String> {
+    let words = match align {
+        Align::Start => "aligned to its start",
+        Align::Center => "centred",
+        Align::End => "aligned to its end",
+        Align::Justify => "justified",
+    };
+    (align != old).then(|| words.into())
+}
+
 /// How a paragraph, heading or list looks that looked otherwise before.
 fn block_looks(block: &Block, change: &LookChange) -> Vec<String> {
     let was = &change.was;
     let mut out = Vec::new();
     match (&block.content, &was.styled) {
-        (BlockContent::Heading { level, .. }, StyledAs::Heading { level: old }) if level == old => {
+        (BlockContent::Heading { level, align, .. }, was) => {
+            let (old_level, old_align) = match was {
+                StyledAs::Heading { level, align } => (Some(*level), *align),
+                StyledAs::Paragraph { align, .. } => (None, *align),
+                StyledAs::List { .. } => (None, Align::Start),
+            };
+            if Some(*level) != old_level {
+                out.push(format!("heading {level}"));
+            }
+            out.extend(new_align(*align, old_align));
         }
-        (BlockContent::Heading { level, .. }, _) => out.push(format!("heading {level}")),
         (BlockContent::Paragraph { style, align, .. }, was) => {
             let (old_style, old_align) = match was {
                 StyledAs::Paragraph { style, align } => (Some(*style), *align),
-                _ => (None, Align::Start),
+                StyledAs::Heading { align, .. } => (None, *align),
+                StyledAs::List { .. } => (None, Align::Start),
             };
             if Some(*style) != old_style {
                 let style = match style {
@@ -402,15 +422,7 @@ fn block_looks(block: &Block, change: &LookChange) -> Vec<String> {
                 };
                 out.push(style.into());
             }
-            if *align != old_align {
-                let align = match align {
-                    Align::Start => "aligned to its start",
-                    Align::Center => "centred",
-                    Align::End => "aligned to its end",
-                    Align::Justify => "justified",
-                };
-                out.push(align.into());
-            }
+            out.extend(new_align(*align, old_align));
         }
         (
             BlockContent::List { ordered, look, .. },

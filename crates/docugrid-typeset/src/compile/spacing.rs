@@ -152,11 +152,7 @@ impl Ctx<'_> {
             None if args.is_empty() => inner,
             None => format!("#par({})[{inner}]", args.join(", ")),
         };
-        match align {
-            Align::Start | Align::Justify => inner,
-            Align::Center => format!("#align(center)[{inner}]"),
-            Align::End => format!("#align(end)[{inner}]"),
-        }
+        aligned(align, inner)
     }
 
     /// The line spacing of a heading or a list, with everything in it.
@@ -401,6 +397,24 @@ impl Ctx<'_> {
             self.column_mm
         };
         block.format.indents(&block.content, width)
+    }
+}
+
+/// `inner` standing at the middle or the end of its lines. Text that is
+/// justified is a matter of its paragraph (`par`).
+fn aligned(align: Align, inner: String) -> String {
+    match align {
+        Align::Start | Align::Justify => inner,
+        Align::Center => format!("#align(center)[{inner}]"),
+        Align::End => format!("#align(end)[{inner}]"),
+    }
+}
+
+/// As [`aligned`], for a heading.
+pub(super) fn aligned_heading(align: Align, heading: String) -> String {
+    match align {
+        Align::Justify => format!("#[#set par(justify: true)\n{heading}]"),
+        _ => aligned(align, heading),
     }
 }
 

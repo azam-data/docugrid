@@ -88,7 +88,7 @@ export function blockToNode(b) {
     case 'paragraph':
       return schema.nodes.paragraph.create({ ...text, style: c.style || 'normal', align: c.align || 'start' }, inlinesToNodes(c.inlines));
     case 'heading':
-      return schema.nodes.heading.create({ ...text, level: c.level }, inlinesToNodes(c.inlines));
+      return schema.nodes.heading.create({ ...text, level: c.level, align: c.align || 'start' }, inlinesToNodes(c.inlines));
     case 'list':
       return schema.nodes.list.create({ ...text, ordered: c.ordered, look: cleanLook(c.look, c.ordered) }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
     case 'table':
@@ -245,7 +245,7 @@ function itemsTo(listNode) {
 
 const STYLED = {
   paragraph: ({ style, align }) => ({ type: 'paragraph', style, align }),
-  heading: ({ level }) => ({ type: 'heading', level }),
+  heading: ({ level, align }) => ({ type: 'heading', level, ...(align !== 'start' && { align }) }),
   list: ({ ordered, look }) => ({ type: 'list', ordered, ...(look && { look }) }),
 };
 
@@ -271,7 +271,7 @@ export function nodeToBlock(node) {
       block.content = { type: 'paragraph', style: a.style, align: a.align, inlines: nodesToInlines(node) };
       break;
     case 'heading':
-      block.content = { type: 'heading', level: a.level, inlines: nodesToInlines(node) };
+      block.content = { ...STYLED.heading(a), inlines: nodesToInlines(node) };
       break;
     case 'list':
       block.content = { ...STYLED.list(a), items: itemsTo(node) };

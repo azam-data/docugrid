@@ -811,7 +811,7 @@ impl Ctx<'_> {
                 }
                 let kind = match &b.content {
                     _ if b.is_gone() => continue,
-                    BlockContent::Heading { level, inlines } => ElemKind::Heading {
+                    BlockContent::Heading { level, inlines, .. } => ElemKind::Heading {
                         level: (*level).clamp(1, 3),
                         text: plain(inlines, self.data()),
                     },
@@ -1583,7 +1583,11 @@ impl Ctx<'_> {
                     ParagraphStyle::Quote => format!("#quote(block: true)[{inner}]"),
                 }
             }
-            BlockContent::Heading { level, inlines } => {
+            BlockContent::Heading {
+                level,
+                align,
+                inlines,
+            } => {
                 self.slot = Slot::Body;
                 self.in_heading = true;
                 let inner = self.inlines(inlines, &block.id);
@@ -1599,7 +1603,8 @@ impl Ctx<'_> {
                     if self.gone { UNLISTED } else { "..dg-hx" }
                 );
                 let heading = self.heading_number(heading);
-                self.line_spacing(block, heading)
+                let heading = self.line_spacing(block, heading);
+                spacing::aligned_heading(*align, heading)
             }
             BlockContent::List {
                 ordered,

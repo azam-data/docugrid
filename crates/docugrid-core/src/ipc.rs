@@ -13,8 +13,8 @@ use docugrid_pipeline::Value as PipelineValue;
 use docugrid_pipeline::{Cardinality, PivotLayout};
 use docugrid_spell::English;
 use docugrid_typeset::theme::{
-    Binding, Generated, LineNumbers, Margins, MasterPage, Numbering, Orientation, PageBackground,
-    PageBorder, Paper, Running, RunningPair, Typography, Watermark,
+    Binding, Generated, HeadingSizes, LineNumbers, Margins, MasterPage, Numbering, Orientation,
+    PageBackground, PageBorder, Paper, Running, RunningPair, Typography, Watermark,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -677,6 +677,10 @@ pub enum Request {
     /// Break long English words at the end of a line with a hyphen, in the
     /// whole report (Phase WP), or only in justified text (`false`).
     SetHyphenation { on: bool },
+    /// Change the report's look: the sizes and colours of its text and
+    /// headings, and whether headings are numbered (Phase 12). What is left
+    /// out stays as it is. `type_look` in the state has them.
+    SetReportLook { look: ReportLook },
     /// Change the report's own style `id`, name included, or without `id`
     /// add a new one (Phase 12). The text that uses it follows. The styles
     /// are in the state, by the ids that the text names them by.
@@ -2113,6 +2117,42 @@ impl From<&MasterPage> for PageLook {
             generated: mp.generated.clone(),
             setup: PageSetup::from(mp),
         }
+    }
+}
+
+/// What the Report look window sets of the theme's type; `None` leaves a
+/// part as it is.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ReportLook {
+    /// 6 to 24.
+    pub body_size_pt: Option<f64>,
+    /// Heading 1 to 3, with 4 to 6 following, or all six; each 6 to 48.
+    pub heading_size_pt: Option<HeadingSizes>,
+    /// Colours are `#RRGGBB`.
+    pub text_color: Option<String>,
+    pub heading_color: Option<String>,
+    pub link_color: Option<String>,
+    /// Behind callouts.
+    pub callout_fill: Option<String>,
+    pub number_headings: Option<bool>,
+}
+
+impl ReportLook {
+    pub(crate) fn apply_to(self, t: &mut Typography) {
+        fn set<T>(part: &mut T, value: Option<T>) {
+            if let Some(value) = value {
+                *part = value;
+            }
+        }
+        set(&mut t.body_size_pt, self.body_size_pt);
+        set(&mut t.heading_size_pt, self.heading_size_pt);
+        set(&mut t.text_color, self.text_color);
+        set(&mut t.heading_color, self.heading_color);
+        set(&mut t.link_color, self.link_color);
+        set(&mut t.callout_fill, self.callout_fill);
+        set(&mut t.number_headings, self.number_headings);
     }
 }
 

@@ -134,13 +134,7 @@ export function openPageSetup() {
 /** Turns hyphenation of the report's long English words on or off. */
 export async function toggleHyphenation() {
   const on = !(store.state && store.state.type_look && store.state.type_look.hyphenate);
-  const r = await callInOrder('set_hyphenation', { on });
-  if (r.kind !== 'document') {
-    toast(r.message || 'Hyphenation could not be changed.', 'error');
-    return;
-  }
-  setState(r.state);
-  emit('theme-changed');
+  if (!(await changeTheme('set_hyphenation', { on }, 'Hyphenation could not be changed.'))) return;
   toast(on ? 'Long words are hyphenated now, in the whole report.' : 'Hyphenation is off: only justified text is hyphenated.');
   window.setTimeout(focusDocument, 0);
 }

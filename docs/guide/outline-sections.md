@@ -2,7 +2,7 @@
 
 ## The outline
 
-The **Outline** on the left of the page lists everything in your report, in order. Headings are shown with **H1**, **H2** or **H3**, and the text under a heading is indented below it. To show or hide the outline, click **Outline** on the **Layout** or **View** tab of the ribbon.
+The **Outline** on the left of the page lists everything in your report, in order. Headings are shown with **H1** to **H6**, and the text under a heading is indented below it. To show or hide the outline, click **Outline** on the **Layout** or **View** tab of the ribbon.
 
 ![The outline panel beside the page, listing the report's sections and blocks](img/outline.jpg)
 

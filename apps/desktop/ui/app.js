@@ -13257,6 +13257,10 @@
     if (apart.length) out.not_from_style = apart;
     return cleanFormat(out);
   }
+  function shownAlign({ align, format: format3 }, styles) {
+    if (align !== "start" || format3?.not_from_style?.includes("align")) return align;
+    return paragraphStyle(format3, styles)?.align ?? "start";
+  }
   function alignAttrs(align, format3, styles) {
     const style = paragraphStyle(format3, styles);
     if (!style) return { align, format: format3 };
@@ -13444,6 +13448,7 @@
     const v = dom.getAttribute(name);
     return values.includes(v) ? { [attr]: v } : {};
   }
+  var pastedAlign = (dom) => oneOf(dom, "data-align", "align", ["center", "end", "justify"]);
   var pastedFormat = (dom) => readFormat(dom.getAttribute("data-format"));
   var pastedList = (dom, ordered) => ({ ordered, look: readLook(dom.getAttribute("data-look"), ordered), format: pastedFormat(dom) });
   function pastedNote(dom) {
@@ -13513,7 +13518,7 @@
         ],
         parseDOM: [
           // The attributes are the paste cleaner's own (paste.js).
-          { tag: "p", getAttrs: (dom) => ({ ...pastedLook(dom), ...oneOf(dom, "data-align", "align", ["center", "end", "justify"]), ...oneOf(dom, "data-style", "style", ["callout", "quote"]) }) },
+          { tag: "p", getAttrs: (dom) => ({ ...pastedLook(dom), ...pastedAlign(dom), ...oneOf(dom, "data-style", "style", ["callout", "quote"]) }) },
           { tag: "blockquote", getAttrs: () => ({ style: "quote" }) },
           { tag: "pre" },
           { tag: "div", priority: 10 }
@@ -13523,9 +13528,13 @@
         group: "block",
         content: "inline*",
         defining: true,
-        attrs: { ...textAttrs, level: { default: 1 } },
-        toDOM: (node) => [`h${node.attrs.level}`, domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level}` }), 0],
-        parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedLook(dom), level: n }) }))
+        attrs: { ...textAttrs, level: { default: 1 }, align: { default: "start" } },
+        toDOM: (node) => [
+          `h${node.attrs.level}`,
+          domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level} align-${node.attrs.align}` }),
+          0
+        ],
+        parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedLook(dom), ...pastedAlign(dom), level: n }) }))
       },
       list: {
         group: "block",
@@ -13987,7 +13996,7 @@
       case "paragraph":
         return schema.nodes.paragraph.create({ ...text2, style: c.style || "normal", align: c.align || "start" }, inlinesToNodes(c.inlines));
       case "heading":
-        return schema.nodes.heading.create({ ...text2, level: c.level }, inlinesToNodes(c.inlines));
+        return schema.nodes.heading.create({ ...text2, level: c.level, align: c.align || "start" }, inlinesToNodes(c.inlines));
       case "list":
         return schema.nodes.list.create({ ...text2, ordered: c.ordered, look: cleanLook(c.look, c.ordered) }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
       case "table":
@@ -14134,7 +14143,7 @@
   }
   var STYLED = {
     paragraph: ({ style, align }) => ({ type: "paragraph", style, align }),
-    heading: ({ level }) => ({ type: "heading", level }),
+    heading: ({ level, align }) => ({ type: "heading", level, ...align !== "start" && { align } }),
     list: ({ ordered, look: look2 }) => ({ type: "list", ordered, ...look2 && { look: look2 } })
   };
   function blockLook({ type, attrs }) {
@@ -14156,7 +14165,7 @@
         block3.content = { type: "paragraph", style: a.style, align: a.align, inlines: nodesToInlines(node) };
         break;
       case "heading":
-        block3.content = { type: "heading", level: a.level, inlines: nodesToInlines(node) };
+        block3.content = { ...STYLED.heading(a), inlines: nodesToInlines(node) };
         break;
       case "list":
         block3.content = { ...STYLED.list(a), items: itemsTo(node) };
@@ -14305,10 +14314,10 @@
   var heavier = (a, b) => (!a || b && WEIGHT.indexOf(b.style) > WEIGHT.indexOf(a.style) ? b : a) || null;
   function spansIn({ merges, row_numbers: rows, col_numbers: cols }) {
     const spans = /* @__PURE__ */ new Map();
-    const within3 = (list2, from, to) => list2.flatMap((n, i2) => n >= from && n <= to ? [i2] : []);
+    const within4 = (list2, from, to) => list2.flatMap((n, i2) => n >= from && n <= to ? [i2] : []);
     for (const m of merges || []) {
-      const down = within3(rows, m.top, m.bottom);
-      const across = within3(cols, m.left, m.right);
+      const down = within4(rows, m.top, m.bottom);
+      const across = within4(cols, m.left, m.right);
       for (const r of down) for (const c of across) spans.set(`${r},${c}`, null);
       if (down.length && across.length) spans.set(`${down[0]},${across[0]}`, { rows: down.length, cols: across.length, row: m.top, col: m.left });
     }
@@ -17108,9 +17117,9 @@
     const rtl = (node.closest("[dir]")?.getAttribute("dir") || "").toLowerCase() === "rtl";
     if (rtl) el.setAttribute("dir", "rtl");
     keepFormat(node, el);
-    if (tag === "p") {
-      const mine = node.classList.contains("doc-p") ? node.className : "";
-      const style = /\bstyle-(callout|quote)\b/.exec(mine)?.[1] || (at.quote ? "quote" : null);
+    if (tag === "p" || /^h[1-6]$/.test(tag)) {
+      const mine = /\bdoc-(p|heading)\b/.test(node.className) ? node.className : "";
+      const style = tag === "p" && (/\bstyle-(callout|quote)\b/.exec(mine)?.[1] || (at.quote ? "quote" : null));
       const align = /\balign-(center|end|justify)\b/.exec(mine)?.[1] || (keep ? paragraphAlign(look2.align, rtl) : null);
       if (style) el.setAttribute("data-style", style);
       if (align) el.setAttribute("data-align", align);
@@ -18630,7 +18639,8 @@
     if (!e.ctrlKey || e.altKey || e.metaKey) return null;
     if (isEqualsKey(e)) return e.shiftKey ? "superscript" : "subscript";
     if (e.shiftKey) return null;
-    return { b: "bold", i: "italic", u: "underline" }[e.key.toLowerCase()] || null;
+    const keys2 = { b: "bold", i: "italic", u: "underline", l: "alignStart", e: "alignCenter", r: "alignEnd", j: "alignJustify" };
+    return keys2[e.key.toLowerCase()] || null;
   }
   function editPlainText(text2, anchor, head2, kind, key = "") {
     const from = Math.max(0, Math.min(anchor, head2, text2.length));
@@ -19267,6 +19277,16 @@
     view.dispatch(view.state.tr.setNodeMarkup(b.pos, null, { ...b.node.attrs, ...attrs }));
     view.focus();
   }
+  function alignSelected(align) {
+    const { doc: doc3, selection, tr } = view.state;
+    doc3.nodesBetween(selection.from, selection.to, (node, pos) => {
+      if (node.type === schema.nodes.section) return true;
+      if (node.type.spec.attrs?.align) tr.setNodeMarkup(pos, null, { ...node.attrs, ...alignAttrs(align, node.attrs.format, store.state?.styles) });
+      return false;
+    });
+    if (tr.docChanged) view.dispatch(tr.setMeta("label", "Alignment"));
+    view.focus();
+  }
   function applyStyle2(value2) {
     const b = currentBlock(view.state);
     if (!b) return;
@@ -19275,14 +19295,15 @@
       if (b.node.attrs.format?.style) setBlockAttrs({ format: kept.format });
       return;
     }
+    const { align } = b.node.attrs;
     let type;
     let attrs;
     if (value2.startsWith("h")) {
       type = schema.nodes.heading;
-      attrs = { ...kept, level: Number(value2.slice(1)) };
+      attrs = { ...kept, level: Number(value2.slice(1)), align };
     } else {
       type = schema.nodes.paragraph;
-      attrs = { ...kept, style: value2, align: b.node.attrs.align || "start" };
+      attrs = { ...kept, style: value2, align };
     }
     view.dispatch(view.state.tr.setNodeMarkup(b.pos, type, attrs));
     view.focus();
@@ -19441,10 +19462,11 @@
     wordStyle: (id) => applyMark("own_style", id ? { id } : null),
     font: (v) => applyMark("font", v ? { value: v } : null),
     size: (v) => applyMark("size", v ? { value: Number(v) } : null),
-    align: (v) => {
-      const b = currentBlock(view.state);
-      if (b && b.node.type === schema.nodes.paragraph) setBlockAttrs(alignAttrs(v, b.node.attrs.format, store.state?.styles));
-    },
+    align: alignSelected,
+    alignStart: () => alignSelected("start"),
+    alignCenter: () => alignSelected("center"),
+    alignEnd: () => alignSelected("end"),
+    alignJustify: () => alignSelected("justify"),
     list: toggleList,
     /** Changes how the list here is marked (`listlook.js`), or makes one. */
     changeList: (change2) => changeList(change2)(view.state, view.dispatch),
@@ -20196,7 +20218,7 @@
     const tr = state.tr.delete(start2, end);
     const pos = $s.before();
     const node = tr.doc.nodeAt(pos);
-    return tr.setNodeMarkup(pos, schema.nodes.heading, { ...keptAttrs(node), level });
+    return tr.setNodeMarkup(pos, schema.nodes.heading, { ...keptAttrs(node), align: node.attrs.align, level });
   }
   function listRule(state, start2, end, ordered, marker = null) {
     const $s = state.doc.resolve(start2);
@@ -20215,6 +20237,10 @@
         "Mod-b": toggleMark(schema.marks.bold),
         "Mod-i": toggleMark(schema.marks.italic),
         "Mod-u": toggleMark(schema.marks.underline),
+        "Mod-l": () => (editorCommands.alignStart(), true),
+        "Mod-e": () => (editorCommands.alignCenter(), true),
+        "Mod-r": () => (editorCommands.alignEnd(), true),
+        "Mod-j": () => (editorCommands.alignJustify(), true),
         "Mod-=": () => (editorCommands.subscript(), true),
         "Shift-Mod-=": () => (editorCommands.superscript(), true),
         "Mod-z": () => {
@@ -20393,6 +20419,8 @@
       $("fmt-dir").textContent = { auto: "⇄ Auto", ltr: "⇄ LTR", rtl: "⇄ RTL" }[b.node.attrs.dir || "auto"];
       $("fmt-lang").value = b.node.attrs.lang || "";
     }
+    const align = b?.node.attrs.align && shownAlign(b.node.attrs, store.state?.styles);
+    for (const btn of document.querySelectorAll("[data-align]")) btn.classList.toggle("btn-active", btn.dataset.align === align);
     const marks = v.state.storedMarks || v.state.selection.$from.marks();
     const look2 = shownMarks(lookOfMarks(marks), b?.node.attrs.format, store.state?.styles);
     for (const name of ["bold", "italic", "underline", "strike"]) {
@@ -27969,7 +27997,7 @@
     const { parent } = selection.$from;
     const { level, style, align, format: format3 } = parent.attrs;
     let block3 = null;
-    if (parent.type === schema.nodes.heading) block3 = { type: parent.type, attrs: { level, format: format3 } };
+    if (parent.type === schema.nodes.heading) block3 = { type: parent.type, attrs: { level, align, format: format3 } };
     if (parent.type === schema.nodes.paragraph) block3 = { type: parent.type, attrs: { style, align, format: format3 } };
     return { marks: marks.filter((m) => PAINTED.includes(m.type)), block: block3 };
   }
@@ -28295,6 +28323,18 @@
     }
   }
 
+  // src/themechange.js
+  async function changeTheme2(cmd, args, sorry) {
+    const r = await callInOrder(cmd, args);
+    if (r.kind !== "document") {
+      toast(r.message || sorry, "error");
+      return false;
+    }
+    setState(r.state);
+    emit("theme-changed");
+    return true;
+  }
+
   // src/ownstyles.js
   var KINDS5 = { paragraph: "Paragraphs", character: "Words" };
   var stylesNow = () => store.state?.styles ?? {};
@@ -28341,9 +28381,7 @@
     const look2 = lookOfMarks(marks);
     if (kind === "character") return { kind, text: styleText(marksOver({ ...look2, style: void 0 }, stylesNow()[look2.style]?.text)) };
     const format3 = shownFormat(node?.attrs.format, stylesNow());
-    const own = stylesNow()[node?.attrs.format?.style];
-    const apart = node?.attrs.format?.not_from_style?.includes("align");
-    const align = node?.attrs.align && node.attrs.align !== "start" ? node.attrs.align : !apart && own?.align || "start";
+    const align = node?.attrs.align ? shownAlign(node.attrs, stylesNow()) : "start";
     return { kind, text: styleText(shownMarks(look2, node?.attrs.format, stylesNow())), align, ...format3 && { format: format3 } };
   }
   function fillBox() {
@@ -28370,16 +28408,7 @@
     }
     sheet?.replaceSync(stylesCss(stylesNow()));
   }
-  async function send(cmd, args) {
-    const r = await callInOrder(cmd, args);
-    if (r.kind !== "document") {
-      toast(r.message || "The styles could not be changed.", "error");
-      return false;
-    }
-    setState(r.state);
-    emit("theme-changed");
-    return true;
-  }
+  var send = (cmd, args) => changeTheme2(cmd, args, "The styles could not be changed.");
   function uses(id) {
     let count3 = 0;
     editorView().state.doc.descendants((node) => {
@@ -28748,13 +28777,7 @@
   }
   async function toggleHyphenation() {
     const on2 = !(store.state && store.state.type_look && store.state.type_look.hyphenate);
-    const r = await callInOrder("set_hyphenation", { on: on2 });
-    if (r.kind !== "document") {
-      toast(r.message || "Hyphenation could not be changed.", "error");
-      return;
-    }
-    setState(r.state);
-    emit("theme-changed");
+    if (!await changeTheme("set_hyphenation", { on: on2 }, "Hyphenation could not be changed.")) return;
     toast(on2 ? "Long words are hyphenated now, in the whole report." : "Hyphenation is off: only justified text is hyphenated.");
     window.setTimeout(focusDocument, 0);
   }
@@ -30975,6 +30998,116 @@
     });
   }
 
+  // src/reportlookmodel.js
+  var READY_LOOKS = [
+    { name: "DocuGrid blue", body: 10.5, headings: [17, 13.5, 11.5], text: "#1F2328", heading: "#0B3D6B", link: "#0B5CAD", callout: "#EEF3F8" },
+    { name: "Black", body: 10.5, headings: [17, 13.5, 11.5], text: "#000000", heading: "#000000", link: "#1A3E72", callout: "#F2F2F2" },
+    { name: "Green", body: 10.5, headings: [17, 13.5, 11.5], text: "#1F2328", heading: "#14532D", link: "#166534", callout: "#EDF5EF" },
+    { name: "Burgundy", body: 10.5, headings: [17, 13.5, 11.5], text: "#1F2328", heading: "#6B1D2E", link: "#8C2F39", callout: "#F8EFF0" },
+    { name: "Compact", body: 9.5, headings: [14, 12, 10.5], text: "#1F2328", heading: "#0B3D6B", link: "#0B5CAD", callout: "#EEF3F8" },
+    { name: "Large print", body: 14, headings: [24, 19, 16], text: "#000000", heading: "#0B3D6B", link: "#0B5CAD", callout: "#EEF3F8" }
+  ];
+  var sixSizes = (three) => [...three, ...[11, 10.5, 10].map((size) => Math.min(size, three[2]))];
+  var formFromReady = ({ body, headings, text: text2, heading: heading2, link, callout }) => ({
+    body,
+    ...Object.fromEntries(sixSizes(headings).map((size, i2) => [`h${i2 + 1}`, size])),
+    small: false,
+    text: text2,
+    heading: heading2,
+    link,
+    callout
+  });
+  function formFromLook(look2) {
+    const headings = look2.heading_size_pt.slice(0, 3);
+    const form = formFromReady({ body: look2.body_size_pt, headings, text: look2.text_color, heading: look2.heading_color, link: look2.link_color, callout: look2.callout_fill });
+    look2.heading_size_pt.forEach((size, i2) => {
+      form.small ||= size !== form[`h${i2 + 1}`];
+      form[`h${i2 + 1}`] = size;
+    });
+    return { ...form, numbers: look2.number_headings };
+  }
+  var within3 = (size, least, most) => size >= least && size <= most;
+  function lookFromForm(values) {
+    if (!within3(values.body, 6, 24)) return { error: "The text size must be 6 to 24 points." };
+    const sizes = [1, 2, 3, 4, 5, 6].slice(0, values.small ? 6 : 3).map((n) => values[`h${n}`]);
+    if (!sizes.every((size) => within3(size, 6, 48))) return { error: "The sizes of headings must be 6 to 48 points." };
+    return {
+      look: {
+        body_size_pt: values.body,
+        heading_size_pt: sizes,
+        text_color: values.text.toUpperCase(),
+        heading_color: values.heading.toUpperCase(),
+        link_color: values.link.toUpperCase(),
+        callout_fill: values.callout.toUpperCase(),
+        number_headings: values.numbers
+      }
+    };
+  }
+
+  // src/reportlook.js
+  function lookSample(type) {
+    const numbers = [h("span", null, "1  "), h("span", null, "1.1  ")];
+    const node = h(
+      "div",
+      { class: "look-sample", "aria-hidden": "true" },
+      h("div", { class: "look-h1" }, numbers[0], "Heading 1"),
+      h("div", { class: "look-h2" }, numbers[1], "Heading 2"),
+      h("p", null, "The report’s text, with ", h("span", { class: "look-link" }, "a link"), " in it."),
+      h("p", { class: "look-callout" }, "A callout.")
+    );
+    const draw6 = (look2) => {
+      const vars = typeVars({ ...type, ...look2, heading_size_pt: look2.heading_size_pt.length === 3 ? sixSizes(look2.heading_size_pt) : look2.heading_size_pt });
+      for (const [name, value2] of Object.entries(vars)) node.style.setProperty(name, value2);
+      for (const n of numbers) show(n, look2.number_headings);
+    };
+    return { node, draw: draw6 };
+  }
+  function openReportLook() {
+    const type = store.state?.type_look;
+    if (!type) return;
+    const { inputs, number, color: color2, tick, read } = formFields("rl", formFromLook(type));
+    const sample = lookSample(type);
+    const small = row(number("h4", "Heading 4"), number("h5", "Heading 5"), number("h6", "Heading 6"));
+    const follow3 = () => {
+      show(small, inputs.small.checked);
+      const { look: look2 } = lookFromForm(read());
+      if (look2) sample.draw(look2);
+    };
+    const start2 = (ready) => {
+      for (const [id, value2] of Object.entries(formFromReady(ready))) {
+        if (inputs[id].type === "checkbox") inputs[id].checked = value2;
+        else inputs[id].value = inputs[id].type === "color" ? value2.toLowerCase() : value2;
+      }
+      follow3();
+    };
+    const form = h(
+      "div",
+      { class: "page-setup report-look", oninput: follow3 },
+      h("p", { class: "muted" }, "This is the look of the whole report. Text with a size, colour or style of its own keeps it."),
+      h("div", { class: "look-ready", role: "group", "aria-label": "Ready-made looks" }, READY_LOOKS.map((r) => h("button", { class: "btn-subtle", type: "button", onclick: () => start2(r) }, r.name))),
+      sample.node,
+      heading("Sizes (points)"),
+      row(number("body", "Text"), number("h1", "Heading 1"), number("h2", "Heading 2"), number("h3", "Heading 3")),
+      tick("small", "Set Headings 4 to 6 too"),
+      small,
+      heading("Colours"),
+      row(color2("text", "Text"), color2("heading", "Headings"), color2("link", "Links"), color2("callout", "Callouts")),
+      heading("Headings"),
+      tick("numbers", "Number the headings: 1, 1.1, 1.1.1")
+    );
+    follow3();
+    dialog("Report look", form, [], "Apply", async () => {
+      const { look: look2, error } = lookFromForm(read());
+      if (error) {
+        toast(error, "error");
+        return false;
+      }
+      if (!await changeTheme2("set_report_look", { look: look2 }, "The look could not be changed.")) return false;
+      window.setTimeout(focusDocument, 0);
+      return true;
+    });
+  }
+
   // src/guidepages.js
   var GUIDE = {
     "chapters": [
@@ -30993,6 +31126,7 @@
         "pages": [
           "typing",
           "paragraphs",
+          "styles",
           "checking",
           "reviewing",
           "fonts-languages",
@@ -33431,19 +33565,11 @@
                 },
                 {
                   "t": "text",
-                  "v": ", "
+                  "v": " to "
                 },
                 {
                   "t": "bold",
-                  "v": "Heading 2"
-                },
-                {
-                  "t": "text",
-                  "v": ", "
-                },
-                {
-                  "t": "bold",
-                  "v": "Heading 3:"
+                  "v": "Heading 6:"
                 },
                 {
                   "t": "text",
@@ -33493,15 +33619,33 @@
               },
               {
                 "t": "text",
-                "v": " for Heading 2, or "
+                "v": " for Heading 2, and so on up to "
               },
               {
                 "t": "code",
-                "v": "###"
+                "v": "######"
               },
               {
                 "t": "text",
-                "v": " for Heading 3."
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "You can add styles of your own to the box: see "
+              },
+              {
+                "t": "link",
+                "v": "Styles and the look of the whole report",
+                "to": "styles"
+              },
+              {
+                "t": "text",
+                "v": "."
               }
             ]
           },
@@ -33707,6 +33851,64 @@
                   "t": "text",
                   "v": " on an empty item to end the list."
                 }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Press "
+                },
+                {
+                  "t": "code",
+                  "v": "Tab"
+                },
+                {
+                  "t": "text",
+                  "v": " at the start of an item to put it under the one above, and "
+                },
+                {
+                  "t": "code",
+                  "v": "Shift+Tab"
+                },
+                {
+                  "t": "text",
+                  "v": " to bring it out again."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "1.a▾"
+                },
+                {
+                  "t": "text",
+                  "v": " for other marks: a), i., 1.1, dashes, ticks or a sign of your own. They count for the level the cursor is in."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "The same menu has "
+                },
+                {
+                  "t": "bold",
+                  "v": "Start at…"
+                },
+                {
+                  "t": "text",
+                  "v": " for the first number, and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Continue the list above"
+                },
+                {
+                  "t": "text",
+                  "v": " to go on counting after a paragraph in between."
+                }
               ]
             ]
           },
@@ -33715,7 +33917,7 @@
             "c": [
               {
                 "t": "text",
-                "v": "Line up a paragraph"
+                "v": "Line up a paragraph or heading"
               }
             ]
           },
@@ -33724,7 +33926,7 @@
             "c": [
               {
                 "t": "text",
-                "v": "On the "
+                "v": "Use the four buttons on the "
               },
               {
                 "t": "bold",
@@ -33732,39 +33934,39 @@
               },
               {
                 "t": "text",
-                "v": " tab, pick "
+                "v": " tab, or the keys: left ("
               },
               {
-                "t": "bold",
-                "v": "Align to start"
-              },
-              {
-                "t": "text",
-                "v": ", "
-              },
-              {
-                "t": "bold",
-                "v": "Centre"
+                "t": "code",
+                "v": "Ctrl+L"
               },
               {
                 "t": "text",
-                "v": " or "
+                "v": "), centre ("
               },
               {
-                "t": "bold",
-                "v": "Justify"
-              },
-              {
-                "t": "text",
-                "v": ". "
-              },
-              {
-                "t": "italic",
-                "v": "Start"
+                "t": "code",
+                "v": "Ctrl+E"
               },
               {
                 "t": "text",
-                "v": " means left for English, and right for Arabic."
+                "v": "), right ("
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+R"
+              },
+              {
+                "t": "text",
+                "v": ") or justified ("
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+J"
+              },
+              {
+                "t": "text",
+                "v": "), where both edges are straight. In Arabic text, left and right change places."
               }
             ]
           },
@@ -34451,6 +34653,345 @@
                   "v": " the same menu makes the first letter two to six lines tall."
                 }
               ]
+            ]
+          }
+        ]
+      },
+      "styles": {
+        "title": "Styles and the look of the whole report",
+        "blocks": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "There are two ways to change how much of the report looks at once: the "
+              },
+              {
+                "t": "bold",
+                "v": "Report look"
+              },
+              {
+                "t": "text",
+                "v": " for all of it, and styles of your own for the texts you give them to."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Change the look of the whole report"
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Layout"
+                },
+                {
+                  "t": "text",
+                  "v": " › "
+                },
+                {
+                  "t": "bold",
+                  "v": "Report look"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click a ready-made look, such as "
+                },
+                {
+                  "t": "bold",
+                  "v": "Green"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Large print"
+                },
+                {
+                  "t": "text",
+                  "v": ", or set the sizes and colours yourself. The sample shows what you have."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Apply"
+                },
+                {
+                  "t": "text",
+                  "v": ". "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+Z"
+                },
+                {
+                  "t": "text",
+                  "v": " takes it back."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The window sets the size of the text, the sizes of the headings, and the colours of text, headings, links and callouts. Text that has a size or colour of its own keeps it. Headings 4 to 6 follow Heading 3, unless you tick "
+              },
+              {
+                "t": "bold",
+                "v": "Set Headings 4 to 6 too"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Untick "
+              },
+              {
+                "t": "bold",
+                "v": "Number the headings"
+              },
+              {
+                "t": "text",
+                "v": " for headings without 1, 1.1 and 1.1.1. A Word copy never has these numbers."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The font of the whole report is beside it, under "
+              },
+              {
+                "t": "bold",
+                "v": "Document font"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Make a style of your own"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A style is a look with a name. When you change the style, all the text that uses it changes too."
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Make one paragraph look right, and leave the cursor in it."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Styles…"
+                },
+                {
+                  "t": "text",
+                  "v": " on the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Home"
+                },
+                {
+                  "t": "text",
+                  "v": " tab, then "
+                },
+                {
+                  "t": "bold",
+                  "v": "New style for paragraphs…"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Give it a name. The window is filled in with the look of your paragraph: change what you like."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Make it"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "New style for words…"
+              },
+              {
+                "t": "text",
+                "v": " makes one for words inside a paragraph, such as names of products."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Use, change or delete a style"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Use it:"
+                },
+                {
+                  "t": "text",
+                  "v": " put the cursor in a paragraph, or select words, and pick the style in the style box on the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Home"
+                },
+                {
+                  "t": "text",
+                  "v": " tab. Your styles are under the built-in ones."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Change it:"
+                },
+                {
+                  "t": "text",
+                  "v": " click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Styles…"
+                },
+                {
+                  "t": "text",
+                  "v": ", then "
+                },
+                {
+                  "t": "bold",
+                  "v": "Change…"
+                },
+                {
+                  "t": "text",
+                  "v": " beside it."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Delete it:"
+                },
+                {
+                  "t": "text",
+                  "v": " click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Delete…"
+                },
+                {
+                  "t": "text",
+                  "v": " beside it. The text stays and looks as it would without the style."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "What you set on a paragraph or on words yourself goes over the style. In a Word copy, your styles are in Word's own list of styles."
+              }
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "text",
+                "v": "Tip: Styles are kept in the report and in templates. Make a template with your styles and every new report starts with them."
+              }
             ]
           }
         ]
@@ -35542,19 +36083,11 @@
               },
               {
                 "t": "text",
-                "v": ", "
+                "v": " to "
               },
               {
                 "t": "bold",
-                "v": "H2"
-              },
-              {
-                "t": "text",
-                "v": " or "
-              },
-              {
-                "t": "bold",
-                "v": "H3"
+                "v": "H6"
               },
               {
                 "t": "text",
@@ -38125,13 +38658,21 @@
                 },
                 {
                   "t": "text",
-                  "v": " at the top."
+                  "v": " at the top. The templates show with a small picture of their first page."
                 }
               ],
               [
                 {
                   "t": "text",
-                  "v": "Pick the template's "
+                  "v": "Click the one you want. For one kept somewhere else, click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Open a template file…"
+                },
+                {
+                  "t": "text",
+                  "v": " and pick its "
                 },
                 {
                   "t": "code",
@@ -38139,15 +38680,7 @@
                 },
                 {
                   "t": "text",
-                  "v": " file, for example "
-                },
-                {
-                  "t": "code",
-                  "v": "templates\\internal-memo\\internal-memo.json"
-                },
-                {
-                  "t": "text",
-                  "v": "."
+                  "v": " file."
                 }
               ],
               [
@@ -38231,7 +38764,7 @@
               },
               {
                 "t": "text",
-                "v": ` in the templates folder explains every part of a template. It is written so that you can give it to an AI model such as Claude or ChatGPT with your request, for example "a letter for our branch with our logo, the date, the customer's name and account number", and get a template back.`
+                "v": ` in the templates folder explains every part of a template: text, tables, charts, live values, styles and the look. It is written so that you can give it to an AI model such as Claude or ChatGPT with your request, for example "a letter for our branch with our logo, the date, the customer's name and account number", and get a template back.`
               }
             ]
           },
@@ -38262,6 +38795,23 @@
               {
                 "t": "text",
                 "v": " does the same check and shows the same list."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "To see your template in the list, put its folder in DocuGrid's "
+              },
+              {
+                "t": "bold",
+                "v": "templates"
+              },
+              {
+                "t": "text",
+                "v": " folder. When you move to a new version of DocuGrid, copy your own templates over to the new version's folder."
               }
             ]
           },
@@ -43624,7 +44174,7 @@
             name: "Paragraph",
             pri: 2,
             rows: [
-              ['[data-align="start"]', '[data-align="center"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]', "fmt-list", "fmt-indent-less", "fmt-indent-more", "fmt-spacing"],
+              ['[data-align="start"]', '[data-align="center"]', '[data-align="end"]', '[data-align="justify"]', '[data-list="bullet"]', '[data-list="ordered"]', "fmt-list", "fmt-indent-less", "fmt-indent-more", "fmt-spacing"],
               ["fmt-dir", "fmt-lang", "fmt-hidden"]
             ]
           }
@@ -43738,6 +44288,11 @@
               { label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)", run: press("ins-break"), keepFocus: true },
               { label: "Hyphenation", icon: "a-", tip: "Break long English words at the end of a line with a hyphen, in the whole report, or not", run: () => toggleHyphenation() }
             ]
+          },
+          {
+            name: "Look",
+            pri: 3,
+            items: [{ label: "Report look", icon: "🎨", tip: "Sizes and colours of the text and headings, and heading numbers, for the whole report, with ready-made looks", run: () => openReportLook() }]
           },
           {
             name: "Document font",
@@ -45541,6 +46096,8 @@
     } else if (k === "m" && e.altKey && !e.shiftKey && !e.getModifierState("AltGraph") && store.workspace === "document") {
       e.preventDefault();
       newComment();
+    } else if (k === "r") {
+      e.preventDefault();
     } else if (k === "e" && e.shiftKey && !e.altKey && store.workspace === "document") {
       e.preventDefault();
       toggleTracking();

@@ -3942,6 +3942,40 @@ fn line_numbers_and_hyphenation_are_undo_steps() {
 }
 
 #[test]
+fn the_report_look_changes_what_it_is_given() {
+    // Phase 12 session 5.
+    let mut s = session();
+    call(&mut s, &json!({"cmd":"new_document"}));
+    let look = |s: &mut _| call(s, &json!({"cmd":"state"}))["state"]["type_look"].clone();
+    let before = look(&mut s);
+    let set = call(
+        &mut s,
+        &json!({"cmd":"set_report_look","look":{"body_size_pt":12,"heading_size_pt":[20,15,10],
+            "heading_color":"#14532D","number_headings":false}}),
+    );
+    let now = &set["state"]["type_look"];
+    assert_eq!(now["body_size_pt"], 12.0, "{set}");
+    assert_eq!(
+        now["heading_size_pt"],
+        json!([20.0, 15.0, 10.0, 10.0, 10.0, 10.0])
+    );
+    assert_eq!(now["heading_color"], "#14532D");
+    assert_eq!(now["number_headings"], false);
+    assert_eq!(now["link_color"], before["link_color"]);
+    for bad in [
+        json!({"body_size_pt":40}),
+        json!({"heading_size_pt":[12,11]}),
+        json!({"text_color":"red"}),
+        json!({"font":"Arial"}),
+    ] {
+        let r = call(&mut s, &json!({"cmd":"set_report_look","look":bad}));
+        assert_eq!(r["kind"], "error", "{r}");
+    }
+    call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(look(&mut s), before);
+}
+
+#[test]
 fn own_styles_are_made_changed_and_taken_away() {
     // Phase 12 session 3.
     let mut s = session();

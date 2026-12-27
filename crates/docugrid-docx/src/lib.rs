@@ -808,13 +808,13 @@ impl<'a> Writer<'a> {
         styled.take_style_format(styles);
         let block = &styled;
         let (style, inset, jc) = match &block.content {
-            BlockContent::Heading { level, .. } => (
+            BlockContent::Heading { level, align, .. } => (
                 Some(format!(
                     "Heading{}",
                     (*level).clamp(1, BlockContent::MAX_HEADING_LEVEL)
                 )),
                 0,
-                "",
+                jc(*align),
             ),
             BlockContent::Paragraph { style, align, .. } => {
                 let (style, inset) = match style {
@@ -822,13 +822,7 @@ impl<'a> Writer<'a> {
                     ParagraphStyle::Callout => (Some("Callout".into()), CALLOUT_INSET),
                     ParagraphStyle::Quote => (Some("Quote".into()), QUOTE_INSET),
                 };
-                let jc = match align {
-                    Align::Start => "",
-                    Align::Center => "<w:jc w:val=\"center\"/>",
-                    Align::End => "<w:jc w:val=\"end\"/>",
-                    Align::Justify => "<w:jc w:val=\"both\"/>",
-                };
-                (style, inset, jc)
+                (style, inset, jc(*align))
             }
             _ => (None, 0, ""),
         };
@@ -2011,6 +2005,16 @@ fn natural_width_mm(bytes: &[u8]) -> Option<f64> {
             Some(f64::from(w) * 25.4 / 150.0)
         }
         Format::Svg | Format::Jpeg => None,
+    }
+}
+
+/// Where a paragraph's lines stand (`w:jc`); nothing at their start.
+fn jc(align: Align) -> &'static str {
+    match align {
+        Align::Start => "",
+        Align::Center => "<w:jc w:val=\"center\"/>",
+        Align::End => "<w:jc w:val=\"end\"/>",
+        Align::Justify => "<w:jc w:val=\"both\"/>",
     }
 }
 

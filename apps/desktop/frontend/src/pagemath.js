@@ -145,12 +145,14 @@ const isEqualsKey = (e) => e.code === 'Equal' || e.key === '=';
 
 /** The formatting a key applies on the pages (Phase 9 part 3): 'bold'
  * for Ctrl+B, 'italic' for Ctrl+I, 'underline' for Ctrl+U, 'subscript' for
- * Ctrl+= and 'superscript' for Ctrl+Shift+= (Phase WP), else null. */
+ * Ctrl+= and 'superscript' for Ctrl+Shift+= (Phase WP), and Word's keys to
+ * align (Phase 12), else null. */
 export function formatKey(e) {
   if (!e.ctrlKey || e.altKey || e.metaKey) return null;
   if (isEqualsKey(e)) return e.shiftKey ? 'superscript' : 'subscript';
   if (e.shiftKey) return null;
-  return { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()] || null;
+  const keys = { b: 'bold', i: 'italic', u: 'underline', l: 'alignStart', e: 'alignCenter', r: 'alignEnd', j: 'alignJustify' };
+  return keys[e.key.toLowerCase()] || null;
 }
 
 /** A typing key applied to plain text such as a caption (Phase 9 part 3):

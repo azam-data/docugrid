@@ -91,6 +91,13 @@ export function formatToShow(shown, format, styles) {
   return cleanFormat(out);
 }
 
+/** How a paragraph or heading with these attributes stands: as it says, or
+ * else as its style does. */
+export function shownAlign({ align, format }, styles) {
+  if (align !== 'start' || format?.not_from_style?.includes('align')) return align;
+  return paragraphStyle(format, styles)?.align ?? 'start';
+}
+
 /** `{ align, format }` for a paragraph that is to stand as `align` says. */
 export function alignAttrs(align, format, styles) {
   const style = paragraphStyle(format, styles);

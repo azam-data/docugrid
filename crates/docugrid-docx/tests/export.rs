@@ -1156,6 +1156,7 @@ fn own_styles_are_words_styles() {
             p("p2", serde_json::json!({"style": "key", "space_after_pt": 3}), serde_json::json!([text("Added", none.clone())])),
             p("p3", serde_json::json!({"style": "key", "indent_end_tenths_mm": 100}), serde_json::json!([text("Other", none.clone())])),
             {"id": "h", "format": {"style": "key"}, "content": {"type": "heading", "level": 1, "inlines": [text("Head", none.clone())]}},
+            {"id": "h2", "content": {"type": "heading", "level": 2, "align": "end", "inlines": [text("Right", none.clone())]}},
             {"id": "l", "format": {"style": "key"}, "content": {"type": "list", "ordered": false, "items": [{"inlines": [text("Item", none.clone())]}]}},
         ]}
     ]});
@@ -1241,9 +1242,13 @@ fn own_styles_are_words_styles() {
     assert!(run("Other").contains("7A1F3D"));
     let head = par("Head");
     assert!(
-        head.contains("Heading1") && head.contains("w:before=\"240\""),
+        head.contains("Heading1")
+            && head.contains("w:before=\"240\"")
+            && head.contains("<w:jc w:val=\"center\"/>"),
         "{head}"
     );
+    assert!(par("Right").contains("<w:pStyle w:val=\"Heading2\"/>"));
+    assert!(par("Right").contains("<w:jc w:val=\"end\"/>"));
     assert!(run("Item").contains("<w:b/>") && par("Item").contains("ListParagraph"));
 }
 

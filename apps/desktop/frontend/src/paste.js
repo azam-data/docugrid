@@ -194,9 +194,9 @@ function block(node, tag, out, look, at) {
   const rtl = (node.closest('[dir]')?.getAttribute('dir') || '').toLowerCase() === 'rtl';
   if (rtl) el.setAttribute('dir', 'rtl');
   keepFormat(node, el);
-  if (tag === 'p') {
-    const mine = node.classList.contains('doc-p') ? node.className : '';
-    const style = /\bstyle-(callout|quote)\b/.exec(mine)?.[1] || (at.quote ? 'quote' : null);
+  if (tag === 'p' || /^h[1-6]$/.test(tag)) {
+    const mine = /\bdoc-(p|heading)\b/.test(node.className) ? node.className : '';
+    const style = tag === 'p' && (/\bstyle-(callout|quote)\b/.exec(mine)?.[1] || (at.quote ? 'quote' : null));
     const align = /\balign-(center|end|justify)\b/.exec(mine)?.[1] || (keep ? paragraphAlign(look.align, rtl) : null);
     if (style) el.setAttribute('data-style', style);
     if (align) el.setAttribute('data-align', align);

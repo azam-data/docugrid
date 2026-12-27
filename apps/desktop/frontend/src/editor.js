@@ -23,7 +23,7 @@ import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { columnList } from './columnlist.js';
 import { openSparkline, sparklineView } from './sparklines.js';
-import { alignAttrs, paragraphStyle, shownMarks, withoutStyle } from './ownstylesmodel.js';
+import { alignAttrs, paragraphStyle, shownAlign, shownMarks, withoutStyle } from './ownstylesmodel.js';
 import { indexView, openIndexTerm } from './indexing.js';
 import { contentsView, crossRefView, noteView, openContents, openCrossRef, openNote } from './notes.js';
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
@@ -489,6 +489,18 @@ function setBlockAttrs(attrs) {
   view.focus();
 }
 
+/** Aligns the selected paragraphs and headings. */
+function alignSelected(align) {
+  const { doc, selection, tr } = view.state;
+  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+    if (node.type === schema.nodes.section) return true;
+    if (node.type.spec.attrs?.align) tr.setNodeMarkup(pos, null, { ...node.attrs, ...alignAttrs(align, node.attrs.format, store.state?.styles) });
+    return false;
+  });
+  if (tr.docChanged) view.dispatch(tr.setMeta('label', 'Alignment'));
+  view.focus();
+}
+
 function applyStyle(value) {
   const b = currentBlock(view.state);
   if (!b) return;
@@ -498,14 +510,15 @@ function applyStyle(value) {
     if (b.node.attrs.format?.style) setBlockAttrs({ format: kept.format });
     return;
   }
+  const { align } = b.node.attrs;
   let type;
   let attrs;
   if (value.startsWith('h')) {
     type = schema.nodes.heading;
-    attrs = { ...kept, level: Number(value.slice(1)) };
+    attrs = { ...kept, level: Number(value.slice(1)), align };
   } else {
     type = schema.nodes.paragraph;
-    attrs = { ...kept, style: value, align: b.node.attrs.align || 'start' };
+    attrs = { ...kept, style: value, align };
   }
   view.dispatch(view.state.tr.setNodeMarkup(b.pos, type, attrs));
   view.focus();
@@ -699,10 +712,11 @@ export const editorCommands = {
   wordStyle: (id) => applyMark('own_style', id ? { id } : null),
   font: (v) => applyMark('font', v ? { value: v } : null),
   size: (v) => applyMark('size', v ? { value: Number(v) } : null),
-  align: (v) => {
-    const b = currentBlock(view.state);
-    if (b && b.node.type === schema.nodes.paragraph) setBlockAttrs(alignAttrs(v, b.node.attrs.format, store.state?.styles));
-  },
+  align: alignSelected,
+  alignStart: () => alignSelected('start'),
+  alignCenter: () => alignSelected('center'),
+  alignEnd: () => alignSelected('end'),
+  alignJustify: () => alignSelected('justify'),
   list: toggleList,
   /** Changes how the list here is marked (`listlook.js`), or makes one. */
   changeList: (change) => changeList(change)(view.state, view.dispatch),
@@ -1601,7 +1615,7 @@ function headingRule(state, start, end, level) {
   const tr = state.tr.delete(start, end);
   const pos = $s.before();
   const node = tr.doc.nodeAt(pos);
-  return tr.setNodeMarkup(pos, schema.nodes.heading, { ...keptAttrs(node), level });
+  return tr.setNodeMarkup(pos, schema.nodes.heading, { ...keptAttrs(node), align: node.attrs.align, level });
 }
 
 function listRule(state, start, end, ordered, marker = null) {
@@ -1622,6 +1636,10 @@ function plugins() {
       'Mod-b': toggleMark(schema.marks.bold),
       'Mod-i': toggleMark(schema.marks.italic),
       'Mod-u': toggleMark(schema.marks.underline),
+      'Mod-l': () => (editorCommands.alignStart(), true),
+      'Mod-e': () => (editorCommands.alignCenter(), true),
+      'Mod-r': () => (editorCommands.alignEnd(), true),
+      'Mod-j': () => (editorCommands.alignJustify(), true),
       'Mod-=': () => (editorCommands.subscript(), true),
       'Shift-Mod-=': () => (editorCommands.superscript(), true),
       'Mod-z': () => {
@@ -1812,6 +1830,8 @@ function updateFormatStrip(v) {
     $('fmt-dir').textContent = { auto: '⇄ Auto', ltr: '⇄ LTR', rtl: '⇄ RTL' }[b.node.attrs.dir || 'auto'];
     $('fmt-lang').value = b.node.attrs.lang || '';
   }
+  const align = b?.node.attrs.align && shownAlign(b.node.attrs, store.state?.styles);
+  for (const btn of document.querySelectorAll('[data-align]')) btn.classList.toggle('btn-active', btn.dataset.align === align);
   const marks = v.state.storedMarks || v.state.selection.$from.marks();
   const look = shownMarks(lookOfMarks(marks), b?.node.attrs.format, store.state?.styles);
   for (const name of ['bold', 'italic', 'underline', 'strike']) {

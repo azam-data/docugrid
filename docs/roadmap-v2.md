@@ -64,8 +64,8 @@ full check. No planned feature was dropped.
 | Typing straight onto pages (WYSIWYG), done | 4 (7 to 10) | 20 | 20 |
 | Writing tools: paste, find, spelling and grammar, references | 1 (11) | 9 | 11 |
 | Word processor basics: page, paragraph, notes, tables, versions | 1 (WP) | 8 | 12 |
-| Comments and track changes | 1 (TC) | 7 (13d, and 6 in v3) | 6 |
-| Templates, own styles, list formats and the report's look | 1 (12) | 6 | 5 |
+| Comments and track changes, done | 1 (TC) | 7 (13d, and 6 in v3) | 6 |
+| Templates, own styles, list formats and the report's look, done | 1 (12) | 6 | 5 |
 | Several documents in one file, printing and mail merge | 1 (MD) | 7 | 7 |
 | Known limits from v1, and an easier ribbon | 1 (13) | 5 (13d moved to TC) | 7 |
 | Free-layout pages, text wrap, sidebars and picture tools | 2 (14, 15) | 11 | 10 |
@@ -367,13 +367,13 @@ pictures placed left, centre or right, were 12b; they moved to WP-1.)
   sample data that the user replaces), with the chart and pivot options of
   the time (later options join in the sessions of Phases 18 to 21); a
   list of templates to pick from in **From template**, with a small
-  preview; fields that take more than one line.
+  preview; fields that take more than one line. (Done.)
 - **12-2 (2):** your own styles: make, edit, rename and delete paragraph
   and character styles (font, size, colour, and the spacing, indents,
   borders and page flow of WP-2), Headings 4 to 6, and list formats (1, a,
   i, 1.1, bullets of your choice, start at a number, continue the list
   above); kept in the file and in templates, in the PDF and the Word
-  copy. MD-4 builds its per-document changes on these styles.
+  copy. MD-4 builds its per-document changes on these styles. (Done.)
 - **12-3 (1):** the report's look, in one window on the Layout tab: body
   text size, heading sizes and colour, text and link colour, and numbered
   headings on or off, with a few ready-made looks to pick from. The file
@@ -381,7 +381,10 @@ pictures placed left, centre or right, were 12b; they moved to WP-1.)
   template can set them. Then an **Align right** button (the file has it,
   no button does) with Word's keys for left, centre, right and justify
   where they are free, and headings that can be centred or placed right,
-  in the PDF and the Word copy. The last session of the phase.
+  in the PDF and the Word copy. The last session of the phase. (Done.)
+
+All five sessions are done (December 2026); `phase-12-notes.md` has the key
+files, decisions and known limits of each.
 
 ### Phase MD: Several documents in one file, printing and mail merge (7 sessions)
 

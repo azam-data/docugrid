@@ -344,7 +344,7 @@ The kinds of `content`:
 | `type` | Keys | Notes |
 |---|---|---|
 | `paragraph` | `inlines`; `style`: `"normal"`, `"callout"`, `"quote"`; `align`: `"start"`, `"center"`, `"end"`, `"justify"` | `"start"` is left (right for Arabic). An empty `inlines` list is an empty line to type in. |
-| `heading` | `level`: 1 to 6; `inlines` | The first heading must be level 1, and a level may not be skipped (2 after 1, 3 after 2). |
+| `heading` | `level`: 1 to 6; `align`: as in a paragraph; `inlines` | The first heading must be level 1, and a level may not be skipped (2 after 1, 3 after 2). |
 | `list` | `ordered`: `true` (1, 2, 3) or `false` (bullets); `items`; `look` (optional) | Each item is `{"inlines": [...], "children": [...]}`; `children` are sub-items, 8 levels at most. `look` is below. |
 | `equation` | `latex` | A display equation in LaTeX, such as `"\\frac{a}{b} \\times 100"` (backslashes doubled in JSON). |
 | `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop`; `width`; `place` | `place`: `"left"`, `"center"` (the usual) or `"right"`. `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. `width`: 10 to 100, percent of the text's width. |

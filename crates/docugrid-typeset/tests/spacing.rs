@@ -747,6 +747,34 @@ fn numbers_and_bullets_take_the_style_of_their_block() {
 }
 
 #[test]
+fn headings_stand_where_they_are_aligned() {
+    // Phase 12 session 5. The last takes it from its style.
+    let mut blocks: Vec<Value> = ["start", "center", "end", "justify"]
+        .iter()
+        .map(|align| {
+            json!({"id": align, "content": {"type": "heading", "level": 1, "align": align,
+                "inlines": [{"type": "text", "text": align}]}})
+        })
+        .collect();
+    let mut styled = blocks[0].clone();
+    styled["id"] = json!("styled");
+    styled["format"] = json!({"style": "middle"});
+    styled["content"]["inlines"][0]["text"] = json!("styled");
+    blocks.push(styled);
+    let mut theme = serde_json::to_value(Theme::default()).unwrap();
+    theme["styles"] = json!({"middle": {"name": "Middle", "align": "center"}});
+    let theme: Theme = serde_json::from_value(theme).unwrap();
+    let found = lines_in(document(&blocks, Value::Null), theme, 0);
+    let line = |text: &str| found.iter().find(|l| l.text.contains(text)).unwrap();
+    let middle = |l: &Line| f64::midpoint(l.x, l.right);
+    assert!(near(line("start").x, LEFT_MM) && near(line("justify").x, LEFT_MM));
+    assert!(near(line("end").right, LEFT_MM + WIDTH_MM), "{found:?}");
+    for text in ["center", "styled"] {
+        assert!(near(middle(line(text)), LEFT_MM + WIDTH_MM / 2.0), "{found:?}");
+    }
+}
+
+#[test]
 fn headings_have_six_levels() {
     // Phase 12 session 4.
     let blocks: Vec<Value> = (1..=6)

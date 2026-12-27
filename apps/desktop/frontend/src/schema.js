@@ -119,6 +119,8 @@ function oneOf(dom, name, attr, values) {
   return values.includes(v) ? { [attr]: v } : {};
 }
 
+const pastedAlign = (dom) => oneOf(dom, 'data-align', 'align', ['center', 'end', 'justify']);
+
 const pastedFormat = (dom) => readFormat(dom.getAttribute('data-format'));
 
 const pastedList = (dom, ordered) => ({ ordered, look: readLook(dom.getAttribute('data-look'), ordered), format: pastedFormat(dom) });
@@ -202,7 +204,7 @@ export const schema = new Schema({
       ],
       parseDOM: [
         // The attributes are the paste cleaner's own (paste.js).
-        { tag: 'p', getAttrs: (dom) => ({ ...pastedLook(dom), ...oneOf(dom, 'data-align', 'align', ['center', 'end', 'justify']), ...oneOf(dom, 'data-style', 'style', ['callout', 'quote']) }) },
+        { tag: 'p', getAttrs: (dom) => ({ ...pastedLook(dom), ...pastedAlign(dom), ...oneOf(dom, 'data-style', 'style', ['callout', 'quote']) }) },
         { tag: 'blockquote', getAttrs: () => ({ style: 'quote' }) },
         { tag: 'pre' },
         { tag: 'div', priority: 10 },
@@ -212,9 +214,13 @@ export const schema = new Schema({
       group: 'block',
       content: 'inline*',
       defining: true,
-      attrs: { ...textAttrs, level: { default: 1 } },
-      toDOM: (node) => [`h${node.attrs.level}`, domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level}` }), 0],
-      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedLook(dom), level: n }) })),
+      attrs: { ...textAttrs, level: { default: 1 }, align: { default: 'start' } },
+      toDOM: (node) => [
+        `h${node.attrs.level}`,
+        domAttrs(node, { class: `doc-block doc-heading h${node.attrs.level} align-${node.attrs.align}` }),
+        0,
+      ],
+      parseDOM: [1, 2, 3, 4, 5, 6].map((n) => ({ tag: `h${n}`, getAttrs: (dom) => ({ ...pastedLook(dom), ...pastedAlign(dom), level: n }) })),
     },
     list: {
       group: 'block',

@@ -134,8 +134,9 @@ impl BlockLook {
                 align: *align,
                 inlines: Vec::new(),
             },
-            StyledAs::Heading { level } => BlockContent::Heading {
+            StyledAs::Heading { level, align } => BlockContent::Heading {
                 level: *level,
+                align: *align,
                 inlines: Vec::new(),
             },
             StyledAs::List { ordered, look } => BlockContent::List {
@@ -172,6 +173,8 @@ pub enum StyledAs {
     },
     Heading {
         level: u8,
+        #[serde(default, skip_serializing_if = "Align::is_start")]
+        align: Align,
     },
     List {
         ordered: bool,

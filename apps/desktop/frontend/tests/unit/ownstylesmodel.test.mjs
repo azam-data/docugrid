@@ -2,7 +2,7 @@
 // and its words set, as in crates/docugrid-ast/src/style.rs.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { alignAttrs, formatToShow, formFromStyle, ownFormatCss, shownFormat, shownMarks, styleFromForm, stylesByName, stylesCss } from '../../src/ownstylesmodel.js';
+import { alignAttrs, formatToShow, formFromStyle, ownFormatCss, shownAlign, shownFormat, shownMarks, styleFromForm, stylesByName, stylesCss } from '../../src/ownstylesmodel.js';
 import { cleanFormat } from '../../src/paragraphmodel.js';
 
 const styles = {
@@ -48,6 +48,9 @@ test('a paragraph can stand at the start in a centred style', () => {
   assert.deepEqual(start, { align: 'start', format: { style: 'key', not_from_style: ['align'] } });
   assert.deepEqual(alignAttrs('end', start.format, styles), { align: 'end', format: { style: 'key' } });
   assert.deepEqual(alignAttrs('start', null, styles), { align: 'start', format: null });
+  assert.equal(shownAlign({ align: 'start', format: { style: 'key' } }, styles), 'center');
+  assert.equal(shownAlign(start, styles), 'start');
+  assert.equal(shownAlign({ align: 'end', format: { style: 'key' } }, styles), 'end');
 });
 
 test('bold turns over from style to style to words', () => {

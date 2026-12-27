@@ -7,15 +7,15 @@ import { dialog } from './calc.js';
 import { $, fill, h, show, toast } from './dom.js';
 import { editorCommands, editorView, formatSelection } from './editor.js';
 import { fontGroups } from './fontlist.js';
-import { callInOrder } from './ipc.js';
-import { ALIGNS, formFromStyle, marksOver, shownFormat, shownMarks, styleFromForm, stylesByName, stylesCss, styleText } from './ownstylesmodel.js';
+import { ALIGNS, formFromStyle, marksOver, shownAlign, shownFormat, shownMarks, styleFromForm, stylesByName, stylesCss, styleText } from './ownstylesmodel.js';
 import { focusDocument, pagesText } from './pageedit.js';
 import { formFields, heading, row, ticks } from './pageform.js';
 import { paragraphForm, selectedBlocks } from './paragraph.js';
 import { cleanFormat } from './paragraphmodel.js';
 import { lookHere } from './quickdoc.js';
 import { keptAttrs, schema } from './schema.js';
-import { emit, on, setState, store } from './store.js';
+import { on, store } from './store.js';
+import { changeTheme } from './themechange.js';
 
 const KINDS = { paragraph: 'Paragraphs', character: 'Words' };
 
@@ -78,9 +78,7 @@ function lookAsStyle(kind) {
   const look = lookOfMarks(marks);
   if (kind === 'character') return { kind, text: styleText(marksOver({ ...look, style: undefined }, stylesNow()[look.style]?.text)) };
   const format = shownFormat(node?.attrs.format, stylesNow());
-  const own = stylesNow()[node?.attrs.format?.style];
-  const apart = node?.attrs.format?.not_from_style?.includes('align');
-  const align = node?.attrs.align && node.attrs.align !== 'start' ? node.attrs.align : (!apart && own?.align) || 'start';
+  const align = node?.attrs.align ? shownAlign(node.attrs, stylesNow()) : 'start';
   return { kind, text: styleText(shownMarks(look, node?.attrs.format, stylesNow())), align, ...(format && { format }) };
 }
 
@@ -118,17 +116,7 @@ function followStyles() {
 
 // ---------------------------------------------------------------- the window
 
-/** Sends `cmd`; true when it was done. */
-async function send(cmd, args) {
-  const r = await callInOrder(cmd, args);
-  if (r.kind !== 'document') {
-    toast(r.message || 'The styles could not be changed.', 'error');
-    return false;
-  }
-  setState(r.state);
-  emit('theme-changed');
-  return true;
-}
+const send = (cmd, args) => changeTheme(cmd, args, 'The styles could not be changed.');
 
 /** How many texts of the report use the style `id`. */
 function uses(id) {
