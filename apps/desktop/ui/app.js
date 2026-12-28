@@ -15250,7 +15250,7 @@
       return null;
     }
     absorb(r);
-    if (r.document) setDocument(r.document, true);
+    if (r.kind !== "state" && r.document) setDocument(r.document, true);
     if (r.message) toast(r.message);
     await loadOverview();
     await loadGrid();
@@ -46839,6 +46839,9 @@
       el.title = why || b.tip;
     }
   }
+  function showWidth(width) {
+    $("picture-width").value = width ?? "";
+  }
   async function follow2() {
     if (onPages() && pagesBlock.moving()) {
       later2();
@@ -46855,7 +46858,7 @@
     } else if (now) {
       const { place: place3, width } = editorCommands.figure(now.block);
       press(now.kind === "chart" ? "chart" : "picture", { place: place3, width });
-      if (now.kind === "image" && document.activeElement !== $("picture-width")) $("picture-width").value = width ?? "";
+      if (now.kind === "image" && document.activeElement !== $("picture-width")) showWidth(width);
       $("picture-own-width").disabled = width === null;
     }
     emit("context-tab", now ? now.kind : null);
@@ -46869,6 +46872,7 @@
       later2();
     });
     box.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") showWidth(editorCommands.figure(selected()?.block)?.width);
       if (e.key === "Enter" || e.key === "Escape") focusDocument();
     });
     $("picture-own-width").title = "Show the picture at its own size, no wider than the column";

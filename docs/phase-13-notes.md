@@ -43,8 +43,8 @@ before.
 1. **13-1:** the SQL editor. (Done.)
 2. **13-2, first half:** Review Studio keeps its state. (Done.)
 3. **13-2, second half:** more than one sign-back round, undo of font changes. (Done.)
-4. **13-3, first half:** the easier ribbon.
-5. **13-3, second half.**
+4. **13-3, first half:** the References tab, and the Table, Picture and Chart tabs. (Done.)
+5. **13-3, second half:** the Header and footer button, the search box for commands, Ctrl+G.
 6. **13-4:** equation buttons.
 7. **13-5:** fewer MCP tools, the guide's contents page, the editor chosen under
    View kept between runs; the guide pages of the phase.
@@ -172,3 +172,36 @@ one from the sample and checks it), the Windows app, and scans of real paper.
 - A signed PDF that another program saved, commented on or digitally signed can't take a further round.
 - A paragraph's style, language or direction changed within 1.5 seconds of typing in it is still undone with the typing.
 - A file-wide font set in one document can't be undone from another document of the file.
+
+## The ribbon's new tabs (session 4)
+
+- **References** took nine commands out of Insert (`ribbon.js`); their commands and shortcuts are the same.
+- **`blocktabs.js`** has the Table, Picture and Chart tabs: their buttons, and `follow()`, which looks 120 ms after the last
+  change at what is selected, so typing never waits for it. It sets the buttons and sends the event `context-tab` with the kind
+  ('table', 'image', 'chart' or null).
+- **`ribbon.js`** knows tabs with `context`: hidden until that event names their kind. One coming up doesn't open by itself, as in
+  Word; one that goes while open gives way to the new one, else to the tab from before (`ribbon.before`). An item may have an `id`.
+- **What they do is what was there:** `pagesBlock` in `pageedit.js` runs the cell menu's own functions at the caret. `cellMerges` and
+  `cellChanges` (`pagemath.js`, unit tested) say what a cell can take, for the menu and the tab. Before a press, an open cell box
+  puts its text into Calc.
+- **New on the pages:** caption, alt text, exact picture width, own size, a chart's landscape width and removing a table; before,
+  these needed the classic editor or a handle. Setting a table's lines or layout, or a caption by the button, is a named step in Undo.
+- **In the classic editor** the tabs come up when the table, picture or chart itself is selected (a click on its strip). It has no cells,
+  so the buttons for rows, columns and merging are off there; the rest works. In **Final text** no tab comes up.
+- **For session 5:** the search box can go over `PANELS` in `ribbon.js` (label, tip, `run` or `adopt`); a command on a tab with
+  `context` should be offered only while its tab shows. `runningAt` in `pageedit.js` opens the header or footer box.
+- **For Phase 14:** picture tools (crop, rotate, border) go in `blocktabs.js`, group Picture.
+
+- **A bug of Phase MD, fixed:** a number typed into a table cell on the pages reached Calc, but the pages didn't follow and took no
+  more keys. The answer to `calc_set_cell` is a plain `state`, whose `document` is now the open document's id, and `change()` in `calc.js`
+  took it for a whole document. The build of Phase MD has it.
+
+**Checked on the cloud machine:** the unit tests, `npm run check`, and the three tabs on the pages and in the classic editor in jsdom
+(`tabs.mjs` and `chart.mjs` in this session's `.task-notes`). **Not run:** e2e (`ribbon.spec.mjs` has a new test, with the Table tab at
+1024 and 1280 px), and how the tabs look (no browser here). No Rust was changed.
+
+### Known limits
+
+- `docs/guide/img/insert-ribbon.jpg` still shows the old Insert tab: take the new one from CI's guide-screenshots at the end of the phase.
+- A caption with live values or formatting in it is changed by clicking in it, not by the **Caption** button.
+- With the cursor in a table's caption, the Table tab doesn't show.

@@ -100,3 +100,29 @@ Try these on the pages and in the Classic editor.
 38. The same with bold, text colour and highlight.
 39. **Layout** › **Document font**: pick a font, then press Ctrl+Z without clicking elsewhere. The pages and the box go back. In a file
     with two documents, try it for this document only as well.
+
+## The ribbon's new tabs (session 4)
+
+40. **References** stands between Layout and Review, with contents list, footnote, endnote, cross-reference, citation, sources,
+    reference list, mark for index and index. **Insert** has none of these any more. Try **Footnote** and **Contents list** from there.
+41. Click a cell of a table on the pages: **Table** comes up at the end of the tabs, and the tab that was open stays open. Click in the
+    text: **Table** goes. If it was open, the tab from before is back.
+42. On the Table tab, add a row above and below and a column left and right, then delete a row and a column. The tab stays open and the cursor
+    stays in the table. Ctrl+Z takes back each one.
+43. Merge a cell to the right and below, then **Unmerge**. In the column names' row, **Row above**, **Delete row** and **Merge below** are grey.
+44. Double-click a cell, type a new number and, without pressing Enter, press **Row below**: the number is kept and the row is added.
+45. **Fit on the page** and **Lines**: the choice in use is marked, and follows when you change it by right-click.
+46. **Caption**, **Open in Calc** and **Remove** on the Table tab. After **Remove** the table is still in Tables & Calc, and Ctrl+Z brings it back.
+47. A table filled by a pipeline: rows, columns and merging are grey, and holding the mouse over one says why.
+48. Click a picture: **Picture** comes up. Try **Left**, **Centre**, **Right**, a width of 50 in the box (Enter), **Own size**, **Alt text**
+    and **Caption**. The picture stays selected, and dragging a handle changes the number in the box.
+49. Click a chart: **Chart** comes up. Try **Full**, **Half**, **Landscape**, **Edit chart**, **Caption** and **Remove**.
+50. Click a table, open **Table**, then click a picture: the **Picture** tab opens in its place.
+51. **Alt** shows T, J or C on the new tab and S on References; the letter opens it.
+52. **Classic editor:** click the strip above a table: the Table tab comes up with the cell buttons grey; the lines, caption and **Remove** work.
+53. **Final text** (Review tab): none of the three tabs comes up.
+54. **Fits the screen:** at 1280 × 720 and at the window's smallest size, References and the three tabs show every button or fold it, with
+    nothing cut off. All the icons show as signs, not as empty boxes (older Windows 10).
+55. Typing in a long report feels as fast as before.
+56. **First:** double-click a table cell on the pages, type a number and press Enter. The page shows it, and you can go on typing. (In the
+    build of Phase MD the page didn't follow and typing stopped.)

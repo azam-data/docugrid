@@ -214,6 +214,12 @@ function allowCell(cell, info) {
   }
 }
 
+/** Puts a picture's width in its box: percent of the column, or null for
+ * its own size. */
+function showWidth(width) {
+  $('picture-width').value = width ?? '';
+}
+
 /** Shows the tab for what is selected, with its settings. */
 async function follow() {
   if (onPages() && pagesBlock.moving()) {
@@ -231,7 +237,7 @@ async function follow() {
   } else if (now) {
     const { place, width } = editorCommands.figure(now.block);
     press(now.kind === 'chart' ? 'chart' : 'picture', { place, width });
-    if (now.kind === 'image' && document.activeElement !== $('picture-width')) $('picture-width').value = width ?? '';
+    if (now.kind === 'image' && document.activeElement !== $('picture-width')) showWidth(width);
     $('picture-own-width').disabled = width === null;
   }
   emit('context-tab', now ? now.kind : null);
@@ -246,6 +252,7 @@ function initWidth() {
     later();
   });
   box.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') showWidth(editorCommands.figure(selected()?.block)?.width);
     if (e.key === 'Enter' || e.key === 'Escape') focusDocument();
   });
   $('picture-own-width').title = 'Show the picture at its own size, no wider than the column';

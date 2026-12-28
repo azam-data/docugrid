@@ -120,7 +120,7 @@ test.describe('the tabs for what is selected', () => {
   test('a table brings its own tab, which goes again', async ({ page, app }) => {
     const cells = [['Branch', 'Amount'], ['Dhaka', '120'], ['Sylhet', '45']];
     expect((await app.ipc({ cmd: 'doc_new_table', name: 'Loans', cells, header: true })).kind).toBe('doc_table');
-    await fillReport(app, page, [words('p1', 'Loans by branch'), { id: 't1', content: { type: 'table_ref', table: 'Loans' } }]);
+    await fillReport(app, page, [words('p1', 'Loans by branch'), { id: 't1', content: { type: 'table', table: 'Loans' } }]);
     await expect(tab(page, 'table')).toBeHidden();
 
     await clickText(app, page, 't1', { cell: { row: 1, col: 0 } });
@@ -138,7 +138,15 @@ test.describe('the tabs for what is selected', () => {
     await expect(tab(page, 'table')).toHaveAttribute('aria-selected', 'true');
     await page.click('#table-lines-rows');
     await expect(page.locator('#table-lines-rows')).toHaveAttribute('aria-pressed', 'true');
-    expect((await blockOf(app, 'table_ref')).content.lines).toBe('rows');
+    expect((await blockOf(app, 'table')).content.lines).toBe('rows');
+
+    // A cell still being typed in goes into Calc before the press.
+    await clickText(app, page, 't1', { cell: { row: 1, col: 1 } });
+    await page.keyboard.press('F2');
+    await page.fill('.page-cell-box', '777');
+    await page.click('#table-row_above');
+    await expect.poll(rows).toBe(4);
+    expect((await app.ipc({ cmd: 'live_cell', block: 't1', row: 2, col: 1 })).input).toBe('777');
 
     await clickText(app, page, 'p1', 'body');
     await expect(tab(page, 'table')).toBeHidden();
@@ -152,6 +160,6 @@ test.describe('the tabs for what is selected', () => {
     await tab(page, 'table').click();
     await expect(page.locator('#table-row_below')).toBeDisabled();
     await page.click('#table-lines-none');
-    await expect.poll(async () => (await blockOf(app, 'table_ref')).content.lines).toBe('none');
+    await expect.poll(async () => (await blockOf(app, 'table')).content.lines).toBe('none');
   });
 });
