@@ -42,7 +42,7 @@ before.
 
 1. **13-1:** the SQL editor. (Done.)
 2. **13-2, first half:** Review Studio keeps its state. (Done.)
-3. **13-2, second half:** more than one sign-back round, undo of font changes.
+3. **13-2, second half:** more than one sign-back round, undo of font changes. (Done.)
 4. **13-3, first half:** the easier ribbon.
 5. **13-3, second half.**
 6. **13-4:** equation buttons.
@@ -138,3 +138,37 @@ clippy, the unit tests, and the studio in jsdom with a restart in between (`revi
   Help page says so.
 - With the same PDF in two DocuGrid windows, the last change wins.
 - Which page was selected, the brush and its size aren't kept.
+
+## Further sign-back rounds, and undo of fonts (session 3)
+
+- **A round is one more incremental update** on the signed PDF, with a layer of its own ("Signed Validation
+  Overlay", then "... 2") and a new record in the XMP in place of the one before. Its `OriginalSHA256` and
+  `OriginalLength` are of the file before that round, which is still the start of the new file, with its own record.
+  So nothing new was added to the format: `merge::verify` follows the records back to the export (`Verified::rounds`).
+  PDFs signed by earlier builds take a further round, and an earlier build's check passes a PDF of several rounds, but
+  lists only the last round's pages and calls the file before it the original.
+- **`signback_core::rounds(pdf)`** is the gate: none for an export, the rounds of a signed PDF whose record checks out,
+  else an error (saved again by another program, changed, unlocked). `merge` and the studio both ask it. 20 rounds at most.
+- **`check_signed`** compares a scan with the signed PDF, and with the page as it was before each round that signed it;
+  the best match counts. So the same sheet, a print of the signed PDF and an older copy all give only the new ink. For an
+  older copy the scan gets a note, not a warning.
+- **Studio:** `StudioPdf.rounds`; `signback_pdf` has `round` and `signed_pages`, the record has `rounds` and each page its
+  `round`. New request `signback_next_round` (agents too) opens the PDF saved a moment ago; it isn't known after a
+  restart, then the signed PDF is opened like an export. Each round is a kept review of its own (by SHA-256).
+  The button is now **Open PDF…**. `signback merge` takes a signed PDF as well; `verify --json` has `rounds`.
+- **Undo of fonts:** the document font was a step of its own already (Phase WP; both scopes, both editors, Ctrl+Z in its
+  box), and is now tested. The gap was the font of selected words: within 1.5 seconds of typing, or of another font, it
+  joined that step and was called "Typing". `steplabel.js` (`markLabel`) now names each change that touches marks alone
+  (Font, Font size, Bold, Text colour, ...), and a named change never joins typing.
+
+**Checked on the cloud machine:** the tests of signback-core, core (the six known failures only) and cli, the red-team
+group `documents`, clippy, the unit tests, and both parts in jsdom (`round.mjs` in this session's `.task-notes`). **Not
+run:** e2e (`signback.spec.mjs` and `pageview.spec.mjs` have new steps), veraPDF on a PDF of two rounds (`ci.yml` makes
+one from the sample and checks it), the Windows app, and scans of real paper.
+
+### Known limits
+
+- One scan for each page in a round.
+- A signed PDF that another program saved, commented on or digitally signed can't take a further round.
+- A paragraph's style, language or direction changed within 1.5 seconds of typing in it is still undone with the typing.
+- A file-wide font set in one document can't be undone from another document of the file.

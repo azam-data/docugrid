@@ -96,4 +96,19 @@ test('Review Studio lines up scans, warns, cleans up and saves a checked copy', 
   await expect(page.locator('#sb-save')).toBeDisabled();
   await page.check('#sb-accept');
   await expect(page.locator('#sb-save')).toBeEnabled();
+
+  // The next round: the signed PDF, and another copy of page 1 that somebody
+  // else signed.
+  await app.pick('save', file('round-1.pdf'));
+  await page.click('#sb-save');
+  await page.click('#sb-next-round', { timeout: 60_000 });
+  await expect(page.locator('#sb-round')).toContainText('Round 2: pages 1, 2 signed before');
+  await expect(page.locator('#sb-scans .sb-scan')).toHaveCount(0);
+  await app.pick('open', file('signback-scan-p1-second-signer.png'));
+  await page.click('#sb-add-scan');
+  await expect(page.locator('#sb-scans .sb-scan')).toHaveCount(1, { timeout: 60_000 });
+  await expect(page.locator('#sb-findings')).toContainText('printed before the last signatures');
+  await app.pick('save', file('round-2.pdf'));
+  await page.click('#sb-save');
+  await expect(page.locator('#sb-record')).toContainText('Round 2, page 1', { timeout: 60_000 });
 });

@@ -69,3 +69,34 @@ scans from the Phase 5 checks will do). Open **Publish** › **Smart Sign-Back S
     (when it has no SQL history).
 26. **Fits the screen:** at 1280 × 720, with three reviews on the list, the steps on the left scroll and the names don't
     run over the buttons.
+
+## Further sign-back rounds (session 3)
+
+Real paper is best, as only made-up scans were tried: an export with corner marks, printed and signed by one person,
+scanned, then signed by a second person on the same sheet and scanned again. Without a printer, the folder
+`signback-sample` in the test build has a PDF and scans, with `signback-scan-p1-second-signer.png` for the second round.
+
+27. Do the first round and save. The result shows **Start the next round**. Press it: the signed PDF is open, with
+    "Round 2: page 1 signed before", no scans, and the first signature on the page once a scan is added.
+28. Add the second scan. Only the new signature is in the ink box, with no part of the first one, and there are no red warnings.
+29. Save. The name offered ends in `-signed-2`. The record says "Signed back in 2 rounds" and lists each page with its round.
+30. Open the PDF in Foxit: both signatures are there, and the Layers panel has "Signed Validation Overlay" and "Signed
+    Validation Overlay 2", both locked. The text can still be copied.
+31. **An older copy:** for the second round, add a scan of a copy that was printed before the first person signed. It is
+    accepted, with a note that the last signatures aren't on it.
+32. Two scans of the same page in one round: the second is refused, and the message points to the next round.
+33. After a restart, **Open PDF…** with the signed PDF starts the next round too.
+34. Open a PDF that was signed with an earlier build: it takes a second round and checks out.
+35. Add a comment to a signed PDF in Foxit and save it. **Open PDF…** refuses it and says why; **Check a signed PDF…** says that
+    it was saved again.
+36. **Fits the screen:** at 1280 × 720 the round's line, the result and **Start the next round** can be read by scrolling the steps.
+
+## Undo of font changes (session 3)
+
+Try these on the pages and in the Classic editor.
+
+37. Type a few words, select one at once and give it another font, then another size. Hold the mouse over **Undo**: "Undo Font
+    size". Ctrl+Z three times takes back the size, the font, then the typing, one at a time. Ctrl+Y brings them back.
+38. The same with bold, text colour and highlight.
+39. **Layout** › **Document font**: pick a font, then press Ctrl+Z without clicking elsewhere. The pages and the box go back. In a file
+    with two documents, try it for this document only as well.

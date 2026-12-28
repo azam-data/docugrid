@@ -52,3 +52,4 @@ Click **New** (`Ctrl+N`). You get an empty report called **Untitled report**. It
 - **Undo** (`Ctrl+Z`) takes back your last change. Press it again to go further back.
 - **Redo** (`Ctrl+Y`) puts back what you undid.
 - Hold the mouse over **Undo** to see what it will take back.
+- A change of font, size or colour is taken back by itself, also right after typing. That goes for the **Document font** too.

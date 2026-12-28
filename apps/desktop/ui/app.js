@@ -33720,6 +33720,20 @@
                   "t": "text",
                   "v": " to see what it will take back."
                 }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "A change of font, size or colour is taken back by itself, also right after typing. That goes for the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Document font"
+                },
+                {
+                  "t": "text",
+                  "v": " too."
+                }
               ]
             ]
           }

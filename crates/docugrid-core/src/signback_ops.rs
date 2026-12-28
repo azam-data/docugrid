@@ -547,8 +547,8 @@ fn check_scan(
     }
     if let Some(other) = st.scans.iter().find(|s| s.check.page == check.page) {
         return Err(format!(
-            "Page {} already has a scan ({}). Remove it first to use this one. If somebody else \
-             signed this sheet, save the signed PDF and add it in the next round.",
+            "Page {} already has a scan ({}). Remove it first to use this one. If it is a copy \
+             that somebody else signed, save the signed PDF and add it in the next round.",
             check.page + 1,
             other.name
         ));
