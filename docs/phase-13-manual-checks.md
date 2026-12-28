@@ -150,3 +150,24 @@ Try these on the pages and in the Classic editor.
 69. **Fits the screen:** at 1280 × 720 and at the window's smallest size the search box covers no tab, also with the Table tab showing and in
     each panel. When the window is narrow the box is small and widens while you type. Try the dark theme as well.
 70. **Older Windows 10:** the signs on **Header and footer** and **Go to** show as signs, not as empty boxes.
+
+## Equation buttons (session 6)
+
+71. **First:** **Insert** › **Equation** › **Fraction**: a fraction with two small squares is drawn, the first one black. Type `a`, `Tab`, `b`: the
+    drawing follows within a moment. **Done**: the equation on the page looks like the drawing.
+72. Build `Tier 1 capital` over `RWA`, times 100, with **Fraction**, **Words** and **Signs**, without typing any LaTeX.
+73. Try every button once: both roots, the powers, sum, product, integral, each kind of bracket, the Greek letters and the signs. Each is drawn, and
+    **Done** gives the same on the page and in the PDF.
+74. **Matrix**: moving over the squares marks the size; pick 2 × 3 with square brackets, and fill it with `Tab`.
+75. Select part of an equation in the text, then press **Fraction**, **Root** or **Brackets**: the selected part goes inside. `Ctrl+Z` in the box
+    takes it back in one step.
+76. Type `x`, then **Power** › **Power**, `2`: x². On an empty line the same button gives a box for the base as well.
+77. Type something wrong, such as `\fraction`: the last drawing fades and the box says what is wrong. Finish it: the drawing is back.
+78. **Inline eq.** (or `$$`) in a sentence: the same buttons work, and the drawing is the smaller one of a line of text.
+79. Open a report made with an earlier build: its equations look as before. Double-click one: it opens in the new box, drawn. **Done** without a
+    change changes nothing.
+80. A live value in an equation, such as `{{Loans[Rate]}}` over 2: the drawing shows the number.
+81. `Alt+Q`, then `fraction`, `matrix` and `greek`: the equation box opens with that part or its choices. `Ctrl+Enter` finishes, `Escape` leaves.
+82. **Fits the screen:** at 1280 × 720 and at the window's smallest size the whole box shows, with **Greek** and **Matrix** open, near the top and
+    near the bottom of a page. Try the dark theme: the drawing stays black on white.
+83. **Older Windows 10:** the signs on the buttons (ⁿ√, ⋮, α, ∑) show as signs, not as empty boxes.

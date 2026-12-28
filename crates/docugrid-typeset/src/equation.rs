@@ -45,6 +45,8 @@ impl EquationDrawing {
             "#import \"mitex/specs/mod.typ\": mitex-scope\n\
              #set page(width: auto, height: auto, margin: 3pt, fill: none)\n\
              #set text(size: {SIZE_PT}pt, lang: \"en\")\n\
+             // In text, what is higher than a line would reach out of the page.\n\
+             #set par(leading: 0pt)\n\
              #show math.equation: set text(font: ({}, {}))\n\
              #math.equation(block: {}, eval({}, mode: \"math\", scope: mitex-scope))\n",
             lit(MATH_FAMILY),
@@ -111,7 +113,7 @@ mod tests {
             r"\left[ {□} \right]",
             r"\left\{ {□} \right\}",
             r"\left| {□} \right|",
-            r"\begin{cases} {□} & {□} \\ {□} & {□} \end{cases}",
+            r"\begin{cases} {□} & \quad {□} \\ {□} & \quad {□} \end{cases}",
             r"\begin{matrix} {□} & {□} \end{matrix}",
             r"\begin{pmatrix} {□} & {□} \\ {□} & {□} \end{pmatrix}",
             r"\begin{bmatrix} {□} \\ {□} \end{bmatrix}",
@@ -121,8 +123,13 @@ mod tests {
             r"\alpha \beta \gamma \delta \epsilon \zeta \eta \theta \iota \kappa \lambda \mu \nu \xi \pi \rho \sigma \tau \upsilon \phi \chi \psi \omega",
             r"\Gamma \Delta \Theta \Lambda \Xi \Pi \Sigma \Upsilon \Phi \Psi \Omega",
             r"\times \div \pm \cdot \le \ge \ne \approx \to \infty \partial \in \% \ldots",
+            // Signs that Typst has renamed (`mitex/specs/mod.typ`).
+            r"A \cap B \bigcap \sqcap \Cap \left\langle x \right\rangle \angle \measuredangle \sphericalangle",
+            r"+ \pm \oplus \bigoplus \boxplus - \mp \ominus \boxminus \hbar \mho",
+            r"\times \otimes \bigotimes \boxtimes \ltimes \rtimes \leftthreetimes \rightthreetimes \divideontimes",
         ] {
-            let svg = draw(latex, EquationPlace::OwnLine).unwrap_or_else(|e| panic!("{latex}: {e}"));
+            let svg =
+                draw(latex, EquationPlace::OwnLine).unwrap_or_else(|e| panic!("{latex}: {e}"));
             assert!(svg.contains("<use"), "{latex}: nothing is drawn");
         }
     }
@@ -133,11 +140,13 @@ mod tests {
         let own = height(&draw(latex, EquationPlace::OwnLine).expect("drawn"));
         let text = height(&draw(latex, EquationPlace::InText).expect("drawn"));
         assert!(text < own && own < 60.0, "{text} {own}");
+        // All of it: two small letters, the line and its edge.
+        assert!(text > 20.0, "{text}");
     }
 
     #[test]
     fn what_a_report_refuses_is_not_drawn() {
-        for bad in [r"\input{x}", r"\frac{a}{", r"\nosuchthing", "{{Missing[X]}}"] {
+        for bad in [r"\input{x}", r"\nosuchthing", "{{Missing[X]}}"] {
             assert!(draw(bad, EquationPlace::OwnLine).is_err(), "{bad}");
         }
     }

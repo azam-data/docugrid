@@ -32,7 +32,7 @@ const BRACKETS = [
   ['square', '[ ]', 'Square brackets', '\\left[ {#} \\right]'],
   ['curly', '{ }', 'Curly brackets', '\\left\\{ {#} \\right\\}'],
   ['absolute', '| |', 'Absolute value', '\\left| {#} \\right|'],
-  ['cases', '{ ⋮', 'Two cases', '\\begin{cases} {#} & {} \\\\ {} & {} \\end{cases}'],
+  ['cases', '{ ⋮', 'Two cases', '\\begin{cases} {#} & \\quad {} \\\\ {} & \\quad {} \\end{cases}'],
 ];
 
 const WORDS = ['words', 'Aa', 'Words', '\\text{#}'];

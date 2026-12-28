@@ -45,7 +45,7 @@ before.
 3. **13-2, second half:** more than one sign-back round, undo of font changes. (Done.)
 4. **13-3, first half:** the References tab, and the Table, Picture and Chart tabs. (Done.)
 5. **13-3, second half:** the Header and footer button, the search box for commands, Ctrl+G. (Done.)
-6. **13-4:** equation buttons.
+6. **13-4:** equation buttons. (Done.)
 7. **13-5:** fewer MCP tools, the guide's contents page, the editor chosen under
    View kept between runs; the guide pages of the phase.
 
@@ -235,3 +235,38 @@ here). No Rust was changed.
 - The search knows the ribbon, the top bar and the File menu, not what is only in a right-click menu or a window.
 - Go to finds pages and headings, not tables, figures, footnotes or bookmarks. Page numbers printed in Roman are found by their plain number.
 - With **Final text** on, the header and footer can't be opened, and the search still calls a table's commands "Click in a table first".
+
+## The equation buttons (session 6)
+
+- **An equation is still its LaTeX, nothing else:** no change to the file, old equations open and print as before, and the buttons only put LaTeX
+  into the text box. Nothing was added to the download.
+- **`equationmodel.js`** (unit tested) has the pieces, and all that is worked out on the text: `putIn` (what is selected goes into the first
+  box; a power goes on what stands before the cursor), `emptyBoxes` (a `{}`, or the `[]` of a root), `nextStop` (Tab), `withBoxes`. **A new
+  button** is one line in a list there, and one in the test in `equation.rs`, which draws each.
+- **`equationbox.js`** is the box, for both editors. `openMath` in `editor.js` opens it and puts the result in the report.
+- **Never write `{{` by accident:** it begins a live value. `putIn` keeps a space between two such brackets.
+- **The drawing** is the report's own: `check_equation` has a new `draw` (`own_line` or `in_text`) and answers with `svg`. `EquationDrawing`
+  (`docugrid-typeset/src/equation.rs`) makes a small page of the equation and the render worker lays it out as a preview (`equation_ops.rs`),
+  so an equation gets no new powers and typing in the report doesn't wait. The page asks for one drawing at a time.
+- **Bug fixed:** `\partial`, `\cap`, `\langle`, `\oplus`, `\otimes`, `\hbar`, `\mho` and signs like them stopped the export: Typst has renamed them and MiTeX
+  still writes the old names. `mitex/specs/mod.typ` now adds those names. Rare ones still can't be drawn (`\odot`, `\circledast`, `\llbracket`,
+  `\argmax`, dashed arrows); the box now says so.
+- With `draw`, an equation that is read but can't be laid out is reported too; before, only the export said so.
+- **The search:** an item of the ribbon may have `parts`, commands of their own with a `start` (`equationParts` in `ribbon.js`), for what is
+  inside a button's window.
+- `typeOver` (typing into a text box so that Ctrl+Z takes it back) moved from `sqledit.js` to `dom.js`.
+- The guide's part on equations (`inserting.md`) is up to date.
+
+**Checked on the cloud machine:** the tests of typeset, core (the six known failures only) and cli, the unit tests, `npm run check`, every button's
+piece drawn (one looked at as a picture), and the box on the pages and in the classic editor in jsdom (`equation.mjs` in this session's
+`.task-notes`). **Not run:** e2e (new `equation.spec.mjs`), Ctrl+Z in the box, how the box itself looks (no browser here), the drawing through the
+sandboxed render worker on Windows, and the red-team corpus.
+
+### Known limits
+
+- The buttons don't change a matrix that is there: add a row in the LaTeX (`\\` ends a row, `&` a cell).
+- The drawing can't be clicked in; the cursor moves in the text.
+- An empty box that is left stays blank in the report. An old equation with an empty `{}` on purpose shows a small square in the box's
+  drawing, not in the report.
+- A click outside the box closes it without putting the equation in, as before.
+- The classic editor still shows an equation as its LaTeX.

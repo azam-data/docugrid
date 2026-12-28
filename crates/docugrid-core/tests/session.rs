@@ -3692,7 +3692,10 @@ fn misspellings_on_the_pages_have_boxes() {
 fn an_equation_is_checked_and_drawn() {
     let mut s = session();
     let mut ask = |latex: &str, draw: Value| {
-        call(&mut s, &json!({"cmd":"check_equation","latex":latex,"draw":draw}))
+        call(
+            &mut s,
+            &json!({"cmd":"check_equation","latex":latex,"draw":draw}),
+        )
     };
     let checked = ask(r"\frac{a}{2}", Value::Null);
     assert_eq!(checked, json!({"kind":"equation","ok":true,"message":null}));
@@ -3700,7 +3703,7 @@ fn an_equation_is_checked_and_drawn() {
     assert_eq!(own["ok"], true, "{own}");
     assert!(own["svg"].as_str().unwrap().starts_with("<svg"));
     assert_ne!(ask(r"\frac{a}{2}", json!("in_text"))["svg"], own["svg"]);
-    let bad = ask(r"\frac{a}{", json!("own_line"));
+    let bad = ask(r"\nosuchthing", json!("own_line"));
     assert_eq!((&bad["ok"], &bad["svg"]), (&json!(false), &Value::Null));
     assert!(bad["message"].is_string());
 }

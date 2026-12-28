@@ -218,7 +218,8 @@ fn check_converted(typst: &str) -> Result<(), MathError> {
 pub fn convert(latex: &str, resolve: &dyn Fn(&str) -> Option<String>) -> Result<String, MathError> {
     let (latex, values) = resolve_pills(latex, resolve)?;
     check_latex(&latex)?;
-    let typst = mitex::convert_math(&latex, None).map_err(|e| MathError::Latex(e.to_string()))?;
+    let typst = mitex::convert_math(&latex, None)
+        .map_err(|e| MathError::Latex(e.trim_start_matches("error: ").to_owned()))?;
     check_converted(&typst)?;
     insert_pills(&typst, &values)
 }
