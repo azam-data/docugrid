@@ -26,6 +26,7 @@ pub mod print;
 mod recent;
 mod samples;
 mod session;
+pub mod sql_history;
 pub mod template;
 mod util;
 mod writing;

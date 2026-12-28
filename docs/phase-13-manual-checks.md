@@ -1,0 +1,48 @@
+# Phase 13: checks on the owner's PC
+
+Run these on the Windows build at the end of the phase. Items are added by
+each session.
+
+## The SQL editor (session 1)
+
+Have a report with two sources in the Data panel, one with a column such as
+`Net amount` or `Due date`. Open **Editors** › **SQL Editor**.
+
+1. **Find:** type a query over three or four lines and press Ctrl+F. A small bar opens in the
+   editor's corner. Type a word that is there more than once: every match is coloured, the
+   current one has a line around it, and the bar says "1 of 3". Enter and Shift+Enter go
+   through them, and the editor scrolls to each. Escape closes the bar, not the window.
+2. **Replace:** press Ctrl+H, type a new word and press **Replace**, then **Replace all**. Click in
+   the text and press Ctrl+Z: Replace all comes back in one step, then the single one. Ctrl+Y
+   does them again.
+3. **Match case** and **Whole words** change what is found. Look for a Bangla word too.
+4. **Suggestions:** type `select amo` with a source that has `Net amount` named after FROM: it is
+   offered, though its name starts with something else. Tab puts it in, in double quotes.
+   After FROM, type the last part of a source's name: it is offered too.
+5. Type three or four letters of a Bangla column name: it is offered.
+6. **Tidy up:** paste
+   `select Branch, case when Amount > 100 then case when Branch = 'Dhaka' then 'big' else 'other' end else 'small' end as Size from sales`
+   and press **Tidy up**. Each WHEN and ELSE has its own line, and the inner CASE is further in.
+   It still runs with the same result.
+7. Press Ctrl+Z: the text is as you pasted it. Tidy up again with only a part selected, and undo
+   that too.
+8. Pick a suggestion, click a name above the editor and click a statement in the History: Ctrl+Z
+   takes back each of them.
+9. **History:** run three queries, one with a mistake in it. **History (3)** lists them, newest first.
+   Save, close DocuGrid, open the report and the SQL Editor again: the list is still there.
+10. In a saved report, run a query and close DocuGrid. It doesn't ask to save (the query is then
+    not kept). Say if you would rather have it ask.
+11. **Clear history** empties the list and the title shows the report as changed. Save and open
+    it again: the list is empty.
+12. Open that report, without a history, in the DocuGrid from before this phase: it opens. One with a history
+    is refused there.
+13. **Popped out:** press **⧉ Pop out**. In the main window add a source, then look at the editor
+    window without clicking in it: the new name is on its list. Type a few letters of it: it is
+    suggested. Rename the source and remove it: the list follows.
+14. Make a SQL table in the popped-out editor (`create table t as select 1 as a`): the main
+    window's Data panel shows it at once.
+15. In the popped-out editor, Ctrl+F opens DocuGrid's own bar and not the browser's.
+16. Pop out the **Steps Editor**, then add a source in the main window: "Other views" gets its name.
+    Ctrl+F, Ctrl+H and undoing **Tidy up** work there too.
+17. **Fits the screen:** at 1280 × 720 the SQL Editor shows without a scroll bar, with its row of buttons on
+    one or two lines and the find bar open.

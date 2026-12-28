@@ -10983,7 +10983,7 @@
     return null;
   };
   var isInline = /^(a|abbr|acronym|b|bd[io]|big|br|button|cite|code|data(list)?|del|dfn|em|i|img|ins|kbd|label|map|mark|meter|output|q|ruby|s|samp|small|span|strong|su[bp]|time|u|tt|var)$/i;
-  function readDOMChange(view2, from, to, selChange, typeOver, addedNodes) {
+  function readDOMChange(view2, from, to, selChange, typeOver2, addedNodes) {
     let compositionID = view2.input.compositionPendingChanges || (view2.composing ? view2.input.compositionID : 0);
     view2.input.compositionPendingChanges = 0;
     if (from < 0) {
@@ -11027,7 +11027,7 @@
       return;
     }
     if (!change3) {
-      if (typeOver && sel instanceof TextSelection && !sel.empty && sel.$head.sameParent(sel.$anchor) && !view2.composing && !(parse.sel && parse.sel.anchor != parse.sel.head)) {
+      if (typeOver2 && sel instanceof TextSelection && !sel.empty && sel.$head.sameParent(sel.$anchor) && !view2.composing && !(parse.sel && parse.sel.anchor != parse.sel.head)) {
         change3 = { start: sel.from, endA: sel.to, endB: sel.to };
       } else {
         if (parse.sel) {
@@ -11311,7 +11311,7 @@
       if (readSel)
         view2.domSel.read();
       let selChange = !view2.domSel.suppress && !view2.domSel.synced && !!hasFocusAndSelection(view2) && !this.ignoreSelectionChange(view2.domSel.range);
-      let from = -1, to = -1, typeOver = false, added = [];
+      let from = -1, to = -1, typeOver2 = false, added = [];
       if (view2.editable) {
         for (let i2 = 0; i2 < mutations.length; i2++) {
           let result = this.registerMutation(mutations[i2], added);
@@ -11319,7 +11319,7 @@
             from = from < 0 ? result.from : Math.min(result.from, from);
             to = to < 0 ? result.to : Math.max(result.to, to);
             if (result.typeOver)
-              typeOver = true;
+              typeOver2 = true;
           }
         }
       }
@@ -11364,7 +11364,7 @@
           view2.input.badSafariComposition = false;
           fixUpBadSafariComposition(view2, added);
         }
-        readDOMChange(this.view, from, to, selChange, typeOver, added);
+        readDOMChange(this.view, from, to, selChange, typeOver2, added);
         if (view2.docView && view2.docView.damage)
           view2.updateState(view2.state);
         else if (selChange)
@@ -21389,6 +21389,53 @@
     return steps;
   }
 
+  // src/findmodel.js
+  var num = (n) => n.toLocaleString("en");
+  var some = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
+  function firstFrom(spots, from) {
+    const i2 = spots.findIndex((s) => s && s.from >= from);
+    return i2 >= 0 ? i2 : spots.length ? 0 : -1;
+  }
+  function stepFrom(i2, count3, back2) {
+    if (!count3) return -1;
+    if (i2 < 0) return back2 ? count3 - 1 : 0;
+    return (i2 + (back2 ? count3 - 1 : 1)) % count3;
+  }
+  var sameText2 = (a, b) => a.block === b.block && a.footnote === b.footnote && JSON.stringify(a.slot) === JSON.stringify(b.slot);
+  function afterReplace(places, i2, old, withText) {
+    let next2 = i2;
+    const end = old.start + withText.length;
+    while (next2 < places.length && sameText2(places[next2], old) && places[next2].start < end) next2 += 1;
+    return places.length ? next2 % places.length : -1;
+  }
+  function foundLabel(i2, total) {
+    if (!total) return "No matches";
+    return i2 >= 0 ? `${num(i2 + 1)} of ${num(total)}` : some(total, "match", "matches");
+  }
+  function leftNote(left) {
+    const parts = [
+      [left.live_values, "live value", "live values"],
+      [left.table_cells, "table cell", "table cells"],
+      [left.equations, "equation", "equations"],
+      [left.titles, "title, header or footer", "titles, headers or footers"]
+    ].filter(([n]) => n > 0).map(([n, one, many]) => some(n, one, many));
+    if (!parts.length) return "";
+    const last = parts.pop();
+    const list3 = parts.length ? `${parts.join(", ")} and ${last}` : last;
+    return `Also in ${list3}, which Replace leaves alone.`;
+  }
+  function countLabels(pages2, all2, part) {
+    const of = (key, one, many) => {
+      if (!all2) return "";
+      return part ? `${num(part[key])} of ${some(all2[key], one, many)}` : some(all2[key], one, many);
+    };
+    return {
+      pages: pages2 ? some(pages2, "page", "pages") : "",
+      words: of("words", "word", "words"),
+      characters: of("characters", "character", "characters")
+    };
+  }
+
   // src/sqltext.js
   var KEYWORDS = [
     "all",
@@ -21615,7 +21662,7 @@
   }
   function wordAt(text2, pos) {
     let start2 = pos;
-    while (start2 > 0 && /[A-Za-z0-9_]/.test(text2[start2 - 1])) start2 -= 1;
+    while (start2 > 0 && /[\p{L}\p{M}\p{N}_]/u.test(text2[start2 - 1])) start2 -= 1;
     return { start: start2, prefix: text2.slice(start2, pos) };
   }
   function insideLiteral(text2, pos) {
@@ -21646,91 +21693,178 @@
     }
     return seen;
   }
+  var AT_START = 0;
+  var AT_WORD = 1;
+  var INSIDE = 2;
+  function matchRank(label2, typed2) {
+    const name = label2.toLowerCase();
+    const low = typed2.toLowerCase();
+    if (name.startsWith(low)) return AT_START;
+    let at = name.indexOf(low);
+    if (at < 0) return -1;
+    for (; at > 0; at = name.indexOf(low, at + 1)) {
+      if (!/[\p{L}\p{M}\p{N}]/u.test(name[at - 1])) return AT_WORD;
+    }
+    return INSIDE;
+  }
   function suggest(text2, pos, ctx, max = 12, force = false) {
     if (insideLiteral(text2, pos)) return { start: pos, items: [] };
     const { start: start2, prefix } = wordAt(text2, pos);
     const low = prefix.toLowerCase();
-    const tableNames = new Set(ctx.tables.map((t) => t.name.toLowerCase()));
-    const items2 = [];
-    const add = (label2, kind) => {
-      if (items2.some((x) => x.label.toLowerCase() === label2.toLowerCase())) return;
-      if (!label2.toLowerCase().startsWith(low) || low && label2.toLowerCase() === low) return;
-      items2.push({ label: label2, kind });
+    const column = (label2) => ({ label: label2, kind: "column" });
+    const answer = (choices2, ranks2) => {
+      const seen = /* @__PURE__ */ new Set();
+      const items2 = [];
+      for (const { list: list3, rank } of ranks2) {
+        for (const item2 of choices2[list3]) {
+          const name = item2.label.toLowerCase();
+          if (seen.has(name) || low && name === low || matchRank(name, low) !== rank) continue;
+          seen.add(name);
+          items2.push(item2);
+        }
+      }
+      return { start: start2, items: items2.slice(0, max) };
     };
+    const at = (list3, ...ranks2) => ranks2.map((rank) => ({ list: list3, rank }));
     if (text2[start2 - 1] === ".") {
       const { prefix: owner } = wordAt(text2, start2 - 1);
-      const cols = ctx.columns.get(owner.toLowerCase());
-      if (cols) for (const c of cols) add(c, "column");
-      return { start: start2, items: items2.slice(0, max) };
+      const names = (ctx.columns.get(owner.toLowerCase()) || []).map(column);
+      return answer({ names }, at("names", AT_START, AT_WORD, INSIDE));
     }
     if (!prefix && !force) return { start: start2, items: [] };
-    const kw = keywordBefore(text2, start2);
-    const tableFirst = ["from", "join", "into", "update", "table", "describe", "summarize", "view"].includes(kw);
-    const tables = () => ctx.tables.forEach((t) => add(t.name, t.kind || "table"));
-    const columns = () => {
-      for (const c of ctx.always || []) add(c, "column");
-      for (const t of tablesIn(text2, tableNames)) for (const c of ctx.columns.get(t) || []) add(c, "column");
+    const tableNames = new Set(ctx.tables.map((t) => t.name.toLowerCase()));
+    const tables = ctx.tables.map((t) => ({ label: t.name, kind: t.kind || "table" }));
+    const columns = [...ctx.always || [], ...tablesIn(text2, tableNames).flatMap((t) => ctx.columns.get(t) || [])].map(column);
+    const tableFirst = ["from", "join", "into", "update", "table", "describe", "summarize", "view"].includes(keywordBefore(text2, start2));
+    const choices = {
+      names: tableFirst ? [...tables, ...columns] : [...columns, ...tables],
+      words: prefix ? (ctx.keywords || KEYWORDS).map((k) => ({ label: k.toUpperCase(), kind: "keyword" })) : [],
+      functions: prefix ? ctx.functions.map((f) => ({ label: f, kind: "function" })) : []
     };
-    if (tableFirst) {
-      tables();
-      columns();
-    } else {
-      columns();
-      tables();
-    }
-    if (prefix) {
-      for (const k of ctx.keywords || KEYWORDS) add(k.toUpperCase(), "keyword");
-      for (const f of ctx.functions) add(f, "function");
-    }
-    return { start: start2, items: items2.slice(0, max) };
+    const done = Object.values(choices).some((list3) => list3.some((item2) => item2.label.toLowerCase() === low));
+    const ranks = done ? [...at("names", AT_START), ...at("words", AT_START), ...at("functions", AT_START)] : [
+      ...at("names", AT_START),
+      ...at("words", AT_START),
+      ...at("names", AT_WORD, INSIDE),
+      ...at("functions", AT_START, AT_WORD, INSIDE)
+    ];
+    return answer(choices, ranks);
+  }
+  var SHORT_CASE = 60;
+  function spreadCases(tokens, solid) {
+    const roles = /* @__PURE__ */ new Map();
+    const open3 = [];
+    let letters = 0;
+    solid.forEach((k, n) => {
+      const word = tokens[k].kind === "word" && tokens[solid[n - 1]]?.text !== "." ? tokens[k].text.toLowerCase() : "";
+      const now = open3[open3.length - 1];
+      if (word === "case") {
+        if (now) now.spread = true;
+        open3.push({ at: k, parts: [], from: letters, spread: Boolean(now) });
+      } else if (now && (word === "when" || word === "else")) {
+        now.parts.push(k);
+      } else if (now && word === "select") {
+        now.spread = true;
+      } else if (now && word === "end") {
+        open3.pop();
+        const noted = tokens.slice(now.at, k).some((t) => t.kind === "comment" && t.text.startsWith("--"));
+        if (now.spread || noted || letters - now.from > SHORT_CASE) {
+          roles.set(now.at, "case").set(k, "end");
+          now.parts.forEach((p) => roles.set(p, "part"));
+        }
+      }
+      letters += tokens[k].text.length;
+    });
+    return roles;
   }
   function formatSql(text2) {
     const tokens = tokenize(text2.trim());
-    const words2 = tokens.map((t) => t.kind === "word" ? t.text.toLowerCase() : null);
+    const solid = [...tokens.keys()].filter((k) => tokens[k].kind !== "ws" && tokens[k].kind !== "comment");
+    const place3 = new Map(solid.map((k, n) => [k, n]));
+    const isWord2 = (k, w) => k !== void 0 && tokens[k].kind === "word" && tokens[k].text.toLowerCase() === w;
+    const clauseAt = (k) => place3.has(k) ? CLAUSES.find((c) => c.every((w, j) => isWord2(solid[place3.get(k) + j], w)))?.length || 0 : 0;
+    const roles = spreadCases(tokens, solid);
     let out = "";
-    let depth = 0;
-    const solid = [];
-    tokens.forEach((t, k) => {
-      if (t.kind !== "ws" && t.kind !== "comment") solid.push(k);
-    });
-    const clauseAt = (k) => {
-      if (tokens[k].kind !== "word") return 0;
-      const pos = solid.indexOf(k);
-      for (const c of CLAUSES) {
-        if (c.every((w, j) => pos + j < solid.length && words2[solid[pos + j]] === w)) return c.length;
-      }
-      return 0;
+    let level = 0;
+    const around = [];
+    const newLine = (to) => {
+      out = out.replace(/[ \t]+$/, "");
+      if (out && !out.endsWith("\n")) out += "\n";
+      out += "  ".repeat(to);
     };
     let skip = 0;
-    for (let k = 0; k < tokens.length; k += 1) {
-      const t = tokens[k];
+    tokens.forEach((t, k) => {
       if (t.kind === "ws") {
         if (t.text.includes("\n") && out && !out.endsWith("\n") && tokens[k - 1]?.kind === "comment") out += "\n";
         else if (out && !out.endsWith(" ") && !out.endsWith("\n") && !out.endsWith("(")) out += " ";
-        continue;
+        return;
       }
-      if (t.text === "(") depth += 1;
+      if (t.text === "(") {
+        around.push({ bracket: true, level, clauses: false });
+        level += 1;
+      }
       if (t.text === ")") {
-        depth = Math.max(0, depth - 1);
+        const from = around.findLastIndex((a) => a.bracket);
+        if (from >= 0) level = around.splice(from)[0].level;
         out = out.replace(/ $/, "");
       }
       if ((t.text === "," || t.text === ";" || t.text === ".") && out.endsWith(" ")) out = out.slice(0, -1);
+      const inside = around[around.length - 1];
       const n = skip ? 0 : clauseAt(k);
       if (n && out.trim()) {
-        out = out.replace(/[ \t]+$/, "");
-        out = `${out.endsWith("\n") ? out : `${out}
-`}${"  ".repeat(depth)}`;
+        newLine(level);
+        if (inside) inside.clauses = true;
       }
       if (n) skip = n;
       if (skip) skip -= 1;
+      const role = roles.get(k);
+      if (role === "case") {
+        const base2 = !out || inside?.bracket && !inside.clauses ? level : level + 1;
+        if (out) newLine(base2);
+        around.push({ bracket: false, level, base: base2 });
+        level = base2 + 1;
+      } else if (role === "part") {
+        newLine(level);
+      } else if (role === "end") {
+        const from = around.findLastIndex((a) => !a.bracket);
+        if (from >= 0) {
+          const [own] = around.splice(from);
+          newLine(own.base);
+          level = own.level;
+        }
+      }
       if (t.kind === "word" && KEYWORD_SET.has(t.text.toLowerCase())) {
         const after = nextSolid(tokens, k + 1);
         out += after && after.text === "(" && FUNCTION_WORDS.has(t.text.toLowerCase()) ? t.text : t.text.toUpperCase();
       } else {
         out += t.text;
       }
-    }
+    });
     return out.replace(/[ \t]+\n/g, "\n").trim();
+  }
+  function cutAtMatches(parts, matches2) {
+    if (!matches2.length) return parts.map((p) => ({ ...p, found: -1 }));
+    const out = [];
+    let m = 0;
+    for (const part of parts) {
+      const end = part.start + part.text.length;
+      let at = part.start;
+      while (at < end) {
+        while (m < matches2.length && matches2[m].end <= at) m += 1;
+        const match = matches2[m];
+        const inside = Boolean(match) && match.start <= at;
+        const to = Math.min(end, match ? inside ? match.end : match.start : end);
+        out.push({ ...part, text: part.text.slice(at - part.start, to - part.start), start: at, found: inside ? m : -1 });
+        at = to;
+      }
+    }
+    return out;
+  }
+  function replaceMatches(text2, matches2, by) {
+    const start2 = matches2[0].start;
+    const end = matches2[matches2.length - 1].end;
+    const kept = matches2.slice(1).map((m, i2) => text2.slice(matches2[i2].end, m.start));
+    return { start: start2, end, text: [by, ...kept.map((k) => k + by)].join("") };
   }
   function errorPosition(message) {
     if (!message) return null;
@@ -21747,13 +21881,149 @@
     for (let k = 0; k < l - 1; k += 1) at += lines[k].length + 1;
     return at + Math.min(Math.max(1, col2), lines[l - 1].length + 1) - 1;
   }
-  function remember(history, sql, max = 30) {
-    const s = sql.trim();
-    if (!s) return history;
-    return [s, ...history.filter((x) => x !== s)].slice(0, max);
+
+  // src/sqlfind.js
+  var SEARCH_AFTER_MS = 150;
+  var MAX_TAKEN = 100;
+  function findBar(editor2) {
+    const button5 = (label2, title, run2, attrs = {}) => h("button", { class: "btn-subtle btn-xs", type: "button", title, onclick: run2, ...attrs }, label2);
+    const field = (id, label2) => h("input", { id, type: "text", dir: "auto", spellcheck: "false", autocomplete: "off", placeholder: label2, "aria-label": label2 });
+    const what = field("dd-find-text", "Find");
+    const by = field("dd-find-with", "Replace with");
+    const matchCase = h("input", { id: "dd-find-case", type: "checkbox" });
+    const wholeWords = h("input", { id: "dd-find-words", type: "checkbox" });
+    const count3 = h("span", { id: "dd-find-count", class: "find-count", role: "status" });
+    const steps = [
+      button5("↑", "Previous match (Shift+Enter, Shift+F3)", () => step2(true), { id: "dd-find-prev", "aria-label": "Previous match" }),
+      button5("↓", "Next match (Enter, F3)", () => step2(false), { id: "dd-find-next", "aria-label": "Next match" })
+    ];
+    const changes2 = [
+      button5("Replace", "Replace this match and go to the next (Enter)", () => replaceOne(), { id: "dd-find-one" }),
+      button5("Replace all", "Replace every match. Ctrl+Z in the editor brings them back.", () => replaceAll(), { id: "dd-find-all" })
+    ];
+    const el = h(
+      "div",
+      { id: "dd-find", class: "find-bar hidden", role: "search", "aria-label": "Find and replace in the editor" },
+      h("div", { class: "find-row" }, what, count3, steps, button5("✕", "Close (Escape)", () => shut(), { "aria-label": "Close find" })),
+      h("div", { class: "find-row" }, by, changes2),
+      h(
+        "div",
+        { class: "find-row" },
+        h("label", { title: "Tell capital and small letters apart" }, matchCase, " Match case"),
+        h("label", { title: "Leave out matches inside longer words" }, wholeWords, " Whole words")
+      )
+    );
+    let isOpen2 = false;
+    let matches2 = [];
+    let current5 = -1;
+    let timer6 = 0;
+    let seq = 0;
+    const paint8 = (go2) => {
+      const typed2 = what.value !== "";
+      count3.textContent = typed2 ? foundLabel(current5, matches2.length) : "";
+      count3.classList.toggle("none", typed2 && !matches2.length);
+      for (const b of [...steps, ...changes2]) b.disabled = !matches2.length;
+      editor2.mark(go2);
+    };
+    const search2 = async (from, go2) => {
+      window.clearTimeout(timer6);
+      seq += 1;
+      const mine = seq;
+      const text2 = editor2.text();
+      const r = what.value ? await call("find_in_text", { text: text2, find: what.value, match_case: matchCase.checked, whole_words: wholeWords.checked }) : { matches: [] };
+      if (mine !== seq || !isOpen2 || text2 !== editor2.text()) return;
+      matches2 = r.matches || [];
+      current5 = firstFrom(matches2.map((m) => ({ from: m.start })), from);
+      paint8(go2);
+    };
+    const searchSoon2 = (go2) => {
+      window.clearTimeout(timer6);
+      timer6 = window.setTimeout(() => search2(editor2.from(), go2), SEARCH_AFTER_MS);
+    };
+    const step2 = (back2) => {
+      if (!matches2.length) return;
+      current5 = stepFrom(current5, matches2.length, back2);
+      paint8(true);
+    };
+    const replaceOne = async () => {
+      const match = matches2[current5];
+      if (!match) return;
+      matches2 = [];
+      editor2.put(by.value, match.start, match.end);
+      by.focus();
+      await search2(match.start + by.value.length, true);
+    };
+    const replaceAll = async () => {
+      if (!matches2.length) return;
+      const n = matches2.length;
+      const all2 = replaceMatches(editor2.text(), matches2, by.value);
+      matches2 = [];
+      editor2.put(all2.text, all2.start, all2.end);
+      by.focus();
+      await search2(all2.start, false);
+      count3.textContent = `Replaced ${n.toLocaleString("en")}`;
+      count3.classList.remove("none");
+    };
+    const open3 = () => {
+      const taken = editor2.selected();
+      if (taken && taken.length <= MAX_TAKEN && !taken.includes("\n")) what.value = taken;
+      isOpen2 = true;
+      show(el, true);
+      what.focus();
+      what.select();
+      search2(editor2.from(), what.value !== "");
+    };
+    const shut = () => {
+      isOpen2 = false;
+      seq += 1;
+      window.clearTimeout(timer6);
+      matches2 = [];
+      current5 = -1;
+      show(el, false);
+      editor2.mark(false);
+      editor2.leave();
+    };
+    what.addEventListener("input", () => searchSoon2(true));
+    for (const box of [matchCase, wholeWords]) box.addEventListener("change", () => search2(editor2.from(), true));
+    const onKey5 = (e) => {
+      if (e.isComposing) return;
+      const mod = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
+      const key = e.key.toLowerCase();
+      let run2 = null;
+      if (mod && key === "f") run2 = open3;
+      else if (mod && key === "h") run2 = () => (open3(), what.value && by.focus());
+      else if (!isOpen2) return;
+      else if (key === "f3") run2 = () => step2(e.shiftKey);
+      else if (key === "escape") run2 = shut;
+      else if (key === "enter" && e.target === what) run2 = () => step2(e.shiftKey);
+      else if (key === "enter" && e.target === by) run2 = replaceOne;
+      if (!run2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      run2();
+    };
+    return {
+      el,
+      open: open3,
+      onKey: onKey5,
+      marks: () => ({ matches: matches2, current: current5 }),
+      /** The text was typed in: the old matches no longer hold. */
+      changed: () => {
+        if (!isOpen2) return;
+        matches2 = [];
+        searchSoon2(false);
+      }
+    };
   }
 
   // src/sqledit.js
+  function typeOver(box, text2, start2, end) {
+    if (box.value.slice(start2, end) === text2) return;
+    box.focus();
+    box.setSelectionRange(start2, end);
+    const done = document.execCommand?.(text2 ? "insertText" : "delete", false, text2);
+    if (!done) box.setRangeText(text2, start2, end, "end");
+  }
   function sqlEditor(box, ctx, wantColumns = () => {
   }) {
     box.classList.add("sql-input");
@@ -21770,15 +22040,29 @@
     let list3 = { start: 0, items: [] };
     let chosen = 0;
     let moved2 = false;
+    let own = false;
+    const finder = findBar({
+      text: () => box.value,
+      from: () => box.selectionStart,
+      selected: () => box.value.slice(box.selectionStart, box.selectionEnd),
+      put: (text2, start2, end) => put2(text2, start2, end),
+      mark: (go2) => {
+        draw7();
+        if (go2) showMatch();
+      },
+      leave: () => box.focus()
+    });
     const draw7 = () => {
       const c = ctx();
       const names = new Set(c.tables.map((t) => t.name.toLowerCase()));
       const fns = new Set(c.functions.map((f) => f.toLowerCase()));
       const kws = c.keywords ? new Set(c.keywords.map((k) => k.toLowerCase())) : void 0;
-      const parts = classify(box.value, names, fns, kws).map((t) => {
+      const { matches: matches2, current: current5 } = finder.marks();
+      const parts = cutAtMatches(classify(box.value, names, fns, kws), matches2).map((t) => {
         const end = t.start + t.text.length;
         const bad = errorAt !== null && t.kind !== "ws" && t.start <= errorAt && errorAt < Math.max(end, t.start + 1);
-        const cls = [t.cls ? `sq-${t.cls}` : "", bad ? "sq-err" : ""].filter(Boolean).join(" ");
+        const hit = t.found < 0 ? "" : t.found === current5 ? "sq-hit sq-hit-now" : "sq-hit";
+        const cls = [t.cls ? `sq-${t.cls}` : "", bad ? "sq-err" : "", hit].filter(Boolean).join(" ");
         return cls ? h("span", { class: cls }, t.text) : t.text;
       });
       fill(paint8, parts, box.value.endsWith("\n") || !box.value ? " " : null);
@@ -21796,11 +22080,32 @@
       paint8.scrollLeft = box.scrollLeft;
       gutter.scrollTop = box.scrollTop;
     };
+    const showMatch = () => {
+      const { matches: matches2, current: current5 } = finder.marks();
+      const match = matches2[current5];
+      if (!match) return;
+      box.setSelectionRange(match.start, match.end);
+      const at = paint8.querySelector(".sq-hit-now");
+      if (!at) return;
+      const { offsetTop: top, offsetLeft: left } = at;
+      if (top < box.scrollTop || top + at.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 2);
+      if (left < box.scrollLeft || left + at.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = Math.max(0, left - box.clientWidth / 2);
+      sync2();
+    };
     const close6 = () => {
       list3 = { start: 0, items: [] };
       moved2 = false;
       box.removeAttribute("aria-activedescendant");
       fill(strip, h("span", { class: "muted" }, hint));
+    };
+    const put2 = (text2, start2 = 0, end = box.value.length) => {
+      own = true;
+      typeOver(box, text2, start2, end);
+      own = false;
+      errorAt = null;
+      finder.changed();
+      close6();
+      draw7();
     };
     const accept = (k = chosen) => {
       const item2 = list3.items[k];
@@ -21808,10 +22113,7 @@
       const pos = box.selectionStart;
       const word = /^[A-Za-z_][A-Za-z0-9_]*$/.test(item2.label) ? item2.label : `"${item2.label.replaceAll('"', '""')}"`;
       const tail = item2.kind === "function" ? "(" : "";
-      box.setRangeText(word + tail, list3.start, pos, "end");
-      close6();
-      draw7();
-      box.focus();
+      put2(word + tail, list3.start, pos);
       wantColumns(box.value);
     };
     const show3 = (force = false) => {
@@ -21863,8 +22165,10 @@
     };
     let timer6 = null;
     box.addEventListener("input", (e) => {
+      if (own) return;
       errorAt = null;
       draw7();
+      finder.changed();
       if (e.inputType === "insertText" || e.inputType === "insertCompositionText") show3();
       else close6();
       clearTimeout(timer6);
@@ -21901,6 +22205,8 @@
         close6();
       }
     });
+    el.append(finder.el);
+    el.addEventListener("keydown", (e) => finder.onKey(e));
     close6();
     draw7();
     return {
@@ -21908,6 +22214,8 @@
       strip,
       refresh: draw7,
       close: close6,
+      put: put2,
+      openFind: () => finder.open(),
       /** Marks where an error message points, if it says, and puts the caret there. */
       showError(message, base2 = 0) {
         const at = errorPosition(message);
@@ -22849,6 +23157,9 @@
     };
     return { btn: page2 ? null : btn, closeWith: (fn) => close6 = fn };
   }
+  function findButton(editor2) {
+    return h("button", { id: "dd-find-open", class: "btn-subtle btn-xs", type: "button", title: "Find and replace in the text (Ctrl+F)", onclick: () => editor2.openFind() }, "Find");
+  }
   async function useCalcTable() {
     const ov = await call("calc_overview");
     const tables = ov.kind === "calc_overview" ? ov.tables : [];
@@ -23425,8 +23736,8 @@
     await loadCols(true);
   }
   var sqlText = "";
-  var sqlHistory = [];
   var sqlFunctions = null;
+  var refreshEditor = null;
   async function sqlQuery() {
     let t = await call("data_sql_tables");
     if (t.kind !== "sql_tables") {
@@ -23457,26 +23768,19 @@
     };
     const editor2 = sqlEditor(box, ctx, wantColumns);
     editor2.el.classList.add("sql-main");
-    const setText = (text2) => {
-      box.value = text2;
-      editor2.close();
-      editor2.refresh();
-      box.focus();
-    };
     const limit = h("input", { id: "dd-sql-timeout", type: "number", min: 5, max: 300, value: String(t.timeout_secs), "aria-label": "Time limit in seconds" });
     const status = h("p", { id: "dd-sql-status", class: "muted", role: "status" }, "Ctrl+Enter runs the query, or just the selected part.");
     const result = h("div", { id: "dd-sql-result", class: "summary-scroll sql-result" });
     const insert2 = (name) => {
       const at = box.selectionStart ?? box.value.length;
-      box.setRangeText(name, at, box.selectionEnd ?? at, "end");
-      editor2.close();
-      editor2.refresh();
+      editor2.put(name, at, box.selectionEnd ?? at);
       box.focus();
       wantColumns(box.value);
     };
     const names = h("div", { id: "dd-sql-tables", class: "sql-tables" });
     const undo2 = h("button", { id: "dd-sql-undo", class: "btn-subtle btn-xs", type: "button", title: "Undo the last change to a SQL table or view" }, "Undo last change");
     const logBtn = h("button", { id: "dd-sql-log", class: "btn-subtle btn-xs", type: "button", title: "Show the change log saved in this file" }, "Change log");
+    const historyBtn = h("button", { id: "dd-sql-history", class: "btn-subtle btn-xs", type: "button", title: "Statements run here, saved in this file" }, "History");
     const showTables = (list3) => {
       t = list3;
       fill(
@@ -23496,14 +23800,21 @@
       );
       undo2.disabled = !t.can_undo;
       logBtn.textContent = t.log_entries ? `Change log (${t.log_entries})` : "Change log";
+      historyBtn.textContent = t.history_entries ? `History (${t.history_entries})` : "History";
     };
     showTables(t);
-    const refresh4 = async () => {
+    const showNames = async () => {
       const list3 = await call("data_sql_tables");
       if (list3.kind === "sql_tables") showTables(list3);
+    };
+    const refresh4 = async () => {
+      if (!box.isConnected) return;
+      await showNames();
       columns = /* @__PURE__ */ new Map();
       editor2.refresh();
+      wantColumns(box.value);
     };
+    refreshEditor = refresh4;
     const changed = async (r) => {
       status.className = "muted";
       status.textContent = r.message;
@@ -23571,39 +23882,40 @@
       );
     };
     logBtn.onclick = showLog;
-    const historyBtn = h("button", { id: "dd-sql-history", class: "btn-subtle btn-xs", type: "button", title: "Statements you ran while the app is open" }, "History");
-    const tidyBtn = h("button", { id: "dd-sql-format", class: "btn-subtle btn-xs", type: "button", title: "Put each clause on its own line and keywords in capitals" }, "Tidy up");
-    const showHistoryCount = () => {
-      historyBtn.textContent = sqlHistory.length ? `History (${sqlHistory.length})` : "History";
-    };
-    showHistoryCount();
-    historyBtn.onclick = () => {
+    const showHistory = async () => {
+      const r = await call("data_sql_history");
+      const entries = r.kind === "sql_history" ? r.entries : [];
       status.className = "muted";
-      if (!sqlHistory.length) {
-        status.textContent = "Nothing run yet. Statements you run stay here until you close the app.";
-        fill(result);
-        return;
-      }
-      status.textContent = "Click a statement to put it back in the editor.";
+      status.textContent = entries.length ? "Click a statement to put it back in the editor. They are saved with this file, so anyone you send it to can read them; the results are not kept." : "Nothing run yet. Statements you run are kept here and saved with this file, without their results.";
       fill(
         result,
-        h(
+        entries.length ? h(
           "div",
           { id: "dd-sql-history-list" },
-          sqlHistory.map((q) => h("button", { class: "btn-subtle btn-xs", type: "button", title: "Put this back in the editor", onclick: () => setText(q) }, q))
-        )
+          entries.map(
+            (q) => h("button", { class: "btn-subtle btn-xs", type: "button", title: `Run on ${new Date(q.at).toLocaleString()}. Put this back in the editor.`, onclick: () => editor2.put(q.sql) }, q.sql)
+          )
+        ) : null,
+        entries.length ? h("button", { id: "dd-sql-clear-history", class: "btn-subtle btn-xs", type: "button", onclick: clearHistory }, "Clear history") : null
       );
     };
+    const clearHistory = async () => {
+      const r = await call("data_sql_clear_history");
+      if (r.kind === "error") toast(r.message, "error");
+      await refresh4();
+      await showHistory();
+      if (!page2) absorb(await call("state"));
+    };
+    historyBtn.onclick = showHistory;
+    const tidyBtn = h("button", { id: "dd-sql-format", class: "btn-subtle btn-xs", type: "button", title: "Put each clause on its own line and keywords in capitals. Ctrl+Z takes it back." }, "Tidy up");
     tidyBtn.onclick = () => {
       const a = box.selectionStart;
       const b = box.selectionEnd;
-      if (a !== b) {
-        box.setRangeText(formatSql(box.value.slice(a, b)), a, b, "select");
-        editor2.refresh();
-        box.focus();
-      } else {
-        setText(formatSql(box.value));
-      }
+      const part = a !== b;
+      const tidy2 = formatSql(part ? box.value.slice(a, b) : box.value);
+      editor2.put(tidy2, part ? a : 0, part ? b : box.value.length);
+      if (part) box.setSelectionRange(a, a + tidy2.length);
+      box.focus();
     };
     let running2 = false;
     const run2 = async () => {
@@ -23623,14 +23935,13 @@
       editor2.clearError();
       status.className = "muted";
       status.textContent = part ? "Running the selected part…" : "Running…";
-      const r = await call("data_sql_run", { sql, timeout_secs: secs });
+      const r = await call("data_sql_run", { sql, timeout_secs: secs, keep: true });
       running2 = false;
-      sqlHistory = remember(sqlHistory, sql);
-      showHistoryCount();
       if (r.kind === "sql_changed") {
         await changed(r);
         return;
       }
+      await showNames();
       if (r.kind !== "sql_result") {
         status.className = "sql-error";
         status.textContent = r.message || "The query could not run.";
@@ -23664,7 +23975,7 @@
     const sqlHelp = h(
       "p",
       { id: "dd-sql-help", class: "muted sql-help", hidden: true },
-      "Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Save a query as a view that stays up to date with CREATE VIEW name AS SELECT ..., and remove it with DROP VIEW. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables, italic names are saved views."
+      "Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Save a query as a view that stays up to date with CREATE VIEW name AS SELECT ..., and remove it with DROP VIEW. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables, italic names are saved views. Ctrl+F finds and replaces in the text, and Ctrl+Z takes back any change to it, also Tidy up. The statements you run are kept under History, in this file."
     );
     const helpBtn = h(
       "button",
@@ -23688,7 +23999,7 @@
           names,
           editor2.el,
           editor2.strip,
-          h("div", { class: "sql-bar" }, h("label", null, caption("Time limit (seconds)"), limit), status, tidyBtn, historyBtn, undo2, logBtn, helpBtn, popOut.btn),
+          h("div", { class: "sql-bar" }, h("label", null, caption("Time limit (seconds)"), limit), status, findButton(editor2), tidyBtn, historyBtn, undo2, logBtn, helpBtn, popOut.btn),
           result
         ),
         [["Run", () => run2()]]
@@ -23835,12 +24146,16 @@
       return;
     }
     const cols = new Set(data.rows && data.pipeline === p.id ? data.rows.columns : []);
-    const first = await call("data_preview", { pipeline: p.id, offset: 0, limit: 1, upto: 0 });
-    if (first.kind === "rows") first.columns.forEach((c) => cols.add(c));
+    const readColumns = async () => {
+      const first = await call("data_preview", { pipeline: p.id, offset: 0, limit: 1, upto: 0 });
+      if (first.kind === "rows") first.columns.forEach((c) => cols.add(c));
+    };
+    await readColumns();
+    let { views: views3 } = r;
     const box = h("textarea", { id: "dd-steps-text", rows: 12, spellcheck: "false", "aria-label": "Applied Steps, each ending with a semicolon" });
     box.value = r.text;
     const ctx = () => ({
-      tables: r.views.map((name) => ({ name, kind: "view" })),
+      tables: views3.map((name) => ({ name, kind: "view" })),
       columns: /* @__PURE__ */ new Map(),
       functions: STEP_FUNCTIONS,
       keywords: STEP_WORDS,
@@ -23864,8 +24179,7 @@
         showLineError(`${out.message || "The steps could not be tidied."} Nothing was changed.`);
         return;
       }
-      box.setRangeText(out.text, 0, box.value.length, "end");
-      editor2.refresh();
+      editor2.put(out.text);
       box.focus();
       status.className = "muted";
       status.textContent = "Tidied. Nothing is saved until you press Save.";
@@ -23914,7 +24228,21 @@
       ),
       h("pre", { class: "mono steps-examples" }, STEP_EXAMPLES.join("\n"))
     );
-    const views3 = r.views.length ? h("p", { id: "dd-steps-views", class: "muted" }, "Other views: ", h("span", { class: "mono" }, r.views.join(", "))) : null;
+    const viewList = h("p", { id: "dd-steps-views", class: "muted" });
+    const showViews = () => {
+      show(viewList, views3.length > 0);
+      fill(viewList, "Other views: ", h("span", { class: "mono" }, views3.join(", ")));
+    };
+    showViews();
+    refreshEditor = async () => {
+      if (!box.isConnected) return;
+      const now = await call("data_steps_text", { pipeline: p.id });
+      if (now.kind !== "steps_text") return;
+      views3 = now.views;
+      showViews();
+      await readColumns();
+      editor2.refresh();
+    };
     const popOut = popOutButton("steps", { pipeline: p.id }, () => {
       if (box.value === saved) return true;
       status.className = "sql-error";
@@ -23930,8 +24258,8 @@
         p.pivot ? h("p", { id: "dd-steps-pivot", class: "muted" }, "This view was made with the pivot table builder. If you change its steps here, Edit pivot can no longer open it.") : null,
         editor2.el,
         editor2.strip,
-        h("div", { class: "sql-bar" }, status, tidyBtn, popOut.btn),
-        views3,
+        h("div", { class: "sql-bar" }, status, findButton(editor2), tidyBtn, popOut.btn),
+        viewList,
         help
       ),
       [["Save", (close6) => save3(close6)]]
@@ -23942,6 +24270,8 @@
   }
   async function startEditorPage(kind, pipeline) {
     page2 = { kind };
+    globalThis.__dgDataChanged = () => refreshEditor?.();
+    window.addEventListener("focus", globalThis.__dgDataChanged);
     if (kind === "sql") {
       await sqlQuery();
     } else {
@@ -24210,6 +24540,7 @@
     });
     on("data-changed", () => {
       if (store.workspace === "data") loadData();
+      if (!$("modal-data").classList.contains("hidden")) refreshEditor?.();
     });
     on("document-loaded", () => {
       data.pipeline = null;
@@ -27216,57 +27547,10 @@
     setEditorMode("pages");
   }
 
-  // src/findmodel.js
-  var num = (n) => n.toLocaleString("en");
-  var some = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
-  function firstFrom(spots, from) {
-    const i2 = spots.findIndex((s) => s && s.from >= from);
-    return i2 >= 0 ? i2 : spots.length ? 0 : -1;
-  }
-  function stepFrom(i2, count3, back2) {
-    if (!count3) return -1;
-    if (i2 < 0) return back2 ? count3 - 1 : 0;
-    return (i2 + (back2 ? count3 - 1 : 1)) % count3;
-  }
-  var sameText2 = (a, b) => a.block === b.block && a.footnote === b.footnote && JSON.stringify(a.slot) === JSON.stringify(b.slot);
-  function afterReplace(places, i2, old, withText) {
-    let next2 = i2;
-    const end = old.start + withText.length;
-    while (next2 < places.length && sameText2(places[next2], old) && places[next2].start < end) next2 += 1;
-    return places.length ? next2 % places.length : -1;
-  }
-  function foundLabel(i2, total) {
-    if (!total) return "No matches";
-    return i2 >= 0 ? `${num(i2 + 1)} of ${num(total)}` : some(total, "match", "matches");
-  }
-  function leftNote(left) {
-    const parts = [
-      [left.live_values, "live value", "live values"],
-      [left.table_cells, "table cell", "table cells"],
-      [left.equations, "equation", "equations"],
-      [left.titles, "title, header or footer", "titles, headers or footers"]
-    ].filter(([n]) => n > 0).map(([n, one, many]) => some(n, one, many));
-    if (!parts.length) return "";
-    const last = parts.pop();
-    const list3 = parts.length ? `${parts.join(", ")} and ${last}` : last;
-    return `Also in ${list3}, which Replace leaves alone.`;
-  }
-  function countLabels(pages2, all2, part) {
-    const of = (key, one, many) => {
-      if (!all2) return "";
-      return part ? `${num(part[key])} of ${some(all2[key], one, many)}` : some(all2[key], one, many);
-    };
-    return {
-      pages: pages2 ? some(pages2, "page", "pages") : "",
-      words: of("words", "word", "words"),
-      characters: of("characters", "character", "characters")
-    };
-  }
-
   // src/find.js
-  var SEARCH_AFTER_MS = 150;
+  var SEARCH_AFTER_MS2 = 150;
   var AGAIN_AFTER_MS = 500;
-  var MAX_TAKEN = 100;
+  var MAX_TAKEN2 = 100;
   var bar = {
     open: false,
     /** The matches listed (`places`), how many there are in all, and which
@@ -27380,7 +27664,7 @@
     show($("find-bar"), true);
     if (replacing) showReplace(true);
     const box = $("find-text");
-    if (taken && taken.length <= MAX_TAKEN && !/[\n\ufffc]/.test(taken)) box.value = taken;
+    if (taken && taken.length <= MAX_TAKEN2 && !/[\n\ufffc]/.test(taken)) box.value = taken;
     const field = replacing && box.value ? $("find-with") : box;
     field.focus();
     field.select();
@@ -27416,7 +27700,7 @@
     }
   }
   function initFind() {
-    $("find-text").addEventListener("input", () => searchSoon(SEARCH_AFTER_MS, true));
+    $("find-text").addEventListener("input", () => searchSoon(SEARCH_AFTER_MS2, true));
     for (const id of ["find-case", "find-words"]) $(id).addEventListener("change", () => search(nearest, true));
     $("find-prev").addEventListener("click", () => findStep(true));
     $("find-next").addEventListener("click", () => findStep(false));

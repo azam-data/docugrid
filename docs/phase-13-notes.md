@@ -1,0 +1,93 @@
+# Phase 13 notes (for the next session)
+
+Read this first instead of exploring the code. Keep it short; update it at
+the end of each session. Plan: `roadmap-v2.md`, Phase 13 (known limits from
+v1, and an easier ribbon, 7 sessions). `phase-md-notes.md` covers the phase
+before.
+
+## How this phase is built
+
+- One branch, `phase-13`, made from `main` on 2026-12-28 (975d3ad). Each
+  session is a new thread: start from the branch's newest commit, read this
+  file, do your part, run quick local tests for what you touched, commit, push,
+  and add to this file and `phase-13-manual-checks.md`.
+- One pull request for the phase, after session 7, by a small session of its own
+  that runs the full checks, fixes and merges.
+- Packages: the owner said yes on 2026-12-24 to the project's listed npm and
+  Rust packages, jsdom and the Rust compiler, on the cloud machine, for the
+  later v2 phases too. A package the project doesn't list yet needs a yes of
+  its own.
+- The download is about 82 of 85 MB: add nothing large.
+
+## Running the quick tests
+
+- `CARGO_INCREMENTAL=0`, and start the first build in the background at once (it
+  takes 20 minutes or more). To build only once, use the same packages each time:
+  `cargo test -p docugrid-typeset -p docugrid-docx -p docugrid-core
+  -p docugrid-cli -p docugrid-ast -p dgd-vault -p docugrid-redteam
+  -p docugrid-pipeline`. `REDTEAM_ONLY=documents` runs one group of the red-team
+  corpus; the whole of it takes all the memory here.
+- Six tests always fail here and pass in CI: five need the data engine, one is the
+  font test beside another.
+- The screen: in `apps/desktop/frontend`, `npm ci`, `npm run build` (commit
+  `ui/app.js`), `npm test`, `npm run check`. There is no browser, so the e2e tests
+  are written but first run in CI. The window can be tried in jsdom (installed
+  outside the repository) with `docugrid-harness`: scripts are in the project
+  folder's `.task-notes`.
+- The Windows app (`apps/desktop/src`) can't be built here.
+
+## The seven sessions
+
+1. **13-1:** the SQL editor. (Done.)
+2. **13-2, first half:** Review Studio keeps its state.
+3. **13-2, second half:** more than one sign-back round, undo of font changes.
+4. **13-3, first half:** the easier ribbon.
+5. **13-3, second half.**
+6. **13-4:** equation buttons.
+7. **13-5:** fewer MCP tools, the guide's contents page, the editor chosen under
+   View kept between runs; the guide pages of the phase.
+
+## The SQL editor (session 1)
+
+- **One editor for two windows:** `sqledit.js` (`sqlEditor`) is the text box of both
+  the SQL Editor and the Steps Editor (`data.js`, `sqlQuery` and `stepsEditor`), in
+  the main window and popped out. `sqltext.js` has what needs no page, unit tested.
+- **Every change the editor makes itself can be undone** with Ctrl+Z, in one step:
+  `editor.put(text, start, end)` types it in with `document.execCommand`, the only way
+  to change a text box that the web view can undo (`setRangeText` empties its undo
+  list). Use `put` for any new button there. jsdom has no `execCommand`, so there it
+  falls back on `setRangeText`.
+- **Find and replace:** `sqlfind.js`, a bar over the editor's corner (Ctrl+F, Ctrl+H,
+  F3, **Find**). The request `find_in_text` runs 11-3's `Finder` on the text, so Bangla,
+  quotes and capitals match as in the report; replacing is done in the text box. Not
+  for agents, who have their text.
+- **Suggestions:** `matchRank` and `suggest`. Tables and columns match on any part, also
+  in Bangla; then functions; SQL's own words on their start only. A finished word
+  offers only longer names of it.
+- **Tidy up:** `formatSql`. A CASE goes over several lines when it is nested, longer
+  than 60 letters, or holds a query or a `--` note. Tidying twice changes nothing.
+  The Steps Editor's Tidy up is Rust's (`steptext.rs`) and leaves a CASE on its line.
+- **History in the file:** `docugrid-core/src/sql_history.rs`, the part
+  `sql_history.json`: statement and time only, each statement once, 100 of them and
+  256 KB at most. `data_sql_run` has `keep` (the editor sends it; agents may);
+  `data_sql_history` lists them, `data_sql_clear_history` is for people. Failed
+  statements are kept too, as before. It belongs to the file, not to a document or a version.
+- **Running a query doesn't mark the report as changed,** so opening a report to look
+  something up doesn't ask to be saved. The history goes in with the next save. Clearing
+  it does mark it, as the saved file still has it.
+- **An older DocuGrid refuses a file that holds a history** ("unsafe or unknown entry
+  sql_history.json"), as for all new parts. **Clear history** and a save make it open there
+  again. A file with no history is written as before.
+- **Windows tell each other:** `Session::data_revision` goes up with every change of
+  sources, views or SQL records (`set_queries`); after a request that raised it, the shell
+  (`apps/desktop/src/lib.rs`, `refresh_others`) has the other windows read again
+  (`__dgRefresh` in the main one, `__dgDataChanged` in an editor's). This replaced a list
+  of command names. An editor window also reads the names when it gets the focus, for
+  Calc's own edits, which don't raise the number.
+
+### Known limits
+
+- Popping out the SQL Editor still starts with an empty box; the text is in the
+  History once it was run.
+- The history can be read by whoever gets the file. The History list says so.
+- A statement that was open but never run isn't kept.

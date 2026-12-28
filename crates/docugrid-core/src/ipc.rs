@@ -19,6 +19,8 @@ use docugrid_typeset::theme::{
     PageBackground, PageBorder, Paper, Running, RunningPair, Typography, Watermark,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::sql_history::SqlRun;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Largest request accepted, in bytes (a large clipboard paste fits).
@@ -470,6 +472,16 @@ pub enum Request {
         #[serde(default)]
         match_case: bool,
         /// Not as part of a longer word.
+        #[serde(default)]
+        whole_words: bool,
+    },
+    /// The same search in `text`, which one of the app's own editors shows
+    /// (the SQL Editor and the Steps Editor, Phase 13).
+    FindInText {
+        text: String,
+        find: String,
+        #[serde(default)]
+        match_case: bool,
         #[serde(default)]
         whole_words: bool,
     },
@@ -1229,6 +1241,11 @@ pub enum Request {
     DataSqlLog,
     /// Empty the SQL change log.
     DataSqlClearLog,
+    /// The statements kept in the file's SQL history, newest first, without
+    /// their results.
+    DataSqlHistory,
+    /// Empty the SQL history.
+    DataSqlClearHistory,
     /// Check and run one SQL statement: a read of the Data views, or a
     /// change to a SQL table (part 4b-6b).
     DataSqlRun {
@@ -1238,6 +1255,10 @@ pub enum Request {
         /// Time limit in seconds (5 to 300; 30 when absent).
         #[serde(default)]
         timeout_secs: Option<u32>,
+        /// Keep the statement in the file's SQL history, where people find
+        /// it again. Anyone who gets the file can read it.
+        #[serde(default)]
+        keep: bool,
     },
     /// Summarise every column (filled, empty, distinct, lowest, highest)
     /// after the first `upto` steps.
@@ -1432,6 +1453,13 @@ pub struct CitedSourceView {
     pub short: String,
     /// How many times the report cites it.
     pub uses: usize,
+}
+
+/// A match of `find_in_text`, counted in UTF-16 units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct TextSpan {
+    pub start: usize,
+    pub end: usize,
 }
 
 /// A match of `find`.
@@ -1835,6 +1863,10 @@ pub enum Response {
         matches: Vec<FoundView>,
         left: FoundLeft,
     },
+    /// What `find_in_text` found, in order; none overlap.
+    FoundInText {
+        matches: Vec<TextSpan>,
+    },
     /// How many matches were replaced (`document` gives the new text).
     Replaced {
         count: usize,
@@ -2119,6 +2151,8 @@ pub enum Response {
         can_undo: bool,
         /// Entries in the change log.
         log_entries: usize,
+        /// Statements in the SQL history.
+        history_entries: usize,
     },
     /// The function names SQL may call, sorted.
     SqlFunctions {
@@ -2139,6 +2173,10 @@ pub enum Response {
     /// The SQL change log, newest first.
     SqlLog {
         entries: Vec<SqlLogEntry>,
+    },
+    /// The SQL history, newest first.
+    SqlHistory {
+        entries: Vec<SqlRun>,
     },
     /// A SQL result: the first rows, the full count and the time taken.
     SqlResult {

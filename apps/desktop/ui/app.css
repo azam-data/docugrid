@@ -1489,6 +1489,8 @@ input.cell-ref-box { width: 120px; min-width: 0; }
   background: var(--bg-panel); border: 1px solid var(--border-strong); border-right: 1px solid var(--border);
   border-radius: var(--radius-sm) 0 0 var(--radius-sm); white-space: pre;
 }
+.sql-hl .sq-hit { background: var(--accent-soft); border-radius: 2px; }
+.sql-hl .sq-hit-now { outline: 1px solid var(--accent); }
 .sql-gutter .sq-err-line { color: var(--crimson-text); font-weight: 600; }
 .sql-editor .sql-hl { overflow: hidden; color: var(--text-primary); background: var(--bg-surface); pointer-events: none; }
 .sql-box .sql-editor textarea.sql-input { resize: none; color: transparent; background: transparent; caret-color: var(--text-primary); }

@@ -13,7 +13,7 @@ use docugrid_typeset::{Caret, DocumentData as _, LiveCall, Slot, TextPlace};
 use super::live_ops::{edit_size, inline_place, slot_inlines};
 use super::{Result, Session, Step};
 use crate::host::Host;
-use crate::ipc::{FindPlace, FoundLeft, FoundView, LiveSlot, Response};
+use crate::ipc::{FindPlace, FoundLeft, FoundView, LiveSlot, Response, TextSpan};
 
 /// The author of tracked changes when the user has given no name (as
 /// `NO_NAME` in the UI's `trackmodel.js`).
@@ -76,6 +76,27 @@ impl<H: Host> Session<H> {
             matches,
             left: self.left_alone(&finder),
         })
+    }
+
+    /// The matches in the text of one of the app's own editors.
+    pub(super) fn find_in_text(text: &str, find: &str, options: FindOptions) -> Result<Response> {
+        let finder = finder(find, options)?;
+        // Byte places to UTF-16 ones, in one pass over the text.
+        let (mut byte, mut unit) = (0, 0);
+        let mut to_unit = |at: usize| {
+            unit += text[byte..at].encode_utf16().count();
+            byte = at;
+            unit
+        };
+        let matches = finder
+            .matches(text)
+            .into_iter()
+            .map(|m| TextSpan {
+                start: to_unit(m.start),
+                end: to_unit(m.end),
+            })
+            .collect();
+        Ok(Response::FoundInText { matches })
     }
 
     pub(super) fn replace(

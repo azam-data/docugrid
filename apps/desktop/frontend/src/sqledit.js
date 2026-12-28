@@ -3,11 +3,24 @@
 // for completion. The text stays in the textarea, so typing, undo and paste
 // work as usual. Lines do not wrap, so each number stands for one line.
 import { h, fill } from './dom.js';
-import { classify, errorPosition, offsetOf, suggest } from './sqltext.js';
+import { findBar } from './sqlfind.js';
+import { classify, cutAtMatches, errorPosition, offsetOf, suggest } from './sqltext.js';
+
+/**
+ * Puts `text` in place of what is from `start` to `end`, as if typed, so
+ * that Ctrl+Z takes it back in one step (`setRangeText` can't be undone).
+ */
+function typeOver(box, text, start, end) {
+  if (box.value.slice(start, end) === text) return;
+  box.focus();
+  box.setSelectionRange(start, end);
+  const done = document.execCommand?.(text ? 'insertText' : 'delete', false, text);
+  if (!done) box.setRangeText(text, start, end, 'end');
+}
 
 /**
  * Wraps `box` (a textarea already given its id) in the editor and returns
- * { el, strip, refresh, showError, clearError }.
+ * { el, strip, refresh, close, put, openFind, showError, clearError }.
  * `ctx()` gives { tables, columns, functions } for completion and colours,
  * and may add `keywords` (in place of SQL's) and `always` (columns offered
  * whatever the text names);
@@ -28,16 +41,31 @@ export function sqlEditor(box, ctx, wantColumns = () => {}) {
   let list = { start: 0, items: [] };
   let chosen = 0;
   let moved = false;
+  /** While the editor itself changes the text, which offers no suggestions. */
+  let own = false;
+  const finder = findBar({
+    text: () => box.value,
+    from: () => box.selectionStart,
+    selected: () => box.value.slice(box.selectionStart, box.selectionEnd),
+    put: (text, start, end) => put(text, start, end),
+    mark: (go) => {
+      draw();
+      if (go) showMatch();
+    },
+    leave: () => box.focus(),
+  });
 
   const draw = () => {
     const c = ctx();
     const names = new Set(c.tables.map((t) => t.name.toLowerCase()));
     const fns = new Set(c.functions.map((f) => f.toLowerCase()));
     const kws = c.keywords ? new Set(c.keywords.map((k) => k.toLowerCase())) : undefined;
-    const parts = classify(box.value, names, fns, kws).map((t) => {
+    const { matches, current } = finder.marks();
+    const parts = cutAtMatches(classify(box.value, names, fns, kws), matches).map((t) => {
       const end = t.start + t.text.length;
       const bad = errorAt !== null && t.kind !== 'ws' && t.start <= errorAt && errorAt < Math.max(end, t.start + 1);
-      const cls = [t.cls ? `sq-${t.cls}` : '', bad ? 'sq-err' : ''].filter(Boolean).join(' ');
+      const hit = t.found < 0 ? '' : t.found === current ? 'sq-hit sq-hit-now' : 'sq-hit';
+      const cls = [t.cls ? `sq-${t.cls}` : '', bad ? 'sq-err' : '', hit].filter(Boolean).join(' ');
       return cls ? h('span', { class: cls }, t.text) : t.text;
     });
     // A trailing new line needs something after it to take up its line.
@@ -58,11 +86,37 @@ export function sqlEditor(box, ctx, wantColumns = () => {}) {
     gutter.scrollTop = box.scrollTop;
   };
 
+  /** Selects the current match and scrolls to it. */
+  const showMatch = () => {
+    const { matches, current } = finder.marks();
+    const match = matches[current];
+    if (!match) return;
+    box.setSelectionRange(match.start, match.end);
+    const at = paint.querySelector('.sq-hit-now');
+    if (!at) return;
+    const { offsetTop: top, offsetLeft: left } = at;
+    if (top < box.scrollTop || top + at.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 2);
+    if (left < box.scrollLeft || left + at.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = Math.max(0, left - box.clientWidth / 2);
+    sync();
+  };
+
   const close = () => {
     list = { start: 0, items: [] };
     moved = false;
     box.removeAttribute('aria-activedescendant');
     fill(strip, h('span', { class: 'muted' }, hint));
+  };
+
+  /** Changes the text from `start` to `end` (the whole of it when left
+   * out), in one step for Ctrl+Z. The caret goes after the new text. */
+  const put = (text, start = 0, end = box.value.length) => {
+    own = true;
+    typeOver(box, text, start, end);
+    own = false;
+    errorAt = null;
+    finder.changed();
+    close();
+    draw();
   };
 
   const accept = (k = chosen) => {
@@ -71,10 +125,7 @@ export function sqlEditor(box, ctx, wantColumns = () => {}) {
     const pos = box.selectionStart;
     const word = /^[A-Za-z_][A-Za-z0-9_]*$/.test(item.label) ? item.label : `"${item.label.replaceAll('"', '""')}"`;
     const tail = item.kind === 'function' ? '(' : '';
-    box.setRangeText(word + tail, list.start, pos, 'end');
-    close();
-    draw();
-    box.focus();
+    put(word + tail, list.start, pos);
     wantColumns(box.value);
   };
 
@@ -129,8 +180,10 @@ export function sqlEditor(box, ctx, wantColumns = () => {}) {
 
   let timer = null;
   box.addEventListener('input', (e) => {
+    if (own) return;
     errorAt = null;
     draw();
+    finder.changed();
     // Suggest while a word is typed, not on paste or delete.
     if (e.inputType === 'insertText' || e.inputType === 'insertCompositionText') show();
     else close();
@@ -173,6 +226,9 @@ export function sqlEditor(box, ctx, wantColumns = () => {}) {
     }
   });
 
+  el.append(finder.el);
+  el.addEventListener('keydown', (e) => finder.onKey(e));
+
   close();
   draw();
   return {
@@ -180,6 +236,8 @@ export function sqlEditor(box, ctx, wantColumns = () => {}) {
     strip,
     refresh: draw,
     close,
+    put,
+    openFind: () => finder.open(),
     /** Marks where an error message points, if it says, and puts the caret there. */
     showError(message, base = 0) {
       const at = errorPosition(message);

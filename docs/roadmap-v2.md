@@ -466,7 +466,7 @@ MD-5 at 6 rather than 4:
 One pull request, branch `phase-13`. (Comments on the pages, 13d, moved to
 Phase TC.)
 
-- **13-1 (1):** the SQL editor: find and replace (built on 11-3's),
+- **13-1 (1, done):** the SQL editor: find and replace (built on 11-3's),
   suggestions that match any part of a name, history kept in the file,
   Tidy up that can be undone and that indents nested `CASE`; a popped-out
   editor that sees new sources.

@@ -143,6 +143,9 @@ fn instructions(grants: &Grants) -> String {
          from add_image). An image or chart block's place is left, center or right. \
          Check it with document, preview (the first pages) or page_map \
          (where each block lands); live_layout, then live_svgs, draws any pages. \
+         data_sql_run reads the Data views with SQL and changes SQL tables; only with keep: true does \
+         the statement join the SQL history that people see in the SQL Editor and that is saved in the \
+         file (data_sql_history lists it). \
          Then save or save_as, and export_pdf or export_docx. They export the open document; with \
          group {name, title, numbers restart|run_on, cover, contents}, all optional, they make one file of \
          the documents of a group (without a name, of the open document's), each with its own settings and \

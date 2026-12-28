@@ -189,6 +189,7 @@ impl<H: Host> Session<H> {
             timeout_secs: DEFAULT_SQL_TIMEOUT_SECS,
             can_undo: !self.doc.sql_undo.is_empty(),
             log_entries: q.change_log.len(),
+            history_entries: self.doc.sql_history.entries.len(),
         }
     }
 

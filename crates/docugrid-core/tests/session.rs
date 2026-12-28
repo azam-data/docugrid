@@ -1963,6 +1963,78 @@ fn data_panel_sql_reads_views_and_respects_the_trust_banner() {
     assert_no_path(&r, dir.path());
 }
 
+/// Needs no data engine: what is kept is what was asked, also when it can't
+/// run.
+#[test]
+fn the_sql_history_is_saved_in_the_file_without_results() {
+    let mut s = session();
+    let run = |s: &mut _, sql: &str, keep: bool| {
+        call(s, &json!({"cmd":"data_sql_run","sql":sql,"keep":keep}));
+    };
+    let history = |s: &mut _| {
+        let r = call(s, &json!({"cmd":"data_sql_history"}));
+        assert_eq!(kind(&r), "sql_history", "{r}");
+        let entries = r["entries"].as_array().unwrap().clone();
+        let listed = call(s, &json!({"cmd":"data_sql_tables"}));
+        assert_eq!(listed["history_entries"], entries.len());
+        entries
+            .iter()
+            .map(|e| e["sql"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    run(&mut s, "select 1 from nothing", true);
+    run(&mut s, "describe nothing", false);
+    run(&mut s, "select 2 from nothing", true);
+    run(&mut s, "select 1 from nothing", true);
+    let kept = ["select 1 from nothing", "select 2 from nothing"];
+    assert_eq!(history(&mut s), kept);
+    // A look at the data isn't a change to save.
+    assert_eq!(call(&mut s, &json!({"cmd":"state"}))["dirty"], false);
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("history.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let open = || {
+        let mut s = session();
+        s.host_mut().open.push_back(file.clone());
+        call(&mut s, &json!({"cmd":"open_document"}));
+        s
+    };
+    let mut t = open();
+    assert_eq!(history(&mut t), kept);
+
+    let before = t.data_revision();
+    let r = call(&mut t, &json!({"cmd":"data_sql_clear_history"}));
+    assert_eq!(r["entries"], json!([]), "{r}");
+    assert_ne!(t.data_revision(), before);
+    assert_eq!(call(&mut t, &json!({"cmd":"state"}))["dirty"], true);
+    t.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut t, &json!({"cmd":"save"}))), "saved");
+    assert!(history(&mut open()).is_empty());
+}
+
+#[test]
+fn the_editors_search_their_text_as_the_report_is_searched() {
+    let mut s = session();
+    let mut find = |text: &str, find: &str, words: bool| {
+        call(
+            &mut s,
+            &json!({"cmd":"find_in_text","text":text,"find":find,"whole_words":words}),
+        )
+    };
+    // Counted in UTF-16 units, as the editor counts.
+    let r = find("select '😀', Amount, \"শাখা\", net_amount", "amount", false);
+    assert_eq!(
+        r["matches"],
+        json!([{"start":13,"end":19}, {"start":33,"end":39}]),
+        "{r}"
+    );
+    let r = find("Amount, net_amount", "amount", true);
+    assert_eq!(r["matches"], json!([{"start":0,"end":6}]), "{r}");
+    assert_eq!(kind(&find("x", "", false)), "error");
+}
+
 #[test]
 fn sql_tables_are_changed_logged_undone_and_saved_in_the_file() {
     if worker_exe().is_none() {

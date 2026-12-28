@@ -93,6 +93,7 @@ use crate::ipc::{
 use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
 use crate::samples::{self, Samples};
+use crate::sql_history::SqlHistory;
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
 use export_ops::{ExportOf, PdfLook};
@@ -243,6 +244,8 @@ struct OpenDoc {
     /// What agents did to the file through `dgd` (part 6-3); saved as
     /// `agent_log.json`.
     agent_log: AgentLog,
+    /// The statements run in the SQL editor; saved as `sql_history.json`.
+    sql_history: SqlHistory,
     /// The earlier versions kept in the file (Phase WP).
     versions: versions_ops::Versions,
     /// Which tables still have sample figures; `None`: to be looked up
@@ -318,6 +321,7 @@ impl OpenDoc {
             calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log: AgentLog::default(),
+            sql_history: SqlHistory::default(),
             versions: versions_ops::Versions::default(),
             samples: None,
             documents: documents_ops::Documents::default(),
@@ -349,6 +353,10 @@ impl OpenDoc {
         let agent_log = match package.part("agent_log.json") {
             Some(b) => AgentLog::from_json(b).map_err(|e| format!("agent_log.json: {e}"))?,
             None => AgentLog::default(),
+        };
+        let sql_history = match package.part("sql_history.json") {
+            Some(b) => SqlHistory::from_json(b).map_err(|e| format!("sql_history.json: {e}"))?,
+            None => SqlHistory::default(),
         };
         let versions = versions_ops::Versions::read(&package)?;
         let setting_rows = settings_ops::SettingRows::read(&package)?;
@@ -398,6 +406,7 @@ impl OpenDoc {
             calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log,
+            sql_history,
             versions,
             samples: None,
             documents: documents_ops::Documents::default(),
@@ -558,6 +567,8 @@ pub struct Session<H: Host> {
     locked: Option<Locked>,
     engine: Option<DataEngine>,
     sources_version: u64,
+    /// See [`Self::data_revision`].
+    data_revision: u64,
     crash_guard: Option<CrashDumpGuard>,
     /// Families installed on this PC, listed on first use.
     installed: Option<Vec<InstalledFamily>>,
@@ -631,10 +642,18 @@ impl<H: Host> Session<H> {
             locked: None,
             engine: None,
             sources_version: 0,
+            data_revision: 0,
             installed: None,
             studio: signback_ops::SharedStudio::default(),
             pending_template: None,
         })
+    }
+
+    /// A number that goes up when the sources, views or SQL records of the
+    /// open file change, so that the app's other windows can be told.
+    #[must_use]
+    pub fn data_revision(&self) -> u64 {
+        self.data_revision
     }
 
     /// Whether the open document has changes that are not saved (the
@@ -853,6 +872,18 @@ impl<H: Host> Session<H> {
                     whole_words,
                 };
                 reply(self.find(&text, options)?)
+            }
+            Request::FindInText {
+                text,
+                find,
+                match_case,
+                whole_words,
+            } => {
+                let options = FindOptions {
+                    match_case,
+                    whole_words,
+                };
+                reply(Self::find_in_text(&text, &find, options)?)
             }
             Request::Replace {
                 text,
@@ -1431,11 +1462,19 @@ impl<H: Host> Session<H> {
             }
             Request::DataSqlLog => reply(self.data_sql_log()),
             Request::DataSqlClearLog => reply(self.data_sql_clear_log()?),
+            Request::DataSqlHistory => reply(self.data_sql_history()),
+            Request::DataSqlClearHistory => reply(self.data_sql_clear_history()),
             Request::DataSqlRun {
                 sql,
                 limit,
                 timeout_secs,
-            } => reply(self.data_sql_run(&sql, limit, timeout_secs)?),
+                keep,
+            } => {
+                if keep {
+                    self.keep_sql(&sql);
+                }
+                reply(self.data_sql_run(&sql, limit, timeout_secs)?)
+            }
             Request::DataRenameSource { source, name } => {
                 reply(self.data_rename_source(&source, &name)?)
             }
@@ -1906,6 +1945,14 @@ impl<H: Host> Session<H> {
             let json = d.agent_log.to_json()?;
             d.package
                 .set_part("agent_log.json", json)
+                .map_err(|e| e.to_string())?;
+        }
+        if d.sql_history.entries.is_empty() {
+            d.package.remove_part("sql_history.json");
+        } else {
+            let json = d.sql_history.to_json()?;
+            d.package
+                .set_part("sql_history.json", json)
                 .map_err(|e| e.to_string())?;
         }
         if d.charts.charts.is_empty() {
@@ -2703,6 +2750,7 @@ impl<H: Host> Session<H> {
         self.doc.queries = q;
         self.forget_rows(&changed);
         self.doc.trust.sync(&self.doc.queries);
+        self.data_revision += 1;
         if sources_changed {
             self.sources_version += 1;
         }

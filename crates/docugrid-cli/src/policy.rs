@@ -63,6 +63,13 @@ impl Policy {
 const RECENT: &str =
     "the list of recent reports is for people; agents open files with open_document";
 
+/// Why agents don't search a text they send: they have it themselves.
+const EDITORS: &str = "it searches the text in the app's SQL Editor and Steps Editor; agents have \
+     the text they write themselves";
+
+/// Why agents don't empty the SQL history: people go back to what they ran.
+const SQL_HISTORY: &str = "only a person can clear the SQL history";
+
 /// Why agents have nothing to do with recovery copies: they are of reports
 /// that people had open.
 const RECOVERY: &str = "recovery copies are for people working in DocuGrid; agents save with save";
@@ -138,6 +145,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::Changes => ("changes", Policy::Read),
         Request::SettleChanges { .. } => ("settle_changes", Policy::Change),
         Request::Find { .. } => ("find", Policy::Read),
+        Request::FindInText { .. } => ("find_in_text", Policy::PeopleOnly(EDITORS)),
         Request::Replace { .. } => ("replace", Policy::Change),
         Request::CountWords { .. } => ("count_words", Policy::Read),
         Request::Proofread { .. } => ("proofread", Policy::Read),
@@ -276,6 +284,10 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
             "data_sql_clear_log",
             Policy::PeopleOnly("only a person can clear the SQL change log"),
         ),
+        Request::DataSqlHistory { .. } => ("data_sql_history", Policy::Read),
+        Request::DataSqlClearHistory { .. } => {
+            ("data_sql_clear_history", Policy::PeopleOnly(SQL_HISTORY))
+        }
         Request::DataSqlRun { .. } => ("data_sql_run", Policy::Change),
         Request::DataSummary { .. } => ("data_summary", Policy::Read),
         Request::DataRenameSource { .. } => ("data_rename_source", Policy::Change),
@@ -365,6 +377,7 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("changes", Policy::Read),
     ("settle_changes", Policy::Change),
     ("find", Policy::Read),
+    ("find_in_text", Policy::PeopleOnly(EDITORS)),
     ("replace", Policy::Change),
     ("count_words", Policy::Read),
     ("proofread", Policy::Read),
@@ -503,6 +516,8 @@ pub const COMMANDS: &[(&str, Policy)] = &[
         "data_sql_clear_log",
         Policy::PeopleOnly("only a person can clear the SQL change log"),
     ),
+    ("data_sql_history", Policy::Read),
+    ("data_sql_clear_history", Policy::PeopleOnly(SQL_HISTORY)),
     ("data_sql_run", Policy::Change),
     ("data_summary", Policy::Read),
     ("data_rename_source", Policy::Change),
