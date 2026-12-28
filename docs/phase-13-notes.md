@@ -270,3 +270,40 @@ sandboxed render worker on Windows, and the red-team corpus.
   drawing, not in the report.
 - A click outside the box closes it without putting the equation in, as before.
 - The classic editor still shows an equation as its LaTeX.
+
+## Few tools, the guide, the editor kept (session 7)
+
+- **`dgd mcp --tools few`** (`docugrid-cli/src/mcp.rs`, `ToolSet`): 30 tools in place of 167, and a tool list a quarter of the size. **All stays the
+  default.** 28 are commands (`MAIN_COMMANDS`: enough to make a report from data or a template, check it and export it). `more_commands` lists the
+  others, or gives the fields of those named; `run_command` runs any of them. Both go through `run`, as every tool does, so the folders, the
+  people-only refusals and the agent log are the same. **A new command** needs nothing here: it is listed by itself.
+- **The guide as a PDF** (`guide_pdf.rs`) has a contents page after the cover: chapters and pages (levels 1 and 2), as links.
+- **The editor picked under View** is a writing setting, `classic_editor`, so it is in `writing.json` on the PC, not in a report. `pickEditor` in
+  `pageedit.js` keeps it; `startPicked` goes to it once the settings and the first report are there (parts of the screen that follow the classic
+  editor need its document). Only the two buttons under View (and the search for them) pick:
+  a hand-over to the classic editor, a jump to a block, or a tool that needs the pages changes nothing.
+- **Guide pages changed for the whole phase:** `data-steps.md` (the two editors, the history), `security.md` (what travels inside a report, and how to
+  clear the queries), `agents.md`, `typing.md` and `problems.md`; sessions 2 to 6 did their own.
+
+**Checked on the cloud machine:** the tests of cli and core (the six known failures only), clippy, the unit tests, `npm run check`, the guide's PDF (made and
+looked at: 46 pages, its page numbers those of the PDF), and the kept editor in jsdom with a new window on the same app core (`editor.mjs` in this session's
+`.task-notes`). **Not run:** e2e (a new test in `pageedit.spec.mjs`), a real AI app with few tools, and a real restart on Windows.
+
+### Known limits
+
+- With few tools, an agent needs a step or two more for a rarer command, and its app asks for leave to use `run_command` as one tool, whatever it runs.
+- A window that starts in the classic editor doesn't show the recent reports and templates of the empty page; they are in the File menu.
+- Another DocuGrid window that is open keeps its editor; the last pick in any of them counts at the next start.
+
+## For the checks session
+
+- **Never compiled for Windows:** `apps/desktop/src/lib.rs` and `editorwin.rs` (session 1), one new line in `lib.rs` (session 2). Look there first when the
+  Windows build fails.
+- **e2e tests that never ran:** new steps in `data`, `signback`, `pageview`, `ribbon`, `thumbs` and `pageedit.spec.mjs`, and the new `equation.spec.mjs`.
+- **Never run here:** the whole red-team corpus since session 3 (equations are drawn in a new way since), veraPDF on a PDF of two sign-back rounds and on the
+  guide with its contents page, queries with the data engine, and the drawing of equations through the sandboxed worker on Windows.
+- **Old pictures in the guide:** the ribbon has changed since they were taken. They can't be taken on the cloud machine (no browser): the pull request's run
+  makes new ones as **guide-screenshots**, to copy into `docs/guide/img` under the same names, then `npm run build`. Old for certain: `home-ribbon`,
+  `insert-ribbon`, `screen-overview`, `preview`. Check too: `publish`, `data`, `calc` and `sign-back`, which show the whole window with the search box.
+- **Size:** nothing large was added in the phase; the limit is 85 MB, and the build before had about 82.
+- **Lists of requests in tests:** `writing_settings` has the new field `classic_editor`.

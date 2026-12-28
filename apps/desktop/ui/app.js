@@ -25999,16 +25999,22 @@
     emit("editor-mode", live.mode);
   }
   var picked = null;
+  var started = false;
   function pickEditor(mode) {
     const other = mode !== picked;
     picked = mode;
+    started = true;
     setEditorMode(mode);
     if (other) askWriting("set_writing_settings", { classic_editor: mode === "classic" });
   }
   function takePicked({ classic_editor }) {
-    const first = picked === null;
     picked = classic_editor ? "classic" : "pages";
-    if (first && picked !== live.mode) setEditorMode(picked);
+    startPicked();
+  }
+  function startPicked() {
+    if (started || picked === null || !editorView()) return;
+    started = true;
+    if (picked !== live.mode) setEditorMode(picked);
   }
   function focusDocument() {
     if (live.mode === "pages") focusPages();
@@ -27970,6 +27976,7 @@
     on("document-changed", later3);
     on("calc-changed", later3);
     on("document-loaded", () => {
+      startPicked();
       startCaret();
       $("live-pages").querySelector(".start-recent")?.remove();
       window.clearTimeout(live.timer);
@@ -28568,8 +28575,8 @@
       return;
     }
     const block3 = pagesComments.block();
-    const started = block3 ? reportComments.start(block3) : await pagesText.read(() => reportComments.start());
-    if (!started) {
+    const started2 = block3 ? reportComments.start(block3) : await pagesText.read(() => reportComments.start());
+    if (!started2) {
       toast("Select the words to comment on, or a table, chart or picture, first.");
       return;
     }
@@ -50538,7 +50545,7 @@ Click to open. Drag to move. Right-click for more.`,
     }
     previewBusy = true;
     await settled();
-    const started = performance.now();
+    const started2 = performance.now();
     const r = await call("preview", { max_pages: 3 });
     previewBusy = false;
     if (r.kind === "preview") {
@@ -50550,7 +50557,7 @@ Click to open. Drag to move. Right-click for more.`,
         r.page_count > r.pages.length ? h("div", { class: "muted preview-more" }, `${r.page_count - r.pages.length} more pages in the PDF`) : null,
         r.warnings.map((w) => h("div", { class: "preview-warning" }, w))
       );
-      $("preview-time").textContent = `${Math.round(performance.now() - started)} ms · ${r.page_count} pages`;
+      $("preview-time").textContent = `${Math.round(performance.now() - started2)} ms · ${r.page_count} pages`;
     } else if (r.kind === "error") {
       fill($("typst-preview-content"), h("div", { class: "preview-warning" }, r.message));
     }

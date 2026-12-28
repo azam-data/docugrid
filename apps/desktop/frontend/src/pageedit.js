@@ -267,22 +267,31 @@ export function setEditorMode(mode) {
 /** The editor picked under View, as kept with the user's writing settings;
  * null until they are read. */
 let picked = null;
+/** Whether the window has gone to it. */
+let started = false;
 
 /** Goes to the editor picked under View, and starts with it from now on. A
  * hand-over to the other editor, or a jump that needs it, picks nothing. */
 function pickEditor(mode) {
   const other = mode !== picked;
   picked = mode;
+  started = true;
   setEditorMode(mode);
   if (other) askWriting('set_writing_settings', { classic_editor: mode === 'classic' });
 }
 
-/** The window starts with the pages, and goes to the editor picked last once
- * the settings are read. A pick in another window changes nothing here. */
 function takePicked({ classic_editor }) {
-  const first = picked === null;
   picked = classic_editor ? 'classic' : 'pages';
-  if (first && picked !== live.mode) setEditorMode(picked);
+  startPicked();
+}
+
+/** The window starts with the pages, and goes to the editor picked last once
+ * the settings and the first report are there. A pick in another window
+ * changes nothing here. */
+function startPicked() {
+  if (started || picked === null || !editorView()) return;
+  started = true;
+  if (picked !== live.mode) setEditorMode(picked);
 }
 
 /** Puts the keyboard in the editor on show. */
@@ -2696,6 +2705,7 @@ export function initPageEditor() {
   on('document-changed', later);
   on('calc-changed', later);
   on('document-loaded', () => {
+    startPicked();
     startCaret();
     // The list of recent reports is made again: it may have changed.
     $('live-pages').querySelector('.start-recent')?.remove();
