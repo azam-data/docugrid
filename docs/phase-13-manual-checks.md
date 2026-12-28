@@ -126,3 +126,27 @@ Try these on the pages and in the Classic editor.
 55. Typing in a long report feels as fast as before.
 56. **First:** double-click a table cell on the pages, type a number and press Enter. The page shows it, and you can go on typing. (In the
     build of Phase MD the page didn't follow and typing stopped.)
+
+## Finding commands and places (session 5)
+
+57. **Insert** › **Header and footer** › **Header of this page**: the box opens in the top margin of the page you are looking at, whole on
+    screen. Type something, press Enter: the pages show it. The same for **Footer of this page** on a page further down.
+58. The same in a new, empty report, and from the Classic editor (it changes to the pages). **Page setup…** in the menu opens Page setup.
+59. Press `Alt+Q`: the cursor is in **Search commands** at the end of the tabs. Type `foot`, press Enter: the References tab opens and the
+    footnote window comes up. `Alt` alone still shows the letters on the tabs.
+60. Select some words on the pages, `Alt+Q`, `bold`, Enter: the words turn bold and typing goes on in the report.
+61. `Alt+Q`, `row below`, with the cursor in the text: the line is grey and says to click in a table first. Click in a table and try again: a
+    row is added and the Table tab is open.
+62. `Alt+Q`, `symbol`, then `columns`, then `recent`: each menu opens under its own button, also when the window is narrow and the group is
+    folded into one button.
+63. In the Document panel, `Alt+Q`, `delete rows`, Enter: Tables & Calc opens at the button with a blue line round it, and nothing is deleted.
+64. Search for `photo`, `landscape`, `color`, `print` and `password`: Image, Page setup, Text colour, Print and Security are near the top.
+    Escape leaves the box empty and goes back to where you typed.
+65. `Ctrl+G`, or **Home** › **Go to**: all headings are listed with their numbers and pages. Type a page number and Enter: that page comes up
+    with the cursor on it. Part of a heading's name goes to the heading. Bangla digits work too.
+66. `Ctrl+G` and a number past the last page: the line is grey and says how many pages there are.
+67. A report whose second section starts again at page 1 (Page setup): `Ctrl+G` and `1` lists both pages, and each goes to the right one.
+68. `Ctrl+G` in the Classic editor goes to the page's first text and to a heading; in Tables & Calc it goes to the name box.
+69. **Fits the screen:** at 1280 × 720 and at the window's smallest size the search box covers no tab, also with the Table tab showing and in
+    each panel. When the window is narrow the box is small and widens while you type. Try the dark theme as well.
+70. **Older Windows 10:** the signs on **Header and footer** and **Go to** show as signs, not as empty boxes.

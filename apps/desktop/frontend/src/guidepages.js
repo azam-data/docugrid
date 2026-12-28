@@ -692,6 +692,44 @@ export const GUIDE = {
       [
        {
         "t": "text",
+        "v": "To find a command by name, press "
+       },
+       {
+        "t": "code",
+        "v": "Alt+Q"
+       },
+       {
+        "t": "text",
+        "v": " or click "
+       },
+       {
+        "t": "bold",
+        "v": "Search commands"
+       },
+       {
+        "t": "text",
+        "v": " at the end of the tabs. Type a few letters, such as "
+       },
+       {
+        "t": "italic",
+        "v": "margins"
+       },
+       {
+        "t": "text",
+        "v": ", and press "
+       },
+       {
+        "t": "code",
+        "v": "Enter"
+       },
+       {
+        "t": "text",
+        "v": ". The list says where each button is. A grey line can't be used yet and says why, for example that you must click in a table first."
+       }
+      ],
+      [
+       {
+        "t": "text",
         "v": "Press "
        },
        {
@@ -741,7 +779,39 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": ": a list of the report's sections, headings and blocks. Click a line in the outline to jump to it. See "
+       "v": ": a list of the report's sections, headings and blocks. Click a line in the outline to jump to it. In a long report, press "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+G"
+      },
+      {
+       "t": "text",
+       "v": " (or "
+      },
+      {
+       "t": "bold",
+       "v": "Home"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Go to"
+      },
+      {
+       "t": "text",
+       "v": "), type a page number or part of a heading and press "
+      },
+      {
+       "t": "code",
+       "v": "Enter"
+      },
+      {
+       "t": "text",
+       "v": ". See "
       },
       {
        "t": "link",
@@ -5483,7 +5553,39 @@ export const GUIDE = {
       [
        {
         "t": "text",
-        "v": "On the pages, double-click the top margin of a page (for the header) or the bottom margin (for the footer)."
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Insert"
+       },
+       {
+        "t": "text",
+        "v": " › "
+       },
+       {
+        "t": "bold",
+        "v": "Header and footer"
+       },
+       {
+        "t": "text",
+        "v": " and choose "
+       },
+       {
+        "t": "bold",
+        "v": "Header of this page"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "Footer of this page"
+       },
+       {
+        "t": "text",
+        "v": ". You can also double-click the top or bottom margin of a page."
        }
       ],
       [

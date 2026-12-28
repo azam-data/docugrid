@@ -37,7 +37,7 @@
       </div>
       <div class="topbar-group">
         <button id="btn-theme" class="btn-subtle" type="button" title="Switch light or dark chrome (the paper stays white)">Theme</button>
-        <button id="btn-quick-export" class="btn-primary" type="button">Quick Export PDF</button>
+        <button id="btn-quick-export" data-also="save as pdf" class="btn-primary" type="button">Quick Export PDF</button>
       </div>
     </header>
 
@@ -85,7 +85,12 @@
       </nav>
 
       <main class="workspace-container">
-        <div id="ribbon" class="ribbon" role="region" aria-label="Ribbon" aria-expanded="true"></div>
+        <div id="ribbon" class="ribbon" role="region" aria-label="Ribbon" aria-expanded="true">
+          <!-- Phase 13: at the end of the tabs, in every panel. -->
+          <div class="command-search" role="search">
+            <input id="command-text" type="text" dir="auto" spellcheck="false" autocomplete="off" placeholder="Search commands (Alt+Q)" aria-label="Search commands" title="Type a few letters of a command’s name, then Enter to use it (Alt+Q)">
+          </div>
+        </div>
         <!-- 1. Document -->
         <section id="view-document" class="workspace-view active" aria-label="Document">
           <!-- These controls move into the ribbon when the app starts. -->
@@ -292,6 +297,13 @@
               <label title="Leave out matches inside longer words"><input id="find-words" type="checkbox"> Whole words</label>
             </div>
             <div id="find-left" class="find-left hidden" role="status"></div>
+          </div>
+          <div id="goto-bar" class="find-bar hidden" role="search" aria-label="Go to">
+            <div class="find-row">
+              <input id="goto-text" type="text" dir="auto" spellcheck="false" autocomplete="off" placeholder="Page number or heading" aria-label="Go to a page or a heading">
+              <button id="goto-close" class="btn-subtle btn-xs" type="button" title="Close (Escape)" aria-label="Close Go to">✕</button>
+            </div>
+            <div id="goto-list" class="pick-list" role="listbox" aria-label="Pages and headings"></div>
           </div>
           <footer class="status-bar" aria-label="Pages and words">
             <span id="status-pages"></span>
@@ -806,6 +818,7 @@
     <button id="paste-next-cancel" class="btn-xs" type="button">Cancel</button>
   </div>
 
+  <div id="command-list" class="pick-list command-list hidden" role="listbox" aria-label="Commands"></div>
   <div id="pop-menu" class="context-menu hidden" role="menu" aria-label="Menu"></div>
 
   <div id="modal-prompt" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="prompt-label">

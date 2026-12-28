@@ -45,6 +45,52 @@ for (const size of [
   });
 }
 
+test('the search box never covers the tabs, and widens in a narrow window', async ({ page, app }) => {
+  expect(app.origin).toBeTruthy();
+  const input = page.locator('#command-text');
+  for (const width of [1280, 1024, 700]) {
+    await page.setViewportSize({ width, height: 600 });
+    const search = await input.boundingBox();
+    const last = await page.locator('#rtab-document-view').boundingBox();
+    expect(last.x + last.width, `the tabs reach under the search box at ${width}`).toBeLessThanOrEqual(search.x);
+  }
+  await page.keyboard.press('Alt+q');
+  await expect(input).toBeFocused();
+  expect((await input.boundingBox()).width).toBeGreaterThan(180);
+  await page.keyboard.type('margins');
+  await expect(page.locator('#command-list .pick-row').first()).toContainText('Page setup');
+  const list = await page.locator('#command-list').boundingBox();
+  expect(list.x).toBeGreaterThanOrEqual(0);
+  expect(list.x + list.width).toBeLessThanOrEqual(700);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#command-list')).toBeHidden();
+});
+
+test('commands are found by name and used, or say why not', async ({ page, app }) => {
+  await page.click('#editor .doc-section .doc-block');
+  await page.keyboard.type('Ribbon');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Alt+q');
+  await page.keyboard.type('bold');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#editor strong')).toContainText('Ribbon');
+  await expect(page.locator('#command-text')).toHaveValue('');
+
+  await page.keyboard.press('Alt+q');
+  await page.keyboard.type('merge below');
+  await expect(page.locator('#command-list .pick-row').first()).toContainText('Click in a table on the pages first');
+  await page.keyboard.press('Escape');
+
+  // A command of another panel is shown there, not run.
+  await page.keyboard.press('Alt+q');
+  await page.keyboard.type('name manager');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#rtab-calc-formulas')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#rpane-calc-formulas .rb-here')).toHaveText(/Name manager/);
+  await expect(page.locator('#modal-calc')).toBeHidden();
+  await app.workspace('document');
+});
+
 test('a narrow window folds groups into drop-downs that still work', async ({ page, app }) => {
   expect(app.origin).toBeTruthy();
   await page.setViewportSize({ width: 520, height: 600 });

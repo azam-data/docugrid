@@ -1731,11 +1731,45 @@ async function runningAt(point) {
   const look = sec && looks[sec.master_page];
   const part = look && marginAt(point.y, page.h, look.margins);
   if (!part) return false;
-  const before = look.first_page && point.page > 0 ? await sectionOfPage(point.page - 1) : null;
-  const pages = runningPages(look, point.page + 1, !before || before.id !== sec.id);
-  openRunningBox(point.page, sec.master_page, look, part, pages);
+  await openRunning(point.page, sec, look, part);
   return true;
 }
+
+/** Opens the box for the header or footer (`part`) that page `page` shows:
+ * `sec` is the section on it, `look` that section's Master Page. */
+async function openRunning(page, sec, look, part) {
+  const before = look.first_page && page > 0 ? await sectionOfPage(page - 1) : null;
+  const pages = runningPages(look, page + 1, !before || before.id !== sec.id);
+  openRunningBox(page, sec.master_page, look, part, pages);
+}
+
+/** Phase 13: what the Insert tab's Header and footer button asks of the
+ * pages. */
+export const pagesRunning = {
+  /** Opens the header or footer (`part`) of the page on show, as a
+   * double-click in its margin does. */
+  open(part) {
+    if (live.final) {
+      toast('The final text can only be read. Click Show the changes first.');
+      return;
+    }
+    if (live.mode !== 'pages') setEditorMode('pages');
+    focusPages();
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      const page = pagesView.shown();
+      // An empty page has no text to tell its section by: the cursor's then.
+      const sec = live.pages[page] && ((await sectionOfPage(page)) || sectionOfBlock(editorCommands.currentBlockId()));
+      const look = sec && store.state?.page_looks?.[sec.master_page];
+      if (!look) {
+        toast('The pages are still being laid out. Try again in a moment.');
+        return;
+      }
+      await openRunning(page, sec, look, part);
+      bringIntoView(live.running.box.getBoundingClientRect());
+    });
+  },
+};
 
 /** Which pages a header or footer box is for, in words; null when the
  * Master Page has the same on all. */
@@ -2457,6 +2491,25 @@ export const pagesView = {
     return editor.scrollTop !== from[0] || editor.scrollLeft !== from[1];
   },
 };
+
+/** Phase 13: goes to page `i` for `goto.js`: the caret to its first text,
+ * so typing goes on there, and its top on screen. */
+export function goToPage(i) {
+  focusPages();
+  live.keys = live.keys.then(async () => {
+    await caughtUp();
+    const hit = live.final ? null : await caretAt({ page: i, x: 0, y: 0 });
+    if (hit && hit.at && hit.at.page === i) {
+      clearCaret();
+      live.caption = null;
+      selectFigure(null);
+      live.anchor = hit;
+      live.focus = hit;
+      drawCaret(hit.at);
+    }
+    pagesView.go(i);
+  });
+}
 
 /** Two pages side by side, at a zoom where both fit, or one below the
  * other again at the zoom before. The page on show stays on show. */

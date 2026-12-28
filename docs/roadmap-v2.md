@@ -472,7 +472,7 @@ Phase TC.)
   editor that sees new sources.
 - **13-2 (2, done):** Review Studio keeps its state, more than one sign-back
   round per export, and undo of font changes.
-- **13-3 (2, the tabs done):** a ribbon that a Word user finds their way in: a
+- **13-3 (2, done):** a ribbon that a Word user finds their way in: a
   **References** tab (footnotes, endnotes, cross-references, contents
   lists, citations, sources and the index, moved from the crowded Insert
   tab); a **Table** and a **Picture** tab that show while one is selected,

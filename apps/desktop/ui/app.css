@@ -277,6 +277,31 @@ select:focus, input:focus { border-color: var(--accent); }
 /* A tab for what is selected now: a table, picture or chart. */
 .rtab-context { color: var(--accent); }
 .rtab-context::before { content: ""; position: absolute; left: 6px; right: 6px; top: 0; border-top: 2px solid var(--accent); }
+/* The search for commands stands at the end of the tabs, whatever the panel. */
+.ribbon { position: relative; --search-width: 210px; }
+.command-search { position: absolute; z-index: 1; top: 2px; right: 8px; width: var(--search-width); }
+.command-search input { width: 100%; height: 20px; padding: 0 7px; font-size: 11.5px; }
+.rtabs { padding-right: calc(var(--search-width) + 16px); }
+@media (max-width: 760px) {
+  .ribbon { --search-width: 34px; }
+  .command-search:focus-within { width: 210px; }
+}
+.pick-list { overflow-y: auto; max-height: min(320px, 55vh); font-size: 12px; }
+.pick-row { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 4px 8px; border-radius: var(--radius-sm); cursor: pointer; }
+.pick-row:hover { background: var(--bg-hover); }
+.pick-row.now { background: var(--accent-soft); }
+.pick-row.off { cursor: default; }
+.pick-row.off .pick-label { color: var(--text-muted); }
+.pick-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-keys { font: inherit; color: var(--text-muted); }
+.pick-detail { grid-column: 1 / -1; font-size: 11px; color: var(--text-secondary); }
+#goto-list .pick-detail { grid-column: auto; white-space: nowrap; }
+.command-list {
+  position: fixed; z-index: 160; width: 340px; padding: 4px; background: var(--bg-surface);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+/* The button a search in another panel led to. */
+.rb-here { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rpanes { flex: 1; min-height: 0; background: var(--bg-surface); border-top: 1px solid var(--border); margin-top: -1px; }
 .rpane { display: flex; align-items: stretch; height: 100%; overflow: hidden; padding: 2px 4px 0; }
 

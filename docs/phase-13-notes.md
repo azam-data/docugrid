@@ -44,7 +44,7 @@ before.
 2. **13-2, first half:** Review Studio keeps its state. (Done.)
 3. **13-2, second half:** more than one sign-back round, undo of font changes. (Done.)
 4. **13-3, first half:** the References tab, and the Table, Picture and Chart tabs. (Done.)
-5. **13-3, second half:** the Header and footer button, the search box for commands, Ctrl+G.
+5. **13-3, second half:** the Header and footer button, the search box for commands, Ctrl+G. (Done.)
 6. **13-4:** equation buttons.
 7. **13-5:** fewer MCP tools, the guide's contents page, the editor chosen under
    View kept between runs; the guide pages of the phase.
@@ -188,8 +188,6 @@ one from the sample and checks it), the Windows app, and scans of real paper.
   these needed the classic editor or a handle. Setting a table's lines or layout, or a caption by the button, is a named step in Undo.
 - **In the classic editor** the tabs come up when the table, picture or chart itself is selected (a click on its strip). It has no cells,
   so the buttons for rows, columns and merging are off there; the rest works. In **Final text** no tab comes up.
-- **For session 5:** the search box can go over `PANELS` in `ribbon.js` (label, tip, `run` or `adopt`); a command on a tab with
-  `context` should be offered only while its tab shows. `runningAt` in `pageedit.js` opens the header or footer box.
 - **For Phase 14:** picture tools (crop, rotate, border) go in `blocktabs.js`, group Picture.
 
 - **A bug of Phase MD, fixed:** a number typed into a table cell on the pages reached Calc, but the pages didn't follow and took no
@@ -205,3 +203,35 @@ one from the sample and checks it), the Windows app, and scans of real paper.
 - `docs/guide/img/insert-ribbon.jpg` still shows the old Insert tab: take the new one from CI's guide-screenshots at the end of the phase.
 - A caption with live values or formatting in it is changed by clicking in it, not by the **Caption** button.
 - With the cursor in a table's caption, the Table tab doesn't show.
+
+## Finding commands and places (session 5)
+
+- **Header and footer** (Insert › Pages) opens a menu: the header or footer of the page on show, or Page setup. `pagesRunning.open(part)`
+  in `pageedit.js` shares `openRunning` with the double-click in a margin. From the classic editor it goes to the pages first; an empty
+  report works too.
+- **`picker.js`** is a box with a list under it (arrows, Enter, Escape, `why` for a line that can't be taken). Both boxes below use it; use
+  it for the next one of the kind.
+- **The search for commands** (`commandsearch.js`, Alt+Q) stands at the end of the tabs in every panel. `buildPanel` in `ribbon.js` puts
+  every button, box and list into `ribbon.commands` as it builds them, so **a new ribbon command is found with no more work**; `also` on an
+  item holds other words for it ("photo"). The top bar, the File menu and the panels come from `shellCommands` in `main.js`.
+  `commandmodel.js` ranks (unit tested).
+- **Using one** (`useCommand`) opens its tab and clicks its button, so menus come up in their place; a folded ribbon opens and stays open.
+  **A command of another panel is only shown there, with a blue line round it, never run:** what is selected in that panel isn't on screen, and
+  the command could be Delete rows. `whyNot` gives the reason for a grey line: its tab doesn't show, or the button is off (its title, when
+  that isn't the usual tip).
+- **Go to** (`goto.js`, Ctrl+G or Home › Go to; in Calc Ctrl+G goes to the name box, as in Excel): `gotomodel.js` reads what is typed (unit
+  tested). When sections number their pages anew, the page that prints the number comes first, then that page counted from the start. The
+  numbers are from the page map, which comes 0.7 seconds after the last change. On the pages the caret goes along (`goToPage`, `pagesReview.go`).
+- The box folds to a small one below 760 px and widens while it is typed in.
+
+**Checked on the cloud machine:** the unit tests, `npm run check`, and all three on the pages and in the classic editor in jsdom (`find.mjs` in
+this session's `.task-notes`). **Not run:** e2e (new tests in `ribbon.spec.mjs` and `thumbs.spec.mjs`), and how the boxes look (no browser
+here). No Rust was changed.
+
+### Known limits
+
+- `insert-ribbon.jpg`, `home-ribbon.jpg` and the pictures of the whole window are older than the new buttons and the search box: take them from
+  CI's guide-screenshots at the end of the phase.
+- The search knows the ribbon, the top bar and the File menu, not what is only in a right-click menu or a window.
+- Go to finds pages and headings, not tables, figures, footnotes or bookmarks. Page numbers printed in Roman are found by their plain number.
+- With **Final text** on, the header and footer can't be opened, and the search still calls a table's commands "Click in a table first".

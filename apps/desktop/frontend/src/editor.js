@@ -25,6 +25,7 @@ import { columnList } from './columnlist.js';
 import { openSparkline, sparklineView } from './sparklines.js';
 import { alignAttrs, paragraphStyle, shownAlign, shownMarks, withoutStyle } from './ownstylesmodel.js';
 import { indexView, openIndexTerm } from './indexing.js';
+import { crossRefTargets } from './notesmodel.js';
 import { contentsView, crossRefView, noteView, openContents, openCrossRef, openNote } from './notes.js';
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
@@ -1962,6 +1963,9 @@ function removeMadeBeside(back) {
   view.dispatch(back ? tr.delete(edge.pos - node.nodeSize, edge.pos) : tr.delete(edge.pos, edge.pos + node.nodeSize));
   return true;
 }
+
+/** The report's headings with their numbers, in order: `{ id, line }`. */
+export const headingList = () => (view ? crossRefTargets(reportBlocks(), store.state?.type_look).filter((t) => t.kind === 'heading') : []);
 
 /** Every block of the report, for the choice of a cross-reference. */
 function reportBlocks() {
